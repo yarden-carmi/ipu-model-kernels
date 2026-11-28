@@ -129,7 +129,7 @@ idx_hi = "CR14"
 ir = "CR15"
 k = "LR11"
 in0_d2 = "LR12"
-blocks = "LR13"
+stage_rows = "LR13"
 copy_rows = "LR14"
 row_step = "LR15"
 

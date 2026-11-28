@@ -5,10 +5,43 @@
 {% set tail = (m - 1) % 128 + 1 %}
 {% set chunks = (k + 127) // 128 %}
 {% set segment = 16 if m % 16 == 0 and width % 16 == 0 else 8 %}
-{% macro scatter8(advance) %}
-    MULT.RC.VE LR7 CR1 0 LR6 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 {% if advance %}; ADDBI LRD2 8 ; INC LR7 8{% endif %} ;;
+{% macro scatter8(advance, advance_source=advance, extra='') %}
+    MULT.RC.VE LR7 CR1 0 LR6 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 {% if advance %}; ADDBI LRD2 8{% endif %}{% if advance_source %}; INC LR7 8{% endif %}{{ extra }} ;;
 {% endmacro %}
 
+{# A flat span returns to the same input-lane phase after this many blocks.
+   Schedule chunk crossings statically when the period fits the word budget. #}
+{% set phase = namespace(blocks=0) %}
+{% for period in range(1, 17) %}
+    {% if not phase.blocks and period * 128 % width == 0 %}
+        {% set phase.blocks = period %}
+    {% endif %}
+{% endfor %}
+{% if m % 128 == 0 and phase.blocks and (blocks * k) % phase.blocks == 0 %}
+    SET LR0 {{ cr.idx_lo }} ; SET LR1 {{ cr.idx_hi }} ; SET LR4 CR0 ;;
+    SET LR6 CR0 ; SET LR10 CR0 ; SET LR9 LR13 ;;
+stage_period:
+{% for block in range(phase.blocks) %}
+    {% set block_offset = block * 128 %}
+    SET LR2 {{ cr.idx_lo }} ; SET LR3 {{ cr.idx_hi }} {% if block_offset % width % 128 == 0 %}; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR6 ; SET LR7 CR0{% endif %} ;;
+    {% for octet in range(16) %}
+        {% set offset = (block_offset + octet * 8) % width %}
+        {% if not loop.first and offset % 128 == 0 %}
+            LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR6 ; SET LR7 CR0 ;;
+        {% endif %}
+        {% set crossing = ' ; ADD LR4 LR4 LR15' if offset + 8 == width else (' ; INC LR4 1' if offset % 128 == 120 else '') %}
+        {% set store = ' ; ACTIVATE.QUANTIZE identity ' ~ cr.full ~ '.L ' ~ cr.qf_in0 ~ '.L ' ~ cr.stage ~ ' LR10' if loop.last else '' %}
+        {{ scatter8(not loop.first, offset % 128 != 0, crossing ~ store) }}
+        {% if offset + 8 == width %}
+            BLT.S LR4 {{ cr.ir }} stage_row_{{ block }}_{{ octet }} ;;
+            SUB LR4 LR4 {{ cr.ir }} ;;
+            INC LR4 {{ input_chunks }} ;;
+stage_row_{{ block }}_{{ octet }}:
+        {% endif %}
+    {% endfor %}
+    INC LR10 1 ; DEC LR9 1 {% if loop.last %}; BNE LR9 CR1 stage_period{% endif %} ;;
+{% endfor %}
+{% else %}
 {# Read consecutive spans of the flat NCHW view. The reshape indices are
    constant on the source side and advance by eight on the destination side. #}
     SET LR0 {{ cr.idx_lo }} ; SET LR1 {{ cr.idx_hi }} ; SET LR4 CR0 ;;
@@ -55,6 +88,7 @@ next_input_row:
     SUB LR4 LR4 {{ cr.ir }} ;;
     INC LR4 {{ input_chunks }} ; B segment_end ;;
 stage_done:
+{% endif %}
 
     SET LR9 CR0 ; SET LR0 CR0 ;;
 copy:
