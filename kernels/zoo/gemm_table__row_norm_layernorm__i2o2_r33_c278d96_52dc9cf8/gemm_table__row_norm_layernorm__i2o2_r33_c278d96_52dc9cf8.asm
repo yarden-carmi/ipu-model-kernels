@@ -19,14 +19,15 @@
  MULT.RC.VV {{ slot }} {{ ra }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if first %}.FIRST{% endif %} ;;
 {% endmacro %}
 // Preserve accumulator precision across scratch stores by saving residuals.
-{% macro split(reg,count,prefetch=false) %}
+{% macro split(reg,count,dec=false) %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }} ;;
  {% for p in range(count-1) %}
-  LD.MULT R0 {{ reg }} {{ cr.tmp }} ;;
-  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC {{ reg }} 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }}{% if prefetch and loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
+ LD.MULT R0 {{ reg }} {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC {{ reg }} 1 ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }}{% if dec and loop.last %} ; DEC LR4 1{% endif %} ;;
  {% endfor %}
 {% endmacro %}
-{% macro save(n,count=2,prefetch=false) %}{{ at('LR1',n) }}{{ split('LR1',count,prefetch) }}{% endmacro %}
+{% macro save(n,count=2,dec=false) %}{{ at('LR1',n) }}{{ split('LR1',count,dec) }}{% endmacro %}
 {% macro norm_products(offsets,label) %}
  SET LR8 {{ cr.tail }}.H ; ADD LR6 LR3 LR3 ;;
  ADD LR7 LR6 LR3 ;
@@ -220,8 +221,8 @@ normalize:
  {{ mul(first=loop.first,slot='LR6') }}
  MULT.RC.VV LR7 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR10 1{% if not loop.last %} ; LD.MULT R0 LR10 {{ cr.norm }}{% endif %} ;;
  {% endfor %}
- // Prefetch the centered high part while storing the final scale residual.
- {{ save(20,3,true) }}
+ {{ save(20,3) }}
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  INC LR9 1 ;;
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
   INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
