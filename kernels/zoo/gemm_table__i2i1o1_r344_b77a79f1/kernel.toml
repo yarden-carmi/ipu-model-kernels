@@ -85,6 +85,7 @@ chunks = "ceil(in0_d2 / 128)"
 periodic = "max(0, 1 - max(in0_d2 - 192, 192 - in0_d2)) * (max(0, 1 - max(m % 192 - 64, 64 - m % 192)) + max(0, 1 - max(m % 192 - 128, 128 - m % 192))) * (1 - min(1, k % 24)) * (1 - min(1, n % 128)) * (1 - min(1, m % 128))"
 compact = "max(0, 1 - max(in0_d2 - 240, 240 - in0_d2)) * max(0, 1 - max(m - 64, 64 - m)) * (1 - min(1, k % 15))"
 packed = "compact * (1 - min(1, max(0, k - 240)))"
+span = "8 + 8 * (1 - min(1, k % 48))"
 tiles = "ceil((n + n % 128) / 128)"
 stride = "(1 - periodic - packed) * (m // in0_d2) * chunks + periodic * ds(64) + packed * 117835012"
 lane_or_indices_lo = "(1 - periodic - packed) * in0_d2 + (periodic + packed) * 50462976"
@@ -105,7 +106,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [scratch.tmp]
-shape = ["2 * (1 - periodic) + periodic * (m // 8) * (k // 8) + packed * (m // 8) * 15", 128]
+shape = ["2 * (1 - periodic) + periodic * (m // 8) * (k // span) + packed * (m // 8) * 15", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
