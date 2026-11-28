@@ -1,6 +1,6 @@
 {% set full = cr.work ~ '.L' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set q = cr.qf_in0 ~ '.L' %}
+{% set q = cr.work ~ '.H' %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% macro at(r,n=0) %}
@@ -81,11 +81,12 @@
 {% macro product(a,b,na,high_live=false) %}
    // Keep both right-hand residual parts live across the left-hand parts.
   {% if not high_live %}{{ load(b) }}{% endif %}
-  {{ load(a,true) }}
-   {{ at('LR8',b+1) }}
+  SET LR1 CR0 ; SET LR8 CR0 ;;
+  INC LR1 {{ a }} ; INC LR8 {{ b+1 }} ;;
+  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
    {% for i in range(na) %}
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST ; LD.MULT R1 LR8 {{ cr.tmp }}{% endif %} ;;
-  MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; INC LR1 1{% endif %} ;;
+   MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; INC LR1 1{% endif %} ;;
   {% endfor %}
 {% endmacro %}
 {% macro coeff() %}LD.MULT.CYCLIC LR5 {{ cr.coeff }} LR0 ; INC LR5 1{% endmacro %}
@@ -222,10 +223,10 @@ normalize:
  MULT.RC.VV LR7 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR10 1{% if not loop.last %} ; LD.MULT R0 LR10 {{ cr.norm }}{% endif %} ;;
  {% endfor %}
  {{ save(20,3) }}
- LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
- INC LR9 1 ;;
- LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
-  INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
+  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+  INC LR9 1 ;;
+  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
+   INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
    // R0 still contains the middle affine-scale part from split. Consume
    // it for both centered parts before loading the high and low parts.
    {% for n in range(3) %}
