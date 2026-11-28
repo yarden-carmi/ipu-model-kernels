@@ -1,4 +1,105 @@
-{% if k == 16 and n == 60 %}
+{% if k == 64 and in0_d3 <= 128 and in1_d1 == 64 and (in1_d2-out0_d1*n)%128 == 0 and (out0_d1*n)%64 == 0 and out0_d1*n <= 512 and n>=3 and m>=4 and (in1_d2+127)//128<=255 %}
+{# Transpose shared 64-column strips, independent of where head boundaries fall. #}
+{% macro butterfly(p, src, dst) %}
+    SET LR9 {{ cr.tile_config }}.H ; SET LR8 {{ cr.tile_config }}.H ; SET LR11 CR0 ;;
+    {% if src %} INC LR9 {{ src }} ; {% endif %} {% if dst %} INC LR8 {{ dst }} ; {% endif %} INC LR11 {{ 16//p }} ;;
+    LD.MULT R0 LR9 {{ cr.panel }} ; DEC LR8 1 ;;
+strip_split_{{ p }}:
+{% for i in range(p) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR0 ; INC LR9 {{ p }} ; LD.MULT R1 LR9 {{ cr.panel }} ; {% if loop.first %} INC LR8 1 ; {% else %} DEC LR8 {{ p-1 }} ; {% endif %} ;;
+    MULT.VE LR12 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR10 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR0 ; {% if loop.last %} INC LR9 1 ; {% elif p>1 %} DEC LR9 {{ p-1 }} ; {% endif %} LD.MULT R0 LR9 {{ cr.panel }} ;;
+    MULT.VE LR12 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR10 ; INC LR8 {{ p }} ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; {% if loop.last and p < 16 %} DEC LR11 1 ; BGT.S LR11 CR1 strip_split_{{ p }} ; {% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    DEC LR5 1 ; DEC LR6 1 ;;
+    INC LR12 128 ; INC LR13 64 ;;
+strip_group:
+    SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR10 CR0 ; SET LR14 LR12 ; SET LR15 LR12 ;;
+    INC LR10 2 ; INC LR14 128 ; INC LR15 128 ;;
+    INC LR14 64 ;;
+strip_panel:
+    {# Rotate one row per key pair so the desired halves meet at a cyclic seam. #}
+    ADD LR7 LR2 LR3 ; SET LR8 {{ cr.tile_config }}.H ; SET LR11 CR0 ;;
+    BNE LR3 CR0 strip_rotate_high ;;
+{% macro first_split(high) %}
+{% set tag = 'high' if high else 'low' %}
+{% set raw = ['LR0','LR15'] if high else ['LR12','LR3'] %}
+{% set rot = ['LR12','LR3'] if high else ['LR0','LR15'] %}
+{% if not high %} MULT.VE LR0 CR0 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;; {% endif %}
+strip_rotate_{{ tag }}:
+    LD.MULT R0 LR7 {{ cr.vbase }} ; INC LR11 31 ; DEC LR8 1 ;;
+strip_rotate_loop_{{ tag }}:
+{% for tail in [false,true] %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off {{ 'on_inv LR0' if high else 'on LR10' }} ; ACTIVATE.QUANTIZE identity {{ cr.dots ~ '.L' if high else cr.lane ~ '.H' }} {{ cr.qf_in1 }}.L {{ cr.panel }} LR8
+    {% if not tail %} ; ADD LR7 LR7 {{ cr.group_config }}.H ; LD.MULT R0 LR7 {{ cr.vbase }} ; INC LR8 1 ; DEC LR11 1 ; BGT.S LR11 CR1 strip_rotate_loop_{{ tag }}
+    {% else %} ; SET LR7 LR2 ; SET LR9 {{ cr.tile_config }}.H ; INC LR8 1 {% endif %} ;;
+{% endfor %}
+    {% if not high %} ADD LR7 LR7 {{ cr.tile_config }}.L ;; {% endif %}
+    SET LR3 LR15 ; INC LR11 15 ; LD.MULT.CYCLIC LR7 {{ cr.vbase }} {{ raw[0] }} ;;
+    INC LR3 128 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} {{ rot[0] }} ;;
+    ADD LR7 LR7 {{ cr.group_config }}.H ; LD.MULT.CYCLIC LR7 {{ cr.vbase }} {{ raw[1] }} ;;
+    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} {{ rot[1] }} ;;
+strip_pair_{{ tag }}:
+{% for tail in [false,true] %}
+    MULT.RC.VE LR13 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} {{ rot[1] }} ;;
+    MULT.RC.VE LR14 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR10 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; INC LR8 1 ;;
+    MULT.RC.VE LR13 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR0 ; {% if not tail %} ADD LR7 LR7 {{ cr.group_config }}.H ; LD.MULT.CYCLIC LR7 {{ cr.vbase }} {{ raw[0] }} ; {% endif %} ;;
+    MULT.RC.VE LR14 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR10 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; INC LR8 1 ; {% if not tail %} INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} {{ rot[0] }} ; {% endif %} ;;
+    {% if not tail %} ADD LR7 LR7 {{ cr.group_config }}.H ; LD.MULT.CYCLIC LR7 {{ cr.vbase }} {{ raw[1] }} ; INC LR9 1 ; DEC LR11 1 ; BGT.S LR11 CR1 strip_pair_{{ tag }} ;; {% endif %}
+{% endfor %}
+    SET LR3 {{ cr.tile_config ~ '.L' if high else 'CR0' }} ;;
+{% endmacro %}
+    {{ first_split(false) }}
+    B strip_seed ;;
+    {{ first_split(true) }}
+strip_seed:
+    {{ butterfly(2,32,0) }}
+    {{ butterfly(4,0,32) }}
+    {{ butterfly(8,32,0) }}
+    {{ butterfly(16,0,32) }}
+    SET LR9 {{ cr.tile_config }}.H ; SET LR8 LR4 ; SET LR11 CR0 ;;
+    INC LR9 32 ; INC LR11 32 ; INC LR8 31 ;;
+    LD.MULT R0 LR9 {{ cr.panel }} ;;
+strip_columns:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR0 ; ACTIVATE.QUANTIZE identity {{ cr.dots }}.L {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; DEC LR8 31 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR0 ; ACTIVATE.QUANTIZE identity {{ cr.dots }}.L {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; INC LR8 32 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.panel }} ; DEC LR11 1 ; BGT.S LR11 CR1 strip_columns ;;
+    INC LR4 64 ;;
+    BEQ LR4 {{ cr.tile_config }}.H strip_products ;;
+    BEQ LR3 CR0 strip_odd ;;
+    SET LR3 CR0 ; INC LR2 1 ; B strip_panel ;;
+strip_odd:
+    SET LR3 {{ cr.tile_config }}.L ; B strip_panel ;;
+strip_products:
+    SET LR4 {{ cr.head_pairs }}.L ; SET LR2 CR0 ; SET LR14 CR0 ;;
+    INC LR14 128 ;;
+    INC LR14 128 ;;
+strip_head:
+    SET LR11 {{ cr.head_pairs }}.H ; SET LR15 CR0 ; SET LR7 LR2 ;;
+    INC LR15 {{ 2*n-2 }} ; DEC LR11 1 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
+    LD.MULT R1 LR7 {{ cr.panel }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    INC LR9 {{ n-1 }} ; INC LR10 {{ 2*n-1 }} ;;
+{% macro strip_dot(first=false,tail=false,last=false) %}
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.dots }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.dots }}.L ; {{ 'DEC' if first else 'INC' }} LR9 {{ n-1 if first else 1 }} ; {{ 'DEC' if first else 'INC' }} LR10 {{ n-1 if first else 1 }} ; {% if first or (tail and not last) %} INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} {{ 'LR14' if first else 'LR0' }} ; {% endif %} ;;
+    MULT.RC.VV LR14 R1 0 LR0 {{ cr.dots }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.dots }}.L ; {% if not tail %} INC LR7 1 ; LD.MULT R1 LR7 {{ cr.panel }} ; {% if not first %} BLT.S LR10 LR15 strip_column{{ '_last' if last else '' }} ; {% endif %}
+    {% else %} INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.emit }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {% if not last %} DEC LR11 1 ; SET LR7 LR2 ; LD.MULT R1 LR7 {{ cr.panel }} ; BGT.S LR11 CR1 strip_product ; {% endif %} {% endif %} ;;
+{% endmacro %}
+strip_product:
+    {{ strip_dot(first=true) }}
+strip_column:
+    {{ strip_dot() }}
+    {{ strip_dot(tail=true) }}
+strip_product_last:
+    {{ strip_dot(first=true,last=true) }}
+strip_column_last:
+    {{ strip_dot(last=true) }}
+    {{ strip_dot(tail=true,last=true) }}
+    DEC LR4 1 ; INC LR2 {{ n }} ; BGT.S LR4 CR1 strip_head ;;
+    ADD LR1 LR1 {{ cr.group_config }}.L ;;
+    BNE LR1 {{ cr.total_rows }} strip_group ;;
+    HALT ;;
+{% elif k == 16 and n == 60 %}
     DEC LR5 1 ; DEC LR6 1 ; INC LR14 128 ;;
     INC LR15 {{ 128-n }} ; INC LR12 128 ; INC LR7 128 ;;
     INC LR12 128 ; INC LR7 {{ 128-n }} ; INC LR10 {{ k }} ;;

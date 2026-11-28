@@ -23,14 +23,15 @@ out0_d3 = {type="int", min=1, max=64, default=48}
 arows = "ceil(in0_d3/128)"
 brows = "ceil(in1_d2/128)"
 chunks = "ceil(k/128)"
-fast64 = "(1-min(1,(k-64)*(k-64)))*(1-min(1,n%8))*(1-min(1,max(0,brows-8)))*(1-min(1,(in1_d1-64)*(in1_d1-64)))*(1-min(1,(in1_d2-out0_d1*n)%8))"
-tile_config = "(1-fast64)*(brows + 65536*max(0,n*chunks + 2*(k//16)-2)) + fast64*50462976"
+strip64 = "(1-min(1,(k-64)*(k-64)))*(1-min(1,max(0,in0_d3-128)))*(1-min(1,(in1_d1-64)*(in1_d1-64)))*(1-min(1,(in1_d2-out0_d1*n)%128))*(1-min(1,(out0_d1*n)%64))*(1-min(1,max(0,out0_d1*n-512)))*(1-min(1,max(0,3-n)))*(1-min(1,max(0,2-m//2)))*(1-min(1,max(0,brows-255)))"
+fast64 = "(1-strip64)*(1-min(1,(k-64)*(k-64)))*(1-min(1,n%8))*(1-min(1,max(0,brows-8)))*(1-min(1,(in1_d1-64)*(in1_d1-64)))*(1-min(1,(in1_d2-out0_d1*n)%8))"
+tile_config = "(1-fast64-strip64)*(brows + 65536*max(0,n*chunks + 2*(k//16)-2)) + fast64*50462976 + strip64*(brows+65536*out0_d1*n)"
 head_pairs = "out0_d1 + (m//2)*65536"
 offset = "in1_d2-out0_d1*n"
 vbase = "base(in1)+offset//128"
 lane = "offset%128 + 65536*ds(128)"
 group_rows = "in1_d1*brows"
-group_config = "(1-fast64)*group_rows + fast64*286261504"
+group_config = "(1-fast64)*group_rows + fast64*286261504 + strip64*65536*2*brows"
 total_rows = "in1_d0*group_rows"
 dots = "ds(min(k,128)) + 65536*ds(n + ((k-1)%128+1-n)*min(1,max(0,k-128)))"
 emit = "ds(2*n) + 65536*ds(1)"
@@ -44,7 +45,7 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2//2", 128]
 [scratch.panel]
-shape = ["n*chunks+32", 128]
+shape = ["max(n*chunks+32,strip64*(out0_d1*n+65))", 128]
 
 [abi]
 in0 = "CR2"
