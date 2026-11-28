@@ -77,15 +77,21 @@ def fold(module, **params):
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
     coarse = torch.round(rows / step) * step
-    if params['in0_d2'] == 192 and params['m'] % 192 in (64, 128) and k % 24 == 0 and shift == 0:
+    if params['in0_d2'] == 192 and params['m'] % 192 in (64, 128) and params['m'] % 128 == 0 and k % 24 == 0 and shift == 0:
+        # Match gather_phase: group by tap modulo three within each block,
+        # retaining the same coarse/residual split on the selected taps.
         parts = [torch.stack((coarse[:, 0], rows[:, 0] - coarse[:, 0]), dim=1)]
-        for i in range(k):
-            parts.append(torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1) if i % 3 == 2 or i % 24 == 10 else rows[:, i + 1:i + 2])
+        for block in range(0, k, 24):
+            for tap in range(3):
+                for offset in range(tap, 24, 3):
+                    i = block + offset + 1
+                    parts.append(torch.stack((coarse[:, i], rows[:, i] - coarse[:, i]), dim=1) if tap == 2 or offset == 10 else rows[:, i:i + 1])
         packed = torch.cat(parts, dim=1).reshape(-1, 128)
         return {'coeff': packed}
     if params['in0_d2'] == 240 and params['m'] == 64 and k % 15 == 0:
         parts = [torch.stack((coarse[:, 0], rows[:, 0] - coarse[:, 0]), dim=1)]
-        for i in range(k):
+        taps = (i for phase in range(15) for i in range(phase, k, 15)) if k <= 240 else range(k)
+        for i in taps:
             parts.append(torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1) if i % 3 == 2 or i % 15 == 10 else rows[:, i + 1:i + 2])
         return {'coeff': torch.cat(parts, dim=1).reshape(-1, 128)}
     return {'coeff': torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)}
