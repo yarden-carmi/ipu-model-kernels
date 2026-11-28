@@ -19,14 +19,15 @@
  MULT.RC.VV {{ slot }} {{ ra }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if first %}.FIRST{% endif %} ;;
 {% endmacro %}
 // Preserve accumulator precision across scratch stores by saving residuals.
-{% macro split(reg,count,prefetch=false) %}
+{% macro split(reg,count,dec=false) %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }} ;;
  {% for p in range(count-1) %}
-  LD.MULT R0 {{ reg }} {{ cr.tmp }} ;;
-  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC {{ reg }} 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }}{% if prefetch and loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
+ LD.MULT R0 {{ reg }} {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC {{ reg }} 1 ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ reg }}{% if dec and loop.last %} ; DEC LR4 1{% endif %} ;;
  {% endfor %}
 {% endmacro %}
-{% macro save(n,count=2,prefetch=false) %}{{ at('LR1',n) }}{{ split('LR1',count,prefetch) }}{% endmacro %}
+{% macro save(n,count=2,dec=false) %}{{ at('LR1',n) }}{{ split('LR1',count,dec) }}{% endmacro %}
 {% macro norm_products(offsets,label) %}
  SET LR8 {{ cr.tail }}.H ; ADD LR6 LR3 LR3 ;;
  ADD LR7 LR6 LR3 ;
@@ -68,17 +69,7 @@
  {{ at('LR10') }}
  {{ norm_products([3,4,5],label) }}
 {% endmacro %}
-{% macro squares(ds,prefetch_eps=false,high_live=false) %}
- {% if high_live %}
- // Centering left the high part in R0. Load each part into the cyclic
- // slot once, and use the live R0 copy for both cross terms.
- LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ; ADD LR8 LR9 CR1 ;;
- MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
- {% for i in range(2) %}
- MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ;;
- {% endfor %}
- MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; LD.MULT R1 LR10 {{ cr.norm }} ;;
- {% else %}
+{% macro squares(ds,prefetch_eps=false) %}
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ; ADD LR8 LR9 CR1 ;;
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; LD.MULT R1 LR8 {{ cr.tmp }} ; INC LR9 1 ;;
  // Reuse high in the cyclic slot and low in R1 for both cross terms.
@@ -86,7 +77,6 @@
  MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }}{% if loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
  {% endfor %}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; INC LR9 1{% if prefetch_eps %} ; LD.MULT R1 LR10 {{ cr.norm }}{% endif %} ;;
- {% endif %}
 {% endmacro %}
 {% macro product(a,b,na,high_live=false) %}
    // Keep both right-hand residual parts live across the left-hand parts.
@@ -182,19 +172,17 @@ center_subtract:
  {{ split('LR9',2) }}
  INC LR9 1 ; INC LR5 1 ;;
  BLT.S LR5 {{ cr.tiles }} center ;;
+ {{ vec(first=true,s='CR0') }}
  {{ at('LR9',32) }}
  SET LR5 CR1 ;;
- MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; BGE.S LR5 {{ cr.tiles }} variance_single ;;
+ BGE.S LR5 {{ cr.tiles }} variance_tail ;;
 variance:
  {{ squares(full) }}
  INC LR5 1 ;;
  BLT.S LR5 {{ cr.tiles }} variance ;;
+variance_tail:
  // Mean left LR10 at epsilon. Fetch it into R1 during the final square.
  {{ squares(tail,true) }}
- B variance_average ;;
-variance_single:
- {{ squares(tail,true,true) }}
-variance_average:
  {{ average('var') }}
  {{ vec(ra='LR3') }}
  {{ at('LR1',12) }}
@@ -233,8 +221,8 @@ normalize:
  {{ mul(first=loop.first,slot='LR6') }}
  MULT.RC.VV LR7 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR10 1{% if not loop.last %} ; LD.MULT R0 LR10 {{ cr.norm }}{% endif %} ;;
  {% endfor %}
- // Prefetch the centered high part while storing the final scale residual.
- {{ save(20,3,true) }}
+ {{ save(20,3) }}
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  INC LR9 1 ;;
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
   INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
