@@ -211,8 +211,8 @@ variance_tail:
  ADD LR7 LR6 LR3 ;;
  DEC LR1 2 ;;
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR6 ; INC LR1 1 ;;
- LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR7 ; INC LR1 1 ;;
- {{ at('LR9',32) }}
+ LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR7 ; INC LR1 1 ; SET LR9 CR0 ;;
+ INC LR9 32 ;;
  SET LR10 {{ cr.tail }}.H ;;
  INC LR10 2 ;;
  LD.MULT R0 LR10 {{ cr.norm }} ; SET LR5 CR0 ;;
