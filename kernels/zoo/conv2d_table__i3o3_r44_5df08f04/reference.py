@@ -140,7 +140,7 @@ def fold(module, **params):
         for t in range(9):
             if t == 4:
                 continue
-            if t in (1, 4, 7):
+            if t in (0, 1, 4, 7):
                 packed.append(rows[:, :, t + 1])
             else:
                 packed.extend((hi[:, :, t + 1], remainder[:, :, t + 1]))

@@ -176,7 +176,7 @@ MULT.RC.VE LR13 LR12 0 LR0 {{ds}} {{qw}} ; ACC.ADD.FIRST ; SUB LR1 LR11 LR10 ;
 {% if mode == 'middle' %}LD.MULT.CYCLIC LR9 {{cr.in0}} LR13 ; INC LR9 1 ;
 {% elif mode == 'penultimate' %}LD.MULT.CYCLIC LR0 {{cr.guard}} LR13 ;{% endif %} ;;
 {% for t in range(9) %}
-{% for p in range(1 if t in [1,4,7] else 2) %}
+{% for p in range(1 if t in [0,1,4,7] else 2) %}
 {% if t == 4 %}MULT.RC.VE LR1 LR10 0 LR0 {{ds}} {{qw}} ;{% else %}MULT.RC.VV LR1 R0 0 LR0 {{ds}} {{qw}} ;{% endif %} ACC.ADD ;
 {% if t and loop.first %}INC LR1 {{126 if t%3==0 else 1}} ;{% endif %}
 {% if t == 8 and loop.last %}
