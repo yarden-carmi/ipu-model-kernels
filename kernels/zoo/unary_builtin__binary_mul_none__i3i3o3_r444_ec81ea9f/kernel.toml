@@ -1,0 +1,108 @@
+[kernel]
+op = "unary_builtin__binary_mul_none"
+formats = ["e2"]
+
+[params.act_s0]
+type = "str"
+choices = ["reciprocal"]
+default = "reciprocal"
+[params.s0_numel]
+type = "int"
+default = 200704
+[params.s0_operand]
+type = "int"
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+default = 0
+[params.s1_numel]
+type = "int"
+default = 200704
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.in0_d0]
+type = "int"
+default = 1
+[params.in0_d1]
+type = "int"
+default = 256
+[params.in0_d2]
+type = "int"
+default = 28
+[params.in0_d3]
+type = "int"
+max = 127
+default = 28
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+max = 1
+default = 1
+[params.in1_d2]
+type = "int"
+default = 28
+[params.in1_d3]
+type = "int"
+default = 28
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 256
+[params.out0_d2]
+type = "int"
+default = 28
+[params.out0_d3]
+type = "int"
+default = 28
+
+[derived]
+full = "ds(out0_d3) + ds(128) * 65536"
+limit = "out0_d0 * out0_d2 - 1"
+prior_channels = "out0_d1 - 1"
+split_limit = "0x6211c500"
+factor = "0x43118700"
+tiny = "0x00110000"
+big = "0x7e11fc14"
+correction_scale = "0x43117d14"
+guard_lane = "127 * 16777216"
+zero_threshold = "0x7c11f700"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d2", "in0_d1", 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "in1_d1", 128]
+[outputs.out0]
+shape = ["out0_d0", "out0_d2", "out0_d1", 128]
+[scratch.s0]
+shape = [8, 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+s0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+limit = "LR14"
+prior_channels = "LR13"
+guard_lane = "LR15"
+zero_threshold = "CR10"
+split_limit = "CR11"
+factor = "CR12"
+tiny = "CR13"
+big = "CR14"
+correction_scale = "CR15"
+
+[cases.default]
