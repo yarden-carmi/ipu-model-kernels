@@ -69,9 +69,9 @@
  {{ at('LR10') }}
  {{ norm_products([3,4,5],label) }}
 {% endmacro %}
-{% macro squares(ds,prefetch_eps=false,first=false) %}
+{% macro squares(ds,prefetch_eps=false) %}
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ; ADD LR8 LR9 CR1 ;;
- MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; LD.MULT R1 LR8 {{ cr.tmp }} ; INC LR9 1 ;;
+ MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; LD.MULT R1 LR8 {{ cr.tmp }} ; INC LR9 1 ;;
  // Reuse high in the cyclic slot and low in R1 for both cross terms.
  {% for i in range(2) %}
  MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ ds }}{% if loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
@@ -90,7 +90,6 @@
 {% endmacro %}
 {% macro coeff() %}LD.MULT.CYCLIC LR5 {{ cr.coeff }} LR0 ; INC LR5 1{% endmacro %}
 {% macro kchunk(limit,label,full_chunk=false) %}
- LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ;;
  {% if not full_chunk %}
  BEQ LR10 {{ limit }} {{ label }}_last ;;
  SET LR1 {{ limit }} ;;
@@ -125,13 +124,13 @@ row:
 gemm_tile:
  SET LR7 LR2 ; {{ coeff() }} ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; {{ coeff() }} ;;
- SET LR8 LR14 ;;
+ SET LR8 LR14 ; SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
  BEQ LR8 CR0 gemm_last_chunk ;;
-gemm_full_chunk:
-  {% for i in range(8) %}
+   {% for i in range(8) %}
   {{ kchunk('LR11','gemm_full_mac_' ~ i,true) }}
-  {% if not loop.last %}BEQ LR8 CR0 gemm_last_chunk ;;
-  {% else %}BNE LR8 CR0 gemm_full_chunk ;;
+   // The next input row belongs to either the next full chunk or the tail.
+   LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ; {% if not loop.last %}BEQ LR8 CR0 gemm_last_chunk ;;
+   {% else %}BNE LR8 CR0 gemm_full_mac_0 ;;
   {% endif %}
   {% endfor %}
 gemm_last_chunk:
@@ -141,20 +140,14 @@ gemm_last_chunk:
  {{ gelu(full) }}
  SET LR4 LR6 ; B gemm_tile ;;
 gemm_last_tile:
-  {{ gelu(tail) }}
-  LD.MULT R1 LR0 {{ cr.hidden }} ; SET LR5 CR1 ;;
-  BGE.S LR5 {{ cr.tiles }} sum_first_tail ;;
-  MULT.VE LR3 CR1 0 LR0 {{ full }} {{ oq }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT R1 LR5 {{ cr.hidden }} ;;
+ {{ gelu(tail) }}
+  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR5 CR0 ; LD.MULT R1 LR0 {{ cr.hidden }} ;;
  sum:
   INC LR5 1 ;;
   BGE.S LR5 {{ cr.tiles }} sum_tail ;;
   MULT.VE LR3 CR1 0 LR0 {{ full }} {{ oq }} ; AGG.SUM LR0 {{ full }} ; LD.MULT R1 LR5 {{ cr.hidden }} ; B sum ;;
 sum_tail:
-  MULT.VE LR3 CR1 0 LR0 {{ full }} {{ oq }} ; AGG.SUM LR0 {{ tail }} ;;
-  B sum_done ;;
-sum_first_tail:
-  MULT.VE LR3 CR1 0 LR0 {{ full }} {{ oq }} ; AGG.SUM.FIRST LR0 {{ tail }} ;;
-sum_done:
+ MULT.VE LR3 CR1 0 LR0 {{ full }} {{ oq }} ; AGG.SUM LR0 {{ tail }} ;;
  {{ average('mean') }}{{ save(6,3) }}
  // Cache all three broadcast mean parts across the centering loop.
  ADD LR6 LR3 LR3 ; DEC LR1 3 ; SET LR9 CR0 ;;
@@ -178,23 +171,17 @@ center_subtract:
  {{ split('LR9',2) }}
  INC LR9 1 ; INC LR5 1 ;;
  BLT.S LR5 {{ cr.tiles }} center ;;
-  {{ at('LR9',32) }}
-  SET LR5 CR1 ;;
-  BGE.S LR5 {{ cr.tiles }} variance_first_tail ;;
-  {{ squares(full,first=true) }}
-  INC LR5 1 ;;
-  BGE.S LR5 {{ cr.tiles }} variance_tail ;;
+ {{ vec(first=true,s='CR0') }}
+ {{ at('LR9',32) }}
+ SET LR5 CR1 ;;
+ BGE.S LR5 {{ cr.tiles }} variance_tail ;;
 variance:
  {{ squares(full) }}
  INC LR5 1 ;;
  BLT.S LR5 {{ cr.tiles }} variance ;;
 variance_tail:
  // Mean left LR10 at epsilon. Fetch it into R1 during the final square.
-  {{ squares(tail,true) }}
-  B variance_done ;;
-variance_first_tail:
-  {{ squares(tail,true,true) }}
-variance_done:
+ {{ squares(tail,true) }}
  {{ average('var') }}
  {{ vec(ra='LR3') }}
  {{ at('LR1',12) }}
@@ -203,7 +190,8 @@ variance_done:
 // Newton refinement: y <- 1.5*y - 0.5*v*y^3.
  // The seed has one stored part. Reuse its cyclic row for y² and y·(v·y²),
  // rather than staging a zero residual and reloading it in each product.
- {{ at('LR1',12) }}
+ // The variance split left LR1 on part 11, immediately before the seed.
+ INC LR1 1 ;;
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
  MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
  {{ save(14) }}
