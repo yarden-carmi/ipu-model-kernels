@@ -10,7 +10,7 @@
 // those tiles so one plane can preserve mixed-scale input rows.
 {% set tile_ds = cr.tail ~ '.L' if direct else 'CR15.L' %}
 {% set pieces = 1 if direct else (3 if S >= 128 else 2) %}
-{% set main_qf = cr.tail ~ '.H' if direct else cr.qf_in0 ~ '.L' %}
+{% set main_qf = cr.qf_in0 ~ '.L' %}
 {% set rem_qf = cr.tail ~ '.H' %}
 {% set limit = 'LR9' if direct else 'LR12' %}
 {% macro move(reg, n) %}
