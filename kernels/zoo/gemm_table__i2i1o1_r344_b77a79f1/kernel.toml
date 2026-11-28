@@ -82,12 +82,13 @@ default = 8
 
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-periodic = "max(0, 1 - max(in0_d2 - 192, 192 - in0_d2)) * (max(0, 1 - max(m % 192 - 64, 64 - m % 192)) + max(0, 1 - max(m % 192 - 128, 128 - m % 192))) * (1 - min(1, k % 24)) * (1 - min(1, n % 128))"
+periodic = "max(0, 1 - max(in0_d2 - 192, 192 - in0_d2)) * (max(0, 1 - max(m % 192 - 64, 64 - m % 192)) + max(0, 1 - max(m % 192 - 128, 128 - m % 192))) * (1 - min(1, k % 24)) * (1 - min(1, n % 128)) * (1 - min(1, m % 128))"
 tiles = "ceil((n + n % 128) / 128)"
-stride = "(m // in0_d2) * chunks"
+stride = "(1 - periodic) * (m // in0_d2) * chunks + periodic * ds(64)"
+lane_or_indices_lo = "(1 - periodic) * in0_d2 + periodic * 50462976"
 full = "ds(128)"
 tail = "ds(1 + (out0_d1 - 1) % 128)"
-skip_tail = "ds(1 + (n - 1) % 128)"
+skip_tail = "(1 - periodic) * ds(1 + (n - 1) % 128) + periodic * 117835012"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks", 128]
@@ -102,7 +103,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [scratch.tmp]
-shape = [2, 128]
+shape = ["2 * (1 - periodic) + periodic * (m // 8) * (k // 8)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
@@ -118,7 +119,7 @@ qf_in1 = "CR9"
 qf_out0 = "CR10"
 full = "CR11"
 tail = "CR12"
-in0_d2 = "CR13"
+lane_or_indices_lo = "CR13"
 stride = "CR14"
 skip_tail = "CR15"
 m = "LR9"
