@@ -1,6 +1,6 @@
 {% set full = cr.work ~ '.L' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set q = cr.work ~ '.H' %}
+{% set q = cr.qf_in0 ~ '.L' %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% macro at(r,n=0) %}
