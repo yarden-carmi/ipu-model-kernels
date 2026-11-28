@@ -68,18 +68,17 @@ default = 64
 
 [derived]
 pack = "1 + (128 // in0_d3 - 1) * (1 - min(1, in0_d2 % (128 // in0_d3)))"
-chunks = "ceil(in0_d3 / 128)"
-plane_rows = "ceil(in0_d2 / pack) * chunks"
-rows = "in0_d0 * in0_d1 * plane_rows"
-last_row = "plane_rows - 1"
-penultimate_row = "plane_rows - 2"
-tail = "ds(min(in0_d3 * pack, 128))"
+rows = "numel // (in0_d3 * pack)"
+period = "inner // (in0_d3 * pack)"
+last_row = "period - 1"
+penultimate_row = "period - 2"
+tail = "ds(out0_d3 * pack)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["plane_rows", 128]
+shape = ["period", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
