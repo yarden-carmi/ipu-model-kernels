@@ -1,0 +1,61 @@
+[kernel]
+op = "binary_mul_col"
+formats = ["e1"]
+
+[params.broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.inner]
+type = "int"
+default = 576
+[params.numel]
+type = "int"
+default = 28224
+[params.in0_d2]
+type = "int"
+default = 7
+[params.in0_d3]
+type = "int"
+default = 7
+
+[derived]
+pack = "min(in0_d2, 128 // in0_d3)"
+rows = "in0_d2 * ((inner + pack - 1) // pack)"
+chunks = "in0_d3 // 7"
+full = "ds(pack * in0_d3)"
+last = "ds(((inner - 1) % pack + 1) * in0_d3)"
+map_low = "33619968"
+map_high = "100992003"
+height = "in0_d2"
+
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["rows", 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+inner = "CR7"
+pack = "CR8"
+height = "CR9"
+chunks = "CR10"
+full = "CR11"
+last = "CR12"
+map_low = "CR13"
+map_high = "CR14"
+
+[cases.default]
+numel = 28224
