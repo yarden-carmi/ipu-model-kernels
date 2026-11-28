@@ -1,5 +1,6 @@
 {% macro loadcoef() %}LD.MULT R0 LR8 {{ cr.coeff }} ; INC LR8 1{% endmacro %}
-{% macro loadinput() %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.chunks }}{% endmacro %}
+{# Use the fork's unit-stride input walk when each channel occupies one row. #}
+{% macro loadinput() %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; {% if chunks == 1 %}INC LR2 1{% else %}ADD LR2 LR2 {{ cr.chunks }}{% endif %}{% endmacro %}
 {% macro product() %}MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
 {% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1{% endmacro %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR1 CR0 ;;
@@ -7,10 +8,15 @@
 tile:
     SET LR5 CR0 ; SET LR9 {{ cr.n }} ;;
 channel:
+{% if chunks == 1 %}
+    SET LR8 LR5 ; SET LR2 LR1 ; SET LR4 {{ cr.k }} ;;
+    DEC LR8 1 ; DEC LR2 1 ;;
+{% else %}
     SET LR6 LR1 ; SET LR7 {{ cr.chunks }} ;;
 chunk:
     SET LR8 LR5 ; SUB LR2 LR6 {{ cr.chunks }} ; SET LR4 {{ cr.k }} ;;
     DEC LR8 1 ;;
+{% endif %}
     {{ loadcoef() }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ loadcoef() }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ loadinput() }} ;;
