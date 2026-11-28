@@ -90,7 +90,6 @@
 {% endmacro %}
 {% macro coeff() %}LD.MULT.CYCLIC LR5 {{ cr.coeff }} LR0 ; INC LR5 1{% endmacro %}
 {% macro kchunk(limit,label,full_chunk=false) %}
- LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ;;
  {% if not full_chunk %}
  BEQ LR10 {{ limit }} {{ label }}_last ;;
  SET LR1 {{ limit }} ;;
@@ -125,13 +124,13 @@ row:
 gemm_tile:
  SET LR7 LR2 ; {{ coeff() }} ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; {{ coeff() }} ;;
- SET LR8 LR14 ;;
+ SET LR8 LR14 ; SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
  BEQ LR8 CR0 gemm_last_chunk ;;
-gemm_full_chunk:
-  {% for i in range(8) %}
+   {% for i in range(8) %}
   {{ kchunk('LR11','gemm_full_mac_' ~ i,true) }}
-  {% if not loop.last %}BEQ LR8 CR0 gemm_last_chunk ;;
-  {% else %}BNE LR8 CR0 gemm_full_chunk ;;
+   // The next input row belongs to either the next full chunk or the tail.
+   LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ; {% if not loop.last %}BEQ LR8 CR0 gemm_last_chunk ;;
+   {% else %}BNE LR8 CR0 gemm_full_mac_0 ;;
   {% endif %}
   {% endfor %}
 gemm_last_chunk:
