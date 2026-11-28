@@ -152,8 +152,7 @@ sum_tail:
  {{ average('mean') }}{{ save(6,3) }}
  // Cache all three broadcast mean parts across the centering loop.
  ADD LR6 LR3 LR3 ; DEC LR1 3 ; SET LR9 CR0 ;;
- INC LR9 32 ;;
- LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; INC LR1 1 ;;
+ LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; INC LR1 1 ; INC LR9 32 ;;
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR6 ; INC LR1 1 ;;
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ; INC LR1 1 ; SET LR5 CR0 ;;
  // R1 still holds the last tile. Reuse it after centering earlier tiles.
@@ -172,9 +171,8 @@ center_subtract:
  {{ split('LR9',2) }}
  INC LR9 1 ; INC LR5 1 ;;
  BLT.S LR5 {{ cr.tiles }} center ;;
- {{ vec(first=true,s='CR0') }}
- {{ at('LR9',32) }}
- SET LR5 CR1 ;;
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR9 CR0 ; SET LR5 CR1 ;;
+ INC LR9 32 ;;
  BGE.S LR5 {{ cr.tiles }} variance_tail ;;
 variance:
  {{ squares(full) }}
@@ -225,7 +223,7 @@ normalize:
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  INC LR9 1 ;;
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
-  INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
+ INC LR9 1 ; SET LR8 LR1 ; DEC LR1 2 ;;
    // R0 still contains the middle affine-scale part from split. Consume
    // it for both centered parts before loading the high and low parts.
    {% for n in range(3) %}
