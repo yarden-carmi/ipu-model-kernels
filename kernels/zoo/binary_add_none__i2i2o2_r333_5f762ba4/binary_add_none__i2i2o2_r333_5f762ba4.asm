@@ -5,7 +5,11 @@
 {% set V = (C + 127) // 128 %}
 {% set P = C // 8 %}
 {% set T = D // 8 %}
+{% set direct = D == 192 %}
 {% set pieces = 3 if S >= 128 else 2 %}
+{% set main_qf = cr.qf_in0 ~ '.L' %}
+{% set rem_qf = cr.tail ~ '.H' %}
+{% set limit = 'LR9' if direct else 'LR12' %}
 {% macro move(reg, n) %}
 {% for i in range((n if n >= 0 else -n) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{ reg }} 255 ;;
@@ -20,10 +24,10 @@
 // Gather eight adjacent storage offsets for each group of eight channels.
 group:
     SET LR6 LR10 ; SET LR8 CR0 ;;
-    SET LR12 CR0 ; SET LR15 CR0 ; SET LR14 {{ cr.seq_lo }} ;;
+    SET {{ limit }} CR0 ; SET LR15 CR0 ; SET LR14 {{ cr.seq_lo }} ;;
     ADDBI LRD14 40 ;;
     SET LR15 CR0 ;;
-    INC LR12 {{ T - 1 }} ; SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }} ;;
+    INC {{ limit }} {{ T - 1 }} ; SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }} ;;
 {% for p in range(P - 1) %}
     BEQ LR1 LR15 prime_{{ p }} ; INC LR15 1 ;;
 {% endfor %}
@@ -50,17 +54,17 @@ gather_{{ p }}:
     {% set drainstep = (next + S) // C * V - next // 128 %}
     {{ gather_pick() }}
     {% if drainshift %}ADDBI LRD2 {{ drainshift }} ;{% endif %} ADDBI LRD4 8 ;
-    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_in0 }}.L {{ cr.tiles }} LR8 ;
+    ACTIVATE.QUANTIZE identity CR15.L {{ main_qf }} {{ cr.tiles }} LR8 ;
     {{ move('LR6', drainstep) }} NOP ;;
     LD.MULT R0 LR8 {{ cr.tiles }} ; SET LR13 LR8 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.SUB ;
-    INC LR13 {{ T }} ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.tail }}.H {{ cr.tiles }} LR13 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ main_qf }} ; ACC.SUB ;
+    INC LR13 {{ T }} ; ACTIVATE.QUANTIZE identity CR15.L {{ rem_qf }} {{ cr.tiles }} LR13 ;;
 {% if pieces == 3 %}
     LD.MULT R0 LR13 {{ cr.tiles }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.tail }}.H ; ACC.SUB ;
     INC LR13 {{ T }} ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.tail }}.H {{ cr.tiles }} LR13 ;;
 {% endif %}
-    BLT.S LR8 LR12 prime_{{ after // 8 }} ; INC LR8 1 ; SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }} ;;
+    BLT.S LR8 {{ limit }} prime_{{ after // 8 }} ; INC LR8 1 ; SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }} ;;
     B unpack ;;
 {% endfor %}
 
@@ -81,16 +85,16 @@ gather_{{ p }}:
     INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ mask }} {{ cr.tail }}.H {{ cr.tiles }} LR6 ;
     {{ preload(-T - count + 1) }} ;;
 {% endif %}
-    {{ transpose(count, cr.tail ~ '.H') }}
-    {% if pieces == 3 %}DEC LR6 1 ;{% endif %} ACTIVATE.QUANTIZE identity {{ mask }} {{ cr.tail }}.H {{ cr.tiles }} LR6 ;
+    {{ transpose(count, rem_qf) }}
+    {% if pieces == 3 %}DEC LR6 1 ;{% endif %} ACTIVATE.QUANTIZE identity {{ mask }} {{ rem_qf }} {{ cr.tiles }} LR6 ;
     {{ preload(-T - count + 1) }} ;;
-    {{ transpose(count, cr.qf_in0 ~ '.L') }}
+    {{ transpose(count, main_qf) }}
     LD.MULT R0 LR6 {{ cr.tiles }} ;;
 {% if pieces == 3 %}
     MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.tail }}.H ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.tiles }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.tail }}.H ; ACC.ADD ; DEC LR6 1 ; LD.MULT R0 LR13 {{ cr.in1 }} ;;
 {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.tail }}.H ; ACC.ADD ; LD.MULT R0 LR13 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ rem_qf }} ; ACC.ADD ; LD.MULT R0 LR13 {{ cr.in1 }} ;;
 {% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ADD LR7 LR13 LR13 ;;
     ADD LR7 LR7 LR13 ;;
@@ -105,6 +109,75 @@ gather_{{ p }}:
 
 unpack:
     SET LR2 {{ cr.stride_lo }} ; SET LR3 {{ cr.stride_hi }} ; SET LR13 LR11 ;;
+{% if direct %}
+// Produce A[0:128], A[128:192] + B[0:64] (disjoint lanes),
+// and B[64:192] directly, without quantized intermediate sums.
+{% macro segment(start, count, plane, tag, first) %}
+    {% if start + plane * T %}INC LR8 {{ start + plane * T }} ;{% endif %}
+    LD.MULT R0 LR8 {{ cr.tiles }} ;;
+    {% for i in range(count) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ main_qf if plane == 0 else rem_qf }} ; ACC.RESHAPE LRD2 LRD4 0 ;
+    {% if first and loop.first %}SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }} ;{% else %}ADDBI LRD4 8 ;{% endif %}
+    {% if not loop.last %}INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tiles }} ;;{% endif %}
+    {% endfor %}
+{% endmacro %}
+{% macro lhs(tag, start) %}
+    {% for plane in range(pieces - 1, -1, -1) %}
+        {% if tag == 'middle' and not loop.first %}ADDBI LRD2 -4 ;{% endif %}
+        {{ segment(start, 8 if tag == 'middle' else 16, plane, tag, true) }}
+        {% if tag == 'middle' %}
+            {% if plane %}ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ rem_qf }} {{ cr.tiles }} LR6 ;{% endif %}
+            SET LR8 CR0 ;;
+            ADDBI LRD2 4 ;
+            {% if plane %}INC LR6 1 ;{% endif %}
+            {{ segment(0, 8, plane, tag, plane != 0) }}
+        {% endif %}
+        {% if plane %}
+            SET LR8 CR0 ; ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if tag == 'middle' else 'CR15.L' }} {{ rem_qf }} {{ cr.tiles }} LR6 ;;
+            INC LR6 1 ;
+        {% else %};;
+        {% endif %}
+    {% endfor %}
+    {% if tag != 'middle' %}DEC LR6 1 ; LD.MULT R0 LR6 {{ cr.tiles }} ;;{% endif %}
+    {% for i in range(pieces - 1) %}
+        {% if tag == 'middle' %}
+            DEC LR6 1 ; LD.MULT R1 LR6 {{ cr.tiles }} ;;
+            DEC LR6 1 ; LD.MULT R0 LR6 {{ cr.tiles }} ;;
+            MULT.VE LR7 CR1 0 LR0 CR15.L {{ rem_qf }} ; ACC.ADD ;;
+        {% endif %}
+        MULT.VE LR0 CR1 0 LR0 CR15.L {{ rem_qf }} ; ACC.ADD ;
+        {% if not loop.last and tag != 'middle' %}DEC LR6 1 ; LD.MULT R0 LR6 {{ cr.tiles }} ;;
+        {% elif loop.last %}LD.MULT R0 {{ 'LR0 ' ~ cr.sums if tag == 'middle' else 'LR13 ' ~ cr.in1 }} ; SET LR8 CR0 ;;
+        {% else %};;{% endif %}
+    {% endfor %}
+{% endmacro %}
+{% macro store_pair_row() %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ;
+{% endmacro %}
+    SET LR9 LR12 ; SET LR15 CR0 ; SET LR6 CR0 ;;
+    INC LR15 4 ; INC LR6 {{ 3 * T }} ; SET LR7 CR0 ;;
+    INC LR7 64 ; SET LR8 CR0 ;;
+packed_pair:
+    {{ lhs('head', 0) }}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR13 1 ;
+    {{ store_pair_row() }}
+    LD.MULT R0 LR13 {{ cr.in1 }} ;;
+    // Clear the input tail's padding before using it in both RHS windows.
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_in1 }}.L {{ cr.sums }} LR0 ;;
+    {{ lhs('middle', 16) }}
+    INC LR13 1 ; LD.MULT R1 LR13 {{ cr.in1 }} ;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    MULT.VE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;
+    {{ store_pair_row() }}
+    {{ lhs('last', 8) }}
+    INC LR13 1 ; LD.MULT R1 LR13 {{ cr.in1 }} ; ADDBI LRD2 -3 ;;
+    MULT.VE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;
+    {{ store_pair_row() }} DEC LR15 1 ;;
+    BEQ LR15 CR0 group_done ;;
+    {{ move('LR13', out0_d1 * 2 - 3) }} {{ move('LR9', out0_d1 * 3 // 2 - 3) }} B packed_pair ;;
+{% else %}
     SET LR9 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
     INC LR14 7 ; INC LR15 3 ; SET LR6 CR0 ;;
     SET LR8 CR0 ;;
@@ -121,54 +194,17 @@ position:
     {{ move('LR13', out0_d1 * W - (W - 1)) }} B position ;;
 wrap_batch:
     {{ move('LR13', 1 - 3 * out0_d1 * W) }} B position ;;
+{% endif %}
 group_done:
-    SET LR12 CR0 ; SET LR14 CR0 ;;
-    INC LR12 {{ P - 1 }} ; {{ move('LR14', (out0_d1 - 2) * W) }} NOP ;;
+    SET {{ limit }} CR0 ; SET LR14 CR0 ;;
+    INC {{ limit }} {{ P - 1 }} ; {{ move('LR14', (out0_d1 - 2) * W) }} NOP ;;
     BEQ LR11 LR14 finish ; INC LR11 {{ 2 * W }} ;;
-    BEQ LR1 LR12 wrap_origin ; INC LR1 1 ;;
+    BEQ LR1 {{ limit }} wrap_origin ; INC LR1 1 ; {% if direct %}INC LR12 3 ;{% endif %} ;;
     B group ;;
 wrap_origin:
     SET LR1 CR0 ; INC LR10 {{ V }} ; B group ;;
 finish:
-{% if D == 192 %}
-// Each pair of tokens yields three rows: A[0:128], A[128:192]
-// followed by B[0:64], then B[64:192]. The padded A tail and
-// a shifted B head are disjoint; retain all residual planes when mixing.
-{% macro packed192_merge(base, other, offset, first, planes) %}
-    LD.MULT R0 {{ base }} {{ cr.sums }} ;;
-{% for plane in range(planes) %}
-    {% if other %}LD.MULT R1 {{ other }} {{ cr.sums }} ;;{% endif %}
-    MULT.VE {{ offset }} CR1 0 LR0 CR15.L {{ cr.qf_out0 ~ '.L' if plane == 0 else cr.tail ~ '.H' }} ; {{ 'ACC.ADD.FIRST' if first and plane == 0 else 'ACC.ADD' }} ;
-    {% if base != 'LR0' %}INC {{ base }} 1 ;{% endif %}
-    {% if other %}INC {{ other }} 1 ;{% endif %}
-    {% if not loop.last and base != 'LR0' %}LD.MULT R0 {{ base }} {{ cr.sums }} ;{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-{% macro packed192_store() %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;
-{% endmacro %}
-    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE identity CR15.L {{ cr.tail }}.H {{ cr.sums }} LR0 ;;
-    SET LR1 CR0 ; SET LR10 CR1 ; SET LR11 CR0 ;;
-    SET LR9 CR0 ; INC LR11 64 ;;
-    {{ move('LR9', 4 * out0_d1 * D // 128 - 1) }} NOP ;;
-packed192:
-    SET LR2 LR10 ;;
-    {{ packed192_merge('LR2', '', 'LR0', true, 1 if act_out0 | default('identity') == 'identity' else 3) }}
-    {{ packed192_store() }}
-    SET LR2 LR10 ;;
-    INC LR2 3 ;;
-    {{ packed192_merge('LR2', '', 'LR0', true, 3) }}
-    SET LR3 LR2 ;;
-    {{ packed192_merge('LR0', 'LR3', 'LR11', false, 3) }}
-    {{ packed192_store() }}
-    SET LR3 LR2 ;;
-    INC LR3 3 ;;
-    {{ packed192_merge('LR2', 'LR3', 'LR11', true, 3) }}
-    {{ packed192_store() }}
-    INC LR10 12 ; BLT.S LR1 LR9 packed192 ;;
-{% else %}
+{% if not direct %}
     MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
     ACTIVATE.QUANTIZE identity CR15.L {{ cr.tail }}.H {{ cr.sums }} LR0 ;
     SET LR1 CR0 ; SET LR10 CR1 ; SET LR11 CR0 ;;

@@ -34,7 +34,7 @@ range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 [scratch.tiles]
-shape = ["3 * (out0_d2 // 8) + 2", 128]
+shape = ["3 * (out0_d2 // 8) + 4", 128]
 [scratch.sums]
 shape = ["out0_d0 * out0_d1 * width * 3 + 1", 128]
 
