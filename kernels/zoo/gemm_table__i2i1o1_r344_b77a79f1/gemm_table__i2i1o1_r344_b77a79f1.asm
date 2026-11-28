@@ -16,6 +16,7 @@
 {% endif %}
 {% set grouped = schedule.period and k % schedule.period == 0 %}
 {% set packed = in0_d2 == 240 and m == 64 and k % 15 == 0 and k <= 240 %}
+{% set selective = in0_d2 == 144 and m % in0_d2 and m >= in0_d2 %}
 {% macro fetch() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0{% endmacro %}
 {% macro mac(src, accum='ADD') %}
     MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ accum }}
@@ -55,7 +56,7 @@ gather_period_{{ phase }}:
 {% for tap in range(3) %}
     LD.MULT R0 LR5 {{ cr.tmp }} ; INC LR5 1 ; SET LR12 LR7 ;;
 {% for j in range(8) %}
-{% set split = tap == 2 or (tap == 1 and j == 3) %}
+{% set split = (tap == 2 and j != 0) or (tap == 1 and j == 3) %}
 {% set last = tap == 2 and loop.last %}
     {{ mac('LR12') }} ; {{ fetch() }}{% if not loop.first %} ; INC LR12 8{% endif %} ;;
 {% if split %}
@@ -163,6 +164,10 @@ compact_next:
     LD.LUT {{ i }} {{ cr.lut }} LR11 ;;
     INC LR11 1 ;;
 {% endfor %}
+{% if selective %}
+    SET LR14 CR0 ;;
+    INC LR14 128 ;;
+{% endif %}
 pixel:
 {% if skipfull %}
     SET LR10 CR0 ;;
@@ -233,10 +238,16 @@ channel_reuse:
 {% endif %}
 {% else %}
 channel:
-{% if chunks == 2 %}
+{% if chunks == 2 and not selective %}
     ADD LR8 LR5 CR1 ; LD.MULT R1 LR8 {{ cr.in0 }} ;;
 {% endif %}
+{% if selective %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; DEC LR10 1 ; SET LR12 LR6 ; ADD LR8 LR5 CR1 ; BLT.S LR6 LR14 channel_low ;;
+    LD.MULT R1 LR8 {{ cr.in0 }} ;;
+channel_low:
+{% else %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; DEC LR10 1 {% if m % in0_d2 %}; SET LR12 LR6{% endif %} ;;
+{% endif %}
 {% if m % in0_d2 %}
     # Advance the lane while both coefficient parts still use the saved index.
     {{ mac('LR12') }} ; {{ fetch() }} ; INC LR6 {{ m % in0_d2 }} ; BEQ LR10 CR0 last_channel ;;
