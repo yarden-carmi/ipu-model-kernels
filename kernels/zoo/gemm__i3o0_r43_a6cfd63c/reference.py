@@ -74,4 +74,14 @@ def fold(module, **params):
     folded = weight.new_zeros((n, 256))
     folded[:, 256-k:] = weight[:, order]
     folded[:, 0] = bias
-    return {"w": folded.reshape(-1, 128)}
+    rows = folded.reshape(-1, 128)
+    # Keep the shared-exponent rounding residual in a separate row.
+    _, exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))
+    _, local = torch.frexp(rows.abs())
+    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local, exponent - 2) - 6)
+    high = torch.round(rows / step) * step
+    # Rounding the largest value must not promote the high row's scale.
+    limit = torch.ldexp(torch.full_like(rows, 1.96875), exponent - 1)
+    high = high.clamp(-limit, limit)
+    split = torch.stack((rows[::2], high[1::2], (rows - high)[1::2]), dim=1).reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(split, (0, 0, 0, 1))}

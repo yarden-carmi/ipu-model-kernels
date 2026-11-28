@@ -19,6 +19,3 @@ pack = "d2"
 lanes = 0
 rows = [2, 1]
 pack = "d1"
-
-[format.w]
-format = "e1"

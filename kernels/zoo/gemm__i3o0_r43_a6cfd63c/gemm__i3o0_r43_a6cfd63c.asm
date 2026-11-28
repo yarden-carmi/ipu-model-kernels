@@ -1,7 +1,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set row_bits = 9 %}
 {% set ds = cr.full ~ '.L' %}
-{# Dynamic NX8 reads fixed e1 weights as e1 and selects e1/e2 per scratch row. #}
+{# Use dynamic NX8 during transposition; the dot products use the input format. #}
 {% set sq = cr.full ~ '.H' %}
 {% macro move(src, acc, fmt=sq) %}MULT.VE {{ src }} CR1 0 LR0 {{ ds }} {{ fmt }} ; {{ acc }}{% endmacro %}
 {% macro save(base, ptr) %}ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ base }} {{ ptr }}{% endmacro %}
@@ -79,19 +79,30 @@ compact_{{ t }}_{{ f1 }}_{{ f4 }}:
 {% endfor %}
     DEC LR7 1 ; BNE LR7 CR1 compact ;;
 
-{# Both coefficient chunks are resident before the first MAC. Combine the
-   last MAC with the output store; no intermediate dot-product rounding. #}
-    SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ; SET LR10 LR15 ;;
-    SET LR9 CR0 ; SET LR11 CR0 ;;
+{# Reconstruct the long coefficient chunk from its high part and residual.
+   Fixed e1 scratch rows decode as e1 under the dynamic dot-product QF. #}
+    SET LR6 CR0 ; SET LR7 {{ cr.minusone }} ; SET LR10 LR15 ; LD.MULT R0 LR0 {{ cr.w }} ;;
+coeff_channel:
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.single }}.H {{ cr.b }} LR7 ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ;;
+    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ; MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.single }}.H {{ cr.b }} LR7 ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ; DEC LR10 1 ; BNE LR10 CR1 coeff_channel ;;
+    INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.single }}.H {{ cr.b }} LR7 ;;
+
+{# Cache the first panel row, overlap coefficient loads with compute, and
+   combine the last MAC with the output store. #}
+    SET LR4 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR6 CR0 ; LD.MULT R0 LR0 {{ cr.b }} ;;
+    INC LR4 128 ; SET LR10 LR15 ;;
+    SET LR9 CR0 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.panel }} LR4 ;;
     INC LR9 63 ; INC LR11 253 ;;
 channel:
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ; SET LR2 {{ cr.minusone }} ;;
-    INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }} ;;
 {% macro dot(t) %}
-    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ; SET LR3 LR9 {% if not t %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.panel }} LR0{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ; SET LR3 LR9 {% if not t %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.b }} ; SET LR2 CR0{% else %}; DEC LR10 1{% endif %} ;;
+{% if not t %}
+    MULT.RC.VE LR4 LR3 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR3 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.panel }} LR0 ;;
+{% endif %}
 dot_{{ t }}:
     MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR3 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.panel }} LR0 ; BLT.S LR3 LR11 dot_{{ t }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR3 1 ; INC LR5 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 {% if not t %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.panel }} LR0{% else %}; DEC LR10 1 ; BNE LR10 CR1 channel{% endif %} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR3 1 ; INC LR5 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 {% if not t %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.panel }} LR0{% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.b }} ; BNE LR10 CR0 channel{% endif %} ;;
 {% endmacro %}
     {{ dot(0) }}
     {{ dot(1) }}
@@ -106,16 +117,6 @@ dot_{{ t }}:
 {% endmacro %}
 {# General contiguous merge. Walk the packed input within each batch and
    scatter each scalar dot into its batch-fast output lane. #}
-{# Convert the folded e1 coefficients once to the input format for direct loads. #}
-    SET LR6 {{ cr.minusone }} ; SET LR10 LR15 ; SET LR0 CR0 ;;
-convert_channel:
-    {{ init('LR7', 2 + (k - 1) // 128) }}
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ;;
-convert_row:
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.panel }} LR6 ; DEC LR7 1 ; BEQ LR7 CR0 converted_channel ;;
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ; B convert_row ;;
-converted_channel:
-    DEC LR10 1 ; BNE LR10 CR0 convert_channel ;;
     SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ; SET LR10 LR15 ;;
     SET LR15 CR0 ;;
     INC LR15 127 ;;
@@ -128,8 +129,8 @@ token_general:
     {{ init('LR11',out0_d0) }}
 sample_general:
     SET LR1 LR14 ; SET LR2 LR13 ; SET LR3 LR6 ;;
-    LD.MULT R0 LR3 {{ cr.panel }} ; INC LR3 1 ; SET LR7 {{ cr.inner }} ; SET LR4 {{ cr.minusone }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.SUM.FIRST LR8 {{ cr.single }}.L ; LD.MULT R0 LR3 {{ cr.panel }} ;;
+    LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ; SET LR7 {{ cr.inner }} ; SET LR4 {{ cr.minusone }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.SUM.FIRST LR8 {{ cr.single }}.L ; LD.MULT R0 LR3 {{ cr.w }} ;;
 scalar_general:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR2 LR4 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR8 {{ cr.single }}.L ; INC LR4 1 ; INC LR2 1 ; DEC LR7 1 ;;
@@ -139,7 +140,7 @@ scalar_general:
 input_ready:
     BEQ LR7 CR0 sample_done ;;
     BNE LR4 LR15 scalar_general ;;
-    INC LR3 1 ; LD.MULT R0 LR3 {{ cr.panel }} ; SET LR4 {{ cr.minusone }} ; B scalar_general ;;
+    INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ; SET LR4 {{ cr.minusone }} ; B scalar_general ;;
 sample_done:
     INC LR8 1 ; DEC LR11 1 ; ADD LR14 LR14 {{ cr.batch_rows }} ; BNE LR8 LR15 keep_tile ;;
     INC LR5 1 ; SET LR8 CR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
