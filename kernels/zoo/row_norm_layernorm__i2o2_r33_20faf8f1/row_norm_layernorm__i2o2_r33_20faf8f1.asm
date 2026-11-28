@@ -142,7 +142,6 @@
   SET LR0 {{ cr.c128 }} ; SET LR1 {{ cr.cC }} ; ADD LR8 LR8 LR10 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
    SET LR2 {{ cr.pack_dest }} ; SET LR3 {{ cr.pack_dest }} ; ADDB LRD0 LR9 ;;
    ADD LR3 LR3 LR5 ; ADDBI LRD0 {{ (((p-rotation) % phases)*band) % 128 }} ;;
-   ADDBI LRD2 30 ;;
   pack_stream{{ p }}:
   {% set done = namespace(bumped=false) %}
   {% for i in range(16) %}
