@@ -12,7 +12,6 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.neg_one }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
 {% if gt == 0 or items <= 8 %}
-{# With no internal group padding, only the final row can need a mask. #}
 {% if (items * d3 + 127) // 128 > 1 %}
 group_loop:
 {{ rowpair('CR15.L', true, true, false, cr.row_limit) }}
