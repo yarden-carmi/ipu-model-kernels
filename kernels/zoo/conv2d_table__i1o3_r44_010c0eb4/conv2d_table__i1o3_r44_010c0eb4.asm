@@ -159,27 +159,28 @@ tail_stage:
  SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
  SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
  SET LR15 CR0 ; INC LR11 2 ; INC LR12 3 ;;
- INC LR10 1 ; INC LR15 3 ;;
+ INC LR10 1 ;;
  {{ step('LR13',cin) }}
  {{ step('LR9',100*ic-1) }}
  {{ step('LR14',100*ic) }}
 tail_stage_y:
  SET LR5 LR2 ; SET LR7 CR0 ;;
 tail_stage_x:
- SET LR6 LR5 ; SET LR8 CR0 ; SET LR1 CR0 ;;
-tail_stage_c:
+ SET LR6 LR5 ;;
+ {% for chunk in range((cin+127)//128) %}
+ SET LR1 CR0 ; SET LR15 CR0 ;;
+ INC LR15 {{[128,cin-128*chunk]|min - 1}} ;;
  SET LR4 LR6 ; LD.MULT R0 LR6 {{cr.pad}} ;;
+tail_stage_c_{{chunk}}:
  {% for q in range(4) %}
  MULT.EE LR1 CR1 0 LR0 {{ds}} {{qi}} ; ACC.STRIDE 32 on on {{['LR0','LR10','LR11','LR12'][q]}} ;
  {% if not loop.last %}INC LR4 {{2*ic}} ; LD.MULT R0 LR4 {{cr.pad}} ;
- {% else %}INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR9 ;{% endif %} ;;
+ {% else %}INC LR9 1 ; SET LR4 LR6 ; LD.MULT R0 LR6 {{cr.pad}} ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR9 ;{% endif %} ;;
  {% endfor %}
- INC.MODP2 LR1 CR1 7 ; INC LR8 1 ;;
- BNE LR1 CR0 tail_stage_same ;;
- INC LR6 1 ;;
-tail_stage_same:
- BLT.S LR8 LR13 tail_stage_c ;;
- INC LR5 {{ic}} ; INC LR7 1 ; BLT.S LR7 LR15 tail_stage_x ;;
+ INC LR1 1 ; BLT.S LR1 LR15 tail_stage_c_{{chunk}} ;;
+ {% if not loop.last %}INC LR6 1 ;;{% endif %}
+ {% endfor %}
+ INC LR5 {{ic}} ; INC LR7 1 ; BLT.S LR7 LR12 tail_stage_x ;;
  INC LR2 {{10*ic}} ;;
  BLT.S LR2 LR14 tail_stage_y ;;
 
