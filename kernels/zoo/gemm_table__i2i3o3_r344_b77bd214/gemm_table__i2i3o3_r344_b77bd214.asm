@@ -3,7 +3,8 @@
 {% set blocks = (m + 127) // 128 %}
 {% set first_blocks = blocks if blocks <= 256 else 256 %}
 {% set tail = (m - 1) % 128 + 1 %}
-{% set chunks = (k + 127) // 128 %}
+{% set groups = (k + 15) // 16 %}
+{% set activation = 'generic' if act_out0 == 'silu' else act_out0 %}
 {% set segment = 16 if m % 16 == 0 and width % 16 == 0 else 8 %}
 {% macro scatter8(advance, advance_source=advance, extra='') %}
     MULT.RC.VE LR7 CR1 0 LR6 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 {% if advance %}; ADDBI LRD2 8{% endif %}{% if advance_source %}; INC LR7 8{% endif %}{{ extra }} ;;
@@ -108,43 +109,45 @@ copy:
 {% endif %}
     ADD LR14 LR14 LR14 ; DEC LR9 1 ;;
     DEC LR14 1 ;;
-
-{% macro mac() %}
-    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; ADD LR4 LR4 LR15
+    SET LR13 CR0 ;;
+    INC LR13 128 ;;
+{% macro advance(last, more) -%}
+    {%- if not last or more %} ; ADD LR4 LR4 LR15 ; LD.MULT.CYCLIC LR4 {{ cr.stage }} LR0{% endif %}
 {%- endmacro %}
-{% macro chunk(count, label) %}
-    LD.MULT R0 LR5 {{ cr.coeff }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.stage }} LR0 ; INC LR5 1 ; DEC LR6 1 {% if count > 3 %}; INC LR7 {{ count - 3 }} {% elif count == 2 %}; DEC LR7 1 {% endif %} ;;
-{% if count > 1 %}
-{{ label }}:
-    {{ mac() }} ; LD.MULT.CYCLIC LR4 {{ cr.stage }} LR0 ; BLT.S LR6 LR7 {{ label }} ;;
+{% macro group(count, more) %}
+{# Hold the spatial vector across both products. The coarse MAC can load
+   coefficients while the residual MAC prefetches the next spatial vector. #}
+{% for tap in range(count) %}
+{% set split = m % 128 != 0 or tap < 12 %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    {%- if loop.first %} ; SET LR6 CR0 ; INC LR5 1 ; LD.MULT R1 LR5 {{ cr.coeff }}{% else %} ; INC LR6 1{% endif %}
+    {%- if loop.last and more and split %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.coeff }}{% endif %}
+    {%- if not split %}{{ advance(loop.last, more) }}{% endif %} ;;
+{% if split %}
+    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    {%- if loop.first %} ; SET LR7 LR13{% else %} ; INC LR7 1{% endif %}{{ advance(loop.last, more) }}{% if loop.last and more %} ; DEC LR8 1 ; BNE LR8 CR1 reduce_groups{% endif %} ;;
+{% elif loop.last and more %}
+    INC LR5 1 ; LD.MULT R0 LR5 {{ cr.coeff }} ; DEC LR8 1 ; BNE LR8 CR1 reduce_groups ;;
 {% endif %}
-    {{ mac() }} ;;
+{% endfor %}
 {% endmacro %}
 channel:
-    SET LR3 LR2 ; SET LR11 CR0 ; SET LR12 LR15 ;;
-    INC LR3 {{ 2 * chunks }} ;;
+    SET LR11 CR0 ; SET LR12 LR15 ;;
 block:
-    LD.MULT R0 LR3 {{ cr.coeff }} ; SET LR4 LR11 ; SET LR5 LR2 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% for part in range(2) %}
-{% if part %}
-    SET LR4 LR11 ;;
+    LD.MULT R0 LR2 {{ cr.coeff }} ; SET LR4 LR11 ; SET LR5 LR2 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.stage }} LR0 ; SET LR8 CR0 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.coeff }} {% if groups > 1 %}; INC LR8 {{ groups - 1 }}{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.coeff }} ; SET LR6 CR0 ;;
+{% if groups > 1 %}
+reduce_groups:
+    {{ group(16, true) }}
 {% endif %}
-{% if chunks > 1 %}
-    SET LR8 CR0 ;;
-    INC LR8 {{ chunks - 1 }} ;;
-groups_{{ part }}:
-    {{ chunk(128, 'reduce_full_' ~ part) }}
-    DEC LR8 1 ; BNE LR8 CR1 groups_{{ part }} ;;
-{% endif %}
-    {{ chunk((k - 1) % 128 + 1, 'reduce_last_' ~ part) }}
-{% endfor %}
+    {{ group((k - 1) % 16 + 1, false) }}
     DEC LR12 1 ; INC LR11 1 ; BNE LR12 CR1 full_block ;;
-    ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ;;
-    SET LR2 LR3 ; BLT.S LR9 LR14 next_channel ;;
+    ACTIVATE.QUANTIZE {{ activation }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ;;
+    SET LR2 LR5 ; BLT.S LR9 LR14 next_channel ;;
     HALT ;;
 full_block:
-    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ; B block ;;
+    ACTIVATE.QUANTIZE {{ activation }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ; B block ;;
 next_channel:
     INC LR2 1 ; B channel ;;

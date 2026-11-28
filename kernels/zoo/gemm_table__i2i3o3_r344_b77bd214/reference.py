@@ -67,13 +67,22 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     k, n = params["k"], params["n"]
-    scale = module.op1_weight.detach() * torch.rsqrt(module.op1_running_var.detach() + 1e-5)
-    weight = module.op0_weight.detach().reshape(n, k) * scale[:, None]
-    bias = module.op1_bias.detach() - module.op1_running_mean.detach() * scale
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    peak = weight.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30)
-    step = torch.pow(2.0, torch.floor(torch.log2(peak)) - 2)
-    high = torch.round(weight / step) * step
-    low = weight - high
-    bias = torch.nn.functional.pad(bias.reshape(n, 1, 1), (0, 127))
-    return {"coeff": torch.cat((high, low, bias), dim=1).reshape(-1, 128)}
+    scale = module.op1_weight.detach().double() * torch.rsqrt(module.op1_running_var.detach().double() + 1e-5)
+    weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    bias = module.op1_bias.detach() - module.op1_running_mean.detach() * scale if params['bias'] else scale.new_zeros(n)
+
+    def split(rows):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        coarse = torch.round(rows / step) * step
+        return torch.stack((coarse, rows - coarse), dim=-2)
+
+    taps = torch.nn.functional.pad(weight, (0, (-k) % 16)).reshape(n, -1, 16)
+    taps = torch.nn.functional.pad(taps, (0, 112))
+    parts = split(taps)
+    # The aligned path uses one product for the final four taps of each group.
+    if params['m'] % 128 == 0:
+        parts[..., 0, 12:] = taps[..., 12:]
+        parts[..., 1, 12:] = 0
+    biases = split(torch.nn.functional.pad(bias[:, None], (0, 127)))
+    return {'coeff': torch.cat((biases, parts.reshape(n, -1, 128)), dim=1).reshape(-1, 128)}
