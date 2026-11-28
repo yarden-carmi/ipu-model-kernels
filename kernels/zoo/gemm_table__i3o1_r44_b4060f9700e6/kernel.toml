@@ -77,9 +77,10 @@ src_lo = "50462976"
 src_hi = "117835012"
 packed = "(1 - min(1, k % 16)) * (1 - min(1, pixels % 8))"
 resident_panels = "(1 - min(1, max(k - 32, 32 - k))) * min(1, max(0, n - 64)) * (1 - min(1, max(0, n - 128)))"
-center64 = "packed * (1 - min(1, max(k - 64, 64 - k))) * min(1, max(0, n - 64))"
+center64 = "packed * (1 - min(1, min(max(k - 64, 64 - k), max(k - 96, 96 - k) + n % 128))) * min(1, max(0, n - 64))"
 center_full = "center64 * (1 - min(1, n % 128))"
-center_rows = "73"
+center_terms = "k // 16 + 4 * (1 - min(1, max(k - 64, 64 - k)))"
+center_rows = "k + center_terms + 1"
 batch_skip = "(1 - center_full) * (k - 1) * plane + center_full * (pixels * blocks - 1)"
 tail_ds = "(1 - center_full) * ds(n - 128 * (blocks - 1)) + center_full * (blocks - 1) * center_rows"
 loop_k = "k + packed * resident_panels * (pixels - 8 - k) - center64 * (k - 7)"
@@ -100,7 +101,7 @@ range = [0, 0]
 shape = ["m * blocks", 128]
 
 [scratch.panel]
-shape = ["ceil(k / 16) + packed * resident_panels * 3 + center64 * 17 + center_full * (pixels // 8 * 5 - 13)", 128]
+shape = ["ceil(k / 16) + packed * resident_panels * 3 + center64 * 17 + center_full * (pixels // 8 * (k // 16 + 1) + center_terms - k // 16 - 17)", 128]
 
 [abi]
 in0 = "CR2"

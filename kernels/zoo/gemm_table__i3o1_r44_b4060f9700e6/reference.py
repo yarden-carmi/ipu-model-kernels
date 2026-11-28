@@ -94,12 +94,13 @@ def fold(module, **params):
     limit = min(height, 128 // width)
     pixels = width * (1 if height % limit else limit)
     if k % 16 == 0 and pixels % 8 == 0:
-        if k == 64 and n > 64:
+        if (k == 64 or (k == 96 and n % 128 == 0)) and n > 64:
             tiles = []
             for block in range(padded // 128):
                 start = block * (k + 1)
                 taps = rows[start + 1:start + k + 1]
-                shifted, offset = _center_taps(taps.reshape(8, 8, 128))
+                span = 16 if k == 96 else 8
+                shifted, offset = _center_taps(taps.reshape(k // span, span, 128), robust=span == 16)
                 tiles.append(torch.cat((rows[start:start + 1], shifted, offset)))
             return {"coeff": torch.cat(tiles)}
         if k == 32 and 64 < n <= 128:

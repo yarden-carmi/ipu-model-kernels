@@ -75,10 +75,12 @@ narrow_pixel:
 narrow_end:
     HALT ;;
 {% elif center64 %}
-{# Stage sixteen channels for eight pixels per panel row. #}
+{# Stage sixteen channels for eight pixels per panel row, then append the
+   grouped input sums used to restore the folded coefficient offsets. #}
     INC LR1 128 ;;
 center_group:
-{% set chunks = [8] * 8 %}
+{% set chunks = [16] * 6 if k == 96 else [8] * 8 %}
+{% set raw_panels = k // 16 %}
     SET LR2 LR5 ; SET LR11 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     {{ 'DEC LR11 1' if center_full else 'INC LR11 4' }} ;;
 {% for chunk in range(chunks|length) %}
@@ -97,7 +99,7 @@ center_group:
 center_tile:
     SET LR2 LR13 ; SET LR5 LR15 ; SET LR4 LR14 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     ADDB LRD4 LR9 {% if not center_full %}; SUB LR11 LR0 CR1{% endif %} ;;
-{% for panel in range(5) %}
+{% for panel in range(raw_panels + 1) %}
 {% set sums = loop.last %}
 {% for tap in range(chunks|length if sums else 16) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0
@@ -105,14 +107,37 @@ center_tile:
     {% if tap == 1 %}; INC LR11 1{% endif %}
     {% if not center_full and panel == 3 and tap == 14 %}; ADD LR8 LR11 CR1{% endif %}
     {% if not loop.last or not sums %}
-        {% if panel == 3 and loop.last %}; {{ 'SET LR2 CR0' if center_full else 'ADD LR2 LR8 CR1' }} ; LD.MULT R0 LR2 {{ cr.panel }}
+        {% if panel == raw_panels - 1 and loop.last %}; {{ 'SET LR2 CR0' if center_full else 'ADD LR2 LR8 CR1' }} ; LD.MULT R0 LR2 {{ cr.panel }}
         {% elif sums %}; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.panel }}
         {% else %}; ADD LR2 LR2 {{ cr.plane }} ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}
     {% endif %}
     {% if loop.last %}; ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.panel }} LR11{% if sums and center_full %}; INC LR9 8 ; BLT.S LR9 LR8 center_tile{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
-{% if n % 128 == 0 %}
+{% if k == 96 %}
+    SET LR6 CR0 ; DEC LR3 {{ n // 128 - 1 }} ;;
+center96_block:
+    SET LR9 {{ cr.pixels }} ; SET LR11 CR0 ;;
+    INC LR11 {{ chunks|length }} ;;
+center96_tile:
+    SET LR2 CR0 ; SET LR7 LR11 ;;
+center96_pixel:
+    SET LR11 LR7 ; SET LR8 LR6 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
+    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; {{ next_coeff() }} ; SET LR4 LR2 ;;
+{% for panel in range(raw_panels + 1) %}
+    LD.MULT R0 LR11 {{ cr.panel }} {% if panel %}; SET LR4 LR2{% endif %} ;;
+{% for tap in range(16 if panel < raw_panels else chunks|length) %}
+    {{ mac('LR4') }} {% if not loop.first %}; INC LR4 8{% endif %}
+    {% if panel < raw_panels or not loop.last %}; {{ next_coeff() }}{% endif %}
+    {% if loop.last %}{% if panel < raw_panels %}; INC LR11 1{% else %}; ADD LR3 LR3 {{ cr.blocks }} ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_k }} center96_pixel{% endif %}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    DEC LR9 8 ; INC LR11 1 ;;
+    BNE LR9 CR0 center96_tile ;;
+    INC LR6 {{ center_rows }} ; BEQ LR6 {{ cr.tail_ds }} center_cache_end ;;
+    SUB LR3 LR3 {{ cr.batch_skip }} ; B center96_block ;;
+center_cache_end:
+{% elif n % 128 == 0 %}
 {# Keep panel 0 in R0 and alternate the traversal of panels 1–4 in R1.
    Cache a coefficient at each R1 panel boundary so the LOAD slot can
    switch panels without interrupting the MAC stream. #}
@@ -157,7 +182,7 @@ center_cache:
     SET LR8 LR6 ; ADD LR5 LR1 LR1 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
     INC LR8 33 ; ADD LR7 LR5 LR1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR1 ;;
     INC LR8 15 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR5 ;;
-    INC LR8 16 ; INC LR11 8 ; SET LR9 {{ cr.pixels }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR7 ;;
+    INC LR8 16 ; INC LR11 {{ chunks|length }} ; SET LR9 {{ cr.pixels }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR7 ;;
 center_dot_tile:
     SET LR2 CR0 ; LD.MULT R0 LR11 {{ cr.panel }} ;;
     INC LR11 1 ; DEC LR9 8 ; LD.MULT R1 LR11 {{ cr.panel }} ;;
@@ -195,9 +220,17 @@ center_block:
     BNE LR12 CR0 center_group ;;
 {% if center_full %}
     SET LR12 {{ cr.plane }} ;;
+{% if k == 96 %}
+    SET LR2 CR0 ;;
+    INC LR2 {{ k - 1 }} ;;
+center96_skip:
+    ADD LR5 LR5 {{ cr.plane }} ; DEC LR2 1 ; BNE LR2 CR1 center96_skip ;;
+    B center_group ;;
+{% else %}
     {% for part in range(3) %}{% for step in range(21) %}
     ADD LR5 LR5 {{ cr.plane }} {% if part == 2 and loop.last %}; B center_group{% endif %} ;;
     {% endfor %}{% endfor %}
+{% endif %}
 {% else %}
     ADD LR5 LR5 {{ cr.batch_skip }} ; SET LR12 {{ cr.plane }} ; B center_group ;;
 {% endif %}
@@ -267,8 +300,8 @@ gather_end:
     SET LR2 CR0 {% if k == 64 %}; SET LR7 CR0{% endif %} {% if k == 32 and n <= 128 %}; SET LR8 CR1 ; LD.MULT.CYCLIC LR0 {{ cr.coeff }} LR0{% endif %} ;;
     {% if k == 64 %}INC LR7 128 ;;{% endif %}
 {% endif %}
-packed_pixel:
 {% if resident_panels %}
+packed_pixel:
     SET LR8 CR1 ; SET LR4 LR2 ; DEC LR11 1 ; MULT.RC.VE LR7 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
 {% for tap in range(32) %}
     {{ mac('LR4') }} ; {% if tap == 16 %}ADD LR4 LR2 LR6 ;{% elif not loop.first %}INC LR4 8 ;{% endif %}
@@ -282,7 +315,9 @@ packed_pixel:
     {% endif %}
 {% endfor %}
     MULT.RC.VE LR5 LR8 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.panel }} ; {{ store(cr.tail_ds) }} ; INC LR2 1 ; BLT.S LR2 LR1 packed_pixel ;;
+    INC LR9 8 ; BLT.S LR9 {{ cr.loop_k }} packed_tile ;;
 {% else %}
+packed_pixel:
     {% if not (k == 32 and n <= 128) %}SET LR6 {{ cr.blocks }} ; SUB LR8 LR0 CR1 ;;{% endif %}
     {% if not (k == 32 and n <= 128) %}packed_block:{% endif %}
     {% if not (k == 32 and n <= 128) %}SET LR11 CR0 {% if k != 64 %}; SET LR7 {{ cr.loop_k }}{% endif %} ; {{ next_coeff() }} ;;{% endif %}
@@ -324,9 +359,7 @@ packed_store:
     {% if not (k == 32 and n <= 128) %}{{ store(cr.tail_ds) }} ; INC LR2 1 ; BLT.S LR2 LR1 packed_pixel ;;{% endif %}
 {% endif %}
 packed_advance:
-{% if resident_panels %}
-    INC LR9 8 ; BLT.S LR9 {{ cr.loop_k }} packed_tile ;;
-{% else %}
+{% if not resident_panels %}
     INC LR9 8 ;;
     BLT.S LR9 {{ cr.pixels }} packed_tile ;;
 {% endif %}
