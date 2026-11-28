@@ -84,6 +84,7 @@ chunks = "(s0_k - 1) // 128"
 last_k = "(s0_k - 1) % 128"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
+range = [-2, 2]
 [inputs.coeff]
 shape = ["tiles * (s0_k + 1)", 128]
 [inputs.lut]
