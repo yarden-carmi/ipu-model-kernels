@@ -239,6 +239,21 @@ radix_compute:
 block_compute:
  DEC LR14 1 ; SET LR4 CR0 ; SET LR5 CR0 ;;
  INC LR4 128 ; INC LR5 128 ; SET LR1 CR0 ;;
+ INC LR5 128 ; SET LR2 LR12 ; SET LR3 {{ m }} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
+ INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR5 ; DEC LR3 1 ;;
+ LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR11 1 ; BEQ LR3 CR0 medium_final_row ;;
+ {% macro medium_row(tag, prefetch) %}
+ {{tag}}_row:
+ MULT.RC.VE LR4 LR10 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR8 LR1 ; SET LR6 CR0 ; INC LR11 1 ;;
+ MULT.RC.VE LR5 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR10 ; INC LR8 1 ; INC LR6 1 ;;
+ {{tag}}_reduce:
+ MULT.RC.VE LR10 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR10 ; INC LR8 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.kconfig }}.H {{tag}}_reduce ;;
+ MULT.RC.VE LR10 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; {{ output('H') }} ; {% if prefetch %} LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ ast }} ; DEC LR3 1 ; BNE LR3 CR1 {{tag}}_row ; {% endif %} ;;
+ {% endmacro %}
+ {{ medium_row('medium',true) }}
+ {{ medium_row('medium_final',false) }}
+ {# Restore the common tail's next-output and final-query pointers. #}
+ B medium_compute_done ;;
 block_compute_ready:
  INC LR5 128 ; SET LR9 LR11 ; SET LR7 {{ tiles }} ;;
 
@@ -260,6 +275,7 @@ wide_tile:
 {{ wide_row('wide_final',false) }}
  INC LR9 1 ; INC LR1 1 ; DEC LR7 1 ;;
  BNE LR7 CR0 wide_tile ;;
+medium_compute_done:
  INC LR11 1 ; SET LR7 {{ cr.in0_d1 }} ; BEQ LR14 CR0 group_done ;;
  ADD LR7 LR7 {{ cr.in0_d1 }} ;;
  SUB LR7 LR7 LR14 ;;
