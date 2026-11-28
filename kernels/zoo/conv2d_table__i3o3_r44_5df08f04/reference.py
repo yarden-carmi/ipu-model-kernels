@@ -140,10 +140,15 @@ def fold(module, **params):
         for t in range(9):
             if t == 4:
                 continue
-            if t in (0, 1, 4, 7):
-                packed.append(rows[:, :, t + 1])
-            else:
+            if t in (2, 3, 5, 6, 8):
                 packed.extend((hi[:, :, t + 1], remainder[:, :, t + 1]))
+            else:
+                tap = rows[:, :, t + 1].copy()
+                if t % 3 != 1:
+                    magnitude = np.abs(weight.reshape(cout, 9).numpy()[:, t, None])
+                    top = np.exp2(np.frexp(magnitude)[1])
+                    tap[..., 0 if t % 3 == 0 else -1] = np.where(magnitude >= top * (127 / 128), top, 0)
+                packed.append(tap)
         return {'weights': np.stack(packed, axis=2).reshape(-1, 128)}
     if (stride == 1 and w == 64 and gc == 1) or direct128:
         scalar = np.zeros_like(rows[:, :, 0])
