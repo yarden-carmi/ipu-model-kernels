@@ -142,7 +142,9 @@ gemm_last_chunk:
  SET LR4 LR6 ; B gemm_tile ;;
 gemm_last_tile:
  {{ gelu(tail) }}
- SET LR2 LR7 ;;
+ // Step by the physical input row pitch, not the number of K chunks read.
+ SET LR7 {{ cr.work }}.H ;;
+ ADD LR2 LR2 LR7 ;;
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR5 CR0 ; LD.MULT R1 LR0 {{ cr.hidden }} ;;
  sum:
   INC LR5 1 ;;
