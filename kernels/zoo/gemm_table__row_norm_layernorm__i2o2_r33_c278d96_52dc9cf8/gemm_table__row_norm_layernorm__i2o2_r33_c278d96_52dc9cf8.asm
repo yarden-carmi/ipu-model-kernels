@@ -1,6 +1,6 @@
 {% set full = cr.work ~ '.L' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set q = cr.work ~ '.H' %}
+{% set q = cr.qf_norm ~ '.L' %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% macro at(r,n=0) %}
@@ -142,6 +142,7 @@ gemm_last_chunk:
  SET LR4 LR6 ; B gemm_tile ;;
 gemm_last_tile:
  {{ gelu(tail) }}
+ SET LR2 LR7 ;;
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR5 CR0 ; LD.MULT R1 LR0 {{ cr.hidden }} ;;
  sum:
   INC LR5 1 ;;
@@ -242,6 +243,6 @@ normalize:
  INC LR13 1 ; B normalize ;;
 last_output:
  {{ store(tail) }}
- INC LR13 1 ; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR15 1 ;;
+ INC LR13 1 ; DEC LR15 1 ;;
  BNE LR15 CR0 row ;;
  HALT ;;
