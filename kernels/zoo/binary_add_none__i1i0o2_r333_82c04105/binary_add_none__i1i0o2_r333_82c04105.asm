@@ -4,20 +4,27 @@ token:
     SET LR6 CR0 ;;
 chunk:
     SET LR9 CR0 ;;
-gather0:
+{% macro gather0_lane(i) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
     MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.scalar }}.L ; ADD LR5 LR5 {{ cr.row_step }} ;;
 {% if 2 * (in0_d1 % in0_d2) >= in0_d2 %}
-    INC LR4 {{ in0_d1 // in0_d2 + 1 }} ; INC LR9 1 ; BGE.S LR5 CR0 lane0 ;;
+    INC LR4 {{ in0_d1 // in0_d2 + 1 }} ; INC LR9 1 ; BGE.S LR5 CR0 lane0_{{ i }} ;;
     ADD LR5 LR5 {{ cr.rollover }} ; DEC LR4 1 ;;
 {% else %}
-    INC LR4 {{ in0_d1 // in0_d2 }} ; INC LR9 1 ; BLT.S LR5 {{ cr.rollover }} lane0 ;;
+    INC LR4 {{ in0_d1 // in0_d2 }} ; INC LR9 1 ; BLT.S LR5 {{ cr.rollover }} lane0_{{ i }} ;;
     SUB LR5 LR5 {{ cr.rollover }} ; INC LR4 1 ;;
 {% endif %}
-lane0:
-    BLT.S LR4 LR10 lane0_done ;;
+lane0_{{ i }}:
+    BLT.S LR4 LR10 lane0_done_{{ i }} ;;
     DEC LR4 128 ; INC LR5 1 ;;
-lane0_done:
+lane0_done_{{ i }}:
+{% endmacro %}
+gather0:
+    // An output row always has 128 lanes. Check the loop bound once per
+    // 16 lanes while retaining the strided view's per-lane carries.
+{% for i in range(16) %}
+{{ gather0_lane(i) }}
+{% endfor %}
     BLT.S LR9 LR10 gather0 ;;
 gather1_start:
     // The second input is channel-major, so a load one ahead can follow
