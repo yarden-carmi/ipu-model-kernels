@@ -76,8 +76,10 @@ def _fast_weights(weight, bias):
 
 def fold(module, **params):
     if hasattr(module, "weight"):
-        weight = module.weight.double()
-        bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
+        weight = module.weight
+        bias = getattr(module, "bias", None) if params["bias"] else None
+        if bias is None:
+            bias = weight.new_zeros(weight.shape[0])
     else:
         weight = module.op0_weight.double()
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
