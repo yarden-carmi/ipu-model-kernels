@@ -75,6 +75,7 @@ shape = ["out0_d1", "out0_d2", 128]
 input_image = "in0_d1 * in0_d2"
 vertical_step = "stride * in0_d2"
 initial_row = "-padding * in0_d2"
+row_gap = "in0_d2 - 8"
 valid = "ds(out0_d0)"
 [abi]
 in0 = "CR2"
@@ -92,5 +93,5 @@ valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 initial_row = "LR1"
-input_image = "LR15"
+row_gap = "LR15"
 [cases.default]
