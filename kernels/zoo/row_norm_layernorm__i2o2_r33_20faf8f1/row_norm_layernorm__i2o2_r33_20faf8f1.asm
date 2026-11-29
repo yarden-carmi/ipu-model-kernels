@@ -87,9 +87,13 @@
  {% for _ in range(4) %}ADD LR14 LR14 LR14 ;;{% endfor %}
  {% if channels == 192 %}SET LR2 {{ cr.pack_dest }} ;; ADD LR3 LR2 LR14 ;;{% endif %}
  {% endif %}
+ {% if channels == 192 %}SET LR0 {{ cr.c128 }} ; SET LR1 {{ cr.cC }} ; SET LR13 CR0 ;;
+ INC LR13 6 ;;
+ {% endif %}
  flat_tile:
- SET LR4 LR12 ; SET LR8 CR0 ; SET LR0 {{ cr.c128 }} ;;
- SET LR1 {{ cr.cC }} ; INC LR8 {{ channels // (32 if channels == 192 else 16) }} ;;
+ {% if channels == 192 %}SET LR4 LR12 ; SET LR8 LR13 ;;
+ {% else %}SET LR4 LR12 ; SET LR8 CR0 ; SET LR0 {{ cr.c128 }} ;;
+ SET LR1 {{ cr.cC }} ; INC LR8 {{ channels // 16 }} ;;{% endif %}
  ADDB LRD0 LR9 {% if channels == 192 %}; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %} ;;
  {% if rows % 128 %}ADDBI LRD0 64 ;;
  {% endif %}
@@ -113,7 +117,7 @@
  flat_last:
  ADDBI LRD2 2 ; MULT.VE LR7 CR1 0 LR7 CR15.L {{ q }} ; ACC.RESHAPE LRD0 LRD2 0 ; ACTIVATE.QUANTIZE identity CR15.L {{ q }} {{ cr.tmp }} LR10 ;;
  {% endif %}
- INC LR9 8 ;;
+ INC LR9 8 {% if channels == 192 %}; SET LR0 {{ cr.c128 }} ; SET LR1 {{ cr.cC }}{% endif %} ;;
  BNE LR9 LR6 flat_next ;; INC LR12 1 ; SET LR9 CR0 ;;
  flat_next:
  DEC LR11 1 ;;
