@@ -8,7 +8,8 @@
 
 {# Each channel starts with its centre and high weights already loaded.
    The first high product loads the residuals; the last pair pipelines
-   the high weights and centre for the following channel. #}
+   the high weights and centre for the following channel. For two-chunk
+   rows, the horizontal centre tap has no residual (see fold). #}
 {% macro channel_loop(c, name, first, last) %}
  {% set x0 = 0 if c == 0 else 2 %}
  {% set xlast = 2-x0 %}
@@ -32,6 +33,7 @@
 input_channel_{{ c }}_{{ name }}:
  {% for y in range(first, last+1) %}
  {% for x in ([0, 1, 2] if c == 0 else [2, 1, 0]) %}
+ {% set single = chunks == 2 and x == 1 %}
  {% set delta = (3*y+x-(final_tap if y == first else 3*(y-1)+xlast)) if loop.first else (1 if c == 0 else -1) %}
  {% set step = ('INC' if delta > 0 else 'DEC') ~ ' ' %}
  MULT.RC.VE LR{{ x+1 }} LR7 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
@@ -41,8 +43,9 @@ input_channel_{{ c }}_{{ name }}:
    {% elif loop.last and y == last %}
    ADD LR9 LR9 {{ cr.pitch }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ; BEQ LR9 LR11 final_{{ c }}_{{ name }} ;
   {% endif %};;
+ {% if not single %}
  MULT.RC.VE LR{{ x+1 }} LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
- {% if delta %}{{ step }}LR6 {{ delta|abs }} ; {% endif %}
+ {% if delta %}{{ step }}LR6 {{ delta|abs + (1 if chunks == 2 and loop.last else 0) }} ; {% endif %}
    {% if loop.first and chunks == 2 %}
    {{ 'INC' if c == 0 else 'DEC' }} LR10 1 ; LD.MULT.CYCLIC LR10 {{ last_input if c == 0 else cr.in0 }} {{ 'LR4' if c == 0 else 'LR0' }} ;
    {% elif loop.last %}
@@ -51,11 +54,12 @@ input_channel_{{ c }}_{{ name }}:
    {% else %}
    {{ 'SUB LR10 LR9 ' ~ cr.full ~ '.H' if first == 0 else 'SET LR10 LR9' }} ; LD.MULT.CYCLIC LR10 {{ centre }} LR2 ; BEQ LR0 CR0 input_channel_{{ c }}_{{ name }} ;
   {% endif %}
-  {% endif %};;
+   {% endif %};;
+ {% endif %}
  {% endfor %}
  {% endfor %}
  final_{{ c }}_{{ name }}:
- {{ 'INC' if c == 0 else 'DEC' }} LR6 1 ; MULT.RC.VE LR{{ xlast+1 }} LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
+ {{ 'INC' if c == 0 else 'DEC' }} LR6 {{ 2 if chunks == 2 else 1 }} ; MULT.RC.VE LR{{ xlast+1 }} LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
  INC LR14 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail if c == chunks-1 else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; BEQ LR0 CR0 end_{{ c }} ;;
 {% endmacro %}
 

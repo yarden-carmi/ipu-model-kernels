@@ -58,7 +58,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Store nine taps and the bias as a high part and a residual."""
+    """Split taps and bias into high and residual parts, except for wide-row centre taps."""
     weight = module.weight.detach().double()
     cout, cin = weight.shape[:2]
     rows = weight.new_zeros((cout, cin, 128))
@@ -68,6 +68,10 @@ def fold(module, **params):
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent.double() - 6)
     high = rows.sign() * (rows.abs() / step + 0.5).floor().clamp(max=63) * step
+    if params['in0_d3'] > 128:
+        # Keep the full coefficient here: FP32 uses it directly, while NX8
+        # rounds it once on load. The kernel skips the zero residual.
+        high[..., 1:9:3] = rows[..., 1:9:3]
     digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
     # The last high product prefetches one row beyond the final pair.
     return {'weights': torch.cat((rows.new_zeros((1, 128)), digits, rows.new_zeros((1, 128))))}
