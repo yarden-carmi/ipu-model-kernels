@@ -81,24 +81,29 @@ narrow_end:
 center_group:
 {% set chunks = [16] * 6 if k == 96 else [8] * 8 %}
 {% set raw_panels = k // 16 %}
-    SET LR2 LR5 ; SET LR11 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    SET LR2 LR5 ; SET LR11 CR0 ; SET LR13 LR5 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     {{ 'DEC LR11 1' if center_full else 'INC LR11 4' }} ;;
 {% for chunk in range(chunks|length) %}
 {% for tap in range(chunks[chunk]) %}
     {% set end_sum = loop.last %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }}
-    {% if not (chunk == chunks|length - 1 and loop.last) %}; ADD LR2 LR2 {{ cr.plane }} ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}
+    {% if not (chunk == chunks|length - 1 and end_sum) %}; ADD LR2 LR2 {{ cr.plane }} ; LD.MULT R0 LR2 {{ cr.in0 }}{% elif center_full %}; SET LR2 LR13 ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}
     {% if end_sum %}; ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.panel }} LR11 ; INC LR11 1{% endif %} ;;
 {% endfor %}
 {% endfor %}
-    SET LR13 LR5 ; SET LR9 CR0 ;;
 {% if center_full %}
-    SET LR8 {{ cr.pixels }} ;;
-    DEC LR8 8 ;;
-{% endif %}
+    {# Initialize the source lane indices once, then walk them by eight. #}
+    SET LR8 {{ cr.pixels }} ; SET LR4 LR14 ; SET LR5 LR15 ;;
+    DEC LR8 8 ; SET LR9 CR0 ; B center_tile_body ;;
+center_tile:
+    ADDBI LRD4 8 ; SET LR2 LR13 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+center_tile_body:
+{% else %}
+    SET LR9 CR0 ;;
 center_tile:
     SET LR2 LR13 ; SET LR5 LR15 ; SET LR4 LR14 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    ADDB LRD4 LR9 {% if not center_full %}; SUB LR11 LR0 CR1{% endif %} ;;
+    ADDB LRD4 LR9 ; SUB LR11 LR0 CR1 ;;
+{% endif %}
 {% for panel in range(raw_panels + 1) %}
 {% set sums = loop.last %}
 {% for tap in range(chunks|length if sums else 16) %}
@@ -115,67 +120,25 @@ center_tile:
 {% endfor %}
 {% endfor %}
 {% if k == 96 %}
-{# Keep panel 0 in R0. Walk the other panels in opposite directions on
-   successive pixels, retaining R1 across the turn. Three resident taps
-   free the load slot for panel changes in either direction. #}
-{% macro center96_pixel_body(reverse) %}
-    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; ADD LR8 LR6 CR1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR4 LR2 ;;
-    {% set order = [0, 6, 5, 4, 3, 2, 1] if reverse else [0, 1, 2, 3, 4, 5, 6] %}
-    {% set cache = {33: 'LR1', 65: 'LR5', 97: 'LR7'} %}
-    {% set seq = namespace(taps=[], scalar=[], switches=[]) %}
-    {% for p in order %}
-        {% set count = 6 if p == 6 else 16 %}
-        {% for t in range(count) %}
-            {% set i = count - 1 - t if reverse and p >= 2 else t %}
-            {% set seq.taps = seq.taps + [16*p+i+1] %}
-            {% set seq.scalar = seq.scalar + [128*(p != 0)|int+8*i] %}
-            {% set seq.switches = seq.switches + [loop.last and p != 0 and p != order[-1]] %}
-        {% endfor %}
-    {% endfor %}
-    {% set stream = namespace(prev=1, loads={}, gaps={}) %}
-    {% for j in range(1, seq.taps|length) %}
-        {% if seq.taps[j] not in cache %}
-            {% set delta = seq.taps[j] - stream.prev %}
-            {% if seq.switches[j-1] and seq.taps[j-1] not in cache %}
-                {% set stream.gaps = dict(stream.gaps, **{(j-1)|string: delta}) %}
-            {% else %}
-                {% set at = j-2 if seq.switches[j-1] else j-1 %}
-                {% set stream.loads = dict(stream.loads, **{at|string: delta}) %}
-            {% endif %}
-            {% set stream.prev = seq.taps[j] %}
-        {% endif %}
-    {% endfor %}
-    {% for p in order %}
-    {% set base = 0 if p == 0 else 16 + (order.index(p)-1)*16 - (10 if reverse and p != 6 else 0) %}
-    {% for t in range(6 if p == 6 else 16) %}
-        {% set j = base+t %}
-        {% set d = seq.scalar[j]-seq.scalar[j-1] if j else 0 %}
-        {% set w = stream.loads.get(j|string) %}
-        {% set gap = stream.gaps.get(j|string) %}
-        MULT.RC.VE {{ cache.get(seq.taps[j], 'LR0') }} LR4 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
-        {% if d %}; {{ 'INC' if d > 0 else 'DEC' }} LR4 {{ d|abs }}{% endif %}
-        {% if seq.switches[j] %}; {{ 'DEC' if reverse else 'INC' }} LR11 1 ; LD.MULT R1 LR11 {{ cr.panel }}
-        {% elif w is not none %}; {{ 'INC' if w > 0 else 'DEC' }} LR8 {{ w|abs }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0{% endif %}
-        {% if j == seq.taps|length - 1 %}; ADD LR3 LR3 {{ cr.packed_slots }} ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; LD.MULT.CYCLIC LR6 {{ cr.coeff }} LR0 {% if reverse %}; BLT.S LR2 {{ cr.loop_k }} center96_pixel{% endif %}{% endif %} ;;
-        {% if gap is not none %}{{ 'INC' if gap > 0 else 'DEC' }} LR8 {{ gap|abs }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;{% endif %}
-    {% endfor %}
-    {% endfor %}
-{% endmacro %}
-    SET LR6 CR0 ; DEC LR3 {{ n // 128 - 1 }} ; ADD LR5 LR1 LR1 ;;
-    ADD LR7 LR5 LR1 ;;
+    SET LR6 CR0 ; DEC LR3 {{ n // 128 - 1 }} ;;
 center96_block:
-    SET LR9 {{ cr.pixels }} ; SET LR11 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.coeff }} LR0 ;;
-    SET LR8 LR6 ; INC LR11 {{ chunks|length }} ;;
-    INC LR8 33 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR1 ;;
-    INC LR8 32 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR5 ;;
-    INC LR8 32 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR7 ;;
+    SET LR9 {{ cr.pixels }} ; SET LR11 CR0 ;;
+    INC LR11 {{ chunks|length }} ;;
 center96_tile:
-    SET LR2 CR0 ; LD.MULT R0 LR11 {{ cr.panel }} ;;
-    INC LR11 1 ; DEC LR9 8 ; LD.MULT R1 LR11 {{ cr.panel }} ;;
+    SET LR2 CR0 ; SET LR7 LR11 ;;
 center96_pixel:
-    {{ center96_pixel_body(false) }}
-    {{ center96_pixel_body(true) }}
-    INC LR11 6 ; BNE LR9 CR0 center96_tile ;;
+    SET LR11 LR7 ; SET LR8 LR6 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
+    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; {{ next_coeff() }} ; SET LR4 LR2 ;;
+{% for panel in range(raw_panels + 1) %}
+    LD.MULT R0 LR11 {{ cr.panel }} {% if panel %}; SET LR4 LR2{% endif %} ;;
+{% for tap in range(16 if panel < raw_panels else chunks|length) %}
+    {{ mac('LR4') }} {% if not loop.first %}; INC LR4 8{% endif %}
+    {% if panel < raw_panels or not loop.last %}; {{ next_coeff() }}{% endif %}
+    {% if loop.last %}{% if panel < raw_panels %}; INC LR11 1{% else %}; ADD LR3 LR3 {{ cr.packed_slots }} ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_k }} center96_pixel{% endif %}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    DEC LR9 8 ; INC LR11 1 ;;
+    BNE LR9 CR0 center96_tile ;;
     INC LR6 {{ center_rows }} ; BEQ LR6 {{ cr.tail_ds }} center_cache_end ;;
     SUB LR3 LR3 {{ cr.batch_skip }} ; B center96_block ;;
 center_cache_end:
@@ -183,13 +146,14 @@ center_cache_end:
 {# Keep panel 0 in R0 and alternate the traversal of panels 1–4 in R1.
    Cache a coefficient at each R1 panel boundary so the LOAD slot can
    switch panels without interrupting the MAC stream. #}
-{% macro center_pair_pixel(reverse) %}
+{% macro center_pair_pixel(reverse, final=false) %}
     {{ mac('CR1', 'ACC.ADD.FIRST') }} ; ADD LR8 LR6 CR1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR4 LR2 ;;
     {% set order = [0, 4, 3, 2, 1] if reverse else [0, 1, 2, 3, 4] %}
     {% set cache = {33: 'LR1', 48: 'LR5', 64: 'LR7'} %}
+    {% set counts = [16, 16, 16, 16, chunks|length] %}
     {% set seq = namespace(taps=[], scalar=[], switches=[]) %}
     {% for panel in order %}
-        {% set count = chunks|length if panel == 4 else 16 %}
+        {% set count = counts[panel] %}
         {% for i in range(count) %}
             {% set t = count - 1 - i if reverse and panel >= 2 else i %}
             {% set seq.taps = seq.taps + [panel * 16 + t + 1] %}
@@ -206,8 +170,8 @@ center_cache_end:
         {% endif %}
     {% endfor %}
     {% for panel in order %}
-    {% set base = 0 if panel == 0 else 16 + (order.index(panel) - 1) * 16 + (chunks|length - 16 if reverse and panel != 4 else 0) %}
-    {% for t in range(chunks|length if panel == 4 else 16) %}
+    {% set base = 0 if panel == 0 else counts[0] + (order.index(panel) - 1) * 16 + (counts[4] - 16 if reverse and panel != 4 else 0) %}
+    {% for t in range(counts[panel]) %}
     {% set j = base + t %}
     {% set delta = seq.scalar[j] - seq.scalar[j-1] if j else 0 %}
     {% set weight = stream.loads.get(j|string) %}
@@ -215,7 +179,8 @@ center_cache_end:
         {% if delta %}; {{ 'INC' if delta > 0 else 'DEC' }} LR4 {{ delta|abs }}{% endif %}
         {% if seq.switches[j] %}; {{ 'DEC' if reverse else 'INC' }} LR11 1 ; LD.MULT R1 LR11 {{ cr.panel }}
         {% elif weight is not none %}; {{ 'INC' if weight > 0 else 'DEC' }} LR8 {{ weight|abs }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0{% endif %}
-        {% if j == seq.taps|length - 1 %}; ADD LR3 LR3 {{ cr.packed_slots }} ; INC LR2 1 ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR6 {{ cr.coeff }} LR0 {% if reverse %}; BLT.S LR2 {{ cr.loop_k }} center_pixel{% endif %}{% endif %} ;;
+        {% if final and reverse and j == seq.taps|length - 2 %}; INC LR11 4{% endif %}
+        {% if j == seq.taps|length - 1 %}; ADD LR3 LR3 {{ cr.packed_slots }} {% if not (final and reverse) %}; INC LR2 1{% endif %} ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR6 {{ cr.coeff }} LR0 {% if final and reverse %}; BNE LR9 CR0 center_dot_tile{% elif reverse %}; BLT.S LR2 {{ cr.loop_k }} center_pixel{% endif %}{% endif %} ;;
     {% endfor %}
     {% endfor %}
 {% endmacro %}
@@ -231,7 +196,9 @@ center_dot_tile:
 center_pixel:
     {{ center_pair_pixel(false) }}
     {{ center_pair_pixel(true) }}
-    INC LR11 4 ; BNE LR9 CR0 center_dot_tile ;;
+    {# The final pair advances the panel pointer and branches on the last MAC. #}
+    {{ center_pair_pixel(false, true) }}
+    {{ center_pair_pixel(true, true) }}
     INC LR6 {{ center_rows }} ; BEQ LR6 {{ cr.tail_ds }} center_cache_end ;;
     SUB LR3 LR3 {{ cr.batch_skip }} ; B center_cache ;;
 center_cache_end:
@@ -258,6 +225,9 @@ center_block:
     INC LR9 8 ;;
     BLT.S LR9 {{ cr.pixels }} center_tile ;;
 {% endif %}
+{% if in0_d0 == 1 %}
+    ADD LR5 LR13 CR1 ; DEC LR10 1 ; BNE LR10 CR1 center_group ;;
+{% else %}
     ADD LR5 LR13 CR1 ; DEC LR10 1 ; DEC LR12 1 ; BEQ LR10 CR1 center_end ;;
     BNE LR12 CR0 center_group ;;
 {% if center_full %}
@@ -275,6 +245,7 @@ center96_skip:
 {% endif %}
 {% else %}
     ADD LR5 LR5 {{ cr.batch_skip }} ; SET LR12 {{ cr.plane }} ; B center_group ;;
+{% endif %}
 {% endif %}
 center_end:
     HALT ;;
