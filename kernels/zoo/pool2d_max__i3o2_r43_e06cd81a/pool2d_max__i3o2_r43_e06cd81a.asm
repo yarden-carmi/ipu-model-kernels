@@ -9,9 +9,7 @@ pixel:
     LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR4 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR5 {{ cr.one }}.L ;;
     SET LR9 LR7 ;;
-vertical:
-    ADD LR15 LR9 LR3 ; SET LR10 LR4 ;;
-    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
+    # Horizontal bounds are invariant across all input rows for this pixel.
     ADD LR11 LR2 {{ cr.five }} ;;
     BLT.S LR11 {{ cr.width }} end_ok ;;
     SET LR11 {{ cr.width }} ;;
@@ -21,13 +19,19 @@ end_ok:
     DEC LR12 {{ padding }} ;;
     SUB LR11 LR11 LR12 ;;
 start_zero:
-    SET LR12 CR0 ;;
-    INC LR12 {{ k }} ;;
-    BNE LR11 LR12 horizontal ;;
-    INC LR12 {{ 28 - 2 * k + 1 }} ;;
-    BGE.S LR10 LR12 horizontal ;;
-    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.ds9 }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.ds9 }}.L ; B horizontal_done ;;
-horizontal:
+    SET LR12 LR11 ; SET LR10 CR0 ;;
+    INC LR10 {{ k }} ;;
+    BNE LR12 LR10 vertical_split ;;
+    INC LR10 {{ in0_d3 - 2 * k + 1 }} ;;
+    BGE.S LR4 LR10 vertical_split ;;
+vertical_contiguous:
+    ADD LR15 LR9 LR3 ; INC LR9 8 ;;
+    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.ds9 }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.ds9 }}.L ; BGE.S LR8 LR9 vertical_contiguous ;;
+    B pixel_done ;;
+vertical_split:
+    ADD LR15 LR9 LR3 ; SET LR10 LR4 ; SET LR11 LR12 ;;
+    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
 {% macro sample(i) %}
     MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.one }}.L ;;
     INC LR10 1 ; DEC LR11 1 ;;
@@ -43,7 +47,8 @@ sample_next{{ i }}:
 {% endfor %}
 horizontal_done:
     INC LR9 8 ;;
-    BGE.S LR8 LR9 vertical ;;
+    BGE.S LR8 LR9 vertical_split ;;
+pixel_done:
     INC LR2 1 ; INC LR5 1 ;;
     BEQ LR5 {{ cr.block }} store_full ;;
     BEQ LR2 LR14 store_last ;;
