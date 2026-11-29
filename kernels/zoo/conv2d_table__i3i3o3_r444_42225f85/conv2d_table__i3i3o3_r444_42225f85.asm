@@ -5,6 +5,8 @@
 {% set qi = cr.qf_in1 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds128 ~ '.L' %}
+{% set wide = width >= 32 %}
+{% set spatial_ds = cr.ds128 ~ '.H' %}
 {% macro num(r, n) %}
  SET {{ r }} CR0 ;;
  {% for k in range(0, n|abs, 255) %}
@@ -92,7 +94,7 @@ channel:
 finish:
  HALT ;;
 {% else %}
-{# Stage the nine spatially shifted, border-masked inputs for each tile/channel. #}
+{# Wide planes stage only vertical shifts; horizontal shifts use cyclic offsets. #}
  {{ num('LR0', 0) }}
  {{ num('LR1', 128) }}
  {{ num('LR2', 256) }}
@@ -109,6 +111,25 @@ finish:
  {% macro stage(suffix='', edge=-1) %}
 stage_tile{{ suffix }}:
  SET LR5 LR6 ; SET LR8 CR0 ;;
+ {% if wide and edge >= 0 %}
+ {{ num('LR3', 128 + width) }}
+ LD.MULT.CYCLIC {{ 'LR4 ' ~ cr.pad if edge == 0 else 'LR5 ' ~ cr.in1 }} LR0 ;;
+ LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR1 ; INC LR5 1 ;;
+ {% macro shifted_channel(prefetch) %}
+ {# The top shift consumes only the previous and current slots; the
+    center and bottom shifts free those slots for the next channel. #}
+ MULT.RC.VE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; LD.MULT.CYCLIC {{ 'LR4 ' ~ cr.pad if edge == 1 else 'LR5 ' ~ cr.in1 }} LR2 ; INC LR9 1 ; INC LR5 1 ; DEC LR3 {{ 2 * width }} ;;
+ MULT.RC.VE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; INC LR9 1 ; INC LR3 {{ width }}{% if prefetch %}{% if edge != 0 %} ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0{% endif %}{% if tiles > 2 %} ; INC LR5 {{ tiles - 2 }}{% endif %}{% endif %} ;;
+ MULT.RC.VE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; INC LR9 1 ; INC LR3 {{ width }}{% if prefetch %} ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR1 ; INC LR5 1 ; BLT.S LR9 LR8 stage_channel{{ suffix }}{% endif %} ;;
+ {% endmacro %}
+ {% if cin > 1 %}
+ {{ num('LR8', 3 * cin - 4) }}
+ ADD LR8 LR8 LR9 ;;
+ stage_channel{{ suffix }}:
+ {{ shifted_channel(true) }}
+ {% endif %}
+ {{ shifted_channel(false) }}
+ {% else %}
 stage_channel{{ suffix }}:
  {% if edge == 0 or tiles == 1 %}
  LD.MULT.CYCLIC LR4 {{ cr.pad }} LR0 ;;
@@ -122,21 +143,28 @@ top_guard:
  {% endif %}
  {% if edge >= 0 %}
  LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR1 ; INC LR5 1 ; SET LR3 LR1 ;;
-  LD.MULT.CYCLIC {{ 'LR4 ' ~ cr.pad if edge == 1 else 'LR5 ' ~ cr.in1 }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + 2 }} ;;
+   LD.MULT.CYCLIC {{ 'LR4 ' ~ cr.pad if edge == 1 else 'LR5 ' ~ cr.in1 }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + (0 if wide else 2) }} ;;
  {% else %}
 center:
  LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR1 ; INC LR5 1 ; SET LR3 LR1 ; BEQ LR7 LR11 bottom_guard ;;
- LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + 2 }} ; BEQ CR0 CR0 stage_taps ;;
+  LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + (0 if wide else 2) }} ; BEQ CR0 CR0 stage_taps ;;
 bottom_guard:
- LD.MULT.CYCLIC LR4 {{ cr.pad }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + 2 }} ;;
+  LD.MULT.CYCLIC LR4 {{ cr.pad }} LR2 ; INC LR5 1 ; DEC LR3 {{ width + (0 if wide else 2) }} ;;
 stage_taps:
  {% endif %}
+ {% if wide %}
+ {% for y in range(3) %}
+ MULT.RC.VE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; INC LR9 1{% if y %} ; INC LR3 {{ width }}{% endif %}{% if loop.last and tiles == 2 %} ; INC LR8 1 ; BLT.S LR8 LR10 stage_channel{{ suffix }}{% endif %} ;;
+ {% endfor %}
+ {% else %}
  {% for t in range(9) %}
  {% set x = t % 3 %}
  MULT.RC.{{ 'VE' if x == 1 else 'VV' }} LR3 {{ ['R0','CR1','R1'][x] }} 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; INC LR9 1 ; INC LR3 {{ width-2 if t and not x else 1 }}{% if loop.last and tiles == 2 %} ; INC LR8 1 ; BLT.S LR8 LR10 stage_channel{{ suffix }}{% endif %} ;;
  {% endfor %}
+ {% endif %}
  {% if tiles != 2 %}
-  ADD LR5 LR5 {{ cr.stage_skip }} ; INC LR8 1 ; BLT.S LR8 LR10 stage_channel{{ suffix }} ;;
+   ADD LR5 LR5 {{ cr.stage_skip }} ; INC LR8 1 ; BLT.S LR8 LR10 stage_channel{{ suffix }} ;;
+ {% endif %}
  {% endif %}
  {% if edge == 0 %}
  INC LR6 1 ;;
@@ -160,7 +188,17 @@ stage_taps:
  SET LR6 LR9 ;;
  INC LR6 1 ;;
 
- {# Prefetch the next spatial row alongside each leading coefficient MAC. #}
+ {# Wide rows share one input load across three horizontal taps. The final
+    center tap prefetches the next coefficient row into the other Ra bank. #}
+ {% macro wide_macs(n, bank, next_bank='', branch='') %}
+ {% for k in range(n) %}
+ {% for t in range(9) %}
+ {% set i = k * 9 + t %}
+ {% set x = ['LR15', 'LR0', 'LR5'][t % 3] %}
+ MULT.RC.VE {{ x }} LR3 0 {{ ['LR5', 'LR0', 'LR15'][t % 3] }} {{ spatial_ds }} {{ qi }} ; ACC.ADD ; {{ 'INC LR3 1' if i else 'SET LR3 ' ~ ('CR0' if bank == 'R0' else 'LR7') }}{% if t % 3 == 2 %} ; LD.MULT.CYCLIC LR1 {{ cr.pad }} LR0 ; INC LR1 1{% elif next_bank and i == n*9-2 %} ; LD.MULT {{ next_bank }} LR2 {{ cr.weights }} ; INC LR2 1{% endif %}{% if branch and i == n*9-1 %} ; INC LR8 1 ; {{ branch }}{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {% endmacro %}
  {% macro macs(n, again=false) %}
  LD.MULT R0 LR2 {{ cr.weights }} ; INC LR2 1 ; SET LR3 LR15 ;;
  {% for k in range(n) %}
@@ -175,7 +213,8 @@ stage_taps:
  {{ num('LR9', cin // block - 1) }}
  {{ num('LR10', cout - 1) }}
  {{ num('LR15', -1) }}
- {{ num('LR5', 128) }}
+ {{ num('LR5', 1 if wide else 128) }}
+ {% if wide %} {{ num('LR7', 128) }} {% endif %}
 output_channel:
  SET LR12 CR0 ; SET LR13 CR0 ;;
 output_tile:
@@ -183,6 +222,23 @@ output_tile:
  LD.MULT R0 LR2 {{ cr.weights }} ; INC LR2 1 ; SET LR3 CR0 ;;
  MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R1 LR2 {{ cr.weights }} ; INC LR2 1 ;;
  MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR3 128 ; LD.MULT.CYCLIC LR1 {{ cr.pad }} LR0 ; INC LR1 1 ;;
+ {% if wide %}
+ LD.MULT R0 LR2 {{ cr.weights }} ; INC LR2 1 ;;
+ {% if cin >= block %}
+ wide_coeff_block:
+ {{ wide_macs(block, 'R0', 'R1', 'BEQ LR8 LR9 wide_tail') }}
+ {% if cin // block >= 2 %}
+ {{ wide_macs(block, 'R1', 'R0', 'BLT.S LR8 LR9 wide_coeff_block') }}
+ {% endif %}
+ wide_tail:
+ {% endif %}
+ {% if cin % block %}
+ {{ wide_macs(cin % block, 'R1' if cin // block % 2 else 'R0') }}
+ {% else %}
+ {# With no partial block, the final prefetch was the first scale row. #}
+ DEC LR2 1 ;;
+ {% endif %}
+ {% else %}
  {% if cin >= block %}
 coeff_block:
  {{ macs(block, true) }}
@@ -190,13 +246,15 @@ coeff_block:
  {% if cin % block %}
  {{ macs(cin % block) }}
  {% endif %}
+ {% endif %}
  ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR0 ; LD.MULT R0 LR2 {{ cr.weights }} ; INC LR2 1 ;;
  LD.MULT.CYCLIC LR0 {{ cr.pad }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR6 ; LD.MULT R1 LR2 {{ cr.weights }} ; INC LR2 1 ;;
- LD.MULT.CYCLIC LR6 {{ cr.pad }} LR5 ; MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ;;
- MULT.RC.VV LR5 R0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;;
+ {% set residual = 'LR7' if wide else 'LR5' %}
+ LD.MULT.CYCLIC LR6 {{ cr.pad }} {{ residual }} ; MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ;;
+ MULT.RC.VV {{ residual }} R0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;;
  MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;;
- MULT.RC.VV LR5 R1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
+ MULT.RC.VV {{ residual }} R1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;
  {% if area % 128 and tiles > 1 %}
  ;;
  BEQ LR13 LR11 tail_store ;;
