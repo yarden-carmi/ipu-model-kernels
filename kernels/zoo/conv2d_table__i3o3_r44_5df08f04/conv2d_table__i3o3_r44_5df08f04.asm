@@ -188,24 +188,27 @@ ADD LR13 LR13 LR14 ; INC LR4 1 ; BLT.S LR4 LR5 stage_channel ;;
 
 {{ imm('LR2',-1) }}
 {% for i in range(5) %}
-LD.LUT {{ i }} {{ cr.lut }} LR2 ; INC LR2 1 ;;
+LD.LUT {{ i }} {{ cr.lut }} LR2 ; INC LR2 1 ;
+{% if direct and not packed64 %}
+{% if i == 0 %}SET LR5 CR0 ; SET LR9 CR0 ;{% endif %}
+{% if i == 1 %}DEC LR5 1 ; DEC LR9 1 ;{% endif %}
+{% if i == 2 %}SET LR12 CR0 ; SET LR10 CR0 ;{% endif %}
+{% if i == 3 %}INC LR12 128 ; INC LR10 129 ;{% endif %}
+{% if i == 4 %}SET LR15 CR1 ; SET LR14 {{ cr.sr_last }} ;{% endif %}
+{% endif %} ;;
 {% endfor %}
 {% if direct and not packed64 %}
+{% set split_wide = [2,3,5,6,8] %}
 {# Full spatial lanes; keep the three scanlines in a rolling cyclic window. #}
-SET LR2 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
-DEC LR2 1 ; DEC LR5 1 ; DEC LR9 1 ;;
-SET LR12 CR0 ; SET LR10 CR0 ; SET LR15 CR1 ;;
-INC LR12 128 ; INC LR10 129 ;;
-SET LR14 {{ cr.sr_last }} ; DEC LR8 1 ;;
-DEC LR14 2 ;;
+SET LR2 LR5 ; DEC LR8 1 ; DEC LR14 2 ;;
 wide_channel:
 LD.MULT.CYCLIC LR0 {{ cr.guard }} LR0 ; ADD LR6 LR12 LR12 ; SET LR11 LR12 ;;
 LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; INC LR9 1 ; ADD LR13 LR6 LR12 ;;
 LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR6 ; INC LR9 1 ;;
 LD.MULT.CYCLIC LR8 {{ cr.weights }} LR13 ; INC LR8 1 ; ADD LR3 LR8 CR1 ; SET LR6 CR0 ;;
 LD.MULT R1 LR8 {{ cr.weights }} ; INC LR8 1 ;;
-ADD LR7 LR8 CR1 ; INC LR8 4 ;;
-LD.MULT R0 LR8 {{ cr.weights }} ; INC LR8 1 ;;
+# Skip the padded top taps while issuing the first live weight load.
+ADD LR7 LR8 CR1 ; INC LR8 5 ; LD.MULT R0 LR8 {{ cr.weights }} ;;
 {% macro wide_row(mode) %}
 {% set top = mode == 'top' %}
 {% set bottom = mode == 'last' %}
@@ -214,7 +217,7 @@ MULT.RC.VE LR13 LR12 0 LR0 {{ds}} {{qw}} ; ACC.ADD.FIRST ; SUB LR1 LR11 {{ 'CR1'
 {% if top or mode == 'middle' %}LD.MULT.CYCLIC LR9 {{cr.in0}} LR13 ; INC LR9 1 ;
 {% elif mode == 'penultimate' %}LD.MULT.CYCLIC LR0 {{cr.guard}} LR13 ;{% endif %} ;;
 {% for t in range(3 if top else 0, 6 if bottom else 9) %}
-{% for p in range(2 if t in [2,3,5,6,8] else 1) %}
+{% for p in range(2 if t in split_wide else 1) %}
 {% if t == 4 %}MULT.RC.VE LR1 LR10 0 LR0 {{ds}} {{qw}} ;{% else %}MULT.RC.VV LR1 R0 0 {{['LR15','LR0','LR5'][t%3]}} {{ds}} {{qw}} ;{% endif %} ACC.ADD ;
 {% if t and not (top and t == 3) and loop.first %}INC LR1 {{126 if t%3==0 else 1}} ;{% endif %}
 {% if t == (5 if bottom else 8) and loop.last %}
