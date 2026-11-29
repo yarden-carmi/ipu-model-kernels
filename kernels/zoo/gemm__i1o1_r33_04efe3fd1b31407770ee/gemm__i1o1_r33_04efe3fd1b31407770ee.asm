@@ -1,3 +1,4 @@
+{# One activation row per K step; the input load leads the multiply pipeline. #}
 {% macro mac(i, fin=false) %}
 {%- if fin and i == 127 %}
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
@@ -26,13 +27,13 @@ final:
 {% for i in range(32) %}
     {{ mac(i * 4, true) }}{{ mac(i * 4 + 1, true) }}{{ mac(i * 4 + 2, true) }}{{ mac(i * 4 + 3, true) }}
 {% endfor %}
-    B final_done ;;
+    BNE LR13 {{ cr.tlast }} out_full ;;
+    B out_tail ;;
 final_last:
 {% for i in range(3) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i < 2 %} ; INC LR3 1{% endif %} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i < 2 %} ; INC LR3 1{% else %} ; BNE LR13 {{ cr.tlast }} out_full{% endif %} ;;
 {% endfor %}
-final_done:
-    BNE LR13 {{ cr.tlast }} out_full ;;
+out_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR13 CR0 ;;
     ADD LR7 LR6 LR8 ; ADD LR6 LR6 LR8 ; DEC LR9 1 ; BNE LR9 CR0 out_start ;;
     ADD LR2 LR2 {{ cr.batch }} ; DEC LR1 1 ; BNE LR1 CR0 d0_start ;;
