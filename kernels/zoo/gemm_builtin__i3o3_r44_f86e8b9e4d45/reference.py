@@ -82,4 +82,4 @@ def fold(module, **params):
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
     step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
     high = torch.round(rows / step) * step
-    return {'w': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
+    return {'w': torch.stack((high, rows - high), dim=2).reshape(-1, 128).detach().numpy()}
