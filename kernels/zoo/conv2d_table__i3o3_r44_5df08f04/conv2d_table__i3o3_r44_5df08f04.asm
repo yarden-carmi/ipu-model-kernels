@@ -13,6 +13,7 @@
 {% set packed64 = direct and w == 64 %}
 {% set half_plane = stride == 2 and gc == 1 and w == 16 and in0_d2 == 16 and out0_d2 == in0_d2//2 and out0_d3 == w//2 %}
 {% set scalar_dw = stride == 2 and gc == 1 and in0_d2*w%128 == 0 and out0_d2*out0_d3%128 == 0 and out0_d3 in [16,32,64] %}
+{% set stage128 = scalar_dw and w == 128 and in0_d2 == 2*out0_d2 %}
 {% set wk = 3-short_bias+parts*gc*kh*kw %}
 {% set dw_window = window and gc==1 %}
 {% set fused_store = dw_window and (out0_d2*out0_d3)%128 == 0 %}
@@ -35,7 +36,7 @@ SET {{ r }} CR0 ;;
 {% endmacro %}
 
 # Copy input planes between zero guards for cyclic reads at the top and bottom.
-{% if not direct and not half_plane %}
+{% if not direct and not half_plane and not stage128 %}
 {{ imm('LR0',0) }}
 {{ imm('LR1',128) }}
 {{ imm('LR2',-1) }}
@@ -105,6 +106,42 @@ MULT.RC.VE LR7 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.STRIDE 16 on on LR0 ; {% if loo
 MULT.RC.VE LR7 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.STRIDE 16 on on LR4 ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ qi }} {{ cr.stencil }} LR2 ; INC LR2 1 ; INC LR7 128 ;
 {% if loop.last %}BLT.S LR6 LR5 half_plane_channel ; INC LR6 1 ;{% endif %} ;;
 {% endfor %}
+{% elif stage128 %}
+# Each output row packs two scanlines. Reuse their five input scanlines
+# across the even and odd stencils, carrying the last into the next pair.
+{{ imm('LR2',-1) }}
+{{ imm('LR1',128) }}
+{{ imm('LR3',-1) }}
+{{ imm('LR4',0) }}
+{{ imm('LR5',cin-1) }}
+{{ imm('LR10',256) }}
+{{ imm('LR11',384) }}
+{{ imm('LR7',2) }}
+SET LR14 {{ cr.sr_last }} ;;
+DEC LR14 1 ;;
+stage128_channel:
+LD.MULT.CYCLIC LR0 {{ cr.guard }} LR0 ; SET LR6 LR3 ; SET LR8 CR0 ;;
+LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ; INC LR6 2 ;;
+{% macro stage128_pair(again) %}
+{% for y in range(3) %}
+{% set a,b = [('LR0','LR1'),('LR10','LR11'),('LR1','LR0')][y] %}
+{% for odd in range(2) %}
+MULT.RC.VE {{ a }} CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR0 ;
+{% if y == 0 and not odd %}LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR10 ; INC LR3 1 ;{% endif %} ;;
+MULT.RC.VE {{ b }} CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR7 ;
+INC LR2 {{ 1 if odd else 2 }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.stencil }} LR2 ;
+{% if y == 0 %}LD.MULT.CYCLIC LR3 {{ cr.in0 }} {{ 'LR0' if odd else 'LR11' }} ; INC LR3 {{ 1 if odd else 2 }} ;{% endif %}
+{% if y == 2 and not odd and again %}SET LR6 LR3 ;{% endif %}
+{% if y == 2 and odd and again %}LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ; INC LR6 2 ; INC LR8 1 ; BLT.S LR8 LR14 stage128_row ;{% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+{% if out0_d2 > 2 %}
+stage128_row:
+{{ stage128_pair(true) }}
+{% endif %}
+{{ stage128_pair(false) }}
+INC LR4 1 ; BLT.S LR4 LR5 stage128_channel ;;
 {% elif stride == 2 %}
 {{ imm('LR2',-1) }}
 {{ imm('LR4',0) }}
@@ -155,12 +192,10 @@ LD.LUT {{ i }} {{ cr.lut }} LR2 ; INC LR2 1 ;;
 {% endfor %}
 {% if direct and not packed64 %}
 {# Full spatial lanes; keep the three scanlines in a rolling cyclic window. #}
-{{ imm('LR2',-1) }}
-{{ imm('LR5',-1) }}
-{{ imm('LR9',-1) }}
-{{ imm('LR12',128) }}
-{{ imm('LR10',129) }}
-{{ imm('LR15',1) }}
+SET LR2 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
+DEC LR2 1 ; DEC LR5 1 ; DEC LR9 1 ;;
+SET LR12 CR0 ; SET LR10 CR0 ; SET LR15 CR1 ;;
+INC LR12 128 ; INC LR10 129 ;;
 SET LR14 {{ cr.sr_last }} ; DEC LR8 1 ;;
 DEC LR14 2 ;;
 wide_channel:
@@ -184,7 +219,7 @@ MULT.RC.VE LR13 LR12 0 LR0 {{ds}} {{qw}} ; ACC.ADD.FIRST ; SUB LR1 LR11 {{ 'CR1'
 {% if t and not (top and t == 3) and loop.first %}INC LR1 {{126 if t%3==0 else 1}} ;{% endif %}
 {% if t == (5 if bottom else 8) and loop.last %}
 {{store(ds)}}
-{% if not bottom %}LD.MULT R0 LR7 {{cr.weights}} ; SET LR8 LR7 ; {% else %}INC LR8 5 ;{% endif %}
+{% if not bottom %}LD.MULT R0 LR7 {{cr.weights}} ; SET LR8 LR7 ; {% else %}INC LR8 5 ; INC LR4 1 ; BLT.S LR4 {{cr.plane}} wide_channel ;{% endif %}
 {% if mode == 'middle' %}BLT.S LR6 LR14 wide_middle ;{% endif %}
 {% else %}
 {% if t == 3 and loop.last %}
@@ -206,7 +241,6 @@ wide_middle:
 {% endif %}
 {{wide_row('penultimate')}}
 {{wide_row('last')}}
-INC LR4 1 ; BLT.S LR4 {{cr.plane}} wide_channel ;;
 HALT ;;
 {% elif short_bias or direct %}
 {{ imm('LR2',-1) }}
