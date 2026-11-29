@@ -61,6 +61,39 @@
  {% if a == b %}INC LR9 1 ;;{% endif %}
  {% endfor %}
 {% endmacro %}
+{# Multiply two residual expansions in the original accumulation order.
+   Keep the right planes in Ra and stream the left ones through one slot. #}
+{% macro scalar_product(a, na, b, nb, dest) %}
+ SET LR1 {{ a }} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; SET LR4 {{ b }} ; SET LR8 {{ dest }} ;;
+ LD.MULT R0 LR4 {{ cr.tmp }} ;;
+ {% for i in range(na) %}
+ {% for j in range(nb) %}
+ MULT.RC.VV LR0 R{{ j }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}
+ {%- if nb == 2 and i == 0 and j == 0 %} ; INC LR4 1 ; LD.MULT R1 LR4 {{ cr.tmp }}{% endif %}
+ {%- if loop.last and i + 1 < na %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% endif %}
+ {%- if loop.last and i + 1 == na %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ LD.MULT R0 LR8 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+{% endmacro %}
+
+{% macro newton(n) %}
+ {{ scalar_product('LR5',n,'LR5',n,'LR7') }}
+ {{ scalar_product('LR6',3,'LR7',2,'LR9') }}
+ {{ scalar_product('LR5',n,'LR9',2,'LR10') }}
+ SET LR1 LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+ {% for i in range(n) %}
+ MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
+ MULT.RC.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD
+ {%- if not loop.last %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0
+ {%- else %} ; SET LR1 LR10 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
+ {% endfor %}
+ MULT.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR5 ;;
+ LD.MULT R0 LR5 {{ cr.tmp }} ; SET LR1 LR5 ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+{% endmacro %}
 
  {{ init('LR0') }}{{ init('LR2') }}
 row_loop:
@@ -73,12 +106,18 @@ sum_loop:
  {{ average('mean_scale') }}{{ save(6,3) }}
 
  SET LR5 LR2 ;;
- {{ init('LR9',32) }}
+ SET LR9 CR0 ; SET LR8 CR0 ;;
+ INC LR9 32 ; INC LR8 6 ;;
 center_loop:
  LD.MULT R0 LR5 {{ cr.in0 }} ;;
- {{ vec(first=true) }}
- {% for n in range(6,9) %}{{ load(n) }}{{ vec('SUB') }}{% endfor %}
- {{ split('LR9',2) }}
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR1 LR8 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ {% for i in range(3) %}
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB
+ {%- if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}
+ {%- else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
+ {% endfor %}
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
  INC LR9 1 ; INC LR5 1 ;;
  BLT.S LR5 LR6 center_loop ;;
 
@@ -95,40 +134,15 @@ variance_tail:
  {{ average('variance_scale') }}
  LD.MULT R0 LR0 {{ cr.epsilon }} ;;
  {{ vec() }}
- {{ init('LR1',12) }}
- ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+ SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+ INC LR5 12 ; INC LR6 9 ; INC LR7 14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR5 ;;
+ SET LR9 CR0 ; SET LR10 CR0 ;;
+ INC LR9 16 ; INC LR10 18 ;;
  {{ save(9,3) }}
- {{ init('LR1',13) }}{{ clear() }}
- ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
- {{ init('LR4',2) }}
-refine:
- {# Newton step: y <- 1.5*y - 0.5*v*y^3. #}
- {% for i in range(2) %}
- {{ load(12+i,true) }}
- {{ products(12,2,first=(i==0)) }}
- {% endfor %}
- {{ save(14) }}
- {% for i in range(3) %}
- {{ load(9+i,true) }}
- {{ products(14,2,first=(i==0)) }}
- {% endfor %}
- {{ save(16) }}
- {% for i in range(2) %}
- {{ load(12+i,true) }}
- {{ products(16,2,first=(i==0)) }}
- {% endfor %}
- {{ save(18) }}
- {% for i in range(2) %}
- {{ load(12+i,true) }}
- MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
- MULT.RC.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
- {% endfor %}
- {% for n in [18,19] %}{{ load(n) }}{{ vec('SUB',imm=cr.half) }}{% endfor %}
- {{ save(12) }}
- DEC LR4 1 ;;
- BLT.S CR0 LR4 refine ;;
+ {{ newton(1) }}
+ {{ newton(2) }}
 
- SET LR5 LR2 ;;
+ SET LR5 LR2 ; ADD LR6 LR2 {{ cr.K }} ;;
  {{ init('LR9',32) }}{{ init('LR11') }}{{ init('LR7',128) }}
 normalize:
  SET LR10 LR11 ;;
