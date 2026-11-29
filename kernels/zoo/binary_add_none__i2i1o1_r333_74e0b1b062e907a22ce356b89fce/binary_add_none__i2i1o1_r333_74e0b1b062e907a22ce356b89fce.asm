@@ -1,5 +1,6 @@
 {% set B = out0_d1 %}
 {% set C = out0_d2 %}
+{% set batches = out0_d0 %}
 {% set P = C // 16 %}
 {% set W = (C + 127) // 128 %}
 {% set S = 4 * B %}
@@ -17,7 +18,7 @@
     SET LR2 {{ cr.seq_lo }} ; SET LR3 {{ cr.seq_hi }} ;;
     ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;
     ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;
-    INC LR12 3 ;;
+    INC LR12 {{ batches - 1 }} ;;
 short_batch:
     SET LR6 CR0 ; SET LR13 CR0 ;;
     INC LR13 16 ;;
@@ -106,7 +107,7 @@ tile_{{p}}:
 emit_setup:
     SET LR2 {{ cr.seq_lo }} ; SET LR3 {{ cr.seq_hi }} ; SET LR8 CR0 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR15 {{ cr.plane }} ;;
-    INC LR11 15 ; INC LR12 3 ; ADD LR15 LR15 LR15 ;;
+    INC LR11 15 ; INC LR12 {{ batches - 1 }} ; ADD LR15 LR15 LR15 ;;
     SET LR14 CR0 ;;
     INC LR14 128 ;;
     INC LR14 128 ;;
