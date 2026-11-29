@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 720])}
+    return {"out0": _out(op0, [4, 64, 576])}
 # ---- end of the frozen reference ----
 
 
@@ -63,4 +63,4 @@ def fold(module, **params):
     data = torch.cat((bias[:, None], weight), dim=1)
     rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128)}
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
