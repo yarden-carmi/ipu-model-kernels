@@ -4,7 +4,8 @@
     MULT.VE LR2 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
-    INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.full }} {{ cr.tail }} fast ;;
+    // Compare a local zero against the host-computed tail flag.
+    INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 {{ cr.has_tail }} fast ;;
 loop:
     BEQ LR3 {{ cr.plane_last }} last ;;
     {{ row(cr.full ~ '.L') }}

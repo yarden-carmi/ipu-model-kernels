@@ -86,6 +86,7 @@ rows = "out0_d0 * out0_d1 * ceil(out0_d2 / (128 // out0_d3)) - 1"
 plane_last = "ceil(out0_d2 / (128 // out0_d3)) - 1"
 full = "ds((128 // out0_d3) * out0_d3)"
 tail = "ds(((out0_d2 - 1) % (128 // out0_d3) + 1) * out0_d3)"
+has_tail = "out0_d2 % (128 // out0_d3)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "ceil(in0_d2 / (128 // in0_d3)) * 128"]
@@ -107,5 +108,6 @@ rows = "CR8"
 plane_last = "CR9"
 full = "CR10"
 tail = "CR11"
+has_tail = "CR12"
 
 [cases.default]
