@@ -81,7 +81,13 @@ def fold(module, **params):
     groups = params['in0_d0']
     # Consecutive taps in a group share a physical input row.
     rows = rows.reshape(groups, k // groups, -1, 128)
-    rows = rows.permute(2, 1, 0, 3).reshape(-1, k, 128)
+    rows = rows.permute(2, 1, 0, 3)
+    m, inner = params['m'], params['in0_d2']
+    pack = min(params['in0_d1'], 128 // groups)
+    if (groups == 4 and n % 128 == 0 and 0 < m % inner <= 255
+            and 3 * m % inner == 0 and 3 * m // inner < pack and k // groups >= 3):
+        rows = torch.cat([rows[:, p::3] for p in range(3)], dim=1)
+    rows = rows.reshape(-1, k, 128)
     weights = split(rows)
     if groups == 4 and n % 128 == 0:
         weights = torch.cat((rows[:, 0::4, None], weights[:, 1::4],

@@ -7,6 +7,10 @@
 {% set dy = m % in0_d2 %}
 {% set blocks = (out0_d1 + 127) // 128 - full_copy %}
 {% set fast = groups == 4 and dy > 0 and dy <= 255 and dx % pack * groups >= groups - 1 and dx % pack * groups - (groups - 1) <= 255 %}
+# For a three-tap period, each phase stays at one inner coordinate.
+# Reload the input only when the scalar lane crosses a packed chunk.
+{% set reuse = groups == 4 and n % 128 == 0 and 0 < dy <= 255 and 3 * dy % in0_d2 == 0 and 3 * m // in0_d2 < pack and k // groups >= 3 %}
+{% set stride = 3 * m // in0_d2 * groups %}
 
 {% macro store(fn) %}
     ACTIVATE.QUANTIZE {{ fn }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
@@ -29,6 +33,10 @@
     INC LR0 1 ;;
 {% endfor %}
     SET LR0 CR0 ;;
+{% if reuse %}
+    SET LR10 CR0 ; SET LR12 CR0 ;;
+    INC LR12 {{ pack * groups - stride + 3 }} ;;
+{% endif %}
 pixel:
 {% if full_copy %}
     SET LR13 CR0 ;;
@@ -41,9 +49,13 @@ copy_block:
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR13 CR0 ;;
     INC LR13 {{ blocks }} ; DEC LR6 1 ;;
 gemm_block:
+{% if reuse %}
+    SET LR8 LR4 ; SET LR9 LR5 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% else %}
     SET LR8 LR4 ; SET LR9 LR5 ; SET LR15 LR14 ;;
     SET LR10 CR0 ; SET LR12 CR0 ;;
     INC LR10 {{ k // groups }} ; INC LR12 {{ pack * groups }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% endif %}
 {% if bias %}
     {{ bias_add('ACC.ADD.FIRST') }}
     {{ bias_add('ACC.ADD') }}
@@ -57,6 +69,33 @@ gemm_block:
 {% macro product(slot) %}
 MULT.RC.VE {{ slot }} LR9 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
 {%- endmacro %}
+{% macro phase(p) %}
+{% if p %}
+    SET LR8 LR4 ; SET LR9 LR5 ; SET LR15 LR14 ;;
+{% endif %}
+{% for j in range(p) %}
+    ADD LR8 LR8 {{ cr.pixel_step }}.H ; INC LR15 {{ dy }} ;{% if dx %} INC LR9 {{ dx * groups }} ;{% endif %} ;;
+    BLT.S LR15 {{ cr.row_period }}.L phase_y_{{ p }}_{{ j }} ;;
+    SUB LR15 LR15 {{ cr.row_period }}.L ; SUB LR8 LR8 {{ cr.row_period }}.H ; INC LR9 {{ groups }} ;;
+phase_y_{{ p }}_{{ j }}:
+{% endfor %}
+    DEC LR9 {{ stride - 3 }} ; INC LR10 {{ (k // groups + 2 - p) // 3 }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+phase_tap_{{ p }}:
+    {{ product('LR0') }} ; INC LR9 {{ stride - 3 }} ; DEC LR10 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+    {{ product('LR0') }} ; INC LR9 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR11 ;;
+    {{ product('LR11') }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+    {{ product('LR0') }} ; INC LR9 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+    {{ product('LR0') }} ; INC LR9 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR11 ; BEQ LR10 CR0 phase_end_{{ p }} ;;
+    {{ product('LR11') }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S LR9 LR12 phase_tap_{{ p }} ;;
+    DEC LR9 {{ pack * groups }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR0 CR0 phase_tap_{{ p }} ;;
+phase_end_{{ p }}:
+    {{ product('LR11') }}{% if p < 2 %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% endif %} ;;
+{% endmacro %}
+{% if reuse %}
+{% for p in range(3) %}
+    {{ phase(p) }}
+{% endfor %}
+{% else %}
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
 tap:
 {% for g in range(groups) %}
@@ -104,6 +143,7 @@ tap_lane:
     LD.MULT R0 LR8 {{ cr.in0 }} ; BLT.S LR9 LR12 tap ;;
     SUB LR9 LR9 LR12 ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR0 CR0 tap ;;
 {% endif %}
+{% endif %}
 
 taps_done:
 {% if n % 128 %}
@@ -131,10 +171,16 @@ block_done:
     BGE.S LR3 {{ cr.pixel_step }}.L done ;;
     BLT.S LR14 {{ cr.row_period }}.L pixel ;;
     SET LR14 CR0 ; SUB LR4 LR4 {{ cr.row_period }}.H ; INC LR5 {{ groups }} ;;
+{% if reuse %}
+    SET LR15 CR0 ;;
+    INC LR15 {{ pack * groups }} ;;
+    BLT.S LR5 LR15 pixel ;;
+{% else %}
     # LR12 can have been reused by the copy path.
     SET LR12 CR0 ;;
     INC LR12 {{ pack * groups }} ;;
     BLT.S LR5 LR12 pixel ;;
+{% endif %}
     SET LR5 CR0 ; INC LR4 1 ; BEQ LR0 CR0 pixel ;;
 done:
     HALT ;;
