@@ -1,15 +1,12 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Channel-aligned input lanes match the output through the transposed view, avoiding an in-kernel transpose."
-
+notes = "Channel lanes survive the view, and input and output physical rows coincide."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
-
 [view.in0]
 kind = "other"
-
 [layout.out0]
 lanes = 1
 rows = [0, 2]

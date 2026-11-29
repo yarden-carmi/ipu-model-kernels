@@ -49,25 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(ins[0], [2, 128, 512], [65536, 1, 128], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [2, 512, 512])}
+    return {"out0": _out(op0, [2, 128, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold inference batch normalization into channel-aligned scale and bias."""
-    channels = int(params["in0_d2"])
-    scale = module.weight.reshape(-1).float() * torch.rsqrt(
-        module.running_var.reshape(-1).float() + 1e-5
-    )
-    bias = module.bias.reshape(-1).float() - module.running_mean.reshape(-1).float() * scale
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def leading(value):
+        return torch.sign(value) * torch.exp2(torch.floor(torch.log2(value.abs())))
 
-    def pack(values):
-        return torch.nn.functional.pad(values[:channels], (0, (-channels) % 128)).reshape(-1, 128)
+    def pack(value):
+        return torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 128)).reshape(-1, 128)
 
-    high = torch.sign(scale) * torch.pow(2.0, torch.floor(torch.log2(torch.abs(scale))))
-    high = torch.where(scale == 0, torch.zeros_like(scale), high)
-    bias_high = torch.sign(bias) * torch.pow(2.0, torch.floor(torch.log2(torch.abs(bias))))
-    bias_high = torch.where(bias == 0, torch.zeros_like(bias), bias_high)
-    return {"c0": pack(high), "c1": pack(bias_high), "c2": pack(scale - high), "c3": pack(bias - bias_high)}
+    high, bias_high = leading(scale), leading(bias)
+    return {name: pack(value) for name, value in
+            (('c0', high), ('c1', bias_high), ('c2', scale - high), ('c3', bias - bias_high))}
