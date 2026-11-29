@@ -92,12 +92,22 @@ stage_done:
 {% endif %}
 
     SET LR9 CR0 ; SET LR0 CR0 ;;
+{% if m % 128 == 0 and blocks >= 4 %}
+{# Prime the copy pipeline, then stop prefetching before the final store. #}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; SET LR1 CR0 ; SET LR2 LR14 ;;
+    DEC LR1 1 ; DEC LR2 2 ; BEQ LR14 CR1 copy_drain ;;
+copy:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC LR9 1 ; INC LR1 1 ; BLT.S LR9 LR2 copy ;;
+copy_drain:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR9 1 ;;
+{% else %}
 copy:
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE identity {{ cr.tail if blocks == 1 else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
     INC LR9 1 ;;
     BLT.S LR9 LR14 copy ;;
+{% endif %}
 
 {% for i in range(5) %}
     {% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
@@ -118,7 +128,7 @@ copy:
 {# Hold the spatial vector across both products. The coarse MAC can load
    coefficients while the residual MAC prefetches the next spatial vector. #}
 {% for tap in range(count) %}
-{% set split = m % 128 != 0 or tap < 12 %}
+{% set split = m % 128 != 0 or tap < (9 if blocks >= 4 else 12) %}
     MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
     {%- if loop.first %} ; SET LR6 CR0 ; INC LR5 1 ; LD.MULT R1 LR5 {{ cr.coeff }}{% else %} ; INC LR6 1{% endif %}
     {%- if loop.last and more and split %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.coeff }}{% endif %}

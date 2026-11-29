@@ -80,9 +80,10 @@ def fold(module, **params):
     taps = torch.nn.functional.pad(weight, (0, (-k) % 16)).reshape(n, -1, 16)
     taps = torch.nn.functional.pad(taps, (0, 112))
     parts = split(taps)
-    # The aligned path uses one product for the final four taps of each group.
+    # Use a single product for the tail of an aligned coefficient group.
     if params['m'] % 128 == 0:
-        parts[..., 0, 12:] = taps[..., 12:]
-        parts[..., 1, 12:] = 0
+        split_taps = 9 if params['m'] >= 512 else 12
+        parts[..., 0, split_taps:] = taps[..., split_taps:]
+        parts[..., 1, split_taps:] = 0
     biases = split(torch.nn.functional.pad(bias[:, None], (0, 127)))
     return {'coeff': torch.cat((biases, parts.reshape(n, -1, 128)), dim=1).reshape(-1, 128)}
