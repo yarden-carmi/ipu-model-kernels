@@ -39,17 +39,16 @@
 {% macro save(n, count=2) %}{{ init('LR1',n) }}{{ split('LR1',count) }}{% endmacro %}
 {% macro average(label) %}
  {{ save(0,3) }}
- {% for j in range(3) %}
- {{ load(j) }}
- MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
- {% endfor %}
- {{ save(3,3) }}
- {{ init('LR10') }}{{ init('LR7',3) }}{{ clear() }}
+ SET LR10 CR0 ; SET LR7 CR0 ; SET LR1 CR0 ;;
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 3 ; LD.MULT.CYCLIC LR10 {{ cr.crow }} LR0 ;;
 {{ label }}:
- LD.MULT.CYCLIC LR10 {{ cr.crow }} LR0 ;;
- {{ products(3,3) }}
- INC LR10 1 ;;
- BLT.S LR10 LR7 {{ label }} ;;
+ LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ {% for j in range(3) %}
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; INC LR10 1 ; SET LR1 CR0{% endif %} ;;
+ {% endfor %}
+ BGE.S LR10 LR7 {{ label }}_done ;;
+ LD.MULT.CYCLIC LR10 {{ cr.crow }} LR0 ; B {{ label }} ;;
+ {{ label }}_done:
 {% endmacro %}
 {% macro square_sum(ds) %}
  {% for a,b in [(0,0),(0,1),(1,1)] %}
@@ -180,23 +179,17 @@ normalize:
     occupy the two column parities of the two 16-lane row parities. #}
  ADD LR2 LR13 LR13 ; SET LR0 CR0 ;;
  ADD LR2 LR2 LR2 ;;
- SET LR1 CR0 ; SET LR8 LR12 ;;
+ SET LR1 CR0 ; SET LR8 LR12 ; SET LR11 LR2 ;;
  pack_block:
  SET LR9 LR14 ; SET LR5 LR15 ; SET LR4 CR0 ;;
 pack_group:
- SET LR10 LR1 ; SET LR7 LR3 ; SET LR11 CR0 ;;
- INC LR11 4 ; SET LR6 CR0 ;;
-pack_octet:
- {% for i in range(8) %}
- {% if loop.first %}LD.MULT R0 LR10 {{ cr.normalized }} ;;{% endif %}
- {% if not loop.first %}ADDBI LRD6 2 ; {% endif %}MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 4 ; ADD LR10 LR10 {{ cr.K }}{% if not loop.last %} ; LD.MULT R0 LR10 {{ cr.normalized }}{% endif %} ;;
+ SET LR10 LR1 ; SET LR6 CR0 ; SET LR7 LR3 ; LD.MULT R0 LR10 {{ cr.normalized }} ;;
+ {% for i in range(32) %}
+ {% if not loop.first %}ADDBI LRD6 {{ 18 if i % 8 == 0 else 2 }} ; {% endif %}MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 4 ; ADD LR10 LR10 {{ cr.K }}{% if not loop.last %} ; LD.MULT R0 LR10 {{ cr.normalized }}{% else %} ; BGE.S LR2 LR11 pack_lead{% endif %} ;;
  {% endfor %}
- ADDBI LRD6 18 ; DEC LR11 1 ; BLT.S CR1 LR11 pack_octet ;;
  {# Carry the leading plane's packing error into the packed correction. #}
- ADD LR7 LR13 LR13 ;;
- ADD LR11 LR7 LR7 ;;
- BGE.S LR2 LR11 pack_lead ; ADD LR7 LR2 LR7 ;;
- LD.MULT R0 LR7 {{ cr.normalized }} ;;
+ ADD LR7 LR2 LR13 ;;
+ ADD LR7 LR7 LR13 ; LD.MULT R0 LR7 {{ cr.normalized }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; BEQ CR0 CR0 pack_store ;;
  pack_lead:
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.normalized }} LR2 ; ADD LR7 LR2 LR13 ;;
