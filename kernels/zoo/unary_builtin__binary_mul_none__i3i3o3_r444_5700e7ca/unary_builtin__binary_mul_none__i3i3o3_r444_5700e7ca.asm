@@ -48,18 +48,16 @@
     LD.MULT R0 LR8 {{ cr.s0 }} ;;
     {{ ar('CR1','ADD.FIRST',ds) }} ; LD.MULT R0 LR9 {{ cr.s0 }} ;;
     {{ ar('CR1','SUB',ds) }} {{ st('identity',ds,'LR8') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0 ; INC LR1 1 ;;
-    LD.MULT R0 LR8 {{ cr.s0 }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 {% endmacro %}
     ADD LR8 LR12 LR12 ; INC LR10 128 ;;
     ADD LR9 LR8 CR1 ; MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     ADD LR3 LR9 CR1 {{ st('exp2',cr.full~'.L','LR3') }} ;;
-    LD.MULT R1 LR3 {{ cr.s0 }} ;;
 batch:
-    SET LR4 LR1 ; ADD LR5 LR1 LR13 ;;
+    SET LR4 LR1 ; ADD LR5 LR1 LR13 ; LD.MULT R1 LR3 {{ cr.s0 }} ;;
 prep:
 {% for i in range(chunks) %}
     {{ prepare(cr.full~('.H' if i == chunks-1 else '.L'), i == chunks-1 and out0_d3 % 128 != 0) }}
