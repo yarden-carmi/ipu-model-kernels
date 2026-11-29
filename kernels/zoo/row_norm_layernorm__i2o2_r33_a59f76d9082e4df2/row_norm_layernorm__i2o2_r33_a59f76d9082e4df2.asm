@@ -53,9 +53,11 @@
  {{ convert(cr.scalars,4,53+3*k,'scalars') }}
  SET LR0 CR0 ; LD.MULT R0 LR0 {{ cr.epsilon }} ;;
  SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;; INC LR15 128 ;;
+ {% if in0_d0 == 1 and channels % 128 == 0 and rows % 128 %}
+ {{ at('LR14',128 - rows % 128) }}
+ {% endif %}
 row_loop:
  {% if in0_d0 == 1 and channels % 128 == 0 %}
- {{ at('LR7',127) }}
  SET LR13 LR8 ; SET LR4 CR0 ; INC LR8 1 ;;
  fast_initial_lane:
  BLT.S LR13 LR15 fast_initial_done ;;
@@ -65,25 +67,17 @@ row_loop:
  fast_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
  SET LR2 CR0 ; SET LR3 CR0 ;;
- {{ vec('ADD.FIRST','CR0',iq) }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {{ vec('ADD.FIRST','CR0',iq) }} ;;
  fast_elem:
+ LD.MULT R0 LR4 {{ cr.in0 }} ;;
  MULT.VE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR5 1 {% if rows // 128 %}; INC LR4 {{ rows // 128 }}{% endif %} ;;
  {% if rows % 128 %}
- INC LR13 {{ rows % 128 }} ;;
- BLT.S LR13 LR15 fast_no_wrap ;;
+ # Compare the old lane against the carry threshold while advancing both indices.
+ INC LR13 {{ rows % 128 }} ; ADDBI LRD2 1 ; BLT.S LR13 LR14 fast_no_wrap ;;
  SUB LR13 LR13 LR15 ; INC LR4 1 ;;
  fast_no_wrap:
  {% endif %}
- # The address is now wrapped. Feed the next multiply while advancing the
- # scatter index, and peel the final element to avoid an out-of-range read.
- LD.MULT R0 LR4 {{ cr.in0 }} ; ADDBI LRD2 1 ; BLT.S LR5 LR7 fast_elem ;;
- MULT.VE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 {% if rows // 128 %}; INC LR4 {{ rows // 128 }}{% endif %} ;;
- {% if rows % 128 %}
- INC LR13 {{ rows % 128 }} ;;
- BLT.S LR13 LR15 fast_chunk_end ;;
- SUB LR13 LR13 LR15 ; INC LR4 1 ;;
- fast_chunk_end:
- {% endif %}
+ {% if not rows % 128 %}ADDBI LRD2 1 ; {% endif %}BLT.S LR5 LR15 fast_elem ;;
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;
  LD.MULT R0 LR6 {{ cr.tmp }} ;;
  {{ vec('SUB') }} ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;

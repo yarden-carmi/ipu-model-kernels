@@ -130,7 +130,7 @@
  {% if (phases-1)*band == 128 %}INC LR4 1 ; {% endif %}B pack_phase{{ phases-1 }} ;;
   {% macro pack_phase(p) %}
   pack_phase{{ p }}:
-  {% set stream = channels == 144 and rotation == 1 %}
+   {% set stream = channels in [144, 192] and rotation == 1 %}
   {% if stream %}
   {# Carry both reshape indices across blocks. The 128-to-0 band
      transition has no lane shift, leaving a slot to bump the store pointer. #}
@@ -215,8 +215,9 @@
 
  {% endif %}
  {% if true %}
+ {% set unpack_pipeline = channels in [144, 192] %}
  {{ at('LR4',40 + 2 * rows) }}{{ at('LR11',rows // 8) }}
-  {{ at('LR9',40) }}{{ at('LR13',rows // 2 - (0 if channels == 144 else 1)) }}
+   {{ at('LR9',40) }}{{ at('LR13',rows // 2 - (0 if unpack_pipeline else 1)) }}
  {{ at('LR15',2) }}
  SET LR5 CR0 ; SET LR12 CR0 ;;
  SET LR6 {{ cr.c128 }} ; SET LR7 {{ cr.cC }} ;;
@@ -224,18 +225,18 @@
  unpack_tile:
  SET LR0 LR6 ; SET LR1 LR7 ; ADD LR14 LR9 LR15 ;;
   {% macro unpack(i) %}
-  {# For the one-block tail, preload the next row on the last tail multiply. #}
-  {% if channels != 144 or i == 0 %}SET LR10 LR4 ; {% if i == 4 %}SET LR9 LR14 ;{% elif i %}ADD LR9 LR9 LR13 ;{% endif %} LD.MULT R0 LR10 {{ cr.tmp }} ;;{% endif %}
+   {# Preload the next row on the last tail multiply. #}
+   {% if not unpack_pipeline or i == 0 %}SET LR10 LR4 ; {% if i == 4 %}SET LR9 LR14 ;{% elif i %}ADD LR9 LR9 LR13 ;{% endif %} LD.MULT R0 LR10 {{ cr.tmp }} ;;{% endif %}
  {% for h in range(2) %}
  {% if h == 0 and i %}ADDBI LRD0 -63 ;{% elif h == 1 %}ADDBI LRD0 -64 ;{% endif %} SET LR2 {{ cr.c128 }} ; SET LR3 {{ cr.cC }} ;
  {% for j in range(8 if h == 0 else channels // 16 - 8) %}
   {% if j %}ADDBI LRD0 -64 ; ADDBI LRD2 8 ; {% endif %}
-  {% if channels == 144 and h == 0 %}{% if j == 1 and i %}{% if i == 4 %}SET LR9 LR14 ;{% else %}ADD LR9 LR9 LR13 ;{% endif %}{% elif j == 2 %}ADD LR8 LR9 CR1 ;{% endif %}{% endif %}
+   {% if unpack_pipeline and h == 0 %}{% if j == 1 and i %}{% if i == 4 %}SET LR9 LR14 ;{% else %}ADD LR9 LR9 LR13 ;{% endif %}{% elif j == 2 %}ADD LR8 LR9 CR1 ;{% endif %}{% endif %}
  MULT.VE LR12 CR1 0 LR12 CR15.L {{ q }} ; ACC.RESHAPE LRD0 LRD2 0 ;;
  ADDBI LRD0 64 ; ADDBI LRD2 8 ;
-  {% if not loop.last or h == 0 %}INC LR10 1 ; LD.MULT R0 LR10 {{ cr.tmp }} ;{% elif channels == 144 and i < 7 %}SET LR10 LR4 ; LD.MULT R0 LR10 {{ cr.tmp }} ;{% endif %}
+   {% if not loop.last or h == 0 %}INC LR10 1 ; LD.MULT R0 LR10 {{ cr.tmp }} ;{% elif unpack_pipeline and i < 7 %}SET LR10 LR4 ; LD.MULT R0 LR10 {{ cr.tmp }} ;{% endif %}
  MULT.VE LR12 CR1 0 LR12 CR15.L {{ q }} ; ACC.RESHAPE LRD0 LRD2 0 ;
-  {% if loop.last %}{% if h == 1 and channels != 144 %}INC LR9 1 ;{% endif %}ACTIVATE.QUANTIZE identity {{ 'CR15.L' if h == 0 else cr.dsl ~ '.L' }} {{ q }} {{ cr.tmp }} {{ 'LR8' if channels == 144 and h == 1 else 'LR9' }} ;{% endif %} ;;
+   {% if loop.last %}{% if h == 1 and not unpack_pipeline %}INC LR9 1 ;{% endif %}ACTIVATE.QUANTIZE identity {{ 'CR15.L' if h == 0 else cr.dsl ~ '.L' }} {{ q }} {{ cr.tmp }} {{ 'LR8' if unpack_pipeline and h == 1 else 'LR9' }} ;{% endif %} ;;
  {% endfor %}
  {% endfor %}
  {% endmacro %}
@@ -291,7 +292,7 @@ gather_next:
   {{ at('LR13',rows) }}
    {{ at('LR11',8) }}
   SET LR15 LR2 ;;
- {% if channels == 144 %}
+ {% if channels <= 256 %}
  {% set one = cr.ds1 ~ '.L' %}
  {% set wide = cr.ds1 ~ '.H' %}
  {# Retain both input halves in cyclic registers through the mean reduction.
