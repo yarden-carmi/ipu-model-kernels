@@ -7,8 +7,11 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qw = cr.qf_weights ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
-{% set residuals = 4 if not dw and out0_d2*out0_d3 <= 64 else 5 %}
 {% set tail4 = groups == 1 and stride == 1 and h == 8 and w == 8 and in0_d2 == 8 and in0_d3 == 8 and out0_d2 == 8 and out0_d3 == 8 and oc == 2 and cout % 128 == 32 %}
+{% set residuals = 2 if tail4 else (4 if not dw and out0_d2*out0_d3 <= 64 else 5) %}
+{% set pixel_residuals = residuals %}
+{# A wide exponent preserves small spill corrections with fewer transpose passes. #}
+{% set wide = cr.ds128 ~ '.H' if tail4 else qi %}
 {% set triple = not dw and out0_d2*out0_d3 > 256 and cin > 3 %}
 {% set skip_edges = not dw and stride == 1 and out0_d2 == in0_d2 and out0_d3 == in0_d3 and out0_d2 > 1 and out0_d3 > 1 and out0_d2*out0_d3 <= 64 %}
 {% macro step(r,n) %}
@@ -130,8 +133,8 @@ res_stride_loop:
  {% endif %}
  {{ step('LR12',(out0_d2*out0_d3*oc)%255) }}
  SET LR13 LR8 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
-  {% for j in range(residuals) %}
- MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.residual }} LR13 ;;
+   {% for j in range(pixel_residuals) %}
+  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qi if loop.first else wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.residual }} LR13 ;;
  {% if not loop.last %}
  LD.MULT R0 LR13 {{ cr.residual }} ;;
  ADD LR13 LR13 LR12 ;;
@@ -160,9 +163,11 @@ tail_stage:
  SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
  SET LR15 CR0 ; INC LR11 2 ; INC LR12 3 ;;
  INC LR10 1 ;;
- {{ step('LR13',cin) }}
- {{ step('LR9',100*ic-1) }}
- {{ step('LR14',100*ic) }}
+  {{ step('LR9',100*ic-1) }}
+ {# The tail convolution skips both all-zero vertical border rows. #}
+  {{ step('LR2',10*ic) }}
+  {{ step('LR14',90*ic) }}
+  {{ step('LR9',4*cin) }}
 tail_stage_y:
  SET LR5 LR2 ; SET LR7 CR0 ;;
 tail_stage_x:
@@ -175,9 +180,9 @@ tail_stage_c_{{chunk}}:
  {% for q in range(4) %}
  MULT.EE LR1 CR1 0 LR0 {{ds}} {{qi}} ; ACC.STRIDE 32 on on {{['LR0','LR10','LR11','LR12'][q]}} ;
  {% if not loop.last %}INC LR4 {{2*ic}} ; LD.MULT R0 LR4 {{cr.pad}} ;
- {% else %}INC LR9 1 ; SET LR4 LR6 ; LD.MULT R0 LR6 {{cr.pad}} ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR9 ;{% endif %} ;;
+  {% else %}INC LR9 1 ; SET LR4 LR6 ; LD.MULT R0 LR6 {{cr.pad}} ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR9 ;{% endif %} ;;
  {% endfor %}
- INC LR1 1 ; BLT.S LR1 LR15 tail_stage_c_{{chunk}} ;;
+  INC LR1 1 ; BLT.S LR1 LR15 tail_stage_c_{{chunk}} ;;
  {% if not loop.last %}INC LR6 1 ;;{% endif %}
  {% endfor %}
  INC LR5 {{ic}} ; INC LR7 1 ; BLT.S LR7 LR12 tail_stage_x ;;
@@ -187,7 +192,7 @@ tail_stage_c_{{chunk}}:
  SET LR2 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
  SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 CR0 ;;
  SET LR11 CR0 ; SET LR12 CR0 ; SET LR14 CR0 ;;
- INC LR8 {{oc-1}} ; INC LR10 128 ; INC LR11 3 ;;
+  INC LR8 {{oc-1}} ; INC LR10 128 ;;
  INC LR12 {{oc*64}} ; INC LR14 {{2*oc}} ;;
  {{ step('LR2',cin-1) }}
  {{ step('LR5',100*ic) }}
@@ -195,13 +200,16 @@ tail_stage_c_{{chunk}}:
 tail_y:
  SET LR4 LR5 ; SET LR6 CR0 ;;
 tail_pixel:
- SET LR13 LR3 ; SET LR9 CR0 ;;
+  SET LR13 LR3 ; SET LR9 CR0 ; INC LR11 3 ;;
  LD.MULT.CYCLIC LR13 {{cr.weights}} LR0 ;;
  LD.MULT.CYCLIC LR13 {{cr.weights}} LR10 ; INC LR13 1 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qw}} ; ACC.ADD.FIRST ; INC LR13 1 ;;
  MULT.RC.VE LR10 CR1 0 LR0 {{ds}} {{qw}} ; ACC.ADD ; SET LR15 LR4 ;;
- BLT.S LR8 LR14 tail_skip_top ;;
- BEQ CR0 CR0 tail_ky ;;
+  BLT.S LR8 LR14 tail_skip_top ;;
+  SET LR1 CR0 ;;
+   INC LR1 {{7*8*oc}} ;;
+  BLT.S LR8 LR1 tail_ky ;;
+  DEC LR11 1 ; BEQ CR0 CR0 tail_ky ;;
 tail_skip_top:
  ADD LR15 LR15 LR7 ; INC LR9 1 ;;
  {{ step('LR13',2*kw*cin) }}
@@ -223,13 +231,14 @@ tail_c_{{x}}:
  {% endmacro %}
  {% for x in range(kw) %}{{tail_tap(x)}}{% endfor %}
  INC LR9 1 ; {{ step('LR15',cin) }}
- BLT.S LR9 LR11 tail_ky ;;
+  BLT.S LR9 LR11 tail_ky ;;
+  SET LR11 CR0 ;;
  {# Expand the four lane partitions back to the intermediate pixel rows
     used by the shared precision-preserving output transpose. #}
  SET LR13 CR0 ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR0 ;;
- {% for j in range(residuals) %}
+  {% for j in range(pixel_residuals) %}
  LD.MULT R0 LR13 {{cr.pad}} ;;
- MULT.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.SUB ; INC LR13 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.pad}} LR13 ;;
+  MULT.VE LR0 CR1 0 LR0 {{ds}} {{qi if loop.first else wide}} ; ACC.SUB ; INC LR13 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{wide}} {{cr.pad}} LR13 ;;
  {% endfor %}
  {% macro unpack_tail(j,base) %}
  SET LR15 LR8 ; SET LR1 CR0 ; SET LR13 CR0 ;;
@@ -237,11 +246,11 @@ tail_c_{{x}}:
  {% for k in range(1,j) %}ADD LR15 LR15 LR12 ;;{% endfor %}
  LD.MULT.CYCLIC LR13 {{cr.pad}} LR0 ;;
  {% for q in range(4) %}
- MULT.RC.VE LR1 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_tail}}.H {{qi}} {{base}} LR15 ;;
+  MULT.RC.VE LR1 CR1 0 LR0 {{ds}} {{wide if j else qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_tail}}.H {{wide if j else qi}} {{base}} LR15 ;;
  {% if not loop.last %}INC LR1 32 ; INC LR15 {{2*oc}} ;;{% endif %}
  {% endfor %}
  {% endmacro %}
- {% for j in range(residuals+1) %}{{unpack_tail(j,cr.tmp if loop.first else cr.residual)}}{% endfor %}
+  {% for j in range(pixel_residuals+1) %}{{unpack_tail(j,cr.tmp if loop.first else cr.residual)}}{% endfor %}
  {{ step('LR4',cin) }}
  INC LR6 1 ; INC LR8 {{oc}} ; BLT.S LR6 CR1 tail_pixel ;;
  ADD LR5 LR5 LR7 ; INC LR8 {{6*oc}} ;;
@@ -266,21 +275,21 @@ transpose_channel:
  SET LR4 CR0 ; SET LR5 LR2 ;;
 transpose_tile:
  SET LR10 LR5 ;;
-{% macro scatter(name,base) %}
+{% macro scatter(name,base,f) %}
  SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
  SET LR15 CR0 ;;
  SET LR7 CR0 ; SET LR8 CR0 ;;
  {% set n = [128,out0_d2*out0_d3]|min %}
  {{ step('LR8',n) }}
  MULT.VE LR0 CR0 0 LR14 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ base }} ; {% if n > 1 %}DEC LR8 1 ;{% endif %} ;;
- MULT.EE LR1 CR1 0 LR14 {{ ds }} {{ qi }} ; ACC.RESHAPE LRD14 LRD12 0 ; INC LR5 {{ oc }} ; {% if n > 1 %}INC LR7 1 ; LD.MULT R0 LR5 {{ base }} ;{% endif %} ;;
+  MULT.EE LR1 CR1 0 LR14 {{ ds }} {{ f }} ; ACC.RESHAPE LRD14 LRD12 0 ; INC LR5 {{ oc }} ; {% if n > 1 %}INC LR7 1 ; LD.MULT R0 LR5 {{ base }} ;{% endif %} ;;
  {% if n > 1 %}
 transpose_lane_{{ name }}:
- MULT.EE LR1 CR1 0 LR14 {{ ds }} {{ qi }} ; ACC.RESHAPE LRD14 LRD12 0 ; INC LR5 {{ oc }} ; INC LR7 1 ; ADDBI LRD12 1 ; LD.MULT R0 LR5 {{ base }} ; BLT.S LR7 LR8 transpose_lane_{{ name }} ;;
+  MULT.EE LR1 CR1 0 LR14 {{ ds }} {{ f }} ; ACC.RESHAPE LRD14 LRD12 0 ; INC LR5 {{ oc }} ; INC LR7 1 ; ADDBI LRD12 1 ; LD.MULT R0 LR5 {{ base }} ; BLT.S LR7 LR8 transpose_lane_{{ name }} ;;
  {% endif %}
  {{ step('LR4',n) }}
 {% endmacro %}
-  {{ scatter('high',cr.tmp) }}
+   {{ scatter('high',cr.tmp,qi) }}
 {% if not residuals %}
  ACTIVATE.QUANTIZE generic {{ cr.ds_tail }}.L {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
 {% else %}
@@ -290,10 +299,10 @@ transpose_lane_{{ name }}:
  MULT.VE LR6 CR1 0 LR14 {{ ds }} {{ qi }} ; ACC.SUB ;;
   INC LR6 {{ residuals + 1 }} ;;
  ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR6 ;;
-  {% for j in range(residuals) %}
+   {% for j in range(pixel_residuals) %}
  SET LR5 LR10 ; DEC LR4 {{ [128,out0_d2*out0_d3]|min }} ;;
  {% for k in range(j) %}ADD LR5 LR5 LR9 ;;{% endfor %}
- {{ scatter('low' ~ j,cr.residual) }}
+  {{ scatter('low' ~ j,cr.residual,wide) }}
  SET LR6 CR0 ;;
  INC LR6 {{ j+1 }} ;;
  ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR6 ;;
@@ -303,10 +312,10 @@ transpose_lane_{{ name }}:
   INC LR6 {{ residuals + 1 }} ;;
  ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR6 ;;
  {% endfor %}
- SET LR6 CR0 ;;
- LD.MULT R0 LR6 {{ cr.pad }} ;;
- MULT.VE LR6 CR1 0 LR14 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ;;
-  {% for j in range(1 + 2*residuals) %}
+  SET LR6 CR0 ;;
+  LD.MULT R0 LR6 {{ cr.pad }} ;;
+  MULT.VE LR6 CR1 0 LR14 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ;;
+   {% for j in range(1 + residuals + pixel_residuals) %}
  INC LR6 1 ;;
  LD.MULT R0 LR6 {{ cr.pad }} ;;
  SET LR7 CR0 ;;
