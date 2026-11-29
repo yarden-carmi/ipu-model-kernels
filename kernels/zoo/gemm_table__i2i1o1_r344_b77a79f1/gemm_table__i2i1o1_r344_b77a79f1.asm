@@ -205,7 +205,7 @@ packed_loop:
 {% if packed %}
 {% for phase in range(15) %}
     LD.MULT R0 LR5 {{ cr.tmp }} ; INC LR5 1 ; SET LR12 LR7 ;;
-    {{ compact_macs(phase % 3 == 2 or phase == 10, loop.last) }}
+    {{ compact_macs(phase in [2, 11, 14], loop.last) }}
 {% endfor %}
 {% elif grouped %}
     # Each group returns to the same lane in a later physical row. Stream

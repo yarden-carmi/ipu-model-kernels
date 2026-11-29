@@ -93,6 +93,6 @@ def fold(module, **params):
         parts = [torch.stack((coarse[:, 0], rows[:, 0] - coarse[:, 0]), dim=1)]
         taps = (i for phase in range(15) for i in range(phase, k, 15)) if k <= 240 else range(k)
         for i in taps:
-            parts.append(torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1) if i % 3 == 2 or i % 15 == 10 else rows[:, i + 1:i + 2])
+            parts.append(torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1) if i % 15 in (2, 11, 14) else rows[:, i + 1:i + 2])
         return {'coeff': torch.cat(parts, dim=1).reshape(-1, 128)}
     return {'coeff': torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)}
