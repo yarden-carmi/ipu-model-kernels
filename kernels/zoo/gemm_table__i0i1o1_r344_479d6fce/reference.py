@@ -91,11 +91,10 @@ def fold(module, **params):
     rows = rows.reshape(-1, k, 128)
     weights = split(rows)
     if reuse and k // groups in (24, 48):
-        # Same phase/slab order and residual schedule as the unrolled MACs.
+        # Keep the residuals in the same phase/slab order as the MAC stream.
         span = k // groups // 3
         weights = torch.cat([
-            weights[:, i]
-            if g == 1 or (g == 3 and (p == 2 or (j % 4 == p) or (p == 0 and j in (1, 5))))
+            weights[:, i] if (g == 1 or g == 3 and p == 2 and (j % 8 == 5 or j == 7))
             else rows[:, i:i + 1]
             for p in range(3) for j in range(span) for g in range(4)
             for i in (4 * (p * span + j) + g,)

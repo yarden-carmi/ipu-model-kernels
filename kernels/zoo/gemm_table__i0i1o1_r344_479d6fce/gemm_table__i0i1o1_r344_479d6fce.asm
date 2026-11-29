@@ -13,12 +13,13 @@
 {% set stride = 3 * m // in0_d2 * groups %}
 {% set compact = reuse and 24 <= k // groups <= 48 and (k // groups) % 24 == 0 %}
 {% set fused = compact and blocks == 1 and full_copy == 1 and bias %}
+{% set combined = compact and 2 * dy < in0_d2 and 2 * dy <= 255 and 2 * dx * groups <= 255 %}
 
 {% macro store(fn) %}
     ACTIVATE.QUANTIZE {{ fn }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {%- endmacro %}
 {% macro finish(last) %}
-{% if last and blocks == 1 %} ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% endif %}
+{% if last and blocks == 1 %} ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR3 1 ; INC LR14 1{% endif %}
 {%- endmacro %}
 {% macro copy_add(acc) %}
     LD.MULT R0 LR2 {{ cr.in1 }} ;;
@@ -48,9 +49,14 @@
     INC LR10 {{ pack * groups - stride + 2 }} ;;
 {% endif %}
 {% endif %}
+{% if fused %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ;;
+{% endif %}
 pixel:
 {% if full_copy == 1 %}
+{% if not fused %}
     LD.MULT R0 LR2 {{ cr.in1 }} ;;
+{% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR2 1{% if fused %} ; SET LR7 CR0 ; LD.MULT R0 LR7 {{ cr.b }}{% endif %} ;;
 {% if blocks != 1 or n % 128 %}
     INC LR1 1 ;;
@@ -111,12 +117,23 @@ MULT.RC.VE {{ slot }} LR9 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
 {% if p %}
     SET LR8 LR4 ; SET LR9 LR5 ; SET LR15 LR14 ;;
 {% endif %}
+{% if p == 2 and combined %}
+    # Test the original inner coordinate against the precomputed wrap threshold.
+    ADD LR8 LR8 {{ cr.full }}.H ; INC LR9 {{ 2 * dx * groups }} ; BLT.S LR14 {{ cr.copy_tail }}.H phase_y_2_combined ;;
+    SUB LR8 LR8 {{ cr.row_period }}.H ; INC LR9 {{ groups }} ;;
+phase_y_2_combined:
+{% elif p == 1 and compact %}
+    ADD LR8 LR8 {{ cr.pixel_step }}.H ; INC LR9 {{ dx * groups }} ; BLT.S LR14 {{ cr.copy_tail }}.L phase_y_1_compact ;;
+    SUB LR8 LR8 {{ cr.row_period }}.H ; INC LR9 {{ groups }} ;;
+phase_y_1_compact:
+{% else %}
 {% for j in range(p) %}
     ADD LR8 LR8 {{ cr.pixel_step }}.H ; INC LR15 {{ dy }} ;{% if dx %} INC LR9 {{ dx * groups }} ;{% endif %} ;;
     BLT.S LR15 {{ cr.row_period }}.L phase_y_{{ p }}_{{ j }} ;;
     SUB LR15 LR15 {{ cr.row_period }}.L ; SUB LR8 LR8 {{ cr.row_period }}.H ; INC LR9 {{ groups }} ;;
 phase_y_{{ p }}_{{ j }}:
 {% endfor %}
+{% endif %}
 {% if compact %}
 {% if p or not bias or blocks != 1 %}
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
@@ -124,7 +141,7 @@ phase_y_{{ p }}_{{ j }}:
 {% for j in range(k // groups // 3) %}
 {% set more = not loop.last %}
 {% for g in range(4) %}
-{% set split = g == 1 or (g == 3 and (p == 2 or (j % 4 == p) or (p == 0 and j in [1, 5]))) %}
+{% set split = g == 1 or g == 3 and p == 2 and (j % 8 == 5 or j == 7) %}
 {% set last = loop.last and j == k // groups // 3 - 1 and p == 2 %}
     {{ product('LR0') }}{% if g %} ; INC LR9 1{% elif j %} ; INC LR9 {{ stride - 3 }}{% endif %}{% if split or not last %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} {{ 'LR11' if split else 'LR0' }}{% endif %}{% if more and loop.last and not split %} ; BLT.S LR9 LR10 phase_keep_{{ p }}_{{ j }}{% endif %}{{ finish(last and not split) }} ;;
 {% if split %}
@@ -233,13 +250,17 @@ block_done:
 {% endif %}
 
 {% if blocks == 1 and n % 128 == 0 %}
+{% if compact %}
+    INC LR1 1 ; INC LR4 {{ chunks }} ; BGE.S LR3 {{ cr.pixel_step }}.L done ;;
+{% else %}
     INC LR1 1 ; INC LR3 1 ; INC LR14 1 ;;
     INC LR4 {{ chunks }} ; BGE.S LR3 {{ cr.pixel_step }}.L done ;;
+{% endif %}
 {% else %}
     INC LR3 1 ; INC LR14 1 ; INC LR4 {{ chunks }} ;;
     BGE.S LR3 {{ cr.pixel_step }}.L done ;;
 {% endif %}
-    BLT.S LR14 {{ cr.row_period }}.L pixel ;;
+    {% if fused %}LD.MULT R0 LR2 {{ cr.in1 }} ; {% endif %}BLT.S LR14 {{ cr.row_period }}.L pixel ;;
     SET LR14 CR0 ; SUB LR4 LR4 {{ cr.row_period }}.H ; INC LR5 {{ groups }} ;;
 {% if reuse %}
     SET LR15 CR0 ;;
