@@ -41,9 +41,12 @@ K = "ceil(n / 128)"
 M = "rows * K"
 full = "ds(128)"
 tail = "ds(n - (K - 1) * 128)"
-# Low half: unsigned e2 scratch. High half: signed e1 input dispatch tag.
-scratch_qf = "40 + 280 * 65536"
-single = "ds(1) * 65536"
+# Unsigned e2 scratch format.
+scratch_qf = "40"
+# Low half: signed e1 dispatch tag. High half: one active lane.
+single = "280 + ds(1) * 65536"
+# Unsigned e1 constant: (185/128) * 2^-1.
+log2e = "97849"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
@@ -68,7 +71,7 @@ M = "CR8"
 exps = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
-n = "CR12"
+log2e = "CR12"
 single = "CR13"
 tail = "CR14"
 full = "CR15"
