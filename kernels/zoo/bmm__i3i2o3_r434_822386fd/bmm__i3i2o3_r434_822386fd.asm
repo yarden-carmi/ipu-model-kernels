@@ -121,24 +121,36 @@ medium_check:
    for the five remaining column bits. Scratch banks alternate each pass. #}
 packed_medium:
  BNE LR14 {{cr.in0_d1}} medium_head ;;
- SET LR0 CR0 ; SET LR1 CR1 ; SET LR8 LR13 ;;
- INC LR1 1 ;;
- {{radix_pass('medium_band0',1,192,32,64,'off','on_inv',true,5)}}
- {{radix_pass('medium_band1',2,224,32,64,'off','on',true,5)}}
- {{radix_pass('medium_band2',2,256,32,64,'off','on_inv',true,5)}}
+ SET LR0 CR0 ; SET LR9 CR1 ; SET LR1 CR1 ;;
+ INC LR1 1 ; SET LR8 CR1 ;;
+ INC LR8 2 ;;
+ {# Select the 64-lane band and K parity in the same stride. Four
+    consecutive columns fill the four quarters of each scratch row. #}
+ {% for mode in ['on','on_inv'] %}
+ {% for band in range(3) %}
+ SET LR2 LR13 ; {% if loop.first and mode == 'on' %} SET LR3 CR0 ; {% endif %} SET LR6 CR0 ;;
+ INC LR2 {{1 if band == 0 else 2}} ; {% if loop.first and mode == 'on' %} INC LR3 255 ; {% endif %} INC LR6 15 ; LD.MULT R0 LR2 {{cr.in1}} ;;
+ {% if loop.first and mode == 'on' %} INC LR3 32 ;; {% endif %}
+ medium_seed_{{mode}}_{{band}}:
+ {% for q in range(4) %}
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 64 {{mode}} {{'on' if band == 1 else 'on_inv'}} {{['LR0','LR9','LR1','LR8'][q]}} ; INC LR2 5 ; LD.MULT R0 LR2 {{cr.in1}} ; {% if q == 2 %} BEQ LR6 CR0 medium_seed_last_{{mode}}_{{band}} ; {% elif q == 3 %} {{panel('L','LR3')}} ; INC LR3 1 ; DEC LR6 1 ; B medium_seed_{{mode}}_{{band}} ; {% endif %} ;;
+ {% endfor %}
+ medium_seed_last_{{mode}}_{{band}}:
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 64 {{mode}} {{'on' if band == 1 else 'on_inv'}} LR8 ; {{panel('L','LR3')}} ; INC LR3 1 ;;
+ {% endfor %}
+ {% endfor %}
  INC LR13 192 ; SET LR4 CR0 ; SET LR5 CR0 ;;
  INC LR13 128 ; INC LR4 192 ; INC LR5 192 ;;
- INC LR5 96 ; SET LR7 CR0 ;;
- INC LR7 4 ;;
- medium_pass:
+ INC LR4 96 ; SET LR7 CR0 ;;
+ {% for pass in range(4) %}
  {% for mode in ['on','on_inv'] %}
- SET LR2 LR4 ; SET LR3 LR5 ; SET LR6 CR0 ;;
+ SET LR2 {{'LR4' if pass%2 == 0 else 'LR5'}} ; SET LR3 {{'LR5' if pass%2 == 0 else 'LR4'}} ; SET LR6 CR0 ;;
  {{'INC LR3 47' if loop.last else 'DEC LR3 1'}} ; INC LR6 47 ; LD.MULT R0 LR2 {{cr.panel}} ;;
- medium_pass_{{mode}}:
+ medium_pass_{{pass}}_{{mode}}:
  MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR0 ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ;;
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR1 ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ; {{panel('L','LR3')}} ; INC LR3 1 ; DEC LR6 1 ; BNE LR6 CR0 medium_pass_{{mode}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR1 ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ; {{panel('L','LR3')}} ; INC LR3 1 ; DEC LR6 1 ; BNE LR6 CR0 medium_pass_{{pass}}_{{mode}} ;;
  {% endfor %}
- SET LR4 LR5 ; SET LR5 LR4 ; DEC LR7 1 ; BNE LR7 CR0 medium_pass ;;
+ {% endfor %}
  {# Each packed row now holds even/odd lanes for the two K values
     32 apart. Scatter the halves into natural K order across all heads. #}
  SET LR2 LR4 ; SET LR3 CR0 ; SET LR5 CR0 ;;
