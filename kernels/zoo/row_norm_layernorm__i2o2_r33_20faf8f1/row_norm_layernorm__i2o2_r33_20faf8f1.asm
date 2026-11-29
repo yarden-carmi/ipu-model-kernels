@@ -387,12 +387,12 @@ gather_next:
  {# Retain both input halves in cyclic registers through the mean reduction.
     Encode the leading mean before adding the correction, then recover the
     residual. Apply the same schedule to gamma times inverse deviation. #}
- LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR4 ;;
+  LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR4 ;;
+  LD.MULT R0 LR0 {{ cr.crow }} ;;
   row_loop_fast:
  {% set mq = wide %}
  {% set md = one %}
-  ADD LR5 LR14 CR1 ; LD.MULT R0 LR0 {{ cr.crow }} ; DEC LR13 1 ;;
-    MULT.RC.VV LR4 R0 0 LR0 CR15.L {{ qt }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 {% if channels == 192 %}; ACTIVATE.QUANTIZE identity {{ md }} {{ mq }} {{ cr.tmp }} LR6{% endif %} ;;
+     ADD LR5 LR14 CR1 ; DEC LR13 1 ; MULT.RC.VV LR4 R0 0 LR0 CR15.L {{ qt }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 {% if channels == 192 %}; ACTIVATE.QUANTIZE identity {{ md }} {{ mq }} {{ cr.tmp }} LR6{% endif %} ;;
      MULT.RC.VV LR12 R0 0 LR0 {{ cr.dsl }}.L {{ qt }} ; AGG.SUM LR0 {{ cr.dsl }}.L ; SET LR9 LR8 ; ADD LR1 LR6 CR1 ; {% if channels == 192 %}LD.MULT R1 LR6 {{ cr.tmp }} ; SET LR2 CR1{% else %}ACTIVATE.QUANTIZE identity {{ md }} {{ mq }} {{ cr.tmp }} LR6{% endif %} ;;
  {% if channels != 192 %}LD.MULT R1 LR6 {{ cr.tmp }} ; SET LR2 CR1 ;;{% endif %}
      MULT.EE LR3 CR1 0 LR0 {{ md }} {{ mq }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ md }} {{ mq }} {{ cr.tmp }} LR1 ;;
@@ -401,8 +401,8 @@ gather_next:
      MULT.RC.VE {{ 'LR4' if h == 0 else 'LR12' }} CR1 0 LR0 {{ ds }} {{ qt }} ; ACC.ADD.FIRST {% if h %}; INC LR9 1{% else %}; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
       MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ mq }} ; ACC.SUB {% if h and channels != 192 %}; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9{% endif %} ;;
       {% if not h or channels == 192 %}MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ mq }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9 ;;{% endif %}
-   LD.MULT.CYCLIC LR9 {{ cr.tmp }} {{ 'LR0' if h == 0 else 'LR3' }} ;;
-    MULT.RC.VE {{ 'LR0' if h == 0 else 'LR3' }} CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9 {% if h == 1 %}; SET LR10 CR0{% endif %} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp }} {{ 'LR0' if h == 0 else 'LR3' }} ;;
+     MULT.RC.VE {{ 'LR0' if h == 0 else 'LR3' }} CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9 {% if h == 1 %}; SET LR10 CR0{% endif %} ;;
  {% endfor %}
  MULT.RC.VS LR0 0 LR0 CR15.L {{ wide }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR4 ;;
   MULT.RC.VS LR3 0 LR0 CR15.L {{ wide }} ; AGG.SUM LR0 CR15.L ; LD.MULT R0 LR2 {{ cr.crow }} ;;
@@ -410,13 +410,16 @@ gather_next:
  LD.MULT R1 LR11 {{ cr.tmp }} ; SET LR5 LR8 ; ADD LR1 LR7 CR1 ;;
  {% for h in range(2) %}
   MULT.RC.VE LR4 LR3 0 LR0 CR15.L {{ wide }} ; ACC.ADD.FIRST ; INC LR10 2 ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR4 ; ACTIVATE.QUANTIZE identity CR15.L {{ wide }} {{ cr.tmp }} LR7 ;;
-  MULT.RC.VE LR4 LR3 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.tmp }} ; SET LR10 {{ 'CR0' if h == 0 else 'CR1' }} ;;
-     MULT.VE LR0 CR1 0 LR0 CR15.L {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity CR15.L {{ wide }} {{ cr.tmp }} LR1 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 ;;
-     MULT.RC.VV LR12 R0 0 LR0 CR15.L {{ wide }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
-     MULT.RC.VV {{ 'LR0' if h == 0 else 'LR3' }} R0 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-  MULT.RC.VV {{ 'LR0' if h == 0 else 'LR3' }} R0 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.beta }} ;;
-   {{ scalar(fmt=wide,tail='; INC LR15 1 ; ACTIVATE.QUANTIZE ' ~ (act_out0 | default('identity')) ~ ' CR15.L ' ~ cr.qf_out0 ~ '.L ' ~ cr.out0 ~ ' LR15' ~ (' ; INC LR5 1 ; SET LR10 CR1 ; LD.MULT.CYCLIC LR10 ' ~ cr.gamma ~ ' LR4' if h == 0 else ' ; INC LR14 2 ; LD.MULT.CYCLIC LR14 ' ~ cr.tmp ~ ' LR4 ; BNE LR13 CR0 row_loop_fast')) }}
- {% endfor %}
+   {# Once the second half has consumed the inverse, retain its leading
+      gain in R1. The freed load slot fetches the next input row. #}
+   {% set gain = 'R1' if h else 'R0' %}
+   MULT.RC.VE LR4 LR3 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; LD.MULT {{ gain }} LR7 {{ cr.tmp }} ; SET LR10 {{ 'CR0' if h == 0 else 'CR1' }} ;;
+      MULT.VE {{ 'LR3' if h else 'LR0' }} CR1 0 LR0 CR15.L {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity CR15.L {{ wide }} {{ cr.tmp }} LR1 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 ;;
+      MULT.RC.VV LR12 {{ gain }} 0 LR0 CR15.L {{ wide }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+      MULT.RC.VV {{ 'LR0' if h == 0 else 'LR3' }} R0 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; {% if h %}INC LR14 2 ; LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR4{% else %}LD.MULT R0 LR7 {{ cr.tmp }}{% endif %} ;;
+   MULT.RC.VV {{ 'LR0' if h == 0 else 'LR3' }} {{ gain }} 0 LR0 CR15.L {{ wide }} ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.beta }} ;;
+    {{ scalar(fmt=wide,tail='; INC LR15 1 ; ACTIVATE.QUANTIZE ' ~ (act_out0 | default('identity')) ~ ' CR15.L ' ~ cr.qf_out0 ~ '.L ' ~ cr.out0 ~ ' LR15' ~ (' ; INC LR5 1 ; SET LR10 CR1 ; LD.MULT.CYCLIC LR10 ' ~ cr.gamma ~ ' LR4' if h == 0 else ' ; LD.MULT R0 LR0 ' ~ cr.crow ~ ' ; BNE LR13 CR0 row_loop_fast')) }}
+  {% endfor %}
  {% else %}
  row_loop:
    {% set one = cr.ds1 ~ '.L' %}
