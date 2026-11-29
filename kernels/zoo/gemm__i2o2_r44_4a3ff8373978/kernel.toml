@@ -1,0 +1,96 @@
+[kernel]
+op = "gemm"
+formats = ["e1"]
+
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 65536
+default = 240
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 196
+[params.n]
+type = "int"
+min = 1
+max = 65536
+default = 40
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 240
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 14
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 14
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 40
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 14
+
+[derived]
+htiles = "ceil(in0_d2 / 128)"
+widths = "in0_d0 * in0_d3"
+instride = "k * htiles"
+wstride = "1 + ceil(k / 128)"
+full = "ds(128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d3 * in0_d1 * htiles", 128]
+[inputs.w]
+shape = ["n * wstride", 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
+[abi]
+in0 = "CR2"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+htiles = "CR7"
+full = "CR8"
+tail = "CR9"
+widths = "CR10"
+n = "CR11"
+k = "CR12"
+wstride = "CR13"
+instride = "CR14"
+
+[golden]
+tolerance = {e1 = "NX8_STEP"}
+[cases.default]
