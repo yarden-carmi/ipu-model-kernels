@@ -40,7 +40,7 @@ strip_rotate_{{ tag }}:
 {% for tail in [false,true] %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off {{ 'on_inv LR0' if high else 'on LR10' }} ; ACTIVATE.QUANTIZE identity {{ cr.dots ~ '.L' if high else cr.lane ~ '.H' }} {{ cr.qf_in1 }}.L {{ cr.panel }} LR8
     {% if not tail %} ; ADD LR7 LR7 {{ cr.group_config }}.H ; LD.MULT R0 LR7 {{ cr.vbase }} ; INC LR8 1 ; DEC LR11 1 ; BGT.S LR11 CR1 strip_rotate_{{ tag }}
-    {% else %} ; {% if high %} SET LR7 LR2 {% else %} ADD LR7 LR2 {{ cr.tile_config }}.L {% endif %} ; SET LR9 {{ cr.tile_config }}.H ; INC LR8 1 {% endif %} ;;
+    {% else %} ; {{ 'SET LR7 LR2' if high else 'ADD LR7 LR2 ' ~ cr.tile_config ~ '.L' }} ; SET LR9 {{ cr.tile_config }}.H ; INC LR8 1 {% endif %} ;;
 {% endfor %}
     SET LR3 LR15 ; INC LR11 8 ; LD.MULT.CYCLIC LR7 {{ cr.vbase }} {{ raw[0] }} ;;
     INC LR3 128 ; ADD LR14 LR15 LR13 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} {{ rot[0] }} ;;
@@ -61,6 +61,7 @@ strip_pair_tail_{{ tag }}:
     MULT.VE LR13 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on off LR10 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; INC LR8 1 ;;
     MULT.RC.VE LR14 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 on_inv off LR0 ;;
     {{ pair_end(tail=true) }}
+    {# The last pair word also restores the strip selector. #}
 {% endmacro %}
     {{ first_split(true) }}
     {{ first_split(false) }}
@@ -91,19 +92,18 @@ deep_low:
 {% set split_tail = strip == 2 and out0_d1*n < 160 %}
 {% macro join_half(half, advance) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 {{ 'on_inv' if half else 'on' }} off LR0 ; {% if advance %} INC LR8 1 ; LD.MULT R0 LR8 {{ cr.panel }} ; {% endif %} ;;
-    MULT.VE LR12 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 {{ 'on_inv' if half else 'on' }} off LR10 ; INC {{ 'LR14' if half else 'LR7' }} 2 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} {{ 'LR14' if half else 'LR7' }} ; {% if advance %} INC LR9 1 ; LD.MULT R1 LR9 {{ cr.panel }} ; DEC LR11 1 ; BGT.S LR11 CR1 deep_join_{{ pair }}_{{ strip }}{{ advance }} ; {% endif %} ;;
+    MULT.VE LR12 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 {{ 'on_inv' if half else 'on' }} off LR10 ; INC {{ 'LR14' if half else 'LR7' }} 2 ; ACTIVATE.QUANTIZE identity {{ cr.lane }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} {{ 'LR14' if half else 'LR7' }} ; {% if advance %} INC LR9 1 ; LD.MULT R1 LR9 {{ cr.panel }} ; DEC LR11 1 ; BGT.S LR11 CR1 deep_join_{{ pair }}_{{ strip }}_{{ advance }} ; {% endif %} ;;
 {% endmacro %}
     SET LR11 CR0 ; SET LR7 LR4 ; SET LR14 LR4 ; LD.MULT R0 LR8 {{ cr.panel }} ;;
     INC LR11 {{ out0_d1*n-128 if split_tail else 32 }} ; DEC LR7 2 ; INC LR14 62 ; LD.MULT R1 LR9 {{ cr.panel }} ;;
-deep_join_{{ pair }}_{{ strip }}both:
-{# Columns 0--31 precede the heads view; don't join their key tiles. #}
-{% for half in range(1 if strip == 0 else 0,2) %}
-    {{ join_half(half, 'both' if half else '') }}
-{% endfor %}
+deep_join_{{ pair }}_{{ strip }}_both:
+    {# Skip columns before and after the heads view. #}
+    {% if strip != 0 %} {{ join_half(0, '') }} {% endif %}
+    {{ join_half(1, 'both') }}
 {% if split_tail %}
     INC LR11 {{ 160-out0_d1*n }} ;;
-deep_join_{{ pair }}_{{ strip }}tail:
-    {{ join_half(0,'tail') }}
+deep_join_{{ pair }}_{{ strip }}_tail:
+    {{ join_half(0, 'tail') }}
 {% endif %}
     INC LR4 128 ;;
 {% endfor %}
@@ -199,27 +199,23 @@ strip_column_last:
 short_group:
     SET LR2 LR1 ; SET LR3 {{ cr.lane }}.L ; SET LR4 {{ cr.head_pairs }}.L ;;
 short_head:
+    SET LR11 {{ cr.head_pairs }}.H ; SET LR13 LR3 ;;
+    INC LR13 {{ n }} ;;
     {# Align the head once, rather than reloading both seam rows for each query. #}
     SET LR8 LR2 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-    INC LR11 {{ k-3 }} ; DEC LR9 1 ; ADD LR13 LR14 LR3 ; LD.MULT.CYCLIC LR8 {{ cr.vbase }} LR14 ; BGT.S LR3 LR15 short_stage_cross ;;
+    INC LR11 {{ k-2 }} ; DEC LR9 1 ; BGT.S LR13 LR14 short_stage_cross ;;
 {% macro short_stage(cross) %}
-{% set tag = 'cross' if cross else 'single' %}
-    {% if cross %}
-short_stage_cross:
-    ADD LR10 LR8 CR1 ; INC LR11 1 ; LD.MULT.CYCLIC LR10 {{ cr.vbase }} LR12 ;;
-    {% endif %}
-{% for tail in [false,true] %}
-    {% if not tail %} short_stage_loop_{{ tag }}: {% endif %}
-    MULT.RC.VE LR13 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.dots }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR9 ; INC LR9 1 ;
-    {% if not tail %} ADD LR8 LR8 {{ cr.tile_config }}.L ; LD.MULT.CYCLIC LR8 {{ cr.vbase }} LR14 ; {% if cross %} ADD LR10 LR10 {{ cr.tile_config }}.L ; {% else %} BLT.S LR9 LR11 short_stage_loop_{{ tag }} ; {% endif %}
-    {% elif not cross %} B short_staged ; {% endif %} ;;
-    {% if cross and not tail %} LD.MULT.CYCLIC LR10 {{ cr.vbase }} LR12 ; BLT.S LR9 LR11 short_stage_loop_{{ tag }} ;; {% endif %}
-{% endfor %}
+short_stage_{{ 'cross' if cross else 'single' }}:
+    LD.MULT R0 LR8 {{ cr.vbase }} ; ADD LR10 LR8 CR1 ;;
+    {% if cross %} LD.MULT R1 LR10 {{ cr.vbase }} ;; {% endif %}
+    MULT.VE LR3 CR1 0 LR0 {{ cr.lane }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.dots }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR9 ; ADD LR8 LR8 {{ cr.tile_config }}.L ; INC LR9 1 ; BLT.S LR9 LR11 short_stage_{{ 'cross' if cross else 'single' }} ;;
 {% endmacro %}
     {{ short_stage(false) }}
+    B short_staged ;;
     {{ short_stage(true) }}
 short_staged:
-    SET LR11 {{ cr.head_pairs }}.H ; LD.MULT.CYCLIC LR0 {{ cr.panel }} LR14 ;;
+    SET LR11 {{ cr.head_pairs }}.H ; SET LR13 CR0 ;;
+    LD.MULT.CYCLIC LR13 {{ cr.panel }} LR14 ;;
     INC LR5 1 ; LD.MULT R1 LR5 {{ cr.in0 }} ; SET LR8 CR0 ; SET LR9 LR14 ;;
 short_pair:
 {% for row in range(2) %}
@@ -236,8 +232,9 @@ short_pair:
 short_pair_last:
 {% for key in range(13,16) %}
     MULT.RC.VE LR7 LR10 0 LR0 {{ cr.lane }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR10 1 ;
-    {% if not loop.last %} INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR12 ; {% if loop.first %} DEC LR4 1 ; {% else %} INC LR3 {{ n }} ; {% endif %} {% else %} INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.emit }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {% endif %} ;;
+    {% if not loop.last %} INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR12 ; {% else %} INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.emit }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {% endif %} ;;
 {% endfor %}
+    DEC LR4 1 ; INC LR3 {{ n }} ;;
     BEQ LR4 CR0 short_next_group ;;
     BLT.S LR3 LR14 short_head ;;
     DEC LR3 128 ; INC LR2 1 ; B short_head ;;
