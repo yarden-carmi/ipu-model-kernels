@@ -71,6 +71,8 @@ shape = ["in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d1", "out0_d2", 128]
+[scratch.tmp]
+shape = ["in0_d1 * out0_d2", 128]
 [derived]
 input_image = "in0_d1 * in0_d2"
 vertical_step = "stride * in0_d2"
@@ -84,7 +86,7 @@ in0_d2 = "CR4"
 in0_d1 = "CR5"
 out0_d2 = "CR6"
 out0_d1 = "CR7"
-out0_d0 = "CR8"
+tmp = "CR8"
 stride = "CR9"
 vertical_step = "CR10"
 k = "CR11"
