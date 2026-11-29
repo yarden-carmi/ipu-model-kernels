@@ -56,10 +56,16 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    """Pack weights in the order consumed by the selected GEMM schedule."""
     k, n = int(params["k"]), int(params["n"])
     weight = module.weight.detach().reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if 128 <= k <= 512 and k % 128 == 0 and int(params["in0_d2"]) >= 128:
+        pad = (-n) % 128
+        weights = torch.nn.functional.pad(weight, (0, 0, 0, pad))
+        biases = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
+        chunks = weights.reshape(-1, k, 128)
+        return {"w": torch.nn.functional.pad(torch.cat((biases, chunks), 1).flatten(0, 1), (0, 0, 0, 1))}
     data = torch.cat((bias[:, None], weight), dim=1)
     rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)

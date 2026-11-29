@@ -62,12 +62,13 @@ batchstep = "in0_d1 * ceil(in0_d2 / 128)"
 batches = "out0_d0"
 batchrows = "out0_d1"
 kblocks = "k // 32"
-minusone = "-1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.w]
 shape = ["tiles * (k + 1) + 1", 128]
+[scratch.gathered]
+shape = [1, 128]
 [outputs.out0]
 shape = ["rows * ceil(out0_d2 / 128)", 128]
 
@@ -85,7 +86,7 @@ batchrows = "CR11"
 kblocks = "CR12"
 stride = "CR13"
 batchstep = "CR14"
-minusone = "CR15"
+gathered = "CR15"
 batches = "LR7"
 
 [golden]
