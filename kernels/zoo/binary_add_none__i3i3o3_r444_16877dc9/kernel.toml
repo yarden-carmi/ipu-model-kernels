@@ -1,20 +1,20 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.numel]
 type = "int"
 min = 1
@@ -82,8 +82,13 @@ max = 128
 default = 16
 
 [derived]
-rows = "out0_d1 * out0_d0 * ceil(out0_d2 / (128 // out0_d3)) - 1"
-tail = "ds(min(out0_d2, 128 // out0_d3) * out0_d3)"
+rows = "out0_d1 * out0_d0 * ceil(out0_d2 / (128 // out0_d3))"
+limit = "rows - 1"
+last = "rows - 2"
+full_mask = "ds((128 // out0_d3) * out0_d3)"
+tail_mask = "ds((out0_d2 % (128 // out0_d3)) * out0_d3)"
+plane_rows = "ceil(out0_d2 / (128 // out0_d3)) - 1"
+minus_one = "-1"
 
 [inputs.in0]
 shape = ["in0_d1 * in0_d0 * ceil(in0_d2 / (128 // in0_d3))", 128]
@@ -92,7 +97,7 @@ range = [-2, 2]
 shape = ["in1_d1 * in1_d0 * ceil(in1_d2 / (128 // in1_d3))", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1 * out0_d0 * ceil(out0_d2 / (128 // out0_d3))", 128]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -101,7 +106,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-tail = "CR10"
+limit = "CR8"
+last = "CR9"
+full_mask = "CR10"
+tail_mask = "CR11"
+plane_rows = "CR12"
+minus_one = "CR13"
 
 [cases.default]
