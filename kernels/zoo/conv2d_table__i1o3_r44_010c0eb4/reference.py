@@ -91,7 +91,15 @@ def fold(module, **params):
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
     if (groups == params['stride'] == 1 and chunks == 2 and cout % 128 == 32
             and all(params[k] == 8 for k in ('h', 'w', 'in0_d2', 'in0_d3', 'out0_d2', 'out0_d3'))):
-        rows[-1] = np.tile(rows[-1, :, :32], (1, 4))
+        # Two blocks of sixteen channels, with the eight vertical pixels on lanes.
+        blocks = [rows[0]]
+        for c in (0, 16):
+            b = np.tile(rows[1, :, c:c+16], (1, 8))
+            t = b[1:].reshape(3, 3, cin, 128)
+            t[0, ..., :16] = 0
+            t[2, ..., -16:] = 0
+            blocks.append(np.concatenate((b[:1], t.transpose(1, 2, 0, 3).reshape(-1, 128))))
+        rows = np.stack(blocks)
     step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 6.)
     hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5), 63) * step
     if (groups != cin or groups != cout) and not (params['out0_d2'] * params['out0_d3'] > 256 and cin > 3):
