@@ -3,7 +3,18 @@
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
 {% set slots = ['LR0','LR3'] %}
-{% set k = (channels + 127) // 128 %}
+ {% set k = (channels + 127) // 128 %}
+ {% set rem = in0_d1 % in0_d2 %}
+ {% macro gather_step(suffix,count=false) %}
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR8 LR8 LR14{% if rem %} ; INC LR12 {{ [255, rem] | min }}{% endif %} ;;
+ {% for i in range(2, (rem + 254) // 255) %}INC LR12 {{ [255, rem - 255*i] | min }} ;;{% endfor %}
+ ADDBI LRD2 1{% if count %} ; INC LR10 1{% endif %}{% if in0_d1 // in0_d2 %} ; INC LR5 {{ in0_d1 // in0_d2 }}{% endif %} ; BLT.S LR12 {{ cr.packed }}.H gather_col_{{ suffix }} ;;
+ SUB LR12 LR12 {{ cr.packed }}.H ; SUB LR8 LR8 LR15 ; INC LR5 1 ;;
+gather_col_{{ suffix }}:
+ BLT.S LR5 LR1 gather_lane_{{ suffix }} ;;
+ DEC LR5 128 ; INC LR8 1 ;;
+gather_lane_{{ suffix }}:
+ {% endmacro %}
 {% macro scalar(op='ADD',imm='CR1',fmt=q) %}
  MULT.VE LR0 {{ imm }} 0 LR0 {{ full }} {{ fmt }} ; ACC.{{ op }}
 {% endmacro %}
@@ -106,19 +117,13 @@ gather_full_count:
  {% if channels % 128 %}gather_count_ready:
  SET LR0 CR0 ;;
  {% endif %}
+  {# The backedge loads the next element. Peel the final element so the
+     last chunk never speculatively reads beyond the input. #}
+  DEC LR13 1 ; B gather_lane_loop ;;
 gather_element:
- {% set rem = in0_d1 % in0_d2 %}
- {# Use the load word to advance the channel cursor by the high part of its step. #}
- LD.MULT R0 LR8 {{ cr.in0 }}{% if rem > 255 %} ; INC LR12 {{ [255, rem - 255] | min }}{% endif %} ;;
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR8 LR8 LR14{% if rem %} ; INC LR12 {{ [255, rem] | min }}{% endif %} ;;
- {% for i in range(2, (rem + 254) // 255) %}INC LR12 {{ [255, rem - 255*i] | min }} ;;{% endfor %}
- ADDBI LRD2 1 ; INC LR10 1{% if in0_d1 // in0_d2 %} ; INC LR5 {{ in0_d1 // in0_d2 }}{% endif %} ; BLT.S LR12 {{ cr.packed }}.H gather_col_ok ;;
- SUB LR12 LR12 {{ cr.packed }}.H ; SUB LR8 LR8 LR15 ; INC LR5 1 ;;
-gather_col_ok:
- BLT.S LR5 LR1 gather_lane_ok ;;
- DEC LR5 128 ; INC LR8 1 ;;
-gather_lane_ok:
- BLT.S LR10 LR13 gather_element ;;
+  {{ gather_step('loop',true) }}
+  LD.MULT R0 LR8 {{ cr.in0 }}{% if rem > 255 %} ; INC LR12 {{ [255, rem - 255] | min }}{% endif %} ; BLT.S LR10 LR13 gather_element ;;
+  {{ gather_step('last') }}
  {% if channels % 128 %}BNE LR7 CR1 gather_store_full ;;
  ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.staged }} LR9 ; B gather_stored ;;
 gather_store_full:{% endif %}
