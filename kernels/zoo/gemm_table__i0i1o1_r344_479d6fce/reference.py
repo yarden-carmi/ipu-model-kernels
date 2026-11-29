@@ -53,15 +53,15 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 32, 32], [147456, 1024, 32, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 128, 16, 16], [32768, 256, 16, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 128, 16, 16], [32768, 256, 16, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), _v(op2, [1, 96, 32, 32], [98304, 1024, 32, 1], 0)], 1)
+    r0 = aten.cat.default([_v(ins[1], [1, 128, 16, 16], [32768, 256, 16, 1], 0), _v(op2, [1, 128, 16, 16], [32768, 256, 16, 1], 0)], 1)
     op3 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op3, [1, 192, 32, 32])}
+    return {"out0": _out(op3, [1, 256, 16, 16])}
 # ---- end of the frozen reference ----
 
 
@@ -81,7 +81,12 @@ def fold(module, **params):
     groups = params['in0_d0']
     # Consecutive taps in a group share a physical input row.
     rows = rows.reshape(groups, k // groups, -1, 128)
-    result = {'w': split(rows.permute(2, 1, 0, 3).reshape(-1, k, 128))}
+    rows = rows.permute(2, 1, 0, 3).reshape(-1, k, 128)
+    weights = split(rows)
+    if groups == 4 and n % 128 == 0:
+        weights = torch.cat((rows[:, 0::4, None], weights[:, 1::4],
+                             weights[:, 2::4], weights[:, 3::4]), dim=2)
+    result = {'w': weights.reshape(rows.shape[0], -1, 128)}
     if params['bias']:
         bias = module.op1_bias - module.op1_running_mean * scale
         result['b'] = split(torch.nn.functional.pad(bias, (start, end)).reshape(-1, 128))

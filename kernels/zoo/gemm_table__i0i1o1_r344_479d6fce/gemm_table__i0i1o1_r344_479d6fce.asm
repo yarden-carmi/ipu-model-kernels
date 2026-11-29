@@ -60,13 +60,17 @@ MULT.RC.VE {{ slot }} LR9 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
 tap:
 {% for g in range(groups) %}
+{% if groups == 4 and n % 128 == 0 and loop.first %}
+    {{ product('LR0') }} ; INC LR6 1 ; DEC LR10 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% else %}
     {{ product('LR0') }} ; INC LR6 1{% if loop.first %} ; DEC LR10 1{% else %} ; INC LR9 1{% endif %} ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR11{% if fast and loop.last %} ; BEQ LR10 CR0 last_product{% endif %} ;;
 {% if fast and loop.last %}
     # Stream the next weight in the last MAC word of each nonterminal group.
     # MULT sees the updated LR, so advance its scalar lane after this word.
     {{ product('LR11') }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S LR15 {{ cr.row_period }}.L tap_lane ;;
 {% else %}
-    {{ product('LR11') }}{% if not loop.last %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% else %} ; BEQ LR10 CR0 taps_done{% endif %}{% if fast and loop.index == 1 %} ; INC LR15 {{ dy }}{% endif %}{% if fast and loop.index == 2 and dx // pack + dy * chunks %} ; ADD LR8 LR8 {{ cr.pixel_step }}.H{% endif %} ;;
+    {{ product('LR11') }}{% if not loop.last %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% else %} ; BEQ LR10 CR0 taps_done{% endif %}{% if fast and loop.index == 1 and n % 128 != 0 %} ; INC LR15 {{ dy }}{% endif %}{% if fast and loop.index == 2 %}{% if n % 128 == 0 %} ; INC LR15 {{ dy }}{% else %} ; ADD LR8 LR8 {{ cr.pixel_step }}.H{% endif %}{% endif %}{% if fast and loop.index == 3 and n % 128 == 0 %} ; ADD LR8 LR8 {{ cr.pixel_step }}.H{% endif %} ;;
+{% endif %}
 {% endif %}
 {% endfor %}
 {% if fast %}
