@@ -19,10 +19,11 @@ begin_row:
     SET LR3 CR0 ;;
 element:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    // Advance the row and remainder while multiplying; advance the lane
-    // and reshape slot only after MULT and ACC have consumed them.
+    // Advance the row address alongside MULT, but keep LR4 unchanged
+    // until the current lane has been consumed.
     MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ; ADD LR6 LR6 {{ cr.rem_step }} ; ADD LR5 LR5 {{ cr.row_step }} ; INC LR11 1 ;;
-    ADDBI LRD2 1 ; INC LR13 1 ; ADD LR4 LR4 {{ cr.quot_step }} ; BLT.S LR6 {{ cr.in0_d2 }} normalize ;;
+    ADDBI LRD2 1 ; INC LR13 1 ; ADD LR4 LR4 {{ cr.quot_step }} ;;
+    BLT.S LR6 {{ cr.in0_d2 }} normalize ;;
     SUB LR6 LR6 {{ cr.in0_d2 }} ; SUB LR5 LR5 {{ cr.rollover }} ; INC LR4 1 ;;
 normalize:
     BLT.S LR4 LR12 normalized ;;
@@ -31,8 +32,10 @@ normalize:
 normalized:
     BLT.S LR13 LR12 element ;;
     LD.MULT R0 LR9 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
-    INC LR9 1 ; BGE.S LR11 {{ cr.in0_d2 }} next_row ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ;;
+    BGE.S LR11 {{ cr.in0_d2 }} next_row ;;
     SET LR13 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ; BEQ LR0 CR0 element ;;
 next_row:
     INC LR15 1 ;;
