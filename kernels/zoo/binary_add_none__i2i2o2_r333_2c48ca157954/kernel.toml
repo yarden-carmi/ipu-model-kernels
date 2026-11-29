@@ -73,9 +73,9 @@ default = 512
 blocks = "out0_d2 / 128"
 rows = "out0_d1 * blocks"
 packed_rows = "ceil(out0_d1 / 256) * 256 * blocks"
-step_rows = "out0_d1 // 128"
+step_rows = "(out0_d1 // 128) + 65536 * (out0_d1 // 128 + 1)"
 step_lane = "out0_d1 % 128"
-scalar_and_empty = "ds(1) + 65536 * ds(0)"
+empty = "ds(0)"
 
 [inputs.in0]
 shape = ["ceil(in0_d1 / 256) * 256", "in0_d2"]
@@ -99,6 +99,6 @@ packed_rows = "CR10"
 step_rows = "CR11"
 step_lane = "CR12"
 out0_d1 = "CR13"
-scalar_and_empty = "CR14"
+empty = "CR14"
 
 [cases.default]
