@@ -78,13 +78,14 @@ resident_feature:
     DEC LR7 1 ;;
 batch:
     SET LR10 CR0 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 CR0 ;;
+    DEC LR10 1 ;;
 feature:
     SET LR12 LR5 ; SET LR13 {{ cr.out0_d1 }} ;;
 tile:
     {{ initialize() }}
 position:
-    SET LR3 LR12 ; SET LR4 LR10 ; SET LR8 {{ cr.chunks }} ;;
-    DEC LR3 1 ; DEC LR4 1 ;;
+    {# Loads pre-increment their row address; LR10 already holds the predecessor. #}
+    SUB LR3 LR12 CR1 ; SET LR4 LR10 ; SET LR8 {{ cr.chunks }} ;;
     {{ load_input('R0') }} ;;
 {% for i in range(2) %}
 chunk{{ i }}:
