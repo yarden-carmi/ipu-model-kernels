@@ -85,7 +85,7 @@
  {% for i in range(2) %}
   {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.packed }}.L ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; SET LR1 LR14 ; INC LR14 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% if advance %} ; INC LR11 1{% else %} ; ADD LR2 LR2 LR13{% endif %}{% endif %}{% if not loop.last %} ;;{% endif %}
  {% endfor %}
-{% endmacro %}
+ {% endmacro %}
 
  {# Convert the handed channel-major, row-lane layout to channel-lane rows. #}
  SET LR4 CR0 ; SET LR6 CR0 ; SET LR9 CR0 ;;
@@ -107,9 +107,11 @@ gather_full_count:
  SET LR0 CR0 ;;
  {% endif %}
 gather_element:
- LD.MULT R0 LR8 {{ cr.in0 }} ;;
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR8 LR8 LR14{% if in0_d1 % in0_d2 %} ; INC LR12 {{ [255, in0_d1 % in0_d2] | min }}{% endif %} ;;
- {% for i in range(1, (in0_d1 % in0_d2 + 254) // 255) %}INC LR12 {{ [255, in0_d1 % in0_d2 - 255*i] | min }} ;;{% endfor %}
+ {% set rem = in0_d1 % in0_d2 %}
+ {# Use the load word to advance the channel cursor by the high part of its step. #}
+ LD.MULT R0 LR8 {{ cr.in0 }}{% if rem > 255 %} ; INC LR12 {{ [255, rem - 255] | min }}{% endif %} ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR8 LR8 LR14{% if rem %} ; INC LR12 {{ [255, rem] | min }}{% endif %} ;;
+ {% for i in range(2, (rem + 254) // 255) %}INC LR12 {{ [255, rem - 255*i] | min }} ;;{% endfor %}
  ADDBI LRD2 1 ; INC LR10 1{% if in0_d1 // in0_d2 %} ; INC LR5 {{ in0_d1 // in0_d2 }}{% endif %} ; BLT.S LR12 {{ cr.packed }}.H gather_col_ok ;;
  SUB LR12 LR12 {{ cr.packed }}.H ; SUB LR8 LR8 LR15 ; INC LR5 1 ;;
 gather_col_ok:
