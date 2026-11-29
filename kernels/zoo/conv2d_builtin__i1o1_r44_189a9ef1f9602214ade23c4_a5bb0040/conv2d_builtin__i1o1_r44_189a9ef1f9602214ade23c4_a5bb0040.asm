@@ -107,16 +107,10 @@ out_x:
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
     SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
 ky_{{b}}:
-{% if depthwise %}
-    BLT.S LR6 CR0 skip_row_{{b}} ;;
-    BGE.S LR6 {{ cr.v9 }} skip_row_{{b}} ;;
-{% endif %}
     SET LR7 LR3 ; SET LR9 LR4 ; SET LR13 CR0 ;;
 kx_{{b}}:
-{% if not depthwise %}
     BLT.S LR6 CR0 skip_{{b}} ;;
     BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
-{% endif %}
     BLT.S LR7 CR0 skip_{{b}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
 {% if depthwise %}
@@ -150,12 +144,6 @@ skip_{{b}}:
 tap_end_{{b}}:
     INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
-{% if depthwise %}
-    B row_end_{{b}} ;;
-skip_row_{{b}}:
-    {{ offset('LR5', 2 * kw) }}
-row_end_{{b}}:
-{% endif %}
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
