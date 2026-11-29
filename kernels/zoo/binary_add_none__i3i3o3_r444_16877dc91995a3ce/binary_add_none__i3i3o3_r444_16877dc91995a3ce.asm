@@ -1,37 +1,30 @@
-{% macro row(mask) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% endmacro %}
-{% macro fast(mask) %}
-    SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-fast_loop:
+{% macro first(mask) %}
     MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.fast_limit }} fast_loop ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
 {% endmacro %}
-    INC LR2 128 ;;
-{% if out0_d2 % (128 // out0_d3) == 0 %}
-{% if out0_d1 * out0_d0 * ((out0_d2 + (128 // out0_d3) - 1) // (128 // out0_d3)) == 1 %}
-    {{ row('CR15.L') }}
-{% else %}
-    {{ fast('CR15.L') }}
+{% macro store(mask, next) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {{ next }} ;;
+{% endmacro %}
+{% set p = 128 // out0_d3 %}
+    SET LR1 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d2 % p == 0 %}
+{% if out0_d0 * out0_d1 * ((out0_d2 + p - 1) // p) > 1 %}
+loop:
+    {{ first(cr.fullmask ~ '.L') }}
+    {{ store(cr.fullmask ~ '.L', 'INC LR1 1 ; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; BLT.S LR1 ' ~ cr.fast_limit ~ ' loop') }}
 {% endif %}
-{% elif out0_d2 <= (128 // out0_d3) %}
-{% if out0_d1 * out0_d0 == 1 %}
-    {{ row(cr.tail ~ '.L') }}
+    {{ first(cr.fullmask ~ '.L') }}
+    {{ store(cr.fullmask ~ '.L', 'HALT') }}
 {% else %}
-    {{ fast(cr.tail ~ '.L') }}
-{% endif %}
-{% else %}
-plane:
-    SET LR3 CR0 ;;
-full:
-    {{ row('CR15.L') }}
-    INC LR3 1 ; BLT.S LR3 {{ cr.plane_full }} full ;;
-    {{ row(cr.tail ~ '.L') }}
-    BLT.S LR4 {{ cr.last }} plane ;;
-{% endif %}
+    SET LR2 CR0 ;;
+loop_partial:
+    INC LR2 1 ;;
+    BEQ LR2 {{ cr.plane_rows }} last_in_plane ;;
+    {{ first(cr.fullmask ~ '.L') }}
+    {{ store(cr.fullmask ~ '.L', 'INC LR1 1 ; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; B loop_partial') }}
+last_in_plane:
+    {{ first(cr.tail ~ '.L') }}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BEQ LR1 {{ cr.limit }} finish ;;
+    INC LR1 1 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; B loop_partial ;;
+finish:
     HALT ;;
+{% endif %}
