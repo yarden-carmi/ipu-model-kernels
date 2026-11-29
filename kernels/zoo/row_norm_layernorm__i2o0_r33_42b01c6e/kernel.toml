@@ -7,16 +7,14 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 384
-multiple_of = 16
-default = 384
+min = 6
+max = 4096
+multiple_of = 2
+default = 192
 [params.rows]
 type = "int"
-min = 64
-max = 4096
-multiple_of = 64
-default = 64
+choices = [64, 128, 256, 384, 512, 640, 768, 896, 1024, 1152, 1280, 1408, 1536, 1664, 1792, 1920, 2048, 2176, 2304, 2432, 2560, 2688, 2816, 2944, 3072, 3200, 3328, 3456, 3584, 3712, 3840, 3968, 4096]
+default = 256
 [params.eps]
 type = "float"
 min = 0.0
@@ -25,42 +23,32 @@ default = 1e-5
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4
 default = 4
 [params.in0_d1]
 type = "int"
-min = 16
-max = 65536
-multiple_of = 16
-default = 16
+min = 1
+default = 64
 [params.in0_d2]
 type = "int"
-min = 128
-max = 384
-multiple_of = 16
-default = 384
+min = 1
+default = 192
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4
 default = 4
 [params.out0_d1]
 type = "int"
-min = 16
-max = 65536
-multiple_of = 16
-default = 16
+min = 1
+default = 64
 [params.out0_d2]
 type = "int"
-min = 128
-max = 384
-multiple_of = 16
-default = 384
+min = 1
+default = 192
 [derived]
-stat = "ds(min(rows,128)) + 65536 * qf(1, 1, 8, 0)"
-wide = "qf(1, 4, 8, 0) + 65536 * ds(64)"
-tiles = "rows // 128"
-count = "channels // 2"
+blocks = "(rows + 127) // 128"
+count = "channels * ((rows + 127) // 128)"
+lastblock = "(rows - 1) // 128"
+ds = "ds(min(rows, 128))"
 [inputs.in0]
 shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
@@ -68,25 +56,28 @@ shape = ["2 * channels", 128]
 [inputs.beta]
 shape = ["2 * channels", 128]
 [inputs.crow]
-shape = [2, 128]
+shape = [4, 128]
 [inputs.epsilon]
-shape = [1, 128]
+shape = [128]
 [scratch.tmp]
-shape = ["5 + 2 * channels", 128]
+shape = [16, 128]
 [outputs.out0]
 shape = ["out0_d2 * ((out0_d0 * out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR5"
-qf_in0 = "CR9"
-qf_out0 = "CR6"
 gamma = "CR3"
 beta = "CR4"
+out0 = "CR5"
+qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
-tiles = "CR10"
+qf_in0 = "CR9"
+blocks = "CR10"
 count = "CR11"
 epsilon = "CR12"
-stat = "CR13"
-wide = "CR14"
+ds = "CR14"
+qf_gamma = "CR15"
+lastblock = "CR13"
+[golden]
+tolerance = { e2 = "NX8_STEP" }
 [cases.default]

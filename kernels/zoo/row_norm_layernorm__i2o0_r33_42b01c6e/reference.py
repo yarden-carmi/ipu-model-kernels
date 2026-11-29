@@ -49,25 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    channels = params["channels"]
-
-    def split(values, mantissa=5):
-        values = values.reshape(-1, 1).expand(-1, 128)
-        peak = values.abs().amax(1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
-        coarse = torch.round(values / step) * step
-        return torch.stack((coarse, values - coarse), dim=1).flatten(0, 1)
+    channels = int(params["channels"])
+    def split(t):
+        t = t.reshape(-1, 1).float().expand(-1, 128)
+        step = 2.0 ** (torch.floor(torch.log2(t.abs().clamp_min(1e-30))) - 5)
+        first = torch.round(t / step) * step
+        return torch.cat([first, t - first])
 
     return {
-        "gamma": split(module.weight * channels**0.5, mantissa=6),
+        "gamma": split(module.weight),
         "beta": split(module.bias),
-        "crow": split(torch.tensor([1 / channels])),
-        "epsilon": torch.full((1, 128), params["eps"] * channels),
+        "crow": torch.cat([split(torch.tensor([1 / channels])), torch.ones((1, 128)), torch.full((1, 128), 0.5)]),
+        "epsilon": torch.full((128,), params["eps"]),
     }
