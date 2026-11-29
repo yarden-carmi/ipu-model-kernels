@@ -93,8 +93,8 @@ medium_check:
  INC LR1 48 ; INC LR6 4 ; INC LR7 5 ;;
  BNE LR1 {{ k }} medium_fallback ;;
  BNE LR6 {{ cr.in0_d1 }} medium_fallback ;;
- BEQ LR7 {{ bs }} packed_medium ;;
- medium_fallback:
+ BEQ LR7 {{ bs }} packed_group ;;
+medium_fallback:
  SET LR7 CR0 ;;
  INC LR7 128 ;;
  B dot_select ;;
@@ -119,8 +119,8 @@ medium_check:
 {# The four heads cover three complete 64-lane bands starting at lane
    192. Pack two columns per scratch row before exchanging the low K bits
    for the five remaining column bits. Scratch banks alternate each pass. #}
-packed_medium:
- BNE LR14 {{cr.in0_d1}} medium_head ;;
+packed_group:
+ SET LR14 {{cr.in0_d1}} ;;
  SET LR0 CR0 ; SET LR9 CR1 ; SET LR1 CR1 ;;
  INC LR1 1 ; SET LR8 CR1 ;;
  INC LR8 2 ;;
@@ -161,12 +161,7 @@ packed_medium:
  MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on off LR0 ; {{panel('H','LR3')}} ; {{'DEC LR5 127' if loop.first else 'INC LR5 64'}} ;;
  MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on_inv off LR0 ; {{panel('H','LR5')}} ; {{'DEC LR3 127' if loop.last else 'INC LR3 64'}} ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ; {% if loop.last %} DEC LR6 1 ; BNE LR6 CR0 medium_unpack ; {% endif %} ;;
  {% endfor %}
- medium_head:
- SET LR1 CR0 ; SET LR10 CR0 ; SET LR6 {{cr.in0_d1}} ;;
- SUB LR6 LR6 LR14 ;;
- BEQ LR6 CR0 block_compute ;;
- medium_head_offset:
- INC LR1 48 ; DEC LR6 1 ; BNE LR6 CR1 medium_head_offset ;;
+ SET LR1 CR0 ; SET LR10 CR0 ;;
  B block_compute ;;
 
 radix_panel:
@@ -222,9 +217,11 @@ radix_compute:
  INC LR5 128 ; B block_compute_ready ;;
 
 block_compute:
- DEC LR14 1 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+ SET LR4 CR0 ; SET LR5 CR0 ;;
  INC LR4 128 ; INC LR5 128 ;;
- INC LR5 128 ; SET LR2 LR12 ; SET LR3 {{ m }} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
+ INC LR5 128 ;;
+block_compute_more:
+ SET LR2 LR12 ; SET LR3 {{ m }} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
  INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR5 ; DEC LR3 1 ;;
  LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR11 1 ; BEQ LR3 CR0 medium_final_row ;;
  {% macro medium_row(tag, prefetch) %}
@@ -238,7 +235,11 @@ block_compute:
  {{ medium_row('medium',true) }}
  {{ medium_row('medium_final',false) }}
  {# Restore the common tail's next-output and final-query pointers. #}
- B medium_compute_done ;;
+ INC LR11 1 ; DEC LR14 1 ; BEQ LR14 CR1 packed_group_done ;;
+ ADD LR12 LR12 {{ar}} ; INC LR1 47 ; B block_compute_more ;;
+packed_group_done:
+ ADD LR12 LR2 {{ ar }} ; DEC LR15 1 ; BNE LR15 CR1 packed_group ;;
+ HALT ;;
 block_compute_ready:
  INC LR5 128 ; SET LR9 LR11 ; SET LR7 {{ tiles }} ;;
 
