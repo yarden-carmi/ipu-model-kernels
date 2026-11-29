@@ -85,7 +85,7 @@ def fold(module, **params):
     weights = split(rows)
     if groups == 4 and n % 128 == 0:
         weights = torch.cat((rows[:, 0::4, None], weights[:, 1::4],
-                             weights[:, 2::4], weights[:, 3::4]), dim=2)
+                              rows[:, 2::4, None], weights[:, 3::4]), dim=2)
     result = {'w': weights.reshape(rows.shape[0], -1, 128)}
     if params['bias']:
         bias = module.op1_bias - module.op1_running_mean * scale
