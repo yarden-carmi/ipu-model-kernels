@@ -100,7 +100,8 @@ generic_row:
     HALT ;;
 
 pair_start:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ; SET LR3 CR0 ; SET LR1 CR1 ; BEQ {{ q }} {{ cr.single }}.L pair_cube_coeff ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ; SET LR3 CR0 ; SET LR1 CR1 ; BEQ {{ q }} {{ cr.single }}.L fast_init ;;
+square_setup:
     LD.MULT R0 LR6 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR14 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;
@@ -130,7 +131,21 @@ pair_square_last:
 {{ store(full, 'LR11') }}
     HALT ;;
 
+fast_init:
+    LD.MULT R0 LR6 {{ cr.tmp }} ; SET LR15 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR15 10 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR14 {{ cr.tmp }} ;;
+{% for i in range(2) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD {% if loop.last %}; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR15 ; B pair_cube_coeff{% endif %} ;;
+{% endfor %}
 pair_mixed_init:
+    LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR7 CR0 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR8 CR0 ; INC LR7 125 ;;
+tiny_loop:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 tiny_loop ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.scratch_qf }}.H {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR15 {{ cr.tmp }} LR13 ;;
     SET LR9 {{ cr.M }} ; SET LR15 CR0 ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR9 2 ;;
 {% macro mixed_max(extra='') %}
@@ -143,6 +158,27 @@ pair_mixed_prime:
 {{ mixed_max() }}
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
 pair_direct_row:
+{% set direct_q = cr.scratch_qf ~ '.H' %}
+{% for i in range(2) %}
+    MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST {% if loop.first %}; LD.MULT R1 LR1 {{ cr.tmp }}{% else %}; INC LR3 1{% endif %} ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ direct_q }} {{ cr.roots }} LR3 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% else %}; LD.MULT.CYCLIC LR0 {{ cr.roots }} LR10{% endif %} ;;
+{% endfor %}
+    MULT.RC.VE LR10 CR1 0 LR0 {{ full }} {{ direct_q }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR1 {{ cr.roots }} LR11 ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ direct_q }} ; AGG.SUM LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.single }}.H {{ direct_q }} {{ cr.tmp }} LR0 ; SUB LR4 LR2 CR1 ; ADD LR2 LR2 {{ cr.K }} ; INC LR12 2 ; LD.MULT R0 LR15 {{ cr.in0 }} ; BEQ LR2 LR9 fast_last ;;
+{{ mixed_max('; LD.MULT R1 LR0 ' ~ cr.tmp) }}
+{% macro fast_normalize(extra='') %}
+    MULT.RC.VE LR10 LR13 0 LR0 {{ full }} {{ direct_q }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ direct_q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+    MULT.RC.VE LR11 LR13 0 LR0 {{ full }} {{ direct_q }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ direct_q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
+{% endmacro %}
+{{ fast_normalize('; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; SET LR3 CR0 ; INC LR15 2 ; BLT.S LR2 LR9 pair_direct_row') }}
+    SET LR15 CR0 ; B pair_direct_row ;;
+fast_last:
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+{{ fast_normalize() }}
+    HALT ;;
+unused_direct_row:
 {# Cube the first chunk's roots, square the second's. Both reconstruct exp(x-max).
    Reduce the next row's maximum while loading this row's reciprocal. #}
 {% set direct_q = root %}
