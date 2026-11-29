@@ -130,17 +130,15 @@ medium_check:
    192. Pack two columns per scratch row before exchanging the low K bits
    for the five remaining column bits. Scratch banks alternate each pass. #}
 packed_group:
- SET LR14 {{cr.in0_d1}} ;;
- SET LR0 CR0 ; SET LR9 CR1 ; SET LR1 CR1 ;;
- INC LR1 1 ; SET LR8 CR1 ;;
- INC LR8 2 ;;
+ SET LR14 {{cr.in0_d1}} ; SET LR0 CR0 ; SET LR9 CR1 ;;
+ SET LR1 CR1 ; SET LR8 CR1 ; SET LR3 CR0 ;;
+ INC LR1 1 ; INC LR8 2 ; INC LR3 255 ;;
  {# Select the 64-lane band and K parity in the same stride. Four
     consecutive columns fill the four quarters of each scratch row. #}
  {% for mode in ['on','on_inv'] %}
  {% for band in range(3) %}
- SET LR2 LR13 ; {% if loop.first and mode == 'on' %} SET LR3 CR0 ; {% endif %} SET LR6 CR0 ;;
- INC LR2 {{1 if band == 0 else 2}} ; {% if loop.first and mode == 'on' %} INC LR3 255 ; {% endif %} INC LR6 15 ; LD.MULT R0 LR2 {{cr.in1}} ;;
- {% if loop.first and mode == 'on' %} INC LR3 32 ;; {% endif %}
+ ADD LR2 LR13 {{'CR1' if band == 0 else 'LR1'}} ; SET LR6 CR0 ; {% if loop.first and mode == 'on' %} INC LR3 32 ; {% endif %} ;;
+ INC LR6 15 ; LD.MULT R0 LR2 {{cr.in1}} ;;
  medium_seed_{{mode}}_{{band}}:
  {% for q in range(4) %}
  MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 64 {{mode}} {{'on' if band == 1 else 'on_inv'}} {{['LR0','LR9','LR1','LR8'][q]}} ; INC LR2 5 ; LD.MULT R0 LR2 {{cr.in1}} ; {% if q == 2 %} BEQ LR6 CR0 medium_seed_last_{{mode}}_{{band}} ; {% elif q == 3 %} {{panel('L','LR3')}} ; INC LR3 1 ; DEC LR6 1 ; B medium_seed_{{mode}}_{{band}} ; {% endif %} ;;
@@ -227,28 +225,27 @@ radix_compute:
  INC LR5 128 ; B block_compute_ready ;;
 
 block_compute:
- SET LR4 CR0 ; SET LR5 CR0 ;;
+ {# Keep LR11 on the last row stored across heads. Advance the A head
+    pointer when priming the two cached RHS rows, not after the final MAC. #}
+ SET LR4 CR0 ; SET LR5 CR0 ; DEC LR11 1 ;;
  INC LR4 128 ; INC LR5 128 ;;
  INC LR5 128 ;;
 block_compute_more:
- SET LR2 LR12 ; SET LR3 {{ m }} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
+ SET LR2 LR12 ; SET LR3 {{ m }} ; ADD LR12 LR12 {{ar}} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
  INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR5 ; DEC LR3 1 ;;
- LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR11 1 ; BEQ LR3 CR0 medium_final_row ;;
+ LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR3 CR0 medium_final_row ;;
  {% macro medium_row(tag, prefetch) %}
  {{tag}}_row:
  MULT.RC.VE LR4 LR10 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR8 LR1 ; SET LR6 CR0 ; INC LR11 1 ;;
  MULT.RC.VE LR5 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR10 ; INC LR8 1 ; INC LR6 1 ;;
  {{tag}}_reduce:
  MULT.RC.VE LR10 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.panel }} LR10 ; INC LR8 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.kconfig }}.H {{tag}}_reduce ;;
- MULT.RC.VE LR10 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; {{ output('H') }} ; {% if prefetch %} LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ ast }} ; DEC LR3 1 ; BNE LR3 CR1 {{tag}}_row ; {% endif %} ;;
+ MULT.RC.VE LR10 LR6 0 LR10 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; {{ output('H') }} ; {% if prefetch %} LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ ast }} ; DEC LR3 1 ; BNE LR3 CR1 {{tag}}_row ; {% else %} DEC LR14 1 ; INC LR1 47 ; BNE LR14 CR1 block_compute_more ; {% endif %} ;;
  {% endmacro %}
  {{ medium_row('medium',true) }}
  {{ medium_row('medium_final',false) }}
- {# Restore the common tail's next-output and final-query pointers. #}
- INC LR11 1 ; DEC LR14 1 ; BEQ LR14 CR1 packed_group_done ;;
- ADD LR12 LR12 {{ar}} ; INC LR1 47 ; B block_compute_more ;;
 packed_group_done:
- ADD LR12 LR2 {{ ar }} ; DEC LR15 1 ; BNE LR15 CR1 packed_group ;;
+ ADD LR12 LR2 {{ ar }} ; DEC LR15 1 ; INC LR11 1 ; BNE LR15 CR1 packed_group ;;
  HALT ;;
 block_compute_ready:
  INC LR5 128 ; SET LR9 LR11 ; SET LR7 {{ tiles }} ;;
