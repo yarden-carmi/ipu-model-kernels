@@ -74,6 +74,20 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
+def fold(module, **params):
+    weight = module.weight.detach().double()
+    cout, cin = weight.shape[:2]
+    rows = weight.new_zeros((cout, cin, 128))
+    rows[..., :9] = weight.reshape(cout, cin, 9)
+    if params["bias"]:
+        rows[:, 0, 9] = module.bias
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.to(rows.dtype) - 6)
+    high = rows.sign() * (rows.abs() / step + 0.5).floor().clamp(max=63) * step
+    digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
+    zero = rows.new_zeros((1, 128))
+    return {"weights": torch.cat((zero, digits, zero))}
+
 def old_fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
@@ -118,17 +132,3 @@ def old_fold(module, **params):
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
-
-def fold(module, **params):
-    weight = module.weight.detach().double()
-    cout, cin = weight.shape[:2]
-    rows = weight.new_zeros((cout, cin, 128))
-    rows[..., :9] = weight.reshape(cout, cin, 9)
-    if params["bias"]:
-        rows[:, 0, 9] = module.bias
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent.to(rows.dtype) - 6)
-    high = rows.sign() * (rows.abs() / step + 0.5).floor().clamp(max=63) * step
-    digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
-    zero = rows.new_zeros((1, 128))
-    return {"weights": torch.cat((zero, digits, zero))}
