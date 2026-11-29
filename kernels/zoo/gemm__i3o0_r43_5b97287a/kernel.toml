@@ -1,0 +1,98 @@
+[kernel]
+op = "gemm"
+formats = ["e2"]
+
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 512
+default = 240
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 240
+[params.in0_d0]
+type = "int"
+min = 1
+max = 4
+default = 4
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4
+multiple_of = 2
+default = 4
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+multiple_of = 2
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 60
+[params.out0_d0]
+type = "int"
+min = 1
+max = 4
+default = 4
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 16
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 240
+
+[derived]
+pitch = "ceil(in0_d2 / 2)"
+groups = "ceil(out0_d2 / 8)"
+plane = "groups * 8 * in0_d1"
+full = "ds(128)"
+tail = "ds(((out0_d2 - 1) % 8 + 1) * out0_d0)"
+outfull = "ds(8 * out0_d0)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
+range = [-2, 2]
+[inputs.w]
+shape = ["plane", 128]
+range = [-1, 1]
+[inputs.b]
+shape = ["groups", 128]
+range = [-1, 1]
+when = "bias"
+[outputs.out0]
+shape = ["out0_d1 * groups", 128]
+
+[abi]
+in0 = "CR2"
+w = "CR3"
+b = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+groups = "CR10"
+out0_d1 = "LR8"
+outfull = "CR12"
+pitch = "CR13"
+in0_d1 = "CR14"
+in0_d0 = "CR15"
+
+[cases.default]
