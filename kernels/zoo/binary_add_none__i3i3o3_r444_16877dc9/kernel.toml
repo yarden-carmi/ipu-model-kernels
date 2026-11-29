@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 16384
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
@@ -82,22 +82,17 @@ max = 128
 default = 16
 
 [derived]
-pack = "128 // out0_d3"
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / pack) - 1"
-tail = "ds(min(pack, out0_d2) * out0_d3)"
-last = "ds((out0_d2 % pack) * out0_d3)"
-groups = "ceil(out0_d2 / pack) - 1"
-minus_one = "-1"
-fast_limit = "rows - 1"
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / (128 // out0_d3)) - 1"
+tail = "ds(min(out0_d2, 128 // out0_d3) * out0_d3)"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "ceil(in0_d2 / (128 // in0_d3))", 128]
+shape = ["in0_d1", "in0_d0", "ceil(in0_d2 / (128 // in0_d3)) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d1", "in1_d0", "ceil(in1_d2 / (128 // in1_d3))", 128]
+shape = ["in1_d1", "in1_d0", "ceil(in1_d2 / (128 // in1_d3)) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / (128 // out0_d3))", 128]
+shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / (128 // out0_d3)) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -108,9 +103,5 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 tail = "CR10"
-last = "CR11"
-groups = "CR12"
-minus_one = "CR13"
-fast_limit = "CR9"
 
 [cases.default]
