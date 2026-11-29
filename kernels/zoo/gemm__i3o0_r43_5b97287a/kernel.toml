@@ -1,0 +1,90 @@
+[kernel]
+op = "gemm"
+formats = ["e2"]
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 4
+max = 256
+default = 144
+[params.m]
+type = "int"
+min = 8
+max = 65536
+default = 1024
+[params.n]
+type = "int"
+min = 8
+max = 16384
+multiple_of = 8
+default = 144
+[params.in0_d0]
+type = "int"
+min = 4
+max = 4
+default = 4
+[params.in0_d1]
+type = "int"
+min = 4
+max = 4
+default = 4
+[params.in0_d2]
+type = "int"
+min = 2
+max = 16384
+multiple_of = 2
+default = 256
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 36
+[params.out0_d0]
+type = "int"
+min = 4
+max = 4
+default = 4
+[params.out0_d1]
+type = "int"
+min = 2
+max = 16384
+multiple_of = 2
+default = 256
+[params.out0_d2]
+type = "int"
+min = 8
+max = 16384
+multiple_of = 8
+default = 144
+[derived]
+full = "ds(128)"
+step = "in0_d2 * 2"
+outds = "ds(32)"
+pairs = "out0_d1 / 2"
+groups = "n / 8"
+parity = "n * 4"
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * in0_d2 / 2", 128]
+[inputs.w]
+shape = ["2 * n * 4", 128]
+[inputs.b]
+shape = ["n / 8", 128]
+when = "bias"
+[outputs.out0]
+shape = ["out0_d1 * out0_d2 / 8", 128]
+[abi]
+in0 = "CR2"
+w = "CR3"
+b = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+step = "CR9"
+pairs = "CR10"
+groups = "CR11"
+parity = "CR12"
+outds = "CR13"
+[cases.default]
