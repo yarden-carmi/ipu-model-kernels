@@ -1,5 +1,5 @@
     # Both operands must pass through MULT to reach ACC; these are arithmetic,
-    # not staging copies. Input and output share the packed axis-1 layout.
+    # not staging copies. Input and output share the packed axis-1 lane layout.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     BEQ {{ cr.last_row }} CR0 final ;;
