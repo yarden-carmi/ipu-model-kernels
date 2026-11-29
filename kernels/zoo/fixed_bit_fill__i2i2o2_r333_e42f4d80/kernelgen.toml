@@ -11,12 +11,12 @@ rows = [0, 1]
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+
 [view.in0]
 kind = "whole"
 [view.in1]
 kind = "whole"
 
 [format.in1]
-# Keep zero exact even in an entirely false row before multiplying by the fill.
 format = "e1"
 scale = 0

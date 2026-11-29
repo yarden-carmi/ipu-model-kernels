@@ -13,8 +13,8 @@ LD.MULT.CYCLIC LR10 {{ cr.fill_terms }} LR9 ; ADD LR11 LR9 LR9 ;;
 group:
 SET LR3 CR0 ;;
 chunk:
-{# First form x - x*m. Then add the three terms of -FLT_MAX times m.
-   Adding +2^104 between the two -2^127 terms keeps the sum finite. #}
+{# Compute x - x*m, then add m*(-2^127 + 2^104 - 2^127).
+   This order keeps the intermediate fill finite. #}
 LD.MULT R0 LR1 {{ cr.in0 }} ;;
 LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR11 ; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.SUB ;;
