@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 49152
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 4
@@ -27,64 +27,64 @@ max = 4
 default = 4
 [params.in0_d1]
 type = "int"
-min = 16
-max = 1024
+min = 1
+max = 16384
 multiple_of = 16
 default = 64
 [params.in0_d2]
 type = "int"
-min = 8
-max = 2040
+min = 1
+max = 16384
 multiple_of = 8
 default = 192
 [params.in1_d0]
 type = "int"
-min = 4
-max = 4
+min = 1
+max = 1024
 default = 4
 [params.in1_d1]
 type = "int"
-min = 16
-max = 1024
-multiple_of = 16
-default = 64
+min = 1
+max = 16384
+default = 256
 [params.in1_d2]
 type = "int"
-min = 8
-max = 2040
-multiple_of = 8
-default = 192
+min = 1
+max = 16384
+default = 144
 [params.out0_d0]
 type = "int"
-min = 4
-max = 4
+min = 1
+max = 1024
 default = 4
 [params.out0_d1]
 type = "int"
-min = 16
-max = 1024
-multiple_of = 16
-default = 64
+min = 1
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
-min = 8
-max = 2040
-multiple_of = 8
-default = 192
+min = 1
+max = 16384
+default = 144
 
 [derived]
-indices = "50462976"
-active = "ds(32)"
-full = "ds(128)"
+blocks = "ceil(out0_d2 / 8)"
+rows = "out0_d1 * blocks - 1"
+tail = "ds(min(128, out0_d0 * 8))"
+patch_skip = "0"
+lanes = "128"
+sequence = "50462976"
+half = "64"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 * in0_d2 / 128) * 128"]
+shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d1", "ceil(in1_d2 / 8)", 128]
+shape = ["in1_d1", "ceil(in1_d2 / 8)", "ceil(in1_d0 * 8 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 / 8)", 128]
+shape = ["out0_d1", "blocks", "ceil(out0_d0 * 8 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -93,9 +93,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-indices = "CR8"
-active = "CR9"
-full = "CR10"
-out0_d1 = "CR11"
+rows = "CR8"
+blocks = "CR9"
+tail = "CR10"
+half = "CR11"
+out0_d1 = "CR12"
+lanes = "CR13"
+sequence = "CR14"
 
 [cases.default]
