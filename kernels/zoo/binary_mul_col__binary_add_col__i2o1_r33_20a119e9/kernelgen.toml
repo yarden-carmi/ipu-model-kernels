@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Channel lanes survive the view, and input and output physical rows coincide."
+notes = "Use input channel lanes so the logical transpose requires no physical row shuffle."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
@@ -10,3 +10,5 @@ kind = "other"
 [layout.out0]
 lanes = 1
 rows = [0, 2]
+[format.c1]
+format = "e1"
