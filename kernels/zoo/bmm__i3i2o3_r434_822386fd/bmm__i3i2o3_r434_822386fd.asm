@@ -89,89 +89,21 @@ transpose_select:
  B radix_panel ;;
 
 medium_check:
- SET LR1 CR0 ; SET LR6 LR5 ;;
- INC LR1 48 ; INC LR6 48 ;;
- BEQ LR1 {{ k }} shuffle_panel ;;
+ SET LR1 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+ INC LR1 48 ; INC LR6 4 ; INC LR7 5 ;;
+ BNE LR1 {{ k }} medium_fallback ;;
+ BNE LR6 {{ cr.in0_d1 }} medium_fallback ;;
+ BEQ LR7 {{ bs }} packed_medium ;;
+ medium_fallback:
+ SET LR7 CR0 ;;
+ INC LR7 128 ;;
  B dot_select ;;
-
-{# Each stride pass trades lane bits for column bits. Scratch rows 0..47
-   are the final panel; the four intermediate planes use 32 rows each. #}
-shuffle_panel:
- SET LR0 CR0 ; SET LR1 CR1 ; SET LR2 CR1 ;;
- INC LR2 1 ; SET LR3 CR1 ; SET LR10 CR0 ;;
- INC LR3 2 ; BLT.S LR7 LR6 shuffle_cross ;;
-{% macro shuffle_first(mode, parity, cross) %}
- SET LR6 LR4 ; SET LR7 CR0 ; SET LR8 CR0 ;;
- INC LR7 {{46+parity}} ; INC LR8 14 ; LD.MULT R0 LR6 {{ cr.in1 }} ;;
- {% for tail in [false,true] %}
- {% if not tail %} shuffle_first_{{parity}}_{{cross}}: {% endif %}
- {% for j in range(4) %}
- {% if cross %} ADD LR9 LR6 CR1 ; LD.MULT R1 LR9 {{ cr.in1 }} ;; {% endif %}
- MULT.VE LR5 CR1 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 {{mode}} on LR{{j}} ; ADD LR6 LR6 {{bs}} ; {% if not tail or not loop.last %} LD.MULT R0 LR6 {{ cr.in1 }} ; {% endif %} {% if loop.last %} INC LR7 2 ; {{panel('L','LR7')}} ; {% if not tail %} DEC LR8 1 ; BNE LR8 CR0 shuffle_first_{{parity}}_{{cross}} ; {% endif %} {% endif %} ;;
- {% endfor %}
- {% endfor %}
-{% endmacro %}
-{{ shuffle_first('on',0,false) }}
-{{ shuffle_first('on_inv',1,false) }}
- B shuffle_second ;;
-shuffle_cross:
-{{ shuffle_first('on',0,true) }}
-{{ shuffle_first('on_inv',1,true) }}
-shuffle_second:
- BNE LR14 CR1 shuffle_s2_start ;;
- SUB LR6 LR6 LR4 ;;
- ADD LR13 LR13 LR6 ;;
-shuffle_s2_start:
-{% for mode in range(4) %}
- SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
- INC LR6 48 ; INC LR7 {{73+2*mode}} ; INC LR8 3 ; LD.MULT R0 LR6 {{cr.panel}} ;;
-shuffle_s2_{{mode}}:
- {% for p in range(2) %}
- {% for j in range(4) %}
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{'on_inv' if mode%2 else 'on'}} {{'on_inv' if mode>=2 else 'on'}} LR{{j}} ;
- {% if not loop.last %} INC LR6 2 ; {% elif p == 0 %} DEC LR6 5 ; INC LR7 7 ; {{panel('L','LR7')}} ; {% else %} INC LR6 1 ; INC LR7 1 ; {{panel('L','LR7')}} ; DEC LR8 1 ; BNE LR8 CR0 shuffle_s2_{{mode}} ; {% endif %}
- LD.MULT R0 LR6 {{cr.panel}} ;;
- {% endfor %}
- {% endfor %}
-{% endfor %}
-{# S2 output pairs are adjacent; its destination cursor advances by eight
-   after each pair (the first store above starts at the pair's first row). #}
-{% macro shuffle_merge(stage,mode,group,src,gap,dest) %}
- SET LR6 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
- INC LR6 {{src}} ; INC LR7 {{dest-1}} ; SET LR8 CR0 ; LD.MULT R0 LR6 {{cr.panel}} ;;
- INC LR9 {{src+gap-1}} ; INC LR8 {{group-1}} ;;
-shuffle_merge_{{stage}}:
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR0 ; LD.MULT R0 LR9 {{cr.panel}} ; INC LR9 1 ;;
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR2 ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.panel}} ; INC LR7 1 ; {{panel('L','LR7')}} ; DEC LR8 1 ; BNE LR8 CR0 shuffle_merge_{{stage}} ;;
-{% endmacro %}
-{# Keep k5 next to the previously extracted bits until the final unpack. #}
-{% for c in range(2) %}
- {{shuffle_merge('s3_'~c~'_0','on',8,80+c*16,8,112+c*16)}}
- {{shuffle_merge('s3_'~c~'_1','on_inv',8,80+c*16,8,120+c*16)}}
-{% endfor %}
-{{shuffle_merge('s4_0','on',16,112,16,144)}}
-{{shuffle_merge('s4_1','on_inv',16,112,16,160)}}
-{# Rows are ordered [k3,k2,k5,k1,k0], lanes [column,k4]. #}
- SET LR6 CR0 ; SET LR4 CR0 ;;
- INC LR6 144 ; DEC LR4 1 ;;
-{% for g in range(8) %}
- {% set high = g%2 %}
- {% set idx = (g//2)*4 %}
- SET LR8 LR4 ; SET LR9 CR0 ; SET LR5 LR4 ; LD.MULT R0 LR6 {{cr.panel}} ;;
- INC LR8 {{(32 if high else 0)+idx}} ; INC LR9 3 ; INC LR5 {{16+idx}} ;;
-shuffle_unpack_{{g}}:
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on off LR0 ; {{ panel('H','LR8') }} ; INC LR8 1 ; {% if high %} INC LR6 1 ; LD.MULT R0 LR6 {{cr.panel}} ; DEC LR9 1 ; BNE LR9 CR0 shuffle_unpack_{{g}} ; {% endif %} ;;
- {% if not high %}
- MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on_inv off LR0 ; {{panel('H','LR5')}} ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.panel}} ; INC LR5 1 ; DEC LR9 1 ; BNE LR9 CR0 shuffle_unpack_{{g}} ;;
- {% endif %}
-{% endfor %}
- B block_compute ;;
 
 {# Swap one lane bit for one column bit per pass. Process all four heads
    together; high K bits go first so unused K bands drop out early. #}
-{% macro radix_pass(tag, src, dst, count, width, h, v, raw=false) %}
+{% macro radix_pass(tag, src, dst, count, width, h, v, raw=false, raw_step=4) %}
  {% set base = cr.in1 if raw else cr.panel %}
- {% set step = 4 if raw else 1 %}
+ {% set step = raw_step if raw else 1 %}
  SET LR2 {{ 'LR8' if raw else 'CR0' }} ; SET LR3 CR0 ; SET LR6 CR0 ;;
  {% for i in range([ (dst-1)//255, src//255 ]|max) %}
  {% if i < (dst-1)//255 %} INC LR3 255 ; {% endif %} {% if i < src//255 %} INC LR2 255 ; {% endif %} ;;
@@ -183,6 +115,47 @@ shuffle_unpack_{{g}}:
  {{tag}}_last:
  MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE {{width}} {{h}} {{v}} LR1 ; INC LR3 1 ; {{panel('L','LR3')}} ;;
 {% endmacro %}
+
+{# The four heads cover three complete 64-lane bands starting at lane
+   192. Pack two columns per scratch row before exchanging the low K bits
+   for the five remaining column bits. Scratch banks alternate each pass. #}
+packed_medium:
+ BNE LR14 {{cr.in0_d1}} medium_head ;;
+ SET LR0 CR0 ; SET LR1 CR1 ; SET LR8 LR13 ;;
+ INC LR1 1 ;;
+ {{radix_pass('medium_band0',1,192,32,64,'off','on_inv',true,5)}}
+ {{radix_pass('medium_band1',2,224,32,64,'off','on',true,5)}}
+ {{radix_pass('medium_band2',2,256,32,64,'off','on_inv',true,5)}}
+ INC LR13 192 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+ INC LR13 128 ; INC LR4 192 ; INC LR5 192 ;;
+ INC LR5 96 ; SET LR7 CR0 ;;
+ INC LR7 4 ;;
+ medium_pass:
+ {% for mode in ['on','on_inv'] %}
+ SET LR2 LR4 ; SET LR3 LR5 ; SET LR6 CR0 ;;
+ {{'INC LR3 47' if loop.last else 'DEC LR3 1'}} ; INC LR6 47 ; LD.MULT R0 LR2 {{cr.panel}} ;;
+ medium_pass_{{mode}}:
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR0 ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ;;
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 {{mode}} off LR1 ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ; {{panel('L','LR3')}} ; INC LR3 1 ; DEC LR6 1 ; BNE LR6 CR0 medium_pass_{{mode}} ;;
+ {% endfor %}
+ SET LR4 LR5 ; SET LR5 LR4 ; DEC LR7 1 ; BNE LR7 CR0 medium_pass ;;
+ {# Each packed row now holds even/odd lanes for the two K values
+    32 apart. Scatter the halves into natural K order across all heads. #}
+ SET LR2 LR4 ; SET LR3 CR0 ; SET LR5 CR0 ;;
+ INC LR5 159 ; SET LR6 CR0 ; LD.MULT R0 LR2 {{cr.panel}} ;;
+ INC LR6 31 ;;
+ medium_unpack:
+ {% for band in range(3) %}
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on off LR0 ; {{panel('H','LR3')}} ; {{'DEC LR5 127' if loop.first else 'INC LR5 64'}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{cr.qf_in1}}.L ; ACC.STRIDE 16 on_inv off LR0 ; {{panel('H','LR5')}} ; {{'DEC LR3 127' if loop.last else 'INC LR3 64'}} ; LD.MULT R0 LR2 {{cr.panel}} ; INC LR2 1 ; {% if loop.last %} DEC LR6 1 ; BNE LR6 CR0 medium_unpack ; {% endif %} ;;
+ {% endfor %}
+ medium_head:
+ SET LR1 CR0 ; SET LR10 CR0 ; SET LR6 {{cr.in0_d1}} ;;
+ SUB LR6 LR6 LR14 ;;
+ BEQ LR6 CR0 block_compute ;;
+ medium_head_offset:
+ INC LR1 48 ; DEC LR6 1 ; BNE LR6 CR1 medium_head_offset ;;
+ B block_compute ;;
 
 radix_panel:
  SET LR0 CR0 ; SET LR1 CR1 ; SET LR10 CR0 ;;
@@ -238,7 +211,7 @@ radix_compute:
 
 block_compute:
  DEC LR14 1 ; SET LR4 CR0 ; SET LR5 CR0 ;;
- INC LR4 128 ; INC LR5 128 ; SET LR1 CR0 ;;
+ INC LR4 128 ; INC LR5 128 ;;
  INC LR5 128 ; SET LR2 LR12 ; SET LR3 {{ m }} ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR4 ;;
  INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.panel }} LR5 ; DEC LR3 1 ;;
  LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR11 1 ; BEQ LR3 CR0 medium_final_row ;;
