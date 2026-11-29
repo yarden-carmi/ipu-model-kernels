@@ -227,40 +227,23 @@ pack_count:
 {% macro scatter() %}
  MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 7
 {%- endmacro %}
-{% macro gather(p) %}
+ {# Full tiles have two packed planes. Dispatch channel parity once and
+    advance the packed pointer by four 32-row blocks after each store. #}
+ {% set parities = [('on','on'),('on_inv','on'),('on','on_inv'),('on_inv','on_inv')] %}
+ {% macro unpack(h,v,lead=false) %}
+ {% for j in range(4) %}
+ {% if not loop.first %}INC LR10 1 ; {% endif %}MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.STRIDE 16 {{ h }} {{ v }} LR10
+ {%- if not loop.last %} ; ADD LR6 LR6 LR14 ; LD.MULT R0 LR6 {{ cr.normalized }}
+ {%- elif lead %} ; ADD LR11 LR6 LR14 ; LD.MULT R0 LR8 {{ cr.tmp }}
+ {%- else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8{% endif %} ;;
+ {% endfor %}
+ {% endmacro %}
+ {% macro gather(p) %}
  SET LR6 LR2 ; SET LR8 LR7 ; SET LR11 CR0 ;;
  {% for i in range(p) %}ADD LR6 LR6 LR13 ;;{% endfor %}
  {% if p == 2 %}
  BGE.S LR7 LR3 gather_start{{ p }} ;;
  MULT.VE LR15 CR0 0 LR15 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
- {% endif %}
- {% if packed and p < 2 %}
- BLT.S LR7 LR3 gather_start{{ p }} ;;
- ADD LR6 LR13 LR13 ; SET LR8 CR0 ;;
- ADD LR6 LR6 LR13 ; INC.MODP2 LR8 LR4 2 ;;
- {% if p == 0 %}ADD LR6 LR6 LR13 ;;{% endif %}
- ADD LR6 LR6 LR2 ;;
- ADD LR6 LR6 LR9 ;;
- SUB LR6 LR6 LR1 ;;
- SET LR7 {{ cr.K }} ; SET LR10 CR0 ;;
- {% for i in range(5) %}ADD LR7 LR7 LR7 ;;{% endfor %}
- {% for h,v in [('on','on'),('on_inv','on'),('on','on_inv'),('on_inv','on_inv')] %}
- BEQ LR8 LR10 packed_lane{{ p }}_{{ loop.index0 }}{% if not loop.last %} ; INC LR10 1{% endif %} ;;
- {% endfor %}
- {% for h,v in [('on','on'),('on_inv','on'),('on','on_inv'),('on_inv','on_inv')] %}
- packed_lane{{ p }}_{{ loop.index0 }}:
- SET LR10 CR0 ; LD.MULT R0 LR6 {{ cr.normalized }} ;;
- {% for j in range(4) %}
- {% if not loop.first %}INC LR10 1 ; {% endif %}MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.STRIDE 16 {{ h }} {{ v }} LR10{% if not loop.last %} ; LD.MULT R0 LR6 {{ cr.normalized }} ; ADD LR6 LR6 LR7{% elif p == 1 %} ; SET LR7 LR3 ; BEQ CR0 CR0 gather_done{{ p }}{% else %} ; BEQ CR0 CR0 packed_lead_done{% endif %} ;;
- {% endfor %}
- {% endfor %}
- {% if p == 0 %}
- packed_lead_done:
- ADD LR7 LR7 LR7 ;;
- ADD LR7 LR7 LR7 ;;
- ADD LR6 LR2 LR7 ;;
- SET LR7 LR3 ; BEQ CR0 CR0 gather_done{{ p }} ;;
- {% endif %}
  {% endif %}
 gather_start{{ p }}:
  {# Scatter the first row at slot zero. Peel the last row to avoid
@@ -278,8 +261,33 @@ gather_done{{ p }}:
  {{ init('LR2') }}{{ init('LR15') }}{{ init('LR3',128) }}
 batch:
  SET LR4 CR0 ; SET LR1 LR2 ; SET LR9 CR0 ;;
-channel:
- SET LR2 LR1 ; SET LR5 LR12 ;;
+ channel:
+  SET LR2 LR1 ; SET LR5 LR12 ;;
+ {% if packed %}
+ ADD LR11 LR13 LR13 ; SET LR7 {{ cr.K }} ; SET LR8 CR0 ;;
+ ADD LR11 LR11 LR11 ; INC.MODP2 LR8 LR4 2 ; SET LR10 CR0 ;;
+ ADD LR11 LR11 LR9 ;;
+ {% for i in range(7) %}ADD LR7 LR7 LR7 ;;{% endfor %}
+ {% for h,v in parities %}
+ BEQ LR8 LR10 full_tile{{ loop.index0 }}{% if not loop.last %} ; INC LR10 1{% endif %} ;;
+ {% endfor %}
+ {% for h,v in parities %}
+ full_tile{{ loop.index0 }}:
+ SUB LR6 LR11 LR13 ; SET LR10 CR0 ; SET LR8 CR0 ; LD.MULT R0 LR6 {{ cr.normalized }} ;;
+ {{ unpack(h,v) }}
+ LD.MULT R0 LR8 {{ cr.tmp }} ;;
+ MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+ SET LR6 LR11 ; SET LR10 CR0 ; SET LR8 CR0 ; LD.MULT R0 LR6 {{ cr.normalized }} ;;
+ {{ unpack(h,v,true) }}
+ MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+ MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ out_act }} {{ full }} {{ oq }} {{ cr.out0 }} LR0 ;;
+ INC LR0 1 ; SUB LR5 LR5 LR3 ; ADD LR2 LR2 LR7 ;;
+ BGE.S LR5 LR3 full_tile{{ loop.index0 }} ;;
+ BEQ CR0 CR0 full_tiles_done ;;
+ {% endfor %}
+ full_tiles_done:
+ SET LR6 LR2 ; BEQ LR5 CR0 channel_done ;;
+ {% endif %}
 tile:
  SET LR7 LR3 ; SET LR10 CR0 ;;
  BGE.S LR5 LR3 tile_ready ;;
@@ -313,7 +321,8 @@ tile_ready:
  ACTIVATE.QUANTIZE {{ out_act }} {{ full }} {{ oq }} {{ cr.out0 }} LR0 ;;
  INC LR0 1 ; SUB LR5 LR5 LR7 ;;
  SET LR2 LR6 ;;
- BLT.S CR0 LR5 tile ;;
+  BLT.S CR0 LR5 tile ;;
+ channel_done:
  {% if packed %}
  INC.MODP2 LR4 CR1 7 ; SET LR8 CR0 ;;
  INC.MODP2 LR8 LR4 2 ;;
