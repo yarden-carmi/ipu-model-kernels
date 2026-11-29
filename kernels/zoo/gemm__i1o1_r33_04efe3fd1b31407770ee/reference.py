@@ -56,10 +56,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack each channel's broadcast bias followed by padded K blocks."""
+    """Pack a shared bias scale, then a scalar bias and padded K blocks per channel."""
     n, k = int(params["n"]), int(params["k"])
     weight = module.weight.detach().reshape(n, k).double()
     bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
     blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), blocks), dim=1)
-    return {"w": rows.reshape(-1, 128).float()}
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows)).float()}
