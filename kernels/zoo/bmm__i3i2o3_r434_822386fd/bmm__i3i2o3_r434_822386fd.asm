@@ -43,20 +43,30 @@ align_last:
  MULT.RC.VE LR5 CR1 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.bconfig }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR8 ; ADD LR6 LR6 {{ bs }} ; INC LR8 1 ;;
  SET LR5 CR0 ; SET LR8 CR0 ; SUB LR4 LR6 LR4 ; B aligned_setup ;;
 {% macro dot(tag, base, stride) %}
+{# Keep the first RHS column in the second cyclic slot across query rows.
+   Its multiply also starts the stream of remaining columns in slot zero. #}
 {{ tag }}_setup:
- SET LR3 {{ cr.n }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR11 1 ;;
- DEC LR3 1 ; DEC LR9 1 ;;
- SET LR1 LR3 ; BEQ LR9 CR0 {{ tag }}f_row ;;
+ SET LR3 {{ cr.n }} ; SET LR1 LR0 ; DEC LR11 1 ;;
+ INC LR1 128 ; DEC LR3 1 ;;
+ LD.MULT.CYCLIC LR8 {{ base }} LR1 ; DEC LR9 1 ;;
+ LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR1 LR1 LR5 ; SET LR6 LR8 ; BEQ LR3 CR0 {{ tag }}_one ;;
+ DEC LR3 2 ; BEQ LR9 CR0 {{ tag }}f_row ;;
  {% macro dots(label, prefetch) %}
 {{ label }}_row:
- LD.MULT.CYCLIC LR8 {{ base }} LR0 ; SET LR6 LR8 ; SUB LR7 LR0 CR1 ; INC LR11 1 ; BEQ LR3 CR0 {{ label }}_last ;;
+ MULT.RC.VV LR1 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR0 {{ cr.bconfig }}.H ; LD.MULT.CYCLIC LR6 {{ base }} LR0 ; ADD LR6 LR8 {{ stride }} ; SET LR7 LR0 ; INC LR11 1 ; BLT.S LR3 CR0 {{ label }}_last ;;
 {{ label }}_column:
- MULT.RC.VV LR5 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR7 {{ cr.bconfig }}.H ; LD.MULT.CYCLIC LR6 {{ base }} LR0 ; ADD LR6 LR6 {{ stride }} ; INC LR7 1 ; DEC LR1 1 ; BNE LR1 CR1 {{ label }}_column ;;
+ MULT.RC.VV LR5 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR7 {{ cr.bconfig }}.H ; LD.MULT.CYCLIC LR6 {{ base }} LR0 ; ADD LR6 LR6 {{ stride }} ; INC LR7 1 ; BNE LR7 LR3 {{ label }}_column ;;
 {{ label }}_last:
- MULT.RC.VV LR5 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR3 {{ cr.bconfig }}.H ; {{ output('H') }} ; {% if prefetch %}LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ ast }} ; SET LR1 LR3 ; DEC LR9 1 ; BNE LR9 CR1 {{ label }}_row ;{% endif %} ;;
+ MULT.RC.VV LR5 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR7 {{ cr.bconfig }}.H ; INC LR7 1 ; {{ output('H') }} ; {% if prefetch %}LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ ast }} ; DEC LR9 1 ; BNE LR9 CR1 {{ label }}_row ;{% endif %} ;;
  {% endmacro %}
  {{ dots(tag,true) }}
  {{ dots(tag~'f',false) }}
+ B {{tag}}_done ;;
+ {{tag}}_one:
+ SET LR6 LR8 ; INC LR11 1 ;;
+ MULT.RC.VV LR1 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR0 {{ cr.bconfig }}.H ; {{ output('H') }} ; BEQ LR9 CR0 {{tag}}_done ;;
+ LD.MULT R0 LR2 {{cr.in0}} ; ADD LR2 LR2 {{ast}} ; DEC LR9 1 ; B {{tag}}_one ;;
+ {{tag}}_done:
 {% if tag == 'aligned' %}
  SET LR6 LR4 ;;
 {% else %}
@@ -93,8 +103,8 @@ medium_check:
  INC LR1 48 ; INC LR6 4 ; INC LR7 5 ;;
  BNE LR1 {{ k }} medium_fallback ;;
  BNE LR6 {{ cr.in0_d1 }} medium_fallback ;;
- BEQ LR7 {{ bs }} packed_group ;;
-medium_fallback:
+  BEQ LR7 {{ bs }} packed_group ;;
+ medium_fallback:
  SET LR7 CR0 ;;
  INC LR7 128 ;;
  B dot_select ;;
