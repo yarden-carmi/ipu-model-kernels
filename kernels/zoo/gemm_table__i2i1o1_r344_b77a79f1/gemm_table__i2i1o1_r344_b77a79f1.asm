@@ -203,21 +203,10 @@ packed_loop:
 {% endif %}
 {% else %}
 {% if packed %}
-    SET LR10 CR0 ; SET LR14 CR0 ;;
-    INC LR10 15 ; INC LR14 3 ;;
-compact_tap:
-    LD.MULT R0 LR5 {{ cr.tmp }} ; INC LR5 1 ; SET LR12 LR7 ; DEC LR14 1 ; BEQ LR10 CR1 compact_final ;;
-    BEQ LR14 CR0 compact_regular_split ;;
-    BEQ LR10 LR8 compact_split ;;
-    {{ compact_macs(false) }}
-    DEC LR10 1 ; B compact_tap ;;
-compact_regular_split:
-    INC LR14 3 ;;
-compact_split:
-    {{ compact_macs(true) }}
-    DEC LR10 1 ; B compact_tap ;;
-compact_final:
-    {{ compact_macs(true, true) }}
+{% for phase in range(15) %}
+    LD.MULT R0 LR5 {{ cr.tmp }} ; INC LR5 1 ; SET LR12 LR7 ;;
+    {{ compact_macs(phase % 3 == 2 or phase == 10, loop.last) }}
+{% endfor %}
 {% elif grouped %}
     # Each group returns to the same lane in a later physical row. Stream
     # coefficients without per-tap address tests, loading only the used half.
