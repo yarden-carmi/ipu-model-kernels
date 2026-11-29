@@ -1,4 +1,4 @@
-{# The unit multiply injects bias directly into R_ACC; it does not copy a row. #}
+{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
 {% macro affine(next_load, update, branch) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
     MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
