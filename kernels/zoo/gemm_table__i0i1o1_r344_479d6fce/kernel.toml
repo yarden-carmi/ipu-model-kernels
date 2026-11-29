@@ -92,6 +92,9 @@ full = "ds(128) + 65536 * lane_limit"
 copy_tail = "ds((n - 1) % 128 + 1) + 65536 * (lane_limit - in0_d0)"
 row_period = "in0_d2 + 65536 * (in0_d2 * chunks)"
 pixel_step = "m + 65536 * ((m // in0_d2) // pack + (m % in0_d2) * chunks)"
+dy = "m % in0_d2"
+period3 = "(in0_d0 // 4) * (1 - min(1, n % 128)) * min(1, dy) * (1 - min(1, max(0, dy - 255))) * (1 - min(1, 3 * m % in0_d2)) * min(1, max(0, pack - 3 * m // in0_d2))"
+compact = "period3 * (1 - min(1, max(k - 96, 96 - k)) + 1 - min(1, max(k - 192, 192 - k)))"
 
 [inputs.in0]
 shape = ["in0_d2 * chunks", 128]
@@ -100,7 +103,7 @@ range = [-2, 2]
 shape = ["in1_d0 * in1_d2 * in1_d3 * copy_width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["blocks", "2 * k - 2 * (in0_d0 // 4) * ((128 - n % 128) // 128) * (k // 4)", 128]
+shape = ["blocks", "2 * k - 2 * (in0_d0 // 4) * ((128 - n % 128) // 128) * (k // 4) - compact * (k // 8 - 2)", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["blocks", 2, 128]

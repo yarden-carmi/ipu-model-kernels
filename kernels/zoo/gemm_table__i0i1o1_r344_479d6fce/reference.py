@@ -84,12 +84,23 @@ def fold(module, **params):
     rows = rows.permute(2, 1, 0, 3)
     m, inner = params['m'], params['in0_d2']
     pack = min(params['in0_d1'], 128 // groups)
-    if (groups == 4 and n % 128 == 0 and 0 < m % inner <= 255
-            and 3 * m % inner == 0 and 3 * m // inner < pack and k // groups >= 3):
+    reuse = (groups == 4 and n % 128 == 0 and 0 < m % inner <= 255
+             and 3 * m % inner == 0 and 3 * m // inner < pack and k // groups >= 3)
+    if reuse:
         rows = torch.cat([rows[:, p::3] for p in range(3)], dim=1)
     rows = rows.reshape(-1, k, 128)
     weights = split(rows)
-    if groups == 4 and n % 128 == 0:
+    if reuse and k // groups in (24, 48):
+        # Same phase/slab order and residual schedule as the unrolled MACs.
+        span = k // groups // 3
+        weights = torch.cat([
+            weights[:, i]
+            if g == 1 or (g == 3 and (p == 2 or (j % 4 == p) or (p == 0 and j in (1, 5))))
+            else rows[:, i:i + 1]
+            for p in range(3) for j in range(span) for g in range(4)
+            for i in (4 * (p * span + j) + g,)
+        ], dim=1)
+    elif groups == 4 and n % 128 == 0:
         weights = torch.cat((rows[:, 0::4, None], weights[:, 1::4],
                               rows[:, 2::4, None], weights[:, 3::4]), dim=2)
     result = {'w': weights.reshape(rows.shape[0], -1, 128)}

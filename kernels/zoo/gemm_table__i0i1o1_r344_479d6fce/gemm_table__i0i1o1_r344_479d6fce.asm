@@ -11,10 +11,15 @@
 # Reload the input only when the scalar lane crosses a packed chunk.
 {% set reuse = groups == 4 and n % 128 == 0 and 0 < dy <= 255 and 3 * dy % in0_d2 == 0 and 3 * m // in0_d2 < pack and k // groups >= 3 %}
 {% set stride = 3 * m // in0_d2 * groups %}
+{% set compact = reuse and 24 <= k // groups <= 48 and (k // groups) % 24 == 0 %}
+{% set fused = compact and blocks == 1 and full_copy == 1 and bias %}
 
 {% macro store(fn) %}
     ACTIVATE.QUANTIZE {{ fn }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-{% endmacro %}
+{%- endmacro %}
+{% macro finish(last) %}
+{% if last and blocks == 1 %} ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% endif %}
+{%- endmacro %}
 {% macro copy_add(acc) %}
     LD.MULT R0 LR2 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; {{ acc }} ; INC LR2 1 ;;
@@ -35,10 +40,22 @@
     SET LR0 CR0 ;;
 {% if reuse %}
     SET LR10 CR0 ; SET LR12 CR0 ;;
-    INC LR12 {{ pack * groups - stride + 3 }} ;;
+    INC LR12 {{ pack * groups - stride + 3 }}{% if compact %} ; SET LR10 CR0{% endif %} ;;
+{% if compact %}
+# Stream single or split coefficients without a runtime precision test.
+# Branches see the pre-word lane, so an unsplit final slab uses a bound
+# one lower than the residual MAC, which doesn't increment that lane.
+    INC LR10 {{ pack * groups - stride + 2 }} ;;
+{% endif %}
 {% endif %}
 pixel:
-{% if full_copy %}
+{% if full_copy == 1 %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR2 1{% if fused %} ; SET LR7 CR0 ; LD.MULT R0 LR7 {{ cr.b }}{% endif %} ;;
+{% if blocks != 1 or n % 128 %}
+    INC LR1 1 ;;
+{% endif %}
+{% elif full_copy %}
     SET LR13 CR0 ;;
     INC LR13 {{ full_copy }} ;;
 copy_block:
@@ -46,19 +63,40 @@ copy_block:
     {{ store('identity') }}
     INC LR1 1 ; DEC LR13 1 ; BNE LR13 CR1 copy_block ;;
 {% endif %}
+{% if blocks == 1 and n % 128 == 0 %}
+    SET LR6 CR0 ; SET LR7 CR0{% if full_copy == 1 %} ; INC LR1 1{% endif %} ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% else %}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR13 CR0 ;;
     INC LR13 {{ blocks }} ; DEC LR6 1 ;;
 gemm_block:
+{% endif %}
 {% if reuse %}
+{% if blocks == 1 and n % 128 == 0 %}
+{% if not fused %}
+    SET LR8 LR4 ; SET LR9 LR5{% if bias %} ; LD.MULT R0 LR7 {{ cr.b }}{% endif %} ;;
+{% endif %}
+{% else %}
     SET LR8 LR4 ; SET LR9 LR5 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% endif %}
+{% else %}
+{% if blocks == 1 and n % 128 == 0 %}
+    SET LR8 LR4 ; SET LR9 LR5 ; SET LR15 LR14 ;;
+    SET LR10 CR0 ; SET LR12 CR0 ;;
+    INC LR10 {{ k // groups }} ; INC LR12 {{ pack * groups }} ;;
 {% else %}
     SET LR8 LR4 ; SET LR9 LR5 ; SET LR15 LR14 ;;
     SET LR10 CR0 ; SET LR12 CR0 ;;
     INC LR10 {{ k // groups }} ; INC LR12 {{ pack * groups }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
 {% endif %}
+{% endif %}
 {% if bias %}
+{% if reuse and blocks == 1 and n % 128 == 0 %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR7 1{% if fused %} ; SET LR8 LR4 ; SET LR9 LR5{% endif %} ; LD.MULT R0 LR7 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+{% else %}
     {{ bias_add('ACC.ADD.FIRST') }}
     {{ bias_add('ACC.ADD') }}
+{% endif %}
 {% else %}
     MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 {% endif %}
@@ -79,6 +117,26 @@ MULT.RC.VE {{ slot }} LR9 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
     SUB LR15 LR15 {{ cr.row_period }}.L ; SUB LR8 LR8 {{ cr.row_period }}.H ; INC LR9 {{ groups }} ;;
 phase_y_{{ p }}_{{ j }}:
 {% endfor %}
+{% if compact %}
+{% if p or not bias or blocks != 1 %}
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+{% endif %}
+{% for j in range(k // groups // 3) %}
+{% set more = not loop.last %}
+{% for g in range(4) %}
+{% set split = g == 1 or (g == 3 and (p == 2 or (j % 4 == p) or (p == 0 and j in [1, 5]))) %}
+{% set last = loop.last and j == k // groups // 3 - 1 and p == 2 %}
+    {{ product('LR0') }}{% if g %} ; INC LR9 1{% elif j %} ; INC LR9 {{ stride - 3 }}{% endif %}{% if split or not last %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} {{ 'LR11' if split else 'LR0' }}{% endif %}{% if more and loop.last and not split %} ; BLT.S LR9 LR10 phase_keep_{{ p }}_{{ j }}{% endif %}{{ finish(last and not split) }} ;;
+{% if split %}
+    {{ product('LR11') }}{% if not last %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% endif %}{% if more and loop.last %} ; BLT.S LR9 LR12 phase_keep_{{ p }}_{{ j }}{% endif %}{{ finish(last) }} ;;
+{% endif %}
+{% endfor %}
+{% if not loop.last %}
+    DEC LR9 {{ pack * groups }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+phase_keep_{{ p }}_{{ j }}:
+{% endif %}
+{% endfor %}
+{% else %}
     DEC LR9 {{ stride - 3 }} ; INC LR10 {{ (k // groups + 2 - p) // 3 }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
 phase_tap_{{ p }}:
     {{ product('LR0') }} ; INC LR9 {{ stride - 3 }} ; DEC LR10 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
@@ -90,6 +148,7 @@ phase_tap_{{ p }}:
     DEC LR9 {{ pack * groups }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR0 CR0 phase_tap_{{ p }} ;;
 phase_end_{{ p }}:
     {{ product('LR11') }}{% if p < 2 %} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% endif %} ;;
+{% endif %}
 {% endmacro %}
 {% if reuse %}
 {% for p in range(3) %}
@@ -163,12 +222,23 @@ taps_done:
     BEQ LR0 CR0 block_done ;;
 direct:
 {% endif %}
+{% if not compact or blocks != 1 %}
     {{ store(act) }}
+{% endif %}
+{% if n % 128 %}
 block_done:
+{% endif %}
+{% if blocks != 1 or n % 128 %}
     INC LR1 1 ; DEC LR13 1 ; BNE LR13 CR1 gemm_block ;;
+{% endif %}
 
+{% if blocks == 1 and n % 128 == 0 %}
+    INC LR1 1 ; INC LR3 1 ; INC LR14 1 ;;
+    INC LR4 {{ chunks }} ; BGE.S LR3 {{ cr.pixel_step }}.L done ;;
+{% else %}
     INC LR3 1 ; INC LR14 1 ; INC LR4 {{ chunks }} ;;
     BGE.S LR3 {{ cr.pixel_step }}.L done ;;
+{% endif %}
     BLT.S LR14 {{ cr.row_period }}.L pixel ;;
     SET LR14 CR0 ; SUB LR4 LR4 {{ cr.row_period }}.H ; INC LR5 {{ groups }} ;;
 {% if reuse %}
