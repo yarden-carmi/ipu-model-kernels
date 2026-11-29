@@ -1,0 +1,12 @@
+chain = ["binary", "binary"]
+chain_in = ["in0"]
+chain_out = ["out0"]
+notes = "Channel lanes survive the view; only the batch and pixel row order changes."
+[layout.in0]
+lanes = 2
+rows = [1, 0]
+[view.in0]
+kind = "other"
+[layout.out0]
+lanes = 1
+rows = [0, 2]
