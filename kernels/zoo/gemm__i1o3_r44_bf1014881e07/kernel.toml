@@ -69,7 +69,7 @@ tiles = "ceil(out0_d3 / 128)"
 full = "ds(128)"
 tail = "ds(1 + (out0_d3 - 1) % 128)"
 compact = "min(1, max(0, 65 - out0_d3)) * (1 - min(1, max(k - 256, 256 - k)))"
-coeff_stride = "2 * (1 + chunks) + compact"
+coeff_stride = "2 * (1 + chunks) + compact * min(1, max(0, out0_d3 - 32))"
 
 [inputs.in0]
 shape = ["in0_d0 * batch_stride", 128]

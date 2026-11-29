@@ -77,6 +77,9 @@ def fold(module, **params):
         # Include the DC error so an almost-constant input does not compound
         # many small rounding errors into a biased dot product.
         gains = np.arange(1024, 2048, dtype=np.float64) / 1024
+        if params['out0_d3'] <= 32:
+            increments = np.unique(np.ldexp(np.arange(64, 128)[None, :] / 64, np.arange(-10, 0)[:, None]))
+            gains = np.r_[1., 1. + increments]
 
         def quant_e1(values):
             grid = np.ldexp(1.0, np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 7)
@@ -113,5 +116,7 @@ def fold(module, **params):
         digits = torch.stack((rows[:, 0], first_head, first_tail), dim=1)
         gain_hi = (gain * 64).round() / 64
         gain_digits = torch.stack((gain_hi, gain - gain_hi), dim=1)[..., None].expand(-1, -1, 128)
+        if params['out0_d3'] <= 32:
+            gain_digits = (gain - 1)[:, None, None].expand(-1, 1, 128)
         return {'coeff': torch.cat((digits, tail[:, None], head[:, None], gain_digits), dim=1).reshape(-1, 128)}
     return {'coeff': torch.stack((high, low), dim=2).reshape(-1, 128)}
