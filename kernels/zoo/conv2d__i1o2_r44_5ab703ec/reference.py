@@ -49,24 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight
+    weight = module.weight.to(torch.float64)
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    return {"weights": rows}
+    blocks = (cin + 127) // 128
+    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
+    padded[:, :cin] = weight
+    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
+    if params.get('bias', True) and module.bias is not None:
+        rows[:, 0] = module.bias[:, None]
+    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, -1, 128)
+    import numpy as np
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    return {'weights': np.stack((hi, values - hi), axis=-2).reshape(cout, -1, 128)}
