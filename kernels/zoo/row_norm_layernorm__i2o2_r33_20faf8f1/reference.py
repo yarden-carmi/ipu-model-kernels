@@ -78,7 +78,7 @@ def fold(module, **params):
         "gamma": split(pad(module.weight) * channels**0.5, mantissa=6),
         "beta": (pad(module.bias).reshape(2, 128) if channels == 144
                  else split(pad(module.bias), mantissa=6)),
-        "crow": torch.cat(((torch.full((1, 128), 1 / channels) if channels == 144
+        "crow": torch.cat(((torch.full((1, 128), 1 / channels) if channels in (144, 192)
                              else split(torch.full((128,), 1 / channels))),
                            torch.full((1, 128), params["eps"] * channels))),
     }
