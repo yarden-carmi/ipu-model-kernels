@@ -74,7 +74,7 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
-def fold(module, **params):
+def old_fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -130,6 +130,8 @@ def fold(module, **params):
     step = torch.exp2(exponent.double() - 6)
     high = rows.sign() * (rows.abs() / step + 0.5).floor().clamp(max=63) * step
     if params['in0_d3'] > 128:
+        # Each chunk has its own tap selectors within the same weight rows.
+        # Keep a residual for the seam-crossing tap on each kernel row.
         rows[..., 16:26] = rows[..., :10]
         high[..., 16:26] = high[..., :10]
         for taps in ([0, 1, 3, 4, 6, 7], [17, 18, 20, 21, 23, 24]):
