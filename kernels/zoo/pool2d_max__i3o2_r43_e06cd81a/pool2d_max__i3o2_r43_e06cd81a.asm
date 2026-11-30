@@ -22,6 +22,7 @@ start_zero:
     SET LR12 LR11 ; SET LR10 CR0 ;;
     INC LR10 {{ k }} ;;
     BNE LR12 LR10 vertical_split ;;
+    # A k-lane window fits whenever its last lane is below segment.
     INC LR10 {{ in0_d3 - 2 * k + 1 }} ;;
     BGE.S LR4 LR10 vertical_split ;;
 vertical_contiguous:
@@ -33,14 +34,16 @@ vertical_split:
     ADD LR15 LR9 LR3 ; SET LR10 LR4 ; SET LR11 LR12 ;;
     LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
 {% macro sample(i) %}
+sample_next{{ i }}:
+{% if i == k - 1 %}
     MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.one }}.L ;;
-    INC LR10 1 ; DEC LR11 1 ;;
-    BEQ LR11 CR0 horizontal_done ;;
-    BNE LR10 {{ cr.segment }} sample_next{{ i }} ;;
+{% else %}
+    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.one }}.L ; DEC LR11 1 ;;
+    INC LR10 1 ; BEQ LR11 CR0 horizontal_done ;;
+    BNE LR10 {{ cr.segment }} sample_next{{ i + 1 }} ;;
     SET LR10 {{ cr.block }} ; INC LR15 1 ;;
     LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ;;
-sample_next{{ i }}:
-    NOP ;;
+{% endif %}
 {% endmacro %}
 {% for i in range(k) %}
     {{ sample(i) }}
