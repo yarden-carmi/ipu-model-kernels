@@ -61,6 +61,7 @@ stride = "512 // min(in0_d2, 128)"
 batchstep = "in0_d1 * ceil(in0_d2 / 128)"
 batches = "out0_d0"
 batchrows = "out0_d1"
+pair_indices = "16777216"
 kblocks = "k // 32"
 
 [inputs.in0]
@@ -68,7 +69,7 @@ shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.w]
 shape = ["tiles * (k + 1) + 1", 128]
 [scratch.gathered]
-shape = [1, 128]
+shape = [9, 128]
 [outputs.out0]
 shape = ["rows * ceil(out0_d2 / 128)", 128]
 
@@ -83,11 +84,12 @@ full = "CR8"
 tail = "CR9"
 lanes = "CR10"
 batchrows = "CR11"
-kblocks = "CR12"
+pair_indices = "CR12"
 stride = "CR13"
 batchstep = "CR14"
 gathered = "CR15"
 batches = "LR7"
+kblocks = "LR15"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
