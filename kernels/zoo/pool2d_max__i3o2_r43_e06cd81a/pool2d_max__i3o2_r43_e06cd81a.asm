@@ -1,64 +1,98 @@
+{% set segments = w // in0_d3 %}
+{% macro reduce(index, count, first=false) %}
+{% if count == k %}{% set ds = cr.ds9 ~ '.L' %}
+{% else %}{% set ds = cr['ds' ~ (2 * ((count - 1) // 2) + 1) ~ (2 * ((count - 1) // 2) + 2)] ~ ('.L' if count % 2 else '.H') %}{% endif %}
+    MULT.RC.VE {{ index }} CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR5 {{ ds }}
+{% endmacro %}
+{# For seam windows, reduce the two valid fragments from separate cyclic slots. #}
+{% macro vertical(name, left, right=0) %}
+{{ name }}:
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}SET LR15 LR9 ;{% endif %} ;;
+{% if right %}
+    INC LR15 1 ;;
+    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR9 {{ segments }} ;;
+    {{ reduce('LR10', right) }} ; BLT.S LR11 LR9 pixel_done ;;
+{% else %}
+    {{ reduce('LR4', left, true) }} ; INC LR9 {{ segments }} ; BGE.S LR9 LR11 pixel_done ;;
+{% endif %}
+{{ name }}_loop:
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}INC LR15 {{ segments }} ;{% endif %} ;;
+{% if right %}
+    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR9 {{ segments }} ;;
+    {{ reduce('LR10', right) }} ; BGE.S LR11 LR9 {{ name }}_loop ;;
+{% else %}
+    {{ reduce('LR4', left) }} ; INC LR9 {{ segments }} ; BLT.S LR9 LR11 {{ name }}_loop ;;
+{% endif %}
+    B pixel_done ;;
+{% endmacro %}
+
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; SET LR8 CR0 ;;
-    INC LR8 {{ (k - padding - 1) * 8 }} ;;
+    SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 {{ cr.block }} ;;
+    INC LR8 {{ ((h if h < k - padding else k - padding) - 1) * segments }} ;;
 row:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ;;
 pixel:
-    ADD LR15 LR7 LR3 ;;
-    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR5 {{ cr.one }}.L ;;
-    SET LR9 LR7 ;;
-    # Horizontal bounds are invariant across all input rows for this pixel.
-    ADD LR11 LR2 {{ cr.five }} ;;
-    BLT.S LR11 {{ cr.width }} end_ok ;;
-    SET LR11 {{ cr.width }} ;;
-end_ok:
-    BLT.S LR2 {{ cr.four }} start_zero ;;
-    SET LR12 LR2 ;;
+    ADD LR9 LR7 LR3 ; ADD LR11 LR8 LR3 ; SET LR12 LR2 ;;
+{% if padding %}
     DEC LR12 {{ padding }} ;;
-    SUB LR11 LR11 LR12 ;;
-start_zero:
-    SET LR12 LR11 ; SET LR10 CR0 ;;
-    INC LR10 {{ k }} ;;
-    BNE LR12 LR10 vertical_split ;;
-    # A k-lane window fits whenever its last lane is below segment.
-    INC LR10 {{ in0_d3 - 2 * k + 1 }} ;;
-    BGE.S LR4 LR10 vertical_split ;;
-vertical_contiguous:
-    ADD LR15 LR9 LR3 ; INC LR9 8 ;;
-    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.ds9 }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.ds9 }}.L ; BGE.S LR8 LR9 vertical_contiguous ;;
-    B pixel_done ;;
-vertical_split:
-    ADD LR15 LR9 LR3 ; SET LR10 LR4 ; SET LR11 LR12 ;;
-    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
-{% macro sample(i) %}
-sample_next{{ i }}:
-{% if i == k - 1 %}
-    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.one }}.L ;;
-{% else %}
-    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR5 {{ cr.one }}.L ; DEC LR11 1 ;;
-    INC LR10 1 ; BEQ LR11 CR0 horizontal_done ;;
-    BNE LR10 {{ cr.segment }} sample_next{{ i + 1 }} ;;
-    SET LR10 {{ cr.block }} ; INC LR15 1 ;;
-    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ;;
+    BLT.S LR12 CR0 left_edge ;;
 {% endif %}
-{% endmacro %}
-{% for i in range(k) %}
-    {{ sample(i) }}
+{% if k > 1 %}
+    SET LR12 LR2 ;;
+    INC LR12 {{ k - padding }} ;;
+    DEC LR12 {{ w }} ;;
+    BLT.S CR0 LR12 right_edge ;;
+{% endif %}
+    SET LR12 CR0 ;;
+    INC LR12 {{ in0_d3 - k + 1 }} ;;
+    BGE.S LR4 LR12 seam ;;
+{{ vertical('whole', k) }}
+seam:
+{% for n in range(k-1, 0, -1) %}
+{% if n > 1 %}
+    BEQ LR4 LR12 seam_{{ n }} ;;
+    INC LR12 1 ;;
+{% else %}
+    B seam_1 ;;
+{% endif %}
 {% endfor %}
-horizontal_done:
-    INC LR9 8 ;;
-    BGE.S LR8 LR9 vertical_split ;;
+{% for n in range(1, k) %}
+{{ vertical('seam_' ~ n, n, k-n) }}
+{% endfor %}
+{% if padding %}
+left_edge:
+    INC LR12 {{ k }} ;;
+    B clipped ;;
+{% endif %}
+right_edge:
+    SUB LR12 LR0 LR12 ;;
+    INC LR12 {{ k }} ;;
+clipped:
+    SET LR15 CR0 ;;
+{% for n in range(1, k-1) %}
+    INC LR15 1 ;;
+    BEQ LR12 LR15 clipped_{{ n }} ;;
+{% endfor %}
+    B clipped_{{ k-1 }} ;;
+{% for n in range(1, k) %}
+{{ vertical('clipped_' ~ n, n) }}
+{% endfor %}
+
 pixel_done:
     INC LR2 1 ; INC LR5 1 ;;
     BEQ LR5 {{ cr.block }} store_full ;;
     BEQ LR2 LR14 store_last ;;
 next_pixel:
-    BGE.S {{ cr.four }} LR2 pixel ;;
+{% if padding %}
+    SET LR12 LR2 ;;
+    DEC LR12 {{ padding }} ;;
+    BGE.S CR0 LR12 pixel ;;
+{% endif %}
     INC LR4 1 ;;
-    BLT.S LR4 {{ cr.segment }} pixel ;;
+    SET LR12 LR4 ;;
+    DEC LR12 {{ in0_d3 }} ;;
+    BLT.S LR12 CR0 pixel ;;
     SET LR4 CR0 ; INC LR3 1 ; B pixel ;;
 store_full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
@@ -70,11 +104,15 @@ store_last:
     INC LR6 1 ;;
 next_row:
     INC LR1 1 ;;
-    BGE.S {{ cr.four }} LR1 no_start_inc ;;
-    INC LR7 8 ;;
+    SET LR12 LR1 ;;
+{% if padding %}
+    DEC LR12 {{ padding }} ;;
+{% endif %}
+    BGE.S CR0 LR12 no_start_inc ;;
+    INC LR7 {{ segments }} ;;
 no_start_inc:
     BGE.S LR1 {{ cr.end_limit }} no_end_inc ;;
-    INC LR8 8 ;;
+    INC LR8 {{ segments }} ;;
 no_end_inc:
     BLT.S LR1 LR13 row ;;
     HALT ;;
