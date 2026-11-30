@@ -4,6 +4,18 @@
     LD.MULT R0 {{ offset }} {{ cr.in0 }} ;;
     {{ reduce(op) }} ;;
 {% endmacro %}
+{% macro sep_window(axis, src, advance) %}
+    BGE.S LR11 LR10 sep_{{ axis }}_single ; LD.MULT.CYCLIC LR12 {{ src }} LR0 ;;
+    # Subsequent loads see the updated pointer; the loop branch sees the old index.
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR12 {{ src }} LR0 ; {{ advance }} ; INC LR11 1 ;;
+    BGE.S LR11 LR10 sep_{{ axis }}_last ;;
+sep_{{ axis }}_loop:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; LD.MULT.CYCLIC LR12 {{ src }} LR0 ; {{ advance }} ; INC LR11 1 ; BLT.S LR11 LR14 sep_{{ axis }}_loop ;;
+sep_{{ axis }}_last:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; B sep_{{ axis }}_store ;;
+sep_{{ axis }}_single:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
+{% endmacro %}
 
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR7 CR0 ;;
     SET LR0 CR0 ;;
@@ -138,13 +150,10 @@ sep_h_left:
     BLT.S LR10 {{ cr.in0_d2 }} sep_h_right ;;
     SET LR10 {{ cr.in0_d2 }} ;;
 sep_h_right:
-    DEC LR10 1 ; ADD LR12 LR5 LR9 ;;
-    LD.MULT R0 LR12 {{ cr.in0 }} ;;
-    {{ reduce('.FIRST') }} ; INC LR12 1 ;;
-    BGE.S LR9 LR10 sep_h_store ;;
-sep_h_loop:
-    LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR9 1 ;;
-    {{ reduce('') }} ; INC LR12 1 ; BLT.S LR9 LR10 sep_h_loop ;;
+    DEC LR10 1 ; ADD LR12 LR5 LR9 ; SET LR11 LR9 ;;
+    SET LR14 LR10 ;;
+    DEC LR14 1 ;;
+    {{ sep_window('h', cr.in0, 'INC LR12 1') }}
 sep_h_store:
     ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR7 ;;
     INC LR7 1 ; INC LR6 1 ;;
@@ -152,7 +161,7 @@ sep_h_store:
     ADD LR5 LR5 {{ cr.in0_d2 }} ; INC LR2 1 ;;
     BLT.S LR2 {{ cr.in0_d1 }} sep_h_y ;;
     # Then reduce vertically from scratch.
-    SET LR2 CR0 ; SET LR7 CR0 ;;
+    SET LR2 CR0 ; SET LR7 CR0 ; SET LR5 CR0 ;;
 sep_v_y:
     SET LR9 LR2 ;;
     DEC LR9 4 ;;
@@ -164,26 +173,21 @@ sep_v_top:
     BLT.S LR10 {{ cr.in0_d1 }} sep_v_bottom ;;
     SET LR10 {{ cr.in0_d1 }} ;;
 sep_v_bottom:
-    DEC LR10 1 ;
-    # Form the first scratch row offset without multiplication.
-    SET LR5 CR0 ; SET LR11 CR0 ;;
-sep_v_offset:
-    BGE.S LR11 LR9 sep_v_row_ready ;;
-    ADD LR5 LR5 {{ cr.in0_d2 }} ; INC LR11 1 ; BEQ CR0 CR0 sep_v_offset ;;
-sep_v_row_ready:
-    SET LR6 CR0 ;;
+    DEC LR10 1 ; SET LR6 CR0 ;;
+    SET LR14 LR10 ;;
+    DEC LR14 1 ;;
 sep_v_x:
     ADD LR12 LR5 LR6 ; SET LR11 LR9 ;;
-    LD.MULT R0 LR12 {{ cr.tmp }} ;;
-    {{ reduce('.FIRST') }} ; ADD LR12 LR12 {{ cr.in0_d2 }} ;;
-    BGE.S LR11 LR10 sep_v_store ;;
-sep_v_loop:
-    LD.MULT R0 LR12 {{ cr.tmp }} ; INC LR11 1 ;;
-    {{ reduce('') }} ; ADD LR12 LR12 {{ cr.in0_d2 }} ; BLT.S LR11 LR10 sep_v_loop ;;
+    {{ sep_window('v', cr.tmp, 'ADD LR12 LR12 ' ~ cr.in0_d2) }}
 sep_v_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
     INC LR7 1 ; INC LR6 1 ;;
     BLT.S LR6 {{ cr.out0_d2 }} sep_v_x ;;
-    INC LR2 1 ;;
+    # The next window advances its top only if this window was not top-clipped.
+    SET LR13 LR2 ; INC LR2 1 ;;
+    DEC LR13 4 ;;
+    BLT.S LR13 CR0 sep_v_next ;;
+    ADD LR5 LR5 {{ cr.in0_d2 }} ;;
+sep_v_next:
     BLT.S LR2 {{ cr.out0_d1 }} sep_v_y ;;
     HALT ;;
