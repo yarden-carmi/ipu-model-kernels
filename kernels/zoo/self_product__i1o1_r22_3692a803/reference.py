@@ -121,4 +121,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """This kernel has no constants."""
     return {}
