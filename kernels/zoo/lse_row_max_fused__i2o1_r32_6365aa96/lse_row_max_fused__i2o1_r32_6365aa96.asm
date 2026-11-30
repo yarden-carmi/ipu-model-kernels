@@ -1,4 +1,4 @@
-# Preliminary row maximum; the log-sum-exp residual remains to be implemented.
+# Preliminary maximum reduction only; log-sum-exp residual not yet implemented.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR5 CR0 ;;
 row:
@@ -23,8 +23,8 @@ row_done:
     INC LR1 1 ; INC LR2 1 ;;
     BEQ LR1 {{ cr.rows }} final ;;
     BLT.S LR2 {{ cr.width }} row ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     INC LR5 1 ; SET LR2 CR0 ; B row ;;
 final:
-    ACTIVATE.QUANTIZE identity {{ cr.out_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     HALT ;;
