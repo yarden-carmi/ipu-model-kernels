@@ -7,23 +7,25 @@
 {# For seam windows, reduce the two valid fragments from separate cyclic slots. #}
 {% macro vertical(name, left, right=0) %}
 {{ name }}:
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}SET LR15 LR9 ;{% endif %} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}SET LR15 LR9 {% else %}SET LR12 LR11 {% endif %} ;;
 {% if right %}
     INC LR15 1 ;;
-    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR9 {{ segments }} ;;
-    {{ reduce('LR10', right) }} ; BLT.S LR11 LR9 pixel_done ;;
-{% else %}
-    {{ reduce('LR4', left, true) }} ; INC LR9 {{ segments }} ; BGE.S LR9 LR11 pixel_done ;;
-{% endif %}
+    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; BGE.S LR9 LR11 {{ name }}_tail ;;
 {{ name }}_loop:
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}INC LR15 {{ segments }} ;{% endif %} ;;
-{% if right %}
-    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR9 {{ segments }} ;;
-    {{ reduce('LR10', right) }} ; BGE.S LR11 LR9 {{ name }}_loop ;;
+    {{ reduce('LR10', right) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ;;
+    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR15 {{ segments }} ; BLT.S LR9 LR11 {{ name }}_loop ;;
+{{ name }}_tail:
+    {{ reduce('LR10', right) }} ; B pixel_done ;;
 {% else %}
-    {{ reduce('LR4', left) }} ; INC LR9 {{ segments }} ; BLT.S LR9 LR11 {{ name }}_loop ;;
+    DEC LR12 {{ segments }} ; BGE.S LR9 LR11 {{ name }}_single ;;
+    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BGE.S LR9 LR12 {{ name }}_tail ;;
+{{ name }}_loop:
+    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BLT.S LR9 LR12 {{ name }}_loop ;;
+{{ name }}_tail:
+    {{ reduce('LR4', left) }} ; B pixel_done ;;
+{{ name }}_single:
+    {{ reduce('LR4', left, true) }} ; B pixel_done ;;
 {% endif %}
-    B pixel_done ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
