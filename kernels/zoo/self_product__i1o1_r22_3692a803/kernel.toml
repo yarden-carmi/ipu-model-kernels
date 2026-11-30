@@ -1,0 +1,32 @@
+[kernel]
+op = "self_product"
+formats = ["e2", "e3"]
+
+[params]
+numel = { type = "int", min = 1, default = 512 }
+in0_d0 = { type = "int", min = 1, default = 1 }
+in0_d1 = { type = "int", min = 1, default = 512 }
+out0_d0 = { type = "int", min = 1, default = 1 }
+out0_d1 = { type = "int", min = 1, default = 512 }
+
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+
+[outputs.out0]
+shape = ["rows", 128]
+
+[derived]
+rows = "numel / 128"
+active = "ds(128)"
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+rows = "CR6"
+active = "CR7"
+
+[cases.default]
+numel = 512
