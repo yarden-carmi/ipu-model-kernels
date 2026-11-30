@@ -17,7 +17,7 @@
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ; BEQ {{ full }} {{ tail }} dense ;;
     SET LR3 CR0 ; DEC LR1 1 ;;
-    BEQ {{ cr.ic }} {{ cr.unroll_chunks }} unrolled_group ;;
+    BEQ {{ cr.ic }} {{ cr.unroll_chunks }} unrolled_start ;;
 group:
     LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 CR1 ; BEQ {{ cr.ic }} CR1 partial ;;
 chunk:
@@ -26,13 +26,17 @@ partial:
     {{ row(tail, 'INC LR1 1') }}
     INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.last_group }} group ;;
     HALT ;;
-unrolled_group:
+unrolled_start:
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    {% for i in range(unroll_chunks - 1) %}
+unrolled_group:
+    {% for i in range(unroll_chunks - 2) %}
     {{ row(full, 'INC LR1 1', true) }}
     {% endfor %}
-    {{ row(tail, 'INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 ' ~ cr.last_group ~ ' unrolled_group') }}
-    HALT ;;
+    {# Preload the next group's first row from the tail, except at end of tensor. #}
+    {{ row(full, 'INC LR1 1 ; BEQ LR3 ' ~ cr.last_group ~ ' unrolled_final', true) }}
+    {{ row(tail, 'INC LR1 1 ; INC LR3 1 ; BEQ CR0 CR0 unrolled_group', true) }}
+unrolled_final:
+    {{ row(tail, 'INC LR1 1 ; HALT') }}
 dense:
     DEC LR1 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR2 {{ cr.last_row }} final ;;
 stream:
