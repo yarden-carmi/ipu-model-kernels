@@ -41,7 +41,8 @@ lane_{{b}}:
 ic_{{b}}:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; {{ offset('LR9', in0_d2 * chunks) }}
-    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
     B tap_end_{{b}} ;;
 skip_{{b}}:
     {{ offset('LR5', 2 * in0_d1) }}
