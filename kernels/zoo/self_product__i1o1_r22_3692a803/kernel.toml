@@ -17,16 +17,20 @@ range = [-2, 2]
 shape = ["rows", 128]
 
 [derived]
-rows = "numel / 128"
+rows = "ceil(numel / 128)"
 active = "ds(128)"
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-rows = "CR6"
-active = "CR7"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+rows = "CR7"
+active = "CR8"
 
 [cases.default]
 numel = 512
+in0_d0 = 1
+in0_d1 = 512
+out0_d0 = 1
+out0_d1 = 512
