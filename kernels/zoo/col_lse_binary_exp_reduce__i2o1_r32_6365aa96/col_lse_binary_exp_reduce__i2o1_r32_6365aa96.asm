@@ -1,4 +1,4 @@
-# Incomplete: computes only the column maximum, not the log-sum-exp residual.
+# Incomplete: column maximum only; log-sum-exp residual still required.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
 batch:
     SET LR2 CR0 ;;
