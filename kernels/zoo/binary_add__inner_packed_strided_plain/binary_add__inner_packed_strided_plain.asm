@@ -1,34 +1,52 @@
-{% if (out0_d0 * out0_d1) % 128 == 0 and out0_d2 * (out0_d0 * out0_d1 // 128) > 1 %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR13 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-fast_row:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ cr.fast_limit }} fast_row ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; HALT ;;
-{% else %}
-{% macro add_row(mask) %}
-    MULT.RC.VE LR4 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% macro chunk(c, b) %}
+    LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR2 CR0 ;;
+    DEC LR2 1 ; SET LR8 LR0 ;;
+    INC LR8 128 ;;
+gather_{{ b }}_{{ c }}:
+    SET LR4 LR5 ; SET LR6 CR0 ;;
+plane_{{ b }}_{{ c }}:
+    BLT.S LR4 {{ cr.plane }} row_{{ b }}_{{ c }} ;;
+    SUB LR4 LR4 {{ cr.plane }} ; ADD LR6 LR6 {{ cr.pitch }} ; B plane_{{ b }}_{{ c }} ;;
+row_{{ b }}_{{ c }}:
+    SET LR7 LR4 ;;
+divide_large_{{ b }}_{{ c }}:
+    BLT.S LR7 LR15 divide_medium_{{ b }}_{{ c }} ;;
+    SUB LR7 LR7 LR15 ; INC LR6 64 ; B divide_large_{{ b }}_{{ c }} ;;
+divide_medium_{{ b }}_{{ c }}:
+    BLT.S LR7 LR10 divide_{{ b }}_{{ c }} ;;
+    SUB LR7 LR7 LR10 ; INC LR6 8 ; B divide_medium_{{ b }}_{{ c }} ;;
+divide_{{ b }}_{{ c }}:
+    BLT.S LR7 LR14 load_{{ b }}_{{ c }} ;;
+    DEC LR7 128 ; INC LR6 1 ; B divide_{{ b }}_{{ c }} ;;
+load_{{ b }}_{{ c }}:
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    INC LR2 1 ;;
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;;
+    INC LR8 1 ; ADD LR5 LR5 {{ cr.step }} ;;
+    BLT.S LR2 LR13 gather_{{ b }}_{{ c }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail ~ '.L' if c == (out0_d2 - 1) // 128 else 'CR15.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
 {% endmacro %}
-    SET LR3 {{ cr.width }} ; INC LR6 128 ;;
-row:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR7 LR2 CR1 ; BEQ LR3 CR1 tail ;;
-    BEQ LR4 CR0 full ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR6 ;;
-full:
-    {{ add_row('CR15.L') }}
-    INC LR1 1 ; INC LR2 1 ; DEC LR3 1 ; B row ;;
-tail:
-    ADD LR5 LR4 {{ cr.valid }} ;;
-    BGE.S LR6 LR5 tail_ready ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR6 ;;
-tail_ready:
-    {{ add_row(cr.tail ~ '.L') }}
-    INC LR1 1 ; SET LR3 {{ cr.width }} ; SET LR4 LR5 ;;
-    BEQ LR1 {{ cr.rows }} finish ;;
-    BLT.S LR4 LR6 row ;;
-    DEC LR4 128 ; INC LR2 1 ; B row ;;
-finish:
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+    INC LR14 128 ;;
+    ADD LR10 LR14 LR14 ;;
+    ADD LR10 LR10 LR10 ;;
+    ADD LR10 LR10 LR10 ;;
+    ADD LR15 LR10 LR10 ;;
+    ADD LR15 LR15 LR15 ;;
+    ADD LR15 LR15 LR15 ;;
+{% for b in range(out0_d0) %}
+    SET LR11 CR0 ; SET LR12 CR0 ;;
+    INC LR12 {{ b }} ;;
+token_{{ b }}:
+    SET LR5 LR12 ;;
+{% for c in range((out0_d2 + 127) // 128) %}
+    SET LR13 CR0 ;;
+    INC LR13 {{ ([128, out0_d2 - c * 128] | min) - 1 }} ;;
+    {{ chunk(c, b) }}
+{% endfor %}
+    INC LR11 1 ; INC LR12 {{ out0_d0 }} ;;
+    BLT.S LR11 {{ cr.rows }} token_{{ b }} ;;
+{% endfor %}
     HALT ;;
-{% endif %}
