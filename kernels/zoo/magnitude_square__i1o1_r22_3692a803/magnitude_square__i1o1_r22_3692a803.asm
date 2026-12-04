@@ -1,4 +1,3 @@
-{# Square each lane directly: x*x equals abs(x)*abs(x). Quantize only at the store. #}
 {% macro square_row(ds) %}
 LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 LD.MULT R0 LR1 {{ cr.in0 }} ;;
