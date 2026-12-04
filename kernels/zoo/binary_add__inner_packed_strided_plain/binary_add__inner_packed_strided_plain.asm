@@ -1,52 +1,31 @@
-{% macro chunk(c, b) %}
-    LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR8 LR0 ;;
-    INC LR8 128 ;;
-gather_{{ b }}_{{ c }}:
-    SET LR4 LR5 ; SET LR6 CR0 ;;
-plane_{{ b }}_{{ c }}:
-    BLT.S LR4 {{ cr.plane }} row_{{ b }}_{{ c }} ;;
-    SUB LR4 LR4 {{ cr.plane }} ; ADD LR6 LR6 {{ cr.pitch }} ; B plane_{{ b }}_{{ c }} ;;
-row_{{ b }}_{{ c }}:
-    SET LR7 LR4 ;;
-divide_large_{{ b }}_{{ c }}:
-    BLT.S LR7 LR15 divide_medium_{{ b }}_{{ c }} ;;
-    SUB LR7 LR7 LR15 ; INC LR6 64 ; B divide_large_{{ b }}_{{ c }} ;;
-divide_medium_{{ b }}_{{ c }}:
-    BLT.S LR7 LR10 divide_{{ b }}_{{ c }} ;;
-    SUB LR7 LR7 LR10 ; INC LR6 8 ; B divide_medium_{{ b }}_{{ c }} ;;
-divide_{{ b }}_{{ c }}:
-    BLT.S LR7 LR14 load_{{ b }}_{{ c }} ;;
-    DEC LR7 128 ; INC LR6 1 ; B divide_{{ b }}_{{ c }} ;;
-load_{{ b }}_{{ c }}:
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    INC LR2 1 ;;
-    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
-    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;;
-    INC LR8 1 ; ADD LR5 LR5 {{ cr.step }} ;;
-    BLT.S LR2 LR13 gather_{{ b }}_{{ c }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail ~ '.L' if c == (out0_d2 - 1) // 128 else 'CR15.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
-    INC LR14 128 ;;
-    ADD LR10 LR14 LR14 ;;
-    ADD LR10 LR10 LR10 ;;
-    ADD LR10 LR10 LR10 ;;
-    ADD LR15 LR10 LR10 ;;
-    ADD LR15 LR15 LR15 ;;
-    ADD LR15 LR15 LR15 ;;
-{% for b in range(out0_d0) %}
-    SET LR11 CR0 ; SET LR12 CR0 ;;
-    INC LR12 {{ b }} ;;
-token_{{ b }}:
-    SET LR5 LR12 ;;
-{% for c in range((out0_d2 + 127) // 128) %}
-    SET LR13 CR0 ;;
-    INC LR13 {{ ([128, out0_d2 - c * 128] | min) - 1 }} ;;
-    {{ chunk(c, b) }}
-{% endfor %}
-    INC LR11 1 ; INC LR12 {{ out0_d0 }} ;;
-    BLT.S LR11 {{ cr.rows }} token_{{ b }} ;;
-{% endfor %}
+    SET LR0 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    INC LR9 128 ;;
+    SUB LR11 LR9 {{ cr.step_lanes }} ;;
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ; SET LR8 CR0 ;;
+element:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.step_rows }} ; INC LR3 1 ;;
+    ADD LR2 LR2 {{ cr.step_lanes }} ; BLT.S LR2 LR11 no_carry ;;
+    DEC LR2 128 ; INC LR1 1 ;;
+no_carry:
+    BLT.S LR3 {{ cr.out0_d2 }} no_wrap ;;
+    SET LR3 CR0 ; INC LR4 1 ; ADD LR6 LR6 {{ cr.out0_d0 }} ;;
+    BLT.S LR6 LR9 start_carry_done ;;
+    DEC LR6 128 ; INC LR5 1 ;;
+start_carry_done:
+    BLT.S LR4 {{ cr.out0_d1 }} start_ready ;;
+    SET LR4 CR0 ; INC LR10 1 ; SET LR5 CR0 ;;
+    SET LR6 LR10 ;;
+start_ready:
+    SET LR1 LR5 ; SET LR2 LR6 ;;
+no_wrap:
+    INC LR7 1 ;;
+    BLT.S LR7 LR9 element ;;
+    SET LR7 CR0 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+    INC LR8 1 ;;
+    BLT.S LR8 {{ cr.rows }} element ;;
     HALT ;;
