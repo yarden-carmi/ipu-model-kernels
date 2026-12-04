@@ -49,18 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 64], [32768, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 128])}
+    return {"out0": _out(op0, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    """Pack 12-bit tile codes in two radix-64 planes."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias[None], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+
+    def encode(v):
+        exp = torch.frexp(v.abs().amax(dim=-1, keepdim=True))[1]
+        code = torch.ldexp(v.abs(), 12 - exp).round().long().clamp(max=4095)
+        return torch.stack([torch.ldexp(((code >> shift) & 63) * v.sign(), exp + shift - 12)
+                            for shift in (6, 0)], dim=-2)
+
+    d3 = params["in0_d3"]
+    if k % 128 == 0 and 128 % d3 == 0:
+        # Tile, then chunk, then output channel, then radix plane.
+        dot = rows[:, 1:].reshape(-1, k // 128, 128, 128).transpose(-1, -2)
+        packed = torch.cat((encode(rows[:, 0]), encode(dot).reshape(rows.shape[0], -1, 128)), dim=1)
+        # The load paired with the last multiply reads one row ahead.
+        packed = torch.nn.functional.pad(packed.reshape(-1, 128), (0, 0, 0, 1))
+    else:
+        packed = encode(rows)
+    return {"w": packed.reshape(-1, 128).float()}
