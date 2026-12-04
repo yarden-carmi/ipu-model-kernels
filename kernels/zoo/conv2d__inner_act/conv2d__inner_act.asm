@@ -200,9 +200,9 @@ next_ky:
 {% if split %}
  B finished_ky ;;
 fast_ky:
-{% for y in range(kh) %}
  {{ taps(true, false) }}
-{% endfor %}
+ DEC LR9 1 ;;
+ BLT.S LR0 LR9 fast_ky ;;
 finished_ky:
 {% endif %}
  SUB LR7 LR7 {{ cr.plane }} ; SET LR6 LR2 ; DEC LR8 1 ;;
