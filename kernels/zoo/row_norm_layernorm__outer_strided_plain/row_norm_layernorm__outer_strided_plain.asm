@@ -43,10 +43,16 @@
  SET LR5 LR2 ; SET LR9 LR15 ;;
 {% endmacro %}
 {% macro store(ds) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ SET LR1 LR5 ;;
+ INC LR1 {{ 32 + 2 * ((channels + 127) // 128) }} ;;
+ ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+ LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.SUB ;;
+ ADD LR1 LR1 LR12 ;;
+ ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR1 ;;
 {% endmacro %}
- SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
- {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
+ SET LR0 LR11 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+ {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.tmp }} LR0 ;;{% endfor %}
  SET LR0 CR0 ; INC LR3 128 ;;
  SET LR4 LR3 ;;
  INC LR4 128 ;;
@@ -155,7 +161,7 @@ output_loop:
  {% endfor %}
  INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
  {% for i in range(3) %}
- {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% endif %} ;;
+ {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
  {% endfor %}
  {% if channels % 128 %}
  BNE LR5 LR6 output_full ;;
@@ -165,9 +171,66 @@ output_loop:
  {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; B output_loop ;;
  {% else %}
+ {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; BLT.S LR5 LR6 output_loop ;;
  {% endif %}
 row_next:
  ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
+ {# Transpose the channel-lane rows into the packed spatial-lane output. #}
+ SET LR4 LR12 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+ SET LR5 CR0 ;;
+ SET LR6 CR0 ; SET LR14 CR0 ; SET LR10 CR0 ;;
+ INC LR10 128 ;;
+ {% for i in range((channels + 127) // 128) %}INC LR14 {{ [128, channels - i * 128] | min }} ;;{% endfor %}
+transpose_channel:
+ SET LR9 LR11 ;;
+ INC LR9 {{ 32 + 2 * ((channels + 127) // 128) }} ;;
+ SET LR12 CR0 ;;
+ {% for i in range((rows + 127) // 128) %}INC LR12 {{ [128, rows - i * 128] | min }} ;;{% endfor %}
+ SET LR13 CR0 ;;
+ INC LR13 {{ 2 * ((out0_d1 + 63) // 64) }} ;;
+transpose_row:
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ SET LR3 CR0 ; SET LR7 CR0 ;;
+ SET LR15 LR9 ;;
+ {% if rows <= 128 %}BEQ LR13 CR1 transpose_zero ;;{% endif %}
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+ BEQ LR12 CR0 transpose_zero ;;
+transpose_gather:
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR9 LR9 {{ cr.K }} ; DEC LR12 1 ; INC LR7 1 ;;
+ ADDBI LRD2 1 ; BEQ LR12 CR0 transpose_combine ;;
+ BLT.S LR7 LR10 transpose_gather ;;
+transpose_combine:
+ ACTIVATE.QUANTIZE identity {{ cr.out_masks }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR0 ;;
+ LD.MULT R0 LR0 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.SUB ; SET LR1 CR1 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.out_masks }}.L {{ q }} {{ cr.tmp }} LR1 ;;
+ SET LR1 CR0 ;;
+ SET LR2 CR0 ; SET LR3 CR0 ; ADD LR9 LR15 LR4 ;;
+transpose_correction:
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR9 LR9 {{ cr.K }} ; DEC LR7 1 ;;
+ ADDBI LRD2 1 ; BNE LR7 CR0 transpose_correction ;;
+ SUB LR9 LR9 LR4 ;;
+ SET LR1 CR1 ;;
+ LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ LD.MULT R0 LR0 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_masks }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+ B transpose_advance ;;
+transpose_zero:
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_masks }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+transpose_advance:
+ INC LR6 1 ; DEC LR13 1 ;;
+ BNE LR13 CR0 transpose_row ;;
+ INC LR8 1 ; INC LR5 1 ;;
+ BLT.S LR8 LR14 transpose_next ;;
+ HALT ;;
+transpose_next:
+ SET LR3 CR0 ;;
+ INC LR3 128 ;;
+ BLT.S LR5 LR3 transpose_channel ;;
+ SET LR5 CR0 ; INC LR11 1 ; B transpose_channel ;;
  HALT ;;
