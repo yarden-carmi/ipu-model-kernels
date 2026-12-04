@@ -19,8 +19,6 @@ inner:
 last:
     MULT.VE LR7 CR1 0 LR7 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR4 1 ; INC LR5 1 ;;
     INC LR0 1 ;;
-{% endif %}
-{% if (out0_d2 + 127) // 128 > 32 %}
     BEQ LR4 {{ cr.rows }} finish ;;
 {% endif %}
     BLT.S LR5 LR6 outer ;;
