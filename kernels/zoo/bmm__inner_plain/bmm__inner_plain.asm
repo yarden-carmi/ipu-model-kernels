@@ -1,8 +1,8 @@
 {% if k <= 128 and 2 <= n <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR15 CR0 ; DEC LR2 1 ;;
+    DEC LR2 1 ;;
 single_group:
-    SET LR4 {{ cr.rows_heads }}.H ;;
+    SET LR4 {{ cr.rows_heads }}.H ; SET LR15 CR0 ;;
 single_head:
     SET LR5 {{ cr.rows_heads }}.L ; SET LR11 {{ cr.n_limits }}.L ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     ADD LR10 LR11 CR1 ; DEC LR11 1 ; SUB LR9 LR15 CR1 ;;
