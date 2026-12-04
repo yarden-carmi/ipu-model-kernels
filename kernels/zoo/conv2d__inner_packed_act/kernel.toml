@@ -12,18 +12,19 @@ choices = [true]
 default = true
 [params.groups]
 type = "int"
-choices = [1]
-default = 1
+min = 1
+max = 512
+default = 72
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 72
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 32
+default = 72
 [params.kh]
 type = "int"
 choices = [3]
@@ -38,25 +39,17 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
+choices = [1, 2]
+default = 2
 [params.h]
 type = "int"
-min = 2
-multiple_of = 2
-max = 512
-default = 64
+choices = [28, 32, 56, 64, 112, 128]
+default = 56
 [params.w]
 type = "int"
-min = 8
-multiple_of = 8
-max = 256
-default = 64
+choices = [28, 32, 56, 64, 112, 128]
+default = 56
 [params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -64,80 +57,69 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 72
+[params.in0_d2]
+type = "int"
+choices = [28, 32, 56, 64, 112, 128]
+default = 56
+[params.in0_d3]
+type = "int"
+choices = [28, 32, 56, 64, 112, 128]
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 512
-default = 32
-[params.in0_d2]
-type = "int"
-min = 2
-multiple_of = 2
-max = 512
-default = 64
+default = 72
 [params.out0_d2]
 type = "int"
-min = 2
-multiple_of = 2
-max = 512
-default = 64
-[params.in0_d3]
-type = "int"
-min = 8
-multiple_of = 8
-max = 256
-default = 64
+choices = [14, 16, 28, 32, 56, 64]
+default = 28
 [params.out0_d3]
 type = "int"
-min = 8
-multiple_of = 8
-max = 256
-default = 64
+choices = [14, 16, 28, 32, 56, 64]
+default = 28
 
 [derived]
-pack = "1 + min(1, 64 // in0_d3)"
-chunks = "ceil(in0_d3 / 128)"
-tiles = "in0_d2 // pack * chunks"
-input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
-partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
-parts = "2 - dense"
-lanes0123 = "50462976"
-weight_rows = "cout * (2 + parts * ceil(taps / 128))"
+pack = "max(1, 128 // in0_d3)"
+block = "max(1, pack // stride)"
 full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
-panels = "taps // 128"
+out_ds = "ds(2 * out0_d2)"
+y_count = "out0_d2"
+x_pairs = "out0_d3 // 2"
+channels = "cout"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["cin * in0_d2 // pack", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["cout * x_pairs * block * 12", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["1 + chunks * (taps // cin)", 128]
-range = [0, 1]
-[scratch.patches]
-shape = ["taps", 128]
+[inputs.biasrows]
+shape = ["cout * 2", 128]
+range = [-1, 1]
+[inputs.zero]
+shape = [1, 128]
+range = [0, 0]
 [outputs.out0]
-shape = ["cout * tiles", 128]
+shape = ["cout * x_pairs", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-masks = "CR5"
-patches = "CR6"
+zero = "CR5"
+biasrows = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
-tail = "CR10"
-tiles = "CR11"
-input_rows = "CR12"
-weight_rows = "CR13"
-lanes0123 = "CR14"
-panels = "CR15"
+out_ds = "CR10"
+y_count = "CR11"
+x_pairs = "CR12"
+channels = "CR13"
 
 [cases.default]
