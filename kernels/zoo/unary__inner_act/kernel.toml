@@ -1,6 +1,6 @@
 [kernel]
-op = "unary_builtin__binary_mul_row"
-formats = ["e1"]
+op = "unary_builtin__binary_mul_scalar"
+formats = ["e2"]
 
 [params.act_s0]
 type = "str"
@@ -8,69 +8,81 @@ choices = ["reciprocal"]
 default = "reciprocal"
 [params.s0_numel]
 type = "int"
-default = 2
+default = 1
 [params.s0_operand]
 type = "int"
-choices = [1]
 default = 1
 [params.s1_broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
+choices = ["scalar"]
+default = "scalar"
 [params.s1_inner]
 type = "int"
-default = 2
-[params.s1_const]
-type = "int"
-choices = [0]
 default = 0
 [params.s1_numel]
 type = "int"
-default = 1024
+default = 512
 [params.s1_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
 [params.in0_d0]
 type = "int"
-min = 1
-max = 128
-default = 2
+default = 1
+[params.in0_d1]
+type = "int"
+default = 512
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 1
 [params.out0_d0]
 type = "int"
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 512
-[params.out0_d2]
-type = "int"
-default = 2
 
 [derived]
 chunks = "ceil(out0_d1 / 128)"
-rows = "out0_d0 * out0_d2 * chunks"
-ds_pair = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(in0_d0)"
+rows = "out0_d0 * chunks"
+full = "ds(128) + ds(s0_numel) * 65536"
+tail = "ds((out0_d1 - 1) % 128 + 1) + rows * 65536"
+bias = "0x110000"
+boost = "0x11af00"
+cap = "0x11fc10"
+pair = "ds(2) * 65536 + 0x8028"
 
 [inputs.in0]
-shape = [128]
-[inputs.numerator]
-shape = ["rows", 128]
+shape = ["in0_d0", "ceil(in0_d1 / 128)", 128]
+[inputs.in1]
+shape = ["in1_d0", "ceil(in1_d1 / 128)", 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "chunks", 128]
 [scratch.s0]
-shape = [128]
+shape = [6, 128]
 
 [abi]
 in0 = "CR2"
-numerator = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 s0 = "CR5"
 qf_in0 = "CR6"
-qf_numerator = "CR7"
+qf_in1 = "CR7"
 qf_out0 = "CR8"
-ds_pair = "CR9"
-rows = "CR10"
-out0_d2 = "CR11"
+full = "CR9"
+tail = "LR12"
+lut_reciprocal = "CR10"
+lut_exp2 = "CR11"
+bias = "CR12"
+boost = "CR13"
+cap = "CR14"
+pair = "CR15"
 
 [cases.default]
