@@ -1,5 +1,60 @@
 {% set nchunks = (k + 127) // 128 %}
-{% if nchunks <= 4 %}
+{% macro dot_digit(advance) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L{% if advance %} ; INC LR3 1{% endif %}
+{%- endmacro %}
+{% if n <= 32 and k <= 128 %}
+{# Reduce a pair of coefficient vectors into each output channel slot. #}
+{% macro reduce_digit(last_digit, last_channel) %}
+    {{ dot_digit(not last_digit) }}{% if not (last_digit and last_channel) %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; DEC LR8 1 ; BNE LR8 CR1 dot_row{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 {{ cr.width }} ;;
+    ADD LR2 LR2 {{ cr.width }} ; SET LR6 CR0 ; SET LR8 {{ cr.rows }} ;;
+    SUB LR6 LR6 CR1 ; SET LR4 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR1 ;;
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR2 ; SET LR5 CR1 ;;
+    INC LR5 1 ;;
+dot_row:
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SUB LR3 LR0 CR1 ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR4 LR5 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+{% for channel in range(n) %}
+    {{ reduce_digit(false, loop.last) }}
+    {{ reduce_digit(true, loop.last) }}
+{% endfor %}
+    HALT ;;
+{% elif k > 384 and k <= 512 %}
+{# For deep reductions, keep both digits of every K vector. Accumulate
+   each chunk's dot products in the same channel slots before storing. #}
+{% macro dot_panel(tag, channels, ds) %}
+    SET LR8 {{ cr.rows }} ; SET LR6 CR0 ; SUB LR7 LR15 {{ cr.tiles }} ;;
+    SET LR9 CR0 ; SET LR4 LR10 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR1 ; SUB LR6 LR6 CR1 ; INC LR9 {{ channels - 2 if channels > 1 else 0 }} ;;
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR2 ;;
+{{ tag }}_row:
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR4 LR10 ; SET LR11 {{ cr.chunks }} ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
+{{ tag }}_chunk:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ; SUB LR3 LR0 CR1 ;;
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+{% if channels > 1 %}
+{{ tag }}_channel:
+    {{ dot_digit(true) }} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    {{ dot_digit(false) }} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; BLT.S LR3 LR9 {{ tag }}_channel ;;
+{% endif %}
+    {{ dot_digit(true) }} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    {{ dot_digit(false) }} ; DEC LR11 1 ; BNE LR11 CR1 {{ tag }}_chunk ;;
+    ADD LR7 LR7 {{ cr.tiles }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; DEC LR8 1 ; BNE LR8 CR1 {{ tag }}_row ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 {{ cr.width }} ;;
+    ADD LR2 LR2 {{ cr.width }} ; SET LR10 CR0 ; SET LR15 CR0 ;;
+{% if n >= 128 %}
+deep_full:
+    {{ dot_panel('deep_full', 128, cr.full) }}
+    ADD LR10 LR4 CR1 ; INC LR15 1 ; BLT.S LR15 {{ cr.split }} deep_full ;;
+{% endif %}
+{% if n % 128 %}
+    {{ dot_panel('deep_tail', n % 128, cr.tail) }}
+{% endif %}
+    HALT ;;
+{% elif nchunks <= 4 %}
 {% set slots = ['LR0', 'LR1', 'LR11', 'LR5'] %}
 {# Keep bias in R1 and a boundary weight for each subsequent input chunk
    in the cyclic bank. Each boundary MAC can then prefetch the next input. #}

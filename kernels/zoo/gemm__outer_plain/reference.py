@@ -49,14 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 8, 8], [32768, 64, 8, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 144, 32, 32])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 160, 8, 8])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+    """Fold affine epilogues, then pack broadcast weights or two-digit dot panels."""
     k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
@@ -68,6 +70,25 @@ def fold(module, **params):
         w = w.reshape(n, k)
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        w = w * scale[:, None]
+        b = module.op1_bias.double() + (b - module.op1_running_mean.double()) * scale
+    if (n <= 32 and k <= 128) or 384 < k <= 512:
+        def digits(rows):
+            exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+            step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
+            high = (rows / step).round() * step
+            return torch.stack((high, rows - high), dim=-2).reshape(-1, 128)
+
+        chunks = (k + 127) // 128
+        weights = torch.nn.functional.pad(w, (0, 128 * chunks - k)).reshape(n, chunks, 128)
+        panels = []
+        for start in range(0, n, 128):
+            biases = b[start:start + 128]
+            bias_row = torch.nn.functional.pad(biases, (0, 128 - biases.numel()))
+            panels.extend((digits(bias_row), digits(weights[start:start + 128].transpose(0, 1))))
+        return {"w": torch.cat(panels).float()}
     data = torch.cat((b[:, None], w), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
