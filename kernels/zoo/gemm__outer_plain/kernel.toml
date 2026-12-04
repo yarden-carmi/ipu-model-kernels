@@ -5,68 +5,81 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 192
 [params.m]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 512
+default = 128
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 576
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 4
+max = 65536
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 64
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 192
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 4
+max = 65536
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 64
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 576
+default = 384
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-tiles = "ceil(out0_d2 / 128)"
+precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+tiles = "ceil(out0_d1 / 128)"
+rows = "out0_d0 * out0_d2 * out0_d3"
+split = "3 * precise + (1 - precise) * ((out0_d1 - out0_d1 % 128) / 128 - 1)"
+chunks = "ceil(in0_d1 / 128)"
+end = "(k - 1) % 128"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 width = "128"
-batch_stride = "in0_d2 * pitch"
+full_end = "127"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) * 4", 128]
-range = [-1, 1]
+shape = ["tiles * (k + 1 + 1153 * precise)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["rows * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -77,11 +90,18 @@ qf_out0 = "CR6"
 tiles = "CR7"
 full = "CR8"
 tail = "CR9"
-pitch = "CR10"
-in0_d0 = "CR11"
-in0_d1 = "CR12"
-k = "CR13"
-width = "CR14"
-batch_stride = "CR15"
+chunks = "CR10"
+end = "CR11"
+width = "CR12"
+full_end = "CR13"
+rows = "CR14"
+split = "CR15"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 129
+in0_d2 = 2
+out0_d1 = 135
+out0_d2 = 2

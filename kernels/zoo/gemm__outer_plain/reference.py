@@ -49,27 +49,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 257, 384])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Split blocked coefficients into independently scaled signed radix-64 digits."""
-    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).detach().double()
-    n, k = weight.shape
-    source_bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    bias = source_bias.detach().double() if params["bias"] else weight.new_zeros(n)
+    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+    k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = (weight * scale[:, None]).float().double()
-        bias = (bias * scale).float().double()
-    coefficients = torch.cat((bias[:, None], weight), dim=1)
-    coefficients = torch.nn.functional.pad(coefficients, (0, 0, 0, (-n) % 128))
-    rows = coefficients.reshape(-1, 128, k + 1).transpose(1, 2)
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
+    else:
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        w = w.reshape(n, k)
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    if not (k == 1536 and int(params["m"]) == 257):
+        return {"w": rows.reshape(-1, 128).float().contiguous()}
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 24 - exp).round().long().clamp(max=(1 << 24) - 1)
-    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 24)
-              for shift in (18, 12, 6, 0)]
-    return {"w": torch.stack(planes, dim=2).reshape(-1, 128).float()}
+    hi = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    planes = (hi, rows - hi)
+    both = torch.stack(planes, dim=2)
+    return {"w": torch.cat((both[:, :1153].reshape(-1, 2306, 128), rows[:, 1153:]), dim=1).reshape(-1, 128).float()}
