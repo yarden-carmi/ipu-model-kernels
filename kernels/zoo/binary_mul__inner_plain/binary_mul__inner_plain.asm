@@ -1,42 +1,75 @@
-{% set full = cr.full ~ '.L' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% macro coefficient(value, acc) %}
-    MULT.VE LR0 {{ value }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
+{% macro product(coefficient, acc, ds) %}
+    MULT.VE LR0 {{ coefficient }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.{{ acc }} ;;
 {% endmacro %}
+{% macro row(ds) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
+    {{ product(cr.fp_base, 'SUB', ds) }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% endmacro %}
+
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR10 1 ;;
-    LD.LUT 0 CR0 LR10 ; INC LR10 1 ;;
-    LD.LUT 1 CR0 LR10 ; INC LR10 1 ;;
-    LD.LUT 2 CR0 LR10 ; INC LR10 1 ;;
-    LD.LUT 3 CR0 LR10 ; INC LR10 1 ;;
-    LD.LUT 4 CR0 LR10 ; INC LR10 1 ;;
-    {{ coefficient('CR0', 'ADD.FIRST') }}
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    DEC LR2 1 ;;
-    {{ coefficient(cr.fp_hi, 'ADD.FIRST') }}
-    {{ coefficient(cr.fp_lo, 'SUB') }}
-    {{ coefficient(cr.nx_scale, 'ADD') }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR9 CR0 ;;
-    INC LR9 2 ;;
-channel:
-    SET LR6 CR0 ; SET LR7 LR3 ;;
-batch:
-    SET LR8 CR0 ; SET LR1 LR7 ;;
+    SET LR3 CR7 ;;
+    DEC LR3 1 ;;
+    BEQ LR3 LR0 dense ;;
+    SET LR3 CR6 ;;
+    DEC LR3 1 ;;
+    BEQ LR3 LR0 group ;;
+pairs:
+    LD.MULT R0 LR0 {{ cr.in0 }} ; DEC LR1 1 ;;
+pair_loop:
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.H') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.H') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ;;
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.pair_end }} pair_loop ;;
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.H') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.H') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ;;
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    HALT ;;
+group:
+    SET LR3 CR1 ;;
+    BEQ LR3 {{ cr.chunks }} tail ;;
+chunk:
+    {{ row(cr.ds_pair ~ '.H') }}
+    INC LR1 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.chunks }} chunk ;;
+tail:
+    {{ row(cr.ds_pair ~ '.L') }}
+    INC LR1 1 ; INC LR2 1 ;;
+    BLT.S LR2 {{ cr.groups }} group ;;
+    HALT ;;
+dense:
+    LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    BEQ LR1 {{ cr.last_row }} dense_single ;;
     DEC LR1 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    BGE.S LR8 {{ cr.half_rows }} last_row ;;
-row:
-    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 off on LR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 off on LR9 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR8 1 ; BLT.S LR8 LR11 row ;;
-last_row:
-    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 off on LR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 off on LR9 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    ADD LR7 LR7 {{ cr.batch_stride }} ; INC LR6 1 ; BLT.S LR6 {{ cr.batch_last }} batch ;;
-    ADD LR3 LR3 {{ cr.in0_d2 }} ; INC LR5 1 ; BLT.S LR5 {{ cr.channel_last }} channel ;;
+dense_loop:
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} dense_loop ;;
+dense_last:
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    HALT ;;
+dense_single:
+    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
+    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     HALT ;;
