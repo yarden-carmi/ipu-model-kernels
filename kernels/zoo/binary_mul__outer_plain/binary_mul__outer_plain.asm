@@ -1,30 +1,16 @@
-{% macro group(name, ds) %}
-    LD.MULT R0 LR13 {{ cr.in1 }} ; SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
-    SET LR6 LR13 ;;
-y_{{ name }}:
-    SET LR8 CR0 ; SET LR12 LR10 ;;
-x_{{ name }}:
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ;;
-    SET LR5 LR12 ;;
-channel_{{ name }}:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR4 ;;
-    MULT.RC.VE LR4 LR7 0 LR4 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR5 LR5 {{ cr.in0_d3 }} ;;
-    ADDBI LRD2 1 ; INC LR7 1 ; BLT.S LR7 LR11 channel_{{ name }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR12 1 ; INC LR8 1 ;;
-    ADD LR6 LR6 {{ cr.blocks }} ;;
-    BLT.S LR8 {{ cr.in0_d3 }} x_{{ name }} ;;
-    ADDBI LRD0 1 ; INC LR9 1 ;;
-    BLT.S LR9 {{ cr.in0_d2 }} y_{{ name }} ;;
+{% macro run_block(ds) %}
+    SET LR2 CR0 ; SUB LR4 LR3 {{ cr.blocks }} ; SUB LR1 LR3 {{ cr.blocks }} ;;
+    LD.MULT R0 LR3 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.blocks }} ;;
+loop_{{ ds }}:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr[ds] }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr[ds] }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.blocks }} ; ADD LR1 LR1 {{ cr.blocks }} ; INC LR2 1 ; BLT.S LR2 {{ cr.prefetch_end }} loop_{{ ds }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr[ds] }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr[ds] }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR1 LR1 {{ cr.blocks }} ;;
 {% endmacro %}
-    SET LR4 CR0 ; SET LR10 CR0 ; SET LR13 CR0 ;;
-group_loop:
-    BEQ LR13 {{ cr.last_block }} last_group ;;
-    SET LR11 CR0 ;;
-    INC LR11 127 ;;
-    {{ group('full', cr.valid) }}
-    INC LR13 1 ; ADD LR10 LR10 {{ cr.group_stride }} ; B group_loop ;;
-last_group:
-    SET LR11 {{ cr.last_count }} ;;
-    SUB LR11 LR11 CR1 ;;
-    {{ group('last', cr.last_valid) }}
+    SET LR0 CR0 ; SET LR3 CR0 ; BEQ CR0 {{ cr.last_block }} last_block ;;
+block:
+    {{ run_block('valid') }}
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.last_block }} block ;;
+last_block:
+    {{ run_block('last_valid') }}
     HALT ;;
