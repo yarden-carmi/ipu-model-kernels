@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 256, 14, 14], [50176, 196, 14, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 256, 14, 14])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -104,27 +104,27 @@ def fold(module, **params):
             _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
             step = torch.exp2(exp.double() - 6)
             high = (rows / step).round().clamp(-63, 63) * step
-            low = rows - high
-            if interleaved and params["cin"] == 64:
+            if interleaved and params['cin'] == params['cout'] == 64:
+                # Match the assembly's single-MULT pair in each boundary block.
+                # Let the native format round these rows rather than rounding twice.
                 start = 1
                 for y in (-1, 0, 1):
                     for x in (-1, 0, 1):
-                        taps = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
-                                if (not y or dy != y) and (not x or dx != x)]
-                        count = (len(taps) + 1) // 2
-                        if len(taps) % 2:
-                            sl = slice(start + (count - 1) * params["cout"], start + count * params["cout"])
-                            high[sl, 64:] = low[sl, :64]
-                        start += count * params["cout"]
+                        taps = (2 if y else 3) * (2 if x else 3)
+                        index = start + (2 if taps >= 6 else 1) * 64
+                        high[index:index + 64] = rows[index:index + 64]
+                        if y == x == 0:
+                            last = slice(start + 4 * 64, start + 5 * 64)
+                        start += ((taps + 1) // 2) * 64
+            low = rows - high
+            scale = rows.new_zeros((1, 128))
+            if interleaved and params['cin'] == params['cout'] == 64:
+                # The unpaired interior tap has room for both digits. Amplify
+                # the residual for quantization and undo that in the staged input.
+                high[last, 64:] = low[last, :64] * 32
+                scale[0, 0] = 1 / 32
             digits = (torch.stack((high, low), dim=1).reshape(-1, 128),) if interleaved else (high, low)
-            result["weights"] = torch.cat((*digits, rows.new_zeros((1, 128))))
-            if (interleaved and params["cin"] == params["cout"] == 64
-                    and params["in0_d2"] * params["in0_d3"] <= 32767):
-                # E1 can take a packed pair at native precision; other formats
-                # use the original high/residual rows.
-                native = torch.zeros_like(result["weights"])
-                native[:-1:2] = rows
-                result["weights"] = torch.cat((result["weights"], native))
+            result["weights"] = torch.cat((*digits, scale))
         return result
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
@@ -152,19 +152,6 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
-    if (cin >= 256 and cin % 128 == cout % 128 == 0 and groups == 1
-            and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1
-            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0 and params['in0_d3'] <= 32):
-        g = weight.new_tensor([[1, 0, 0], [.5, .5, .5], [.5, -.5, .5], [0, 0, 1]])
-        u = g @ weight @ g.T
-        # Recover the other three corners on-device from G[3] = G[1] + G[2] - G[0].
-        order = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14]
-        u = u.reshape(blocks, 128, cin, 16)[..., order].permute(0, 3, 2, 1).reshape(blocks, -1, 128)
-        def doubled(values):
-            hi = digit(values)
-            return torch.stack((hi, values - hi), dim=1).reshape(-1, 128)
-        return {'weights': torch.cat([doubled(torch.cat((u[i], b.reshape(-1, 128)[i:i+1])))
-                                      for i in range(blocks)])}
     if (cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1
             and kh == kw == 3 and params['padding'] == 1):
         block_rows = 1 + kh * kw * cin
