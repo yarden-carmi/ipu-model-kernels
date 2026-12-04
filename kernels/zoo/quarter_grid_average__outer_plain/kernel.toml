@@ -7,81 +7,67 @@ type = "int"
 min = 4
 max = 4096
 default = 66
-
 [params.w]
 type = "int"
 min = 4
 max = 4096
 default = 66
-
 [params.in0_d0]
 type = "int"
 min = 1
 max = 64
 default = 1
-
 [params.in0_d1]
 type = "int"
 min = 1
 max = 128
 default = 64
-
 [params.in0_d2]
 type = "int"
 min = 4
 max = 4096
 default = 66
-
 [params.in0_d3]
 type = "int"
 min = 4
 max = 4096
 default = 66
-
 [params.out0_d0]
 type = "int"
 min = 1
 max = 64
 default = 1
-
 [params.out0_d1]
 type = "int"
 min = 1
 max = 128
 default = 64
-
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2048
 default = 32
-
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2048
+max = 128
 default = 32
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-1.0, 1.0]
-
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / 4)", 128]
-
+shape = ["out0_d0", "out0_d2", "out0_d1", 128]
 [scratch.tmp]
 shape = ["out0_d0", "out0_d2", "out0_d3", 128]
 
 [derived]
 input_image = "h * w"
 vertical_step = "2 * w"
-valid = "ds(out0_d1) + 65536 * ds(128)"
+valid = "ds(out0_d1) + 65536 * ds(out0_d3)"
 weight = "19 * 65536 + 123 * 256"
 weight_fp32 = "123 * 8388608"
 out_image = "out0_d2 * out0_d3"
-out_rows = "ceil(out0_d2 * out0_d3 / 128)"
-full = "ds(128)"
-pack_width = "4"
 
 [abi]
 in0 = "CR2"
@@ -100,6 +86,5 @@ input_image = "LR15"
 tmp = "CR14"
 out_image = "LR14"
 out0_d1 = "CR15"
-pack_width = "LR13"
 
 [cases.default]
