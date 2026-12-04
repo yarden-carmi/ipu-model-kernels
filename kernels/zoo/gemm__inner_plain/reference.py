@@ -49,30 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    return {"out0": _out(op0, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack a single-plane prefix, then interleave coarse and residual rows."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-
-    def planes(rows):
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
-
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    rows = padded.reshape(n, -1, 128)
-    chunks = rows.shape[1]
-    single = min(6, chunks) if chunks >= 3 else 0
-    packed = [rows[:, :single].float()]
-    if single < chunks:
-        packed.append(planes(rows[:, single:]).reshape(n, -1, 128))
-    result = {"w": torch.cat(packed, dim=1).reshape(-1, 128)}
-    if params["bias"]:
-        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
-    return result
+    k, n = int(params["k"]), int(params["n"])
+    w = module.weight.detach().reshape(n, k)
+    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
+    rows = w.new_zeros((n, 2, 128))
+    rows[:, 0, :] = b[:, None]
+    rows[:, 1, :k] = w
+    return {"weights": rows.reshape(-1, 128).contiguous()}
