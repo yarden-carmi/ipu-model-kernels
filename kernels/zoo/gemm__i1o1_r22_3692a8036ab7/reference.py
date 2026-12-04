@@ -49,13 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 768], [768, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 512], [512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 512])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    w = module.weight.detach()
-    n, k = w.shape
-    w = torch.nn.functional.pad(w, (0, (-k) % 128, 0, (-n) % 128))
-    return {"w": w.reshape(-1, 128, w.shape[1]).permute(0, 2, 1).contiguous().reshape(-1, 128)}
+    def digits(x):
+        _, exponent = torch.frexp(x.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x[..., :1]), exponent - 4)
+        high = (x / step).round() * step
+        residual = x - high
+        step = step / 16
+        middle = (residual / step).round() * step
+        return torch.stack((high, middle), dim=-2)
+
+    n, k = params['n'], params['k']
+    tiles, chunks = (n + 127) // 128, (k + 127) // 128
+    weight = module.weight.detach().double()
+    padded = weight.new_zeros((128 * tiles, 128 * chunks))
+    padded[:n, :k] = weight
+    rows = padded.reshape(tiles, 128, chunks, 128).permute(0, 2, 3, 1)
+    rows = digits(rows).permute(0, 1, 3, 2, 4).reshape(-1, 128)
+    result = {'w': rows}
+    if params['bias']:
+        bias = module.bias.detach().double()
+        packed = bias.new_zeros(128 * tiles)
+        packed[:n] = bias
+        result['b'] = digits(packed.reshape(tiles, 128)).reshape(-1, 128)
+    return result
