@@ -1,48 +1,90 @@
 [kernel]
 op = "binary_add"
-formats = ["e2", "e3"]
-
-[params]
-broadcast = { type = "str", choices = ["none"], default = "none" }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 576000, max = 576000, default = 576000 }
-in0_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in0_d1 = { type = "int", min = 1500, max = 1500, default = 1500 }
-in0_d2 = { type = "int", min = 384, max = 384, default = 384 }
-in1_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in1_d1 = { type = "int", min = 1500, max = 1500, default = 1500 }
-in1_d2 = { type = "int", min = 384, max = 384, default = 384 }
-out0_d0 = { type = "int", min = 1, max = 1, default = 1 }
-out0_d1 = { type = "int", min = 1500, max = 1500, default = 1500 }
-out0_d2 = { type = "int", min = 384, max = 384, default = 384 }
-
+formats = ["e1", "e2"]
+[params.broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 16384
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [derived]
-pack = "1 + (in0_d1 - 1) * min(1, max(0, in0_d2 - 144))"
-span = "384"
-span_rows = "4608"
-pad = "span_rows * 128 - span"
-stride = "out0_d0 * out0_d1"
-step_rows = "432"
-step_lane = "stride % span % 128"
-lane_batch = "step_lane + 65536 * out0_d0"
-step_span = "stride % span"
-one = "ds(1)"
-batch_items = "out0_d1 * out0_d2"
-batch_rows = "ceil(out0_d0 * batch_items / 128)"
-empty_rows = "batch_rows - ceil(batch_items / 128)"
-full = "ds(128) + 65536 * empty_rows"
-tail = "ds((batch_items - 1) % 128 + 1) + 65536 * ds(0)"
-
+chunks = "ceil(out0_d2 / 128)"
+rows = "out0_d0 * out0_d1 * chunks"
+tail = "ds(out0_d2 - (chunks - 1) * 128)"
+jump = "(out0_d0 - 1) * chunks"
+spatial_count = "out0_d1"
+batch_count = "out0_d0"
+full_chunks = "out0_d2 // 128"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "batch_rows * 128"]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -50,16 +92,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-one = "CR8"
-tail = "CR9"
-span = "CR10"
-span_rows = "CR11"
-step_rows = "CR12"
-lane_batch = "CR13"
-step_span = "CR14"
-pad = "LR14"
-full = "CR15"
-out0_d1 = "LR15"
-out0_d2 = "LR12"
-
+chunks = "CR8"
+jump = "CR9"
+tail = "CR10"
+spatial_count = "CR11"
+batch_count = "CR12"
+full_chunks = "CR13"
 [cases.default]
