@@ -64,8 +64,13 @@ def fold(module, **params):
     padded = weight.new_zeros((blocks * 128, cin, kh, kw))
     padded[:cout] = weight
     rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
+    if cin <= 32:
+        rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+            0, 3, 2, 4, 1
+        ).reshape(blocks, kh * kw * cin, 128)
+    else:
+        rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+            0, 3, 4, 2, 1
+        ).reshape(blocks, kh * kw * cin, 128)
     rows[:, 0] = module.op1_class_embedding.reshape(blocks, 128)
     return {"weights": rows}
