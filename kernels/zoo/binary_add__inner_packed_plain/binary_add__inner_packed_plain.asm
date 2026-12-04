@@ -1,19 +1,11 @@
-    INC LR2 128 ; BEQ {{ cr.remainder }} CR0 loop ;;
-    SET LR5 {{ cr.blocks }} ;;
-    DEC LR5 1 ;;
-partial_loop:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR5 CR0 partial_last ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; DEC LR5 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BGE.S CR0 CR0 partial_loop ;;
-partial_last:
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.last_tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 LR0 {{ cr.last_tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; SET LR5 {{ cr.blocks }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.last_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; DEC LR5 1 ; BLT.S LR4 {{ cr.rows }} partial_loop ;;
-    HALT ;;
+{% macro row(load, branch=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR7 ;;
+    MULT.RC.VE LR7 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {% if load %}LD.MULT R0 LR5 {{ cr.in0 }} ; {% endif %}INC LR5 1 ; INC LR6 1 {% if branch %}; BLT.S LR5 {{ cr.loop_bound }} loop{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ; DEC LR6 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BGE.S LR5 {{ cr.last_row }} last ;;
 loop:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BLT.S LR4 {{ cr.rows }} loop ;;
+    {{ row(true, true) }}
+last:
+    {{ row(false) }}
     HALT ;;

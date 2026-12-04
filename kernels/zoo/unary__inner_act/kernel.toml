@@ -1,6 +1,6 @@
 [kernel]
-op = "unary_builtin__binary_mul_scalar"
-formats = ["e2"]
+op = "unary_builtin__binary_mul_row"
+formats = ["e1"]
 
 [params.act_s0]
 type = "str"
@@ -8,80 +8,69 @@ choices = ["reciprocal"]
 default = "reciprocal"
 [params.s0_numel]
 type = "int"
-default = 1
+default = 2
 [params.s0_operand]
 type = "int"
+choices = [1]
 default = 1
 [params.s1_broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
+choices = ["row"]
+default = "row"
 [params.s1_inner]
 type = "int"
+default = 2
+[params.s1_const]
+type = "int"
+choices = [0]
 default = 0
 [params.s1_numel]
 type = "int"
-default = 512
+default = 1024
 [params.s1_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
 [params.in0_d0]
 type = "int"
-default = 1
-[params.in0_d1]
-type = "int"
-default = 512
-[params.in1_d0]
-type = "int"
-default = 1
-[params.in1_d1]
-type = "int"
-default = 1
+min = 1
+max = 128
+default = 2
 [params.out0_d0]
 type = "int"
 default = 1
 [params.out0_d1]
 type = "int"
+min = 1
 default = 512
+[params.out0_d2]
+type = "int"
+default = 2
 
 [derived]
 chunks = "ceil(out0_d1 / 128)"
-rows = "out0_d0 * chunks"
-full = "ds(128) + ds(s0_numel) * 65536"
-tail = "ds((out0_d1 - 1) % 128 + 1) + rows * 65536"
-two = "0x40118000"
-neg_one = "0x00117f80"
-limit = "0x0011febf"
-lut_delta = "base(lut_reciprocal) - base(lut_exp2)"
+rows = "out0_d0 * out0_d2 * chunks"
+ds_pair = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(in0_d0)"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1 / 128)", 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
-[inputs.lut_exp2]
-shape = [5, 128]
+shape = [128]
+[inputs.numerator]
+shape = ["rows", 128]
 [outputs.out0]
-shape = ["out0_d0", "chunks", 128]
+shape = ["rows", 128]
 [scratch.s0]
-shape = [6, 128]
+shape = [128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+numerator = "CR3"
 out0 = "CR4"
 s0 = "CR5"
 qf_in0 = "CR6"
-qf_in1 = "CR7"
+qf_numerator = "CR7"
 qf_out0 = "CR8"
-full = "CR9"
-tail = "LR12"
-two = "CR11"
-neg_one = "CR12"
-limit = "CR15"
-lut_delta = "LR13"
-lut_exp2 = "CR10"
+ds_pair = "CR9"
+rows = "CR10"
+out0_d2 = "CR11"
 
 [cases.default]

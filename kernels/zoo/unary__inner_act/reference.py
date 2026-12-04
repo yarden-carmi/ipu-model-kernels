@@ -49,11 +49,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.div.Tensor(_v(ins[0], [1, 512], [512, 1], 0), _v(ins[1], [1, 1], [1, 1], 0))
+    r0 = aten.div.Tensor(module.op0_const0, _v(ins[0], [2], [1], 0))
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [1, 512])}
+    return {"out0": _out(op0, [1, 512, 2])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    # Visit each broadcast column's spatial tiles consecutively.
+    tiles = module.op0_const0.transpose(1, 2).contiguous()
+    return {"numerator": torch.nn.functional.pad(tiles, (0, (-tiles.shape[-1]) % 128)).reshape(-1, 128)}
