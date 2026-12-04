@@ -39,12 +39,11 @@ fast_pad:
 {% macro flush(mask) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
 {% endmacro %}
 
 // The viewed element (a,b,c) has input storage index a + A*b + A*B*c.
 // LR4:LR5 locate the spatial origin; LR6:LR7 walk its channel stride.
-    INC LR13 128 ; DEC LR3 1 ; DEC LR2 1 ;;
+    INC LR13 128 ; DEC LR3 1 ;;
 batch:
     SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
 origin:
@@ -75,9 +74,9 @@ block:
 load:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
 loaded:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 ; INC LR11 1 ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;
-    ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; DEC LR12 1 ; BNE LR2 {{ cr.outdim }}.H advance ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; SET LR10 LR2 ; ADD LR6 LR6 {{ cr.step_row }} ; DEC LR12 1 ;;
+    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR10 {{ cr.scalar }}.L ;
+    ADD LR7 LR7 {{ cr.step_lane }} ; INC LR2 1 ; INC LR11 1 ; BNE LR2 {{ cr.outdim }}.H advance ;;
     {{ flush('CR15.L') }}
 advance:
     BEQ LR12 CR0 end_row ;;
@@ -86,7 +85,7 @@ advance:
 end_row:
     DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
-    BLT.S LR2 CR0 padding ;;
+    BEQ LR2 CR0 padding ;;
     {{ flush(cr.tail ~ '.L') }}
 padding:
 {% set pad_rows = ((out0_d1 + 255) // 256) * 2 * out0_d2 - (out0_d1 * out0_d2 + 127) // 128 %}
