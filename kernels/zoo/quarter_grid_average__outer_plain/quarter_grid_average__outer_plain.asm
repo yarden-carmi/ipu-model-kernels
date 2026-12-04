@@ -30,7 +30,7 @@ out_x:
     SET LR13 CR0 ;;
 transpose_batch:
     SET LR3 CR0 ; SET LR4 CR0 ;;
-transpose_row:
+transpose_column:
     SET LR0 CR0 ;;
 channel:
     SET LR5 LR3 ; SET LR6 CR0 ; SET LR7 CR0 ;;
@@ -40,13 +40,13 @@ item:
     ADD LR12 LR2 LR5 ;;
     LD.MULT R0 LR12 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR11 {{ cr.valid }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ;;
-    INC LR5 1 ; INC LR10 1 ; ADDBI LRD8 1 ;;
-    BLT.S LR10 {{ cr.out0_d3 }} item ;;
+    ADD LR5 LR5 {{ cr.out0_d3 }} ; INC LR10 1 ; ADDBI LRD8 1 ;;
+    BLT.S LR10 {{ cr.out0_d2 }} item ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
     INC LR13 1 ; INC LR0 1 ;;
     BLT.S LR0 {{ cr.out0_d1 }} channel ;;
-    ADD LR3 LR3 {{ cr.out0_d3 }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.out0_d2 }} transpose_row ;;
+    INC LR3 1 ; INC LR4 1 ;;
+    BLT.S LR4 {{ cr.out0_d3 }} transpose_column ;;
     ADD LR2 LR2 LR14 ; INC LR1 1 ;;
     BLT.S LR1 {{ cr.out0_d0 }} transpose_batch ;;
     HALT ;;
