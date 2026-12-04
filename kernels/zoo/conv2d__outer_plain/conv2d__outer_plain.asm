@@ -2,6 +2,66 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set compact = 2 <= in0_d1 <= 64 and out0_d1 <= 64 %}
+{% set paired = in0_d1 == 64 and out0_d1 == 64 and kh == 3 and kw == 3 %}
+{% if paired %}
+# The final channel also primes the next weight block. On the final tap
+# this fetch lands in the zero-filled tail of the folded weight tensor.
+{% macro dot(p, pass) %}
+dot_{{p}}_{{pass}}:
+    MULT.RC.VV LR7 R0 0 LR0 {{ds}} {{qi}} ; AGG.SUM LR13 {{ds}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR13 1 ; INC LR5 1 ; BLT.S LR13 LR4 dot_{{p}}_{{pass}} ;;
+    MULT.RC.VV LR7 R0 0 LR0 {{ds}} {{qi}} ; AGG.SUM LR15 {{ds}} ; LD.MULT R0 LR5 {{cr.weights}} ; SET LR13 LR14 ; INC LR5 1 ;;
+{% endmacro %}
+# Each padded pixel has two scratch rows: shifted, then unshifted. A
+# cyclic window straddling the two slots preserves each pixel's scale.
+{% macro pixel(t, prev, slot) %}
+{% set wpad = in0_d3 + 2 %}
+{% set offset = 2 * ((t//3 - prev//3) * wpad + t%3 - prev%3) + (1 if slot == 'LR10' else -1) %}
+    {{'INC' if offset >= 0 else 'DEC'}} LR9 {{offset | abs}} ; LD.MULT.CYCLIC LR9 {{cr.partial}} {{slot}} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR10 CR0 ;;
+    INC LR7 64 ; INC LR10 128 ; SET LR14 CR0 ;;
+    DEC LR14 1 ; SET LR4 CR0 ; SET LR15 CR0 ;;
+    INC LR4 61 ; INC LR15 63 ; SET LR9 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{cr.in0}} LR0 ;;
+    MULT.RC.VE LR0 CR0 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ;;
+    SET LR9 LR14 ;;
+clear_pad:
+    ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.partial}} LR9 ; INC LR9 1 ; BLT.S LR9 LR12 clear_pad ;;
+    SET LR9 LR14 ; SET LR6 LR14 ; SET LR8 CR0 ;;
+    INC LR6 {{2 * (in0_d3 + 3)}} ;;
+copy_y:
+    SET LR11 CR0 ;;
+copy_x:
+    LD.MULT.CYCLIC LR9 {{cr.in0}} LR10 ; INC LR9 1 ; INC LR11 1 ;;
+    MULT.RC.VE LR7 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.partial}} LR6 ; INC LR6 1 ;;
+    MULT.RC.VE LR10 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.partial}} LR6 ; INC LR6 1 ; BLT.S LR11 {{cr.input_hw}}.L copy_x ;;
+    INC LR6 4 ; INC LR8 1 ;;
+    BLT.S LR8 {{cr.input_hw}}.H copy_y ;;
+    SET LR1 CR0 ; SET LR6 CR0 ; SET LR3 LR14 ;;
+{% if padding %}    DEC LR1 {{padding}} ;;
+{% else %}    INC LR6 {{2 * (in0_d3 + 3)}} ;;{% endif %}
+paired_y:
+    SET LR2 CR0 ;;
+{% if padding %}    DEC LR2 {{padding}} ;;{% endif %}
+paired_x:
+    LD.MULT.CYCLIC LR0 {{cr.weights}} LR0 ; SET LR5 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ;;
+    LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.weights}} ; SET LR9 LR6 ; SET LR13 LR14 ;;
+{% for p in range(5) %}
+{% if p == 0 %}    LD.MULT.CYCLIC LR9 {{cr.partial}} LR0 ;;
+{% else %}{{ pixel(2*p, 2*p-1, 'LR0') }}{% endif %}
+{{ pixel([2*p+1, 8] | min, 2*p, 'LR10') }}
+{{ dot(p, 0) }}
+{% if p < 4 %}{{ dot(p, 1) }}{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR2 {{stride}} ; INC LR6 {{2*stride}} ;;
+    BLT.S LR2 {{cr.ends}}.L paired_x ;;
+{% set step = 2 * stride * (in0_d3 + 2 - out0_d3) %}
+    INC LR1 {{stride}} ; {{'INC' if step >= 0 else 'DEC'}} LR6 {{step | abs}} ;;
+    BLT.S LR1 {{cr.ends}}.H paired_y ;;
+    HALT ;;
+{% else %}
 {% macro tap(y, x) %}
     BLT.S LR8 CR0 skip_{{y}}_{{x}} ;;
     BGE.S LR8 {{cr.input_hw}}.H skip_{{y}}_{{x}} ;;
@@ -91,3 +151,4 @@ next_pixel:
     INC LR1 {{stride}} ; {{'INC' if row_step >= 0 else 'DEC'}} LR6 {{row_step | abs}} ;;
     BLT.S LR1 {{cr.ends}}.H oy ;;
     HALT ;;
+{% endif %}

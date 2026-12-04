@@ -80,6 +80,28 @@ def fold(module, **params):
     values = rows.numpy()
     step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
     hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    if cin == cout == 64 and kh == kw == 3:
+        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
+        packed[:, 0] = hi[:, 0]
+        packed[:, 1] = values[:, 0] - hi[:, 0]
+        begin = 2
+        for pair in range(5):
+            vals = np.zeros((cout, 128))
+            for tap in range(2 * pair, min(9, 2 * pair + 2)):
+                y, x = divmod(tap, kw)
+                half = tap % 2 * cin
+                vals[:, half:half+cin] = weight[:, :, y, x].numpy()
+            delta = np.exp2(np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1] - 6.)
+            coarse = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / delta + .5), 63) * delta
+            packed[0, begin:begin+cout] = coarse
+            if pair < 4:
+                packed[0, begin+cout:begin+2*cout] = vals - coarse
+                begin += 2 * cout
+            else:
+                # The ninth tap uses the same input pixel in both halves,
+                # so its coarse weights and residual fit in one dot product.
+                packed[0, begin:begin+cout, 64:] = (vals - coarse)[:, :64]
+        return {"weights": packed}
     if 2 <= cin <= 64 and cout <= 64:
         # Use otherwise padded output lanes for the scaled weight residual.
         end = 2 + kh * kw * cin
