@@ -7,6 +7,67 @@
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
+{% set reuse_row = chunks == 1 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
+{% if reuse_row %}
+{# Each R0 load serves all three horizontal taps (both weight digits).
+   Keep the weight lookahead running throughout the channel loop. #}
+{% macro row_taps(b, edge) %}
+{% set tag = b ~ '_' ~ edge %}
+    SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
+row_{{ tag }}:
+    BLT.S LR6 CR0 skip_{{ tag }} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_{{ tag }} ;;
+    SET LR9 LR4 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+channel_{{ tag }}:
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% set selectors = ['CR0' if edge == 'left' else 'LR3', 'LR7', 'CR0' if edge == 'right' else 'LR15'] %}
+{% if in0_d3 == 1 %}{% set selectors = ['CR0', 'LR7', 'CR0'] %}{% endif %}
+{% for src in selectors %}
+{% set last_tap = loop.last %}
+{% for digit in range(2) %}
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last and last_tap %}; INC LR9 {{ in0_d2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} channel_{{ tag }}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    B row_end_{{ tag }} ;;
+skip_{{ tag }}:
+    ADD LR5 LR5 {{ cr.offsets }} ;;
+row_end_{{ tag }}:
+    INC LR6 1 ; INC LR4 1 ; INC LR11 1 ;;
+    BLT.S LR11 {{ cr.v11 }} row_{{ tag }} ;;
+    B store_{{ b }} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR12 CR0 ; SET LR10 {{ cr.v10 }} ; DEC LR2 1 ;;
+    DEC LR12 1 ; DEC LR10 1 ; SET LR13 {{ cr.v9 }} ;;
+    DEC LR13 1 ;;
+reuse_y:
+    SET LR7 CR0 ; SET LR3 CR0 ; SET LR15 CR0 ;;
+    DEC LR3 1 ; INC LR15 1 ;;
+reuse_x:
+    SET LR5 CR0 ;;
+{% for b in range(ob) %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+{% if in0_d3 > 1 %}
+    BEQ LR7 CR0 left_{{ b }} ;;
+    BEQ LR7 LR10 right_{{ b }} ;;
+    {{ row_taps(b, 'mid') }}
+right_{{ b }}:
+    {{ row_taps(b, 'right') }}
+left_{{ b }}:
+{% endif %}
+    {{ row_taps(b, 'left') }}
+store_{{ b }}:
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+{% endfor %}
+    INC LR7 1 ; INC LR3 1 ; INC LR15 1 ; BLT.S LR7 LR10 reuse_x ;;
+    INC LR2 1 ; INC LR12 1 ;;
+    BLT.S LR12 LR13 reuse_y ;;
+    HALT ;;
+{% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
@@ -61,3 +122,4 @@ tap_end_{{b}}:
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
     HALT ;;
+{% endif %}

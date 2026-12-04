@@ -111,9 +111,12 @@ def fold(module, **params):
     b = weight.new_zeros(blocks * 128)
     b[:cout] = bias
     rows = []
+    reuse_row = (params.get("in0_d3", params["w"]) <= 128
+                 and params["stride"] == params["padding"] == 1 and kh == kw == 3)
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        rows.append(padded[block * 128:(block + 1) * 128].permute(2, 3, 1, 0).reshape(-1, 128))
+        order = (2, 1, 3, 0) if reuse_row else (2, 3, 1, 0)
+        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
     def digit(values):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
