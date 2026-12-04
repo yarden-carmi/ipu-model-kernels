@@ -1,32 +1,46 @@
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full_ds ~ '.L' %}
-{% set tail = cr.ds_pair ~ '.L' %}
-{% macro width_part(coef, acc) %}
-    MULT.VE LR0 {{ coef }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }}
-{%- endmacro %}
-{% macro row(ds) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR5 CR0 ;;
-    # Synthesize 1, then use it to form the head width for rsqrt.
-    {{ width_part('CR0', 'ADD.FIRST') }} ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ; DEC LR2 1 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    {{ width_part(cr.fp_top, 'ADD.FIRST') }} ;;
-    {{ width_part(cr.fp_base, 'SUB') }} ;;
-    {{ width_part(cr.head_width, 'ADD') }} ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
-
+{% macro affine(load_scale, load_bias, next, update, branch, early='') %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR10 1 {% if load_scale %}; {{ load_scale }}{% endif %}{% if early %}; {{ early }}{% endif %} ;;
+    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 {% if load_bias %}; {{ load_bias }}{% endif %}{% if update %}; {{ update }}{% endif %} ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 {% if next %}; {{ next }}{% endif %}{% if branch %}; {{ branch }}{% endif %} ;;
+{% endmacro %}
+{% set scale = 'LD.MULT.CYCLIC LR6 ' ~ cr.c2 ~ ' LR1' %}
+{% set bias = 'LD.MULT.CYCLIC LR6 ' ~ cr.c1 ~ ' LR2' %}
+{% set high = 'LD.MULT.CYCLIC LR6 ' ~ cr.c0 ~ ' LR0' %}
+{% set input = 'LD.MULT R0 LR11 ' ~ cr.in0 %}
+{% macro first_three() %}
+    {{ affine(scale, bias, input, '', '') }}
+    {% for i in range(2) %}
+    {{ affine('', '', input, '', '') }}
+    {% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR1 128 ; INC LR2 128 ; SET LR7 CR0 ;;
+    INC LR2 128 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR10 1 ; SET LR8 CR0 ;;
+    INC LR8 4 ;;
+    SET LR13 {{ cr.channels }} ;;
+    DEC LR13 1 ;;
 batch:
-    SET LR1 LR5 ; ADD LR7 LR2 {{ cr.output_batch }} ;;
-group:
-    # Stream the whole batch if masks are uniform; otherwise stop at each feature tail.
-    ADD LR4 LR2 {{ cr.run_limit }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    BLT.S LR4 LR2 last_row ;;
-stream:
-    {{ row(cr.ds_pair ~ '.H') }} ; INC LR1 1 ; INC LR2 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR2 LR4 stream ;;
-last_row:
-    {{ row(tail) }} ; INC LR1 1 ; INC LR2 1 ;;
-    BLT.S LR2 LR7 group ;;
-    ADD LR5 LR5 {{ cr.input_batch }} ; DEC LR6 1 ;;
-    BNE LR6 CR0 batch ;;
+    SET LR6 CR0 ;;
+channel:
+    {{ high }} ; SET LR9 {{ cr.blocks }} ;;
+    {{ input }} ; BNE LR9 LR8 generic ;;
+    BEQ LR6 LR13 last_channel ;;
+fast_channel:
+    {{ first_three() }}
+    {{ affine('', high, input, '', 'BLT.S LR6 LR13 fast_channel', 'INC LR6 1') }}
+last_channel:
+    {{ first_three() }}
+tail:
+    {{ affine('', '', '', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.channels ~ ' channel') }}
+    INC LR7 1 ;;
+    BLT.S LR7 {{ cr.batches }} batch ;;
     HALT ;;
+generic:
+    {{ scale }} ;;
+    {{ bias }} ;;
+    DEC LR9 1 ;;
+    BEQ LR9 CR0 tail ;;
+generic_row:
+    {{ affine('', '', input, 'DEC LR9 1', 'BLT.S CR0 LR9 generic_row') }}
+    BEQ CR0 CR0 tail ;;
