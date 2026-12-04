@@ -60,21 +60,19 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Fold affine epilogues, then pack broadcast weights or two-digit dot panels."""
     k, n = int(params["k"]), int(params["n"])
+    source = getattr(module, "op0_weight", getattr(module, "weight", None))
+    w = source.detach().double().reshape(n, k)
+    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+    b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        w = w.reshape(n, k)
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+        w = w * scale[:, None]
+        b = b * scale
     if hasattr(module, "op1_running_var"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         w = w * scale[:, None]
         b = module.op1_bias.double() + (b - module.op1_running_mean.double()) * scale
-    if (n <= 32 and k <= 128) or 384 < k <= 512:
+    if n <= 32 or 384 < k <= 512:
         def digits(rows):
             exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
             step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)

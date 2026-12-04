@@ -20,7 +20,7 @@ dot_row:
     {{ reduce_digit(true, loop.last) }}
 {% endfor %}
     HALT ;;
-{% elif k > 384 and k <= 512 %}
+{% elif n <= 32 or (k > 384 and k <= 512) %}
 {# For deep reductions, keep both digits of every K vector. Accumulate
    each chunk's dot products in the same channel slots before storing. #}
 {% macro dot_panel(tag, channels, ds) %}
