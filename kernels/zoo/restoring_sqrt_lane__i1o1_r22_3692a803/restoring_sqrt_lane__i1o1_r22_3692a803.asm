@@ -18,6 +18,16 @@ MULT.RC.VE LR0 CR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endmacro %}
 SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+LD.LUT 0 {{ cr.lut_rsqrt }} LR0 ;;
+INC LR0 1 ;;
+LD.LUT 1 {{ cr.lut_rsqrt }} LR0 ;;
+INC LR0 1 ;;
+LD.LUT 2 {{ cr.lut_rsqrt }} LR0 ;;
+INC LR0 1 ;;
+LD.LUT 3 {{ cr.lut_rsqrt }} LR0 ;;
+INC LR0 1 ;;
+LD.LUT 4 {{ cr.lut_rsqrt }} LR0 ;;
+SET LR0 CR0 ;;
 row_loop:
 LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR2 1 ;;
 BEQ LR2 {{ cr.chunks }} tail ;;
