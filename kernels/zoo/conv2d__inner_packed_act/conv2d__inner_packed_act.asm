@@ -9,30 +9,34 @@
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
-    with both coefficient components resident in R0/R1. The top-left and
-    bottom-left taps use just their finely rounded primary coefficient. #}
-{% macro direct_taps(p, repeat, more, fast) %}
+     with both coefficient components resident in R0/R1. Use fewer residual
+     products with the coarser unsigned e2 output. #}
+{% macro direct_taps(tag, count, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
   {% set shift = ['LR2','LR0','LR1'][x] %}
-  {% set skip = k in [0,6] or (fast and k in [2,5]) %}
+   {% set skip = k in [0,6] or (fast and k in [2,5]) %}
   MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} {% if not skip %};;{% endif %}
   {% if not skip %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
   {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
-  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ 'fast_' if fast else '' }}{{ p }}{% endif %}
+   {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if count == 14 else 13 }} direct_panel_{{ tag }}{% endif %}
   {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ cr.weight_rows }} direct_channel{% endif %}
   {% endif %} ;;
  {% endfor %}
 {% endmacro %}
- {% macro direct_panel(p, count, more, fast) %}
+{% macro direct_panel(tag, count, more, fast=false) %}
  INC LR8 1 ; LD.MULT R1 LR8 {{ cr.weights }} ; SET LR9 LR1 ; SET LR10 LR3 ;;
  {% if count > 1 %}
-  direct_panel_{{ 'fast_' if fast else '' }}{{ p }}:
-  {{ direct_taps(p, true, false, fast) }}
+   direct_panel_{{ tag }}:
+   {{ direct_taps(tag, count, true, false, fast) }}
  {% endif %}
-  {{ direct_taps(p, false, more, fast) }}
+  {{ direct_taps(tag, count, false, more, fast) }}
+{% endmacro %}
+{% macro direct_finish() %}
+ INC LR6 1 ; BLT.S LR6 {{ cr.panels }} direct_tile ;;
+ HALT ;;
 {% endmacro %}
 
 {% macro gather_direct(tag, first, last) %}
@@ -75,29 +79,28 @@
  SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; SET LR15 CR0 ;;
  direct_channel:
  INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR7 LR0 ; ADD LR11 LR11 {{ cr.tiles }} ;;
- MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; INC LR15 40 ;;
- MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;
+ MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR15 CR0 ;;
+ MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ; INC LR15 40 ;;
  {# Prime the spatial pipeline once; the last tap of each channel loads
     the next channel's first row, including across panel boundaries. #}
- LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; SET LR15 CR0 ; BEQ {{ cr.qf_out0 }}.L LR15 direct_fast ;;
- {% set nfull = (cin - 1) // 14 %}
- {% for p in range(nfull + 1) %}
- {{ direct_panel(p, [14, cin - p * 14]|min, p < nfull, false) }}
+ {# QF = width 8 + (2 exponent bits << 4), unsigned. #}
+ LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; BEQ {{ cr.qf_out0 }}.L LR15 direct_fast ;;
+ {% for p in range((cin + 13) // 14) %}
+ {{ direct_panel(p, [14, cin - p * 14]|min, (p+1)*14 < cin) }}
  {% endfor %}
- INC LR6 1 ; BLT.S LR6 {{ cr.panels }} direct_tile ;;
- HALT ;;
+ {{ direct_finish() }}
 
  direct_fast:
+ {% set nfull = (cin - 1) // 14 %}
  {% if nfull %}
  SET LR14 CR0 ;;
  INC LR14 {{ nfull }} ;;
  fast_full:
- {{ direct_panel(0, 14, true, true) }}
+ {{ direct_panel('fast_full', 14, true, true) }}
  DEC LR14 1 ; BLT.S CR1 LR14 fast_full ;;
  {% endif %}
- {{ direct_panel(nfull, cin - 14 * nfull, false, true) }}
- INC LR6 1 ; BLT.S LR6 {{ cr.panels }} direct_tile ;;
- HALT ;;
+ {{ direct_panel('fast_tail', cin - 14 * nfull, false, true) }}
+ {{ direct_finish() }}
 
  {% else %}
 
