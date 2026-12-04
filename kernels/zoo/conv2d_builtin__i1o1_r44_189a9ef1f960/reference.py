@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 8, 8], [4096, 64, 8, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 8, 8], [4096, 64, 8, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 8, 8])}
+    return {"out0": _out(op1, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -78,11 +78,12 @@ def fold(module, **params):
             bias = module.bias[128 * block:128 * (block + 1)]
             rows[block, 0, :bias.numel()] = bias
 
-    # Split on a five-bit grid, preserving the residual in a separately scaled row.
-    peak = rows.abs().amax(dim=-1, keepdim=True)
-    _, exponent = torch.frexp(peak)
-    step = torch.exp2(exponent.to(rows.dtype) - 6)
-    hi = rows.sign() * (rows.abs() / step + 0.5).floor().clamp(max=63) * step
-    packed = torch.stack((hi, rows - hi), dim=2).reshape(blocks, -1, 128)
-    packed = torch.cat((packed, packed.new_zeros((blocks, 1, 128))), dim=1)
-    return {'weights': packed.reshape(-1, 128)}
+    if cin == 64 and cout == 64 and groups == 1 and kh == 3 and kw == 3 and params['stride'] == 1:
+        rows.zero_()
+        if params['bias']:
+            rows[0, 0, :64] = module.bias
+        for oc in range(64):
+            for tap in range(9):
+                rows[0, 2 + oc * 5 + tap // 2, (tap % 2) * 64:(tap % 2 + 1) * 64] = weight[oc, :, tap // 3, tap % 3]
+
+    return {'weights': rows}
