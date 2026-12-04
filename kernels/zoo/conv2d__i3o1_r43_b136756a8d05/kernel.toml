@@ -1,0 +1,111 @@
+[kernel]
+op = "conv2d"
+formats = ["e1", "e2"]
+
+[params.bias]
+type = "bool"
+default = false
+[params.cin]
+type = "int"
+choices = [3]
+default = 3
+[params.cout]
+type = "int"
+choices = [768]
+default = 768
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
+[params.h]
+type = "int"
+choices = [224]
+default = 224
+[params.w]
+type = "int"
+choices = [224]
+default = 224
+[params.kh]
+type = "int"
+choices = [16]
+default = 16
+[params.kw]
+type = "int"
+choices = [16]
+default = 16
+[params.padding]
+type = "int"
+choices = [0]
+default = 0
+[params.stride]
+type = "int"
+choices = [16]
+default = 16
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+choices = [3]
+default = 3
+[params.in0_d2]
+type = "int"
+choices = [224]
+default = 224
+[params.in0_d3]
+type = "int"
+choices = [224]
+default = 224
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+choices = [197]
+default = 197
+[params.out0_d2]
+type = "int"
+choices = [768]
+default = 768
+
+[derived]
+blocks = "ceil(out0_d2 / 128)"
+tailn = "out0_d1 - 128"
+full = "ds(128)"
+tail = "ds(tailn)"
+lw = "128"
+pw = "in0_d3 // kw"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * in0_d2 * 2", 128]
+range = [-2, 2]
+[inputs.weights]
+shape = ["blocks", 770, 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0 * out0_d2 * 2", 128]
+[scratch.S]
+shape = ["out0_d1 * blocks * 2 + out0_d2 * 2", 128]
+
+[abi]
+in0 = "CR2"
+weights = "CR3"
+out0 = "CR4"
+S = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR9"
+tail = "CR10"
+in0_d1 = "CR11"
+kh = "CR12"
+pw = "CR13"
+blocks = "CR14"
+tailn = "CR15"
+lw = "CR8"
+
+[golden]
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+
+[cases.default]
