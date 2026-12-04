@@ -13,17 +13,20 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 1
+max = 2147483647
 default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 1048576
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,18 +36,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 512
 [params.in0_d3]
 type = "int"
-min = 128
+min = 1
 max = 65536
-multiple_of = 128
-default = 256
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,45 +56,35 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 512
 [params.out0_d3]
 type = "int"
-min = 128
+min = 1
 max = 65536
-multiple_of = 128
-default = 256
+default = 512
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
-[inputs.lut_exp2]
-shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-[scratch.scalar]
-shape = [1, 128]
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-last = "rows - 1"
-penultimate = "rows - 2"
+looplimit = "rows - 2"
+limit = "rows - 1"
 ds_full = "ds(128)"
-scale32 = "1147904"
+scale = "1145856"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 ds_full = "CR6"
-last = "CR8"
-penultimate = "CR9"
-scalar = "CR10"
-lut_exp2 = "CR11"
-lut_rsqrt = "CR12"
-scale32 = "CR15"
+looplimit = "CR7"
+scale = "CR8"
+limit = "CR9"
 [cases.default]
