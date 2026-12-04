@@ -49,72 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 56, 56])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", None)
-    bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
-        bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
-        weight = weight * scale[:, None, None, None]
+    weight = module.weight
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = bias_value
-    rows[:, 0] = bias.reshape(blocks, 128)
-    import numpy as np
-    values = rows.numpy()
-    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
-    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    if cin == cout == 64 and kh == kw == 3:
-        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
-        packed[:, 0] = hi[:, 0]
-        packed[:, 1] = values[:, 0] - hi[:, 0]
-        begin = 2
-        for pair in range(5):
-            vals = np.zeros((cout, 128))
-            for tap in range(2 * pair, min(9, 2 * pair + 2)):
-                y, x = divmod(tap, kw)
-                half = tap % 2 * cin
-                vals[:, half:half+cin] = weight[:, :, y, x].numpy()
-            delta = np.exp2(np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1] - 6.)
-            coarse = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / delta + .5), 63) * delta
-            if pair == 3:
-                _, exponents = np.frexp(np.abs(vals))
-                row_exp = np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1]
-                quantum = np.exp2(np.maximum(exponents, row_exp - 2) - 6.)
-                coarse = np.sign(vals) * np.floor(np.abs(vals) / quantum + .5) * quantum
-            packed[0, begin:begin+cout] = coarse
-            if pair < 4:
-                packed[0, begin+cout:begin+2*cout] = vals - coarse
-                begin += 2 * cout
-            else:
-                # The ninth tap uses the same input pixel in both halves,
-                # so its coarse weights and residual fit in one dot product.
-                packed[0, begin:begin+cout, 64:] = (vals - coarse)[:, :64]
-        return {"weights": packed}
-    if 2 <= cin <= 64 and cout <= 64:
-        # Use otherwise padded output lanes for the scaled weight residual.
-        end = 2 + kh * kw * cin
-        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
-        packed[:, 0] = hi[:, 0]
-        packed[:, 1] = values[:, 0] - hi[:, 0]
-        packed[:, 2:end, :64] = hi[:, 1:, :64]
-        packed[:, 2:end, 64:] = 32 * (values[:, 1:, :64] - hi[:, 1:, :64])
-        packed[:, end] = 1 / 32
-        return {"weights": packed}
-    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
+    chunks = (cin + 127) // 128
+    rows = weight.new_zeros((cout, 1 + kh * kw * chunks, 128))
+    padded = weight.new_zeros((cout, kh, kw, chunks * 128))
+    padded[..., :cin] = weight.permute(0, 2, 3, 1)
+    rows[:, 1:] = padded.reshape(cout, kh * kw * chunks, 128)
+    if params.get("bias", False) and getattr(module, "bias", None) is not None:
+        rows[:, 0] = module.bias.reshape(-1, 1)
+    return {"weights": rows}
