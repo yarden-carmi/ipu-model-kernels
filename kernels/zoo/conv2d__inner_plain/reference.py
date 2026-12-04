@@ -49,24 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    return {"weights": rows}
+    weight = module.weight.detach()
+    channels = weight.shape[0]
+    taps = weight.permute(0, 2, 1, 3).reshape(channels, -1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128))
+    bias = getattr(module, "bias", None) if params["bias"] else None
+    if bias is None:
+        bias = weight.new_zeros(channels)
+    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
+    ow, oh = params["out0_d3"], params["out0_d2"]
+    candidate = min(oh, 128 // ow)
+    pack = candidate if oh % candidate == 0 else 1
+    x = torch.arange(ow, device=weight.device) * params["stride"]
+    masks = weight.new_zeros((1 + 3 * pack, 128))
+    for kx in range(3):
+        ix = x + kx - 1
+        valid = (ix >= 0) & (ix < params["in0_d3"])
+        for item in range(pack):
+            masks[1 + kx * pack + item, item * ow:(item + 1) * ow] = valid
+    return {"weights": rows.reshape(-1, 128), "masks": masks}
