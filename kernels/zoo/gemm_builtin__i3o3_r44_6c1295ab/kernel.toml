@@ -1,0 +1,89 @@
+[kernel]
+op = "gemm"
+formats = ["e1", "e2"]
+[params.bias]
+type = "bool"
+default = true
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 16
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 3136
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 72
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 16
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 56
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 72
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 56
+[derived]
+spatial = "in0_d2"
+coeffstride = "2 + 2 * ceil(k / 128)"
+full = "ds(128)"
+valid = "ds(out0_d3)"
+[inputs.in0]
+shape = ["in0_d0 * in0_d2 * in0_d1", 128]
+[inputs.coeff]
+shape = ["n * coeffstride", 128]
+[outputs.out0]
+shape = ["out0_d1 * out0_d0 * out0_d2", 128]
+[abi]
+in0 = "CR2"
+coeff = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+valid = "CR8"
+spatial = "CR9"
+coeffstride = "CR10"
+k = "CR11"
+n = "CR12"
+[cases.default]
