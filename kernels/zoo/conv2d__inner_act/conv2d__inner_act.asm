@@ -13,25 +13,25 @@
 {# A single activation load feeds all three horizontal taps.
    Use a constant zero at the edges, not padded data. #}
 {% macro row_taps(tag, left, right) %}
-    SET LR6 LR2 ; SET LR11 CR0 ;;
-reuse_ky_{{tag}}:
-    BLT.S LR6 CR0 reuse_skip_{{tag}} ;;
-    BGE.S LR6 {{ cr.v9 }} reuse_skip_{{tag}} ;;
+    SET LR6 LR2 ;;
+{% for ky in range(3) %}
+    BLT.S LR6 CR0 reuse_skip_{{tag}}_{{ky}} ;;
+    BGE.S LR6 {{ cr.v9 }} reuse_skip_{{tag}}_{{ky}} ;;
     SET LR9 LR6 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-reuse_ic_{{tag}}:
+reuse_ic_{{tag}}_{{ky}}:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {% for src in [left, 'LR7', right] %}
 {% set last_tap = loop.last %}
 {% for digit in range(1 if (compact == 3 or (compact and 1 <= loop.index0 <= compact)) else 2) %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ in0_d2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}} {% endif %};;
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ in0_d2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
 {% endfor %}
 {% endfor %}
-    B reuse_next_{{tag}} ;;
-reuse_skip_{{tag}}:
+    B reuse_next_{{tag}}_{{ky}} ;;
+reuse_skip_{{tag}}_{{ky}}:
     ADD LR5 LR5 {{ cr.offsets }} ;;
-reuse_next_{{tag}}:
-    INC LR6 1 ; INC LR11 1 ;;
-    BLT.S LR11 {{ cr.v11 }} reuse_ky_{{tag}} ;;
+reuse_next_{{tag}}_{{ky}}:
+    INC LR6 1 ;;
+{% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
