@@ -4,8 +4,9 @@
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
-{# One tap pair uses native row quantization in fold(); the others keep both digits. #}
-{% set native_pair = interleaved and cin == 64 and cout == 64 %}
+{# v13 packs the stage loop bound into a signed half for the native-pair path. #}
+{% set native_pairs = interleaved and cin == 64 and cout == 64 and in0_d2 * in0_d3 <= 32767 %}
+{% set v12 = cr.v12 ~ ('.L' if native_pairs and stride == 1 and groups == 1 and kh == 3 and kw == 3 and padding == 1 else '') %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
@@ -18,19 +19,31 @@
  {% set dy, dx = tap %}
  {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
 {% endmacro %}
-{% macro pair(tag, taps, single=false) %}
+{% macro pair(tag, taps, native=false) %}
  {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15 ;;
- {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% endif %}
-  {% if interleaved %}
+ {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }}{% if native %} ; BNE {{ qi }} {{ cr.v12 }}.H dot_{{ tag }}{% endif %} ;;{% elif interleaved and cin == 64 %}{{ loadtap(taps[0], 'LR11') }} ;;{% endif %}
+ {% if interleaved %}
+ {% if native %}
+ {# E1 uses native packed tap pairs; other formats keep both digits. #}
+ ADD LR7 LR7 {{ cr.v13 }}.H ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ SET LR6 {{ v12 }} ;;
+ DEC LR6 1 ;;
+ native_{{ tag }}:
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 LR6 native_{{ tag }} ;;
+ SUB LR7 LR7 {{ cr.v13 }}.H ; LD.MULT R0 LR7 {{ cr.weights }} ; B end_{{ tag }} ;;
+ {% endif %}
+ {% if cin == 64 and taps|length == 1 %}
+ SET LR6 {{ v12 }} ;;
+ DEC LR6 1 ;;
+ dot_{{ tag }}:
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 LR6 dot_{{ tag }} ;;
+ {% else %}
  {% if cout > 8 %}dot_{{ tag }}:{% endif %}
-  {% for c in range(cout if cout <= 8 else 1) %}
-  {% if single %}
-  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 {{ cr.v12 }}.H dot_{{ tag }} ;;
-  {% else %}
-  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
-  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 %} ; BLT.S LR8 {{ cr.v12 }}.L dot_{{ tag }}{% endif %} ;;
-  {% endif %}
+ {% for c in range(cout if cout <= 8 else 1) %}
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 %} ; BLT.S LR8 {{ v12 }} dot_{{ tag }}{% endif %} ;;
  {% endfor %}
+ {% endif %}
  {% elif cout <= 32 %}
  {% for c in range(cout) %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
@@ -38,7 +51,8 @@
  {% else %}
  dot_{{ tag }}:
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }} ;;
-  {% endif %}
+ {% endif %}
+ {% if native %}end_{{ tag }}:{% endif %}
 {% endmacro %}
 {% macro pixel(y, x) %}
  {% set tag = (y+1) ~ '_' ~ (x+1) %}
@@ -65,25 +79,18 @@
  LD.MULT.CYCLIC LR6 {{ cr.weights }} LR11 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
  {% endif %}
-   {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], native_pair and i == (4 if taps|length >= 6 else 2)) }}{% endfor %}
+ {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], native_pairs and i+1 < taps|length and i < 4) }}{% endfor %}
  {% if precise %}
  {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
  {{ offset('LR7', 1 + 25 * cout) }}
  LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
  {% endif %}
-  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; B {{ 'advance_middle' if native_pair and not y and x != 1 else 'advance' }} ;;
+ ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
 {% endmacro %}
 {% macro dispatch(y) %}
-  BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
-  BEQ LR2 {{ cr.v9 }} pixel_{{ y+1 }}_2 ;;
-  {% if native_pair and not y and in0_d3 > 2 %}
-  B pixel_1_1 ;;
-  {# Interior pixels reuse the row dispatch until they reach the right edge. #}
-  advance_middle:
-  INC LR3 1 ; INC LR2 1 ;;
-  SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; BEQ LR2 {{ cr.v9 }} pixel_1_2 ;;
-  {% endif %}
+ BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
+ BEQ LR2 {{ cr.v9 }} pixel_{{ y+1 }}_2 ;;
  {% if in0_d3 > 2 %}{{ pixel(y,0) }}{% endif %}
  {{ pixel(y,-1) }}
  {{ pixel(y,1) }}
@@ -92,7 +99,7 @@
  SET LR3 LR15 ;;
  stage:
  LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; INC LR3 1 ;;
- MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR3 ; BLT.S LR3 {{ cr.v13 }} stage ;;
+  MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR3 ; BLT.S LR3 {{ cr.v13 }}{{ '.L' if native_pairs else '' }} stage ;;
  SET LR3 CR0 ;;
  row:
  SET LR2 CR0 ;;
@@ -103,13 +110,7 @@
  top:
  {{ dispatch(-1) }}
  bottom:
-  {{ dispatch(1) }}
-   {% if native_pair and in0_d2 > 2 and in0_d3 <= 2 %}
-   advance_middle:
-  INC LR3 1 ; INC LR2 1 ;;
-  SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; BEQ LR2 {{ cr.v9 }} pixel_1_2 ;;
-  B pixel_1_{{ 1 if in0_d3 > 2 else 2 }} ;;
-  {% endif %}
+ {{ dispatch(1) }}
  advance:
  INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
