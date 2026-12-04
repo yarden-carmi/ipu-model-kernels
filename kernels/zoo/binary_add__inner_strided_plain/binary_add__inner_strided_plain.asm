@@ -15,10 +15,9 @@ divided_{{ a }}:
 element_{{ a }}:
     SET LR4 LR2 ; SET LR5 LR3 ;;
 lane_divide_{{ a }}:
-    BLT.S LR5 LR14 lane_ready_{{ a }} ;;
-    SUB LR5 LR5 LR14 ; INC LR4 1 {% if in0_d2 > 256 %}; B lane_divide_{{ a }}{% endif %} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR5 LR14 lane_ready_{{ a }} ;;
+    SUB LR5 LR5 LR14 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% if in0_d2 > 256 %}; B lane_divide_{{ a }}{% endif %} ;;
 lane_ready_{{ a }}:
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
     MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.in1 }} ; ADD LR2 LR2 {{ cr.stride_rows }} ; ADD LR3 LR3 {{ cr.stride_rem }} ; INC LR11 {{ in1_step }} ;;
     MULT.EE LR12 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; INC LR7 1 ; BLT.S LR3 {{ cr.in0_d2 }} no_carry_{{ a }} ;;
     SUB LR3 LR3 {{ cr.in0_d2 }} ; INC LR2 {{ (in0_d2 + 127) // 128 }} ;;
