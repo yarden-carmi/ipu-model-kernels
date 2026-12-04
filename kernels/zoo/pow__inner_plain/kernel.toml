@@ -38,9 +38,6 @@ rows = "in0_d0 * ceil(in0_d1 / 128)"
 full_chunks = "out0_d1 // 128"
 tail_ds = "ds((out0_d1 - 1) % 128 + 1)"
 
-[cases.default]
-formats = ["e2"]
-
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -50,3 +47,5 @@ qf_out0 = "CR6"
 full_chunks = "CR7"
 tail_ds = "CR8"
 
+[cases.default]
+formats = ["e2"]
