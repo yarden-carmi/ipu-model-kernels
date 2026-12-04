@@ -1,55 +1,57 @@
-{# Broadcast each input lane across one output tile. Coefficients arrive
-   coarse then residual, with the bias pair first in each tile. #}
-{% macro mac(src, acc='ACC.ADD') %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ acc }}
-{% endmacro %}
-{% macro fetch() %}
-    LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1
-{% endmacro %}
-{% macro reduce(limit, label) %}
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR6 CR0 ; SET LR11 {{ limit }} ;;
-    {{ fetch() }} ; DEC LR11 1 ;;
-    BEQ LR11 CR0 {{ label }}_last ;;
-    DEC LR11 1 ;;
-{{ label }}:
-    {{ mac('LR6') }} ; {{ fetch() }} ;;
-    {# MULT sees post-write LRs; preserve the residual's lane while advancing. #}
-    {{ mac('LR12') }} ; {{ fetch() }} ; INC LR6 1 ; SET LR12 LR6 ; BLT.S LR6 LR11 {{ label }} ;;
-{{ label }}_last:
-    {{ mac('LR6') }} ; {{ fetch() }} ;;
-    {{ mac('LR6') }} ; INC LR5 1 ;;
+{% macro coeff() -%}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1
+{%- endmacro %}
+{% macro mac(more) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 {% if more %}; {{ coeff() }} ; BLT.S LR3 LR7 taps{% endif %} ;;
 {% endmacro %}
 {% macro store(ds) %}
-    ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.scale }} LR0 ;;
+    LD.MULT R0 LR11 CR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_scale }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR15 CR0 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_scale }}.L ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+{% macro lut_row(i) %}
+    LD.LUT {{ i }} {{ cr.lut }} LR10 ;;
+    INC LR10 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
+    SET LR8 CR0 ; DEC LR5 1 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut }} LR1 ;;
-    INC LR1 1 ;;
+    {{ lut_row(i) }}
 {% endfor %}
-    SET LR3 CR0 ; SET LR10 {{ cr.m }} ; SET LR9 CR0 ;;
-    INC LR9 128 ;;
 row:
-    SET LR4 CR0 ; SET LR8 {{ cr.tiles }} ;;
-    DEC LR4 1 ;; # fetch increments before loading, so the first offset is zero
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ; SET LR1 CR0 ;;
+    DEC LR4 1 ; DEC LR1 1 ;;
 tile:
-    SET LR5 LR3 ; SET LR7 {{ cr.chunks }} ;;
-    {{ fetch() }} ;;
-    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; {{ fetch() }} ;;
-    {{ mac('CR1') }} ; BEQ LR7 CR0 last_chunk ;;
+    SET LR10 CR0 ;;
+phase:
+    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+{% if bias %}
+    LD.MULT R0 LR1 {{ cr.b }} ; INC LR1 1 ;;
+{% endif %}
+    MULT.VE LR0 {{ 'CR1' if bias else 'CR0' }} 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR2 1 ; DEC LR6 1 ;;
 chunk:
-    {{ reduce('LR9', 'full_lanes') }}
-    DEC LR7 1 ;;
-    BNE LR7 CR0 chunk ;;
-last_chunk:
-    {{ reduce(cr.last_k, 'last_lanes') }}
-    DEC LR8 1 ;;
-    BNE LR8 CR0 full_store ;;
-    {{ store(cr.tail) }}
-    ADD LR3 LR3 {{ cr.stride }} ; DEC LR10 1 ;;
-    BNE LR10 CR0 row ;;
-    HALT ;;
-full_store:
-    {{ store(cr.full) }}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; SET LR7 LR14 ; BNE LR9 CR0 preload ;;
+    SET LR7 {{ cr.tail_bound }} ;;
+preload:
+    {{ coeff() }} ; BLT.S LR7 LR3 last_tap ;;
+taps:
+    {{ mac(true) }}
+last_tap:
+    {{ mac(false) }}
+    BNE LR9 CR0 chunk ;;
+    BEQ LR10 CR1 negative ;;
+    ACTIVATE.QUANTIZE relu6 {{ cr.full_ds }}.L {{ cr.qf_scale }}.L CR0 LR11 ; INC LR10 1 ; INC LR6 1 ;;
+    B phase ;;
+negative:
+    ACTIVATE.QUANTIZE relu6 {{ cr.full_ds }}.L {{ cr.qf_scale }}.L CR0 LR15 ;;
+    BEQ LR6 CR0 last_tile ;;
+    {{ store(cr.full_ds) }}
     B tile ;;
+last_tile:
+    {{ store(cr.tail_ds) }}
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR12 1 ;;
+    BNE LR12 CR0 row ;;
+    HALT ;;

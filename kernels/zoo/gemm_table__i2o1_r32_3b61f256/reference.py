@@ -56,18 +56,13 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op1, [1, 384])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    """Pack bias and transposed weights into 128-output tiles."""
     n, k = params["n"], params["k"]
-    tiles = (n + 127) // 128
-    weight = module.weight.reshape(n, k).double()
-    rows = weight.new_zeros((k + 1, tiles * 128))
+    weight = module.weight.detach().reshape(n, k)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous() * 2
+    result = {"w": torch.stack((w, -w), dim=1).reshape(-1, 128), "scale": torch.full((1, 128), 0.49609375)}
     if params["bias"]:
-        rows[0, :n] = module.bias.reshape(n)
-    rows[1:, :n] = weight.T
-    rows = rows.reshape(k + 1, tiles, 128).transpose(0, 1)
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-    coarse = torch.round(rows / step) * step
-    return {"coeff": torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128)}
+        b = torch.nn.functional.pad(module.bias.detach().reshape(n), (0, (-n) % 128)).reshape(-1, 128) * 2
+        result["b"] = torch.stack((b, -b), dim=1).reshape(-1, 128)
+    return result
