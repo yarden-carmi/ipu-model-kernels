@@ -122,9 +122,13 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     w = module.weight
     ci, co, kh, kw = w.shape
-    packed = w.permute(1, 2, 3, 0).reshape(co * kh * kw, ci)
+    outputs = co * kh * kw
+    blocks = (outputs + 127) // 128
+    rows = w.new_zeros((blocks, ci + 1, 128))
+    packed = w.permute(1, 2, 3, 0).reshape(outputs, ci)
+    padded = w.new_zeros((blocks * 128, ci))
+    padded[:outputs] = packed
+    rows[:, 1:] = padded.reshape(blocks, 128, ci).permute(0, 2, 1)
     bias = module.bias.repeat_interleave(kh * kw)
-    rows = w.new_zeros((co * kh * kw, 2, 128))
-    rows[:, 0, :] = bias[:, None]
-    rows[:, 1, :ci] = packed
+    rows[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - outputs)).reshape(blocks, 128)
     return {"weights": rows.reshape(-1, 128)}
