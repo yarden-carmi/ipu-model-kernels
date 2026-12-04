@@ -12,18 +12,19 @@ choices = [true]
 default = true
 [params.groups]
 type = "int"
-choices = [16, 72, 88]
-default = 16
+min = 1
+max = 512
+default = 88
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 16
+default = 88
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 16
+default = 88
 [params.kh]
 type = "int"
 choices = [3]
@@ -39,22 +40,18 @@ default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 2
+default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
-default = 112
+max = 128
+default = 28
 [params.w]
 type = "int"
 min = 1
-max = 256
-default = 112
+max = 128
+default = 28
 [params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -62,70 +59,75 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 16
+default = 88
+[params.in0_d2]
+type = "int"
+min = 1
+max = 128
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 512
-default = 16
-[params.in0_d2]
-type = "int"
-min = 1
-max = 512
-default = 112
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
-default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 256
-default = 112
+max = 128
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 256
-default = 56
+max = 128
+default = 28
 
 [derived]
 full = "ds(128)"
-out_tail = "ds(out0_d3)"
-pack = "max(1, 128 // out0_d3)"
-src_lo = "50462976"
-src_hi = "117835012"
-packed_tail = "ds(pack * out0_d3)"
+out_ds = "ds(out0_d2)"
+y_last = "out0_d2 - 1"
+c_last = "cout"
+x_count = "out0_d3"
+reset = "16 * cout * 6"
+step = "stride * cout * 6"
 
 [inputs.in0]
-shape = ["in0_d1 * in0_d2", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["cout * 30", 128]
+shape = ["18 * cout * 6", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["pack + 1", 128]
-range = [0, 1]
-[scratch.clean]
-shape = ["in0_d2 * 3", 128]
-[scratch.temp]
-shape = ["out0_d1 * out0_d2", 128]
+[inputs.biasrows]
+shape = ["cout * 2", 128]
+range = [-1, 1]
+[inputs.zero]
+shape = [1, 128]
+range = [0, 0]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 / pack)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-masks = "CR5"
-clean = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-out_tail = "CR10"
-temp = "CR11"
-src_lo = "CR12"
-src_hi = "CR13"
-packed_tail = "CR14"
+zero = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+out_ds = "CR9"
+y_last = "CR10"
+c_last = "CR11"
+x_count = "CR12"
+biasrows = "CR13"
+step = "CR14"
+reset = "CR15"
 
 [cases.default]
