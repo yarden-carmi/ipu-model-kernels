@@ -97,6 +97,8 @@ def fold(module, **params):
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
         result = _fast_weights(weight, bias)
         interleaved = params["h"] > 32 and (params["cout"] <= 8 or params["cin"] == 64)
+        native_pair = interleaved and params["cin"] == params["cout"] == 64
+        scaled_tail = native_pair and params["in0_d2"] * params["in0_d3"] <= 32767
         if interleaved or (params["h"] > 32 and params["cin"] <= 64):
             rows = result["weights"][:-1]
             if interleaved:
@@ -104,27 +106,27 @@ def fold(module, **params):
             _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
             step = torch.exp2(exp.double() - 6)
             high = (rows / step).round().clamp(-63, 63) * step
-            low = rows - high
-            if interleaved and params["cin"] == 64:
+            if native_pair:
+                # Match the assembly's single-MULT pair in each boundary block.
+                # Let the native format round these rows rather than rounding twice.
                 start = 1
                 for y in (-1, 0, 1):
                     for x in (-1, 0, 1):
-                        taps = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
-                                if (not y or dy != y) and (not x or dx != x)]
-                        count = (len(taps) + 1) // 2
-                        if len(taps) % 2:
-                            sl = slice(start + (count - 1) * params["cout"], start + count * params["cout"])
-                            high[sl, 64:] = low[sl, :64]
-                        start += count * params["cout"]
+                        taps = (2 if y else 3) * (2 if x else 3)
+                        index = start + (2 if taps >= 6 else 1) * 64
+                        high[index:index + 64] = rows[index:index + 64]
+                        if taps == 9:
+                            last = start + 4 * 64
+                        start += ((taps + 1) // 2) * 64
+            low = rows - high
+            if scaled_tail:
+                # Amplify the residual before row quantization. The matching
+                # staged input is divided by 32, so both digits share a dot.
+                high[last:last + 64, 64:] = low[last:last + 64, :64] * 32
             digits = (torch.stack((high, low), dim=1).reshape(-1, 128),) if interleaved else (high, low)
             result["weights"] = torch.cat((*digits, rows.new_zeros((1, 128))))
-            if (interleaved and params["cin"] == params["cout"] == 64
-                    and params["in0_d2"] * params["in0_d3"] <= 32767):
-                # E1 can take a packed pair at native precision; other formats
-                # use the original high/residual rows.
-                native = torch.zeros_like(result["weights"])
-                native[:-1:2] = rows
-                result["weights"] = torch.cat((result["weights"], native))
+            if scaled_tail:
+                result["weights"] = torch.cat((result["weights"], rows.new_full((1, 128), 1 / 32)))
         return result
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
