@@ -49,22 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     weight = module.weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight * (2.0 ** 16)
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias") and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias * (2.0 ** 16)
-        rows[:, 0] = bias.reshape(blocks, 128)
-    return {"weights": rows}
+    co, ci, kh, kw = weight.shape
+    taps = weight.permute(0, 2, 1, 3).reshape(co, -1) * (2.0 ** -16)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(co, -1, 128)
+    seed = weight.new_zeros((co, 1, 128))
+    if params.get("bias"):
+        bias = getattr(module, "bias_vec", None)
+        if bias is None:
+            bias = module.bias
+        seed[:, 0, :] = bias.reshape(-1, 1)
+    ow = params['out0_d3']
+    out_pack = (4 if ow <= 32 else 2 if ow <= 64 else 1) if params['stride'] == 1 else 1
+    masks = weight.new_zeros((1 + 3 * out_pack, 128))
+    x = torch.arange(128, device=weight.device)
+    for kx in range(kw):
+        ix = x + kx - params['padding']
+        valid = (ix >= 0) & (ix < params['in0_d3'])
+        if out_pack == 1:
+            masks[kx + 1] = valid * (2.0 ** 16)
+        else:
+            for half in range(out_pack):
+                masks[kx + 1 + 3 * half, half * ow:(half + 1) * ow] = valid[:ow] * (2.0 ** 16)
+    return {"weights": torch.cat((seed, panels), dim=1).reshape(-1, 128), "masks": masks}

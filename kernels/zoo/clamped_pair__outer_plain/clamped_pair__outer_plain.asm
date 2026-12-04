@@ -79,12 +79,6 @@ up_{{ k }}:
     ADD LR10 LR10 LR9 ; BEQ CR0 CR0 rounded ;;
 {% endmacro %}
 
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
-    INC LR12 1 ; LD.LUT 1 {{ cr.lut_exp2 }} LR12 ;;
-    INC LR12 1 ; LD.LUT 2 {{ cr.lut_exp2 }} LR12 ;;
-    INC LR12 1 ; LD.LUT 3 {{ cr.lut_exp2 }} LR12 ;;
-    INC LR12 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR12 ;;
-    SET LR12 CR0 ;;
     INC LR1 128 ; INC LR14 25 ; MULT.VE LR0 CR0 0 LR0 {{ one }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ one }} {{ qi }} {{ cr.work }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
 powers:

@@ -59,8 +59,6 @@ range = [-1, 1]
 shape = ["out0_d0", "out0_d1", "out0_d3", "oc * 128"]
 [scratch.work]
 shape = ["26 + 8 * out", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
 
 [derived]
 ic = "ceil(in0_d2 / 128)"
@@ -89,6 +87,5 @@ step = "CR11"
 last = "CR12"
 outer = "CR13"
 stride = "CR14"
-lut_exp2 = "CR15"
 
 [cases.default]

@@ -13,8 +13,3 @@ kind = "whole"
 lanes = 3
 rows = [1, 0, 2]
 pack = "1 + (min(d2, 128 // d3) - 1) * (1 - min(1, d2 % min(d2, 128 // d3)))"
-
-[format.in0]
-format = "e2"
-[format.out0]
-format = "e2"

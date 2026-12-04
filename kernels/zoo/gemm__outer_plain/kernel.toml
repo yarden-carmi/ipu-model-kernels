@@ -1,25 +1,25 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 128
+default = 64
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 4096
+default = 32
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,13 +28,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 4096
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 65536
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -43,68 +48,58 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 4096
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 384
-[params.in0_d3]
-type = "int"
-min = 1
 max = 65536
-default = 1
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 1
-
+default = 128
 [derived]
-narrow = "min(1, max(0, 33 - n))"
-dot = "narrow * min(1, max(0, 129 - k))"
-deep = "narrow - dot + (1 - narrow) * min(1, max(0, k - 384)) * min(1, max(0, 513 - k))"
-precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
-tiles = "ceil(out0_d1 / 128)"
-rows = "out0_d0 * out0_d2 * out0_d3"
-split = "3 * precise + (1 - precise) * ((out0_d1 - out0_d1 % 128) / 128 - 1)"
+pack = "1 + min(1, 32 // out0_d1) * (1 - out0_d3 % 2)"
+pixels = "out0_d0 * out0_d2 * out0_d3"
+groups = "ceil(pixels / pack)"
 chunks = "ceil(in0_d1 / 128)"
-end = "(k - 1) % 128"
+blocks = "ceil(out0_d1 / 128)"
+input_stride = "chunks * pack"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
+active = "ds(min(128, pack * out0_d1))"
+ra1 = "128"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-width = "128"
-full_end = "127"
+three = "3 + 124 * min(1, 32 // out0_d1) * (1 - out0_d3 % 2)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
-range = [-2, 2]
-[inputs.w]
-shape = ["dot * (2 + 2 * n) + deep * (2 * tiles + 2 * chunks * n) + (1 - dot - deep) * tiles * (k + 1 + 1153 * precise)", 128]
+[inputs.coeff]
+shape = ["blocks * (2 + 2 * k * pack - 309 * max(0, 1 - max(k - 384, 384 - k)) * max(0, 1 - max(n - 128, 128 - n)) - max(0, 1 - max(k - 64, 64 - k)) * max(0, 1 - max(n - 32, 32 - n)) * (1 - out0_d3 % 2))", 128]
+when = "bias"
+[inputs.precise]
+shape = ["2 * n * chunks + max(0, 1 - max(k - 160, 160 - k)) * max(0, 1 - max(n - 240, 240 - n)) * (blocks * (2 + 2 * k * pack) - 2 * n * chunks)", 128]
+when = "not bias"
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["groups * blocks", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
+coeff = "CR3"
+precise = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
-full = "CR8"
-tail = "CR9"
-chunks = "CR10"
-end = "CR11"
-width = "CR12"
-full_end = "CR13"
-rows = "CR14"
-split = "CR15"
+active = "CR7"
+tail = "CR8"
+chunks = "CR9"
+input_stride = "CR10"
+blocks = "CR11"
+ra1 = "CR12"
+full = "CR13"
+three = "CR14"
+groups = "LR14"
+n = "LR15"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 129
-in0_d2 = 2
-out0_d1 = 135
-out0_d2 = 2

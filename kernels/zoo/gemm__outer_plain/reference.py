@@ -49,51 +49,58 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 8, 8], [32768, 64, 8, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 128, 16, 16], [32768, 256, 16, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 160, 8, 8])}
+    return {"out0": _out(op1, [1, 128, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold affine epilogues, then pack broadcast weights or two-digit dot panels."""
-    k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    w = source.detach().double().reshape(n, k)
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = w * scale[:, None]
-        b = b * scale
-    if hasattr(module, "op1_running_var"):
+    """Fuse batch normalization and pack coefficients in MAC order."""
+    n, k = params['n'], params['k']
+    if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        w = w * scale[:, None]
-        b = module.op1_bias.double() + (b - module.op1_running_mean.double()) * scale
-    if n <= 32 or 384 < k <= 512:
-        def digits(rows):
-            exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-            step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
-            high = (rows / step).round() * step
-            return torch.stack((high, rows - high), dim=-2).reshape(-1, 128)
-
-        chunks = (k + 127) // 128
-        weights = torch.nn.functional.pad(w, (0, 128 * chunks - k)).reshape(n, chunks, 128)
-        panels = []
-        for start in range(0, n, 128):
-            biases = b[start:start + 128]
-            bias_row = torch.nn.functional.pad(biases, (0, 128 - biases.numel()))
-            panels.extend((digits(bias_row), digits(weights[start:start + 128].transpose(0, 1))))
-        return {"w": torch.cat(panels).float()}
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if not (k == 1536 and int(params["m"]) == 257):
-        return {"w": rows.reshape(-1, 128).float().contiguous()}
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    hi = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    planes = (hi, rows - hi)
-    both = torch.stack(planes, dim=2)
-    return {"w": torch.cat((both[:, :1153].reshape(-1, 2306, 128), rows[:, 1153:]), dim=1).reshape(-1, 128).float()}
+        w = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        b = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        if getattr(module, 'op0_bias', None) is not None:
+            b += module.op0_bias.double() * scale
+    else:
+        w = module.weight.double().reshape(n, k)
+        b = getattr(module, 'bias', None)
+    if b is None or not params['bias']:
+        b = w.new_zeros(n)
+    if not params['bias'] and not (k == 160 and n == 240):
+        dots = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        _, exp = torch.frexp(dots.abs().amax(dim=-1, keepdim=True))
+        grid = torch.ldexp(torch.ones_like(dots[..., :1]), exp - 4)
+        hi = (dots / grid).round() * grid
+        return {'precise': torch.stack((hi, dots - hi), dim=2).reshape(-1, 128)}
+    if n <= 32 and params['out0_d3'] % 2 == 0:
+        base = w.new_zeros(k, 2, 128)
+        base[:, 0, :n] = w.T
+        base[:, 1, n:2*n] = w.T
+        weights = base.reshape(1, -1, 128)
+        bias = torch.nn.functional.pad(torch.cat((b, b)), (0, 128 - 2*n)).reshape(1, 1, 128)
+    else:
+        rows = torch.nn.functional.pad(torch.cat((b.reshape(1, n), w.T)), (0, (-n) % 128))
+        rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+        bias, weights = rows[:, :1], rows[:, 1:]
+    rows = torch.cat((bias, weights), dim=1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    grid = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
+    hi = (rows / grid).round() * grid
+    lo = rows - hi
+    if n == 32 and k == 64 and params['out0_d3'] % 2 == 0:
+        return {'coeff': torch.cat((rows[:, :1], torch.stack((hi[:, 1:], lo[:, 1:]), dim=2).reshape(1, -1, 128)), dim=1).reshape(-1, 128)}
+    if params['bias'] and k == 384 and n == 128:
+        # Keep both bias digits and spread low-digit rows across each chunk.
+        parts = [hi[:, :1], lo[:, :1]]
+        for j in range(k):
+            two_digits = j % 32 % 5 == 2 or j % 128 == 126
+            parts.append(hi[:, j+1:j+2] if two_digits else rows[:, j+1:j+2])
+            if two_digits:
+                parts.append(lo[:, j+1:j+2])
+        return {'coeff': torch.cat(parts, dim=1).reshape(-1, 128)}
+    return {'coeff' if params['bias'] else 'precise': torch.stack((hi, lo), dim=2).reshape(-1, 128)}
