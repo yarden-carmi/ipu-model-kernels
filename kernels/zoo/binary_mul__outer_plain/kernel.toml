@@ -74,21 +74,21 @@ range = [0.125, 0.125]
 shape = ["rowsout", 128]
 [derived]
 ds_full = "ds(128)"
-rows0 = "in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128)"
-rowsout = "out0_d0 * out0_d1 * out0_d3 * ((out0_d2 + 127) // 128)"
-limit0 = "rows0 - 1"
-innerlim = "(out0_d2 + 127) // 128 - 1"
-ds_part = "ds(out0_d2 - 128 * ((out0_d2 + 127) // 128 - 1))"
-innerlast = "(out0_d2 + 127) // 128 - 2"
+ds_tail = "ds(in0_d2 - 128 * (ceil(in0_d2 / 128) - 1))"
+rows0 = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
+rowsout = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+ngm1 = "in0_d0 * in0_d1 * in0_d3 - 1"
+nfull = "ceil(in0_d2 / 128) - 1"
+nfullm1 = "ceil(in0_d2 / 128) - 2"
 [abi]
-in0 = "CR2"
+in0 = { register = "CR2", offset = 1 }
 out0 = "CR4"
 coeff = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR8"
 ds_full = "CR9"
-limit0 = "CR10"
-ds_part = "CR11"
-innerlim = "CR12"
-innerlast = "CR13"
+ds_tail = "CR11"
+ngm1 = "CR10"
+nfull = "CR12"
+nfullm1 = "CR13"
 [cases.default]
