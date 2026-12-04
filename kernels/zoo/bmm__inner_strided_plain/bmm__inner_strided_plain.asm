@@ -1,40 +1,55 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.heads }}.H ; SET LR4 CR0 ; DEC LR0 1 ;;
-    INC LR4 128 ; SET LR15 CR0 ; SET LR13 CR1 ;;
-head:
-    SET LR5 {{ cr.sizes }}.L ; SET LR6 LR1 ; SET LR14 LR2 ;;
-    INC LR14 128 ;;
-{% macro stage_a(dest) %}
-    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR15 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR4 ;;
-    MULT.RC.VE LR2 CR1 0 LR15 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L {{ cr.rotated }} {{ dest }} ;;
+{# Each copied key segment comes from a single physical input row, so its
+   quantized values retain that row's scale; do not mix two source rows. #}
+{% macro pack_segment(segment) %}
+    SET LR11 LR7 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    SET LR14 LR9 ;;
+    LD.MULT R0 LR14 {{ cr.in1 }} ;;
+pack_{{ segment }}:
+    BLT.S LR11 {{ cr.limit }}.L pack_nowrap_{{ segment }} ;;
+    DEC LR11 128 ; INC LR14 1 ; SET LR13 CR1 ;;
+    LD.MULT R0 LR14 {{ cr.in1 }} ;;
+pack_nowrap_{{ segment }}:
+    {% if segment == 0 %} BNE LR13 CR0 pack_zero_{{ segment }} ;; {% else %} BEQ LR13 CR0 pack_zero_{{ segment }} ;; {% endif %}
+    MULT.EE LR11 CR1 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR12 {{ cr.ones }}.L ; B pack_next_{{ segment }} ;;
+pack_zero_{{ segment }}:
+    MULT.EE LR11 CR0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR12 {{ cr.ones }}.L ;;
+pack_next_{{ segment }}:
+    INC LR11 1 ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.sizes }}.L pack_{{ segment }} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.ds }}.L {{ cr.qf_in1 }}.L {{ cr.packed }} LR10 ;;
+    INC LR10 1 ;;
 {% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+outer:
+    SET LR2 CR0 ; SET LR6 LR4 ; SET LR7 {{ cr.start }}.L ;;
+    ADD LR6 LR6 {{ cr.start }}.H ;;
+head:
+    SET LR8 {{ cr.sizes }}.H ; SET LR9 LR6 ; SET LR10 CR0 ;;
+pack_column:
+    {{ pack_segment(0) }}
+    {{ pack_segment(1) }}
+    ADD LR9 LR9 {{ cr.strides }}.L ; DEC LR8 1 ; BNE LR8 CR1 pack_column ;;
+    ADD LR11 LR3 LR2 ; SET LR8 {{ lr.counts }} ;;
 row:
-    {{ stage_a('LR15') }}
-    BEQ LR5 CR1 single_stage ;;
-    ADD LR6 LR6 {{ cr.strides }}.L ;;
-    {{ stage_a('LR13') }}
-    SUB LR6 LR6 {{ cr.strides }}.L ;;
-    LD.MULT R1 LR13 {{ cr.rotated }} ; B staged ;;
-single_stage:
-    LD.MULT R1 LR15 {{ cr.rotated }} ;;
-staged:
-    SET LR7 LR1 ; SET LR8 CR0 ; SET LR9 {{ cr.sizes }}.H ;;
-    SET LR11 {{ cr.sizes }}.H ; LD.MULT R0 LR15 {{ cr.rotated }} ; DEC LR8 1 ;;
-    DEC LR11 1 ;;
-col:
-    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR4 ;;
-    MULT.RC.VV LR14 R0 0 LR15 {{ cr.ds_k }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.ds_k }}.L ; INC LR8 1 ;;
-    MULT.RC.VV LR14 R1 0 LR15 {{ cr.ds_k }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.ds_k }}.L ; INC LR11 1 ; ADD LR7 LR7 {{ cr.strides }}.H ; DEC LR9 1 ; BNE LR9 CR1 col ;;
-    DEC LR5 1 ; BEQ LR5 CR1 single ;;
-    ADD LR6 LR6 {{ cr.strides }}.L ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_out }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; ADD LR6 LR6 {{ cr.strides }}.L ; DEC LR5 1 ; BNE LR5 CR1 row ;;
-    B next ;;
-single:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_out }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ;;
-next:
-    ADD LR2 LR2 {{ cr.heads }}.L ; DEC LR3 1 ; BEQ LR3 CR1 done ;;
-    BLT.S LR2 LR4 head ;;
-    DEC LR2 128 ; INC LR1 1 ; B head ;;
-done:
+    LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR9 {{ cr.sizes }}.H ; SET LR10 CR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.packed }} LR0 ;;
+dot:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.ds }}.L ; LD.MULT.CYCLIC LR10 {{ cr.packed }} LR0 ; INC LR10 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.ds }}.L ; LD.MULT.CYCLIC LR10 {{ cr.packed }} LR0 ; INC LR10 1 ; DEC LR9 1 ;;
+    INC LR12 1 ;;
+    BEQ LR9 CR0 row_last ;;
+    BLT.S LR12 {{ cr.limit }}.L dot ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ones }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; SET LR12 CR0 ; B dot ;;
+row_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; ADD LR11 LR11 {{ cr.limit }}.H ; DEC LR8 1 ; BNE LR8 CR1 row ;;
+    ADD LR7 LR7 {{ cr.sizes }}.L ; INC LR2 1 ;;
+    BLT.S LR7 {{ cr.limit }}.L head_nowrap ;;
+    DEC LR7 128 ; INC LR6 1 ;;
+head_nowrap:
+    BLT.S LR2 {{ cr.limit }}.H head ;;
+    ADD LR3 LR3 {{ cr.strides }}.H ; ADD LR4 LR4 {{ cr.outerstep }}.L ; INC LR1 1 ;;
+    BLT.S LR1 {{ cr.outerstep }}.H outer ;;
     HALT ;;
