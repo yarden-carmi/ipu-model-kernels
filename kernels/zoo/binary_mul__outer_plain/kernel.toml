@@ -27,42 +27,42 @@ default = 2048
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
+max = 65536
 default = 12
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1829
+max = 65536
 default = 197
 [params.in0_d3]
 type = "int"
 min = 1
-max = 1829
+max = 65536
 default = 197
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
+max = 65536
 default = 12
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1829
+max = 65536
 default = 197
 [params.out0_d3]
 type = "int"
 min = 1
-max = 1829
+max = 65536
 default = 197
 [inputs.in0]
 shape = ["rows0", 128]
@@ -74,16 +74,12 @@ range = [0.125, 0.125]
 shape = ["rowsout", 128]
 [derived]
 ds_full = "ds(128)"
-ds_last = "ds(((in0_d2 - 1) % 128) + 1)"
-groups = "in0_d0 * in0_d1 * in0_d3"
-g = "(in0_d2 + 127) // 128"
-gm1 = "(in0_d2 + 127) // 128 - 1"
-rows0 = "groups * g"
+rows0 = "in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128)"
 rowsout = "out0_d0 * out0_d1 * out0_d3 * ((out0_d2 + 127) // 128)"
 limit0 = "rows0 - 1"
-looplimit0 = "rows0 - 2"
-limitg = "groups - 1"
-looplimitg = "(groups - 1) * g - 1"
+innerlim = "(out0_d2 + 127) // 128 - 1"
+ds_part = "ds(out0_d2 - 128 * ((out0_d2 + 127) // 128 - 1))"
+innerlast = "(out0_d2 + 127) // 128 - 2"
 [abi]
 in0 = "CR2"
 out0 = "CR4"
@@ -91,11 +87,8 @@ coeff = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR8"
 ds_full = "CR9"
-ds_last = "CR3"
-g = "CR7"
-gm1 = "CR11"
 limit0 = "CR10"
-looplimit0 = "CR12"
-limitg = "CR13"
-looplimitg = "CR14"
+ds_part = "CR11"
+innerlim = "CR12"
+innerlast = "CR13"
 [cases.default]

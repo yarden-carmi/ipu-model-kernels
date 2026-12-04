@@ -46,4 +46,4 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {"coeff": torch.full((1, 128), 0.125)}
+    return {"coeff": torch.ones((1, 128)) * 0.125}
