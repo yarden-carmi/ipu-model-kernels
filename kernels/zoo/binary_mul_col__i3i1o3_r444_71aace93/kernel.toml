@@ -26,6 +26,8 @@ default = 7
 [derived]
 inner_end = "inner - 1"
 wrap = "127"
+two = "2"
+twentyeight = "28"
 pack = "min(in0_d2, 128 // in0_d3)"
 plane = "(in0_d2 + pack - 1) // pack"
 last_prefetch = "plane - 1"
@@ -54,6 +56,8 @@ last_valid = "CR11"
 last_prefetch = "CR10"
 wrap = "CR12"
 valid = "CR15"
+two = "CR14"
+twentyeight = "CR13"
 
 [cases.default]
 numel = 28224
