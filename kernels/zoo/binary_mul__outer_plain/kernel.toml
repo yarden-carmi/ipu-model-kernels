@@ -1,60 +1,114 @@
 [kernel]
-op = "binary_mul_col"
-formats = ["e1"]
-
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["col"]
-default = "col"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-default = 576
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
-default = 28224
+min = 1
+max = 2147483647
+default = 2048
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 2
+[params.in0_d1]
+type = "int"
+min = 128
+max = 65536
+multiple_of = 128
+default = 512
 [params.in0_d2]
 type = "int"
-default = 7
-[params.in0_d3]
+min = 2
+max = 2
+default = 2
+[params.in1_d0]
 type = "int"
-default = 7
-
-[derived]
-plane = "in0_d2 * in0_d3"
-blocks = "(inner + 127) // 128"
-last_block = "blocks - 1"
-last_pixel = "plane - 1"
-prefetch_end = "plane - 2"
-valid = "ds(128)"
-last_valid = "ds((inner - 1) % 128 + 1)"
-
+min = 1
+max = 65536
+default = 2
+[params.in1_d1]
+type = "int"
+min = 128
+max = 65536
+multiple_of = 128
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 2
+[params.out0_d1]
+type = "int"
+min = 128
+max = 65536
+multiple_of = 128
+default = 512
+[params.out0_d2]
+type = "int"
+min = 3
+max = 3
+default = 3
 [inputs.in0]
-shape = ["plane * blocks", 128]
-range = [-2, 2]
+shape = ["rows0", 128]
+range = [-2.0, 2.0]
 [inputs.in1]
-shape = ["(inner + 127) // 128", 128]
-range = [-2, 2]
+shape = ["rows1", 128]
+range = [-2.0, 2.0]
+[inputs.coeff]
+shape = [1, 128]
+range = [0.125, 0.125]
 [outputs.out0]
-shape = ["plane * blocks", 128]
-
+shape = ["rowsout", 128]
+[derived]
+ds_full = "ds(128)"
+rows0 = "in0_d0 * in0_d2 * in0_d1 // 128"
+rows1 = "in1_d0 * in1_d2 * in1_d1 // 128"
+rowsout = "out0_d0 * out0_d1"
+chunks = "in0_d1 // 128"
+slot1 = "128"
+slot2 = "256"
+last_pixel = "127"
+ds_out = "ds(3)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-blocks = "CR8"
-plane = "CR9"
-last_valid = "CR11"
-last_block = "CR10"
-last_pixel = "CR12"
-prefetch_end = "CR13"
-valid = "CR15"
-
+coeff = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+ds_full = "CR9"
+chunks = "CR10"
+slot1 = "CR11"
+slot2 = "CR12"
+ds_out = "CR13"
+in0_d0 = "CR14"
+last_pixel = "CR15"
 [cases.default]
-numel = 28224
