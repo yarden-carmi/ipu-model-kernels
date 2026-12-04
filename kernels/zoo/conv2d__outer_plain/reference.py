@@ -57,101 +57,22 @@ def reference(module, *ins, _round=None, **params):
 # ---- end of the frozen reference ----
 
 
-def unused_fold(module, **params):
-    scale = module.op1_weight / torch.sqrt(module.op1_running_var + 1e-5)
-    weight = module.op0_weight * scale[:, None, None, None]
-    co, ci, kh, kw = weight.shape
-    taps = weight.permute(0, 2, 1, 3).reshape(co, -1) * (2.0 ** -16)
-    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(co, -1, 128)
-    seed = weight.new_zeros((co, 1, 128))
-    if params.get("bias"):
-        bias = module.op1_bias - module.op1_running_mean * scale
-        seed[:, 0, :] = bias.reshape(-1, 1)
-    if (params['in0_d3'] == params['out0_d3'] == 16 and params['stride'] == 1
-        and params['padding'] == 1 and params['out0_d2'] % 8 == 0):
-        direct_panels = []
-        for ky in range(kh):
-            for start in range(0, ci, 42):
-                row = weight[:, start:start + 42, ky, :].reshape(co, -1)
-                direct_panels.append(torch.nn.functional.pad(row, (0, 128 - row.shape[1])))
-        panels = torch.stack(direct_panels, dim=1)
-    ow = params['out0_d3']
-    out_pack = (4 if ow <= 32 else 2 if ow <= 64 else 1) if params['stride'] == 1 else 1
-    masks = weight.new_zeros((1 + 3 * out_pack, 128))
-    x = torch.arange(128, device=weight.device)
-    for kx in range(kw):
-        ix = x + kx - params['padding']
-        valid = (ix >= 0) & (ix < params['in0_d3'])
-        if out_pack == 1:
-            masks[kx + 1] = valid * (2.0 ** 16)
-        else:
-            for half in range(out_pack):
-                masks[kx + 1 + 3 * half, half * ow:(half + 1) * ow] = valid[:ow] * (2.0 ** 16)
-    if params['in0_d3'] == 64 and ow == 64 and params['stride'] == 1 and params['padding'] == 1 and params['in0_d2'] % 2 == 0:
-        masks = torch.cat((masks, masks[1:4] + masks[4:7]), dim=0)
-    if (params['in0_d3'] == 8 and ow == 8 and params['stride'] == 1) or (
-        out_pack == 4 and params['in0_d3'] == ow and ow >= 16 and 128 % ow == 0
-        and params['padding'] == 1
-    ):
-        combined = sum(masks[1 + 3*i:4 + 3*i] for i in range(4))
-        if ow == 16 and params['padding'] == 1 and params['out0_d2'] % 8 == 0:
-            combined[:, 64:] = combined[:, :64]
-        masks = torch.cat((masks, combined), dim=0)
-    return {"weights": torch.cat((seed, panels), dim=1).reshape(-1, 128), "masks": masks}
-
 def fold(module, **params):
-    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", getattr(module, "bias_vec", getattr(module, "bias", None)))
+    weight = module.op0_weight.to(torch.float64)
+    conv_bias = getattr(module, "op0_bias", None)
     bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
     if hasattr(module, "op1_running_var"):
         scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
         bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    if cin <= 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1 and params['h'] in (28, 56):
-        taps = weight.new_zeros((3, 3, cout, 64))
-        taps[:, :, :, :cin] = weight.permute(2, 3, 0, 1)
-        seed = torch.nn.functional.pad(bias_value, (0, 128 - cout))[None]
-        def digit(rows):
-            _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(exponent.double() - 7)
-            high = (rows / step).round().clamp(-127, 127) * step
-            narrow = (rows / (step / 2)).round().clamp(-127, 127) * (step / 2)
-            return torch.where(((rows - narrow)**2).sum(-1, keepdim=True) < ((rows - high)**2).sum(-1, keepdim=True), narrow, high)
-        high_bias = digit(seed)
-        pairs = [((0, 1), (2, 1)), ((1, 0), (1, 2)), ((0, 2), (2, 0)), ((0, 0), (2, 2))]
-        packed_rows = []
-        for i, (a, b) in enumerate(pairs):
-            raw = torch.cat((taps[a], taps[b]), -1)
-            high = digit(raw)
-            packed_rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 3 else high)
-        center = taps[1, 1]
-        high = digit(center)
-        packed_rows.append(torch.cat((high, 64 * (center - high)), -1))
-        return {'weights': torch.cat((high_bias, seed - high_bias, *packed_rows, seed * 0))}
-    if cin != 64 and (cin > cout or cout <= 32) and cout <= 128:
-        chunks = (cin + 127) // 128
-        padded = weight.new_zeros((cout, chunks * 128, kh, kw))
-        padded[:, :cin] = weight
-        taps = padded.view(cout, chunks, 128, kh, kw).permute(3, 4, 1, 0, 2).reshape(-1, 128)
-        seed = torch.nn.functional.pad(bias_value, (0, 128 - cout)).reshape(1, 128)
-        rows = torch.cat((seed, taps))
-        total = 2 * (1 + kh * kw * cin)
-        return {"weights": torch.nn.functional.pad(rows, (0, 0, 0, total - rows.shape[0]))}
-    compact = cin == cout and cin in (128, 256) and params['groups'] == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1
-    if compact and cin == 128:
-        peak = weight.abs().amax(dim=(1, 2, 3))
-        exp = torch.floor(torch.log2(torch.where(peak > 0, peak, 1)))
-        scale = torch.exp2(exp)
-        weight = weight / scale[:, None, None, None]
-        bias_value = bias_value / scale
-        upper = exp >= exp.max() - 5
-        restore = torch.stack((torch.where(upper, scale, 0), torch.where(upper, 0, scale))).numpy()[None]
     blocks = (cout + 127) // 128
     padded = weight.new_zeros((blocks * 128, cin, kh, kw))
     padded[:cout] = weight
     rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, kh * kw * cin, 128)
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
     bias = weight.new_zeros(blocks * 128)
     bias[:cout] = bias_value
     rows[:, 0] = bias.reshape(blocks, 128)
@@ -159,20 +80,72 @@ def fold(module, **params):
     values = rows.numpy()
     step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
     hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1 and params['h'] != 56:
-        return {"weights": np.concatenate((values, np.zeros_like(values)), axis=1)}
-    if compact:
-        v = values[:, 1:].reshape(blocks, kh * kw, cin // 128, 128, 128)
-        h = hi[:, 1:].reshape(blocks, kh * kw, cin // 128, 128, 128)
-        split = 42 if cin == 128 else 8
-        single = v[:, :, :, split:]
-        if cin == 128:
-            steps = np.exp2(np.frexp(np.max(np.abs(single), axis=-1, keepdims=True))[1] - 7.)
-            quant = np.rint(single / steps).clip(-127, 127) * steps
-            fine = np.rint(2 * single / steps).clip(-127, 127) * (steps / 2)
-            use_fine = np.sum((single - fine)**2, axis=-1, keepdims=True) < np.sum((single - quant)**2, axis=-1, keepdims=True)
-            single = np.where(use_fine, fine, single)
-        taps = np.concatenate((np.stack((h[:, :, :, :split], (v-h)[:, :, :, :split]), axis=4).reshape(blocks, kh * kw, cin // 128, 2 * split, 128), single), axis=3).reshape(blocks, -1, 128)
-        extra = restore if cin == 128 else np.zeros((blocks, 0, 128))
-        return {"weights": np.concatenate((hi[:, :1], (values - hi)[:, :1], taps, extra, np.zeros((blocks, kh * kw * (cin - split * (cin // 128)) - extra.shape[1], 128))), axis=1)}
-    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
+    if cin == cout == 64 and kh == kw == 3:
+        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
+        packed[:, 0] = hi[:, 0]
+        packed[:, 1] = values[:, 0] - hi[:, 0]
+        begin = 2
+        native = packed.copy()
+        precise = packed.copy()
+        last_residual = None
+        for pair in range(5):
+            vals = np.zeros((cout, 128))
+            for tap in range(2 * pair, min(9, 2 * pair + 2)):
+                y, x = divmod(tap, kw)
+                half = tap % 2 * cin
+                vals[:, half:half+cin] = weight[:, :, y, x].numpy()
+            delta = np.exp2(np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1] - 6.)
+            coarse = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / delta + .5), 63) * delta
+            if pair == 3:
+                _, exponents = np.frexp(np.abs(vals))
+                row_exp = np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1]
+                quantum = np.exp2(np.maximum(exponents, row_exp - 2) - 6.)
+                coarse = np.sign(vals) * np.floor(np.abs(vals) / quantum + .5) * quantum
+            # The e1 path uses the finer native weight grid.
+            quantum = delta / 2
+            fine = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / quantum + .5), 127) * quantum
+            best = fine.copy()
+            if pair in (0, 3):
+                for channel in range(cout):
+                    step = quantum[channel, 0]
+                    for offset in (0, 64):
+                        row = best[channel, offset:offset + 64]
+                        err = vals[channel, offset:offset + 64] - row
+                        count = int(np.rint(0.5 * err.sum() / step))
+                        direction = np.sign(count)
+                        eligible = np.flatnonzero(np.abs(row + direction * step) <= 127 * step)
+                        order = np.argsort(-direction * err[eligible])
+                        row[eligible[order[:abs(count)]]] += direction * step
+            precise[0, begin:begin+cout] = best
+            if pair == 0:
+                last_residual = (vals - best)[:, :64]
+            native[0, begin:begin+cout] = fine
+            packed[0, begin:begin+cout] = coarse
+            if pair < 4:
+                precise[0, begin+cout:begin+2*cout] = vals - best
+                packed[0, begin+cout:begin+2*cout] = vals - coarse
+                native[0, begin+cout:begin+2*cout] = vals - fine
+                begin += 2 * cout
+            else:
+                # The ninth tap uses the same input pixel in both halves,
+                # so its coarse weights and residual fit in one dot product.
+                packed[0, begin:begin+cout, 64:] = (vals - coarse)[:, :64]
+                precise[0, begin:begin+cout, :64] = vals[:, :64]
+                precise[0, begin:begin+cout, 64:] = 16 * last_residual
+        # Keep each format's paired matrices contiguous for the hot loop.
+        end = 2 + 9 * cout
+        return {"weights": np.concatenate((native[:, :end], packed[:, :end+1]), axis=1),
+                "precise": precise[0, :end+2]}
+    if 2 <= cin <= 64 and cout <= 64:
+        # Use otherwise padded output lanes for the scaled weight residual.
+        end = 2 + kh * kw * cin
+        packed = np.zeros((1, 2 * (1 + kh * kw * cin) + 3, 128), dtype=values.dtype)
+        packed[:, 0] = hi[:, 0]
+        packed[:, 1] = values[:, 0] - hi[:, 0]
+        packed[:, 2:end, :64] = hi[:, 1:, :64]
+        packed[:, 2:end, 64:] = 32 * (values[:, 1:, :64] - hi[:, 1:, :64])
+        packed[:, end] = 1 / 32
+        return {"weights": packed, "precise": np.zeros((580, 128))}
+    unpacked = np.stack((hi, values - hi), axis=-2).reshape(-1, 128)
+    return {"weights": np.pad(unpacked, ((0, 3 * blocks), (0, 0))).reshape(blocks, -1, 128),
+            "precise": np.zeros((580, 128))}
