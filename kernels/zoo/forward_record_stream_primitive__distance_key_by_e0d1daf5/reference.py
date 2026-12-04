@@ -132,9 +132,6 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op1, [1, 512])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    # The leading indexed axis is a singleton, so its coordinate contributes
-    # no row offset. Supply a unit vector for the selector arithmetic.
     return {"unit": torch.ones_like(module.op1_const0, dtype=torch.float32)
             .reshape(1, 1).expand(1, 128).contiguous()}
