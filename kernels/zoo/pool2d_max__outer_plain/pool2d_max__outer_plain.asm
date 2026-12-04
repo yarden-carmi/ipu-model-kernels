@@ -10,7 +10,23 @@ left_ok:
     BLT.S LR4 {{ cr.in0_d2 }} right_ok ;;
     SET LR4 {{ cr.in0_d2 }} ;;
 right_ok:
-    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ; SET LR2 CR0 ;;
+    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ; SET LR9 CR0 ;;
+horizontal_half:
+    ADD LR5 LR3 LR9 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; INC LR5 2 ;;
+horizontal_loop:
+    BGE.S LR5 LR4 horizontal_store ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR5 2 ;;
+    BEQ CR0 CR0 horizontal_loop ;;
+horizontal_store:
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.horizontal }} LR9 ;;
+    INC LR9 1 ;;
+    SET LR8 CR1 ;;
+    INC LR8 1 ;;
+    BLT.S LR9 LR8 horizontal_half ;;
+    SET LR2 CR0 ;;
 pixel:
     SET LR6 LR2 ;;
     DEC LR6 4 ;;
@@ -22,21 +38,15 @@ top_ok:
     BLT.S LR7 {{ cr.in0_d1 }} bottom_ok ;;
     SET LR7 {{ cr.in0_d1 }} ;;
 bottom_ok:
-    SET LR5 LR3 ; SET LR11 LR3 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    SET LR11 CR0 ;;
+    LD.MULT R0 LR11 {{ cr.horizontal }} ;;
     INC LR11 1 ;;
-    LD.MULT R1 LR11 {{ cr.in0 }} ;;
+    LD.MULT R1 LR11 {{ cr.horizontal }} ;;
     MULT.EE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
-window_x:
-    SET LR11 LR5 ; SET LR8 LR6 ; SET LR15 LR7 ;;
+    SET LR8 LR6 ; SET LR15 LR7 ;;
     DEC LR8 1 ; DEC LR15 2 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    INC LR11 1 ;;
-    LD.MULT R1 LR11 {{ cr.in0 }} ;;
 window_y:
     MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR8 1 ; BLT.S LR8 LR15 window_y ;;
-    INC LR5 2 ;;
-    BLT.S LR5 LR4 window_x ;;
     ACTIVATE.QUANTIZE identity {{ cr.one }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR2 ;;
     INC LR2 1 ;;
     BLT.S LR2 {{ cr.in0_d1 }} pixel ;;

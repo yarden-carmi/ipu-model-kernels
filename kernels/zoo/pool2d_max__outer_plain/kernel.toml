@@ -74,6 +74,8 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
 shape = ["in0_d1", 128]
+[scratch.horizontal]
+shape = [2, 128]
 [derived]
 valid = "ds(128)"
 one = "ds(1)"
@@ -84,6 +86,7 @@ out0 = "CR3"
 in0_d2 = "CR4"
 tmp = "CR5"
 in0_d1 = "CR6"
+horizontal = "CR7"
 tail = "CR9"
 one = "CR10"
 valid = "CR13"
