@@ -53,32 +53,25 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [2, 2])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.add_.Tensor(_v(ins[1], [1, 128, 28, 28], [100352, 784, 28, 1], 0), _v(op1, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    r0 = aten.relu_.default(_v(op2, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
-    op3 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op3, [1, 128, 28, 28])}
+    return {"out0": _out(op1, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    scale = module.op1_weight / torch.sqrt(module.op1_running_var + 1e-5)
-    weight = module.op0_weight * scale[:, None, None, None]
+    import numpy as np
+    weight = module.weight.detach().double()
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = module.op1_bias - module.op1_running_mean * scale
-    rows[:, 0] = bias.reshape(blocks, 128)
-    peak = rows.abs().amax(dim=-1, keepdim=True).clamp(min=1e-30)
-    step = torch.pow(2.0, torch.floor(torch.log2(peak)) - 4)
-    high = torch.round(rows / step) * step
-    return {"weights": torch.stack((high, rows - high), dim=2).reshape(blocks, -1, 128)}
+    blocks = (cin + 127) // 128
+    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
+    padded[:, :cin] = weight
+    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
+    rows[:, 0] = module.bias.detach().double()[:, None]
+    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, -1, 128)
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(cout, -1, 128)}
