@@ -49,38 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 1536], [393216, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params['s0_k'], params['s0_n']
-    tiles = (n + 127) // 128
-    pad = 128 * tiles - n
+    """Pack a single-plane prefix, then interleave coarse and residual rows."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
 
-    def split(rows):
-        rows = rows.double()
+    def planes(rows):
         exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        high = torch.ldexp(torch.ldexp(rows, 4 - exp).round(), exp - 4)
-        return torch.stack((high, rows - high), dim=1).float()
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
 
-    bias = module.op0_bias if params['s0_bias'] else module.op0_weight.new_zeros(n)
-    w = torch.cat((bias.reshape(n, 1), module.op0_weight.reshape(n, k)), dim=1)
-    w = torch.nn.functional.pad(w, (0, 0, 0, pad))
-    affine = torch.stack((module.op2_weight.reshape(n), module.op2_bias.reshape(n)))
-    affine = torch.nn.functional.pad(affine, (0, pad)).reshape(2, tiles, 128)
-    affine = split(affine.transpose(0, 1).reshape(-1, 128))
-    return {
-        'w': w.reshape(tiles, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous(),
-        'affine': affine.reshape(-1, 128),
-        'crow': torch.cat((split(torch.full((1, 128), 1 / n)).reshape(2, 128),
-                           torch.full((1, 128), params['s2_eps']))),
-    }
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    rows = padded.reshape(n, -1, 128)
+    chunks = rows.shape[1]
+    single = min(6, chunks) if chunks >= 3 else 0
+    packed = [rows[:, :single].float()]
+    if single < chunks:
+        packed.append(planes(rows[:, single:]).reshape(n, -1, 128))
+    result = {"w": torch.cat(packed, dim=1).reshape(-1, 128)}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
+    return result
