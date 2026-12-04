@@ -70,17 +70,18 @@ gather_initial_div:
  BLT.S LR5 LR13 gather_initial_done ;;
  SUB LR5 LR5 LR13 ; INC LR4 {{ (channels + 127) // 128 }} ; B gather_initial_div ;;
 gather_initial_done:
- SET LR7 CR0 ;;
+ {# Compare against a cumulative chunk endpoint in the hot loop. #}
+ SET LR7 {% if channels < 128 %}LR13{% else %}LR11{% endif %} ; SET LR10 CR0 ;;
 gather_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- SET LR3 CR0 ; SET LR10 CR0 ;;
+ SET LR3 CR0 ;;
 gather_element:
  BLT.S LR5 LR11 gather_low ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  SUB LR5 LR5 LR11 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR7 1 ; INC LR10 1 ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR10 1 ;;
  ADD LR5 LR5 LR11 ; DEC LR4 1 ; B gather_advance ;;
 gather_low:
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR7 1 ; INC LR10 1 ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR10 1 ;;
 gather_advance:
  ADDBI LRD2 1 ; ADD LR5 LR5 LR14 ; {% set row_step = (rows // channels) * ((channels + 127) // 128) %}{% if row_step <= 128 %}INC LR4 {{ row_step }}{% endif %} ;;
  {% set row_step = (rows // channels) * ((channels + 127) // 128) %}
@@ -88,10 +89,14 @@ gather_advance:
  BLT.S LR5 LR13 gather_div_done ;;
  SUB LR5 LR5 LR13 ; INC LR4 {{ (channels + 127) // 128 }} ;;
 gather_div_done:
+ BLT.S LR10 LR7 gather_element ;;
  BEQ LR7 LR13 gather_last ;;
- BLT.S LR10 LR11 gather_element ;;
  {{ gather_save(full) }}
- INC LR6 1 ; B gather_chunk ;;
+ {# gather_save uses LR10 as scratch; resume at the previous endpoint. #}
+ SET LR10 LR7 ; INC LR6 1 ;;
+ INC LR7 128 ;;
+ BLT.S LR7 LR13 gather_chunk ;;
+ SET LR7 LR13 ; B gather_chunk ;;
 gather_last:
  {{ gather_save(tail) }}
  INC LR6 1 ; INC LR9 1 ;;
