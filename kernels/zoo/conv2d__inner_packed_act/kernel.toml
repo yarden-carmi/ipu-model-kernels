@@ -17,7 +17,7 @@ default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 511
+max = 512
 default = 64
 [params.cout]
 type = "int"
@@ -47,7 +47,8 @@ max = 512
 default = 64
 [params.w]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 1
+max = 256
 default = 64
 [params.in0_d0]
 type = "int"
@@ -79,48 +80,48 @@ max = 512
 default = 64
 [params.in0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 1
+max = 256
 default = 64
 [params.out0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 1
+max = 256
 default = 64
 
 [derived]
 candidate = "max(1, 128 // in0_d3)"
-pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate)) * min(1, in0_d3 // 16)"
+pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
 chunks = "ceil(in0_d3 / 128)"
 tiles = "in0_d2 // pack * chunks"
-input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
-partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
-parts = "2 - dense + dense * (1 - min(1, max(in0_d3 - 16, 16 - in0_d3)))"
-weight_rows = "cout * (2 + parts * ceil(taps / 128))"
+input_size = "cin * tiles"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
+taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
+direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
+weight_parts = "2 - dense"
+weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
+weight_size = "weight_base * (1 + direct)"
 full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
-panels = "taps // 128"
-store_width = "ds(out0_d3) + 65536 * ds(min(128, 64))"
-full_prefix = "full + 65536 * ds(min(128, 2 * out0_d3))"
-tail_prefix = "tail + 65536 * ds(min(128, 3 * out0_d3))"
-sixteen = "dense * (1 - min(1, max(out0_d3 - 16, 16 - out0_d3)))"
-tiles_prefix = "tiles + 65536 * ds(96) * sixteen"
-rows_prefix = "input_rows + 65536 * ds(112) * sixteen"
-panels_prefix = "panels + 65536 * ds(80)"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
+input_rows = "input_size - direct * (tiles + 1)"
+weight_rows = "weight_base - direct"
+parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
+panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["input_size", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weight_size", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["2 + chunks * (taps // cin)", 128]
+shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense))", 128]
 range = [0, 1]
 [scratch.patches]
-shape = ["taps + pack - 1", 128]
+shape = ["scratch_rows", 128]
 [outputs.out0]
-shape = ["out0_d1 * out0_d2", 128]
+shape = ["cout * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -130,12 +131,12 @@ masks = "CR5"
 patches = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-full_prefix = "CR9"
-tail_prefix = "CR10"
-tiles_prefix = "CR11"
-rows_prefix = "CR12"
+full = "CR9"
+tail = "CR10"
+tiles = "CR11"
+input_rows = "CR12"
 weight_rows = "CR13"
-store_width = "CR14"
-panels_prefix = "CR15"
+parts = "CR14"
+panels = "CR15"
 
 [cases.default]
