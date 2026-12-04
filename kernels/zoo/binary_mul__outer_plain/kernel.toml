@@ -1,97 +1,54 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
+
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 576
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 396294
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 6
+default = 28224
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 257
+default = 7
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 257
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 6
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 257
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 257
-[inputs.in0]
-shape = ["in0_d0 * in0_d3 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+default = 7
+
 [derived]
-rows = "in0_d0 * in0_d3 * in0_d1 * ceil(in0_d2 / 128)"
-last = "rows - 1"
-penultimate = "rows - 2"
-ds_full = "ds(128)"
-scale = "1145856"
-chunks = "ceil(in0_d2 / 128)"
-chunk_last = "chunks - 1"
-chunk_loop = "chunks - 2"
-groups_last = "in0_d0 * in0_d3 * in0_d1 - 1"
-ds_tail = "ds((in0_d2 - 1) % 128 + 1)"
+inner_end = "inner - 2"
+wrap = "127"
+width_end = "in0_d3 - 1"
+valid = "ds(in0_d2)"
+
+[inputs.in0]
+shape = ["in0_d3 * inner", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["in0_d3 * inner", 128]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ds_full = "CR6"
-scale = "CR7"
-last = "CR8"
-penultimate = "CR9"
-chunk_last = "CR10"
-groups_last = "CR11"
-ds_tail = "CR12"
-chunk_loop = "CR13"
-in0_d1 = "CR14"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+inner_end = "CR8"
+width_end = "CR9"
+wrap = "CR12"
+valid = "CR15"
+
 [cases.default]
+numel = 28224
