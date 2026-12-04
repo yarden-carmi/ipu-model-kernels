@@ -58,58 +58,16 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", None)
-    bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
-        bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
-        weight = weight * scale[:, None, None, None]
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = bias_value
-    rows[:, 0] = bias.reshape(blocks, 128)
-    import numpy as np
-    values = rows.numpy()
-    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
-    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    if cin == cout == 64 and kh == kw == 3:
-        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
-        packed[:, 0] = hi[:, 0]
-        packed[:, 1] = values[:, 0] - hi[:, 0]
-        begin = 2
-        for pair in range(5):
-            vals = np.zeros((cout, 128))
-            for tap in range(2 * pair, min(9, 2 * pair + 2)):
-                y, x = divmod(tap, kw)
-                half = tap % 2 * cin
-                vals[:, half:half+cin] = weight[:, :, y, x].numpy()
-            delta = np.exp2(np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1] - 6.)
-            coarse = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / delta + .5), 63) * delta
-            packed[0, begin:begin+cout] = coarse
-            if pair < 4:
-                packed[0, begin+cout:begin+2*cout] = vals - coarse
-                begin += 2 * cout
-            else:
-                # The ninth tap uses the same input pixel in both halves,
-                # so its coarse weights and residual fit in one dot product.
-                packed[0, begin:begin+cout, 64:] = (vals - coarse)[:, :64]
-        return {"weights": packed}
-    if 2 <= cin <= 64 and cout <= 64:
-        # Use otherwise padded output lanes for the scaled weight residual.
-        end = 2 + kh * kw * cin
-        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
-        packed[:, 0] = hi[:, 0]
-        packed[:, 1] = values[:, 0] - hi[:, 0]
-        packed[:, 2:end, :64] = hi[:, 1:, :64]
-        packed[:, 2:end, 64:] = 32 * (values[:, 1:, :64] - hi[:, 1:, :64])
-        packed[:, end] = 1 / 32
-        return {"weights": packed}
-    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
+    weight = module.op0_weight.double()
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    weight = weight * scale[:, None, None, None]
+    cout = weight.shape[0]
+    taps = weight.permute(0, 2, 3, 1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[-1]) % 128)).reshape(cout, -1, 128)
+    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.to(panels.dtype) - 5)
+    high = panels.sign() * (panels.abs() / step + 0.5).floor().clamp(max=31) * step
+    panels = torch.stack((high, panels - high), dim=2).reshape(cout, -1)
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
+    return {'weights': rows.reshape(-1, 128)}
