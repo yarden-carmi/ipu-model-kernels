@@ -90,7 +90,7 @@ align_window:
 {# Each physical output row holds one or two complete spatial lines.
    A pair straddles the boundary between two aligned cyclic slots. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-{% if pack == 2 %}
+{% if pack == 2 or split %}
  SET LR13 CR0 ;;
  INC LR13 128 ;;
 {% endif %}
@@ -145,14 +145,15 @@ ky:
 {% endmacro %}
 {% macro taps(first, second) %}
 {% if split %}
- {# The staged rows depend only on tap parity. Keep both pairs resident;
-    wider taps of the same parity just advance the cyclic read by one. #}
+ {# Retain both parity pairs across all horizontal taps. #}
  {% set start = 64 - (padding + 1) // 2 %}
- LD.MULT.CYCLIC LR7 {{ cr.windows }} LR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
- LD.MULT.CYCLIC LR7 {{ cr.windows }} LR12 ; INC LR7 1 ; INC LR12 128 ; INC LR13 {{ start }} ;;
+ LD.MULT.CYCLIC LR7 {{ cr.windows }} LR0 ; SET LR12 CR0 ;;
+ LD.MULT.CYCLIC LR7 {{ cr.windows }} LR12 ; INC LR7 1 ; INC LR12 128 ; SET LR13 CR0 ;;
  {% if kw > 1 %}
+ LD.MULT.CYCLIC LR7 {{ cr.windows }} LR12 ; INC LR7 1 ; INC LR12 128 ; INC LR13 {{ start }} ;;
  LD.MULT.CYCLIC LR7 {{ cr.windows }} LR12 ; INC LR7 1 ; INC LR12 128 ;;
- LD.MULT.CYCLIC LR7 {{ cr.windows }} LR12 ; INC LR7 1 ; INC LR12 128 ;;
+ {% else %}
+ INC LR13 {{ start }} ;;
  {% endif %}
 {% endif %}
 {% for x in range(kw) %}
