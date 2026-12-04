@@ -1,31 +1,31 @@
-{% macro loadcoef() %}LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% endmacro %}
-{% macro step(preload=true, branch='') %}
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if preload %}; {{ loadcoef() }}{% endif %} ; INC LR7 1 {{ branch }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.m }} ; DEC LR1 1 ; DEC LR2 1 ;;
+{% macro coef() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0{% endmacro %}
+{% macro mac() %}INC LR7 1 ; MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
+{% macro store(ds) %}INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    INC LR9 128 ; INC LR10 125 ; DEC LR11 1 ;;
+    SET LR2 LR11 ; SET LR12 {{ cr.final_limit }} ; SET LR13 CR0 ;;
+    INC LR13 127 ;;
 row:
-    SET LR4 CR0 ; SET LR5 {{ cr.ochunks }} ;;
-    DEC LR4 1 ;;
+    SET LR4 LR11 ; SET LR5 {{ cr.ochunks }} ;;
 tile:
-    {{ loadcoef() }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ loadcoef() }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ loadcoef() }} ; SET LR6 LR1 ;;
-{% for c in range((k + 127) // 128) %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-{% set count = [128, k - c * 128] | min %}
-    DEC LR7 1 {% if count > 2 %}; INC LR8 {{ count - 3 }}{% endif %} ;;
-{% if count > 2 %}
-reduce_{{ c }}:
-    {{ step(true, '; BLT.S LR7 LR8 reduce_' ~ c) }}
-{% elif count == 2 %}
-    {{ step() }}
+    {{ coef() }} ; SET LR6 LR1 ; SET LR8 {{ cr.k }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ;;
+panel:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ; BLT.S LR9 LR8 full_panel ;;
+    B final_panel ;;
+full_panel:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 full_panel ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ; DEC LR8 128 ; B panel ;;
+{% if (k - 1) % 128 + 1 > 1 %}
+final_panel:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR12 final_panel ;;
+{% else %}
+final_panel:
 {% endif %}
-    {{ step(not loop.last) }}
-{% endfor %}
-    BEQ LR5 CR1 last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; DEC LR5 1 ; B tile ;;
-last:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ;;
-    BNE LR3 CR0 row ;;
+    {{ mac() }} ; BEQ LR5 CR1 last_tile ;;
+    {{ store(cr.full) }} ; DEC LR5 1 ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }} ; ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ; BLT.S CR1 LR3 row ;;
     HALT ;;

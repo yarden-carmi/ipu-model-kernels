@@ -59,6 +59,7 @@ ochunks = "ceil(n / 128)"
 start = "(in0_d1 - m) * ichunks"
 full = "ds(128)"
 tail = "ds(n - (ochunks - 1) * 128)"
+final_limit = "(k - 1) % 128 - 2"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ichunks", 128]
 [inputs.coeff]
@@ -78,4 +79,5 @@ ichunks = "CR10"
 ochunks = "CR11"
 m = "CR12"
 k = "CR13"
+final_limit = "CR14"
 [cases.default]
