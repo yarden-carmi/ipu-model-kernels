@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 28, 28])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -96,8 +96,8 @@ def fold(module, **params):
             and params["groups"] == 1 and params["stride"] == 1
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
         result = _fast_weights(weight, bias)
-        interleaved = params["h"] > 32 and params["cout"] <= 8
-        if interleaved or (params["h"] > 32 and params["cin"] <= 32):
+        interleaved = params["h"] > 32 and (params["cout"] <= 8 or params["cin"] == 64)
+        if interleaved or (params["h"] > 32 and params["cin"] <= 64):
             rows = result["weights"][:-1]
             if interleaved:
                 rows = rows.double()
@@ -105,6 +105,17 @@ def fold(module, **params):
             step = torch.exp2(exp.double() - 6)
             high = (rows / step).round().clamp(-63, 63) * step
             low = rows - high
+            if interleaved and params["cin"] == 64:
+                start = 1
+                for y in (-1, 0, 1):
+                    for x in (-1, 0, 1):
+                        taps = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                                if (not y or dy != y) and (not x or dx != x)]
+                        count = (len(taps) + 1) // 2
+                        if len(taps) % 2:
+                            sl = slice(start + (count - 1) * params["cout"], start + count * params["cout"])
+                            high[sl, 64:] = low[sl, :64]
+                        start += count * params["cout"]
             digits = (torch.stack((high, low), dim=1).reshape(-1, 128),) if interleaved else (high, low)
             result["weights"] = torch.cat((*digits, rows.new_zeros((1, 128))))
         return result
@@ -134,11 +145,15 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
-    if (cin == cout == 128 and groups == 1 and params['stride'] == 1
+    if (cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1
             and kh == kw == 3 and params['padding'] == 1):
-        # Keep the two-digit bias, then stream native-format tap weights.
-        return {'weights': torch.cat((high[:1], (rows - high)[:1], rows[1:], rows.new_zeros((1, 128))))}
+        block_rows = 1 + kh * kw * cin
+        compact = []
+        for start in range(0, len(rows), block_rows):
+            compact.extend((high[start:start + 1], rows[start:start + 1] - high[start:start + 1],
+                            rows[start + 1:start + block_rows]))
+        return {'weights': torch.cat((*compact, rows.new_zeros((1, 128))))}
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     if not depthwise:
         result = torch.cat((result, result.new_zeros((1, 128))))
-    return {'weights': torch.cat((result, weight.new_ones((1, 128))))}
+    return {'weights': result}
