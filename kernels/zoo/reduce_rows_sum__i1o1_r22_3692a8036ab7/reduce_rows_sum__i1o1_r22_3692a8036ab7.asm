@@ -1,18 +1,24 @@
-{% macro sum_chunk(ds) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR0 {{ ds }}.L
-{% endmacro %}
+{% macro sum_chunk(ds, agg) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; {{ agg }} LR0 {{ ds }}.L
+{%- endmacro %}
+{% macro load_chunk() %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1
+{%- endmacro %}
+{% macro store() %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.scalar }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+{%- endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 row:
-    SET LR3 CR0 ; MULT.RC.VE LR0 CR0 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR0 {{ cr.scalar }}.L ;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BEQ CR0 {{ cr.before_last }} last ;;
+    # Prime the cyclic slot. Each full chunk loads its successor.
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR3 CR1 ; BEQ CR0 {{ cr.before_last }} single ;;
+    {{ sum_chunk(cr.full, 'AGG.SUM.FIRST') }} ; {{ load_chunk() }} ; BEQ CR1 {{ cr.before_last }} last ;;
 chunk:
-    # Consume the current slot while the load replaces it with the next row.
-    {{ sum_chunk(cr.full) }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;
-    INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.loop_limit }} chunk ;;
+    {{ sum_chunk(cr.full, 'AGG.SUM') }} ; {{ load_chunk() }} ; INC LR3 1 ; BLT.S LR3 {{ cr.before_penultimate }} chunk ;;
 last:
-    {{ sum_chunk(cr.tail) }} ; INC LR1 1 ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.scalar }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.rows }} row ;;
+    {{ sum_chunk(cr.tail, 'AGG.SUM') }} ; {{ store() }} ;;
+next_row:
+    ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.last_row }} row ;;
     HALT ;;
+single:
+    {{ sum_chunk(cr.tail, 'AGG.SUM.FIRST') }} ; {{ store() }} ; BEQ CR0 CR0 next_row ;;
