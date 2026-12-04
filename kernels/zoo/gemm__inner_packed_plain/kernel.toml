@@ -63,7 +63,7 @@ default = 14
 [derived]
 pack = "128 // in0_d3"
 tiles = "ceil(in0_d2 / pack)"
-chunks = "ceil(k / 128)"
+prefix_blocks = "(k - 1) // 32"
 batchstride = "k * tiles"
 full = "ds(pack * in0_d3)"
 tail = "ds(((in0_d2 - 1) % pack + 1) * in0_d3)"
@@ -72,7 +72,7 @@ width = "128"
 shape = ["in0_d0 * in0_d1 * tiles", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (chunks + 1)", 128]
+shape = ["n * (2 + 2 * (prefix_blocks + 1))", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * tiles", 128]
 [abi]
@@ -86,4 +86,7 @@ full = "CR8"
 tail = "CR9"
 batchstride = "CR10"
 width = "CR11"
+n = "CR12"
+in0_d0 = "CR13"
+prefix_blocks = "CR14"
 [cases.default]

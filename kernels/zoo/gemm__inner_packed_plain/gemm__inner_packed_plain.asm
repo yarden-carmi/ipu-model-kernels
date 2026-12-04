@@ -1,38 +1,54 @@
-{% set chunks = (k + 127) // 128 %}
-    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR7 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
-batch:
-    SET LR11 CR0 ; SET LR12 CR0 ;;
-channel:
-    SET LR13 CR0 ;;
-tile:
-    LD.MULT R1 LR12 {{ cr.w }} ; ADD LR4 LR8 LR13 ;;
-    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR5 LR12 CR1 ;;
-{% for j in range(chunks) %}
-    LD.MULT R0 LR5 {{ cr.w }} ; SET LR3 CR0 ;;
-    INC LR5 1 ; DEC LR3 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
-    ADD LR4 LR4 {{ cr.tiles }} ;;
-{% set count = [128, k - j * 128] | min %}
-{% if count > 1 %}
-    SET LR6 CR0 ;;
-    INC LR6 {{ count - 2 }} ;;
-loop_{{ j }}:
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
-    ADD LR4 LR4 {{ cr.tiles }} ; BLT.S LR3 LR6 loop_{{ j }} ;;
+{# Two separately scaled digits per weight block; both use the same input row. #}
+{% set spatial = in0_d2 * in0_d3 %}
+{% set middle = k >= 256 and spatial > 1024 %}
+{% set fix = 22 if spatial <= 256 else (24 if k >= 256 else (26 if k >= 128 else 32)) %}
+{% set partial = in0_d2 % (128 // in0_d3) != 0 %}
+{% macro mac(lane, first=false) %}MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
+{% macro block(count, final=false) %}
+    INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ; SET LR1 CR0 ; SET LR2 {{ cr.width }} ;;
+    INC LR7 1 ; LD.MULT R1 LR7 {{ cr.w }} ; DEC LR1 1 ; DEC LR2 1 ;;
+{% for j in range(count) %}
+{% set dual = (j < 12 or j >= 18) if middle else j < fix %}
+{% set advance = not final or not loop.last %}
+    {{ mac('LR1') }} ; INC LR1 1 {% if not dual %}; INC LR2 1 {% if advance %}; ADD LR6 LR6 {{ cr.tiles }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %}{% endif %} ;;
+{% if dual %}
+    {{ mac('LR2') }} ; INC LR2 1 {% if advance %}; ADD LR6 LR6 {{ cr.tiles }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %}{% if not final and loop.last %} ; DEC LR14 1 ; BNE LR14 CR1 block_loop{% endif %} ;;
 {% endif %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
 {% endfor %}
-    INC LR13 1 ;;
-    BEQ LR13 {{ cr.tiles }} last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; B tile ;;
-last_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ;;
-    SET LR12 LR5 ; INC LR11 1 ; SET LR6 CR0 ;;
-    INC LR6 {{ n }} ;;
-    BLT.S LR11 LR6 channel ;;
-    ADD LR8 LR8 {{ cr.batchstride }} ; INC LR9 1 ; SET LR6 CR0 ;;
-    INC LR6 {{ in0_d0 }} ;;
-    BLT.S LR9 LR6 batch ;;
+{% if not final and not middle and fix < 32 %}
+    DEC LR14 1 ; BNE LR14 CR1 block_loop ;;
+{% endif %}
+{% endmacro %}
+{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR12 {{ cr.in0_d0 }} ;;
+    SET LR11 CR0 ;;
+batch:
+    SET LR8 {{ cr.n }} ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+feature:
+    SET LR10 LR11 ; SET LR13 {{ cr.tiles }} ;;
+pixel:
+    SET LR7 LR9 ; SET LR6 LR10 ; SET LR14 {{ cr.prefix_blocks }} ;;
+    INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+    {{ mac('CR1', true) }} ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+    {{ mac('CR1') }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+{% if k > 32 %}
+block_loop:
+    {{ block(32) }}
+{% endif %}
+    {{ block((k - 1) % 32 + 1, true) }}
+{% if partial %}
+    BEQ LR13 CR1 tail_store ;;
+{% endif %}
+    {{ store(cr.full) }} ;;
+    INC LR5 1 ; INC LR10 1 ; DEC LR13 1 ; BNE LR13 CR1 pixel ;;
+{% if partial %}
+    B next_feature ;;
+tail_store:
+    {{ store(cr.tail) }} ;;
+    INC LR5 1 ;;
+next_feature:
+{% endif %}
+    SET LR9 LR7 ; DEC LR8 1 ; BNE LR8 CR1 feature ;;
+    ADD LR11 LR11 {{ cr.batchstride }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
     HALT ;;
