@@ -1,100 +1,54 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
-
-[params.broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 262144
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 512
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 512
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 512
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 512
-
+[params]
+broadcast = {type = "str", choices = ["scalar"], default = "scalar"}
+const = {type = "int", min = 1, max = 1, default = 1}
+inner = {type = "int", min = 0, max = 1, default = 0}
+op = {type = "str", choices = ["mul"], default = "mul"}
+numel = {type = "int", min = 1, max = 2147483647, default = 32768}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+in0_d1 = {type = "int", min = 1, max = 65536, default = 8}
+in0_d2 = {type = "int", min = 2, max = 65536, multiple_of = 2, default = 64}
+in0_d3 = {type = "int", min = 64, max = 64, default = 64}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+out0_d1 = {type = "int", min = 1, max = 65536, default = 8}
+out0_d2 = {type = "int", min = 2, max = 65536, multiple_of = 2, default = 64}
+out0_d3 = {type = "int", min = 64, max = 64, default = 64}
 [inputs.in0]
-shape = ["planes * plane_rows", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 // 2", 128]
 [scratch.scalar]
 shape = [1, 128]
-
+[inputs.lut_exp2]
+shape = [5, 128]
 [derived]
-planes = "in0_d0 * in0_d1"
-ic = "ceil(in0_d2 / 128)"
-plane_rows = "ic"
-last = "(out0_d2 - 1) % 128 + 1"
-last_row = "planes * plane_rows - 1"
-penultimate = "last_row - 1"
-last_group = "planes - 1"
-last_chunk = "ic - 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_hi = "0x43012d41"
-fp_lo = "0x43010000"
-nx_scale = "0x00017c35"
-
+full = "ds(128)"
+fp_hi = "0x43012080"
+fp_lo = "0x43010080"
+nx_scale = "0x00017c00"
+batch_stride = "in0_d1 * in0_d2"
+half_rows = "in0_d2 // 2 - 1"
+penultimate = "in0_d2 // 2 - 2"
+batch_last = "in0_d0 - 1"
+channel_last = "in0_d1 - 1"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ic = "CR6"
-last_row = "CR7"
-penultimate = "CR8"
-last_group = "CR9"
-last_chunk = "CR10"
-ds_pair = "CR11"
-scalar = "CR12"
-fp_hi = "CR13"
-fp_lo = "CR14"
-nx_scale = "CR15"
-
+full = "CR6"
+fp_hi = "CR7"
+fp_lo = "CR8"
+nx_scale = "CR9"
+scalar = "CR10"
+batch_stride = "CR11"
+half_rows = "CR12"
+batch_last = "CR13"
+channel_last = "CR14"
+in0_d2 = "CR15"
+lut_exp2 = "LR10"
+penultimate = "LR11"
 [cases.default]
