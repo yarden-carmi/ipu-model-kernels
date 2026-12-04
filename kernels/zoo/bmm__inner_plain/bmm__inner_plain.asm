@@ -1,8 +1,8 @@
 {% if k <= 128 and 2 <= n <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
+    SET LR15 CR0 ; DEC LR2 1 ;;
 single_group:
-    SET LR4 {{ cr.rows_heads }}.H ; SET LR15 CR0 ;;
+    SET LR4 {{ cr.rows_heads }}.H ;;
 single_head:
     SET LR5 {{ cr.rows_heads }}.L ; SET LR11 {{ cr.n_limits }}.L ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     ADD LR10 LR11 CR1 ; DEC LR11 1 ; SUB LR9 LR15 CR1 ;;
@@ -123,9 +123,19 @@ store:
 
 {# Two complete K chunks and a one-element fringe, with next-row prefetch. #}
 three_head:
-    SET LR11 {{ cr.n_limits }}.L ; DEC LR2 1 ; SET LR6 LR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    SET LR11 {{ cr.n_limits }}.L ; SET LR8 LR1 ; SET LR9 LR1 ;;
+    DEC LR11 1 ;;
+    INC LR8 2 ; INC LR9 2 ; SUB LR10 LR15 CR1 ; LD.MULT R0 LR8 {{ cr.rhs_start }} ;;
+three_gather:
+    INC LR10 1 ; ADD LR9 LR9 {{ cr.strides }}.H ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; MULT.EE LR15 CR1 0 LR15 {{ cr.k_widths }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR10 {{ cr.n_limits }}.H ; BLT.S LR10 LR11 three_gather ;;
+    INC LR10 1 ; MULT.EE LR15 CR1 0 LR15 {{ cr.k_widths }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR10 {{ cr.n_limits }}.H ; ACTIVATE.QUANTIZE identity {{ cr.widths }}.H {{ cr.qf_in1 }}.L {{ cr.panel }} LR15 ;;
+    SET LR11 {{ cr.n_limits }}.L ; DEC LR2 1 ; SET LR6 LR0 ;;
     ADD LR10 LR11 CR1 ; DEC LR11 1 ; SUB LR9 LR15 CR1 ;;
 three_row:
+    SET LR8 LR0 ;;
+    INC LR8 2 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR15 {{ cr.panel }} LR15 ;;
+    MULT.RC.VE LR15 LR15 0 LR15 {{ cr.k_widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     SET LR8 LR1 ; INC LR2 1 ; DEC LR5 1 ; LD.MULT.CYCLIC LR1 {{ cr.rhs_start }} LR15 ;;
 {% macro three_dot(half, first, last=false) %}
     MULT.RC.VV LR15 R0 0 LR15 {{ cr.k_widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} {{ 'LR10' if last else 'LR9' }} {{ cr.k_widths }}.{{ half }} ; {{ 'SUB LR9 LR15 CR1' if last else 'INC LR9 1' }}
@@ -137,19 +147,14 @@ three_{{ tag }}:
 {% macro three_next(first=false) %}
     INC LR6 1 ; {{ 'ADD LR7 LR1 CR1' if first else 'INC LR7 1' }} ; LD.MULT R0 LR6 {{ cr.in0 }}
 {%- endmacro %}
-    {{ three_columns('first', 'L', true) }}
-    {{ three_dot('L', true, true) }} ; {{ three_next(true) }} ;;
+    {{ three_columns('first', 'L') }}
+    {{ three_dot('L', false, true) }} ; {{ three_next(true) }} ;;
     SET LR8 LR7 ; LD.MULT.CYCLIC LR7 {{ cr.rhs_start }} LR15 ;;
     {{ three_columns('second', 'L') }}
-    {{ three_dot('L', false, true) }} ; {{ three_next() }} ;;
-    SET LR8 LR7 ; LD.MULT.CYCLIC LR7 {{ cr.rhs_start }} LR15 ; BEQ LR5 CR0 three_last ;;
-    {{ three_columns('tail', 'H') }}
-    {{ three_dot('H', false, true) }} ; ADD LR6 LR0 {{ cr.strides }}.L ; ADD LR0 LR0 {{ cr.strides }}.L ; LD.MULT R0 LR0 {{ cr.in0 }} ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B three_row ;;
-    {{ three_columns('last', 'H') }}
-    {{ three_dot('H', false, true) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    ADD LR0 LR0 {{ cr.strides }}.L ; ADD LR1 LR8 {{ cr.strides }}.H ; INC LR2 1 ;;
-    DEC LR1 2 ; DEC LR4 1 ; BGT.S LR4 CR1 head ;;
+    {{ three_dot('L', false, true) }} ; ADD LR6 LR0 {{ cr.strides }}.L ; ADD LR0 LR0 {{ cr.strides }}.L ;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BGT.S LR5 CR0 three_row ;;
+    ADD LR1 LR8 {{ cr.strides }}.H ; INC LR2 1 ;;
+    DEC LR1 1 ; DEC LR4 1 ; BGT.S LR4 CR1 head ;;
     ADD LR0 LR0 {{ cr.a_gap }} ; ADD LR1 LR1 {{ cr.b_gap }} ; DEC LR3 1 ; BGT.S LR3 CR1 group ;;
     HALT ;;
 full:
