@@ -71,4 +71,4 @@ def fold(module, **params):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128), torch.full((128,), 8.0), torch.full((128,), 0.1875), torch.full((128,), 4.1875)))}
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
