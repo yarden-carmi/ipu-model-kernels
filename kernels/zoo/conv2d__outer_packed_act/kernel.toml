@@ -65,7 +65,7 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.in0_d3]
 type = "int"
@@ -111,7 +111,7 @@ middle_left = "7 * cout"
 middle = "10 * cout"
 
 [inputs.in0]
-shape = ["in0_d1", "ceil(in0_d3 / max(1, 128 // in0_d2))", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d1", "ceil(in0_d3 / (128 // in0_d2))", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]

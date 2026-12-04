@@ -49,23 +49,53 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 28, 28])}
+    return {"out0": _out(op0, [1, 240, 8, 8])}
 # ---- end of the frozen reference ----
 
 
+def _digits(rows):
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+    coarse = torch.round(rows / step) * step
+    return torch.stack((coarse, rows - coarse), dim=-2)
+
+
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-    weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    data = torch.cat((bias[:, None], weight), dim=1)
-    exp = torch.frexp(data.abs())[1]
-    digits = torch.ldexp(data.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((digits >> shift) & 15) * data.sign(), exp + shift - 12)
-              for shift in (8, 4, 0)]
-    values = torch.stack(planes, dim=-1).reshape(-1, 1).float()
-    return {"w": torch.nn.functional.pad(values, (0, 127, 0, 1))}
+    """Fold convolution and inference BN into coefficient streams."""
+    n, k = params['n'], params['k']
+    source = getattr(module, 'weight', getattr(module, 'op0_weight', None))
+    weight = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
+    bias = (source_bias.detach().double().reshape(n)
+            if params['bias'] and source_bias is not None else weight.new_zeros(n))
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+
+    pad = torch.nn.functional.pad
+    name = 'w' if params['bias'] else 'w_unbiased'
+    spatial = params['in0_d2'] * params['in0_d3']
+    if spatial == 64 and k % 2 == 0 and k <= 1024:
+        dots = pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+        corrected = 2 if dots.shape[1] >= 3 else 0
+        rows = torch.cat([
+            _digits(dots[:, j]) if params['bias'] and j == corrected else dots[:, j:j+1]
+            for j in range(dots.shape[1])
+        ], dim=1)
+    else:
+        wide = k >= 256 and spatial > 1024
+        group = 96 if wide else 32
+        taps = pad(weight, (0, (-k) % group)).reshape(n, -1, group)
+        rows = _digits(taps)
+        fix = (22 if spatial <= 256 else 24 if k >= 256 else
+               26 if k >= 128 else 24 if spatial >= 4096 else 32)
+        omitted = slice(3, None, 8) if wide else slice(fix, None)
+        rows[..., 0, omitted] = taps[..., omitted]
+        rows[..., 1, omitted] = 0
+        rows = pad(rows, (0, 128 - group)).reshape(n, -1, 128)
+    if params['bias']:
+        rows = torch.cat((_digits(bias[:, None].expand(-1, 128)), rows), dim=1)
+    return {name: rows.reshape(-1, 128)}

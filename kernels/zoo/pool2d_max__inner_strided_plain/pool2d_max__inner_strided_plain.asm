@@ -4,65 +4,38 @@
 {% else %}{% set ds = cr['ds' ~ (2 * ((count - 1) // 2) + 1) ~ (2 * ((count - 1) // 2) + 2)] ~ ('.L' if count % 2 else '.H') %}{% endif %}
     MULT.RC.VE {{ index }} CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR5 {{ ds }}
 {% endmacro %}
+{# For seam windows, reduce the two valid fragments from separate cyclic slots. #}
 {% macro vertical(name, left, right=0) %}
 {{ name }}:
-    LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; {% if right %}SET LR12 LR9 {% else %}SET LR12 LR11 {% endif %} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; {% if right %}SET LR15 LR9 {% else %}SET LR12 LR11 {% endif %} ;;
 {% if right %}
-    SUB LR12 LR12 LR4 ;;
-    INC LR12 {{ in0_d3 }} ;;
-    {{ reduce('LR0', left, true) }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR10 ; BGE.S LR9 LR11 {{ name }}_tail ;;
-{% for i in range(k - 1) %}
-    {{ reduce('LR10', right) }} ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; INC LR9 {{ segments * in0_d3 }} ;;
-    {{ reduce('LR0', left) }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR10 ; INC LR12 {{ segments * in0_d3 }} ; BGE.S LR9 LR11 {{ name }}_tail ;;
-{% endfor %}
+    INC LR15 1 ;;
+    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; BGE.S LR9 LR11 {{ name }}_tail ;;
+{{ name }}_loop:
+    {{ reduce('LR10', right) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ;;
+    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR10 ; INC LR15 {{ segments }} ; BLT.S LR9 LR11 {{ name }}_loop ;;
 {{ name }}_tail:
     {{ reduce('LR10', right) }} ; B pixel_done ;;
 {% else %}
-    DEC LR12 {{ segments * in0_d3 }} ; BGE.S LR9 LR11 {{ name }}_single ;;
-    {{ reduce('LR0', left, true) }} ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; INC LR9 {{ segments * in0_d3 }} ; BGE.S LR9 LR12 {{ name }}_tail ;;
-{% for i in range(k - 2) %}
-    {{ reduce('LR0', left) }} ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; INC LR9 {{ segments * in0_d3 }} ; BGE.S LR9 LR12 {{ name }}_tail ;;
-{% endfor %}
+    DEC LR12 {{ segments }} ; BGE.S LR9 LR11 {{ name }}_single ;;
+    {{ reduce('LR4', left, true) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BGE.S LR9 LR12 {{ name }}_tail ;;
+{{ name }}_loop:
+    {{ reduce('LR4', left) }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BLT.S LR9 LR12 {{ name }}_loop ;;
 {{ name }}_tail:
-    {{ reduce('LR0', left) }} ; B pixel_done ;;
+    {{ reduce('LR4', left) }} ; B pixel_done ;;
 {{ name }}_single:
-    {{ reduce('LR0', left, true) }} ; B pixel_done ;;
+    {{ reduce('LR4', left, true) }} ; B pixel_done ;;
 {% endif %}
 {% endmacro %}
+
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 {{ cr.block }} ;;
     INC LR8 {{ ((h if h < k - padding else k - padding) - 1) * segments }} ;;
 row:
-    SET LR2 LR7 ; SET LR3 CR0 ; SET LR9 CR1 ;;
-    SET LR11 LR8 ; SET LR12 CR0 ;;
-    INC LR11 {{ segments - 1 }} ;;
-    INC LR12 {{ in0_d3 - 1 }} ;;
-stage_row:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ;;
-stage_shift:
-    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ;;
-    INC LR3 1 ; INC LR4 1 ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; BLT.S LR4 LR12 stage_shift ;;
-    INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR11 stage_row ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ;;
 pixel:
-    SET LR9 LR3 ; SUB LR11 LR8 LR7 ; SET LR12 LR2 ;;
-    ADD LR11 LR11 LR3 ;;
-    ADD LR9 LR9 LR9 ;;
-    ADD LR15 LR9 LR9 ;;
-    ADD LR9 LR15 LR15 ;;
-    ADD LR9 LR9 LR9 ;;
-    ADD LR9 LR9 LR9 ;;
-    SUB LR9 LR9 LR15 ;;
-    ADD LR11 LR11 LR11 ;;
-    ADD LR15 LR11 LR11 ;;
-    ADD LR11 LR15 LR15 ;;
-    ADD LR11 LR11 LR11 ;;
-    ADD LR11 LR11 LR11 ;;
-    SUB LR11 LR11 LR15 ;;
-    ADD LR9 LR9 LR4 ; ADD LR11 LR11 LR4 ;;
+    ADD LR9 LR7 LR3 ; ADD LR11 LR8 LR3 ; SET LR12 LR2 ;;
 {% if padding %}
     DEC LR12 {{ padding }} ;;
     BLT.S LR12 CR0 left_edge ;;
@@ -107,6 +80,7 @@ clipped:
 {% for n in range(1, k) %}
 {{ vertical('clipped_' ~ n, n) }}
 {% endfor %}
+
 pixel_done:
     INC LR2 1 ; INC LR5 1 ;;
     BEQ LR5 {{ cr.block }} store_full ;;

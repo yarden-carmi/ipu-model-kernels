@@ -53,27 +53,11 @@ row2:
     {{ max2('LR0', true) }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR3 ;;
     {{ max2('LR4') }} ; INC LR1 2 ; INC LR6 2 ;;
     {{ max2('LR3') }} ;;
-    {{ max2('LR5') }} ; ACTIVATE.QUANTIZE identity {{ cr.wide }}.L {{ cr.qf_in0 }}.L {{ cr.stage }} LR0 ;;
+    {{ max2('LR5') }} ; ACTIVATE.QUANTIZE identity {{ cr.wide }}.L {{ cr.qf_out0 }}.L {{ cr.stage }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.stage }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.wide }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 on off LR0 ; ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.pooled }} LR2 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.wide }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 on off LR0 ; ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
     BLT.S LR2 {{ cr.rows }} row2 ;;
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
-    SET LR11 CR0 ; SET LR12 CR0 ; SET LR15 {{ cr.groups }} ;;
-transpose_group:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
-transpose_pixel:
-    SUB LR1 LR8 LR15 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.pooled }} LR11 ; ADD LR1 LR1 LR15 ; SET LR10 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR1 {{ cr.pooled }} LR11 ; ADD LR1 LR1 LR15 ; INC LR10 1 ;;
-{% if out0_d1 > 1 %}
-transpose_channel:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR1 {{ cr.pooled }} LR11 ; ADD LR1 LR1 LR15 ; ADDBI LRD6 1 ; INC LR10 1 ; BLT.S LR10 {{ cr.channel_last }} transpose_channel ;;
-{% endif %}
-    ACTIVATE.QUANTIZE identity {{ cr.channel_valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; ADDBI LRD4 1 ; INC LR9 1 ;;
-    INC LR2 1 ; BLT.S LR9 {{ cr.width }} transpose_pixel ;;
-    INC LR8 1 ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.groups }} transpose_group ;;
     HALT ;;
 {% else %}
 {% set counts = [cr.single, cr.pair, cr.triple] %}
