@@ -53,66 +53,33 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold row-dot panels or packed spatial channel diagonals."""
     n, k = params['n'], params['k']
-    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weights = source.detach().double().reshape(n, k)
+    weights = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double().reshape(n, k)
     source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
     bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
     if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weights = weights * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if not params['bias']:
-        bias = weights.new_zeros(n)
-
-    blocks = (n + 127) // 128
-    if (params['m'] == 1 and params['in0_d0'] * params['in0_d2'] * params['in0_d3'] == 1
-            and k == params['in0_d1']):
-        chunks = (k + 127) // 128
-        panels = torch.nn.functional.pad(weights, (0, chunks * 128 - k)).reshape(n, chunks, 128)
-        packed = []
-        for start in range(0, n, 128):
-            end = min(start + 128, n)
-            b = torch.nn.functional.pad(bias[start:end], (0, 128 - end + start))
-            packed.extend((b.reshape(1, 128), panels[start:end].reshape(-1, 128)))
-        rows = torch.cat(packed)
+    if k <= 32 and params['m'] > 1:
+        # Two broadcast bias rows, then two rows of lane-indexed weights.
+        b = bias[:, None, None].expand(n, 1, 128)
+        w = torch.nn.functional.pad(weights, (0, 128 - k))[:, None, :]
+        rows = torch.cat((b, w), dim=1)
     else:
-        width = params['in0_d3']
-        pack = min(4, 128 // width)
-        packed = []
-        for o in range(0, n, pack):
-            b = weights.new_zeros((1, 128))
-            for g in range(min(pack, n - o)):
-                b[0, g * width:(g + 1) * width] = bias[o + g]
-            _, exponent = torch.frexp(b.abs().amax())
-            step = torch.ldexp(torch.ones_like(b), exponent - 4)
-            high = torch.round(b / step) * step
-            packed.extend((high, b - high))
-            for i in range(0, k, pack):
-                for shift in range(1 - pack, pack):
-                    row = weights.new_zeros((1, 128))
-                    for g in range(min(pack, n - o)):
-                        source = g + shift
-                        if 0 <= source < min(pack, k - i):
-                            row[0, g * width:(g + 1) * width] = weights[o + g, i + source]
-                    _, exponent = torch.frexp(row.abs().amax())
-                    step = torch.ldexp(torch.ones_like(row), exponent - 4)
-                    high = torch.round(row / step) * step
-                    packed.extend((high, row - high))
-        return {'coeff': torch.cat(packed)}
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
+        rows = torch.cat((bias[:, None], weights), dim=1).reshape(-1, 1).expand(-1, 128)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 4)
     high = torch.round(rows / step) * step
     return {'coeff': torch.stack((high, rows - high), dim=-2).reshape(-1, 128)}
