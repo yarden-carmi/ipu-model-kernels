@@ -3,7 +3,7 @@ op = "conv2d_builtin"
 formats = ["e1", "e2"]
 
 [params]
-act_out0 = {type = "str", choices = ["identity", "relu", "relu6"], default = "relu"}
+act_out0 = {type = "str", choices = ["relu"], default = "relu"}
 bias = {type = "bool", default = true}
 cin = {type = "int", min = 1, max = 512, default = 64}
 cout = {type = "int", min = 1, max = 512, default = 64}

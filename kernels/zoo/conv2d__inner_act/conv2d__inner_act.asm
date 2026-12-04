@@ -112,6 +112,7 @@ ic:
  LD.MULT R0 LR5 {{ cr.weights }} ; SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
  INC LR5 1 ; INC LR11 128 ; INC LR9 {{ kh }} ;;
 {% if split %}
+ {# Interior windows need no per-tap vertical bounds checks. #}
  BLT.S LR6 CR0 ky ;;
  SET LR12 LR6 ;;
  INC LR12 {{ kh }} ;;
@@ -155,9 +156,9 @@ ky:
  {% if x == 0 %}
  LD.MULT.CYCLIC LR7 {{ cr.windows }} LR0 ; SET LR12 CR0 ;;
  {% endif %}
-  LD.MULT.CYCLIC LR7 {{ cr.windows }} LR13 ; INC LR7 1{% if x == 0 %} ; INC LR12 {{ 64 - (padding + 1) // 2 }}{% elif (x - padding) % 2 == 0 %} ; INC LR12 1{% endif %} ;;
- {# Overlap the last digit with the next tap's first chunk, as in the
-    fork. The multiply still reads the current pair of cyclic slots. #}
+ LD.MULT.CYCLIC LR7 {{ cr.windows }} LR13 ; INC LR7 1{% if x == 0 %} ; INC LR12 {{ 64 - (padding + 1) // 2 }}{% elif (x - padding) % 2 == 0 %} ; INC LR12 1{% endif %} ;;
+ {# The third multiply consumes the old slots while the next tap's
+    first chunk is loaded. Its cyclic start moves only every other tap. #}
  {% set prefetch = ' ; LD.MULT.CYCLIC LR7 ' ~ cr.windows ~ ' LR0' if x + 1 < kw else '' %}
  {{ digits('LR12', ' ; INC LR7 1', prefetch) }}
 {% else %}
@@ -181,17 +182,9 @@ ky:
 first_only:
  {{ taps(true, false) }}
 {% else %}
-  {{ taps(true, false) }}
+ {{ taps(true, false) }}
 {% endif %}
-{% if not split %}
  BEQ LR0 CR0 next_ky ;;
-{% endif %}
-{% if split %}
-next_ky:
- INC LR6 1 ; DEC LR9 1 ;;
- BLT.S LR0 LR9 ky ;;
- B finished_ky ;;
-{% endif %}
 first_invalid:
 {% if pack == 2 %}
  BLT.S LR12 CR0 skip_ky ;;
@@ -201,14 +194,11 @@ first_invalid:
 skip_ky:
 {% endif %}
  INC LR7 {{ pitch }} ; INC LR10 {{ kw }} ; INC LR11 {{ kw }} ;;
-{% if split %}
- B next_ky ;;
-{% else %}
 next_ky:
  INC LR6 1 ; DEC LR9 1 ;;
  BLT.S LR0 LR9 ky ;;
-{% endif %}
 {% if split %}
+ B finished_ky ;;
 fast_ky:
 {% for y in range(kh) %}
  {{ taps(true, false) }}
