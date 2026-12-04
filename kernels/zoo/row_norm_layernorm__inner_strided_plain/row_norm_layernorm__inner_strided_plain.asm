@@ -61,15 +61,15 @@ row_loop:
  SET LR8 {{ cr.N }} ;;
  SUB LR8 LR8 LR12 ;;
  SET LR9 CR0 ; SET LR14 CR0 ;;
-  INC LR14 128 ;;
+ INC LR14 128 ;;
 gather_row_div:
  BLT.S LR8 LR14 gather_row_ready ;;
  SUB LR8 LR8 LR14 ; INC LR9 1 ;;
  B gather_row_div ;;
 gather_row_ready:
- {% if rows % 128 %} DEC LR14 {{ rows % 128 }} ;; {% endif %}
  SET LR6 CR0 ; SET LR7 LR13 ;;
  INC LR6 64 ; INC LR7 1 ;;
+ {% if rows % 128 %}DEC LR14 {{ rows % 128 }} ;;{% endif %}
  SET LR10 LR9 ; SET LR11 LR8 ;;
 gather_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
@@ -77,15 +77,13 @@ gather_chunk:
 gather_element:
   MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ; INC LR10 {{ rows // 128 }}{% if rows % 128 %} ; BLT.S LR11 LR14 gather_no_carry{% endif %} ;;
   {% if rows % 128 %}
-  INC LR10 1 ; DEC LR11 128 ;;
+  DEC LR11 128 ; INC LR10 1 ;;
 gather_no_carry:
   {% endif %}
-  BNE LR3 CR0 gather_element ; LD.MULT R0 LR10 {{ cr.in0 }} ; DEC LR3 1 ; ADDBI LRD4 1{% if rows % 128 %} ; INC LR11 {{ rows % 128 }}{% endif %} ;;
+  BNE LR3 CR0 gather_element ; DEC LR3 1 ; ADDBI LRD4 1{% if rows % 128 %} ; INC LR11 {{ rows % 128 }}{% endif %} ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
  MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ; INC LR10 {{ rows // 128 }} ;;
- INC LR11 {{ rows % 128 }} ;;
- {% if rows % 128 %}
-  DEC LR11 {{ rows % 128 }} ;;
-  BLT.S LR11 LR14 gather_final_no_carry ; INC LR11 {{ rows % 128 }} ;;
+  {% if rows % 128 %}
+  INC LR11 {{ rows % 128 }} ; BLT.S LR11 LR14 gather_final_no_carry ;;
   DEC LR11 128 ; INC LR10 1 ;;
  gather_final_no_carry:
  {% endif %}
