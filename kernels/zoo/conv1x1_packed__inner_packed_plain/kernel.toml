@@ -1,0 +1,106 @@
+[kernel]
+op = "conv1x1_packed"
+formats = ["e2"]
+
+[params.cin]
+type = "int"
+min = 1
+max = 127
+default = 48
+[params.cout]
+type = "int"
+min = 1
+max = 65536
+default = 768
+[params.h]
+type = "int"
+min = 2
+max = 4096
+multiple_of = 2
+default = 16
+[params.w]
+type = "int"
+min = 1
+max = 64
+default = 16
+[params.s]
+type = "int"
+min = 1
+max = 32
+default = 4
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 1024
+default = 48
+[params.in0_d2]
+type = "int"
+min = 2
+max = 4096
+multiple_of = 2
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 768
+[params.out0_d2]
+type = "int"
+min = 2
+max = 4096
+multiple_of = 2
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 16
+
+[derived]
+tiles = "in0_d2 // 2"
+input_rows = "in0_d0 * in0_d1 * tiles"
+output_rows = "out0_d0 * out0_d1 * tiles"
+weight_rows = "out0_d1 * 2"
+batch_input = "in0_d1 * tiles"
+full = "ds(128)"
+active = "ds(2 * out0_d3)"
+
+[inputs.in0]
+shape = ["input_rows", 128]
+range = [-2, 2]
+[inputs.weights]
+shape = ["weight_rows", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["output_rows", 128]
+
+[abi]
+in0 = "CR2"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+tiles = "CR7"
+cin = "CR8"
+out0_d1 = "CR9"
+in0_d0 = "CR10"
+batch_input = "CR11"
+full = "CR14"
+active = "CR15"
+
+[cases.default]
