@@ -8,6 +8,10 @@
  SET {{ reg }} CR0 ;;
  {% if n %}INC {{ reg }} {{ n }} ;;{% endif %}
 {% endmacro %}
+{% macro add_const(reg,n) %}
+ {% for i in range(n // 255) %}INC {{ reg }} 255 ;;{% endfor %}
+ {% if n % 255 %}INC {{ reg }} {{ n % 255 }} ;;{% endif %}
+{% endmacro %}
 {% macro scalar(op='ADD',first=false,imm='CR1',fmt=q) %}
  MULT.VE LR0 {{ imm }} 0 LR0 {{ full }} {{ fmt }} ; ACC.{{ op }}{% if first %}.FIRST{% endif %}
 {% endmacro %}
@@ -41,6 +45,40 @@
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 {% endmacro %}
+ {# Gather each logical patch into a channel-major scratch row. #}
+ SET LR1 CR0 ; SET LR3 CR0 ; SET LR6 CR0 ;;
+ INC LR1 {{ 32 + 2 * chunks }} ;;
+ SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+ INC LR9 {{ in0_d3 // 4 }} ; INC LR10 {{ in0_d2 }} ;;
+ {{ add_const('LR11', 4 * channels) }}
+ gather_batch:
+ SET LR4 CR0 ;;
+ gather_y:
+ SET LR0 LR6 ; SET LR5 CR0 ;;
+ gather_x:
+ SET LR2 LR0 ;;
+ {% for chunk in range(chunks) %}
+ {% set count = [128, channels - chunk * 128] | min %}
+ SET LR8 CR0 ; SET LR7 CR0 ;;
+ DEC LR8 1 ;;
+ {% if count > 1 %}
+ {% if count > 3 %}INC LR7 {{ count - 3 }} ;;{% elif count == 2 %}DEC LR7 1 ;;{% endif %}
+ {% endif %}
+ LD.MULT R0 LR2 {{ cr.in0 }} ;;
+ {% if count > 1 %}
+ gather_channel_{{ chunk }}:
+ MULT.EE LR4 CR1 0 LR3 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; INC LR2 1 ; INC LR8 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S LR8 LR7 gather_channel_{{ chunk }} ;;
+ {% endif %}
+ MULT.EE LR4 CR1 0 LR3 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; INC LR2 1 ; INC LR8 1 ;;
+ ACTIVATE.QUANTIZE identity {{ chunk_ds(chunk) }} {{ iq }} {{ cr.tmp }} LR1 ;;
+ INC LR1 1 ;;
+ {% endfor %}
+ {{ add_const('LR0', 4 * channels) }} INC LR5 1 ;;
+ BLT.S LR5 LR9 gather_x ;;
+ INC LR4 1 ;;
+ BLT.S LR4 LR10 gather_y ;;
+ {{ add_const('LR6', channels) }}
+ BLT.S LR6 LR11 gather_batch ;;
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
@@ -53,17 +91,19 @@
  INC LR15 32 ; INC LR14 9 ; SET LR12 CR0 ;;
  {# Patches view: logical (batch, patch) reads pixel batch + patch * out0_d0. #}
  batch_loop:
- SET LR7 LR13 ; ADD LR12 LR12 {{ cr.batch_words }} ;;
+ SET LR7 LR13 ;;
+ INC LR7 {{ 32 + 2 * chunks }} ;;
+ {{ add_const('LR12', out0_d1 * chunks) }}
 row_loop:
- SET LR5 LR7 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ SET LR5 LR7 ; LD.MULT R0 LR5 {{ cr.tmp }} ;;
  {% for i in range(chunks) %}
- MULT.VE LR0 CR1 0 LR0 {{ chunk_ds(i) }} {{ iq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ chunk_ds(i) }}{% if not loop.last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ chunk_ds(i) }} {{ iq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ chunk_ds(i) }}{% if not loop.last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.tmp }}{% endif %} ;;
  {% endfor %}
  {{ average() }}{{ save(27,3) }}
  SET LR5 LR7 ; SET LR9 LR15 ;;
  {{ load_parts(27) }}
  {% for i in range(chunks) %}
- LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ LD.MULT R0 LR5 {{ cr.tmp }} ;;
  {{ scalar(first=true,fmt=iq) }} ;;
  {% for slot in slots %}
  MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
@@ -130,9 +170,9 @@ row_loop:
  {% endfor %}
  {% if not loop.last %}INC LR5 1 ; INC LR11 1 ;;{% endif %}
  {% endfor %}
- INC LR2 {{ chunks }} ; INC LR7 {{ chunks * out0_d0 }} ;;
+ INC LR2 {{ chunks }} ; INC LR7 {{ chunks }} ;;
  BLT.S LR2 LR12 row_loop ;;
- INC LR13 {{ chunks }} ; SET LR6 CR0 ;;
- INC LR6 {{ chunks * out0_d0 }} ;;
+ {{ add_const('LR13', chunks * out0_d1) }} SET LR6 CR0 ;;
+ {{ add_const('LR6', chunks * out0_d1 * out0_d0) }}
  BLT.S LR13 LR6 batch_loop ;;
  HALT ;;
