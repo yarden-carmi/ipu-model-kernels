@@ -85,6 +85,7 @@ def fold(module, **params):
         packed[:, 0] = hi[:, 0]
         packed[:, 1] = values[:, 0] - hi[:, 0]
         begin = 2
+        native = packed.copy()
         for pair in range(5):
             vals = np.zeros((cout, 128))
             for tap in range(2 * pair, min(9, 2 * pair + 2)):
@@ -98,23 +99,31 @@ def fold(module, **params):
                 row_exp = np.frexp(np.max(np.abs(vals), axis=-1, keepdims=True))[1]
                 quantum = np.exp2(np.maximum(exponents, row_exp - 2) - 6.)
                 coarse = np.sign(vals) * np.floor(np.abs(vals) / quantum + .5) * quantum
+            quantum = delta / 2
+            fine = np.sign(vals) * np.minimum(np.floor(np.abs(vals) / quantum + .5), 127) * quantum
+            native[0, begin:begin+cout] = fine
             packed[0, begin:begin+cout] = coarse
             if pair < 4:
                 packed[0, begin+cout:begin+2*cout] = vals - coarse
+                native[0, begin+cout:begin+2*cout] = vals - fine
                 begin += 2 * cout
             else:
                 # The ninth tap uses the same input pixel in both halves,
                 # so its coarse weights and residual fit in one dot product.
                 packed[0, begin:begin+cout, 64:] = (vals - coarse)[:, :64]
-        return {"weights": packed}
+        # The e1 and e2 paths skip different residual blocks. Keep the
+        # paired matrices contiguous so the hot loop only advances a row pointer.
+        end = 2 + 9 * cout
+        return {"weights": np.concatenate((native[:, :end], packed[:, :end+1]), axis=1)}
     if 2 <= cin <= 64 and cout <= 64:
         # Use otherwise padded output lanes for the scaled weight residual.
         end = 2 + kh * kw * cin
-        packed = np.zeros((1, 2 * (1 + kh * kw * cin), 128), dtype=values.dtype)
+        packed = np.zeros((1, 2 * (1 + kh * kw * cin) + 3, 128), dtype=values.dtype)
         packed[:, 0] = hi[:, 0]
         packed[:, 1] = values[:, 0] - hi[:, 0]
         packed[:, 2:end, :64] = hi[:, 1:, :64]
         packed[:, 2:end, 64:] = 32 * (values[:, 1:, :64] - hi[:, 1:, :64])
         packed[:, end] = 1 / 32
         return {"weights": packed}
-    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
+    unpacked = np.stack((hi, values - hi), axis=-2).reshape(-1, 128)
+    return {"weights": np.pad(unpacked, ((0, 3 * blocks), (0, 0))).reshape(blocks, -1, 128)}
