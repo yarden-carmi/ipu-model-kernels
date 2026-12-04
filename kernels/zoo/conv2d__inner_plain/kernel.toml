@@ -4,18 +4,17 @@ formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
-default = false
+default = true
 [params.cin]
 type = "int"
 min = 1
 max = 1024
-default = 3
+default = 64
 [params.cout]
 type = "int"
-min = 128
+min = 1
 max = 1024
-multiple_of = 128
-default = 384
+default = 64
 [params.groups]
 type = "int"
 min = 1
@@ -23,36 +22,32 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 32
-max = 1024
-multiple_of = 32
-default = 224
+min = 8
+max = 512
+multiple_of = 8
+default = 8
 [params.w]
 type = "int"
-min = 32
-max = 256
-multiple_of = 32
-default = 224
+min = 8
+max = 128
+multiple_of = 8
+default = 8
 [params.kh]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [3]
+default = 3
 [params.kw]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [3]
+default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+choices = [1]
+default = 1
 [params.stride]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [1, 2]
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -62,19 +57,19 @@ default = 1
 type = "int"
 min = 1
 max = 1024
-default = 3
+default = 64
 [params.in0_d2]
 type = "int"
-min = 32
-max = 1024
-multiple_of = 32
-default = 224
+min = 8
+max = 512
+multiple_of = 8
+default = 8
 [params.in0_d3]
 type = "int"
-min = 32
-max = 256
-multiple_of = 32
-default = 224
+min = 8
+max = 128
+multiple_of = 8
+default = 8
 [params.out0_d0]
 type = "int"
 min = 1
@@ -82,51 +77,64 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 2
-max = 1025
-default = 50
+min = 1
+max = 1024
+default = 64
 [params.out0_d2]
 type = "int"
-min = 128
-max = 1024
-multiple_of = 128
-default = 384
+min = 1
+max = 514
+default = 8
+[params.out0_d3]
+type = "int"
+min = 1
+max = 130
+default = 8
 
 [derived]
-blocks = "out0_d2 / 128"
-rowwidth = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * rowwidth"
-blocksize = "1 + kh * kw * in0_d1"
-ow = "(w - kw) / stride + 1"
-oh = "(h - kh) / stride + 1"
-ystep = "stride * rowwidth"
+weight_rows = "out0_d1 * (1 + ceil(9 * in0_d1 / 128))"
+input_rows = "in0_d2 * in0_d1"
 full = "ds(128)"
+width = "ds(out0_d3)"
+y_end = "out0_d2 * stride"
+panels = "9 * in0_d1 // 128"
+tiles = "out0_d2"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * rowwidth", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["blocks", "blocksize", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = [4, 128]
+range = [0, 1]
+[scratch.patches]
+shape = ["9 * in0_d1", 128]
+[scratch.parity]
+shape = ["stride * input_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * blocks", 128]
+shape = ["out0_d1 * tiles", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-in0_d1 = "CR7"
-blocks = "CR8"
-plane = "CR9"
+out0 = "CR3"
+weights = "CR4"
+masks = "CR5"
+patches = "CR6"
+parity = "CR7"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
 full = "CR10"
-blocksize = "CR11"
-rowwidth = "CR12"
-ow = "CR13"
-oh = "CR14"
-ystep = "CR15"
+width = "CR11"
+in0_d1 = "CR12"
+in0_d2 = "CR13"
+weight_rows = "CR14"
+y_end = "CR15"
+input_rows = "LR14"
+tiles = "LR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+
 [cases.default]

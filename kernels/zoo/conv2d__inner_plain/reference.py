@@ -49,28 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [32, 32])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 49, 384], [18816, 1, 49], 0)], 1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 50, 384])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    if cin <= 32:
-        rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-            0, 3, 2, 4, 1
-        ).reshape(blocks, kh * kw * cin, 128)
-    else:
-        rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-            0, 3, 4, 2, 1
-        ).reshape(blocks, kh * kw * cin, 128)
-    rows[:, 0] = module.op1_class_embedding.reshape(blocks, 128)
-    return {"weights": rows}
+    weight = module.weight.detach()
+    channels = weight.shape[0]
+    taps = weight.permute(0, 2, 1, 3).reshape(channels, -1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128))
+    bias = getattr(module, "bias", None) if params["bias"] else None
+    if bias is None:
+        bias = weight.new_zeros(channels)
+    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
+    ow = params["out0_d3"]
+    x = torch.arange(ow, device=weight.device) * params["stride"]
+    masks = weight.new_zeros((4, 128))
+    for kx in range(3):
+        ix = x + kx - 1
+        masks[1 + kx, :ow] = (ix >= 0) & (ix < params["in0_d3"])
+    return {"weights": rows.reshape(-1, 128), "masks": masks}
