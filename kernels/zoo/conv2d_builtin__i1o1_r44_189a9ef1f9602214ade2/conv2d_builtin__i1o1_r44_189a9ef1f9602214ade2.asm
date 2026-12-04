@@ -3,8 +3,9 @@
 {% set ib = (in0_d1 + 127) // 128 %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
-{% set interleaved = h > 32 and cout <= 8 %}
-{% set precise = h > 32 and cin <= 32 and not interleaved %}
+{% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
+{% set precise = h > 32 and cin <= 64 and not interleaved %}
+{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -19,9 +20,14 @@
  {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15 ;;
  {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% endif %}
  {% if interleaved %}
+ {% if cout > 8 %}dot_{{ tag }}:{% endif %}
+ {% for c in range(cout if cout <= 8 else 1) %}
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 %} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }}{% endif %} ;;
+ {% endfor %}
+ {% elif cout <= 32 %}
  {% for c in range(cout) %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
- MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% endfor %}
  {% else %}
  dot_{{ tag }}:
@@ -182,9 +188,15 @@ kx_{{b}}:
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 ic_{{b}}_{{c}}:
+{% if not compact %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+{% endif %}
+{% if c > 0 and in0_d1 - c * 128 < 128 %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
-    INC LR8 1 ; BLT.S LR8 {{ 'LR15' if c > 0 and in0_d1 - c * 128 < 128 else cr.v13 }} ic_{{b}}_{{c}} ;;
+    INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
+{% else %}
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
+{% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
 {% endif %}
@@ -193,7 +205,7 @@ ic_{{b}}_{{c}}:
 {% endif %}
     B tap_end_{{b}} ;;
 skip_{{b}}:
-    {{ offset('LR5', 2 * (1 if depthwise else in0_d1)) }}
+    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
 tap_end_{{b}}:
     INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
