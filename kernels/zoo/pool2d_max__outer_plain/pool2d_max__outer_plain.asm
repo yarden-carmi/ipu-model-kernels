@@ -1,16 +1,20 @@
 {% macro reduce(op) %}MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ op }}{% endmacro %}
 {% if k == 3 and stride == 2 and padding == 1 and in0_d2 >= 4 and in0_d3 >= 4 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 %}
 {% macro pixel(rows, cols) %}
-    SET LR9 LR5 ;;
+    SUB LR9 LR5 CR1 ; ADD LR10 LR5 {{ cr.in0_d3 }} ;;
+    SUB LR10 LR10 CR1 ;;
+{% if rows == 3 %}    ADD LR11 LR10 {{ cr.in0_d3 }} ;;
+{% endif %}
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
 {% for y in range(rows) %}
 {% for x in range(cols) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    {{ reduce('.FIRST' if y == 0 and x == 0 else '') }} ; INC LR9 1 ;;
+{% if not (loop.last and y == rows - 1) %}
+{% set nextptr = 'LR' ~ (9 + y + (1 if loop.last else 0)) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ '.FIRST' if y == 0 and x == 0 else '' }} ; LD.MULT.CYCLIC {{ nextptr }} {{ cr.in0 }} LR0 ; INC {{ nextptr }} 1 ;;
+{% else %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% endif %}
 {% endfor %}
-{% if not loop.last %}    ADD LR9 LR5 {{ cr.in0_d3 }} ;;
-{% if y == 1 %}    ADD LR9 LR9 {{ cr.in0_d3 }} ;;
-{% endif %}
-{% endif %}
 {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
     INC LR7 1 ;;
