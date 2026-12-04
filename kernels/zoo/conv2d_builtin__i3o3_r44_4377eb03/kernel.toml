@@ -1,0 +1,118 @@
+[kernel]
+op = "conv2d_builtin"
+formats = ["e1", "e2"]
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.bias]
+type = "bool"
+default = true
+[params.cin]
+type = "int"
+min = 1
+max = 512
+default = 88
+[params.cout]
+type = "int"
+min = 1
+max = 512
+default = 88
+[params.groups]
+type = "int"
+min = 1
+max = 512
+default = 88
+[params.h]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.w]
+type = "int"
+min = 1
+max = 128
+default = 28
+[params.kh]
+type = "int"
+choices = [3]
+default = 3
+[params.kw]
+type = "int"
+choices = [3]
+default = 3
+[params.padding]
+type = "int"
+choices = [1]
+default = 1
+[params.stride]
+type = "int"
+choices = [1, 2]
+default = 1
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 88
+[params.in0_d2]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 88
+[params.out0_d2]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
+[derived]
+full = "ds(128)"
+tail = "ds(out0_d3)"
+height = "out0_d2 - 1"
+last = "out0_d2 - 1"
+weight_rows = "cout * 30 - 30"
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+range = [-1, 1]
+[inputs.weights]
+shape = ["weight_rows + 30", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+[scratch.tmp]
+shape = [9, 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+weights = "CR4"
+tmp = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+height = "CR10"
+last = "CR11"
+weight_rows = "CR12"
+[cases.default]
