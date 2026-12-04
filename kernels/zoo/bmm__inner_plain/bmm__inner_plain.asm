@@ -44,19 +44,23 @@ head:
     SET LR5 {{ cr.counts }}.H ;;
 query_pair:
     SET LR7 LR1 ; ADD LR8 LR1 {{ cr.krows }} ; SET LR13 {{ cr.krows }} ;;
-    SET LR14 LR6 ; B first_chunk ;;
+    SET LR14 LR6 ; SET LR9 LR6 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
 
 {% macro dots(tag, first) %}
 {{ tag }}_chunk:
+    {% if first %}
+    SET LR10 CR0 ; SET LR11 {{ cr.control }}.H ; LD.MULT R1 LR8 {{ cr.in0 }} ;;
+    DEC LR10 1 ; INC LR7 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} LR15 ;;
+    {% else %}
     SET LR9 LR14 ; SET LR10 CR0 ; SET LR11 {{ cr.control }}.H ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
     DEC LR10 1 ; LD.MULT R1 LR8 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.panel }} LR15 ;;
+    INC LR7 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.panel }} LR15 ;;
+    {% endif %}
 {{ tag }}_col:
     MULT.RC.VV LR15 R0 0 LR15 {{ cr.control }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR10 {{ cr.control }}.L ; INC LR10 1 ; INC LR9 1 ;;
     MULT.RC.VV LR15 R1 0 LR15 {{ cr.control }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR11 {{ cr.control }}.L ; INC LR11 1 ;
     LD.MULT.CYCLIC LR9 {{ cr.panel }} LR15 ; BLT.S LR10 {{ cr.control }}.H {{ tag }}_col ;;
-    INC LR7 1 ; INC LR8 1 ; INC LR14 128 ;;
-    DEC LR13 1 ; BGT.S LR13 CR1 more_chunk ;;
+    INC LR14 128 ; DEC LR13 1 ; BGT.S LR13 CR1 more_chunk ;;
     {% if first %}B store ;;
     {% endif %}
 {% endmacro %}
