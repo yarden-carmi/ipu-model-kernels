@@ -71,6 +71,7 @@ def fold(module, **params):
         bias = weight.new_zeros(blocks * 128)
         bias[:cout] = module.op0_bias
         rows[:, 0] = bias.reshape(blocks, 128)
-    tokens = torch.cat((module.op1_cls_token, module.op1_detection_tokens), dim=1).reshape(-1, cout)
-    tokens = torch.nn.functional.pad(tokens, (0, blocks * 128 - cout)).reshape(-1, blocks, 128)
-    return {"weights": rows, "tokens": tokens}
+    tokens = torch.cat((module.op1_cls_token, module.op1_detection_tokens), dim=1).reshape(101, cout)
+    padded_tokens = weight.new_zeros((101, blocks * 128))
+    padded_tokens[:, :cout] = tokens
+    return {"weights": torch.cat((rows.reshape(-1, 128), padded_tokens.reshape(-1, 128)), dim=0)}
