@@ -10,13 +10,14 @@
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
      with both coefficient components resident in R0/R1. Use fewer residual
-     products with the coarser unsigned e2 output. #}
+     products with the coarser unsigned e2 output, while keeping the
+     primary product at every tap. #}
 {% macro direct_taps(tag, count, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
   {% set shift = ['LR2','LR0','LR1'][x] %}
-   {% set skip = k in [0,6] or (fast and k in [2,5]) %}
+    {% set skip = k in [0,6] or (fast and k in [1,2,5,7]) %}
   MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} {% if not skip %};;{% endif %}
   {% if not skip %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
