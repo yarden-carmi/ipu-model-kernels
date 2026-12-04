@@ -1,66 +1,66 @@
-{# Stream M vectors from the LHS and broadcast K scalars from the RHS. #}
 {% macro product(first) %}
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; DEC LR12 1 ; ADD LR9 LR9 {{ cr.mc }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; DEC LR9 1 ;;
+    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; ADD LR7 LR7 {{ cr.reduce_tiles }}.H ; BEQ LR9 CR0 tile_done ;;
+    INC.MODP2 LR14 CR1 7 ;;
 {% endmacro %}
-{% macro output(half) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-    INC LR0 1 ;;
+{% macro output_store(half) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+    INC LR13 1 ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR14 CR0 ;;
+    SET LR10 CR0 ; SET LR11 CR0 ;;
+    SET LR13 CR0 ;;
 group:
-    SET LR3 CR0 ; SET LR4 LR6 ;;
+    SET LR0 CR0 ; SET LR1 LR11 ; SET LR2 LR10 ;;
+    SET LR3 CR0 ; SET LR15 {{ cr.out0_d1 }} ;;
 head:
-    SET LR7 LR2 ; SET LR13 {{ cr.n }} ;;
+    SET LR4 {{ cr.n }} ; SET LR5 LR1 ;;
 column:
-    SET LR8 {{ cr.mc }} ; SET LR15 LR1 ;;
+    SET LR6 CR0 ;;
 tile:
-    SET LR9 LR15 ; SET LR10 LR7 ; SET LR11 LR3 ;;
-    SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    SET LR10 CR0 ;;
-    INC LR10 64 ;;
-    BNE LR12 LR10 generic ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ; ADD LR9 LR9 {{ cr.mc }} ; DEC LR12 2 ;;
+    ADD LR7 LR2 LR6 ; SET LR14 LR3 ; SET LR9 {{ cr.reduce_tiles }}.L ;;
+    SET LR12 LR5 ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ;;
+    SET LR9 CR0 ;;
+    INC LR9 64 ;;
+    BNE LR9 {{ cr.reduce_tiles }}.L general_reduce ;;
+    SUB LR7 LR7 {{ cr.reduce_tiles }}.H ; DEC LR14 1 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.reduce_tiles }}.H ;;
+    DEC LR9 2 ;;
+    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.reduce_tiles }}.H ; INC LR14 1 ;;
 fast_reduce:
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ; ADD LR9 LR9 {{ cr.mc }} ; INC LR11 1 ; DEC LR12 1 ; BLT.S CR1 LR12 fast_reduce ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
-    B store ;;
-generic:
-    SET LR10 LR7 ;;
+    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.reduce_tiles }}.H ; INC LR14 1 ; DEC LR9 1 ; BNE LR9 CR1 fast_reduce ;;
+    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR14 1 ; ADD LR7 LR7 {{ cr.reduce_tiles }}.H ;;
+    B tile_done ;;
+general_reduce:
+    SET LR9 {{ cr.reduce_tiles }}.L ;;
     {{ product(true) }}
-    B advance ;;
+    BNE LR14 CR0 reduce ;;
 reload:
-    INC LR10 1 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
+    INC LR12 1 ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ;;
 reduce:
     {{ product(false) }}
-advance:
-    BEQ LR12 CR0 store ; INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 reduce ;;
+    BNE LR14 CR0 reduce ;;
     B reload ;;
-store:
-    DEC LR8 1 ; INC LR15 1 ;;
-    BEQ LR8 CR0 tail ;;
-    {{ output('L') }}
+tile_done:
+    INC LR6 1 ;;
+    BEQ LR6 {{ cr.reduce_tiles }}.H last_tile ;;
+    {{ output_store('L') }}
     B tile ;;
-tail:
-    {{ output('H') }}
-    ADD LR7 LR7 {{ cr.bstride }}.L ; DEC LR13 1 ;;
-    BNE LR13 CR0 column ;;
-
-    ADD LR3 LR3 {{ cr.k }} ; SET LR7 CR0 ; DEC LR4 1 ;;
-    ADD LR1 LR1 {{ cr.a_head }} ;;
+last_tile:
+    {{ output_store('H') }}
+    ADD LR5 LR5 {{ cr.b_stride }} ; DEC LR4 1 ;;
+    BNE LR4 CR0 column ;;
+    DEC LR15 1 ; DEC LR6 1 ; ADD LR3 LR3 {{ cr.reduce_tiles }}.L ;;
+    BEQ LR15 CR0 group_done ;;
+    SUB LR2 LR7 LR6 ; SET LR7 CR0 ;;
     INC LR7 128 ;;
 normalize:
-    BLT.S LR3 LR7 normalized ;;
-    SUB LR3 LR3 LR7 ; INC LR2 1 ;;
+    BLT.S LR3 LR7 head ;;
+    DEC LR3 128 ; INC LR1 1 ;;
     B normalize ;;
-normalized:
-    BNE LR4 CR0 head ;;
-    ADD LR1 LR1 {{ cr.a_adjust }} ; ADD LR2 LR2 {{ cr.bstride }}.H ; DEC LR5 1 ;;
-    BNE LR5 CR0 group ;;
+group_done:
+    ADD LR10 LR10 {{ cr.a_group }} ; ADD LR11 LR11 {{ cr.b_group }} ; DEC LR8 1 ;;
+    BNE LR8 CR0 group ;;
     HALT ;;
