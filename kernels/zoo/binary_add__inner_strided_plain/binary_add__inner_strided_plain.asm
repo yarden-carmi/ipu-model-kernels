@@ -1,15 +1,71 @@
+{% set stride = out0_d0 * out0_d1 % in0_d2 %}
+{% set group = 128 if in0_d2 % 128 == 0 and stride % 128 == 0 else
+                64 if in0_d2 % 64 == 0 and stride % 64 == 0 else
+                32 if in0_d2 % 32 == 0 and stride % 32 == 0 else
+                16 if in0_d2 % 16 == 0 and stride % 16 == 0 else
+                 8 if in0_d2 % 8 == 0 and stride % 8 == 0 else 1 %}
+{% set phases = in0_d2 // group %}
+{% set periodic = in0_d2 <= 256 and phases <= 16 and
+    out0_d0 * (phases * 5 + 40) < 500 and
+    ((out0_d0 * out0_d1 + in0_d2 - 1) // in0_d2) * ((in0_d2 + 127) // 128) < 255 %}
+{% macro advance(reg, delta) %}
+    {% if delta > 0 %} INC {{ reg }} {{ delta }} ;
+    {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ;
+    {% endif %}
+{% endmacro %}
 {% macro plane(a) %}
     {# in1 packs (d1, d0) into lanes and steps through d2 in memory. #}
     {% set in1_step = (in1_d1 + 128 // in1_d0 - 1) // (128 // in1_d0) %}
     SET LR9 CR0 ; SET LR10 CR0 ; SET LR13 CR0 ;;
     SET LR12 CR0 ; INC LR10 {{ a }} ;;
-    INC LR12 {{ a }} ;;
+    INC LR12 {{ a + (128 if periodic else 0) }} ;;
 row_{{ a }}:
     SET LR2 CR0 ; SET LR3 LR10 ; SET LR11 LR13 ;;
 divide_{{ a }}:
     BLT.S LR3 {{ cr.in0_d2 }} divided_{{ a }} ;;
     SUB LR3 LR3 {{ cr.in0_d2 }} ; INC LR2 {{ (in0_d2 + 127) // 128 }} ; B divide_{{ a }} ;;
 divided_{{ a }}:
+{% if periodic %}
+    // Each phase has a fixed padded-row and lane delta. The lane remainder
+    // within a phase is invariant, so dispatch only at the start of a chunk.
+    SET LR4 {{ cr.out0_d2 }} ;;
+chunk_{{ a }}:
+    SET LR7 LR4 ; BLT.S LR4 LR14 sized_{{ a }} ;;
+    SET LR7 LR14 ;;
+sized_{{ a }}:
+    SUB LR4 LR4 LR7 ; DEC LR7 2 ; SET LR6 CR0 ;;
+    DEC LR6 1 ; SET LR5 CR0 ;;
+    INC LR5 {{ group }} ;;
+{% for p in range(phases) %}
+    {% if not loop.last %}
+    BLT.S LR3 LR5 enter_{{ a }}_{{ p }} ; INC LR5 {{ group }} ;;
+    {% else %}
+    B enter_{{ a }}_{{ p }} ;;
+    {% endif %}
+{% endfor %}
+{% for p in range(phases) %}
+    {% set col = p * group %}
+    {% set next = (col + stride) % in0_d2 %}
+    {% set dr = ((out0_d0 * out0_d1 + col) // in0_d2) * ((in0_d2 + 127) // 128) + next // 128 - col // 128 %}
+enter_{{ a }}_{{ p }}:
+    {% if col >= 128 %}
+    INC LR2 {{ col // 128 }} ; DEC LR3 {{ col // 128 * 128 }} ;;
+    {% endif %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR5 LR3 ;;
+phase_{{ a }}_{{ p }}:
+    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; {{ advance('LR2', dr) }} {{ advance('LR3', next % 128 - col % 128) }} LD.MULT R1 LR11 {{ cr.in1 }} ; INC LR6 1 ; BEQ LR6 LR7 exit_{{ a }}_{{ next // 128 }} ;;
+    MULT.EE LR12 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR5 LR3 ; INC LR11 {{ in1_step }} ; B phase_{{ a }}_{{ next // group }} ;;
+{% endfor %}
+{% for page in range((in0_d2 - 1) // 128, -1, -1) %}
+exit_{{ a }}_{{ page }}:
+    {% if page %}
+    DEC LR2 {{ page }} ; INC LR3 {{ page * 128 }} ; B exit_{{ a }}_0 ;;
+    {% endif %}
+{% endfor %}
+    MULT.EE LR12 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; INC LR11 {{ in1_step }} ; BEQ LR4 CR0 final_{{ a }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+    INC LR8 1 ; B chunk_{{ a }} ;;
+{% else %}
     {# The load sees LR11 after the increment in the first MULT word. #}
     SET LR7 CR0 ; SET LR6 CR0 ; DEC LR11 {{ in1_step }} ;;
 element_{{ a }}:
@@ -26,6 +82,7 @@ no_carry_{{ a }}:
     BLT.S LR6 LR14 element_{{ a }} ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
     INC LR8 1 ; SET LR6 CR0 ; B element_{{ a }} ;;
+{% endif %}
 final_{{ a }}:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
     INC LR8 1 ;;
@@ -40,6 +97,9 @@ packed_ready_{{ a }}:
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR14 CR0 ;;
     SET LR15 CR0 ; INC LR14 128 ;;
     INC LR15 {{ (128 // in1_d0) * in1_d0 }} ;;
+{% if periodic %}
+    ADD LR15 LR15 LR14 ;;
+{% endif %}
 {% for a in range(out0_d0) %}
     {{ plane(a) }}
 {% endfor %}
