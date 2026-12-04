@@ -1,48 +1,89 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 16384, default = 144}
-m = {type = "int", min = 1, max = 65536, default = 1024}
-n = {type = "int", min = 1, max = 65536, default = 144}
-in0_d0 = {type = "int", min = 1, max = 128, default = 4}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 4}
-in0_d2 = {type = "int", min = 1, max = 65536, default = 256}
-in0_d3 = {type = "int", min = 1, max = 65536, default = 36}
-out0_d0 = {type = "int", min = 1, max = 128, default = 4}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 256}
-out0_d2 = {type = "int", min = 1, max = 65536, default = 144}
+[params.bias]
+type = "bool"
+default = true
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 1024
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 128
+[params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 2
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.out0_d0]
+type = "int"
+min = 1
+max = 128
+default = 2
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 128
 
 [derived]
+pitch = "ceil(in0_d1 / 128)"
+d1 = "in0_d1"
+kpitch = "k * pitch"
+rem = "in0_d1 % k"
+quot = "(in0_d1 - rem) / k"
+delta = "rem * pitch"
 full = "ds(128)"
-tail = "ds(out0_d0)"
-posm1 = "out0_d1 - 1"
+tail = "ds((n - 1) % 128 + 1)"
+tiles = "ceil(n / 128)"
 
 [inputs.in0]
-shape = ["in0_d1 * in0_d2 * in0_d3", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["n * k", 128]
-[inputs.b]
-shape = ["n", 128]
-when = "bias"
+shape = ["tiles * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d1 * out0_d2", 128]
+shape = ["out0_d0 * out0_d1 * tiles", 128]
 
 [abi]
 in0 = "CR2"
 w = "CR3"
-b = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-k = "CR10"
-n = "CR11"
-posm1 = "CR12"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+k = "CR7"
+d1 = "CR8"
+pitch = "CR9"
+kpitch = "CR10"
+rem = "CR11"
+quot = "CR12"
+delta = "CR13"
+full = "CR14"
+tail = "CR15"
 
-[golden]
-tolerance = {e2 = "NX8_STEP"}
 [cases.default]
