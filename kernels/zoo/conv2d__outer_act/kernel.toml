@@ -93,22 +93,25 @@ max = 224
 default = 14
 
 [derived]
-fast = "min(1, max(0, 57 - h)) * min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
+fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
 ib = "ceil(in0_d1 / 128)"
+interleaved = "min(1, max(0, h - 32)) * min(1, max(0, 9 - cout))"
+precise = "min(1, max(0, h - 32)) * min(1, max(0, 33 - cin)) * (1 - interleaved)"
 ob = "ceil(out0_d1 / 128)"
-wr = "fast * (50 * cout + 4) + (1 - fast) * (1 + ob * (2 + kh * kw * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * 2))"
-full = "ds(128) + fast * 65536 * 30 * cout"
-tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 36 * cout"
+compact = "max(0, 1 - (cin - 128) * (cin - 128)) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
+wr = "fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact)))"
+full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
+tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
 v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
 v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
 v11 = "fast * in0_d3 + (1 - fast) * kh"
-v12 = "fast * (cout - 1) + (1 - fast) * kw"
+v12 = "fast * (cout - 2) + (1 - fast) * kw"
 v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
-offsets = "40 * cout + 65536 * 46 * cout"
-top_middle = "4 * cout"
-top_right = "10 * cout"
-middle_left = "14 * cout"
-middle = "20 * cout"
+offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved)"
+top_middle = "2 * cout * (1 + interleaved)"
+top_right = "5 * cout * (1 + interleaved)"
+middle_left = "7 * cout * (1 + interleaved)"
+middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ib", 128]
@@ -119,7 +122,7 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]
 [scratch.staged]
-shape = ["fast * in0_d2 * in0_d3 + (1 - fast)", 128]
+shape = ["in0_d2 * in0_d3", 128]
 
 [abi]
 in0 = "CR2"
