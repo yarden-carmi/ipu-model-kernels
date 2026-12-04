@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatial lanes match output lanes through the view, avoiding an in-kernel transpose and enabling full lane utilization."
+notes = "Use input dimension 1 on the lanes so rows match the required output after the view transpose, avoiding row shuffles and intermediate stores."
 [layout.in0]
 lanes = 1
 rows = [0, 2]
