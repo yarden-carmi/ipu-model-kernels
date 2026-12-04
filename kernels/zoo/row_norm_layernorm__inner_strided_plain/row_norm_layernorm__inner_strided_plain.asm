@@ -72,9 +72,8 @@ gather_row_ready:
  SET LR10 LR9 ; SET LR11 LR8 ;;
 gather_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
- SET LR4 CR0 ; SET LR5 CR0 ; INC LR3 128 ;;
+ SET LR4 CR0 ; SET LR5 CR0 ; INC LR3 127 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
 gather_element:
- LD.MULT R0 LR10 {{ cr.in0 }} ;;
   MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ; DEC LR3 1 ; INC LR10 {{ rows // 128 }} ;;
   ADDBI LRD4 1 ; INC LR11 {{ rows % 128 }} ;;
  {% if rows % 128 %}
@@ -82,7 +81,14 @@ gather_element:
  SUB LR11 LR11 LR14 ; INC LR10 1 ;;
 gather_no_carry:
  {% endif %}
- BNE LR3 CR0 gather_element ;;
+ BNE LR3 CR0 gather_element ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
+ MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ; INC LR10 {{ rows // 128 }} ;;
+ INC LR11 {{ rows % 128 }} ;;
+ {% if rows % 128 %}
+ BLT.S LR11 LR14 gather_final_no_carry ;;
+ SUB LR11 LR11 LR14 ; INC LR10 1 ;;
+ gather_final_no_carry:
+ {% endif %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR6 ; DEC LR7 1 ;;
  INC LR6 1 ;;
  BNE LR7 CR0 gather_chunk ;;
