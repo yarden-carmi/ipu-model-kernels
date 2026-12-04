@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1"]
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
@@ -8,32 +8,22 @@ choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
+choices = [true]
 default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 88
+default = 64
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 88
-[params.groups]
-type = "int"
-min = 1
-max = 512
-default = 88
-[params.h]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.w]
-type = "int"
-min = 1
-max = 224
-default = 28
+default = 32
 [params.kh]
 type = "int"
 choices = [3]
@@ -50,7 +40,21 @@ default = 1
 type = "int"
 choices = [1]
 default = 1
+[params.h]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.w]
+type = "int"
+min = 1
+max = 256
+default = 64
 [params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -58,71 +62,81 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 88
-[params.in0_d2]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.in0_d3]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
+default = 64
 [params.out0_d1]
 type = "int"
 min = 1
 max = 512
-default = 88
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 512
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 512
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 256
+default = 64
 
 [derived]
-in_chunks = "ceil(in0_d2 * in0_d3 / 128)"
-out_chunks = "ceil(out0_d2 * out0_d3 / 128)"
-group_in = "cin // groups"
-group_out = "cout // groups"
-group_span = "group_in * in_chunks"
-weight_rows = "out0_d1 * out_chunks * 3 * (1 + group_in * kh * kw)"
+candidate = "max(1, 128 // in0_d3)"
+pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
+chunks = "ceil(in0_d3 / 128)"
+tiles = "in0_d2 // pack * chunks"
+input_size = "cin * tiles"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
+taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
+direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
+weight_parts = "2 - dense"
+weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
+weight_size = "weight_base"
 full = "ds(128)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-last_block = "out_chunks - 1"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
+input_rows = "input_size - direct * (tiles + 1)"
+weight_rows = "weight_base - direct"
+parts = "(1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
+panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in_chunks", 128]
+shape = ["input_size", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weight_size", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense))", 128]
+range = [0, 1]
+[scratch.patches]
+shape = ["scratch_rows", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out_chunks", 128]
+shape = ["cout * tiles", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-in_chunks = "CR8"
-out_chunks = "CR9"
-group_in = "CR10"
-group_out = "CR11"
-group_span = "CR12"
-groups = "CR13"
-tail = "CR14"
-last_block = "CR15"
+masks = "CR5"
+patches = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+tiles = "CR11"
+input_rows = "CR12"
+weight_rows = "CR13"
+parts = "CR14"
+panels = "CR15"
 
 [cases.default]
