@@ -1,7 +1,84 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
+{% set full = cr.mult_ds ~ '.L' %}
 {% set width = cr.width ~ '.L' %}
 {% set tail = taps % 128 %}
+{% set fast_quad = out_pack == 4 and pack * in0_d3 == 128 and in0_d3 == out0_d3 and in0_d3 >= 16 and padding == 1 %}
+{% set wide_quad = direct == 1 %}
+
+{% macro direct_panel(ky, count, tag) %}
+ SET LR7 CR0 ; SET LR12 CR0 ;;
+ DEC LR7 1 ; INC LR12 {{3 * count - 2}} ; LD.MULT R0 LR6 {{cr.weights}} ;;
+ LD.MULT.CYCLIC LR4 {{cr.patches}} LR13 ; INC LR6 1 ;;
+ direct_mac_{{ky}}_{{tag}}:
+ {% if ky != 1 %}LD.MULT.CYCLIC LR5 {{cr.patches}} LR14 ; DEC LR8 1 ;;{% endif %}
+ MULT.RC.VE LR8 LR7 0 LR9 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR7 1 ; DEC LR8 {{2 if ky == 1 else 1}} {% if ky != 1 %}; ADD LR5 LR5 {{cr.step}}{% endif %} ;;
+ MULT.RC.VE LR8 LR7 0 LR0 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR7 1 ; INC LR8 1 ;;
+ MULT.RC.VE LR8 LR7 0 LR10 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR7 1 ; INC LR8 1 ; ADD LR4 LR4 {{cr.step}} ; LD.MULT.CYCLIC LR4 {{cr.patches}} LR13 ; BLT.S LR7 LR12 direct_mac_{{ky}}_{{tag}} ;;
+{% endmacro %}
+
+{% if wide_quad %}
+ {# Copy packed rows individually to preserve their scales, inserting zero
+    guard rows so both cyclic slots can be loaded without edge branches. #}
+ SET LR0 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+ INC LR13 128 ; INC LR14 128 ;;
+ INC LR14 128 ;;
+ SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+ LD.MULT.CYCLIC LR0 {{cr.masks}} LR0 ;;
+ direct_copy_channel:
+ MULT.RC.VE LR0 CR0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR5 ;;
+ SET LR7 CR0 ;;
+ direct_copy_row:
+ LD.MULT.CYCLIC LR4 {{cr.in0}} LR13 ;;
+ MULT.RC.VE LR13 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR5 ; INC LR5 1 ; INC LR4 1 ; INC LR7 1 ;;
+ SET LR12 LR7 ;;
+ INC LR12 2 ;;
+ BLT.S LR12 {{cr.step}} direct_copy_row ;;
+ MULT.RC.VE LR0 CR0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR5 ; INC LR5 1 ;;
+ INC LR5 1 ; INC LR6 1 ;;
+ BLT.S LR6 {{cr.in0_d1}} direct_copy_channel ;;
+ SET LR1 LR5 ; SET LR7 CR0 ;;
+ direct_copy_guard:
+ ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR5 ;;
+ INC LR5 1 ; INC LR7 1 ;;
+ BLT.S LR7 {{cr.step}} direct_copy_guard ;;
+ SET LR3 CR0 ; SET LR2 CR0 ; SET LR9 CR0 ;;
+ SET LR10 CR0 ; INC LR9 1 ;;
+ DEC LR10 1 ;;
+ direct_tile:
+ SET LR6 CR0 ; SET LR11 LR2 ;;
+ direct_output:
+ LD.MULT.CYCLIC LR6 {{cr.weights}} LR0 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR6 1 ;;
+ {% for ky in range(3) %}
+ SET LR4 LR3 ; SET LR8 LR13 ; SET LR15 CR0 ;;
+ {% if ky %}INC LR4 1 ;;{% endif %}
+ SET LR5 LR4 ; INC LR8 {{[113, 1, 17][ky]}} ;;
+ INC LR5 1 ;;
+ {% if 0 < in0_d1 // 42 <= 8 %}
+ {% for panel in range(in0_d1 // 42) %}{{direct_panel(ky, 42, 'full_' ~ panel)}}{% endfor %}
+ {% elif in0_d1 // 42 %}
+ direct_panel_loop_{{ky}}:
+ {{direct_panel(ky, 42, 'full')}}
+ INC LR15 1 ;;
+ SET LR12 CR0 ;;
+ INC LR12 {{in0_d1 // 42}} ;;
+ BLT.S LR15 LR12 direct_panel_loop_{{ky}} ;;
+ {% endif %}
+ {% if in0_d1 % 42 %}{{direct_panel(ky, in0_d1 % 42, 'tail')}}{% endif %}
+ {% endfor %}
+ ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{width}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+ ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.patches}} LR1 ; SET LR12 LR13 ;;
+ LD.MULT.CYCLIC LR1 {{cr.patches}} LR13 ; INC LR12 64 ;;
+ MULT.RC.VE LR12 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{width}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+ DEC LR2 1 ;;
+ ADD LR2 LR2 {{cr.yend}}.H ; BLT.S LR6 {{cr.weight_rows}} direct_output ;;
+ SET LR2 LR11 ;;
+ INC LR2 2 ; INC LR3 1 ;;
+ SET LR12 CR0 ;;
+ INC LR12 {{out0_d2 // 8}} ;;
+ BLT.S LR3 LR12 direct_tile ;;
+ HALT ;;
+{% else %}
 
 {% macro cursor(row, lane, delta, tag) %}
  SET {{row}} CR0 ; SET LR4 LR5 ; SET {{lane}} LR13 ;;
@@ -135,7 +212,7 @@ SET LR13 CR0 ; SET LR9 CR0 ;;
  LD.MULT.CYCLIC LR1 {{cr.patches}} LR12 ;;{% endif %}
  {% endfor %}
  INC LR7 1 ; INC LR10 1 ;;
- BLT.S LR10 {{cr.channel_rows}} rotate_row ;;
+ BLT.S LR10 {{cr.step}} rotate_row ;;
  SET LR10 CR0 ; INC LR14 1 ;;
  BLT.S LR14 {{cr.in0_d1}} rotate_row ;;
  {% endif %}
@@ -148,7 +225,49 @@ spatial_row:
  {% endif %}
 LD.MULT.CYCLIC LR0 {{cr.masks}} LR0 ; SET LR1 CR0 ; SET LR5 LR3 ;;
 ky:
- {% if out_pack == 4 %}
+ {% if fast_quad %}
+ {# A four-row window is contiguous across two consecutive cyclic slots.
+    Load zero into the slots first for the top/bottom padding cases. #}
+ SET LR12 LR13 ; SET LR7 CR0 ; SET LR8 LR13 ;;
+ INC LR12 128 ; SET LR4 LR5 ; SET LR10 CR0 ;;
+ LD.MULT.CYCLIC LR0 {{cr.masks}} LR13 ;;
+ LD.MULT.CYCLIC LR0 {{cr.masks}} LR12 ;;
+ BLT.S LR5 CR0 quad_top ;;
+ quad_div:
+ DEC LR4 {{pack}} ;;
+ BLT.S LR4 CR0 quad_rem ;;
+ INC LR7 1 ; B quad_div ;;
+ quad_top:
+ DEC LR7 1 ;;
+ quad_rem:
+ INC LR4 {{pack}} ;;
+ BEQ LR4 CR0 quad_cursor_ready ;;
+ quad_lane:
+ INC LR8 {{in0_d3}} ; DEC LR4 1 ;;
+ BNE LR4 CR0 quad_lane ;;
+ quad_cursor_ready:
+ SET LR14 LR7 ; SET LR11 CR0 ;;
+ INC LR14 1 ; DEC LR1 1 ;;
+ BGE.S LR14 {{cr.step}} quad_sliding_channel ;;
+ INC LR11 1 ;;
+ quad_sliding_channel:
+ BLT.S LR5 CR0 quad_first_loaded ;;
+ LD.MULT.CYCLIC LR7 {{cr.in0}} LR13 ;;
+ quad_first_loaded:
+ BEQ LR11 CR0 quad_second_loaded ;;
+ LD.MULT.CYCLIC LR14 {{cr.in0}} LR12 ;;
+ quad_second_loaded:
+ SET LR4 LR8 ; SET LR6 CR0 ;;
+ DEC LR4 1 ; INC LR6 13 ;;
+ {% for kx in range(3) %}
+ LD.MULT R0 LR6 {{cr.masks}} ;;
+ MULT.RC.VV LR4 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{width}} {{qi}} {{cr.patches}} LR1 ; INC LR1 1 ;;
+ INC LR4 1 ; INC LR6 1 ;;
+ {% endfor %}
+ ADD LR7 LR7 {{cr.step}} ; ADD LR14 LR14 {{cr.step}} ; INC LR10 1 ;;
+ BLT.S LR10 {{cr.in0_d1}} quad_sliding_channel ;;
+ INC LR1 1 ;;
+ {% elif out_pack == 4 %}
  SET LR7 CR0 ; SET LR10 CR0 ;;
  {% if in0_d3 == 8 and out0_d3 == 8 %}
  {{cursor('LR7', 'LR8', 0, 'quad_fast_first')}}
@@ -177,7 +296,7 @@ ky:
  MULT.RC.VV LR11 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{width}} {{qi}} {{cr.patches}} LR1 ;;
  INC LR1 1 ; INC LR4 1 ; INC LR11 1 ;;
  {% endfor %}
- ADD LR7 LR7 {{cr.channel_rows}} ; INC LR10 1 ;;
+ ADD LR7 LR7 {{cr.step}} ; INC LR10 1 ;;
  BGE.S LR10 {{cr.in0_d1}} next_ky ;;
  SET LR4 LR3 ;;
  INC LR4 1 ;;
@@ -188,7 +307,7 @@ ky:
  {% endif %}
  quad_channel:
 {% for kx in range(3) %}{{quad_patch(kx)}}{% endfor %}
-INC LR10 1 ; ADD LR7 LR7 {{cr.channel_rows}} ;;
+INC LR10 1 ; ADD LR7 LR7 {{cr.step}} ;;
 BLT.S LR10 {{cr.in0_d1}} quad_channel ;;
 {% elif out_pack == 2 %}
  {{cursor('LR7', 'LR8', 0, 'first')}}
@@ -206,17 +325,17 @@ BLT.S LR10 {{cr.in0_d1}} quad_channel ;;
  LD.MULT R0 LR4 {{cr.masks}} ;;
  MULT.RC.VV LR11 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{width}} {{qi}} {{cr.patches}} LR1 ; INC LR1 1 ;;
  {% endfor %}
- ADD LR7 LR7 {{cr.channel_rows}} ; INC LR10 1 ; BLT.S LR10 LR14 aligned_channel ;;
+ ADD LR7 LR7 {{cr.step}} ; INC LR10 1 ; BLT.S LR10 LR14 aligned_channel ;;
  INC LR1 1 ;;
  B next_ky ;;
  {% endif %}
  paired_channel:
  {% for kx in range(3) %}{{pair_patch(kx)}}{% endfor %}
 BLT.S LR7 CR0 keep_first ;;
-ADD LR7 LR7 {{cr.channel_rows}} ;;
+ ADD LR7 LR7 {{cr.step}} ;;
 keep_first:
 BLT.S LR14 CR0 keep_second ;;
-ADD LR14 LR14 {{cr.channel_rows}} ;;
+ ADD LR14 LR14 {{cr.step}} ;;
 keep_second:
  INC LR10 1 ;;
  BLT.S LR10 {{cr.in0_d1}} paired_channel ;;
@@ -240,7 +359,7 @@ SET LR10 CR0 ;;
 channel:
 LD.MULT.CYCLIC LR7 {{cr.in0}} LR13 ;;
 {% for kx in range(3) %}{{patch(kx)}}{% endfor %}
-INC LR10 1 ; ADD LR7 LR7 {{cr.channel_rows}} ;;
+INC LR10 1 ; ADD LR7 LR7 {{cr.step}} ;;
 BLT.S LR10 {{cr.in0_d1}} channel ;;
 B next_ky ;;
 zero_ky:
@@ -288,11 +407,12 @@ BLT.S LR14 {{cr.yend}}.L store_pair ;;
 B stored ;;
 store_pair:
 {% endif %}
-{{write_out(width)}}
+ {{write_out(width)}}
 stored:
 ADD LR2 LR2 {{cr.yend}}.H ;;
 BLT.S LR6 {{cr.weight_rows}} output_channel ;;
-SET LR2 LR11 ; INC LR3 {{stride * out_pack}} ;;
-INC LR2 1 ;;
+ SET LR2 LR11 ; INC LR3 {{stride * out_pack}} ;;
+ INC LR2 1 ;;
 BLT.S LR3 {{cr.yend}}.L spatial_row ;;
 HALT ;;
+{% endif %}
