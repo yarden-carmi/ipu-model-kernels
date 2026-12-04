@@ -1,6 +1,6 @@
 [kernel]
 op = "integer_significand_square_lane"
-formats = ["e3"]
+formats = ["e2"]
 
 [params.numel]
 type = "int"
