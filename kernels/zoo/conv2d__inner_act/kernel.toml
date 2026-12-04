@@ -8,53 +8,52 @@ choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-choices = [true]
 default = true
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 32
-[params.kh]
+default = 128
+[params.groups]
 type = "int"
-choices = [3]
-default = 3
-[params.kw]
-type = "int"
-choices = [3]
-default = 3
-[params.padding]
-type = "int"
-choices = [1]
-default = 1
-[params.stride]
-type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
-default = 64
+max = 224
+default = 28
 [params.w]
 type = "int"
 min = 1
-max = 256
-default = 64
-[params.in0_d0]
+max = 224
+default = 28
+[params.kh]
 type = "int"
-choices = [1]
+min = 1
+max = 7
+default = 3
+[params.kw]
+type = "int"
+min = 1
+max = 7
+default = 3
+[params.padding]
+type = "int"
+min = 0
+max = 3
 default = 1
-[params.out0_d0]
+[params.stride]
+type = "int"
+choices = [1, 2]
+default = 2
+[params.in0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -62,80 +61,84 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
+[params.in0_d2]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 512
-default = 32
-[params.in0_d2]
-type = "int"
-min = 1
-max = 512
-default = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 256
-default = 64
+max = 224
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 256
-default = 64
+max = 224
+default = 14
 
 [derived]
-candidate = "max(1, 128 // in0_d3)"
-pack = "1"
-chunks = "ceil(in0_d3 / 128)"
-tiles = "in0_d2 // pack * chunks"
-input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
-partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
-parts = "2 - dense"
-weight_rows = "cout * (2 + parts * ceil(taps / 128))"
-full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
-panels = "taps // 128"
-scratch_qf = "280"
-residual_offset = "cout * tiles"
+fast = "0"
+ib = "ceil(in0_d1 / 128)"
+ob = "ceil(out0_d1 / 128)"
+wr = "1 + ob * (2 + kh * kw * in0_d1 * 2)"
+full = "ds(128) + fast * 65536 * 15 * cout"
+tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout"
+v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
+v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
+v11 = "fast * in0_d3 + (1 - fast) * kh"
+v12 = "fast * (cout - 2) + (1 - fast) * kw"
+v13 = "in0_d1 - 1"
+offsets = "20 * cout + 65536 * 23 * cout"
+top_middle = "2 * cout"
+top_right = "5 * cout"
+middle_left = "7 * cout"
+middle = "10 * cout"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["wr", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["1 + chunks * (taps // cin)", 128]
-range = [0, 1]
-[scratch.patches]
-shape = ["taps", 128]
-[scratch.spatial]
-shape = ["2 * cout * tiles", 128]
 [outputs.out0]
-shape = ["out0_d2 * out0_d3 * ceil(cout / 128)", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
+[scratch.staged]
+shape = ["in0_d2 * in0_d3", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-masks = "CR5"
-patches = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
-tiles = "CR11"
-input_rows = "CR12"
-residual_offset = "CR13"
-scratch_qf = "CR14"
-spatial = "CR15"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+tail = "CR8"
+v9 = "CR9"
+v10 = "CR10"
+v11 = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+offsets = "CR14"
+staged = "CR15"
+top_middle = "LR9"
+top_right = "LR10"
+middle_left = "LR13"
+middle = "LR14"
 
 [cases.default]
