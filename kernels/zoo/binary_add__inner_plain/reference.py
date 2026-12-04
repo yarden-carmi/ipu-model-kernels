@@ -49,44 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), _v(ins[1], [1, 64, 512], [32768, 512, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), module.op1_const0)
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.weight, module.bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    return {"out0": _out(op0, [1, 64, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    channels = params["s2_channels"]
-    # The aligned path normalizes against the sum of squares, not its mean.
-    variance_scale = channels if channels % 128 == 0 and channels <= 1024 else 1
-    def planes(t):
-        t = torch.nn.functional.pad(t, (0, (-t.shape[-1]) % 128))
-        residual = t.reshape(-1, 128)
-        parts = []
-        for _ in range(2):
-            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat(parts)
-
-    addend = module.op0_const0 + module.op1_const0
-    if channels % 128 == 0 and channels <= 1024:
-        addend = addend - addend.mean(dim=-1, keepdim=True)
-    return {
-        "addend": planes(addend),
-        "gamma": planes(module.weight * variance_scale**0.5),
-        "beta": planes(module.bias),
-        "stats": torch.cat([
-            planes(torch.full((128,), 1 / params["s2_channels"])),
-            torch.full((1, 128), params["s2_eps"] * variance_scale),
-            torch.ones((1, 128)),
-        ]),
-    }
+    return {}

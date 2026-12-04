@@ -1,139 +1,97 @@
 [kernel]
-op = "binary_add_binary_add_layernorm"
-formats = ["e3"]
-
-[params.s0_broadcast]
+op = "binary_add"
+formats = ["e2", "e3", "e4"]
+[params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.s0_const]
-type = "float"
-min = 1.0
-max = 1.0
-default = 1.0
-[params.s0_inner]
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
-[params.s0_numel]
+[params.numel]
 type = "int"
 min = 1
 max = 16777216
 default = 98304
-[params.s0_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_const]
-type = "float"
-min = 1.0
-max = 1.0
-default = 1.0
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 16777216
-default = 98304
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s2_channels]
-type = "int"
-min = 1
-max = 4096
-default = 384
-[params.s2_rows]
-type = "int"
-min = 1
-max = 4096
-default = 256
-[params.s2_eps]
-type = "float"
-min = 1e-30
-max = 1.0
-default = 1e-12
-[params.s2_kind]
-type = "str"
-choices = ["layernorm"]
-default = "layernorm"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
 default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
+default = 384
+[params.in1_d0]
+type = "int"
+min = 1
+max = 16777216
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16777216
+default = 256
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16777216
 default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
 default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 16777216
 default = 384
-
 [derived]
-K = "ceil(s2_channels / 128)"
-M = "s2_rows * K"
-tail = "ds((s2_channels - 1) % 128 + 1)"
-half = "1277440"
-
+width = "ceil(in0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * width"
+tail = "ds(in0_d2 - (width - 1) * 128)"
+blocks = "ceil(in1_d1 / 128)"
+batch_stride = "in1_d2 * blocks"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
-[inputs.addend]
-shape = ["2 * M", 128]
-[inputs.gamma]
-shape = ["2 * K", 128]
-[inputs.beta]
-shape = ["2 * K", 128]
-[inputs.stats]
-shape = [4, 128]
-[scratch.tmp]
-shape = ["32 + 3 * K", 128]
+shape = ["in0_d0", "in0_d1", "width * 128"]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
-gamma = "CR3"
-beta = "CR4"
-out0 = "CR5"
-qf_out0 = "CR6"
-stats = "CR7"
-tmp = "CR8"
-qf_in0 = "CR9"
-K = "CR10"
-qf_gamma = "CR11"
-addend = "CR12"
-half = "CR13"
-tail = "CR14"
-M = "LR13"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+rows = "CR8"
+blocks = "CR9"
+tail = "CR10"
+in0_d1 = "CR11"
+in0_d2 = "CR12"
+batch_stride = "CR13"
+width = "CR14"
+[golden]
+tolerance = { e2 = "EXACT", e3 = "EXACT", e4 = "EXACT" }
 [cases.default]
