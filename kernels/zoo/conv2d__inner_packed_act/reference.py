@@ -114,12 +114,11 @@ def fold(module, **params):
         parts = []
         for _ in range(1):
             _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            precision = 7 if pack == chunks == 1 and w.shape[1] <= 126 and not high_precision else 5
-            step = torch.exp2(e.double() - precision)
-            part = (rows / step).round().clamp(-(2 ** precision - 1), 2 ** precision - 1) * step
+            step = torch.exp2(e.double() - 5)
+            part = (rows / step).round().clamp(-32, 32) * step
             if high_precision:
                 pos = torch.arange(128, device=rows.device) % 9
-                skip = ((pos == 0) | (pos == 1) | (pos == 3) | (pos == 4) | (pos == 6) | (pos == 7)).reshape(1, 1, 128)
+                skip = ((pos == 0) | (pos == 1) | (pos == 6) | (pos == 7)).reshape(1, 1, 128)
                 _, re = torch.frexp(rows.abs())
                 scale = e - 1
                 exponent = torch.maximum(re - 1, scale - 2)
