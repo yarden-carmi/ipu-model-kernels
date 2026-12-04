@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -19,72 +20,85 @@ default = 0
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1048576
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 2147483647
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 2147483647
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-looplimit = "rows - 2"
-limit = "rows - 1"
-ds_full = "ds(128)"
-scale = "1145856"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+last = "(in0_d3 - 1) % 128 + 1"
+full_lanes = "128"
+ds_pair = "ds(last) + ds(128) * 65536"
+full_chunks = "chunks - 1"
+two = "2"
+three = "3"
+nx_scale = "0x00017c00"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
-looplimit = "CR7"
-scale = "CR8"
-limit = "CR9"
+full_chunks = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+two = "CR9"
+three = "CR10"
+nx_scale = "CR11"
+last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
+
 [cases.default]
