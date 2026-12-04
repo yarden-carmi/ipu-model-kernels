@@ -1,9 +1,17 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; LD.MULT R0 LR0 {{ cr.coeff }} ;;
-    DEC LR1 1 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ; SET LR3 CR0 ;;
-    BGE.S LR0 {{ cr.limit0 }} last0 ;;
-loop0:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.looplimit0 }} loop0 ;;
-last0:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% macro row(ds, advance_chunk) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 {% if advance_chunk %}; INC LR2 1 {% endif %};;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ;;
+group:
+    SET LR2 CR0 ; BEQ {{ cr.last_chunk }} CR0 tail ;;
+full:
+    {{ row(cr.ds_pair ~ '.H', true) }}
+    BLT.S LR2 {{ cr.last_chunk }} full ;;
+tail:
+    {{ row(cr.ds_pair ~ '.L', false) }}
+    BLE.S LR1 {{ cr.last_row }} group ;;
     HALT ;;

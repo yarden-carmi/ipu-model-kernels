@@ -5,8 +5,8 @@
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and cout <= 8 %}
 {% set precise = h > 32 and cin <= 32 and not interleaved %}
-{# Full-width channel blocks stream one weight row per input channel. #}
-{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{# Full-width 128x128 convolutions stream one weight row per input channel. #}
+{% set compact = cin == 128 and cout == 128 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -96,13 +96,18 @@
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
  HALT ;;
 {% else %}
+    {% set pack = [1, 128 // out0_d2]|max %}
+    SET LR8 CR0 ;;
+output_tile:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
     {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+    {% for i in range(pack * stride * ib) %}ADD LR12 LR12 LR8 ;;{% endfor %}
 out_y:
     SET LR3 CR0 ; SET LR10 CR0 ;;
     {{ offset('LR3', -padding) }}
+    {% for i in range(pack * stride) %}ADD LR3 LR3 LR8 ;;{% endfor %}
 out_x:
     SET LR5 CR0 ; SET LR14 CR0 ;;
 {% for b in range(ob) %}
@@ -159,15 +164,53 @@ tap_end_{{b}}:
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_in0 }}.L {{ cr.staged }} LR1 ;;
+    LD.MULT.CYCLIC LR1 {{cr.staged}} LR14 ;;
+    MULT.RC.VE LR14 CR1 0 LR0 {{full}} {{qi}} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if b == ob-1 else full }} {{qi}} {{cr.residual}} LR1 ;;
+    LD.MULT.CYCLIC LR1 {{cr.residual}} LR14 ; SET LR15 LR1 ;;
+    {{offset('LR15', out0_d2 * pack * ob)}}
+    MULT.RC.VE LR14 CR1 0 LR0 {{full}} {{qi}} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if b == ob-1 else full }} {{qi}} {{cr.residual}} LR15 ;;
     INC LR1 1 ;;
 {% endfor %}
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
-    SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
+    SET LR15 CR0 ;; {{ offset('LR15', pack) }}
     BLT.S LR10 LR15 out_x ;;
-    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    {{ offset('LR12', stride * ib * (in0_d3 - pack)) }}
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
-    HALT ;;
+    B transpose ;;
 {% endif %}
+
+transpose:
+    SET LR0 CR0 ; SET LR1 LR8 ; SET LR2 CR0 ;;
+    SET LR15 LR8 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ;;
+    SET LR12 CR0 ;;
+    {{offset('LR12', out0_d2 * pack * ob)}}
+    {{ offset('LR8', out0_d2 - 1) }}
+    {{ offset('LR9', pack) }}
+    SET LR11 CR0 ;;
+    {{offset('LR11', 2 + 2 * kh * kw)}}
+    LD.MULT.CYCLIC LR11 {{cr.weights}} LR0 ;;
+transpose_channel:
+    MULT.RC.VE LR0 CR0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR4 1 ;;
+    {% set pack = [1, 128 // out0_d2]|max %}
+    {% for x in range(pack) %}
+    SET LR6 CR0 ; SET LR7 LR5 ;;
+transpose_y_{{x}}:
+    LD.MULT R0 LR7 {{cr.staged}} ;;
+    MULT.RC.VE LR0 LR2 0 LR0 {{full}} {{qi}} ; AGG.SUM LR4 {{cr.full}}.H ; INC LR4 1 ; LD.MULT R0 LR7 {{cr.residual}} ;;
+    MULT.RC.VE LR0 LR2 0 LR0 {{full}} {{qi}} ; AGG.SUM LR4 {{cr.full}}.H ; ADD LR13 LR7 LR12 ;;
+    LD.MULT R0 LR13 {{cr.residual}} ;;
+    MULT.RC.VE LR0 LR2 0 LR0 {{full}} {{qi}} ; AGG.SUM LR4 {{cr.full}}.H ; ADD LR7 LR7 LR9 ; INC LR6 1 ; BLT.S LR6 LR8 transpose_y_{{x}} ;;
+    INC LR5 1 ;;
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.tail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
+    {{offset('LR1', (out0_d3 + pack - 1) // pack)}}
+    INC LR2 1 ; BLT.S LR2 {{cr.v13}} transpose_channel ;;
+    SET LR8 LR15 ; SET LR14 CR0 ;;
+    {{offset('LR14', (out0_d3 + pack - 1) // pack - 1)}}
+    INC LR8 1 ; BLT.S LR8 LR14 output_tile ;;
+    HALT ;;

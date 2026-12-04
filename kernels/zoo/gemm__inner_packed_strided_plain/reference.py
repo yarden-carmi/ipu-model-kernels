@@ -49,39 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Order scalar coefficients by the compacted panel traversal."""
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    fast = (tuple(params[key] for key in ("in0_d0", "in0_d1", "in0_d2", "in0_d3",
-                                          "k", "m", "out0_d0", "out0_d1"))
-            == (4, 4, 64, 48, 192, 256, 4, 64))
-    if not fast:
-        padded = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-        return {"w": torch.cat((bias[:, None, None].expand(-1, 1, 128), padded), dim=1).reshape(-1, 128)}
-    heads = int(params["in0_d1"])
-    order = [h * 48 + f0 + 2*f1 + 4*f2 + 8*f3 + 16*f4 + 32*f5
-             for f3 in range(2) for f2 in range(2) for f1 in range(2)
-             for f4 in range(2) for f0 in range(2) for h in range(heads)
-             for f5 in range(2-f4)]
-    folded = weight.new_zeros((n, 256))
-    folded[:, 256-k:] = weight[:, order]
-    folded[:, 0] = bias
-    rows = folded.reshape(-1, 128)
-    # Keep the shared-exponent rounding residual in a separate row.
-    _, exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))
-    _, local = torch.frexp(rows.abs())
-    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local, exponent - 2) - 6)
-    high = torch.round(rows / step) * step
-    # Rounding the largest value must not promote the high row's scale.
-    limit = torch.ldexp(torch.full_like(rows, 1.96875), exponent - 1)
-    high = high.clamp(-limit, limit)
-    split = torch.stack((rows[::2], high[1::2], (rows - high)[1::2]), dim=1).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(split, (0, 0, 0, 1))}
+    if True:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+        data = torch.cat((bias[:, None], weight), dim=1)
+        rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+        rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+        return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    scale = module.op1_lambda1.detach().reshape(n).double()
+    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+    bias = (module.op0_bias.detach().reshape(n).double() * scale
+            if params["bias"] else weight.new_zeros(n))
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 12)
+              for shift in (8, 4, 0)]
+    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
+    # The final MAC prefetches one row past the last weight tile.
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
