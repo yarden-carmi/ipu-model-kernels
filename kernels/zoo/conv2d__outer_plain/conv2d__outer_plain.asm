@@ -96,7 +96,7 @@ skiprow:
    copy of another, keeping their independent NX8 scales. #}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
-{% set unroll = 16 if cout % 16 == 0 else (8 if cout % 8 == 0 else 1) %}
+{% set unroll = 32 if cout % 32 == 0 else (16 if cout % 16 == 0 else (8 if cout % 8 == 0 else 1)) %}
 {% macro dots(tag,split,next_y) %}
 dots_{{ tag }}:
     {% for i in range(unroll) %}
@@ -145,7 +145,7 @@ ox_{{wide}}:
     MULT.RC.VE LR15 CR1 0 LR15 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.weights }} LR15 ;;
     MULT.RC.VE LR15 CR1 0 LR15 {{ full }} {{ qi }} ; ACC.ADD ; INC LR1 1 ; SET LR6 LR3 ; LD.MULT R0 LR1 {{ cr.weights }} ;;
     {{ pair('1_'~wide,1,2,1,true,1) }}
-    {{ pair('2_'~wide,0,1,2,true,0) }}
+    {{ pair('2_'~wide,0,1,2,wide,0) }}
     {{ pair('3_'~wide,2,2,0,wide,0) }}
     {{ pair('4_'~wide,0,2,2,wide,1) }}
     {{ pair('5_'~wide,1,1,1,wide,0,not wide) }}
@@ -170,8 +170,8 @@ ox_{{wide}}:
     BNE LR6 {{ qi }} fork_wide ;;
     {{ pixels(false) }}
 fork_wide:
-{% for i in range(0,3 + 7 * cout,255) %}
-    INC LR12 {{ [255,3 + 7 * cout - i] | min }} ;;
+{% for i in range(0,3 + 6 * cout,255) %}
+    INC LR12 {{ [255,3 + 6 * cout - i] | min }} ;;
 {% endfor %}
     {{ pixels(true) }}
 {% else %}

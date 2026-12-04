@@ -100,7 +100,7 @@ def fold(module, **params):
         inverse = torch.arange(32, 64, device=weight.device, dtype=weight.dtype) / 32
         scales = inverse[:, None, None]
         loss = weight.new_zeros((32, cout))
-        for a, b in pairs[2:]:
+        for a, b in pairs[1:]:
             raw = torch.cat((taps[a], taps[b]), -1)
             loss += ((digit(raw / scales) * scales - raw)**2).sum(-1)
         inverse = inverse[loss.argmin(0)]
@@ -111,7 +111,7 @@ def fold(module, **params):
         for i, (a, b) in enumerate(pairs):
             raw = torch.cat((taps[a], taps[b]), -1)
             high = digit(raw)
-            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 2 else high)
+            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 1 else high)
         center = taps[1, 1]
         high = digit(center)
         # The matching second copy of the center input is scaled by 1/64.
