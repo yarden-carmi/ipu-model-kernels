@@ -10,6 +10,6 @@ rows = [0, 2, 3]
 kind = "whole"
 
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
-pack = "max(1, 128 // d1)"
+lanes = 2
+rows = [1, 0, 3]
+pack = "min(d3, 128 // d2)"

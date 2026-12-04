@@ -4,17 +4,17 @@ formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
-default = false
+default = true
 [params.cin]
 type = "int"
 min = 1
 max = 1024
-default = 48
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 2048
-default = 64
+max = 1024
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -22,60 +22,89 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 1
-max = 1024
-default = 64
+choices = [8, 16, 32, 64, 128]
+default = 16
 [params.w]
 type = "int"
-min = 1
-max = 1024
-default = 64
+choices = [8, 16, 32, 64, 128]
+default = 16
 [params.kh]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.kw]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 16
+max = 1
 default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 32
+max = 2
+default = 2
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
 default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 1024
+default = 384
+[params.in0_d2]
+type = "int"
+choices = [8, 16, 32, 64, 128]
+default = 16
+[params.in0_d3]
+type = "int"
+choices = [8, 16, 32, 64, 128]
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 1024
+default = 384
+[params.out0_d2]
+type = "int"
+choices = [4, 8, 16, 32, 64, 128]
+default = 8
+[params.out0_d3]
+type = "int"
+choices = [4, 8, 16, 32, 64, 128]
+default = 8
 
 [derived]
-ho = "(h + 2 * padding - kh) // stride + 1"
-wo = "(w + 2 * padding - kw) // stride + 1"
-pixels = "ho * wo"
-pack = "max(1, 128 // cout)"
-chunks = "ceil(cin / 128)"
-blocks = "ceil(cout / 128)"
-lanes = "min(cout, 128)"
-packed = "pack * lanes"
-tap_rows = "chunks * lanes"
-xend = "wo * stride - padding"
-yend = "ho * stride - padding"
-row_delta = "stride * (w - wo)"
+chunks = "ceil(in0_d1 / 128)"
+pack = "min(out0_d3, 128 // out0_d2)"
+active = "out0_d2 * pack"
+out_h = "out0_d2"
+out_w = "out0_d3"
+out_c = "out0_d1"
 full = "ds(128)"
-store_ds = "ds(packed)"
-tail_ds = "ds(min(lanes, cout - (blocks - 1) * 128) * (1 + (pixels - 1) % pack))"
+one = "ds(1)"
+width = "ds(active)"
+input_hw = "in0_d3 + 65536 * in0_d2"
 
 [inputs.in0]
-shape = ["h", "w", "chunks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["blocks", "1 + kh * kw * tap_rows", 128]
+shape = ["out0_d1", "1 + kh * kw * chunks", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["ceil(pixels / pack) * blocks", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / pack)", 128]
 
 [abi]
 in0 = "CR2"
@@ -83,17 +112,17 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
-tap_rows = "CR8"
-h = "CR9"
-w = "CR10"
-yend = "CR11"
-xend = "CR12"
-tail_ds = "CR13"
-store_ds = "CR14"
-full = "CR15"
+chunks = "CR7"
+full = "CR8"
+one = "CR9"
+width = "CR10"
+input_hw = "CR11"
+out_h = "CR12"
+out_w = "CR13"
+out_c = "CR14"
+active = "CR15"
 
 [golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 
 [cases.default]
