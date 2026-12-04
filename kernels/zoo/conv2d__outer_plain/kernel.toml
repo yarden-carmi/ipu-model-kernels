@@ -99,6 +99,9 @@ tail = "ds(out0_d1 - (blocks - 1) * 128)"
 ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
 input_hw = "in0_d3 + 65536 * in0_d2"
 skip_y = "2 * in0_d1"
+compact_end = "in0_d1 - 3"
+scratch_rows = "2 * (in0_d2 + 2) * (in0_d3 + 2)"
+pad_end = "scratch_rows - 2"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * plane", 128]
@@ -109,13 +112,16 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
 
+[scratch.partial]
+shape = ["scratch_rows", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-in0_d1 = "CR7"
+partial = "CR7"
 blocks = "CR8"
 plane = "CR9"
 full = "CR10"
@@ -123,6 +129,8 @@ tail = "CR11"
 ends = "CR12"
 input_hw = "CR13"
 skip_y = "CR14"
+compact_end = "CR15"
+pad_end = "LR12"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
