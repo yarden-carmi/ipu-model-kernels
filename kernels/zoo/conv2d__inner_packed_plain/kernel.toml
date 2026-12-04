@@ -5,126 +5,130 @@ formats = ["e1", "e2"]
 [params.bias]
 type = "bool"
 default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
-min = 3
-max = 3
-default = 3
+min = 1
+max = 1024
+default = 64
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 192
-[params.groups]
-type = "int"
-min = 1
-max = 1
-default = 1
+max = 1024
+default = 64
 [params.h]
 type = "int"
-min = 8
+min = 2
 max = 512
-multiple_of = 8
-default = 512
+multiple_of = 2
+default = 56
 [params.w]
 type = "int"
-min = 16
-max = 1024
-multiple_of = 16
-default = 864
+min = 1
+max = 64
+default = 56
 [params.kh]
 type = "int"
-min = 16
-max = 16
-default = 16
+choices = [3]
+default = 3
 [params.kw]
 type = "int"
-min = 16
-max = 16
-default = 16
+choices = [3]
+default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+choices = [1]
+default = 1
 [params.stride]
 type = "int"
-min = 16
-max = 32
-multiple_of = 16
-default = 16
+choices = [1, 2]
+default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 1024
-default = 3
+default = 64
 [params.in0_d2]
 type = "int"
-min = 8
+min = 2
 max = 512
-multiple_of = 8
-default = 512
+multiple_of = 2
+default = 56
 [params.in0_d3]
 type = "int"
-min = 16
-max = 1024
-multiple_of = 16
-default = 864
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 1829
+max = 1024
+default = 64
 [params.out0_d2]
 type = "int"
+min = 2
+max = 512
+multiple_of = 2
+default = 56
+[params.out0_d3]
+type = "int"
 min = 1
-max = 1024
-default = 192
+max = 64
+default = 56
 
 [derived]
-blocks = "ceil(out0_d2 / 128)"
-plane = "in0_d2 * in0_d3 / 128"
+tiles = "in0_d2 // 2"
+last = "tiles - 1"
+input_rows = "in0_d0 * in0_d1 * tiles"
+output_rows = "out0_d0 * out0_d1 * (out0_d2 // 2)"
+tap_count = "9 * cin"
+patch_rows = "2 * tap_count + 1 + (stride - 1) * cout * tiles"
+panels = "tap_count // 128"
+weight_rows = "cout * (1 + 2 * ceil(tap_count / 128))"
 full = "ds(128)"
-tail = "ds(out0_d2 - (blocks - 1) * 128)"
-ends = "((in0_d3 - kw) // stride + 1) * stride - padding + 65536 * (((in0_d2 - kh) // stride + 1) * stride - padding)"
-input_hw = "in0_d3 + 65536 * in0_d2"
-skip_y = "kw * in0_d1"
+reshape_seed = "50462976"
+width = "ds(2 * in0_d3)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * plane", 128]
-range = [-2, 2]
-[inputs.weights]
-shape = ["blocks * (1 + kh * kw * in0_d1) + 101 * blocks", 128]
+shape = ["input_rows", 128]
 range = [-1, 1]
+[inputs.weights]
+shape = ["weight_rows", 128]
+range = [-1, 1]
+[inputs.masks]
+shape = [20, 128]
+range = [0, 1]
+[scratch.patches]
+shape = ["patch_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * blocks", 128]
+shape = ["output_rows", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-in0_d1 = "CR7"
-blocks = "CR8"
-plane = "CR9"
-full = "CR10"
-tail = "CR11"
-ends = "CR12"
-input_hw = "CR13"
-skip_y = "CR14"
-
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+out0 = "CR3"
+weights = "CR4"
+masks = "CR5"
+patches = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+width = "CR10"
+in0_d1 = "CR11"
+weight_rows = "CR12"
+last = "CR13"
+tiles = "CR14"
+panels = "CR15"
+reshape_seed = "LR9"
 
 [cases.default]

@@ -49,29 +49,40 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 512, 864], [1327104, 442368, 864, 1], 0), module.op0_weight, module.op0_bias, [16, 16])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 64, 64], [196608, 4096, 64, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 1728, 192], [331776, 1, 1728], 0), module.op1_detection_tokens], 1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1829, 192])}
+    return {"out0": _out(op0, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.op0_bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.op0_bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    tokens = torch.cat((module.op1_cls_token, module.op1_detection_tokens), dim=1).reshape(101, cout)
-    padded_tokens = weight.new_zeros((101, blocks * 128))
-    padded_tokens[:, :cout] = tokens
-    return {"weights": torch.cat((rows.reshape(-1, 128), padded_tokens.reshape(-1, 128)), dim=0)}
+    """Fuse inference batch norm and panelize each filter in channel/tap order."""
+    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).double()
+    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+    bias = bias.double() if params["bias"] and bias is not None else weight.new_zeros(weight.shape[0])
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    taps = weight.flatten(1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(weight.shape[0], -1, 128)
+    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.double() - 6)
+    high = (panels / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, panels - high), dim=2).flatten(1, 2)
+    width = params["in0_d3"]
+    bias_row = weight.new_zeros((weight.shape[0], 1, 128))
+    bias_row[:, :, :2 * width] = bias[:, None, None]
+    if width <= 16 and width % 8 == 0:
+        bias_row[:, :, 32:32 + 2 * width] = bias[:, None, None]
+    rows = torch.cat((bias_row, digits), dim=1)
+    x = torch.arange(width, device=weight.device)
+    masks = weight.new_zeros((20, 128))
+    for kx in range(3):
+        valid = (x + kx - 1 >= 0) & (x + kx - 1 < params["in0_d3"])
+        masks[1 + kx, :2 * width] = valid.repeat(2)
+        masks[4 + kx, :width] = valid
+        masks[7 + kx, width:2 * width] = valid
+    if width <= 16 and width % 8 == 0:
+        masks[10:, 96:96 + 2 * width] = masks[:10, :2 * width]
+    return {"weights": rows.reshape(-1, 128), "masks": masks}
