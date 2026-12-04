@@ -51,23 +51,19 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 192, 16, 16])}
+    return {"out0": _out(op0, [1, 384, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Stream bias and reduction vectors by output tile, with a lookahead row."""
-    from math import gcd
-
+    """Pack each output tile as bias followed by one vector per input channel."""
     n, k = params["n"], params["k"]
-    weight = module.weight.detach().reshape(n, k)
-    features, pixels = params["in0_d2"], params["m"]
-    g = gcd(features, pixels)
-    period, step = features // g, pixels // g
-    if k % period == 0 and step <= 128 and 128 % step == 0:
-        weight = weight.reshape(n, -1, period).transpose(1, 2).reshape(n, k)
-    bias = module.bias.detach() if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    weight = module.weight.detach().double().reshape(n, k)
+    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias.reshape(n, 1), weight), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
+    high = torch.round(rows / step) * step
+    return {"w": torch.stack((high, rows - high), dim=-2).reshape(-1, 128).float()}

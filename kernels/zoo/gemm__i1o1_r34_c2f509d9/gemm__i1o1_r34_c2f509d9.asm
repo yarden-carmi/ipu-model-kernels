@@ -1,90 +1,86 @@
-{# Within a phase the feature is fixed and the token lane advances. #}
-{% macro gcd(a,b) -%}
-    {%- if b == 0 -%}{{ a }}{%- else -%}{{ gcd(b,a%b) }}{%- endif -%}
-{%- endmacro %}
-{% set g = gcd(in0_d2,m)|int %}
-{% set period = in0_d2//g %}
-{% set step = m//g %}
-{% set fast = k%period == 0 and step <= 128 and 128%step == 0 %}
-{% set block = 128//step %}
-{% set length = k//period %}
-{% set q = m//in0_d2 %}
-{% macro fetch() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
-{% macro mac(src, first=false) %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro reduce(label, count, repeat=false, paired=false) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR7 ; SET LR12 LR7 ;;
-    {% if paired %}
-    LD.MULT R1 LR9 {{ cr.in0 }} ; INC LR9 1 ; DEC LR11 {{ step }} ; INC LR12 {{ (count-2)*step }} ;;
-    {% else %}
-    DEC LR11 {{ step }} ; INC LR9 1 {% if repeat %}; DEC LR13 1{% endif %} ;;
-    {% if count > 2 %}INC LR12 {{ (count-2)*step }} ;;{% elif count == 1 %}DEC LR12 {{ step }} ;;{% endif %}
-    {% endif %}
-{{ label }}:
-    {{ mac('LR11') }} ; {{ fetch() }} ; INC LR11 {{ step }} ; BLT.S LR11 LR12 {{ label }} ;;
-    {% if repeat %}BNE LR13 CR0 full_chunk ;;{% endif %}
-{% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{# LR2 is the physical input row, LR3 its feature-row component, and
+   LR10 the lane. Advance the logical NCHW index without dividing at runtime. #}
+{% macro add_step(rem) %}ADD LR2 LR2 {{ rem }} ; ADD LR3 LR3 {{ rem }}{% endmacro %}
+{% macro advance(rem, quot, blocks, name, preadded=false) %}
+{% if not preadded %}
+    {{ add_step(rem) }} {% if quot %}; ADD LR10 LR10 {{ cr.quot }}{% endif %} ;;
+{% endif %}
+    BLT.S LR3 {{ cr.span }} {{ name }}_{{ 'lane' if quot else 'done' }} ;;
+    SUB LR2 LR2 {{ cr.span }} ; SUB LR3 LR3 {{ cr.span }} ; INC LR10 1 ;;
+{{ name }}_lane:
+    BLT.S LR10 LR1 {{ name }}_done ;;
+    SUB LR10 LR10 LR1 ; INC LR2 1 ;;
+{{ name }}_done:
+{% if blocks %}
+    ADD LR2 LR2 LR14 ;;
+{% endif %}
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR5 CR0 ; SET LR10 {{ cr.m }} ; SET LR15 CR0 ;;
-    DEC LR5 1 ; INC LR15 128 ;;
-pixel:
+{% macro weight(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro mac(slot, scalar, mode='ADD') %}MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ mode }}{% endmacro %}
+{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    INC LR1 128 ; DEC LR5 1 ; SET LR13 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
+{% if (m // in0_d2) % 128 == 0 and m // (128 * in0_d2) == 0 %}
+    SET LR14 LR1 ;;
+    DEC LR14 1 ;;
+{% endif %}
+batch:
+    SET LR7 {{ cr.spatial }} ;;
+spatial:
     SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
     DEC LR4 1 ;;
-    {{ fetch() }} ;;
 tile:
-    {{ mac('CR1', true) }} ; {{ fetch() }} ; SET LR3 LR1 ; SET LR7 LR2 ;;
-    SET LR8 {% if fast %}CR0{% else %}{{ cr.k }}{% endif %} ;;
-{% if fast %}
-    {% if period == 65536 %}SET LR8 {{ cr.k }} ;;{% else %}INC LR8 {{ period }} ;;{% endif %}
-{% endif %}
-phase:
-{% if fast %}
-    {% if length > block and length <= 2*block and block > 1 %}
-    SET LR9 LR3 ;;
-    {{ reduce('paired', length, paired=true) }}
-    {% else %}
-    SET LR9 LR3 ; SET LR13 CR0 ;;
-    {% if length//block %}
-    {% if length//block == 65536 %}SET LR13 {{ cr.k }} ;;{% else %}INC LR13 {{ length//block }} ;;{% endif %}
-full_chunk:
-    {{ reduce('full', block, true) }}
-    {% endif %}
-    {% if length%block %}{{ reduce('remainder', length%block) }}{% endif %}
-    {% endif %}
+    SET LR2 LR8 ; SET LR3 LR9 ; SET LR10 LR11 ;;
+    {{ weight('LR0') }} ;;
+    {{ mac('LR0', 'CR1' if bias else 'CR0', 'ADD.FIRST') }} ; {{ weight('LR1') }} ; SET LR12 {{ cr.k }} ;;
+{% if (m // in0_d2) % 128 == 0 %}
+    {# Keep both precision components, but load each one a word ahead.
+       Advance the row while multiplying high; correct wrapping only after low,
+       which must still use the current input lane. #}
+    {{ mac('LR1', 'CR1' if bias else 'CR0') }} ; {{ weight('LR0') }} ;;
+load_input:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+input_ready:
+    {{ mac('LR0', 'LR10') }} ; {{ weight('LR1') }} ; {{ add_step(cr.step) }} ; BEQ LR12 CR1 last_channel ;;
+{% if m // (128 * in0_d2) == 0 %}
+    {{ mac('LR1', 'LR10') }} ; {{ weight('LR0') }} ; DEC LR12 1 ; BLT.S LR3 {{ cr.span }} load_input ;;
+    {# The load uses the corrected row; the branch sees the old lane. #}
+    SUB LR2 LR2 {{ cr.span }} ; SUB LR3 LR3 {{ cr.span }} ; INC LR10 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S LR10 LR14 input_ready ;;
+    SUB LR10 LR10 LR1 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; B input_ready ;;
 {% else %}
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    {{ mac('LR7') }} ; {{ fetch() }} ;;
+    {{ mac('LR1', 'LR10') }} ; {{ weight('LR0') }} ; DEC LR12 1 ;;
+    {{ advance(cr.step, false, true, 'channel', true) }}
+    B load_input ;;
 {% endif %}
-    DEC LR8 1 ; BEQ LR8 CR1 finish ;;
-    ADD LR3 LR3 {{ cr.delta }} ; BGE.S LR3 {{ cr.wrap }} phase_wrap ;;
-{% if q %}
-    {% if q%128 %}INC LR7 {{ q%128 }} ;;{% endif %}
-    {% if q//128 %}INC LR3 {{ q//128 }} ;;{% endif %}
-    BGE.S LR7 LR15 lane_wrap ;;
+last_channel:
+    {{ mac('LR1', 'LR10') }} ;;
+{% else %}
+    {{ mac('LR1', 'CR1' if bias else 'CR0') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+channel:
+    {{ weight('LR0') }} ;;
+    {{ mac('LR0', 'LR10') }} ; {{ weight('LR1') }} ; DEC LR12 1 ;;
+    {{ mac('LR1', 'LR10') }} ; BEQ LR12 CR0 tile_done ;;
+    {{ advance(cr.step, (m // in0_d2) % 128, m // (128 * in0_d2), 'channel') }}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; B channel ;;
 {% endif %}
-    B phase ;;
-phase_wrap:
-    SUB LR3 LR3 {{ cr.span }} ; INC LR7 {{ q%128+1 }} ;;
-    {% if q//128 %}INC LR3 {{ q//128 }} ;;{% endif %}
-    BLT.S LR7 LR15 phase ;;
-lane_wrap:
-    DEC LR7 128 ; INC LR3 1 ; B phase ;;
-finish:
-    DEC LR6 1 ; BEQ LR6 CR1 tail ;;
-    {{ store(cr.full) }}
-    B tile ;;
-tail:
-    {{ store(cr.tail) }}
-    DEC LR10 1 ; BEQ LR10 CR1 done ;;
-    ADD LR1 LR1 {{ cr.pitch }} ;;
-    BLT.S LR1 {{ cr.span }} pixel ;;
-    SUB LR1 LR1 {{ cr.span }} ; INC LR2 1 ;;
-    BLT.S LR2 LR15 pixel ;;
-    DEC LR2 128 ; INC LR1 1 ; B pixel ;;
+tile_done:
+    DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
+    {{ store(cr.full) }} ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }} ; DEC LR7 1 ; BEQ LR7 CR1 batch_end ;;
+    SET LR2 LR8 ; SET LR3 LR9 ; SET LR10 LR11 ; B next_spatial ;;
+batch_end:
+    DEC LR15 1 ; BEQ LR15 CR1 done ;;
+{% if k * m == in0_d1 * in0_d2 %}
+    ADD LR13 LR13 {{ cr.span }} ;;
+    SET LR8 LR13 ; SET LR9 CR0 ; SET LR11 CR0 ; B batch ;;
+{% endif %}
+next_spatial:
+    {{ advance(cr.pitch, false, false, 'spatial') }}
+    SET LR8 LR2 ; SET LR9 LR3 ; SET LR11 LR10 ; BNE LR7 CR0 spatial ;;
+    B batch ;;
 done:
     HALT ;;
