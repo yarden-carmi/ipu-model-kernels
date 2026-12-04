@@ -22,11 +22,15 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 8
+max = 512
+multiple_of = 8
 default = 16
 [params.w]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 8
+max = 128
+multiple_of = 8
 default = 16
 [params.kh]
 type = "int"
@@ -46,7 +50,7 @@ default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 2
+max = 32
 default = 2
 [params.in0_d0]
 type = "int"
@@ -60,11 +64,15 @@ max = 1024
 default = 384
 [params.in0_d2]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 8
+max = 512
+multiple_of = 8
 default = 16
 [params.in0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
+min = 8
+max = 128
+multiple_of = 8
 default = 16
 [params.out0_d0]
 type = "int"
@@ -78,33 +86,33 @@ max = 1024
 default = 384
 [params.out0_d2]
 type = "int"
-choices = [4, 8, 16, 32, 64, 128]
+min = 1
+max = 514
 default = 8
 [params.out0_d3]
 type = "int"
-choices = [4, 8, 16, 32, 64, 128]
+min = 1
+max = 130
 default = 8
 
 [derived]
 chunks = "ceil(in0_d1 / 128)"
-pack = "min(out0_d3, 128 // out0_d2)"
-active = "out0_d2 * pack"
-out_h = "out0_d2"
-out_w = "out0_d3"
-out_c = "out0_d1"
+channel_stride = "1 + kh * kw * chunks"
+weights_end = "out0_d1 * channel_stride"
 full = "ds(128)"
-one = "ds(1)"
-width = "ds(active)"
-input_hw = "in0_d3 + 65536 * in0_d2"
+one = "ds(1) + 65536 * ds(0)"
+lanes = "128"
+yend = "out0_d2 * stride"
+xend = "out0_d3 * stride"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["out0_d1", "1 + kh * kw * chunks", 128]
+shape = ["out0_d1", "channel_stride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / pack)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 3) * ceil((3 * out0_d3) / 256) * 2", 128]
 
 [abi]
 in0 = "CR2"
@@ -112,15 +120,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-chunks = "CR7"
-full = "CR8"
-one = "CR9"
-width = "CR10"
-input_hw = "CR11"
-out_h = "CR12"
-out_w = "CR13"
-out_c = "CR14"
-active = "CR15"
+in0_d2 = "CR7"
+in0_d3 = "CR8"
+yend = "CR9"
+xend = "CR10"
+full = "CR11"
+one = "CR12"
+weights_end = "CR13"
+channel_stride = "CR14"
+lanes = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}

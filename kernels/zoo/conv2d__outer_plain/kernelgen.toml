@@ -10,6 +10,7 @@ rows = [0, 2, 3]
 kind = "whole"
 
 [layout.out0]
-lanes = 2
-rows = [1, 0, 3]
-pack = "min(d3, 128 // d2)"
+lanes = 3
+rows = [0, 1, 2]
+pack = 3
+pad = "(-d3 * 3) % 256"
