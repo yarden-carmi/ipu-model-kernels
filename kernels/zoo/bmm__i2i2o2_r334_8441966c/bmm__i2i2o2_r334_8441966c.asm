@@ -1,3 +1,4 @@
+    {# Turn each A feature into rows of M lanes for the scalar-vector MACs. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
     SET LR9 CR0 ;;
@@ -6,28 +7,14 @@ transpose_feature:
     SET LR5 LR2 ; SET LR6 CR0 ; SET LR4 CR0 ;;
 transpose_tile:
     SET LR12 CR0 ; SET LR13 CR0 ; SET LR7 CR0 ;;
-    ADD LR8 LR4 LR9 ;;
-    BGT.S LR8 {{ cr.m }} transpose_lane ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    SET LR8 CR0 ;;
-    INC LR8 125 ;;
-    MULT.EE LR1 CR1 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 LR10 ;;
-transpose_fast:
-    MULT.EE LR1 CR1 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD12 1 ; ADD LR5 LR5 LR10 ; INC LR7 1 ; BLT.S LR7 LR8 transpose_fast ;;
-    MULT.EE LR1 CR1 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ; ADDBI LRD12 1 ; ADD LR4 LR4 LR9 ; ADD LR5 LR5 LR10 ;;
-    B transpose_store ;;
 transpose_lane:
     BGE.S LR4 {{ cr.m }} zero_lane ;;
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
     MULT.EE LR1 CR1 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ;;
-    B lane_done ;;
-zero_lane:
-    MULT.EE LR1 CR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ;;
 lane_done:
     ADDBI LRD12 1 ; ADD LR5 LR5 LR10 ; INC LR7 1 ;;
     INC LR4 1 ;;
     BLT.S LR7 LR9 transpose_lane ;;
-transpose_store:
     ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L {{ cr.trans }} LR3 ;;
     INC LR3 1 ; INC LR6 1 ;;
     BLT.S LR6 {{ cr.mc }} transpose_tile ;;
@@ -92,3 +79,6 @@ head_normalize:
 head_ready:
     BLT.S LR11 {{ cr.b }} head ;;
     HALT ;;
+zero_lane:
+    MULT.EE LR1 CR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD14 LRD12 0 ;;
+    B lane_done ;;
