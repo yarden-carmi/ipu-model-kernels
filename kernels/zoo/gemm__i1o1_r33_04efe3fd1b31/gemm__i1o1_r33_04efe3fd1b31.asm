@@ -1,87 +1,42 @@
-{% if m == 32 and k % 512 == 0 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR4 CR0 ;;
-# Transpose each 128-feature block so the reduction runs across lanes.
-transpose_block:
-    SET LR3 CR0 ; ADD LR9 LR8 LR11 ;;
-transpose_row:
-    SET LR1 LR8 ; SUB LR5 LR0 LR13 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% macro scatter() %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ADD LR5 LR5 LR13 ; ACC.RESHAPE LRD2 LRD4 7
+{# One activation row per K step; the input load leads the multiply pipeline. #}
+{% macro mac(i, fin=false) %}
+{%- if fin and i == 127 %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
+{%- else %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }} ; INC LR3 1{% if fin %} ; BEQ LR3 {{ cr.kend }} final_last{% else %}{% if i == 1 %} ; INC LR7 1{% elif i == 125 %} ; DEC LR5 1{% elif i == 127 %} ; BNE LR5 CR0 chunk{% endif %}{% endif %} ;;
+{%- endif %}
 {% endmacro %}
-gather:
-    {{ scatter() }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 4 ; BLT.S LR1 LR9 gather ;;
-    {{ scatter() }} ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR6 ;;
-    ADD LR3 LR3 LR13 ;;
-    INC LR6 1 ; INC LR7 1 ; BLT.S LR7 LR12 transpose_row ;;
-    SET LR7 CR0 ; INC LR8 1 ; INC LR4 1 ; BLT.S LR4 LR2 transpose_block ;;
-    SET LR4 CR0 ; ADD LR8 LR8 LR14 ; BLT.S LR1 LR10 transpose_block ;;
-
-    SET LR6 CR0 ; SET LR8 CR0 ;;
-    DEC LR6 1 ;;
-output_row:
-    SET LR1 CR0 ; SET LR7 CR0 ;;
-    DEC LR1 1 ;;
-{% if bias %}
-    LD.MULT R0 LR8 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% else %}
-    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% endif %}
-feature_block:
-    LD.MULT R0 LR6 {{ cr.w }} ; INC LR6 1 ; SET LR2 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.packed }} LR0 ; INC LR1 1 ;;
-{% macro dot(tail) %}
-    MULT.RC.VV LR0 R0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 CR15.L {{ tail }} ;;
-{% endmacro %}
-{% for i in range(31) %}
-    {{ dot('; LD.MULT.CYCLIC LR1 ' ~ cr.packed ~ ' LR0 ; INC LR1 1' ~ (' ; INC LR2 1' if i != 0 else '')) }}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+    SET LR1 {{ cr.d0m1 }} ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    DEC LR10 1 ; INC LR11 128 ; DEC LR12 1 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.w }} LR11 ; SET LR8 {{ cr.Cm1 }} ;;
+    INC LR8 2 ;;
+d0_start:
+    SET LR9 {{ cr.nm1 }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 1 ; INC LR7 1 ; SET LR13 CR0 ;;
+out_start:
+    LD.MULT R0 LR7 {{ cr.w }} ; ADD LR4 LR2 LR13 ; SET LR5 {{ cr.Cm1 }} ;;
+    MULT.RC.VE LR11 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR7 1 ; BEQ LR5 CR0 final ;;
+chunk:
+    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12 ;;
+{% for i in range(32) %}
+    {{ mac(i * 4) }}{{ mac(i * 4 + 1) }}{{ mac(i * 4 + 2) }}{{ mac(i * 4 + 3) }}
 {% endfor %}
-    {{ dot('; INC LR2 1 ; INC LR7 1') }}
-    BLT.S LR7 {{ cr.K }} feature_block ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
-    INC LR8 1 ; BLT.S LR8 LR15 output_row ;;
+final:
+    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12 ; BLT.S {{ cr.kend }} LR12 final_last ;;
+{% for i in range(32) %}
+    {{ mac(i * 4, true) }}{{ mac(i * 4 + 1, true) }}{{ mac(i * 4 + 2, true) }}{{ mac(i * 4 + 3, true) }}
+{% endfor %}
+    BNE LR13 {{ cr.tlast }} out_full ;;
+    B out_tail ;;
+final_last:
+{% for i in range(3) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i < 2 %} ; INC LR3 1{% else %} ; BNE LR13 {{ cr.tlast }} out_full{% endif %} ;;
+{% endfor %}
+out_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR13 CR0 ;;
+    ADD LR7 LR6 LR8 ; ADD LR6 LR6 LR8 ; DEC LR9 1 ; BNE LR9 CR0 out_start ;;
+    ADD LR2 LR2 {{ cr.batch }} ; DEC LR1 1 ; BNE LR1 CR0 d0_start ;;
     HALT ;;
-{% else %}
-    SET LR0 CR0 ;;
-    SET LR1 CR0 ;;
-    SET LR7 CR0 ;;
-    SET LR9 CR0 ;;
-n_loop:
-    SET LR2 CR0 ; ADD LR11 LR1 {{ cr.K }} ;;
-    DEC LR11 1 ;;
-m_loop:
-    SET LR3 LR2 ;;
-    SET LR4 LR1 ;;
-    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-weight_loop:
-    LD.MULT R0 LR4 {{ cr.w }} ; SET LR5 CR0 ; SET LR8 {{ cr.full_pipe_bound }} ; BNE LR4 LR11 preload ;;
-    SET LR8 {{ cr.tail_pipe_bound }} ;;
-preload:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; DEC LR5 1 ; DEC LR8 1 ; BLT.S LR8 CR0 last_tap ;;
-# The cyclic load feeds the next word; stop prefetching at the row boundary.
-{% macro tap() %}
-    MULT.RC.VE LR0 LR5 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD
-{% endmacro %}
-k_loop:
-    {{ tap() }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.MB }} ; INC LR5 1 ; BLT.S LR5 LR8 k_loop ;;
-last_tap:
-    {{ tap() }} ; INC LR5 1 ; ADD LR3 LR3 {{ cr.MB }} ; INC LR4 1 ; BLT.S LR4 LR11 weight_loop ;;
-{% if bias %}
-    LD.MULT R0 LR7 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-{% endif %}
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.MB }} full_store ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
-    BEQ CR0 CR0 stored ;;
-full_store:
-    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
-stored:
-    INC LR9 1 ;;
-    BLT.S LR2 {{ cr.MB }} m_loop ;;
-    ADD LR1 LR1 {{ cr.K }} ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.n }} n_loop ;;
-    HALT ;;
-{% endif %}
+out_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR13 1 ; SET LR7 LR6 ; B out_start ;;

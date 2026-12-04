@@ -1,75 +1,95 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 1024
-[params.n]
-type = "int"
-min = 1
-max = 4096
-default = 1024
+
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 32
+max = 65536
+multiple_of = 32
+default = 128
+[params.m]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 768
+[params.in0_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 128
+[params.out0_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 768
+
 [derived]
-MB = "ceil(m / 128)"
-K = "ceil(k / 128)"
-tail_ds = "ds((m - 1) % 128 + 1)"
-full_pipe_bound = "126"
-tail_pipe_bound = "(k - 1) % 128 - 1"
-block_end = "504"
-last_row = "31"
-byte_step = "16777216"
-block_size = "508"
-last_group = "3"
-last_n = "n - 1"
-last_k = "k - 1"
+pitch = "ceil(in0_d1 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * pitch"
+
 [inputs.in0]
-shape = [1, "k", "MB * 128"]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n", "K * 128"]
-range = [-2, 2]
-[inputs.b]
-shape = ["n", 128]
-range = [-2, 2]
-when = "bias"
+shape = ["1 + n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = [1, "n", "MB * 128"]
-[scratch.packed]
-shape = ["K * 32", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-b = "CR5"
-full_pipe_bound = "CR6"
-n = "CR7"
-MB = "CR8"
-K = "CR9"
-qf_in0 = "CR10"
-qf_out0 = "CR11"
-tail_pipe_bound = "CR12"
-tail_ds = "CR13"
-packed = "CR14"
-last_group = "LR2"
-last_k = "LR10"
-block_end = "LR11"
-last_row = "LR12"
-byte_step = "LR13"
-block_size = "LR14"
-last_n = "LR15"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+pitch = "CR7"
+full = "CR8"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "CR13"
+kend = "CR14"
+d0m1 = "CR15"
+
 [golden]
-tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
-m = 3
-k = 17
-n = 5

@@ -56,13 +56,14 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n, k = int(params['n']), int(params['k'])
-    kp = ((k + 127) // 128) * 128
-    w = module.weight.detach().new_zeros((n, kp))
-    w[:, :k] = module.weight.detach()
-    if int(params['m']) == 32 and k % 512 == 0:
-        w = w.reshape(n, k // 512, 128, 4).transpose(2, 3).reshape(n, k)
-    result = {'w': w}
-    if params['bias']:
-        result['b'] = module.bias.detach()[:, None].expand(n, 128).contiguous()
-    return result
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows)).float()}
