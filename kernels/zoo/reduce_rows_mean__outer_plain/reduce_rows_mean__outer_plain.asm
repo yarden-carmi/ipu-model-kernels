@@ -1,22 +1,16 @@
-{% set scale = cr.inv_fp32 if format == 'fp32' else cr.inv %}
-{% macro sum_column() -%}
-    MULT.RC.VE LR0 {{ scale }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.active }}.L
-{%- endmacro %}
-{% macro store(ds) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-tile:
-    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ;;
+{% set scale = cr.inv %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
 channel:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR4 CR0 ; BEQ CR0 {{ cr.columns }} last_column ;;
-column:
-    {{ sum_column() }} ; INC LR1 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR4 {{ cr.column_limit }} column ;;
-last_column:
-    {{ sum_column() }} ; INC LR1 1 ;;
-    BEQ LR1 {{ cr.input_rows }} tail ; INC LR2 1 ;;
-    BLT.S LR2 {{ cr.lanes }} channel ;;
-    {{ store(cr.full) }} ;;
-    INC LR3 1 ; BEQ LR0 CR0 tile ;;
-tail:
-    {{ store(cr.tail) }} ; HALT ;;
+    SET LR1 LR2 ;;
+    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR3 CR0 ;;
+    BEQ LR3 {{ cr.columns }} last ;;
+spatial:
+    MULT.RC.VE LR0 {{ scale }} 0 LR0 {{ cr.packed }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR0 {{ cr.packed }}.L ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ADD LR1 LR1 {{ cr.channels }} ; INC LR3 1 ; BLT.S LR3 {{ cr.column_limit }} spatial ;;
+last:
+    MULT.RC.VE LR0 {{ scale }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR0 {{ cr.active }}.L ;;
+store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    BLT.S LR2 {{ cr.channels }} channel ;;
+    HALT ;;
