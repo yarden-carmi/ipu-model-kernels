@@ -70,13 +70,14 @@ rows = "in0_d0 * in0_d1 * width"
 tail = "ds(in0_d2 - (width - 1) * 128)"
 blocks = "ceil(in1_d1 / 128)"
 batch_stride = "in1_d2 * blocks"
-tile_low = "50462976"
-tile_high = "117835012"
-unaligned = "min(1, in0_d1 % 128 + in0_d2 % 128)"
-tile_up_or_tail = "(1 - unaligned) * 1214208 + unaligned * tail"
-tile_down_or_height = "(1 - unaligned) * 1210112 + unaligned * in0_d1"
-[scratch.transpose]
-shape = ["rows", 128]
+tile_rows = "max(1, rows * (1 - min(1, in0_d1 % 128 + in0_d2 % 128)))"
+tile_width = "in0_d2 // 16"
+contig_lo = "50462976"
+contig_hi = "117835012"
+stride_lo = "807407616"
+stride_hi = "1885360192"
+[scratch.tiles]
+shape = ["tile_rows", 128]
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "width * 128"]
 range = [-2, 2]
@@ -94,13 +95,16 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 blocks = "CR9"
-tile_up_or_tail = "CR10"
-tile_down_or_height = "CR11"
+tail = "CR10"
+in0_d1 = "CR11"
 in0_d2 = "CR12"
 batch_stride = "CR13"
-transpose = "CR14"
-tile_low = "LR14"
-tile_high = "LR15"
+tiles = "CR14"
+tile_width = "LR15"
+contig_lo = "LR10"
+contig_hi = "LR11"
+stride_lo = "LR12"
+stride_hi = "LR13"
 [golden]
 tolerance = { e2 = "EXACT", e3 = "EXACT", e4 = "EXACT" }
 [cases.default]
