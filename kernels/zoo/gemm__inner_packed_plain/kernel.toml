@@ -9,71 +9,73 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 144
+default = 72
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 196
+default = 784
 [params.n]
 type = "int"
 min = 1
 max = 65536
-default = 48
+default = 24
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 144
+default = 72
 [params.in0_d2]
 type = "int"
-min = 1
+min = 4
 max = 65536
-default = 14
+multiple_of = 4
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 14
-default = 14
+max = 32
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 48
+default = 24
 [params.out0_d2]
 type = "int"
-min = 1
+min = 4
 max = 65536
-default = 14
+multiple_of = 4
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 14
-default = 14
+max = 32
+default = 28
 
 [derived]
-blocks = "ceil(in0_d2 / 9)"
-wstride = "k + 1"
+groups = "ceil(in0_d2 / 4) * in0_d0"
+inrows = "in0_d1 * groups"
+outrows = "out0_d1 * ceil(out0_d2 / 4) * out0_d0"
 full = "ds(128)"
-rowds = "ds(9 * out0_d3)"
-tailds = "ds(((out0_d2 - 1) % 9 + 1) * out0_d3)"
+valid = "ds(out0_d3 * 4)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * blocks", 128]
+shape = ["inrows", 128]
 [inputs.w]
-shape = ["n * wstride", 128]
+shape = ["n * (k + 1) * 3 + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9)", 128]
+shape = ["outrows", 128]
 
 [abi]
 in0 = "CR2"
@@ -81,14 +83,13 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-blocks = "CR7"
-full = "CR8"
+groups = "CR7"
+k = "CR8"
 n = "CR9"
-k = "CR10"
-wstride = "CR11"
-rowds = "CR12"
-tailds = "CR13"
+full = "CR10"
+valid = "CR11"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+
 [cases.default]

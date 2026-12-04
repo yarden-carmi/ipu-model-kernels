@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e3"]
+formats = ["e2"]
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -13,84 +13,87 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 8192
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 1024
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 432
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 1024
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 64
 default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65536
+max = 128
 default = 36
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
+[scratch.scalar]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 [derived]
-groups = "in0_d0 * in0_d1"
-in_chunks = "ceil(in0_d2 / 128)"
-out_chunks = "ceil(out0_d1 * out0_d3 / 128)"
-penultimate = "out_chunks - 1"
-last = "(out0_d1 * out0_d3 - 1) % 128 + 1"
-ds_full = "ds(128)"
-ds_tail = "ds(last)"
-c0 = "0x00017c00"
-c1 = "0x00017a00"
-c2 = "0x00017800"
-c3 = "0x00017600"
-c4 = "0x00017400"
+ic = "ceil(in0_d2 / 128)"
+brows = "in0_d1 * ceil(in0_d2 / 128)"
+tail = "ds(out0_d3)"
+wrap_limit = "128 - out0_d3"
+# Four heads of up to 64 lanes fit in two adjacent input chunks.
+tile_miss = "max(out0_d1 - 4, 4 - out0_d1, out0_d3 - 64, 2 - ic)"
+# Unsigned e1 with scale 2^7: codes 129..255 give 1..127; code 0 gives 128.
+head_width = "0x18600 + out0_d3 + 128 * (1 - out0_d3 // 128) - 128 * (out0_d3 // 128)"
+# FP32 truth path: the mantissa increment is one unit per lane at this exponent.
+fp_base = "0x4b010080"
+fp_top = "fp_base + out0_d3"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
-in_chunks = "CR7"
-out_chunks = "CR8"
-ds_full = "CR9"
-ds_tail = "CR10"
-c0 = "CR11"
-c1 = "CR12"
-c2 = "CR13"
-c3 = "CR14"
-c4 = "CR15"
-penultimate = "LR6"
+scalar = "CR6"
+head_width = "CR14"
+tail = "CR7"
+out0_d3 = "LR13"
+out0_d1 = "CR9"
+out0_d2 = "CR10"
+out0_d0 = "CR11"
+ic = "LR15"
+tile_miss = "LR9"
+fp_top = "CR8"
+fp_base = "CR12"
+brows = "CR13"
+wrap_limit = "CR15"
 [cases.default]

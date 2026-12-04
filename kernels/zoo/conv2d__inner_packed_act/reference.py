@@ -64,77 +64,36 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Build scalar coefficient panels and masks for the packed spatial taps."""
-    width, height = params['in0_d3'], params['in0_d2']
-    pack = max(1, 128 // width)
-    if height % pack:
-        pack = 1
-    chunks = (width + 127) // 128
-    dense = pack > 1 and pack * width == 128
-    w = module.op0_weight.detach().double()
-    scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
-    w = w * scale[:, None, None, None]
-    indices = []
-    masks = [w.new_zeros(128)]
-    lanes = torch.arange(128)
-    for chunk in range(chunks):
-        x = lanes % width if chunks == 1 else lanes + 128 * chunk
-        active = lanes < pack * width if chunks == 1 else x < width
-        for ky in (-1, 0, 1):
-            for kx in (-1, 0, 1):
-                horizontal = active & (x + kx >= 0) & (x + kx < width)
-                if pack > 1:
-                    local = (lanes // width + ky >= 0) & (lanes // width + ky < pack)
-                else:
-                    local = (lanes + kx >= 0) & (lanes + kx < 128)
-                spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
-                if dense:
-                    local = torch.ones_like(horizontal)
-                    spill = False
-                keep = horizontal & local
-                masks.append(keep.to(w.dtype))
-                if chunk == 0:
-                    indices.append(3 * (ky + 1) + kx + 1)
-                if spill:
-                    masks.append((horizontal & ~local).to(w.dtype))
-                    if chunk == 0:
-                        indices.append(indices[-1])
-    taps = w.flatten(2)[:, :, indices].flatten(1)
-    panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
-    panels = panels.reshape(w.shape[0], -1, 128)
-    bias = (module.op1_bias.double() - module.op1_running_mean.double() * scale)[:, None, None].expand(-1, 1, 128)
+    """Fuse inference BN, then put padding masks in the tap vectors."""
+    if hasattr(module, 'op0_weight'):
+        weight = module.op0_weight.double()
+        scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        weight = weight * scale[:, None, None, None]
+    else:
+        weight = module.weight.double()
+        bias = module.bias.double() if params['bias'] else weight.new_zeros(weight.shape[0])
 
-    def split(rows):
-        parts = []
-        for _ in range(1):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(e.double() - 5)
-            part = (rows / step).round().clamp(-32, 32) * step
-            parts.append(part)
-            rows = rows - part
-        return torch.stack((*parts, rows), dim=2).flatten(1, 2)
+    cout, group_in, kh, kw = weight.shape
+    ih, iw = params['in0_d2'], params['in0_d3']
+    oh, ow = params['out0_d2'], params['out0_d3']
+    blocks = (oh * ow + 127) // 128
+    p = torch.arange(blocks * 128, device=weight.device).view(blocks, 128)
+    y, x = p // ow, p % ow
+    dy = torch.arange(kh, device=p.device)[:, None, None, None] - params['padding']
+    dx = torch.arange(kw, device=p.device)[None, :, None, None] - params['padding']
+    sy, sx = y + dy, x + dx
+    valid = (p < oh * ow) & (sy >= 0) & (sy < ih) & (sx >= 0) & (sx < iw)
+    taps = weight[..., None, None] * valid
+    taps = taps.permute(0, 4, 1, 2, 3, 5).reshape(cout, blocks, -1, 128)
+    rows = torch.cat(((bias[:, None, None] * (p < oh * ow)).unsqueeze(2), taps), dim=2)
 
-    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
-    return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
+    def digit(values):
+        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        return (values / step).round().clamp(-63, 63) * step
 
-def fold(module, **params):
-    weight = module.op0_weight.double()
-    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    weight = weight * scale[:, None, None, None]
-    width, outwidth, stride = params['in0_d3'], params['out0_d3'], params['stride']
-    rows = weight.new_zeros((weight.shape[0], 10, 128))
-    rows[:, 0, :] = bias[:, None]
-    for x in range(3):
-        pos = torch.arange(128) * stride + x - 1
-        mask = (pos >= 0) & (pos < width) & (torch.arange(128) < outwidth)
-        for y in range(3):
-            rows[:, 1 + y * 3 + x, :] = weight[:, 0, y, x, None] * mask
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    rest = rows - high
-    _, exp = torch.frexp(rest.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    mid = (rest / step).round().clamp(-63, 63) * step
-    return {'weights': torch.stack((high, mid, rest - mid), dim=2).reshape(-1, 128)}
+    hi = digit(rows)
+    remainder = rows - hi
+    mid = digit(remainder)
+    return {'weights': torch.stack((hi, mid, remainder - mid), dim=-2).reshape(-1, 128)}

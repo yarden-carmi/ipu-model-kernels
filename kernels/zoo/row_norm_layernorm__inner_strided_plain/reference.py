@@ -56,19 +56,23 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    channels = params["channels"]
-    def split(tensor):
-        residual = tensor.reshape(-1, 128)
+    c = params['channels']
+
+    def split(x):
         parts = []
         for _ in range(2):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
+            peak = x.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30)
+            step = torch.exp2(torch.floor(torch.log2(peak)) - 6)
+            piece = torch.round(x / step) * step
+            parts.append(piece)
+            x = x - piece
+        return torch.stack([*parts, x], dim=1)
+
+    def padded(x):
+        return torch.nn.functional.pad(x.reshape(-1), (0, (-c) % 128)).reshape(-1, 128)
+
+    weight = split(padded(module.weight) * c**0.5)
+    bias = split(padded(module.bias))
+    stats = torch.tensor([1 / c, c * params['eps'], 1.5, 0.5])[:, None].repeat(1, 128)
+    return {'weights': torch.cat([weight, bias], dim=1).reshape(-1, 128),
+            'stats': torch.cat([split(stats[:2]).reshape(-1, 128), stats[2:]])}

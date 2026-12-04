@@ -64,22 +64,26 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n, k = params['n'], params['k']
-    weights = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double().reshape(n, k)
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
-    if hasattr(module, 'op1_running_var'):
+    """Fuse inference batch norm and emit bias and two weight rows per channel."""
+    n, k = int(params["n"]), int(params["k"])
+    if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if k <= 32 and params['m'] > 1:
-        # Two broadcast bias rows, then two rows of lane-indexed weights.
-        b = bias[:, None, None].expand(n, 1, 128)
-        w = torch.nn.functional.pad(weights, (0, 128 - k))[:, None, :]
-        rows = torch.cat((b, w), dim=1)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     else:
-        rows = torch.cat((bias[:, None], weights), dim=1).reshape(-1, 1).expand(-1, 128)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 4)
-    high = torch.round(rows / step) * step
-    return {'coeff': torch.stack((high, rows - high), dim=-2).reshape(-1, 128)}
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
+
+    rows = torch.zeros(((n + 127) // 128, 2 * k + 1, 128), dtype=torch.float64)
+    for tile, block in enumerate(rows):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        if params["bias"] and bias is not None:
+            block[0, :hi - lo] = bias.reshape(n)[lo:hi]
+        w = weight[lo:hi].T
+        _, exponent = torch.frexp(w.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exponent, dtype=w.dtype), exponent - 4)
+        coarse = torch.round(w / step) * step
+        block[1::2, :hi - lo] = coarse
+        block[2::2, :hi - lo] = w - coarse
+    # The pipelined final multiply reads one row ahead.
+    return {"coeff": torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))).numpy()}

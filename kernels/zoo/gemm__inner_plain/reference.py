@@ -49,17 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[1], [2, 512, 512], [262144, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    return {"out0": _out(op0, [2, 512, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Arrange each bias and its weights for the selected multiply path."""
     k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().reshape(n, k)
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    rows = w.new_zeros((n, 2, 128))
-    rows[:, 0, :] = b[:, None]
-    rows[:, 1, :k] = w
-    return {"weights": rows.reshape(-1, 128).contiguous()}
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(-1, 1, 128), weight), dim=1).reshape(-1, 128)}

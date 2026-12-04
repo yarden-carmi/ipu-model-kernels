@@ -1,20 +1,26 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR8 CR0 ; SET LR11 CR0 ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 {{ cr.n }} ; DEC LR5 1 ;;
 channel:
-    LD.MULT R1 LR1 {{ cr.w }} ;;
-    INC LR1 1 ;;
-    LD.MULT R0 LR1 {{ cr.w }} ; SET LR9 {{ cr.rows }} ;;
-    SET LR10 CR0 ;;
-    INC LR10 128 ;;
-pixel:
-    SET LR3 CR0 ; SET LR4 LR2 ; SET LR5 {{ cr.k }} ;;
-    DEC LR3 1 ; SUB LR4 LR4 {{ cr.rows }} ;;
-    MULT.VE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    SET LR8 CR0 ; SET LR9 {{ cr.out0_d0 }} ;;
+batch:
+    SET LR10 CR0 ; SET LR11 {{ cr.spatial }} ;;
+row:
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; SET LR4 LR6 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    LD.MULT R0 LR4 {{ cr.w }} ; ADD LR2 LR8 LR10 ; SET LR3 CR0 ; SET LR1 {{ cr.k }} ;;
+    INC LR4 1 ; SET LR12 {{ cr.laneend }} ; DEC LR3 1 ;;
+    LD.MULT R1 LR4 {{ cr.w }} ;;
+    DEC LR1 1 ;;
 dot:
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.rows }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; DEC LR5 1 ; BNE LR5 CR1 dot ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
-    INC LR8 1 ; INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR1 pixel ;;
-    SET LR2 CR0 ; INC LR1 1 ; INC LR11 1 ;;
-    BLT.S LR11 {{ cr.n }} channel ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR2 LR2 {{ cr.spatial }} ; INC LR3 1 ; INC LR12 1 ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR1 1 ; BNE LR1 CR0 dot ;;
+    DEC LR11 1 ; BEQ LR11 CR1 last ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR10 1 ; B row ;;
+last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    ADD LR8 LR8 {{ cr.batchstride }} ; DEC LR9 1 ;;
+    BNE LR9 CR0 batch ;;
+    ADD LR6 LR6 {{ cr.weightstride }} ; DEC LR7 1 ;;
+    BNE LR7 CR0 channel ;;
     HALT ;;

@@ -49,22 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack 12-bit tile codes in two radix-64 planes."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[None], weight.T), dim=0)
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
-    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    code = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((code >> shift) & 63) * rows.sign(), exp + shift - 12)
-              for shift in (6, 0)]
-    return {"w": torch.stack(planes, dim=2).reshape(-1, 128).float()}
+    result = {"w": module.weight.detach().reshape(-1, 1).expand(-1, 128).contiguous()}
+    if params["bias"]:
+        result["b"] = module.bias.detach()[:, None].expand(-1, 128).contiguous()
+    return result

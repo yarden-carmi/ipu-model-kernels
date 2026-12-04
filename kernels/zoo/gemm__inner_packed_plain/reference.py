@@ -49,17 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op1, [1, 24, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_weight / torch.sqrt(module.op1_running_var + 1e-5)
-    weight = module.op0_weight.reshape(n, k) * scale[:, None]
-    bias = module.op1_bias - module.op1_running_mean * scale
-    return {"w": torch.cat((bias[:, None], weight), dim=1).reshape(-1, 1).expand(-1, 128).contiguous()}
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    data = torch.cat((bias[:, None], weight), dim=1)
+    exp = torch.frexp(data.abs())[1]
+    digits = torch.ldexp(data.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 15) * data.sign(), exp + shift - 12)
+              for shift in (8, 4, 0)]
+    values = torch.stack(planes, dim=-1).reshape(-1, 1).float()
+    return {"w": torch.nn.functional.pad(values, (0, 127, 0, 1))}

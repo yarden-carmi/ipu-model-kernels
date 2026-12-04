@@ -1,13 +1,13 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e1"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-choices = [true]
 default = true
 [params.cin]
 type = "int"
@@ -21,7 +21,7 @@ max = 512
 default = 88
 [params.groups]
 type = "int"
-min = 16
+min = 1
 max = 512
 default = 88
 [params.h]
@@ -31,8 +31,8 @@ max = 224
 default = 28
 [params.w]
 type = "int"
-min = 8
-max = 128
+min = 1
+max = 224
 default = 28
 [params.kh]
 type = "int"
@@ -48,7 +48,7 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
+choices = [1]
 default = 1
 [params.in0_d0]
 type = "int"
@@ -66,8 +66,8 @@ max = 224
 default = 28
 [params.in0_d3]
 type = "int"
-min = 8
-max = 128
+min = 1
+max = 224
 default = 28
 [params.out0_d0]
 type = "int"
@@ -86,43 +86,43 @@ default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 224
 default = 28
+
 [derived]
-pack = "1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))"
+in_chunks = "ceil(in0_d2 * in0_d3 / 128)"
+out_chunks = "ceil(out0_d2 * out0_d3 / 128)"
+group_in = "cin // groups"
+group_out = "cout // groups"
+group_span = "group_in * in_chunks"
+weight_rows = "out0_d1 * out_chunks * 3 * (1 + group_in * kh * kw)"
 full = "ds(128)"
-tail = "ds(out0_d3)"
-width = "ds(in0_d3)"
-idxlo = "50462976"
-idxhi = "117835012"
-height = "out0_d2 - 1"
-last = "out0_d2 - 1"
-weight_rows = "cout * 30 - 30"
+tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
+last_block = "out_chunks - 1"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // pack", 128]
+shape = ["in0_d0", "in0_d1", "in_chunks", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows + 30", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", 128]
-[scratch.tmp]
-shape = [9, 128]
-[scratch.unpacked]
-shape = ["in0_d1 * in0_d2", 128]
+shape = ["out0_d0", "out0_d1", "out_chunks", 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-tmp = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-height = "CR10"
-width = "CR11"
-weight_rows = "CR12"
-unpacked = "CR13"
-idxlo = "CR14"
-idxhi = "CR15"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+in_chunks = "CR8"
+out_chunks = "CR9"
+group_in = "CR10"
+group_out = "CR11"
+group_span = "CR12"
+groups = "CR13"
+tail = "CR14"
+last_block = "CR15"
+
 [cases.default]

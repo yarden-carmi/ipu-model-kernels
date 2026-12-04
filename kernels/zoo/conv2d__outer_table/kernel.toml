@@ -27,22 +27,17 @@ ds128 = "ds(128)"
 window_jump = "(in0_d2 + 2 * padding - kw) * ic"
 row_last = "in0_d2 * ic - 2"
 row_jump = "stride * (in0_d2 + 2 * padding - out0_d2) * ic"
-lpix = "(padding + stride - 1) // stride"
-rfirst = "min((in0_d2 - kw + padding) // stride + 1, out0_d2)"
-rpix = "out0_d2 - rfirst"
-lrows = "(stride * (lpix - 1) + kw) * min(1, lpix)"
-rrows = "(stride * (rpix - 1) + kw) * min(1, rpix)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["oc * weight_block + 1", 128]
+shape = ["oc * weight_block", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [scratch.pad]
-shape = ["(lrows + rrows) * ic", 128]
+shape = ["(in0_d2 + 2 * padding) * ic", 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "oc", 128]
 [scratch.epilogue]
