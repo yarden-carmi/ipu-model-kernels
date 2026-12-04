@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
-
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -14,7 +13,7 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 0
+max = 1
 default = 0
 [params.op]
 type = "str"
@@ -24,84 +23,70 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 20071446
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 4
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 6
+max = 65536
+default = 8
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
+min = 2
+max = 65536
+multiple_of = 2
+default = 64
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
+min = 64
+max = 64
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 4
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 6
+max = 65536
+default = 8
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
+min = 2
+max = 65536
+multiple_of = 2
+default = 64
 [params.out0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
-
+min = 64
+max = 64
+default = 64
 [inputs.in0]
-shape = ["planes * plane_rows", 128]
+shape = ["rows0", 128]
 range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
-[scratch.scalar]
+[inputs.coeff]
 shape = [1, 128]
-
+range = [0.125, 0.125]
+[outputs.out0]
+shape = ["rowsout", 128]
 [derived]
-planes = "in0_d0 * in0_d1"
-ic = "ceil(in0_d2 * in0_d3 / 128)"
-plane_rows = "ic"
-last = "(out0_d2 * out0_d3 - 1) % 128 + 1"
-last_row = "planes * plane_rows - 1"
-penultimate = "last_row - 1"
-last_group = "planes - 1"
-last_chunk = "ic - 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_hi = "0x43012d41"
-fp_lo = "0x43010000"
-nx_scale = "0x00017c35"
-
+ds_full = "ds(128)"
+rows0 = "in0_d0 * in0_d1 * in0_d2 // 2"
+rowsout = "out0_d0 * out0_d1 * out0_d2 // 2"
+limit0 = "rows0 - 1"
+looplimit0 = "rows0 - 2"
+[cases.default]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-last_row = "CR7"
-penultimate = "CR8"
-last_group = "CR9"
-last_chunk = "CR10"
-ds_pair = "CR11"
-scalar = "CR12"
-fp_hi = "CR13"
-fp_lo = "CR14"
-nx_scale = "CR15"
-
-[cases.default]
+out0 = "CR4"
+coeff = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR8"
+ds_full = "CR9"
+limit0 = "CR10"
+looplimit0 = "CR12"
