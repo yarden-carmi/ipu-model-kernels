@@ -27,11 +27,9 @@ dot_{{p}}_{{pass}}:
     SET LR9 LR14 ;;
 clear_pad:
     ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.partial}} LR9 ; INC LR9 1 ; BLT.S LR9 LR12 clear_pad ;;
-    SET LR9 LR14 ; SET LR6 LR14 ; SET LR8 CR1 ;;
-    SET LR12 CR0 ;;
-    INC LR12 255 ;;
+    SET LR9 LR14 ; SET LR6 LR14 ; SET LR12 CR0 ;;
+    INC LR12 255 ; SET LR8 CR1 ; INC LR6 {{2 * (in0_d3 + 3)}} ;;
     INC LR12 41 ;;
-    INC LR6 {{2 * (in0_d3 + 3)}} ;;
 copy_y:
     SET LR11 CR0 ;;
 copy_x:
