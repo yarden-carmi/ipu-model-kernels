@@ -49,40 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 64, 64], [196608, 4096, 64, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [32, 32])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 49, 384], [18816, 1, 49], 0)], 1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 50, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fuse inference batch norm and panelize each filter in channel/tap order."""
-    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).double()
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    bias = bias.double() if params["bias"] and bias is not None else weight.new_zeros(weight.shape[0])
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None, None, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    taps = weight.flatten(1)
-    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(weight.shape[0], -1, 128)
-    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent.double() - 6)
-    high = (panels / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, panels - high), dim=2).flatten(1, 2)
-    width = params["in0_d3"]
-    bias_row = weight.new_zeros((weight.shape[0], 1, 128))
-    bias_row[:, :, :2 * width] = bias[:, None, None]
-    if width <= 16 and width % 8 == 0:
-        bias_row[:, :, 32:32 + 2 * width] = bias[:, None, None]
-    rows = torch.cat((bias_row, digits), dim=1)
-    x = torch.arange(width, device=weight.device)
-    masks = weight.new_zeros((20, 128))
-    for kx in range(3):
-        valid = (x + kx - 1 >= 0) & (x + kx - 1 < params["in0_d3"])
-        masks[1 + kx, :2 * width] = valid.repeat(2)
-        masks[4 + kx, :width] = valid
-        masks[7 + kx, width:2 * width] = valid
-    if width <= 16 and width % 8 == 0:
-        masks[10:, 96:96 + 2 * width] = masks[:10, :2 * width]
-    return {"weights": rows.reshape(-1, 128), "masks": masks}
+    weight = module.op0_weight
+    cout, cin, kh, kw = weight.shape
+    rows = weight.new_zeros((cout, 1 + cin * kh // 4, 128))
+    rows[:, 0, 0] = module.op1_class_embedding.reshape(cout)
+    rows[:, 1:] = weight.reshape(cout, cin * kh // 4, 128)
+    return {"weights": rows.reshape(-1, 128)}
