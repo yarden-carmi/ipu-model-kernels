@@ -25,22 +25,18 @@ range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [scratch.packed]
-shape = ["b*n", 128]
+shape = ["max(b,brows)*n", 128]
 [scratch.blocks]
-shape = [129, 128]
+shape = [256, 128]
 [derived]
 outds = "ds(128) + ds((n-1)%128+1)*65536"
 dotds = "ds(k) + 65536*k"
 brows = "ceil(in1_d2/128)"
 rowsteps = "ceil(in0_d2/128) + 65536*brows"
-heads = "b + 65536*8"
-fast = "(1-min(1,max(k-64,64-k)))*(1-min(1,n%128))*(1-min(1,(n*brows)//32768))"
-cols = "n + 65536*128*fast"
+heads = "b + 65536*ceil(n/128)"
+fast = "(1-min(1,min(max(k-32,32-k),max(k-64,64-k))))*(1-min(1,n%128))*(1-min(1,(n*brows)//32768))"
+cols = "n + 65536*(k-4)*fast"
 rows = "m + 65536*n*brows*fast"
-linear_lo = "0+1*256+2*65536+3*16777216"
-linear_hi = "4+5*256+6*65536+7*16777216"
-strided_lo = "0+8*256+16*65536+24*16777216"
-strided_hi = "32+40*256+48*65536+56*16777216"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -56,9 +52,5 @@ qf_in1 = "CR12"
 qf_out0 = "CR13"
 dotds = "CR14"
 packed = "CR15"
-linear_lo = "LR12"
-linear_hi = "LR13"
-strided_lo = "LR14"
-strided_hi = "LR15"
 [cases.default]
 b = 12
