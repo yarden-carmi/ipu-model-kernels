@@ -1,0 +1,147 @@
+{% set in1_d3 = in0_d2 %}
+{% set O = out0_d2 %}
+{% set ic = (in0_d1 + 127)//128 %}
+{% set oc = (out0_d1 + 127)//128 %}
+{% set pc = ic %}
+{% set ds = cr.ds128 ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qw = cr.qf_weights ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set s = stride %}
+{% set p = padding %}
+{% set w = in1_d3 %}
+{% set lp = lpix %}
+{% set rp = rpix %}
+{% set lr = lrows %}
+{% set rr = rrows %}
+{% set zL = [p, lr]|min %}
+{% set cL = [[lr - zL, w]|min, 0]|max %}
+{% set zLa = lr - zL - cL %}
+{% set xr0 = s*rfirst - p %}
+{% set cR = [[rr, w - xr0]|min, 0]|max %}
+{% set zRa = rr - cR %}
+{% macro pad_store(src) %}
+ MULT.VE LR0 {{ src }} 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.pad }} LR9 ; INC LR9 1
+{%- endmacro %}
+{% macro step(r,n) %}
+{% for k in range(0,n,255) %}
+ INC {{ r }} {{ [255,n-k]|min }} ;;
+{% endfor %}
+{% endmacro %}
+{% macro zeros(label,count) %}
+{% if count %}
+ SET LR14 CR0 ; SET LR15 CR0 ;;
+ {{ step('LR15',count-1) }}
+{{ label }}:
+ {{ pad_store('CR0') }} ; INC LR14 1 ; BLT.S LR14 LR15 {{ label }} ;;
+{% endif %}
+{% endmacro %}
+{% macro copy(label,count,src) %}
+{% if count %}
+ SET LR10 CR0 ;;
+ {{ step('LR10', src) }}
+ SET LR6 CR0 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
+{% if count > 1 %}
+ SET LR11 CR0 ;;
+ {{ step('LR11', count-2) }}
+{{ label }}:
+ {{ pad_store('CR1') }} ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR6 1 ; INC LR10 1 ; BLT.S LR6 LR11 {{ label }} ;;
+{% endif %}
+ {{ pad_store('CR1') }} ; INC LR10 1 ;;
+{% endif %}
+{% endmacro %}
+{% macro dense_tap(tag,src,x,c,start,lanes,single,reuse=false) %}
+  {% if not single %}
+  SET LR14 CR0 ; SET LR15 CR0 ;;
+  {% if not reuse %}LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;{% endif %}
+  {% if start %} INC LR14 {{ start }} ;; {% endif %}
+  DEC LR14 1 ; INC LR15 {{ start+lanes }} ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
+  LD.MULT.CYCLIC LR13 {{ cr.weights }} LR1 ; INC LR13 1 ;;
+  {% if lanes > 1 %}
+  DEC LR15 2 ;;
+{{ tag }}_s{{ x }}_{{ c }}_dual:
+  MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ;;
+  MULT.RC.VE LR1 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR1 ; INC LR13 1 ; BLT.S LR14 LR15 {{ tag }}_s{{ x }}_{{ c }}_dual ;;
+  {% endif %}
+  MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ;;
+  MULT.RC.VE LR1 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
+  {% else %}
+  SET LR14 CR0 ; SET LR15 CR0 ;;
+  {% if not reuse %}LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;{% endif %}
+  {% if start %} INC LR14 {{ start }} ;; {% endif %}
+  DEC LR14 1 ; INC LR15 {{ start+lanes }} ;;
+  DEC LR13 1 ;;
+  DEC LR15 3 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ;;
+  {% if lanes > 1 %}
+{{ tag }}_s{{ x }}_{{ c }}_single:
+  MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ; INC LR14 1 ; BLT.S LR14 LR15 {{ tag }}_s{{ x }}_{{ c }}_single ;;
+  {% endif %}
+  MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR13 1 ; INC LR14 1 ;;
+  {% endif %}
+{% endmacro %}
+{% macro region(tag,src,count,start) %}
+{% if count > 0 %}
+ SET LR5 CR0 ; SET LR6 CR0 ;;
+{% if start < 0 %}
+ DEC LR5 {{ -start }} ;;
+{% else %}
+ {{ step('LR5', start) }}
+{% endif %}
+ SET LR10 CR0 ;;
+ {{ step('LR10', count-1) }}
+{{ tag }}_px:
+ SET LR4 LR5 ; SET LR13 LR3 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.weights }} LR1 ; INC LR13 1 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;
+ MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 CR0 ; SET LR12 CR0 ;;
+ INC LR12 1 ;;
+{{ tag }}_ky:
+{% for x in range(kw) %}
+ {% for c in range(ic) %}
+ {% set n = [128,in0_d1-128*c]|min %}
+ {% set sp = (15*n)//32 if w >= 512 else n//2 %}
+ {% if sp == n %}
+{{ dense_tap(tag,src,x,c,0,n,true) }}
+ {% elif x == 0 or w >= 512 %}
+{{ dense_tap(tag,src,x,c,0,sp,true) }}
+{{ dense_tap(tag,src,x,c,sp,n-sp,false,true) }}
+ {% else %}
+{{ dense_tap(tag,src,x,c,0,n-sp,false) }}
+{{ dense_tap(tag,src,x,c,n-sp,sp,true,true) }}
+ {% endif %}
+ {% endfor %}
+{% endfor %}
+ ADD LR4 LR4 {{ cr.window_jump }} ; INC LR9 1 ;;
+ BLT.S LR9 LR12 {{ tag }}_ky ;;
+ SET LR15 CR0 ;;
+ LD.MULT R1 LR15 {{ cr.weights }} ;;
+ MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
+ ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR8 ; INC LR8 {{ oc }} ; INC LR5 {{ pc*stride }} ; INC LR6 1 ; BLT.S LR6 LR10 {{ tag }}_px ;;
+{% endif %}
+{% endmacro %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR13 CR0 ;;
+ INC LR1 128 ; DEC LR13 1 ;;
+{% macro lut_row(i) %}
+ LD.LUT {{ i }} {{ cr.lut }} LR13 ; INC LR13 1 ;;
+{% endmacro %}
+{% for i in range(5) %}{{ lut_row(i) }}{% endfor %}
+ SET LR2 CR0 ; SET LR3 CR0 ;;
+ INC LR3 1 ;;
+ SET LR9 CR0 ;;
+ DEC LR9 1 ;;
+{{ zeros('zl', zL*ic) }}
+{{ copy('cl', cL*ic, 0) }}
+{{ zeros('zla', zLa*ic) }}
+{{ copy('cr', cR*ic, xr0*ic) }}
+{{ zeros('zr', zRa*ic) }}
+output_chunk:
+ SET LR8 LR2 ;;
+ DEC LR8 {{ oc }} ;;
+{{ region('rl', cr.pad, lp, -1) }}
+{{ region('ri', cr.in0, O - lp - rp, (s*lp - p)*ic - 1) }}
+{{ region('rr', cr.pad, rp, lr*ic - 1) }}
+ INC LR2 1 ; ADD LR3 LR3 {{ cr.weight_block }} ;;
+ SET LR15 CR0 ;;
+ INC LR15 {{ oc }} ;;
+ BLT.S LR2 LR15 output_chunk ;;
+ HALT ;;
