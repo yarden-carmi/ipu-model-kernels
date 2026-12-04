@@ -9,19 +9,19 @@
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
-    with both coefficient components resident in R0/R1. Selected taps
-    use only the finely rounded primary coefficient. #}
- {% macro direct_taps(p, repeat, more, fast) %}
+    with both coefficient components resident in R0/R1. The top-left and
+    bottom-left taps use just their finely rounded primary coefficient. #}
+{% macro direct_taps(p, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
   {% set shift = ['LR2','LR0','LR1'][x] %}
-   {% set skip = k in [0,6] or (fast and k in [2,5]) %}
+  {% set skip = k in [0,6] or (fast and k in [2,5]) %}
   MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} {% if not skip %};;{% endif %}
   {% if not skip %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
   {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
-   {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ 'fast_' if fast else '' }}{{ p }}{% endif %}
+  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ 'fast_' if fast else '' }}{{ p }}{% endif %}
   {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ cr.weight_rows }} direct_channel{% endif %}
   {% endif %} ;;
  {% endfor %}
@@ -29,8 +29,8 @@
  {% macro direct_panel(p, count, more, fast) %}
  INC LR8 1 ; LD.MULT R1 LR8 {{ cr.weights }} ; SET LR9 LR1 ; SET LR10 LR3 ;;
  {% if count > 1 %}
-   direct_panel_{{ 'fast_' if fast else '' }}{{ p }}:
-   {{ direct_taps(p, true, false, fast) }}
+  direct_panel_{{ 'fast_' if fast else '' }}{{ p }}:
+  {{ direct_taps(p, true, false, fast) }}
  {% endif %}
   {{ direct_taps(p, false, more, fast) }}
 {% endmacro %}
@@ -79,9 +79,7 @@
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;
  {# Prime the spatial pipeline once; the last tap of each channel loads
     the next channel's first row, including across panel boundaries. #}
- {# Unsigned E2 output (QF 0x28) tolerates two more primary-only taps. #}
  LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; SET LR15 CR0 ; BEQ {{ cr.qf_out0 }}.L LR15 direct_fast ;;
- {# Test the format without adding a word to the general path. #}
  {% set nfull = (cin - 1) // 14 %}
  {% for p in range(nfull + 1) %}
  {{ direct_panel(p, [14, cin - p * 14]|min, p < nfull, false) }}
