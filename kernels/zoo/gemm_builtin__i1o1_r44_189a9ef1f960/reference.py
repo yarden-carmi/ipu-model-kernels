@@ -53,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1, 1])}
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -65,31 +67,52 @@ import numpy as np
 import torch
 
 
+def _e1_rows(rows, fe=2, fm=5):
+    """Each row of 128 rounded to the signed NX8 grid (fe exponent bits, fm mantissa bits) at its own row scale, as the host writes a constant row."""
+    out = np.zeros_like(rows)
+    emax = (1 << fe) - 1
+    for r in range(rows.shape[0]):
+        v = rows[r].astype(np.float32).astype(np.float64)
+        top = float(np.max(np.abs(v)))
+        if top == 0.0 or not np.isfinite(top):
+            continue
+        e = int(np.frexp(np.float32(top))[1]) - 1
+        low = e - (emax - 1)
+        mag = np.abs(v)
+        lev = np.where(mag >= 2.0 ** low, np.floor(np.log2(np.maximum(mag, 1e-300))), low)
+        step = 2.0 ** (lev - fm)
+        q = np.floor(mag / step + 0.5) * step
+        q = np.minimum(q, (2.0 - 2.0 ** -fm) * 2.0 ** e)
+        out[r] = np.sign(v) * q
+    return out
+
+
 def fold(module, **params):
-    """Rows of 128 lanes (output channel in lane), per block of 128 output channels: the bias row, then one row per input
-    channel (that channel's weight of every output channel); one zero row at the end, which the streaming reads last."""
+    """Rows of 128 lanes (output channel in lane): bias hi, bias lo, then for each input channel its hi row and lo row
+    (BN folded in; lo = the e2 rounding of what hi left over), and one zero row that the streaming reads last."""
     n, k = int(params["n"]), int(params["k"])
-    nb = (n + 127) // 128
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    w = weight.to(torch.float64).reshape(n, k)
-    b = np.zeros(n)
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    if params.get("bias") and bias is not None:
-        b = bias.to(torch.float64).reshape(n).numpy()
+    w = getattr(module, 'op0_weight', getattr(module, 'weight', None)).to(torch.float64).reshape(n, k)
+    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    b = torch.zeros(n, dtype=torch.float64) if source_bias is None else source_bias.to(torch.float64).reshape(n)
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        w = w * scale[:, None]
-        b = (module.op1_bias.double() + (torch.as_tensor(b) - module.op1_running_mean.double()) * scale).numpy()
-    w = w.numpy()
-    out = np.zeros((nb * (k + 1) + 1, 128), dtype=np.float64)
-    for j in range(nb):
-        lo, hi = j * 128, min(n, j * 128 + 128)
-        out[j * (k + 1), :hi - lo] = b[lo:hi]
-        out[j * (k + 1) + 1:(j + 1) * (k + 1), :hi - lo] = w[lo:hi].T
-    if n > 8:
-        rows = torch.from_numpy(out[:-1])
-        exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        coarse = (rows / step).round() * step
-        out = torch.cat((torch.stack((coarse, rows - coarse), dim=1).reshape(-1, 128), torch.zeros((1, 128), dtype=rows.dtype)), dim=0)
+        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
+        b = module.op1_bias.to(torch.float64) + (b - module.op1_running_mean.to(torch.float64)) * scale
+        w = w * scale.reshape(-1, 1)
+    if not params['bias']:
+        b = torch.zeros_like(b)
+    wf = w.numpy()
+    vec = np.zeros((k + 1, 128), dtype=np.float64)
+    vec[0, :n] = b.numpy()
+    vec[1:, :n] = wf.T
+    hi = _e1_rows(vec)
+    lo = _e1_rows(vec - hi)
+    out = np.zeros((2 * k + 3, 128), dtype=np.float64)
+    out[0], out[1] = hi[0], lo[0]
+    pos = 2
+    for c in range(k):
+        out[pos] = hi[c + 1]
+        pos += 1
+        if c % 2 == 0:
+            out[pos] = lo[c + 1]
+            pos += 1
     return {"w": out}
