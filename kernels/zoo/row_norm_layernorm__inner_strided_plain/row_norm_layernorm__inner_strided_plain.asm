@@ -75,9 +75,8 @@ gather_chunk:
  SET LR4 CR0 ; SET LR5 CR0 ; INC LR3 128 ;;
 gather_element:
  LD.MULT R0 LR10 {{ cr.in0 }} ;;
- MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ;;
- ADDBI LRD4 1 ; DEC LR3 1 ; INC LR10 {{ rows // 128 }} ;;
- INC LR11 {{ rows % 128 }} ;;
+  MULT.EE LR11 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD4 7 ; DEC LR3 1 ; INC LR10 {{ rows // 128 }} ;;
+  ADDBI LRD4 1 ; INC LR11 {{ rows % 128 }} ;;
  {% if rows % 128 %}
  BLT.S LR11 LR14 gather_no_carry ;;
  SUB LR11 LR11 LR14 ; INC LR10 1 ;;
