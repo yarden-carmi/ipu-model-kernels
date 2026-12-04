@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
-
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -19,12 +18,12 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 49152
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
@@ -34,12 +33,12 @@ default = 64
 type = "int"
 min = 1
 max = 16384
-default = 192
+default = 16
 [params.in1_d0]
 type = "int"
 min = 1
 max = 1024
-default = 4
+default = 1
 [params.in1_d1]
 type = "int"
 min = 1
@@ -49,12 +48,12 @@ default = 64
 type = "int"
 min = 1
 max = 16384
-default = 192
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
@@ -64,27 +63,23 @@ default = 64
 type = "int"
 min = 1
 max = 16384
-default = 192
-
+default = 16
 [derived]
-width = "ceil(in0_d2 / 128)"
-span = "in0_d2 + 65536 * width"
-step_row = "(out0_d0 * out0_d1 // in0_d2) * width"
-step_lane = "out0_d0 * out0_d1 % in0_d2"
-dims = "out0_d0 + 65536 * out0_d1"
-scalar = "ds(1) + 65536 * ds(0)"
-tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1) + 65536 * (ceil(out0_d1 / 256) * 2 * out0_d2 - ceil(out0_d1 * out0_d2 / 128))"
-outdim = "out0_d2 + 65536 * 127"
-
+width = "ceil(out0_d1 / (128 // out0_d0))"
+rows = "out0_d2 * width"
+valid = "min(128, (out0_d1 - (width - 1) * (128 // out0_d0)) * out0_d0)"
+tail = "ds(valid)"
+seed0 = "50462976"
+seed1 = "117835012"
+input_width = "in0_d2"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["in1_d2 * ceil(in1_d1 / (128 // in1_d0))", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 256)", "out0_d2 * 256"]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -92,12 +87,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-span = "CR8"
-step_row = "CR9"
-step_lane = "CR10"
-dims = "CR11"
+input_width = "CR8"
+valid = "CR9"
+width = "CR10"
+rows = "CR11"
 tail = "CR12"
-outdim = "CR13"
-scalar = "CR14"
-
+seed0 = "CR13"
+seed1 = "CR14"
 [cases.default]
