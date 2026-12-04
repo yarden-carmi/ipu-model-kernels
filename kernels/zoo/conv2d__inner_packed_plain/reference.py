@@ -49,18 +49,37 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [32, 32])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 49, 384], [18816, 1, 49], 0)], 1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 50, 384])}
+    return {"out0": _out(op0, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight
-    cout, cin, kh, kw = weight.shape
-    rows = weight.new_zeros((cout, 1 + cin * kh // 4, 128))
-    rows[:, 0, 0] = module.op1_class_embedding.reshape(cout)
-    rows[:, 1:] = weight.reshape(cout, cin * kh // 4, 128)
-    return {"weights": rows.reshape(-1, 128)}
+    weight = module.weight
+    co, ci, kh, kw = weight.shape
+    taps = weight.permute(0, 2, 1, 3).reshape(co, -1) * (2.0 ** -16)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(co, -1, 128)
+    seed = weight.new_zeros((co, 1, 128))
+    if params.get("bias"):
+        bias = getattr(module, "bias_vec", None)
+        if bias is None:
+            bias = module.bias
+        seed[:, 0, :] = bias.reshape(-1, 1)
+    ow = params['out0_d3']
+    out_pack = (4 if ow <= 32 else 2 if ow <= 64 else 1) if params['stride'] == 1 else 1
+    masks = weight.new_zeros((1 + 3 * out_pack, 128))
+    x = torch.arange(128, device=weight.device)
+    for kx in range(kw):
+        ix = x + kx - params['padding']
+        valid = (ix >= 0) & (ix < params['in0_d3'])
+        if out_pack == 1:
+            masks[kx + 1] = valid * (2.0 ** 16)
+        else:
+            for half in range(out_pack):
+                masks[kx + 1 + 3 * half, half * ow:(half + 1) * ow] = valid[:ow] * (2.0 ** 16)
+    if params['in0_d3'] == 64 and ow == 64 and params['stride'] == 1 and params['padding'] == 1 and params['in0_d2'] % 2 == 0:
+        masks = torch.cat((masks, masks[1:4] + masks[4:7]), dim=0)
+    if params['in0_d3'] == 8 and ow == 8 and params['stride'] == 1:
+        masks = torch.cat((masks, sum(masks[1 + 3*i:4 + 3*i] for i in range(4))), dim=0)
+    return {"weights": torch.cat((seed, panels), dim=1).reshape(-1, 128), "masks": masks}

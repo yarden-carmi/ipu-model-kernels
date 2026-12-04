@@ -5,130 +5,124 @@ formats = ["e1", "e2"]
 [params.bias]
 type = "bool"
 default = false
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 512
-default = 3
+max = 1024
+default = 192
 [params.cout]
 type = "int"
 min = 1
-max = 1024
-default = 384
-[params.groups]
-type = "int"
-min = 1
-max = 1
-default = 1
+max = 2048
+default = 64
 [params.h]
 type = "int"
-min = 32
-max = 512
-multiple_of = 32
-default = 224
+min = 1
+max = 1024
+default = 16
 [params.w]
 type = "int"
-min = 32
-max = 512
-multiple_of = 32
-default = 224
+min = 1
+max = 128
+default = 16
 [params.kh]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [3]
+default = 3
 [params.kw]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [3]
+default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 0
-default = 0
+max = 1
+default = 1
 [params.stride]
 type = "int"
-min = 32
-max = 32
-default = 32
+choices = [1, 2]
+default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 3
+max = 1024
+default = 192
 [params.in0_d2]
-type = "int"
-min = 32
-max = 512
-multiple_of = 32
-default = 224
-[params.in0_d3]
-type = "int"
-min = 32
-max = 512
-multiple_of = 32
-default = 224
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.out0_d1]
-type = "int"
-min = 2
-max = 128
-default = 50
-[params.out0_d2]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2048
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 1056
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
 
 [derived]
-plane = "in0_d2 * in0_d3 / 128"
-weight_rows = "in0_d1 * kh"
-oh = "(in0_d2 - kh) / stride + 1"
-ow = "(in0_d3 - kw) / stride + 1"
-limits = "kh + 65536 * in0_d1"
-spatial = "ow + 65536 * oh"
-ds_pair = "ds(32) + 65536 * ds(out0_d1)"
-idx_lo = "50462976"
-idx_hi = "117835012"
+pack = "128 // in0_d3"
+full = "ds(128)"
+out_pack = "1 + (min(1, max(0, 65 - out0_d3)) + 2 * min(1, max(0, 33 - out0_d3))) * (2 - stride)"
+width = "ds(out0_d3 * out_pack) + 65536 * ds(out0_d3 * max(1, out0_d2 % out_pack))"
+out_rows = "ceil(out0_d2 / out_pack)"
+yend = "out0_d2 * stride - padding + 65536 * out_rows"
+channel_rows = "ceil(in0_d2 / pack)"
+taps = "9 * in0_d1"
+panels = "ceil(taps / 128)"
+weight_rows = "out0_d1 * (panels + 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * plane", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * channel_rows", 128]
 [inputs.weights]
-shape = ["out0_d2 * (1 + weight_rows / 4)", 128]
-range = [-1, 1]
-[scratch.stage]
-shape = ["1 + weight_rows", 128]
+shape = ["weight_rows", 128]
+[inputs.masks]
+shape = ["1 + 3 * out_pack + 3 * (1 - min(1, max(in0_d3 - 64, 64 - in0_d3))) * (1 - min(1, max(out0_d3 - 64, 64 - out0_d3))) * (2 - stride) * padding * (1 - in0_d2 % 2) + 3 * (1 - min(1, max(in0_d3 - 8, 8 - in0_d3))) * (1 - min(1, max(out0_d3 - 8, 8 - out0_d3))) * (2 - stride)", 128]
+[scratch.patches]
+shape = ["taps + in0_d1 * channel_rows * (1 - min(1, max(in0_d3 - 8, 8 - in0_d3))) * (1 - min(1, max(out0_d3 - 8, 8 - out0_d3))) * (2 - stride)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2", 128]
+shape = ["out0_d0 * out_rows * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-idx_lo = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-idx_hi = "CR8"
-stage = "CR9"
-ds_pair = "CR10"
-plane = "CR11"
-weight_rows = "CR12"
-limits = "CR13"
-spatial = "CR14"
-out0_d2 = "CR15"
-
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+width = "CR8"
+in0_d2 = "CR9"
+in0_d1 = "CR11"
+channel_rows = "CR12"
+masks = "CR13"
+patches = "CR14"
+yend = "CR15"
+weight_rows = "CR10"
+panels = "LR15"
 
 [cases.default]
