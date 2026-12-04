@@ -2,6 +2,7 @@ db/*.sqlite
 db/*.sqlite-*
 db/backups/
 db/export/
+db/export.*/
 breakdowns/
 __pycache__/
 *.pyc
