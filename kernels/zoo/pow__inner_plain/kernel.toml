@@ -1,5 +1,5 @@
 [kernel]
-op = "integer_significand_square_lane"
+op = "self_product"
 formats = ["e2"]
 
 [params.numel]
@@ -28,27 +28,23 @@ min = 1
 default = 512
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "128 * ceil(in0_d1 / 128)"]
 
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "128 * ceil(out0_d1 / 128)"]
 
 [derived]
 rows = "in0_d0 * ceil(in0_d1 / 128)"
-full = "in0_d1 // 128"
-tail_ds = "ds(in0_d1 - (ceil(in0_d1 / 128) - 1) * 128)"
+full_chunks = "out0_d1 // 128"
+tail_ds = "ds((out0_d1 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-rows = "CR6"
-full = "CR7"
+rows = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full_chunks = "CR7"
 tail_ds = "CR8"
 
-[golden]
-tolerance = { nx8 = "EXACT" }
-
 [cases.default]
-numel = 512

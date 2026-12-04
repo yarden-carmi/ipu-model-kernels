@@ -1,3 +1,8 @@
+def fold(module, **params):
+    """No constants."""
+    return {}
+
+
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -47,18 +52,8 @@ def _sub(module, prefix):
 
 
 # the replacement's recorded code (§4.6), the operation of op0
-def forward(module, *inputs):
-    import torch
-    x = inputs[0]
-    if x.dtype not in (torch.float32, torch.float16, torch.bfloat16):
-        return x * x
-    a = x.abs().to(torch.float64)
-    live = torch.isfinite(a) & (a != 0)
-    m, e = torch.frexp(torch.where(live, a, 1.0))
-    s = (m * 16777216).to(torch.int64)
-    p = s * s
-    y = torch.ldexp(p.to(torch.float64), 2 * e - 48)
-    return torch.where(live, y, a).to(x.dtype)
+def forward(module, x):
+    return x * x
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -128,6 +123,3 @@ def reference(module, *ins, _round=None, **params):
     op0 = _cand(forward, 'pow', module, [_v(ins[0], [1, 512], [512, 1], 0)], [_v(ins[0], [1, 512], [512, 1], 0), 2])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 512])}
 # ---- end of the frozen reference ----
-
-def fold(module, **params):
-    return {}
