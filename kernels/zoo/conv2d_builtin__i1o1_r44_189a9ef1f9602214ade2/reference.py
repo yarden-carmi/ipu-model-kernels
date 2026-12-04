@@ -99,6 +99,12 @@ def fold(module, **params):
             step = torch.exp2(exp.double() - 6)
             high = (rows / step).round().clamp(-63, 63) * step
             low = rows - high
+            if interleaved:
+                # Interior pixels have a final unpaired tap.  Its two digits
+                # occupy the two 64-lane halves of the first digit row.
+                first = 1 + 10 * params['cout']
+                last = first + 5 * params['cout']
+                high[first + 4 * params['cout']:last, 64:] = low[first + 4 * params['cout']:last, :64]
             digits = (torch.stack((high, low), dim=1).reshape(-1, 128),) if interleaved else (high, low)
             result["weights"] = torch.cat((*digits, rows.new_zeros((1, 128))))
         return result
@@ -128,6 +134,12 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
+    if (depthwise and params['stride'] == 2 and cout <= 128
+            and kh == kw == 3 and params['padding'] == 1
+            and params['in0_d2'] > 2 and params['in0_d3'] > 2
+            and params['out0_d2'] * 2 == params['in0_d2']
+            and params['out0_d3'] * 2 == params['in0_d3']):
+        high[0] = rows[0]
     if (cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1
             and kh == kw == 3 and params['padding'] == 1):
         block_rows = 1 + kh * kw * cin
