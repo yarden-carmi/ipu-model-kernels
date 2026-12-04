@@ -42,13 +42,13 @@ item:
     ADD LR12 LR2 LR5 ;;
     LD.MULT R0 LR12 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR11 {{ cr.valid }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ;;
-    ADD LR5 LR5 {{ cr.out0_d3 }} ; INC LR10 1 ; ADDBI LRD8 1 ;;
-    BLT.S LR10 {{ cr.out0_d2 }} item ;;
-    INC LR3 1 ; INC LR4 1 ;;
+    INC LR5 1 ; INC LR10 1 ; ADDBI LRD8 1 ;;
+    BLT.S LR10 {{ cr.out0_d3 }} item ;;
+    ADD LR3 LR3 {{ cr.out0_d3 }} ; INC LR4 1 ;;
     BLT.S LR4 LR15 column ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
     INC LR13 1 ;;
-    BLT.S LR3 {{ cr.out0_d3 }} row ;;
+    BLT.S LR3 LR14 row ;;
     ADD LR2 LR2 LR14 ; INC LR1 1 ;;
     BLT.S LR1 {{ cr.out0_d0 }} batch2 ;;
     INC LR0 1 ;;
