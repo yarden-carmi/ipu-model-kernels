@@ -24,16 +24,15 @@ type = "int"
 default = 7
 
 [derived]
-plane = "((in0_d2 * in0_d3 + 255) // 256) * 2"
-active_rows = "(in0_d2 * in0_d3 + 127) // 128"
-extra = "plane - active_rows"
-two = "2"
 inner_end = "inner - 1"
-last_prefetch = "active_rows - 1"
 wrap = "127"
-valid = "ds(128)"
-last_valid = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
-zero_valid = "ds(0)"
+two = "2"
+twentyeight = "28"
+pack = "2"
+plane = "(in0_d3 + pack - 1) // pack"
+last_prefetch = "plane - 1"
+valid = "ds(pack * in0_d2)"
+last_valid = "ds(((in0_d3 - 1) % pack + 1) * in0_d2)"
 
 [inputs.in0]
 shape = ["plane * inner", 128]
@@ -52,13 +51,13 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 inner_end = "CR8"
-last_prefetch = "CR10"
+plane = "CR9"
 last_valid = "CR11"
+last_prefetch = "CR10"
 wrap = "CR12"
-extra = "CR13"
-zero_valid = "CR14"
 valid = "CR15"
-two = "CR9"
+two = "CR14"
+twentyeight = "CR13"
 
 [cases.default]
 numel = 28224
