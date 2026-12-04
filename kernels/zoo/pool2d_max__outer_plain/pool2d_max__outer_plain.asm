@@ -66,21 +66,19 @@ pixel_store:
     BLT.S LR2 {{ cr.in0_d1 }} pixel ;;
     SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    SET LR15 CR1 ;;
+    INC LR15 127 ;;
 gather:
     LD.MULT R0 LR13 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR13 1 ; INC LR12 1 ;;
-    ADDBI LRD10 1 ;;
-    SET LR15 CR1 ;;
-    INC LR15 127 ;;
-    BLT.S LR12 LR15 gather ;;
+    ADDBI LRD10 1 ; BLT.S LR12 LR15 gather ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR14 1 ;;
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
 gather_tail:
     LD.MULT R0 LR13 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR13 1 ;;
-    ADDBI LRD10 1 ;;
-    BLT.S LR13 {{ cr.in0_d1 }} gather_tail ;;
+    ADDBI LRD10 1 ; BLT.S LR13 {{ cr.in0_d1 }} gather_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR14 1 ; INC LR1 1 ;;
     BLT.S LR1 {{ cr.in0_d2 }} column ;;
