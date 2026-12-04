@@ -9,12 +9,12 @@ default = true
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 64
 [params.cout]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 32
 [params.groups]
 type = "int"
 min = 1
@@ -25,13 +25,13 @@ type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 16
+default = 128
 [params.w]
 type = "int"
 min = 8
 max = 128
 multiple_of = 8
-default = 16
+default = 128
 [params.kh]
 type = "int"
 choices = [3]
@@ -47,7 +47,7 @@ default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 2
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -57,19 +57,19 @@ default = 1
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 64
 [params.in0_d2]
 type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 16
+default = 128
 [params.in0_d3]
 type = "int"
 min = 8
 max = 128
 multiple_of = 8
-default = 16
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -79,17 +79,17 @@ default = 1
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 514
-default = 8
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
 max = 130
-default = 8
+default = 128
 
 [derived]
 candidate = "min(out0_d2, 128 // out0_d3)"
@@ -116,7 +116,7 @@ range = [0, 1]
 [scratch.patches]
 shape = ["9 * in0_d1", 128]
 [scratch.parity]
-shape = ["stride * input_rows", 128]
+shape = ["1 + (stride - 1) * 2 * input_rows", 128]
 [outputs.out0]
 shape = ["out0_d1 * tiles", 128]
 

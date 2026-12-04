@@ -79,6 +79,13 @@
  {% endif %}
  MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
 {% endmacro %}
+{% macro fast_patch(x) %}
+ SET LR11 LR13 ; SET LR12 CR0 ;;
+ INC LR12 {{ x + 1 }} {% if x != 1 %}; {{ 'DEC' if x == 0 else 'INC' }} LR11 1{% endif %} ;;
+ LD.MULT R0 LR12 {{ cr.masks }} ;;
+ MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ width }} {{ qi }} {{ cr.patches }} LR1 ;;
+ INC LR1 1 ;;
+{% endmacro %}
  SET LR0 CR0 ; SET LR13 CR0 ; SET LR1 CR0 ;;
  SET LR2 CR0 ; SET LR3 CR0 ; INC LR13 128 ;;
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
@@ -100,10 +107,30 @@
  DEC LR5 1 ;;
  ky:
  SET LR7 LR5 ; SET LR6 CR0 ;;
+ {% if pack == 1 and stride == 1 %}
+ BLT.S LR5 CR0 zero_channel ;;
+ BGE.S LR5 {{ cr.in0_d2 }} zero_channel ;;
+ fast_channel:
+ LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR13 ;;
+ {% for x in range(3) %}{{ fast_patch(x) }}{% endfor %}
+ INC LR6 1 ; ADD LR7 LR7 {{ cr.in0_d2 }} ;;
+ BLT.S LR6 {{ cr.in0_d1 }} fast_channel ;;
+ B next_ky ;;
+ zero_channel:
+ {{ clear() }} ;;
+ {% for x in range(3) %}
+ ACTIVATE.QUANTIZE identity {{ width }} {{ qi }} {{ cr.patches }} LR1 ;;
+ INC LR1 1 ;;
+ {% endfor %}
+ INC LR6 1 ;;
+ BLT.S LR6 {{ cr.in0_d1 }} zero_channel ;;
+ next_ky:
+ {% else %}
  channel:
  {% for x in range(3) %}{{ patch(x) }}{% endfor %}
  INC LR6 1 ; ADD LR7 LR7 {{ cr.in0_d2 }} ;;
  BLT.S LR6 {{ cr.in0_d1 }} channel ;;
+ {% endif %}
  INC LR5 1 ; SET LR8 LR2 ;;
  INC LR8 2 ;;
  BLT.S LR5 LR8 ky ;;
