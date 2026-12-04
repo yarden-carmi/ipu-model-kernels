@@ -79,11 +79,12 @@ max = 65535
 default = 512
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-ds_pair = "ds(in0_d1 - 128 * (blocks - 1)) + ds(128) * 65536"
+active = "ds(128)"
 channels = "in0_d2"
 batches = "in0_d0"
+total_rows = "batches * channels * blocks"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * blocks", 128]
+shape = ["total_rows", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
 shape = ["channels", 128]
@@ -105,7 +106,7 @@ qf_in0 = "CR6"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
 blocks = "CR10"
-ds_pair = "CR11"
+active = "CR11"
 channels = "CR12"
 batches = "CR13"
 c2 = "CR14"
