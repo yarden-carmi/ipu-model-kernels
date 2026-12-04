@@ -64,28 +64,34 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fuse inference batch norm and split the coefficients into NX8 digits."""
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)) if params['bias'] else None
+    """Fuse batch normalization and split coefficient panels into NX8 digits."""
+    w = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
     if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         shift = module.op1_bias.double() - module.op1_running_mean.double() * scale
         bias = shift if bias is None else shift + bias.double() * scale
-        weight = weight * scale[:, None, None, None]
-    taps = weight.flip(1).flatten(2)
-    rows = taps.new_zeros((*taps.shape[:2], 128))
-    rows[..., 1:1 + taps.shape[-1]] = taps
-    if bias is not None:
-        rows[:, 0, 0] = bias
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    residual = rows - high
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    mid = (residual / step).round().clamp(-63, 63) * step
-    if params['stride'] == 2 and params['in0_d3'] > 128 and params['out0_d3'] > 64:
-        for x in range(min(4, params['kw'])):
-            mid[..., 1+x:1+params['kh']*params['kw']:params['kw']] = residual[..., 1+x:1+params['kh']*params['kw']:params['kw']]
-    digits = torch.stack((high, mid, residual - mid), dim=2).reshape(-1, 128)
-    return {'weights': torch.cat((rows.new_zeros((1, 128)), digits))}
+        w = w * scale[:, None, None, None]
+    pack = 2 if params['out0_d3'] <= 64 else 1
+    wide = pack == 1 and params['stride'] == 2
+    taps = w.flatten(1).repeat_interleave(2 if wide else 1, dim=1)
+    panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
+    panels = panels.reshape(w.shape[0], -1, 128)
+    if bias is None:
+        bias = w.new_zeros(w.shape[0])
+    bias = bias.double()[:, None, None].expand(-1, 1, 128)
+
+    def split(rows):
+        parts = []
+        for _ in range(1):
+            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+            bits = 7 if wide else 6
+            limit = (1 << bits) - 1
+            step = torch.exp2(e.double() - bits)
+            part = (rows / step).round().clamp(-limit, limit) * step
+            parts.append(part)
+            rows = rows - part
+        return torch.stack((*parts, rows), dim=2).flatten(1, 2)
+
+    weights = split(torch.cat((bias, panels), dim=1)).reshape(-1, 128)
+    return {'weights': torch.cat((w.new_zeros(1, 128), weights))}
