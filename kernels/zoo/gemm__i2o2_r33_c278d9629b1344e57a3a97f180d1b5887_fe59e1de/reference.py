@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -46,25 +56,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Store each output tile in K order, with three planes per scalar."""
-    weight = module.weight.detach().double()
+    """Pack one bias row and K weight rows per output-channel tile."""
+    weight = module.weight.detach()
     n, k = weight.shape
-
-    def planes(rows, count):
-        pieces = []
-        for _ in range(count):
-            exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-            coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-            pieces.append(coarse)
-            rows = rows - coarse
-        return torch.stack(pieces, dim=-2).reshape(-1, 128).float()
-
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128, 0, (-n) % 128))
-    tiles = padded.reshape(-1, 128, padded.shape[1]).transpose(1, 2)
-    packed = planes(tiles, 3).reshape(tiles.shape[0], -1, 128)
-    # The final product of each tile prefetches this in-bounds guard row.
-    result = {"w": torch.cat((packed, packed.new_zeros((tiles.shape[0], 1, 128))), dim=1).reshape(-1, 128)}
-    if params["bias"]:
-        bias = torch.nn.functional.pad(module.bias.detach().double(), (0, (-n) % 128))
-        result["b"] = planes(bias.reshape(-1, 128), 4)
-    return result
+    bias = module.bias.detach() if params["bias"] else weight.new_zeros(n)
+    columns = torch.cat((bias[:, None], weight), dim=1)
+    tiles = torch.nn.functional.pad(columns, (0, 0, 0, (-n) % 128))
+    return {"w": tiles.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
