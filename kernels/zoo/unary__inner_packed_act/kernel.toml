@@ -23,8 +23,8 @@ max = 512
 default = 64
 [params.in0_d2]
 type = "int"
-min = 4
-multiple_of = 4
+min = 8
+multiple_of = 8
 max = 512
 default = 32
 [params.in0_d3]
@@ -44,8 +44,8 @@ max = 512
 default = 64
 [params.out0_d2]
 type = "int"
-min = 4
-multiple_of = 4
+min = 8
+multiple_of = 8
 max = 512
 default = 32
 [params.out0_d3]
@@ -55,12 +55,12 @@ max = 512
 default = 32
 
 [derived]
-rows = "in0_d0 * in0_d1 * (in0_d2 // 4) * ceil(4 * in0_d3 / 128)"
-out_rows = "out0_d0 * out0_d1 * (out0_d2 // 4) * ceil(4 * out0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * (in0_d2 // 8) * ceil(8 * in0_d3 / 128)"
+out_rows = "out0_d0 * out0_d1 * (out0_d2 // 8) * ceil(8 * out0_d3 / 128)"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 minus_one = "-1"
-active = "ds(min(128, 4 * in0_d3))"
+active = "ds(min(128, 8 * in0_d3))"
 
 [inputs.in0]
 shape = ["rows", 128]
