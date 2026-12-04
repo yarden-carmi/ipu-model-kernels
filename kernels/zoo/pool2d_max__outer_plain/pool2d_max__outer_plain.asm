@@ -39,8 +39,7 @@ pixel:
     BLT.S LR8 CR0 edge_pixel ;;
     BGE.S LR2 LR15 edge_pixel ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
-    DEC LR8 1 ;;
-{% for i in range(9) %}
+{% for i in range(8) %}
     MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR8 1 ;;
 {% endfor %}
     BEQ CR0 CR0 pixel_store ;;
