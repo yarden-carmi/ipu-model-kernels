@@ -49,16 +49,42 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 192, 16, 16])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack one bias row and K weight rows per output-channel tile."""
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach() if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias.reshape(n, 1, 1).expand(-1, 1, 128), weight), dim=1).reshape(-1, 128).contiguous()}
+    k, n = params["s0_k"], params["s0_n"]
+    weight = module.op0_weight.detach().reshape(n, k).double()
+    bias = module.op0_bias.detach().reshape(n, 1).double() if params["s0_bias"] else weight.new_zeros(n, 1)
+    data = torch.nn.functional.pad(torch.cat((bias, weight), dim=1), (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 12)
+              for shift in (8, 4, 0)]
+
+    def split(t):
+        t = t.detach().flatten().double()
+        residual = torch.nn.functional.pad(t, (0, (-t.numel()) % 128)).reshape(-1, 128)
+        parts = []
+        for _ in range(2):
+            step = torch.ldexp(torch.ones_like(residual[:, :1]),
+                               torch.frexp(residual.abs().amax(1, keepdim=True))[1] - 5)
+            part = (residual / step).round() * step
+            parts.append(part)
+            residual = residual - part
+        return torch.stack([*parts, residual], dim=1)
+
+    affine = torch.cat((split(module.op2_weight), split(module.op2_bias)), dim=1)
+    coeff = torch.cat((split(torch.full((128,), 1 / n)).reshape(3, 128),
+                       torch.full((1, 128), params["s2_eps"]), affine.reshape(-1, 128)))
+    return {"w": torch.stack(planes, dim=2).reshape(-1, 128).float(), "coeff": coeff.float()}

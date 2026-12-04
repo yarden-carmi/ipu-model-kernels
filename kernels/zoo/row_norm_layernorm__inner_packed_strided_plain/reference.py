@@ -56,19 +56,32 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    channels = params["channels"]
-    def split(tensor):
-        residual = tensor.reshape(-1, 128)
+    channels = int(params["channels"])
+    def split(t, mantissa=5):
+        residual = t.reshape(-1, 128)
         parts = []
-        for _ in range(2):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+        for _ in range(1):
+            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
         return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
+
+    gamma = (module.weight.reshape(-1, 1) * channels**0.5).expand(-1, 128)
+    hi, lo = split(gamma, mantissa=6).chunk(2)
+    gamma = torch.stack((hi, lo), dim=1).reshape(-1, 128)
+    crow = [split(torch.full((128,), 1 / channels), mantissa=6),
+            torch.full((1, 128), params["eps"] * channels),
+            torch.full((1, 128), 0.5)]
+    if channels == 144:
+        lanes = torch.arange(128)
+        bit2 = (lanes >> 2) & 1
+        bit5 = (lanes >> 5) & 1
+        crow.extend(mask.float().unsqueeze(0) for mask in
+                    (bit2 == bit5, bit2 < bit5, bit2 > bit5))
+    return {
+        "gamma": torch.cat([gamma, gamma[:1]]),
+        "beta": split(module.bias.reshape(-1, 1).expand(-1, 128)),
+        "crow": torch.cat(crow),
+    }

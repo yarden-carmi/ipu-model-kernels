@@ -1,56 +1,100 @@
 [kernel]
-op = "binary_mul_col"
-formats = ["e1"]
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["col"]
-default = "col"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-default = 576
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
-default = 28224
+min = 1
+max = 2147483647
+default = 262144
+[params.in0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 512
 [params.in0_d2]
 type = "int"
-default = 7
-[params.in0_d3]
+min = 1
+max = 2147483647
+default = 512
+[params.out0_d0]
 type = "int"
-default = 7
-
-[derived]
-plane = "in0_d2"
-inner_end = "inner - 1"
-last_prefetch = "plane - 1"
-wrap = "127"
-valid = "ds(in0_d3)"
+min = 1
+max = 2147483647
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 512
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 512
 
 [inputs.in0]
-shape = ["plane * inner", 128]
-range = [-2, 2]
-[inputs.in1]
-shape = ["(inner + 127) // 128", 128]
-range = [-2, 2]
+shape = ["planes * plane_rows", 128]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["plane * inner", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[scratch.scalar]
+shape = [1, 128]
+
+[derived]
+planes = "in0_d0 * in0_d1"
+ic = "ceil(in0_d2 / 128)"
+plane_rows = "ic"
+last = "(out0_d2 - 1) % 128 + 1"
+last_row = "planes * plane_rows - 1"
+penultimate = "last_row - 1"
+last_group = "planes - 1"
+last_chunk = "ic - 1"
+ds_pair = "ds(last) + ds(128) * 65536"
+fp_hi = "0x43012d41"
+fp_lo = "0x43010000"
+nx_scale = "0x00017c35"
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-inner_end = "CR8"
-plane = "CR9"
-last_prefetch = "CR10"
-wrap = "CR12"
-valid = "CR15"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+ic = "CR6"
+last_row = "CR7"
+penultimate = "CR8"
+last_group = "CR9"
+last_chunk = "CR10"
+ds_pair = "CR11"
+scalar = "CR12"
+fp_hi = "CR13"
+fp_lo = "CR14"
+nx_scale = "CR15"
 
 [cases.default]
-numel = 28224

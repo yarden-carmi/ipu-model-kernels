@@ -1,14 +1,18 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Input pixel lanes match output pixel lanes through the view, filling all 128 lanes and avoiding a runtime transpose."
+
 [layout.in0]
 lanes = 1
 rows = [0, 2]
+
+[prefer.in0]
+lanes = 1
+rows = [0, 2]
+
 [view.in0]
-kind = "other"
+kind = "heads"
+
 [layout.out0]
 lanes = 2
-rows = [0, 1]
-[format.c1]
-format = "e1"
+rows = [0, 1, 3]
