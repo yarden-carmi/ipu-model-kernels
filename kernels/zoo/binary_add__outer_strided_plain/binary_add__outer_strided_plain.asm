@@ -1,45 +1,33 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ;;
+    SET LR7 CR0 ; SET LR8 CR0 ; SET LR12 CR0 ;;
+    SET LR4 CR0 ;;
+batch:
+    SET LR6 LR12 ; SET LR10 CR0 ; SET LR13 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
 row:
-    SET LR8 LR4 ; SET LR9 CR0 ;;
-    INC LR9 127 ; SET LR11 LR5 ;;
-    INC LR11 128 ;;
-    BGE.S LR11 {{ cr.out0_d1 }} row_tail ;;
-    SET LR10 CR0 ; SET LR12 CR0 ;;
-    INC LR10 253 ; INC LR12 254 ; B row_go ;;
-row_tail:
-    SET LR10 {{ cr.out0_d1 }} ; SET LR12 {{ cr.out0_d1 }} ;;
-    SUB LR10 LR10 LR5 ; SUB LR12 LR12 LR5 ;;
-    INC LR10 125 ; INC LR12 126 ;;
-row_go:
-    LD.MULT R0 LR8 {{ cr.in0 }} ;;
-    BGE.S LR9 LR12 final ;;
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR11 CR0 ;;
 gather:
-    MULT.EE LR3 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR9 1 ; INC LR8 {{ (in0_d1 + 127) // 128 }} ; BLT.S LR9 LR10 gather ;;
-final:
-    MULT.EE LR3 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; INC LR9 1 ; BGE.S LR11 {{ cr.out0_d1 }} finish_tail ;;
-finish_full:
-    LD.MULT R0 LR1 {{ cr.constant }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_constant }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B advance ;;
-finish_tail:
-    LD.MULT R0 LR1 {{ cr.constant }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_constant }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-advance:
-    INC LR1 1 ;;
-    BEQ LR1 {{ cr.rows }} done ;;
-    INC LR5 128 ; ADD LR4 LR4 {{ cr.blockstride }} ;;
-    BLT.S LR5 {{ cr.out0_d1 }} row ;;
-    SET LR5 CR0 ; INC LR3 1 ; INC LR6 1 ;;
-    SET LR4 LR7 ;;
-    SET LR10 CR0 ;;
-    INC LR10 128 ;;
-    BLT.S LR3 LR10 lane_ok ;;
-    SET LR3 CR0 ; INC LR7 1 ;;
-    SET LR4 LR7 ;;
-lane_ok:
-    BLT.S LR6 {{ cr.out0_d2 }} row ;;
-    SET LR6 CR0 ; SET LR3 CR0 ; ADD LR2 LR2 {{ cr.batchstride }} ;;
-    SET LR7 LR2 ; SET LR4 LR2 ; B row ;;
-done:
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.VE LR4 CR1 0 LR4 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR10 1 ; INC LR11 1 ; INC LR13 1 ;;
+    ADDBI LRD0 1 ; ADDBI LRD2 1 ; INC LR14 1 ;;
+    BEQ LR10 {{ cr.in0_d1 }} next_pixel ;;
+    BLT.S LR14 {{ cr.c128 }} gathered_one ;;
+    INC LR6 1 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR14 CR0 ; B gathered_one ;;
+next_pixel:
+    SET LR10 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR14 CR0 ;;
+    ADD LR6 LR6 {{ cr.pixelstep }} ;;
+gathered_one:
+    BEQ LR13 {{ cr.perbatch }} end_row ;;
+    BLT.S LR11 {{ cr.c128 }} gather ;;
+end_row:
+    LD.MULT R0 LR7 {{ cr.in1 }} ;;
+    MULT.VE LR4 CR1 0 LR4 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    BEQ LR13 {{ cr.perbatch }} last_row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    INC LR7 1 ; B row ;;
+last_row:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    INC LR7 1 ; INC LR8 1 ; ADD LR12 LR12 {{ cr.blocks }} ;;
+    BLT.S LR8 {{ cr.out0_d0 }} batch ;;
     HALT ;;
