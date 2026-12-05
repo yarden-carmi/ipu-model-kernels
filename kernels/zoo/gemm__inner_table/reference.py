@@ -51,17 +51,24 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 3072], [786432, 3072, 1], 0))
-    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.mul.Tensor(_v(op0, [1, 256, 3072], [786432, 3072, 1], 0), 0.5)
+    r1 = aten.pow.Tensor_Scalar(_v(op0, [1, 256, 3072], [786432, 3072, 1], 0), 3.0)
+    r2 = aten.mul.Tensor(_l(r1, 0, [1, 256, 3072], [786432, 3072, 1], 0), 0.044715)
+    r3 = aten.add.Tensor(_v(op0, [1, 256, 3072], [786432, 3072, 1], 0), _l(r2, 0, [1, 256, 3072], [786432, 3072, 1], 0))
+    r4 = aten.mul.Tensor(_l(r3, 0, [1, 256, 3072], [786432, 3072, 1], 0), 0.7978845608028654)
+    r5 = aten.tanh.default(_l(r4, 0, [1, 256, 3072], [786432, 3072, 1], 0))
+    r6 = aten.add.Tensor(_l(r5, 0, [1, 256, 3072], [786432, 3072, 1], 0), 1.0)
+    r7 = aten.mul.Tensor(_l(r0, 0, [1, 256, 3072], [786432, 3072, 1], 0), _l(r6, 0, [1, 256, 3072], [786432, 3072, 1], 0))
+    op1 = _pick(r7, 0)  # step 0
     return {"out0": _out(op1, [1, 256, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params["k"], params["n"]
+    n, k = params["n"], params["k"]
     weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params['bias'] else weight.new_zeros(n)
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
     w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    bias = module.bias.detach().reshape(n) if params['bias'] else weight.new_zeros(n)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     return {"w": w, "b": b, "neg": torch.full((1, 128), -3.0)}

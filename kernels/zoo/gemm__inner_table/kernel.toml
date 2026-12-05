@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm_table"
-formats = ["e2", "e3"]
+formats = ["e2", "e1"]
 [params.k]
 type = "int"
 min = 128
@@ -22,8 +22,8 @@ type = "bool"
 default = true
 [params.act_out0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
+choices = ["gelu_tanh"]
+default = "gelu_tanh"
 [params.in0_d0]
 type = "int"
 min = 1
