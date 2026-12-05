@@ -29,6 +29,7 @@ tail_base = "1 + oc * weight_block"
 tail_rows = "(cout % 128) * kh * kw * ic"
 ds128 = "ds(128)"
 window_jump = "(in0_d2 + 2 * padding - kw) * pc"
+stage_end = "in0_d2 * pc - 2"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ic", 128]
 range = [-2, 2]
@@ -53,7 +54,7 @@ qf_weights = "CR8"
 qf_out0 = "CR9"
 ds128 = "CR10"
 window_jump = "CR12"
-out0_d2 = "CR13"
+stage_end = "CR13"
 weight_block = "CR14"
 tail_base = "CR11"
 [cases.default]
