@@ -313,10 +313,10 @@ pair_cube_coeff:
 single_start:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 {{ cr.M }} ;;
     INC LR3 11 ; DEC LR9 12 ; SET LR5 CR0 ;;
-    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR6 CR0 ;;
-    INC LR6 64 ;;
+    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
 unpack_loop:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; DEC LR6 128 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 CR0 ;;
+    DEC LR6 64 ;;
 {% for i in range(2) %}
     MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; INC LR6 64 ;{% if loop.last %} INC LR5 2 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
 {% endfor %}
@@ -325,7 +325,7 @@ unpack_loop:
     INC LR6 5 ;;
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     SET LR9 {{ cr.M }} ; SET LR1 CR1 ; DEC LR4 1 ;;
-    DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
+    DEC LR9 1 ; B single_batch ;;
 {% macro single_max(extra='') %}
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
 {% endmacro %}
@@ -333,6 +333,31 @@ unpack_loop:
 {{ single_max() }}
 {{ exp_store(tail, extra, '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', prefetch) }}
 {% endmacro %}
+single_batch:
+    SET LR12 LR2 ; SET LR5 LR2 ; SET LR3 CR0 ;;
+    INC LR5 32 ; SET LR14 {{ cr.M }} ;;
+    BLT.S LR5 LR14 single_batch_exp_setup ;;
+    SET LR5 LR14 ;;
+single_batch_exp_setup:
+    DEC LR3 1 ; SUB LR15 LR5 CR1 ;;
+{{ lut(cr.lut_exp2) }}
+single_batch_exp:
+    LD.MULT R0 LR2 {{ cr.tmp }} ;;
+{{ single_max() }}
+{{ exp_store(tail, '; INC LR3 1', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', with_lut=false) }}
+    BLT.S LR2 LR5 single_batch_exp ;;
+    SET LR2 LR12 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+{{ lut(cr.lut_reciprocal) }}
+single_batch_norm:
+    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ;;
+{{ sum_recip(tail, 'LR10', true, with_lut=false) }}
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+{{ scale(tail, 'LR10', 'LR0') }}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+{{ store(tail, 'LR10', '; INC LR2 1 ; BLT.S LR2 LR15 single_batch_norm') }}
+    BLT.S LR2 LR14 single_batch ;;
+    HALT ;;
 single_row:
 {# Interleave two short rows so their root, reciprocal and scaled-root loads
    can issue alongside arithmetic for the other row. #}
