@@ -329,7 +329,7 @@ gather_next:
   INC LR10 144 ;;
  {% endmacro %}
  {% macro phasesuffix(label) %}
-  INC LR4 122 ; INC LR6 28 ; ADDBI LRD0 28 ; BLT.S LR5 {{ cr.cC }}.H {{ label }}_nc ;;
+   INC LR4 {{ 124 if 'tail' in label else 122 }} ; INC LR6 28 ; ADDBI LRD0 28 ; BLT.S LR5 {{ cr.cC }}.H {{ label }}_nc ;;
    SUB LR5 LR5 {{ cr.cC }}.L ; INC LR6 4 ; DEC LR4 255 ;;
    DEC LR4 255 ;;
    DEC LR4 255 ;;
@@ -340,38 +340,47 @@ gather_next:
  DEC LR6 128 ; INC LR4 1 ; ADDBI LRD0 -128 ;;
  {{ label }}_nr:
  {% endmacro %}
- {{ phase_setup(false) }}
- gather_phase_head:
- LD.MULT R0 LR4 {{ cr.in0 }} ;;
- {% for g in range(4) %}
+  {{ phase_setup(false) }}
+  LD.MULT R0 LR4 {{ cr.in0 }} ;;
+  {% macro head_phase(last) %}
+  {% for g in range(4) %}
  {% if g == 1 or g == 3 %}ADDBI LRD2 9 ;{% endif %}
  {% if g < 2 %}INC LR4 2 ; LD.MULT R0 LR4 {{ cr.in0 }} ;{% endif %}
- {% if g == 2 %}
- ADDBI LRD2 9 ;;
-  BGE.S LR10 {{ cr.cC }}.H gather_head_full ;;
-  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 5 ; B gather_head_next ;;
- gather_head_full:
- {% endif %}
-  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 {{ 5 if g == 3 else 4 }} ;;
- {% if g == 2 %}gather_head_next:
+  {% if g == 2 %}ADDBI LRD2 9 ;{% endif %}
+   MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 {{ 5 if g == 3 or (g == 2 and last) else 4 }} ;;
+  {% if g == 2 %}
  INC LR4 2 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  {% endif %}
- {% endfor %}
-  {{ phasesuffix('gather_head') }}
-  ADDBI LRD2 -26 ; BNE LR10 CR0 gather_phase_head ;;
+  {% endfor %}
+  {% endmacro %}
+  gather_phase_head:
+   {{ head_phase(false) }}
+   {{ phasesuffix('gather_head') }}
+    ADDBI LRD2 -26 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BGE.S LR10 {{ cr.cC }}.H gather_phase_head ;;
+  gather_phase_head_short:
+   {{ head_phase(true) }}
+   {{ phasesuffix('gather_head_short') }}
+   ADDBI LRD2 -26 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_phase_head_short ;;
   ACTIVATE.QUANTIZE identity CR15.L {{ q }} {{ cr.tmp }} LR14 ;;
   {{ gather_residual('CR15.L') }}
  INC LR14 1 ;;
  {{ phase_setup(true) }}
- gather_phase_tail:
- INC LR4 6 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-   MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; BGE.S LR10 {{ cr.cC }}.H gather_tail_next ;;
- DEC LR4 2 ; ADDBI LRD2 -9 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
- INC LR4 2 ; ADDBI LRD2 9 ;;
- gather_tail_next:
-  {{ phasesuffix('gather_phase_tail') }}
-  ADDBI LRD2 1 ; BNE LR10 CR0 gather_phase_tail ;;
+  {% macro tail_phase(last) %}
+  INC LR4 6 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR4 2 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   {% if last %}
+    ADDBI LRD2 -9 ; MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
+   ADDBI LRD2 9 ;;
+   {% endif %}
+  {% endmacro %}
+  gather_phase_tail:
+   {{ tail_phase(false) }}
+   {{ phasesuffix('gather_phase_tail') }}
+   ADDBI LRD2 1 ; BGE.S LR10 {{ cr.cC }}.H gather_phase_tail ;;
+  gather_phase_tail_short:
+   {{ tail_phase(true) }}
+   {{ phasesuffix('gather_phase_tail_short') }}
+   ADDBI LRD2 1 ; BNE LR10 CR0 gather_phase_tail_short ;;
   ACTIVATE.QUANTIZE identity {{ cr.dsl }}.L {{ q }} {{ cr.tmp }} LR14 ;;
   {{ gather_residual(cr.dsl ~ '.L') }}
  INC LR14 1 ;;
@@ -407,11 +416,11 @@ gather_next:
  {{ bytes('LR3',[0]*(4-dims|length)+dst) }}
  {{ at('LR10',b-a) }}
  SET LR0 CR0 ; SET LR2 CR0 ; ADD LR8 LR6 LR6 ;;
-  ADD LR8 LR8 LR8 ; SET LR7 CR0 ;;
-  ADDB LRD0 LR8 ;;
-  LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  gather_h{{ hh }}p{{ part }}:
-   DEC LR10 1 ; MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 {{ 8-dims|length }} {% if rows % channels %}; BLT.S LR5 {{ cr.cC }}.H gather_noc{{ hh }}p{{ part }}{% endif %} ;;
+ ADD LR8 LR8 LR8 ; SET LR7 CR0 ;;
+ ADDB LRD0 LR8 ;;
+ gather_h{{ hh }}p{{ part }}:
+ LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR10 1 ;;
+  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 {{ 8-dims|length }} {% if rows % channels %}; BLT.S LR5 {{ cr.cC }}.H gather_noc{{ hh }}p{{ part }}{% endif %} ;;
  {% if rows % channels %}
   SUB LR5 LR5 {{ cr.cC }}.L ; INC LR6 1 ;; {{ adj('LR4',-channels*pitch) }}
  ADDBI LRD0 4 ;;
@@ -419,11 +428,11 @@ gather_next:
  {% endif %}
  {% if rows % channels * pitch > 255 %}{{ adj('LR4',rows % channels * pitch) }}{% endif %}
  {% if 0 < rows % channels * pitch <= 255 %} INC LR4 {{ rows % channels * pitch }} ;{% endif %}{% if rows % channels %}INC LR5 {{ rows % channels }} ;{% endif %} ADDBI LRD2 1 ;;
-  {% if rows // channels %}INC LR6 {{ rows // channels }} ; ADDBI LRD0 {{ 4*(rows // channels) }} ;;{% endif %}
-  BLT.S LR6 LR9 gather_nor{{ hh }}p{{ part }} ;;
+ {% if rows // channels %}INC LR6 {{ rows // channels }} ; ADDBI LRD0 {{ 4*(rows // channels) }} ;;{% endif %}
+ BLT.S LR6 LR9 gather_nor{{ hh }}p{{ part }} ;;
  DEC LR6 32 ; INC LR4 1 ; ADDBI LRD0 -128 ;;
  gather_nor{{ hh }}p{{ part }}:
-  LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_h{{ hh }}p{{ part }} ;;
+ BNE LR10 CR0 gather_h{{ hh }}p{{ part }} ;;
  {% endif %}
  {% endfor %}
   ACTIVATE.QUANTIZE identity {{ 'CR15.L' if half == 0 else cr.dsl ~ '.L' }} {{ q }} {{ cr.tmp }} LR14 ;;
