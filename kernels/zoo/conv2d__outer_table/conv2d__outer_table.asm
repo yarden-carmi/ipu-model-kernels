@@ -1,3 +1,7 @@
+{% set in0_d3 = in0_d2 %}
+{% set in0_d2 = 1 %}
+{% set out0_d3 = out0_d2 %}
+{% set out0_d2 = 1 %}
 {% set dw = groups == cin == cout %}
 {% set ic = (in0_d1 + 127)//128 %}
 {% set oc = (out0_d1 + 127)//128 %}
@@ -55,7 +59,7 @@ stage_plane:
  SET LR9 CR0 ; SET LR10 LR2 ; SET LR7 CR0 ;;
  DEC LR9 1 ; SET LR11 CR0 ;;
  {{ step('LR11',in0_d3*pc-2) }}
- {{ zeros('top',(wp+1)*padding*pc) }}
+ {{ zeros('top',padding*pc) }}
  SET LR12 CR0 ;;
  {{ step('LR12',in0_d2) }}
 copy_y:
@@ -68,7 +72,7 @@ copy_x:
  {{ zeros('edges',2*padding*pc) }}
  INC LR7 1 ;;
  BLT.S LR7 LR12 copy_y ;;
- {{ zeros('bottom',(wp-1)*padding*pc) }}
+ {{ zeros('bottom',0) }}
 {% endif %}
 output_chunk:
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
@@ -183,7 +187,7 @@ dense_finish:
  ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR8 ; INC LR8 {{ oc }} ; INC LR5 {{ stride*pc }} ; INC LR6 1 ; BLT.S LR6 LR10 pixel ;;
  INC LR7 1 ; SET LR6 CR0 ;;
  {% if not direct %}{{ step('LR5',stride*(wp-out0_d3)*pc) }}{% endif %}
- BLT.S LR7 {{ cr.out0_d2 }} pixel ;;
+ BLT.S LR7 CR1 pixel ;;
  INC LR2 1 ; ADD LR3 LR3 {{ cr.weight_block }} ; SET LR15 CR0 ;;
  INC LR15 {{ oc }} ;;
  BLT.S LR2 LR15 {{ 'stage_plane' if dw else 'output_chunk' }} ;;
