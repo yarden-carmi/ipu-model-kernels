@@ -9,30 +9,28 @@
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
-   with both coefficient components resident in R0/R1. The two
-   single-component taps use coefficients rounded for the input format. #}
- {% macro direct_taps(p, repeat, more) %}
+   with both coefficient components resident in R0/R1. #}
+ {% macro direct_taps(p, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
- {% set single = k in [0,6] %}
- MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if single %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
- {% if not single %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
+ MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in [0,6] %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
+ {% if not fast or k not in [0,6] %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
  {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
- {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}{% endif %}
- {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 LR15 direct_channel{% endif %}
- {% endif %} {% if not single %};;{% endif %}
+ {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}{% endif %}
+ {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
+ {% endif %} {% if not fast or k not in [0,6] %};;{% endif %}
  {% endfor %}
 {% endmacro %}
- {% macro direct_panel(p, count, more) %}
+ {% macro direct_panel(p, count, more, fast) %}
  INC LR8 1 ; LD.MULT R1 LR8 {{ cr.weights }} ; SET LR9 LR1 ; SET LR10 LR3 ;;
  {% if count > 1 %}
- direct_panel_{{ p }}:
- {{ direct_taps(p, true, false) }}
+ direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}:
+ {{ direct_taps(p, true, false, fast) }}
  {% endif %}
- {{ direct_taps(p, false, more) }}
+ {{ direct_taps(p, false, more, fast) }}
 {% endmacro %}
 
 {% macro gather_direct(tag, first, last) %}
@@ -72,14 +70,14 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
- {# The first bank is e1; e2 selects the second bank. #}
- SUB LR11 LR6 {{ cr.tiles }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_e2 ;;
- SET LR8 LR1 ; SET LR15 {{ cr.weight_rows }} ; B direct_channel ;;
- direct_e2:
+ SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
+ {% for fast in [false, true] %}
+ {% if fast %}direct_fast:
  SET LR8 {{ cr.weight_rows }} ; SET LR15 {{ cr.weight_rows }} ;;
  ADD LR15 LR15 {{ cr.weight_rows }} ;;
  INC LR15 1 ;;
- direct_channel:
+ {% endif %}
+ direct_channel_{{ 'fast' if fast else 'full' }}:
  INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR7 LR0 ; ADD LR11 LR11 {{ cr.tiles }} ;;
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ;;
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;
@@ -87,10 +85,11 @@
     the next channel's first row, including across panel boundaries. #}
  LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ;;
  {% for p in range((cin + 13) // 14) %}
-  {{ direct_panel(p, [14, cin - p * 14]|min, (p+1)*14 < cin) }}
+ {{ direct_panel(p, [14, cin - p * 14]|min, (p+1)*14 < cin, fast) }}
  {% endfor %}
  INC LR6 1 ; BLT.S LR6 {{ cr.panels }} direct_tile ;;
  HALT ;;
+ {% endfor %}
 
 {% else %}
 
@@ -233,7 +232,19 @@
  mask_start:
  {% endif %}
  {% if dense %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
+ {% if dense %}
+ SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
+ DEC LR15 {{ in0_d3 + 1 }} ;;
+ {% for ky in [-1,0,1] %}
+ {% for kx in [-1,0,1] %}
+ {% if not (ky == -1 and kx == -1) %}INC LR1 1 ; INC LR15 {{ in0_d3 - 2 if kx == -1 else 1 }} ;;{% endif %}
+ MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 {% if not (ky == 1 and kx == 1) %}; LD.MULT R0 LR10 {{ cr.masks }} ; INC LR10 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ INC LR1 1 ;;
+ {% else %}
  {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
+ {% endif %}
  ADD LR4 LR4 {{ cr.tiles }} ;;
  BLT.S LR4 LR14 gather ;;
 
@@ -271,7 +282,11 @@
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
- {% if ntaps >= 128 %}
+ {% if dense and 1 <= ntaps // 128 <= 32 %}
+ {% for p in range(ntaps // 128) %}
+ {{ panel(128, 'full_' ~ p) }}
+ {% endfor %}
+ {% elif ntaps >= 128 %}
  panels:
  {{ panel(128, 'full') }}
  INC LR1 1 ;;

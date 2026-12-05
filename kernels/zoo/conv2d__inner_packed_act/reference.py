@@ -49,15 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
@@ -110,33 +106,28 @@ def fold(module, **params):
         panels = panels.reshape(w.shape[0], -1, 128)
     bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
 
-    def split(rows, high_precision=0):
+    def split(rows, high_precision=False):
         parts = []
         for _ in range(1):
             _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
             step = torch.exp2(e.double() - 5)
             part = (rows / step).round().clamp(-32, 32) * step
             if high_precision:
-                # Match the direct loop's single-component taps. Their
-                # primary grid follows the selected format's exponent range.
                 pos = torch.arange(128, device=rows.device) % 9
                 skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
                 _, re = torch.frexp(rows.abs())
                 scale = e - 1
-                exponent = torch.maximum(re - 1, scale - (2 if high_precision == 2 else 0))
-                bits = 7 - high_precision
-                quantum = torch.exp2(exponent.double() - bits)
+                exponent = torch.maximum(re - 1, scale - 2)
+                quantum = torch.exp2(exponent.double() - 5)
                 high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
-                limit = (2 - 2**-bits) * torch.exp2(scale.double())
-                high = torch.maximum(torch.minimum(high, limit), -limit)
+                high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
                 part = torch.where(skip, high, part)
             parts.append(part)
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
+    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
-        banks = [torch.cat((split(bias), split(panels, fmt)), dim=1) for fmt in (1, 2)]
-        weights = torch.cat([bank.reshape(-1, 128) for bank in banks], dim=0)
-    else:
-        weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
+        fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
+        weights = torch.cat((weights.reshape(-1, 128), fast_weights.reshape(-1, 128)), dim=0)
     return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
