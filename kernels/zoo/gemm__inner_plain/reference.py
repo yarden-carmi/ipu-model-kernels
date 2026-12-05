@@ -49,27 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach().clone()
-    if params["bias"] and int(params["k"]) == 512:
-        weight /= 8
-    n, k = weight.shape
-    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias = module.bias.detach() if params["bias"] else weight.new_zeros(n)
-    if params["bias"] and int(params["k"]) == 512:
-        bias = bias / 8
-    bias_rows = bias[:, None].expand(-1, 128)
-    if k > 512:
-        result = {"w": rows.reshape(-1, 128).contiguous()}
+    """Rows: n bias rows (bias[n] in every lane; row n), then n*C weight rows (row N + n*C + c holds
+    w[n, c*128 + lane], zero past k), then one row of ones (row N*(C+1)). C = ceil(k / 128)."""
+    k, n = int(params["k"]), int(params["n"])
+    c = -(-k // 128)
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
     else:
-        packed = torch.cat((bias_rows[:, None, :], rows), dim=1)
-        result = {"w": packed.reshape(-1, 128).contiguous()}
-    if params["bias"]:
-        result["b"] = torch.nn.functional.pad(bias_rows, (0, 0, 0, 1))
-    return result
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    bias_rows = b[:, None].expand(n, 128)
+    w_rows = torch.nn.functional.pad(w, (0, c * 128 - k)).reshape(n * c, 128)
+    ones = torch.ones(1, 128, dtype=torch.float64)
+    return {"w": torch.cat((bias_rows, w_rows, ones), dim=0).float()}
