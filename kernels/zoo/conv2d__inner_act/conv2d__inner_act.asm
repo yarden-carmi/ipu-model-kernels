@@ -9,12 +9,11 @@
 {% endmacro %}
 {% if in0_d3 <= 128 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = 3 if in0_d1 >= 128 and in0_d3 <= 64 else (1 if in0_d1 >= 128 else 0) %}
-{% set packed = compact == 3 and ob == 1 and in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
-{% set two_tiles = in0_d3 > 32 %}
+{% set compact = 3 if in0_d1 >= 64 and in0_d3 <= 64 else (1 if in0_d1 >= 128 else 0) %}
+{% set packed = compact == 3 and in0_d1 >= 128 and ob == 1 and 33 <= in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
 {# Put three channels from the same input row into separate 32-lane groups.
-   Use one tile for a row up to 32 columns; wider rows use two overlapping tiles.
+   Tiles start at x=0 and x=29 and overlap for the horizontal taps.
    The store masks unused lanes before quantization and reserves lane 127 as zero. #}
 {% macro stage_tile(windows, tile_ds) %}
     MULT.RC.VE {{ windows[0] }} CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 32 off on LR8 ; SET LR8 CR0 ;;
@@ -66,13 +65,9 @@ reuse_y:
     SET LR12 LR2 ;;
     INC LR12 2 ;;
     SET LR11 CR0 ; SET LR13 CR0 ; SET LR5 CR0 ;;
-    INC LR11 128 ; INC LR13 128 ;;
-    INC LR13 128 ;;
-{% if two_tiles %}
-    INC LR14 29 ; INC LR5 157 ;;
-    SET LR9 LR5 ;;
-    INC LR9 128 ;;
-{% endif %}
+    INC LR14 29 ; INC LR11 128 ; INC LR5 157 ;;
+    INC LR13 255 ; SET LR9 LR5 ;;
+    INC LR13 1 ; INC LR9 128 ;;
 pack_rows:
     SET LR3 LR15 ; SET LR10 CR0 ;;
 pack_channels:
@@ -80,7 +75,7 @@ pack_channels:
     INC LR6 {{ in0_d2 }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR11 ;;
     INC LR6 {{ in0_d2 }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR13 ;;
     {{ stage_tile(['LR0', 'LR11', 'LR13'], cr.tail ~ '.H') }}
-    {% if two_tiles %}{{ stage_tile(['LR14', 'LR5', 'LR9'], cr.full ~ '.H') }}{% endif %}
+    {{ stage_tile(['LR14', 'LR5', 'LR9'], cr.full ~ '.H') }}
     INC LR3 {{ 2 * in0_d2 }} ;;
     INC LR3 {{ in0_d2 }} ; INC LR10 1 ; BLT.S LR10 {{ cr.v11 }} pack_channels ;;
     {% if in0_d1 % 3 %}
@@ -89,7 +84,7 @@ pack_channels:
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ;;
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR13 ;;
     {{ stage_tile(['LR0', 'LR11', 'LR13'], cr.tail ~ '.H') }}
-    {% if two_tiles %}{{ stage_tile(['LR14', 'LR5', 'LR9'], cr.full ~ '.H') }}{% endif %}
+    {{ stage_tile(['LR14', 'LR5', 'LR9'], cr.full ~ '.H') }}
     {% endif %}
     INC LR15 1 ; BLT.S LR15 LR12 pack_rows ;;
     SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
@@ -101,14 +96,12 @@ reuse_x:
 {% if packed %}
     BLT.S LR2 CR0 unpacked_pixel ;;
     SET LR6 LR2 ; SET LR15 CR0 ;;
-    INC LR6 2 {% if two_tiles %}; INC LR15 30 {% endif %};;
+    INC LR6 2 ; INC LR15 30 ;;
     BGE.S LR6 {{ cr.v9 }} unpacked_pixel ;;
     SET LR9 CR0 ; SET LR4 LR7 ; SET LR5 CR0 ;;
-{% if two_tiles %}
     BLT.S LR7 LR15 packed_selectors ;;
     DEC LR4 29 ; INC LR9 1 ;;
 packed_selectors:
-{% endif %}
     {# Three adjacent selectors per row, then the same selectors at +32 and +64. #}
     SET LR3 LR4 ; SET LR6 LR4 ; SET LR8 LR4 ;;
     DEC LR3 1 ; INC LR6 1 ; INC LR8 31 ;;
@@ -133,7 +126,7 @@ packed_ic:
     {# One activation load supplies nine streamed coefficient rows. #}
     LD.MULT R0 LR9 {{ cr.staged }} ;;
 {% for src in ['LR3', 'LR4', 'LR6', 'LR8', 'LR10', 'LR11', 'LR12', 'LR14', 'LR15'] %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last %}; INC LR9 {{ 2 if two_tiles else 1 }} ; BLT.S LR5 {{ cr.v12 }} packed_ic {% endif %};;
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last %}; INC LR9 2 ; BLT.S LR5 {{ cr.v12 }} packed_ic {% endif %};;
 {% endfor %}
     SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
     DEC LR10 1 ; DEC LR12 1 ; B reuse_store_0 ;;

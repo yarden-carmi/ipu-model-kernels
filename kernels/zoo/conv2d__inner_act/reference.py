@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 28, 28])}
+    return {"out0": _out(op1, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -124,7 +124,7 @@ def fold(module, **params):
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    if reuse_row and cin >= 128:
+    if reuse_row and (cin >= 128 or (cin >= 64 and params.get("in0_d3", params["w"]) <= 64)):
         # Let the native format round selected tap columns directly.
         width = params.get("in0_d3", params["w"])
         compact = 3 if width <= 64 else 1
@@ -135,7 +135,7 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
-    if (reuse_row and cin >= 128 and blocks == 1 and width <= 61
+    if (reuse_row and cin >= 128 and blocks == 1 and 33 <= width <= 61
             and 3 <= params.get("in0_d2", params["h"]) <= 127):
         # Pad each tap row to a whole triplet of input channels.
         padded_taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
