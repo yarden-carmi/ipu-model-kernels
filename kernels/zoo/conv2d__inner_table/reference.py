@@ -171,18 +171,6 @@ def fold(module, **params):
     bias = module.op1_bias.double() + (bias0 - module.op1_running_mean.double()) * scale
     weight = weight * scale[:, None, None, None]
     taps = weight.flatten(2).numpy()
-    if params['groups'] == 1 and not (params['cin'] == cout == 1) and params['in0_d3'] <= 128:
-        blocks = (cout + 127) // 128
-        rows = np.concatenate((bias.numpy()[None], taps.transpose(2, 1, 0).reshape(-1, cout)))
-        rows = np.pad(rows, ((0, 0), (0, blocks * 128 - cout)))
-        rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
-        peak = np.frexp(np.max(abs(rows), axis=-1, keepdims=True))[1] - 1
-        exponent = np.frexp(abs(rows))[1] - 1
-        step = np.exp2(np.maximum(exponent, peak - 6) - 4.)
-        hi = np.sign(rows) * np.minimum(np.floor(abs(rows) / step + .5) * step,
-                                       np.exp2(peak) * (31. / 16.))
-        values = np.stack((hi, rows - hi), axis=2).reshape(-1, 128)
-        return {'weights': np.concatenate((values, np.full((1, 128), -3.75)))}
     if params['groups'] == params['cin'] == params['cout']:
         rows = np.pad(taps[:, 0], ((0, 0), (0, 128-kh*kw)))
         rows[:, kh*kw] = bias.numpy()
