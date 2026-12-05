@@ -56,14 +56,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Bias followed by weights in output-tile order."""
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    if 128 % params["in0_d3"] == 0 and k in (256, 384, 512) and n % 128 == 0:
-        return {"w": torch.cat((b.reshape(-1, 1, 128), w.reshape(-1, k, 128)), dim=1)
-                          .reshape(-1, 128).float().contiguous()}
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    """Pack bias and weights in output-tile order."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
+    if 128 % params['in0_d3'] == 0 and k in (256, 384, 512) and n % 128 == 0:
+        biases = bias.reshape(-1, 1, 128)
+        vectors = weight.reshape(n // 128, k, 128)
+        return {'w': torch.cat((biases, vectors), dim=1).reshape(-1, 128).float()}
+    rows = torch.cat((bias[None], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+    return {'w': rows.reshape(-1, 128).float()}

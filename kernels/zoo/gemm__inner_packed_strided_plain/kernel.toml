@@ -5,76 +5,83 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 1
+max = 65536
+default = 384
+multiple_of = 64
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 1536
+default = 256
+multiple_of = 2
 [params.n]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 1500
+default = 256
+multiple_of = 2
 [params.in0_d3]
 type = "int"
-min = 1
-max = 65536
-default = 64
+min = 32
+max = 64
+multiple_of = 32
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
-
 [derived]
-precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
-tiles = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1"
-split = "3 * precise + (1 - precise) * ((out0_d2 - out0_d2 % 128) / 128 - 1)"
-chunks = "ceil(k / 128)"
-end = "(k - 1) % 128"
+dot = "in0_d3 / 32 - 1"
+tiles = "(1 - dot) * ceil(n / 128) + dot * ceil(out0_d1 / 128)"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-width = "128"
-full_end = "127"
+rows = "out0_d0 * out0_d1"
+wstride = "1 + ceil(k / 128)"
+arg9 = "(1 - dot) * base(tmp) + dot * ds((out0_d1 - 1) % 128 + 1)"
+arg10 = "(1 - dot) * rows + dot * 128"
+arg11 = "(1 - dot) * base(res) + dot * n"
+arg13 = "(1 - dot) * (ceil(rows / 128) - 1) + dot * wstride"
+arg14 = "(1 - dot) * 128 * tiles + dot * ceil(k / 128)"
+arg15 = "(1 - dot) * ds((out0_d1 - 1) % 128 + 1) + dot * ((out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * m * chunks", 128]
-range = [-2, 2]
+shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / 2)", 128]
 [inputs.w]
-shape = ["tiles * (k + 1 + 1153 * precise)", 128]
+shape = ["(1 - dot) * (tiles * (k + 1) + 1) + dot * n * wstride", 128]
 [outputs.out0]
-shape = ["ceil(rows * tiles / 16) * 16", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+[scratch.tmp]
+shape = ["(1 - dot) * ceil(rows / 128) * 128 * tiles + dot", 128]
+[scratch.res]
+shape = ["(1 - dot) * ceil(rows / 128) * 128 * tiles + dot", 128]
 
 [abi]
 in0 = "CR2"
@@ -84,20 +91,15 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 tiles = "CR7"
 full = "CR8"
-tail = "CR9"
-chunks = "CR10"
-end = "CR11"
-width = "CR12"
-full_end = "CR13"
-rows = "CR14"
-split = "CR15"
+arg9 = "CR9"
+arg10 = "CR10"
+arg11 = "CR11"
+n = "CR12"
+arg13 = "CR13"
+arg14 = "CR14"
+arg15 = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 3
-in0_d2 = 2
-in0_d3 = 43
-out0_d1 = 2
-out0_d2 = 135

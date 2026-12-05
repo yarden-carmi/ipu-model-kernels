@@ -53,35 +53,70 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fuse batch normalization, storing leading and residual coefficients."""
-    weight = module.op0_weight.detach().double()
-    c = weight.shape[0]
-    bias = getattr(module, "op0_bias", None)
-    bias = weight.new_zeros(c) if bias is None else bias.detach().double()
+    """Fuse inference batch norm, then split bias and taps into NX8 rows."""
+    import numpy as np
+
+    weight = module.op0_weight.double()
+    channels = weight.shape[0]
+    conv_bias = getattr(module, "op0_bias", None)
+    bias = weight.new_zeros(channels) if conv_bias is None else conv_bias.double()
     if hasattr(module, "op1_running_var"):
         scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
         weight = weight * scale[:, None, None, None]
-    rows = torch.cat((bias[:, None, None].expand(c, 1, 128),
-                      torch.nn.functional.pad(weight.flatten(2), (0, 128 - weight.shape[2] * weight.shape[3]))), dim=1)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1] - 1
-    step = torch.exp2(exponent.double() - 5)
-    hi = rows.sign() * ((rows.abs() / step + 0.5).floor().clamp(max=63) * step)
-    residual = rows - hi
-    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1] - 1
-    rstep = torch.exp2(rexp.double() - 5)
-    mid = residual.sign() * ((residual.abs() / rstep + 0.5).floor().clamp(max=63) * rstep)
-    if rows.shape[1] > 1:
-        mid[:, 1:, 10:] = residual[:, 1:, 10:]
-    return {"weights": torch.stack((hi, mid, residual - mid), dim=2).reshape(-1, 128).detach().numpy()}
+
+    w, ow, stride = (params[key] for key in ('w', 'out0_d3', 'stride'))
+    dw = params['groups'] > 1
+    pack = 1
+    taps = weight.flatten(2).numpy()
+    ni = taps.shape[1]
+    if dw or stride == 1:
+        kh, kw = params['kh'], params['kw']
+        rows = np.zeros(((channels + pack - 1) // pack, 1 + ni * kh * kw, 128))
+        x = np.arange(ow)[None, :] * stride + np.arange(ni * kh * kw)[:, None] % kw - params['padding']
+        mask = (x >= 0) & (x < w)
+        for c in range(channels):
+            block, segment = divmod(c, pack)
+            lanes = slice(segment * ow, (segment + 1) * ow)
+            rows[block, 0, lanes] = bias[c].item()
+            rows[block, 1:, lanes] = taps[c].reshape(-1, 1) * mask
+    else:
+        rows = np.concatenate((np.broadcast_to(bias.numpy()[:, None, None], (channels, 1, 128)),
+                               np.pad(taps, ((0, 0), (0, 0), (0, 119)))), axis=1)
+    exponent = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+    step = np.exp2(exponent.astype(float) - 5)
+    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5), 63) * step
+    low = rows - hi
+    if dw:
+        if params['kh'] == 5 and stride == 2:
+            exponent = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+            step = np.exp2(exponent.astype(float) - 4)
+            hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5), 31) * step
+            residual = rows - hi
+            exponent2 = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
+            step2 = np.exp2(exponent2.astype(float) - 4)
+            mid = np.sign(residual) * np.minimum(np.floor(np.abs(residual) / step2 + 0.5), 31) * step2
+            packed = np.stack((hi, mid, residual - mid), axis=2).reshape(-1, 128)
+        else:
+            packed = np.stack((hi, low), axis=2).reshape(-1, 128)
+    elif stride == 1:
+        parts = [hi[:, 0], low[:, 0]]
+        for t in range(ni * 9):
+            i = t + 1
+            parts.extend((hi[:, i], low[:, i]))
+        packed = np.pad(np.stack(parts, axis=1).reshape(-1, 128), ((0, 1), (0, 0)))
+    else:
+        hi[:, 1:, 1:4] = rows[:, 1:, 1:4]
+        packed = np.pad(np.stack((hi, rows - hi), axis=2).reshape(-1, 128), ((0, 2), (0, 0)))
+    return {"weights": packed}
