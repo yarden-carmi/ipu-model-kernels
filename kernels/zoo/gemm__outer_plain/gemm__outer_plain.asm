@@ -1,29 +1,32 @@
-{% macro tile(ds, loop_label, repeat) %}
-{{ loop_label }}:
-    SET LR3 LR5 ; SET LR4 CR0 ;;
-    LD.MULT R0 LR10 {{ cr.w }} ; INC LR10 1 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR10 {{ cr.w }} ; INC LR10 1 ;;
-    LD.MULT R0 LR10 {{ cr.w }} ; INC LR10 1 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; DEC LR10 3 ;;
-{% for j in range(k) %}
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 128 if loop.first else 129 }} ;;
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR4 128{% if not loop.last %} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.tiles }}{% endif %} ;;
-{% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR5 1{% if repeat %} ; DEC LR6 1 ; BNE LR6 CR1 {{ loop_label }}{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    DEC LR7 1 ;;
-    SET LR9 {{ cr.in0_d0 }} ;;
+{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% endmacro %}
+
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR14 CR0 ;;
+    DEC LR5 1 ; SET LR8 {{ cr.in0_d0 }} ;;
 batch:
-    SET LR10 CR0 ; SET LR11 {{ cr.n }} ;;
-    DEC LR10 1 ;;
-feature:
-    SET LR5 LR8 ; SET LR6 {{ cr.tiles }} ;;
-{% if in0_d1 > 128 %}
-    DEC LR6 1 ;;
-    {{ tile(cr.full, 'full_tile', true) }}
-{% endif %}
-    {{ tile(cr.tail, 'tail_tile', false) }}
-    INC LR10 3 ; DEC LR11 1 ; BNE LR11 CR1 feature ;;
-    ADD LR8 LR8 {{ cr.batchstride }} ; DEC LR9 1 ; BNE LR9 CR1 batch ;;
+    SET LR11 LR14 ; SET LR10 CR0 ; SET LR6 {{ cr.in0_d1 }} ;;
+mrow:
+    SET LR7 {{ cr.tiles }} ; SET LR3 CR0 ; SET LR9 {{ cr.tiles }} ;;
+    DEC LR7 1 ; DEC LR9 1 ;;
+npass:
+    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; SET LR4 LR9 ; SET LR2 LR11 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR12 {{ cr.k }} ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR12 1 ;;
+kloop:
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR12 1 ; ADD LR2 LR2 {{ cr.pitch }} ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; BNE LR12 CR0 kloop ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    BEQ LR7 CR0 tailst ;;
+    {{ store(cr.full) }} ; B pend ;;
+tailst:
+    {{ store(cr.tail) }} ; B mend ;;
+pend:
+    INC LR3 1 ; ADD LR9 LR9 {{ cr.k }} ; DEC LR7 1 ; B npass ;;
+mend:
+    INC LR10 1 ; DEC LR6 1 ;;
+    BNE LR10 {{ cr.width }} nowrap ;;
+    SET LR10 CR0 ; INC LR11 1 ;;
+nowrap:
+    BNE LR6 CR0 mrow ;;
+    ADD LR14 LR14 {{ cr.batch_stride }} ; DEC LR8 1 ;;
+    BNE LR8 CR0 batch ;;
     HALT ;;
