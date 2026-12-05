@@ -1,19 +1,16 @@
 {% macro product(coefficient, acc, ds) %}
     MULT.VE LR0 {{ coefficient }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.{{ acc }} ;;
 {% endmacro %}
-{% macro stream_row(ds, advance) %}
+{% macro row(ds) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ stream_row(ds) }}
+{% endmacro %}
+{% macro stream_row(ds, control='') %}
     {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
     {{ product(cr.fp_base, 'SUB', ds) }}
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
     ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    ; INC LR1 1 ; {{ advance }} ;;
-{% endmacro %}
-{% macro row(ds) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
-    {{ product(cr.fp_base, 'SUB', ds) }}
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {% if control %}; {{ control }}{% endif %} ;;
 {% endmacro %}
 {% macro copyrow(ds, control, prefetch=false) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
@@ -26,13 +23,14 @@
     BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
     BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
     DEC LR1 1 ; DEC LR2 1 ; SET LR4 CR1 ;;
+    # LR2 addresses the loaded input; the store reads LR1 after its INC.
 group:
     SET LR3 CR1 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     INC LR3 1 ;;
 chunk:
-    {{ stream_row(cr.ds_pair ~ '.H', 'INC LR2 1 ; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.chunks ~ ' chunk') }}
+    {{ stream_row(cr.ds_pair ~ '.H', 'INC LR1 1 ; INC LR2 1 ; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.chunks ~ ' chunk') }}
 tail:
-    {{ stream_row(cr.ds_pair ~ '.L', 'INC LR4 1 ; BLT.S LR4 ' ~ cr.groups ~ ' group') }}
+    {{ stream_row(cr.ds_pair ~ '.L', 'INC LR1 1 ; INC LR4 1 ; BLT.S LR4 ' ~ cr.groups ~ ' group') }}
     HALT ;;
 partial_stream_setup:
     LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} partial_single ;;
