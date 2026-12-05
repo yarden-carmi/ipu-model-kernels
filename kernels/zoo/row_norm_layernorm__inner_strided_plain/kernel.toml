@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2", "e3"]
 
 [params.kind]
 type = "str"
@@ -100,6 +100,6 @@ lut_rsqrt = "CR12"
 bytes0123 = "CR15"
 
 [golden]
-tolerance = { e3 = "NX8_STEP" }
+tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
 
 [cases.default]
