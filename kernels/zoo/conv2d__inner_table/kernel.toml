@@ -1,11 +1,11 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e1", "e2"]
+formats = ["e3"]
 
 [params.act_out0]
 type = "str"
-choices = ["silu", "hardswish"]
-default = "silu"
+choices = ["hardswish", "silu"]
+default = "hardswish"
 [params.bias]
 type = "bool"
 default = true
@@ -13,29 +13,30 @@ default = true
 type = "int"
 min = 1
 max = 640
-default = 64
+default = 3
 [params.cout]
 type = "int"
 min = 1
 max = 640
-default = 64
+default = 16
 [params.groups]
 type = "int"
 min = 1
 max = 640
-default = 64
+default = 1
 [params.h]
 type = "int"
 min = 1
 max = 256
-default = 128
+default = 256
 [params.w]
 type = "int"
-choices = [8, 14, 16, 32, 64, 128, 256]
-default = 128
+min = 1
+max = 256
+default = 256
 [params.kh]
 type = "int"
-choices = [3, 5]
+choices = [1, 3, 5]
 default = 3
 [params.kw]
 type = "int"
@@ -48,7 +49,7 @@ default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -57,17 +58,17 @@ default = 1
 type = "int"
 min = 1
 max = 640
-default = 64
+default = 3
 [params.in0_d2]
 type = "int"
 min = 1
 max = 256
-default = 128
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
 max = 256
-default = 128
+default = 256
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -76,64 +77,73 @@ default = 1
 type = "int"
 min = 1
 max = 640
-default = 64
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
-max = 258
+max = 260
 default = 128
 [params.out0_d3]
 type = "int"
 min = 1
-max = 258
+max = 256
 default = 128
 
 [derived]
 ix = "ceil(in0_d3 / 128)"
-dw = "min(1, groups - 1)"
-ip = "1"
-op = "1"
-ni = "ceil(cin / ip)"
-no = "ceil(cout / op)"
-wide = "min(1, op - 1)"
-row = "dw * stride + (1 - dw) * (2 * stride - 1)"
-plane = "(in0_d2 + 2 * padding) * row"
-channel_end = "cin * plane - row"
-weight_rows = "dw * (2 + 2 * kh * kw) * no + (1 - dw) * (no * (2 + cin * (34 - 16 * stride)) + stride) + dw * (kh - 3) // 2 * (stride - 1) * (1 + kh * kw) * no"
-ds128 = "ds(128)"
-ds_width = "ds(min(out0_d3, 128))"
-ds_out = "ds(min(128, op * out0_d3))"
+ox = "ceil(out0_d3 / 128)"
+dw = "1 - min(1, max(cin - groups, cout - groups, groups - cin, groups - cout))"
+full_pack = "1"
+pack = "1"
+tiles = "out0_d2"
+out_blocks = "ceil(out0_d1 / 128)"
+extra = "stride * (pack - 1)"
+gcin = "cin // groups"
+compact = "(1 - min(1, groups - 1)) * min(1, gcin - 1) * (1 - min(1, max(kh - 3, 3 - kh, kw - 3, 3 - kw, stride - 1, padding - 1, in0_d3 - 32, 32 - in0_d3, out0_d3 - 32, 32 - out0_d3, 4 - pack)))"
+plane = "(in0_d2 + 2 * padding + extra) * (kw - 2 * compact) * ox"
+ pipe = "(1 - min(1, groups - 1)) * min(1, gcin - 1)"
+group_plane = "plane * gcin"
+packed_dw = "1 - min(1, max(cin - groups, cout - groups, kh - 3, 3 - kh, kw - 3, 3 - kw, stride - 1, padding - 1, in0_d3 - 64, 64 - in0_d3, out0_d3 - 64, 64 - out0_d3, in0_d2 - out0_d2, out0_d2 - in0_d2))"
+weights_end = "cout * (2 * dw + (2 + (2 + 6 * compact) * gcin - packed_dw) * (1 - dw)) - (1 - dw)"
+ds128 = "ds(128) + ds(1) * 65536"
+# The high half describes four valid 32-lane partitions for the tap masks.
+ds_in = "ds(out0_d3 - 128 * (ox - 1)) + ds(min(128, in0_d3)) * 65536"
+ds_out = "ds(128) + ds((out0_d1 - 1) % 128 + 1) * 65536"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ni", "ix", 128]
+shape = ["in0_d0", "in0_d2", "in0_d1", "ix", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weights_end + 1 + (1 - dw)", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[scratch.pad]
-shape = ["(dw * no + (1 - dw) * (cin + 1)) * plane + 2 + out0_d2 * no", 128]
+[scratch.shifted]
+shape = ["1 + (dw + (1 - dw) * (cin + pipe)) * plane + 2 * dw * min(128, cout) * out0_d2", 128]
+[scratch.packed]
+shape = ["1 + (cin + pipe) * plane * min(1, pack - 1) * (1 - dw)", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "cout", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "out_blocks", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-pad = "CR6"
-no = "CR7"
+shifted = "CR6"
+packed = "CR7"
 qf_in0 = "CR8"
 qf_weights = "CR9"
 qf_out0 = "CR10"
 ds128 = "CR11"
-ds_width = "CR12"
+ds_in = "CR12"
 ds_out = "CR13"
 plane = "CR14"
-channel_end = "CR15"
+weights_end = "CR15"
+group_plane = "LR15"
 
 [golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+tolerance = { e3 = "NX8_STEP" }
+
 [cases.default]
