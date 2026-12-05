@@ -132,7 +132,7 @@ count_{{ slot }}:
     MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ seed_q }} ; ACC.ADD.FIRST ;;
 {{ imm('LR1',13) }}
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ;;
-{% for i in range(8) %}
+{% for i in range(1) %}
     MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
 {% endfor %}
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ;;
