@@ -3,8 +3,8 @@
 {% set ib = (in0_d1 + 127) // 128 %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
-{% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
-{% set precise = h > 32 and cin <= 64 and not interleaved %}
+{% set interleaved = h > 32 and cout <= 8 %}
+{% set precise = h > 32 and cin < 64 and not interleaved %}
 {% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% set outer2 = stride == 2 and cin <= 128 and cout == 128 and groups == 1 and kh == kw and kh == 3 and padding == 1 and in0_d2 > 2 and in0_d3 > 2 %}
 {% macro offset(reg, value) %}
@@ -72,7 +72,23 @@
  LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
  {% endif %}
+ {% if h > 32 and cin == 64 and cout > 8 %}
+ SET LR6 {{ cr.v13 }} ; SET LR7 CR0 ;;
+ INC LR6 1 ;;
+ {{ offset('LR7', 25 * cout + 1) }}
+ ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR6 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ;;
+ LD.MULT R0 LR6 {{ cr.staged }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR6 ;;
+ LD.MULT R1 LR6 {{ cr.staged }} ;;
+ MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+ MULT.RC.VV LR11 R1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ;;
+ MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+ MULT.RC.VV LR11 R1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
+ {% else %}
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
+ {% endif %}
 {% endmacro %}
 {% macro dispatch(y) %}
  BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
@@ -102,15 +118,13 @@
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
  HALT ;;
  {% elif outer2 or (compact and ib == 1 and ob == 1 and in0_d2 > 2 and in0_d3 > 2) %}
- {# Specialize the valid tap list once per pixel, not inside the tap loop. #}
  {% macro outer_pixel(y, x) %}
  {% set tag = (y+1) ~ '_' ~ (x+1) %}
  {% set taps = [] %}
  {% for dy in [-1,0,1] if not y or dy != y %}
  {% for dx in [-1,0,1] if not x or dx != x %}
  {% set unused = taps.append((dy,dx)) %}
- {% endfor %}
- {% endfor %}
+ {% endfor %}{% endfor %}
  outer_{{tag}}:
  {% if outer2 %}
  SET LR5 CR0 ;;
