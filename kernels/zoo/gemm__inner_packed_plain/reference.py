@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -73,6 +71,10 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    d2, d3 = params['in0_d2'], params['in0_d3']
+    pack = min(d2, max(1, 128 // d3))
+    if k <= 127 and pack * d3 == 128 and d2 % pack == 0:
+        return {'w': torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1), (0, 127 - k))}
     b = _digits(bias[:, None].expand(-1, 128))
     w = _digits(weight.unsqueeze(-1).expand(-1, -1, 128)).reshape(n, 2*k, 128)
     return {'w': torch.cat((b, w), dim=1).reshape(-1, 128)}
