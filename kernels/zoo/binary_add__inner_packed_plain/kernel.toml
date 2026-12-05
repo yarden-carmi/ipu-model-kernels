@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e2"]
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
@@ -17,8 +17,8 @@ choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 4096
-max = 4096
+min = 1
+max = 2147483647
 default = 4096
 [params.numel]
 type = "int"
@@ -37,13 +37,13 @@ max = 65536
 default = 8
 [params.in0_d2]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 65536
 default = 64
 [params.in0_d3]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 [params.out0_d0]
 type = "int"
@@ -57,13 +57,13 @@ max = 65536
 default = 8
 [params.out0_d2]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 65536
 default = 64
 [params.out0_d3]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 
 [derived]
@@ -72,7 +72,7 @@ rows = "numel // (in0_d3 * pack)"
 period = "inner // (in0_d3 * pack)"
 last_row = "period - 1"
 penultimate_row = "period - 2"
-tail = "ds(out0_d3)"
+tail = "ds(out0_d3 * pack)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -81,7 +81,7 @@ range = [-2, 2]
 shape = ["period", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 // pack", 128]
 
 [abi]
 in0 = "CR2"
