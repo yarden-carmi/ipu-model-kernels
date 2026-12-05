@@ -8,6 +8,13 @@
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
     ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endmacro %}
+{% macro stream_row(ds, advance) %}
+    {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
+    {{ product(cr.fp_base, 'SUB', ds) }}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; INC LR1 1 ; {{ advance }} ;;
+{% endmacro %}
 {% macro copyrow(ds, control, prefetch=false) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
     ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
@@ -17,38 +24,17 @@
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.full_lanes }} CR0 identity_dispatch ;;
     BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
-    SET LR4 CR1 ;;
-    INC LR4 14 ;;
-    BEQ {{ cr.chunks }} LR4 fifteen_setup ;;
+    BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
+    DEC LR1 1 ; DEC LR2 1 ; SET LR4 CR1 ;;
+# Store and load offsets are advanced in the word that uses them.
+# Prime each group, then issue the next load alongside the current store.
+# Branches see the counters before increment; LR3 names the prefetched chunk.
 group:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
+    SET LR3 CR1 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    INC LR3 1 ;;
 chunk:
-    {{ row(cr.ds_pair ~ '.H') }}
-    INC LR1 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} chunk ;;
-tail:
-    {{ row(cr.ds_pair ~ '.L') }}
-    INC LR1 1 ; INC LR2 1 ;;
-    BLT.S LR2 {{ cr.groups }} group ;;
-    HALT ;;
-fifteen_setup:
-    DEC LR1 1 ; DEC LR2 1 ; SET LR3 CR0 ;;
-fifteen_group:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
-    {% for i in range(14) %}
-    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.H') }}
-    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.H') }}
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ;;
-    {% endfor %}
-    {{ product(cr.fp_top, 'ADD.FIRST', cr.ds_pair ~ '.L') }}
-    {{ product(cr.fp_base, 'SUB', cr.ds_pair ~ '.L') }}
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    ; INC LR1 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.groups }} fifteen_group ;;
+    {{ stream_row(cr.ds_pair ~ '.H', 'INC LR2 1 ; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.chunks ~ ' chunk') }}
+    {{ stream_row(cr.ds_pair ~ '.L', 'INC LR4 1 ; BLT.S LR4 ' ~ cr.groups ~ ' group') }}
     HALT ;;
 partial_stream_setup:
     LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} partial_single ;;
