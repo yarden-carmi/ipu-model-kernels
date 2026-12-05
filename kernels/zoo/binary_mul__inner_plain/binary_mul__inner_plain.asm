@@ -3,6 +3,12 @@
     MULT.VE LR0 {{ top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if advance %}; INC {{ advance }} 1 {% endif %};;
     MULT.VE LR0 {{ base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance or 'LR1' }} {{ limit }} {{ loop }} ;;
 {% endmacro %}
+{% macro dense_rows(top, base, loop) %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{{ loop }}:
+    MULT.RC.VE LR0 {{ top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
+    MULT.RC.VE LR0 {{ base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR4 1 ; BLT.S LR1 {{ cr.rows }} {{ loop }} ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SUB LR4 LR0 CR1 ; BEQ {{ cr.last }} {{ cr.dispatch }}.L dense_select ;;
 group:
@@ -16,14 +22,8 @@ tail:
 dense_select:
     BEQ {{ cr.qf_in0 }}.L {{ cr.dispatch }}.H attention ;;
 dense:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-dense_loop:
-    MULT.RC.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.RC.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR4 1 ; BLT.S LR1 {{ cr.rows }} dense_loop ;;
+    {{ dense_rows(cr.top, cr.base, 'dense_loop') }}
     HALT ;;
 attention:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-attention_loop:
-    MULT.RC.VE LR0 {{ cr.attention_top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.RC.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR4 1 ; BLT.S LR1 {{ cr.rows }} attention_loop ;;
+    {{ dense_rows(cr.attention_top, cr.attention_base, 'attention_loop') }}
     HALT ;;
