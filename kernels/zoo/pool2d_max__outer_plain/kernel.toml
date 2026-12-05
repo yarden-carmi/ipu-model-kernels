@@ -1,108 +1,98 @@
 [kernel]
 op = "pool2d"
 formats = ["e2"]
+
 [params.channels]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 1
+default = 1
 [params.h]
 type = "int"
-min = 2
-max = 4096
-default = 28
+min = 132
+max = 256
+default = 224
 [params.w]
 type = "int"
-min = 2
+min = 1
 max = 4096
-default = 56
+default = 224
 [params.k]
 type = "int"
-min = 2
-max = 2
-default = 2
+min = 9
+max = 9
+default = 9
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+min = 4
+max = 4
+default = 4
 [params.stride]
 type = "int"
-min = 2
-max = 2
-default = 2
+min = 1
+max = 1
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
-max = 64
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 128
-default = 128
+min = 132
+max = 256
+default = 224
 [params.in0_d2]
 type = "int"
-min = 2
+min = 1
 max = 4096
-default = 28
-[params.in0_d3]
-type = "int"
-min = 2
-max = 4096
-default = 56
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
-max = 64
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 128
-default = 128
+min = 132
+max = 256
+default = 224
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2048
-default = 28
+max = 4096
+default = 224
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", 128]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d3 / max(1, 128 // out0_d2))", 128]
-[scratch.pooled]
-shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
+[scratch.horizontal]
+shape = [2, 128]
+[scratch.vertical]
+shape = [2, 128]
 [derived]
-input_image = "in0_d2 * in0_d3"
-vertical_step = "stride * in0_d3"
-valid = "ds(out0_d1)"
-full_pack = "ds((128 // out0_d2) * out0_d2)"
-last_pack = "ds((1 + (out0_d3 - 1) % (128 // out0_d2)) * out0_d2)"
-pooled_batch = "out0_d2 * out0_d3"
+valid = "ds(128)"
+one = "ds(1)"
+tail = "ds(in0_d1 - 128)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-in0_d3 = "CR4"
-pooled = "CR5"
-out0_d3 = "CR6"
-out0_d2 = "CR7"
-out0_d0 = "CR8"
-full_pack = "CR9"
-vertical_step = "CR10"
-last_pack = "CR11"
-pooled_batch = "CR12"
+in0_d2 = "CR4"
+in0_d1 = "CR6"
+horizontal = "CR7"
+vertical = "CR8"
+tail = "CR9"
+one = "CR10"
 valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-input_image = "LR15"
 [cases.default]
+w = 1
+in0_d2 = 1
+out0_d2 = 1

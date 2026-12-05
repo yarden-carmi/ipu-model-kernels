@@ -1,50 +1,115 @@
-{% macro reduce(op) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ op }}{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR7 CR0 ;;
-fast_y:
-    SET LR4 CR0 ; SET LR5 LR1 ; ADD LR6 LR1 {{ cr.in0_d3 }} ;;
-    DEC LR5 1 ; DEC LR6 1 ;;
-fast_x:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; INC LR5 1 ;;
-    {{ reduce('.FIRST') }} ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; INC LR5 1 ;;
-    {{ reduce('') }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; INC LR6 1 ;;
-    {{ reduce('') }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; INC LR6 1 ;;
-    {{ reduce('') }} ; ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.pooled }} LR2 ; INC LR4 1 ;;
-    INC LR2 1 ;;
-    BLT.S LR4 {{ cr.out0_d3 }} fast_x ;;
-    ADD LR1 LR1 {{ cr.vertical_step }} ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.out0_d2 }} fast_y ;;
-    INC LR0 1 ;;
-    BLT.S LR0 {{ cr.out0_d0 }} fast_batch ;;
-    B transpose_init ;;
-fast_batch:
-    SET LR3 CR0 ; ADD LR7 LR7 LR15 ; SET LR1 LR7 ; B fast_y ;;
-transpose_init:
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
-    SET LR7 CR0 ; SET LR10 CR0 ; SET LR14 CR0 ;;
-    SET LR15 CR0 ; INC LR14 {{ out0_d1 }} ;;
-    INC LR15 {{ 128 // out0_d2 }} ;;
-transpose_channel:
-    SET LR11 CR0 ; SET LR12 CR0 ;;
-transpose_batch:
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
+column:
+    SET LR3 LR1 ;;
+    DEC LR3 4 ;;
+    BGE.S LR3 CR0 left_ok ;;
+    SET LR3 CR0 ;;
+left_ok:
+    SET LR4 LR1 ;;
+    INC LR4 5 ;;
+    BLT.S LR4 {{ cr.in0_d2 }} right_ok ;;
+    SET LR4 {{ cr.in0_d2 }} ;;
+right_ok:
+    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ;;
+    {# The fused branch sees LR5 before the increment. #}
+    SET LR7 LR4 ;;
+    DEC LR7 2 ;;
+    SET LR10 {{ cr.in0_d2 }} ;;
+    DEC LR10 4 ;;
+    SET LR11 CR0 ;;
+    INC LR11 4 ;;
+    BLT.S LR1 LR11 horizontal_edge ;;
+    BGE.S LR1 LR10 horizontal_edge ;;
+{% for half in range(2) %}
+    SET LR9 {{ 'CR0' if half == 0 else 'CR1' }} ;;
+    ADD LR5 LR3 LR9 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+{% for tap in range(8) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.MAX.FIRST' if tap == 0 else 'ACC.MAX' }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 2 ;;
+{% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.horizontal }} LR9 ;;
+{% endfor %}
+    BEQ LR0 LR0 horizontal_done ;;
+horizontal_edge:
+{% for half in range(2) %}
+    SET LR9 {{ 'CR0' if half == 0 else 'CR1' }} ;;
+    ADD LR5 LR3 LR9 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; INC LR5 2 ;;
+    BGE.S LR5 LR4 horizontal_store_{{ half }} ;;
+horizontal_loop_{{ half }}:
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR5 2 ; BLT.S LR5 LR7 horizontal_loop_{{ half }} ;;
+horizontal_store_{{ half }}:
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.horizontal }} LR9 ;;
+{% endfor %}
+horizontal_done:
+{# Reduce each vertical window straight into its final lane. The destination
+   increments on the first tap (AGG reads it after the LR update). #}
+{% macro tap(first, updates) %}
+    MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; {{ 'AGG.MAX.FIRST' if first else 'AGG.MAX' }} LR2 {{ cr.one }}.L ; {{ updates }} ;;
+{% endmacro %}
+{# Repair the four lanes at each physical end of the image. The clipped
+   windows contain 5..8 taps at the top and 8..5 at the bottom. #}
+{% macro edge(top) %}
+{% if top %}
+    SET LR2 LR0 ;;
+    DEC LR2 1 ;;
+{% else %}
+    SET LR2 {{ cr.in0_d1 }} ;;
+    DEC LR2 5 ;;
+{% endif %}
+{% for i in range(4) %}
+{% if top %}
+    SET LR8 LR0 ;;
+{% else %}
+    SET LR8 LR2 ;;
+    DEC LR8 3 ;;
+{% endif %}
+{{ tap(true, 'INC LR2 1') }}
+{% for j in range(4 + i if top else 7 - i) %}
+{{ tap(false, 'INC LR8 1') }}
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+{# Duplicate the two rows in the cyclic register to allow shifts across the
+   128-lane boundary. Two three-tap passes form the nine-element window. #}
+{% macro load_pair(base) %}
+    SET LR5 CR0 ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    INC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    DEC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    INC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+{% endmacro %}
+{% macro vector_max(center, shift) %}
     SET LR6 CR0 ;;
-transpose_group:
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
-transpose_item:
-    ADD LR13 LR12 LR6 ; SET LR9 CR0 ;;
-transpose_y:
-    LD.MULT.CYCLIC LR13 {{ cr.pooled }} LR4 ;;
-    MULT.RC.VE LR4 CR1 0 LR4 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR13 LR13 {{ cr.out0_d3 }} ; INC LR9 1 ;;
-    ADDBI LRD2 1 ; BLT.S LR9 {{ cr.out0_d2 }} transpose_y ;;
-    INC LR6 1 ; INC LR8 1 ;;
-    BGE.S LR6 {{ cr.out0_d3 }} transpose_last ;;
-    BLT.S LR8 LR15 transpose_item ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full_pack }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; B transpose_group ;;
-transpose_last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.last_pack }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; INC LR11 1 ; ADD LR12 LR12 {{ cr.pooled_batch }} ;;
-    BLT.S LR11 {{ cr.out0_d0 }} transpose_batch ;;
-    ADDBI LRD0 1 ; INC LR10 1 ;;
-    BLT.S LR10 LR14 transpose_channel ;;
+    INC LR6 {{ center - shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
+    INC LR6 {{ shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    INC LR6 {{ shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% endmacro %}
+{{ load_pair(cr.horizontal) }}
+{{ vector_max(256, 1) }}
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR0 ;;
+{{ vector_max(128, 1) }}
+    SET LR9 CR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR9 ;;
+{{ load_pair(cr.vertical) }}
+    LD.MULT R0 LR0 {{ cr.horizontal }} ; SET LR9 CR1 ;;
+    LD.MULT R1 LR9 {{ cr.horizontal }} ;;
+{{ vector_max(256, 3) }}
+{{ edge(true) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
+    INC LR14 1 ;;
+{{ vector_max(128, 3) }}
+{{ edge(false) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
+    INC LR1 1 ; INC LR14 1 ;;
+    BLT.S LR1 {{ cr.in0_d2 }} column ;;
     HALT ;;
