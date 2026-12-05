@@ -1,5 +1,5 @@
 [kernel]
-op = "self_product"
+op = "integer_significand_square_lane"
 formats = ["e2", "e3"]
 
 [params.numel]
