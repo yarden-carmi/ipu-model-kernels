@@ -1,83 +1,94 @@
 [kernel]
 op = "row_softmax"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.n]
 type = "int"
-min = 50
-max = 64
-choices = [50, 51, 61, 62, 63, 64]
-default = 50
+min = 1
+max = 4096
+default = 65
 [params.rows]
 type = "int"
 min = 1
-default = 600
+default = 784
 [params.in0_d0]
 type = "int"
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-default = 12
+min = 1
+default = 65
 [params.in0_d2]
 type = "int"
-default = 50
+min = 4
+max = 144
+multiple_of = 4
+default = 28
 [params.in0_d3]
 type = "int"
-default = 50
+min = 1
+max = 32
+default = 28
 [params.out0_d0]
 type = "int"
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-default = 12
+min = 1
+default = 65
 [params.out0_d2]
 type = "int"
-default = 50
+min = 4
+max = 144
+multiple_of = 4
+default = 28
 [params.out0_d3]
 type = "int"
-default = 50
-
+min = 1
+max = 32
+default = 28
 [derived]
-K = "ceil(n / 128)"
-M = "rows * K + 12 * min(1, 128 // n)"
-full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128) + n * 65536"
-# Unsigned e2 scratch format.
-scratch_qf = "40 + 56 * 65536"
-# Low half: signed e1 dispatch tag. High half: one active lane.
-# Unsigned e1 constant: (185/128) * 2^-1.
-log2e = "98104"
+K = "ceil(in0_d2 / 9) * 2"
+out_k = "ceil(out0_d2 / 9) * 2"
+config = "72 * 65536 + ds(128)"
+correction = "24"
+log2e = "65536 + 126 * 256 + 57"
+mask_config = "ds((in0_d3 * 9) % 128) + 65536 * ds(min(128, (in0_d2 % 9) * in0_d3))"
+mask_last = "ds(max(0, (in0_d2 % 9) * in0_d3 - 128)) + 88 * 65536"
 
 [inputs.in0]
-shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "K", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out_k", 128]
 [scratch.tmp]
-shape = ["13 + rows", 128]
-[scratch.roots]
-shape = ["32 * K + 1", 128]
+shape = [2, 128]
 [scratch.exps]
-shape = ["max(K, 2)", 128]
-
+shape = ["n + 1", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-scratch_qf = "CR4"
+config = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
-M = "CR8"
-exps = "CR9"
+lut_exp2 = "CR8"
+log2e = "CR9"
 qf_out0 = "CR10"
-roots = "CR11"
-lut_exp2 = "CR12"
+exps = "CR11"
+mask_config = "CR12"
 lut_reciprocal = "CR13"
-tail = "CR14"
-full = "CR15"
+correction = "CR14"
+mask_last = "CR15"
+n = "LR15"
+out_k = "LR14"
 
 [cases.default]
