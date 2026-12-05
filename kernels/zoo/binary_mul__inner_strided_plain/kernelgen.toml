@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Use input channel lanes to match output lanes after the recorded view transpose, avoiding in-kernel row shuffles and intermediate stores."
+notes = "Read input dimension 2 on lanes so the view maps it directly to output dimension 1, avoiding a costly in-kernel transpose and intermediate stores."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
