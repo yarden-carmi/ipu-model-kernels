@@ -19,25 +19,31 @@ pack_head_done:
     SET LR6 CR0 ; SET LR9 CR0 ; SET LR15 CR1 ;;
     INC LR15 1 ;;
 compute_head:
-    SET LR7 LR1 ; SET LR8 {{ cr.rows }}.L ; ADD LR15 LR2 LR14 ;;
+    SET LR7 LR1 ; SET LR8 {{ cr.rows }}.L ;;
 compute_row:
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; SET LR10 LR6 ; SET LR11 {{ cr.cols }}.L ;;
-    ADD LR7 LR7 {{ cr.rowsteps }}.L ; SET LR13 CR0 ; SET LR12 {{ cr.cols }}.L ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR14 ;;
-    DEC LR13 1 ; DEC LR12 1 ; DEC LR11 1 ; LD.MULT R0 LR10 {{ cr.packed }} ; BEQ LR11 CR1 pair_last ;;
-pair_dot:
-    MULT.RC.VV LR2 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR13 {{ cr.dotds }}.L ; INC LR13 1 ;;
-    MULT.RC.VV LR15 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.dotds }}.L ; INC LR12 1 ; INC LR10 1 ; DEC LR11 1 ; LD.MULT R0 LR10 {{ cr.packed }} ; BLT.S CR1 LR11 pair_dot ;;
-pair_last:
-    MULT.RC.VV LR2 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR13 {{ cr.dotds }}.L ; INC LR13 1 ;;
-    MULT.RC.VV LR15 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.dotds }}.L ; INC LR12 1 ;;
+tile:
+    SET LR12 LR11 ; SET LR13 CR0 ;;
+    BLT.S LR11 LR14 tile_ready ;;
+    SET LR12 LR14 ;;
+tile_ready:
+    LD.MULT R0 LR10 {{ cr.packed }} ; DEC LR13 1 ; BEQ LR12 CR1 last_dot ;;
+{% macro dot() %}
+    MULT.RC.VV LR2 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR13 {{ cr.dotds }}.L
+{%- endmacro %}
+dot_loop:
+    {{ dot() }} ; INC LR10 1 ; INC LR13 1 ; DEC LR12 1 ; LD.MULT R0 LR10 {{ cr.packed }} ; BNE LR12 LR15 dot_loop ;;
+last_dot:
+    {{ dot() }} ; INC LR10 1 ; INC LR13 1 ; BLT.S LR14 LR11 full_tile ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
-    INC LR9 1 ; ADD LR7 LR7 {{ cr.rowsteps }}.L ; DEC LR8 2 ;;
-    BNE LR8 CR0 compute_row ;;
+    INC LR9 1 ; ADD LR7 LR7 {{ cr.rowsteps }}.L ; DEC LR8 1 ; BNE LR8 CR1 compute_row ;;
     ADD LR6 LR6 {{ cr.cols }}.L ;;
     {{ next_head('compute_head') }}
 compute_head_done:
     HALT ;;
+full_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ; DEC LR11 128 ; B tile ;;
 
 {# Exchange two K bits at a time with four token rows, then one bit
    at a time with two rows. The last stage writes natural K order. #}
