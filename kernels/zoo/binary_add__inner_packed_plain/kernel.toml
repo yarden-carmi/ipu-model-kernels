@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e3"]
+formats = ["e1"]
 
 [params.broadcast]
 type = "str"
@@ -71,7 +71,7 @@ rows = "in0_d0 * in0_d1 * in0_d2 // 2"
 period = "in0_d2 // 2"
 last_row = "period - 1"
 penultimate_row = "period - 2"
-tail = "ds(128)"
+tail = "ds(64)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -80,7 +80,7 @@ range = [-2, 2]
 shape = ["period", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 // 2", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 
 [abi]
 in0 = "CR2"
