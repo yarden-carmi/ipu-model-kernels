@@ -57,7 +57,7 @@ linear_lo = "50462976"
 linear_hi = "117835012"
 stride_lo = "403703808"
 stride_hi = "942680096"
-tile_format = "40 * 65536 + (in0_d1 - 1) * in_chunks"
+tile_format = "(40 + 32 * min(1, max(0, out0_d2 - 256))) * 65536 + (in0_d1 - 1) * in_chunks"
 tile_up = "1114112 + 131 * 256"
 tile_down = "1114112 + 123 * 256"
 
