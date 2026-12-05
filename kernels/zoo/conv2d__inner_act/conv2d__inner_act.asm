@@ -9,8 +9,8 @@
 {% endmacro %}
 {% if in0_d3 <= 128 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = 3 if in0_d1 >= 128 and 32 < in0_d3 <= 64 else (2 if in0_d1 >= 128 and in0_d3 <= 32 else (1 if in0_d1 >= 128 else 0)) %}
-{% set packed = compact == 3 and ob == 1 and in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
+{% set compact = 3 if in0_d1 >= 128 and in0_d3 <= 64 else (1 if in0_d1 >= 128 else 0) %}
+{% set packed = compact == 3 and ob == 1 and 33 <= in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
 {# Put three channels from the same input row into separate 32-lane groups.
    Tiles start at x=0 and x=29 and overlap for the horizontal taps.

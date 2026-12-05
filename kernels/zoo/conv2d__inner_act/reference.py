@@ -127,7 +127,7 @@ def fold(module, **params):
     if reuse_row and cin >= 128:
         # Let the native format round selected tap columns directly.
         width = params.get("in0_d3", params["w"])
-        compact = 3 if 32 < width <= 64 else (2 if width <= 32 else 1)
+        compact = 3 if width <= 64 else 1
         block_rows = 1 + kh * cin * kw
         pairs = result.view(blocks, block_rows, 2, 128)
         keep = torch.ones((block_rows, 2), dtype=torch.bool, device=rows.device)
