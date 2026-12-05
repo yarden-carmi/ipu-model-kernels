@@ -103,7 +103,8 @@ batch_partial_norm_loop:
 {{ batch_partial_norm(true) }}
 {{ batch_partial_norm(false) }}
     BLT.S LR2 LR9 batch_partial_batch ;;
-    BEQ LR2 {{ cr.M }} batch_partial_done ;;
+    BEQ LR2 {{ cr.M }} batch_partial_done ; SET LR2 {{ cr.M }} ; SET LR4 {{ cr.M }} ;;
+    DEC LR2 30 ; DEC LR4 31 ; B batch_partial_batch ;;
 batch_partial_fallback:
     B generic_row ;;
 batch_partial_done:
