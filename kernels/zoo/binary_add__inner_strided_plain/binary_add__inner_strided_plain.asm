@@ -1,126 +1,168 @@
-{% if in0_d0 == 1 and out0_d0 == 1 and out0_d2 % 128 == 0 and in0_d2 <= 4096 %}
-    INC LR13 128 ; SET LR15 {{ cr.dims }}.H ; DEC LR3 1 ;;
-fast_origin:
-    BLT.S LR5 {{ cr.span }}.L fast_row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; ADD LR4 LR4 {{ cr.span }}.H ; B fast_origin ;;
-fast_row:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.outdim }}.L ;;
-fast_chunk:
-    INC LR3 1 ; SET LR2 CR0 ;;
-fast_gather:
-    BLT.S LR7 {{ cr.span }}.L fast_normal ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-fast_normal:
-    SET LR9 LR7 ; SET LR10 LR6 ;;
-{% for b in range((in0_d2 - 1) // 128) %}
-    BLT.S LR9 LR13 fast_loaded ;;
-    DEC LR9 128 ; INC LR10 1 ;;
+{% set stride = out0_d0 * out0_d1 % in0_d2 %}
+{% set group = 128 if in0_d2 % 128 == 0 and stride % 128 == 0 else
+                64 if in0_d2 % 64 == 0 and stride % 64 == 0 else
+                32 if in0_d2 % 32 == 0 and stride % 32 == 0 else
+                16 if in0_d2 % 16 == 0 and stride % 16 == 0 else
+                 8 if in0_d2 % 8 == 0 and stride % 8 == 0 else 1 %}
+{% set phases = in0_d2 // group %}
+{% set full = cr.one ~ '.H' %}
+{% set span = out0_d0 * out0_d1 %}
+{% if span % 128 == 0 and span // 128 < 128 and 64 % out0_d0 == 0 and in0_d2 % 64 == 0 and in0_d2 <= 256
+      and span // in0_d2 * ((in0_d2 + 127) // 128) < 255
+      and in0_d0 == in1_d0 == out0_d0 and in0_d1 == in1_d1 == out0_d1 and in0_d2 == in1_d2 == out0_d2 %}
+{% set pitch = (in0_d2 + 127) // 128 %}
+{% set packs = span // 128 %}
+// At a fixed output column, consecutive packed input lanes map to consecutive
+// logical in0 elements. A 64-lane half never crosses a padded physical row.
+{% macro block(half) %}
+    SET LR7 LR3 ; SET LR12 LR2 ; BLT.S LR3 LR1 block_{{ half }}_load ;;
+    DEC LR7 128 ; INC LR12 1 ;;
+block_{{ half }}_load:
+    LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {% if not half %}LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR1 ;{% endif %} INC LR3 64 ;;
+    MULT.RC.VE {{ 'LR8' if half else 'LR1' }} CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.block_sums }} LR4 ; INC LR4 1 ; BLT.S LR3 {{ cr.in0_d2 }} block_{{ half }}_done ;;
+    DEC LR3 {{ in0_d2 }} ; INC LR2 {{ pitch }} ;;
+block_{{ half }}_done:
+{% endmacro %}
+    INC LR1 128 ; INC LR8 192 ;;
+    DEC LR4 1 ; DEC LR14 1 ;;
+sum_column:
+    SET LR2 LR9 ; SET LR3 LR10 ; SET LR6 CR0 ;;
+sum_pack:
+    {{ block(0) }}
+    {{ block(1) }}
+    INC LR5 1 ; INC LR6 {{ 128 // out0_d0 }} ;;
+    BLT.S LR6 {{ cr.out0_d1 }} sum_pack ;;
+    {% if span // in0_d2 %}INC LR9 {{ span // in0_d2 * pitch }} ;{% endif %} {% if stride %}INC LR10 {{ stride }} ;{% endif %} INC LR11 1 ;;
+    {% if stride %}
+    BLT.S LR10 {{ cr.in0_d2 }} sum_next ;;
+    DEC LR10 {{ in0_d2 }} ; INC LR9 {{ pitch }} ;;
+sum_next:
+    {% endif %}
+    BLT.S LR11 {{ cr.out0_d2 }} sum_column ;;
+
+// Gather the block sums into the required output rows; activate only here.
+{% macro gather_plane(a) %}
+    SET LR9 CR0 ; SET LR13 CR0 ; SET LR12 CR0 ;;
+    {% if a %}INC LR12 {{ a }} ;;{% endif %}
+gather_row_{{ a }}:
+    SET LR11 LR13 ;;
+    {% for c in range(pitch) %}
+    {% set valid = [128, out0_d2 - 128 * c] | min %}
+    SET LR6 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{ cr.block_sums }} ;;
+    DEC LR6 1 ; INC LR7 {{ valid - 3 }} ;;
+gather_chunk_{{ a }}_{{ c }}:
+    MULT.EE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; INC LR11 {{ 2 * packs }} ; INC LR6 1 ; LD.MULT R0 LR11 {{ cr.block_sums }} ; BLT.S LR6 LR7 gather_chunk_{{ a }}_{{ c }} ;;
+    MULT.EE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full if valid == 128 else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; INC LR11 {{ 2 * packs }} ; INC LR6 1 ;;
+    {% endfor %}
+    INC LR9 1 ; INC LR12 {{ out0_d0 }} ; BLT.S LR12 LR15 gather_next_{{ a }} ;;
+    DEC LR12 64 ; INC LR13 1 ;;
+gather_next_{{ a }}:
+    BLT.S LR9 {{ cr.out0_d1 }} gather_row_{{ a }} ;;
+{% endmacro %}
+    INC LR15 {{ 64 - out0_d0 }} ;;
+{% for a in range(out0_d0) %}
+    {{ gather_plane(a) }}
 {% endfor %}
-fast_loaded:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ;;
-    INC LR2 1 ;;
-    BLT.S LR2 LR13 fast_gather ;;
-    LD.MULT R0 LR3 {{ cr.in1 }} ; DEC LR12 128 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; BNE LR12 CR0 fast_chunk ;;
-    DEC LR15 1 ; INC LR5 1 ;;
-    BNE LR15 CR0 fast_origin ;;
-{% set pad_rows = ((out0_d1 + 255) // 256) * 2 * out0_d2 - (out0_d1 * out0_d2 + 127) // 128 %}
-{% if pad_rows %}
-    ADD LR8 LR1 {{ cr.tail }}.H ;;
-fast_pad:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.scalar }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-    BLT.S LR1 LR8 fast_pad ;;
-{% endif %}
     HALT ;;
 {% else %}
-{% macro flush(mask) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
+{% set periodic = in0_d2 <= 256 and phases <= 16 and
+    out0_d0 * (phases * 5 + 40) < 500 and
+    ((out0_d0 * out0_d1 + in0_d2 - 1) // in0_d2) * ((in0_d2 + 127) // 128) < 255 %}
+{% macro advance(reg, delta) %}
+    {% if delta > 0 %} INC {{ reg }} {{ delta }} ;
+    {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ;
+    {% endif %}
 {% endmacro %}
-{% macro gather_add(lane) %}
-    MULT.EE {{ lane }} CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; DEC LR12 1 ; SET LR10 LR2 ; INC LR11 1 ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR10 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; INC LR2 1 ; BLT.S LR11 LR8 gather ;;
-{% endmacro %}
-
-// The viewed element (a,b,c) has input storage index a + A*b + A*B*c.
-// LR4:LR5 locate the spatial origin; LR6:LR7 walk its channel stride.
-    INC LR13 128 ; DEC LR3 1 ;;
-batch:
-    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
-origin:
-    BLT.S LR5 {{ cr.span }}.L row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; ADD LR4 LR4 {{ cr.span }}.H ; B origin ;;
-row:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.outdim }}.L ;;
-chunk:
-    INC LR3 1 ; SET LR11 LR13 ;;
-    LD.MULT R1 LR3 {{ cr.in1 }} ; DEC LR11 1 ;;
-segment:
-    // Stop at the earlier of the input chunk end and the packed store boundary.
-    ADD LR8 LR11 LR13 ; ADD LR9 LR13 {{ cr.outdim }}.H ; ADD LR10 LR11 LR12 ;;
-    SUB LR8 LR8 LR2 ; BLT.S LR9 LR10 cap_chunk ;;
-    SET LR9 LR10 ;;
-cap_chunk:
-    BLT.S LR8 LR9 gather ;;
-    SET LR8 LR9 ;;
-gather:
-{% if 128 < in0_d2 <= 256 %}
-    // Lanes below 128 need neither logical wrapping nor a physical block offset.
-    LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR13 gather_low ;;
-    BLT.S LR7 {{ cr.span }}.L gather_high ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR13 gather_low ;;
-gather_high:
-    SUB LR9 LR7 LR13 ; ADD LR10 LR6 CR1 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    {{ gather_add('LR9') }}
-    B gather_end ;;
-gather_low:
-    {{ gather_add('LR7') }}
-gather_end:
-{% else %}
-    SET LR9 LR7 ; SET LR10 LR6 ; BLT.S LR7 {{ cr.span }}.L locate ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-    SET LR9 LR7 ; SET LR10 LR6 ;;
-locate:
-{% set input_blocks = (in0_d2 + 127) // 128 %}
-{% if input_blocks <= 32 %}
-    {% for b in range(input_blocks - 1) %}
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BLT.S LR9 LR13 loaded ;;
-    DEC LR9 128 ; INC LR10 1 ;;
+{% macro plane(a) %}
+    {# in1 packs (d1, d0) into lanes and steps through d2 in memory. #}
+    {% set in1_step = (in1_d1 + 128 // in1_d0 - 1) // (128 // in1_d0) %}
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR13 CR0 ;;
+    SET LR12 CR0 ; INC LR10 {{ a }} ;;
+    INC LR12 {{ a + (128 if periodic else 0) }} ;;
+row_{{ a }}:
+    SET LR2 CR0 ; SET LR3 LR10 ; SET LR11 LR13 ;;
+divide_{{ a }}:
+    BLT.S LR3 {{ cr.in0_d2 }} divided_{{ a }} ;;
+    SUB LR3 LR3 {{ cr.in0_d2 }} ; INC LR2 {{ (in0_d2 + 127) // 128 }} ; {% if out0_d0 * out0_d1 > 2 * in0_d2 %}B divide_{{ a }}{% endif %} ;;
+divided_{{ a }}:
+{% if periodic %}
+    // Each phase has a fixed padded-row and lane delta. The lane remainder
+    // within a phase is invariant, so dispatch only at the start of a chunk.
+    {% for c in range((out0_d2 + 127) // 128) %}
+    SET LR7 CR0 ; SET LR6 CR0 ;;
+    INC LR7 {{ [128, out0_d2 - c * 128] | min - 2 }} ;;
+    DEC LR6 1 ; SET LR5 CR0 ;;
+    INC LR5 {{ group }} ;;
+{% for p in range(phases) %}
+    {% if not loop.last %}
+    BLT.S LR3 LR5 enter_{{ a }}_{{ c }}_{{ p }} ; INC LR5 {{ group }} ;;
+    {% else %}
+    B enter_{{ a }}_{{ c }}_{{ p }} ;;
+    {% endif %}
+{% endfor %}
+{% for p in range(phases) %}
+    {% set col = p * group %}
+    {% set next = (col + stride) % in0_d2 %}
+    {% set dr = ((out0_d0 * out0_d1 + col) // in0_d2) * ((in0_d2 + 127) // 128) + next // 128 - col // 128 %}
+enter_{{ a }}_{{ c }}_{{ p }}:
+    {% if col >= 128 %}
+    INC LR2 {{ col // 128 }} ; DEC LR3 {{ col // 128 * 128 }} ;;
+    {% endif %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR5 LR3 ;;
+phase_{{ a }}_{{ c }}_{{ p }}:
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; {{ advance('LR2', dr) }} {{ advance('LR3', next % 128 - col % 128) }} LD.MULT R1 LR11 {{ cr.in1 }} ; INC LR6 1 ; BEQ LR6 LR7 exit_{{ a }}_{{ c }}_{{ next // 128 }} ;;
+    MULT.EE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR5 LR3 ; INC LR11 {{ in1_step }} ; B phase_{{ a }}_{{ c }}_{{ next // group }} ;;
+{% endfor %}
+{% for page in range((in0_d2 - 1) // 128, -1, -1) %}
+exit_{{ a }}_{{ c }}_{{ page }}:
+    {% if page %}
+    DEC LR2 {{ page }} ; INC LR3 {{ page * 128 }} ; B exit_{{ a }}_{{ c }}_0 ;;
+    {% endif %}
+{% endfor %}
+    MULT.EE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; INC LR11 {{ in1_step }} ;;
+    {% if not loop.last %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+    INC LR8 1 ;;
+    {% endif %}
     {% endfor %}
 {% else %}
-block:
-    BLT.S LR9 LR13 load ;;
-    DEC LR9 128 ; INC LR10 1 ; B block ;;
+    {# The load sees LR11 after the increment in the first MULT word. #}
+    SET LR7 CR0 ; SET LR6 CR0 ; DEC LR11 {{ in1_step }} ;;
+element_{{ a }}:
+    SET LR4 LR2 ; SET LR5 LR3 ;;
+lane_divide_{{ a }}:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR5 LR14 lane_ready_{{ a }} ;;
+    SUB LR5 LR5 LR14 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% if in0_d2 > 256 %}; B lane_divide_{{ a }}{% endif %} ;;
+lane_ready_{{ a }}:
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.in1 }} ; ADD LR2 LR2 {{ cr.stride_rows }} ; ADD LR3 LR3 {{ cr.stride_rem }} ; INC LR11 {{ in1_step }} ;;
+    MULT.EE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; INC LR7 1 ; BLT.S LR3 {{ cr.in0_d2 }} no_carry_{{ a }} ;;
+    SUB LR3 LR3 {{ cr.in0_d2 }} ; INC LR2 {{ (in0_d2 + 127) // 128 }} ;;
+no_carry_{{ a }}:
+    INC LR6 1 ; BEQ LR7 {{ cr.out0_d2 }} final_{{ a }} ;;
+    BLT.S LR6 LR14 element_{{ a }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+    INC LR8 1 ; SET LR6 CR0 ; B element_{{ a }} ;;
 {% endif %}
-load:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-loaded:
-    {{ gather_add('LR9') }}
+final_{{ a }}:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+    INC LR8 1 ;;
+    INC LR10 {{ out0_d0 }} ; INC LR9 1 ; INC LR12 {{ in1_d0 }} ;;
+    {% if in1_d1 > 128 // in1_d0 %}
+    BLT.S LR12 LR15 packed_ready_{{ a }} ;;
+    DEC LR12 {{ (128 // in1_d0) * in1_d0 }} ; INC LR13 1 ;;
+packed_ready_{{ a }}:
+    {% endif %}
+    BLT.S LR9 {{ cr.out0_d1 }} row_{{ a }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR8 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ; INC LR14 128 ;;
+    INC LR15 {{ (128 // in1_d0) * in1_d0 }} ;;
+{% if periodic %}
+    ADD LR15 LR15 LR14 ;;
 {% endif %}
-    ADD LR9 LR13 {{ cr.outdim }}.H ; BNE LR2 LR13 advance ;;
-    {{ flush('CR15.L') }}
-advance:
-    BEQ LR12 CR0 end_row ;;
-    BLT.S LR11 LR9 segment ;;
-    B chunk ;;
-end_row:
-    DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
-    BNE LR15 CR0 origin ;;
-    BEQ LR2 CR0 padding ;;
-    {{ flush(cr.tail ~ '.L') }}
-padding:
-{% set pad_rows = ((out0_d1 + 255) // 256) * 2 * out0_d2 - (out0_d1 * out0_d2 + 127) // 128 %}
-{% if pad_rows %}
-    ADD LR8 LR1 {{ cr.tail }}.H ;;
-pad_row:
-    {{ flush(cr.scalar ~ '.H') }}
-    BLT.S LR1 LR8 pad_row ;;
-{% endif %}
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.dims }}.L batch ;;
+{% for a in range(out0_d0) %}
+    {{ plane(a) }}
+{% endfor %}
     HALT ;;
 {% endif %}
