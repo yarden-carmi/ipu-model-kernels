@@ -80,23 +80,29 @@ min = 1
 max = 2048
 default = 28
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d1", "out0_d0", "out0_d2", 128]
 [derived]
 valid = "ds(out0_d3)"
-full = "ds(128)"
 one = "ds(1)"
-width = "ceil(in0_d3 / 128)"
-total = "out0_d0 * out0_d1 * out0_d2"
+chunks = "ceil(in0_d3 / 128)"
+step = "2 * chunks"
+rows = "out0_d1 * out0_d2"
+count0 = "min(64, out0_d3)"
+count1 = "max(0, out0_d3 - 64)"
+offset = "128"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-width = "CR4"
-total = "CR5"
-full = "CR6"
-one = "CR7"
+chunks = "CR4"
+step = "CR5"
+rows = "CR6"
+count0 = "CR7"
+count1 = "CR8"
+offset = "CR9"
+one = "CR10"
 valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
