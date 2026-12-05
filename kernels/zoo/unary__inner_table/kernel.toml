@@ -4,8 +4,8 @@ formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["log"]
-default = "log"
+choices = ["exp"]
+default = "exp"
 
 [params.operand]
 type = "str"
@@ -15,44 +15,40 @@ default = "none"
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
+max = 128
 default = 1
 
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
-
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
+max = 128
 default = 1
 
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
+default = 1
+
+[params.out0_d1]
+type = "int"
+min = 1
+max = 128
 default = 1
 
 [cases.default]
-act_out0 = "log"
+act_out0 = "exp"
 numel = 1
 in0_d0 = 1
-in0_d1 = 1
 out0_d0 = 1
+out0_d1 = 1
 
 [derived]
-input_rows = "in0_d0 * ceil(in0_d1 / 128)"
-output_rows = "ceil(out0_d0 / 128)"
-penultimate = "input_rows - 2"
-input_active = "ds(128)"
-output_active = "ds(128)"
-tail_active = "ds(out0_d0 - 128 * (output_rows - 1))"
+input_active = "ds(in0_d0)"
+output_active = "ds(out0_d1)"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = [1, 128]
 range = [0.5, 2.0]
 
 [inputs.lut]
@@ -60,7 +56,7 @@ shape = [5, 128]
 range = [0, 0]
 
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = [1, 128]
 
 [abi]
 in0 = "CR2"
@@ -68,7 +64,5 @@ out0 = "CR3"
 lut = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-penultimate = "CR7"
 input_active = "CR8"
 output_active = "CR9"
-tail_active = "CR10"
