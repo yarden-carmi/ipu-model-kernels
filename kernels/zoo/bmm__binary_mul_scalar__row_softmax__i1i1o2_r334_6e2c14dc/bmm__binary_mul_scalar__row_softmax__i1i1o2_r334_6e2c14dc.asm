@@ -1,95 +1,80 @@
-{# Work rows 0..2: scalar factors, 16..143: normalized B,
-   144..271: transpose tiles, 1798 onward: scaled A. #}
+{# LR0..3 identify the four cyclic slots. A and B pointers always walk
+   together, but B stays two loads ahead of its consumers in R0/R1. #}
+{% macro load_a(slot, step) %}LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR{{ slot }} ; {{ step }} LR8 LR8 {{ cr.strides }}.L{% endmacro %}
+{% macro load_b(slot, step) %}LD.MULT R{{ slot % 2 }} LR9 {{ cr.in1 }} ; {{ step }} LR9 LR9 {{ cr.strides }}.H{% endmacro %}
+{% macro product(slot, first=false) %}MULT.RC.VE LR{{ slot }} LR{{ 10 + slot % 2 }} 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% endmacro %}
+
+{% macro sweep(tag, half, slots, step, back, reverse) %}
+{{ tag }}:
+    # The first four A rows and the first two B rows are already resident.
+    {{ product(slots[0], true) }} ; {{ load_b(slots[2], step) }} ; INC.MODP2 LR10 CR1 7 ; INC LR11 1 ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ; SET LR12 {{ cr.blocks }} ;;
+    {{ product(slots[2]) }} ; {{ load_a(slots[0], step) }} ;;
+    {{ product(slots[3]) }} ; {{ load_a(slots[1], step) }} ;;
+{{ tag }}_middle:
+    {{ load_a(slots[2], step) }} ;;
+    {{ load_a(slots[3], step) }} ;;
+    {{ load_b(slots[0], step) }} ;;
+    {{ load_b(slots[1], step) }} ;;
+    {{ product(slots[0]) }} ; {{ load_b(slots[2], step) }} ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ;;
+    {{ product(slots[2]) }} ; {{ load_a(slots[0], step) }} ;;
+    {{ product(slots[3]) }} ; {{ load_a(slots[1], step) }} ; DEC LR12 1 ; BGT.S LR12 CR1 {{ tag }}_middle ;;
+    # Keep the last block in registers for the opposite-direction sweep.
+    # Reverse the pointers to the first missing A and B rows of that sweep.
+    {{ load_a(slots[2], step) }} ;;
+    {{ load_a(slots[3], step) }} ;;
+    {{ load_b(slots[0], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ load_b(slots[1], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ product(slots[0]) }} ; {{ load_b(slots[2], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ; SET LR12 LR1 ;;
+    {{ product(slots[2]) }} ; {{ back }} LR9 LR9 {{ cr.strides }}.H ; DEC LR13 1 ; DEC LR12 1 ;;
+    {{ product(slots[3]) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.sizes }}.L ; BEQ LR13 CR0 {{ 'next_head' if half == 'H' else 'next_tile' }} ;;
+{% if reverse %}
+    BNE LR10 LR12 {{ reverse }} ;;
+{% endif %}
+{% endmacro %}
+
+{% macro tile(tag, half) %}
+{{ tag }}_tile:
+    SET LR13 {{ cr.sizes }}.H ; SET LR9 LR5 ;;
+    B {{ tag }}_preload ;;
+{{ tag }}_chunk:
+    SUB LR9 LR9 {{ cr.strides }}.H ;;
+    INC LR9 1 ;;
+{{ tag }}_preload:
+    SUB LR8 LR4 {{ cr.strides }}.L ; SUB LR9 LR9 {{ cr.strides }}.H ; SUB LR10 LR1 CR1 ;;
+    SET LR11 LR10 ;;
+{% for slot in range(4) %}
+    {{ load_a(slot, 'ADD') }} ;;
+{% endfor %}
+    {{ load_b(0, 'ADD') }} ;;
+    {{ load_b(1, 'ADD') }} ;;
+    {{ sweep(tag ~ '_forward', half, [0,1,2,3], 'ADD', 'SUB', false) }}
+    {{ sweep(tag ~ '_reverse', half, [3,2,1,0], 'SUB', 'ADD', tag ~ '_forward') }}
+    B {{ tag }}_chunk ;;
+{% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ;;
-    DEC LR3 1 ;;
-{% for i in range(5) %}
-    {{ 'INC LR0 1 ;' if i else '' }} LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR0 ;;
-{% endfor %}
-    SET LR0 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR14 {{ cr.heads }}.H ;;
+    INC LR1 128 ; SUB LR6 LR6 {{ cr.sizes }}.L ;;
+    ADD LR2 LR1 LR1 ;;
+    ADD LR3 LR2 LR1 ;;
+group:
+    SET LR15 {{ cr.heads }}.L ;;
 head:
-    SET LR9 CR0 ; SET LR15 {{ cr.size_pair }}.H ;;
-b_tile:
-    SET LR4 {{ cr.size_pair }}.L ; ADD LR5 LR2 LR9 ; SET LR6 LR1 ;;
-    SET LR7 {{ cr.byte_hi }}.H ; SET LR8 CR0 ; SET LR12 CR1 ;;
-    DEC LR7 1 ; INC LR8 16 ; INC LR12 1 ;;
-    SUB LR5 LR5 {{ cr.strides }}.H ;;
-normalize:
-    LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0 ; ADD LR5 LR5 {{ cr.strides }}.H ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR0 {{ cr.ds_pair }}.L ;;
-    MULT.RC.VE LR0 {{ cr.neg_one }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR0 {{ cr.ds_pair }}.L ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.pack_fmt }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.work }} ; SET LR10 CR1 ; SET LR11 CR1 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.pack_fmt }}.L ; ACC.ADD.FIRST ; INC LR11 1 ; ACTIVATE.QUANTIZE reciprocal {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR10 ;;
-    LD.MULT R0 LR10 {{ cr.work }} ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR11 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR8 ; LD.MULT R0 LR11 {{ cr.work }} ; INC LR10 1 ;;
-    SET LR10 {{ cr.strides }}.L ; INC LR8 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-    BEQ LR10 CR1 scale_a_last ;;
-scale_a:
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR7 ; INC LR7 1 ; INC LR6 1 ; DEC LR10 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; BNE LR10 LR12 scale_a ;;
-scale_a_last:
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR7 ; INC LR7 1 ; INC LR6 1 ;;
-    DEC LR4 1 ; BNE LR4 CR1 normalize ;;
-
-    SET LR10 CR0 ; SET LR12 CR0 ;
-    SET LR13 CR0 ;;
-    INC LR10 144 ; INC LR13 128 ;;
-octets:
-    SET LR4 {{ cr.byte_lo }} ; SET LR5 {{ cr.byte_hi }} ; SET LR8 CR0 ;;
-    ADDB LRD4 LR12 ; INC LR8 15 ; SET LR11 {{ cr.size_pair }}.L ;;
-interlace:
-    SET LR6 {{ cr.byte_lo }} ; SET LR7 {{ cr.byte_hi }} ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.work }} LR0 ;;
-{% for j in range(8) %}
-    {{ 'ADDBI LRD6 8 ; ADDBI LRD4 -8 ;' if j else '' }} MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-    ADDBI LRD6 8 ; ADDBI LRD4 8 ; {{ 'INC LR8 1 ; LD.MULT.CYCLIC LR8 ' ~ cr.work ~ ' LR0 ;' if j < 7 else '' }} MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; {% if j == 7 %} ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR10 ; {% endif %} ;;
-{% endfor %}
-    INC LR10 1 ; DEC LR11 8 ; ADDBI LRD4 -8 ;;
-    BNE LR11 CR0 interlace ;;
-    INC LR12 16 ;;
-    BEQ LR12 LR13 transpose_ready ;;
-    BLT.S LR12 LR15 octets ;;
-
-transpose_ready:
-    SET LR8 CR0 ; SET LR13 CR0 ;;
-    INC LR8 144 ;;
-column:
-    SET LR4 {{ cr.byte_lo }} ; SET LR5 {{ cr.byte_hi }} ; SET LR10 LR8 ; MULT.EE LR0 CR0 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% for i in range(4) %}
-    ADD LR4 LR4 LR4 ; ADD LR5 LR5 LR5 ; {{ 'LD.MULT.CYCLIC LR10 ' ~ cr.work ~ ' LR0 ;' if i == 0 else '' }} ;;
-{% endfor %}
-    ADDB LRD4 LR13 ; SET LR6 {{ cr.byte_lo }} ; SET LR7 {{ cr.byte_hi }} ;;
-    SET LR11 {{ cr.size_pair }}.L ; SET LR12 CR0 ;;
-    INC LR12 8 ;;
-    DEC LR11 8 ; BEQ LR11 LR12 gathered_single ;;
-    DEC LR11 8 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.work }} LR0 ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; BEQ LR11 LR12 gathered ;;
-gather:
-    DEC LR11 8 ; INC LR10 1 ; ADDBI LRD6 8 ; LD.MULT.CYCLIC LR10 {{ cr.work }} LR0 ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; BNE LR11 LR12 gather ;;
-gathered:
-    ADDBI LRD6 8 ;;
-gathered_single:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ACTIVATE.QUANTIZE identity {{ cr.pack_fmt }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ; SET LR11 CR1 ;;
-    LD.MULT R0 LR0 {{ cr.work }} ; SET LR12 {{ cr.strides }}.L ; SET LR4 {{ cr.byte_hi }}.H ; INC LR11 1 ;;
-    ADD LR12 LR12 {{ cr.byte_hi }}.H ; SET LR5 LR4 ; SET LR6 {{ cr.size_pair }}.L ; LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
-    SET LR7 CR0 ; DEC LR12 1 ;;
-output_tile:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR5 LR5 {{ cr.strides }}.L ; DEC LR6 1 ; LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
-reduce:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR5 LR5 {{ cr.strides }}.L ; INC LR7 1 ; DEC LR6 1 ; LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ; BNE LR6 LR11 reduce ;;
-    INC LR4 1 ; INC LR3 1 ; INC LR7 1 ; MULT.RC.VE LR0 LR7 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; BEQ LR4 LR12 tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; SET LR5 LR4 ; SET LR6 {{ cr.size_pair }}.L ; SET LR7 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ; B output_tile ;;
-tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; DEC LR15 1 ; INC.MODP2 LR13 CR1 4 ; BEQ LR15 CR1 next_head ;;
-    BNE LR13 CR0 column ;;
-    SET LR8 LR10 ; SET LR11 CR0 ;;
-    INC LR8 1 ; INC LR11 144 ;;
-    ADD LR11 LR11 {{ cr.size_pair }}.L ;;
-    BNE LR8 LR11 column ;;
-    INC LR9 1 ; B b_tile ;;
+    SET LR7 {{ cr.sizes }}.L ;;
+select_tile:
+    BEQ LR7 CR1 tail_tile ;;
+    {{ tile('full', 'L') }}
+next_tile:
+    INC LR4 1 ; DEC LR7 1 ; ADD LR6 LR6 {{ cr.rewind }} ; B select_tile ;;
+    {{ tile('tail', 'H') }}
 next_head:
-    DEC LR14 1 ; SET LR4 {{ cr.size_pair }}.L ; BEQ LR14 CR1 done ;;
-head_advance:
-    ADD LR1 LR1 {{ cr.strides }}.L ; ADD LR2 LR2 {{ cr.strides }}.H ; DEC LR4 1 ; BNE LR4 CR1 head_advance ;;
-    B head ;;
-done:
+    INC LR6 1 ;;
+    SUB LR6 LR6 {{ cr.sizes }}.L ; SUB LR4 LR4 {{ cr.sizes }}.L ;;
+    INC LR4 1 ;;
+    ADD LR4 LR4 {{ cr.headsteps }}.L ; ADD LR5 LR5 {{ cr.headsteps }}.H ; DEC LR15 1 ; BGT.S LR15 CR1 head ;;
+    ADD LR4 LR4 {{ cr.agap }} ; ADD LR5 LR5 {{ cr.bgap }} ; DEC LR14 1 ; BGT.S LR14 CR1 group ;;
     HALT ;;
