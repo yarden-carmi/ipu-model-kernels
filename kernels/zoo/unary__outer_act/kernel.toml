@@ -2,31 +2,75 @@
 op = "unary_builtin__binary_mul_none"
 formats = ["e2"]
 
-[params]
-act_s0 = {type="str", choices=["reciprocal"], default="reciprocal"}
-s0_numel = {type="int", min=1, default=200704}
-s0_operand = {type="int", min=1, max=1, default=1}
-s1_broadcast = {type="str", choices=["none"], default="none"}
-s1_inner = {type="int", min=0, max=0, default=0}
-s1_numel = {type="int", min=1, default=200704}
-in0_d0 = {type="int", min=1, default=1}
-in0_d1 = {type="int", min=1, default=256}
-in0_d2 = {type="int", min=1, default=28}
-in0_d3 = {type="int", min=1, default=28}
-in1_d0 = {type="int", min=1, default=1}
-in1_d1 = {type="int", min=1, max=1, default=1}
-in1_d2 = {type="int", min=1, default=28}
-in1_d3 = {type="int", min=1, default=28}
-out0_d0 = {type="int", min=1, default=1}
-out0_d1 = {type="int", min=1, default=256}
-out0_d2 = {type="int", min=1, default=28}
-out0_d3 = {type="int", min=1, default=28}
-s1_op = {type="str", choices=["mul"], default="mul"}
+[params.act_s0]
+type = "str"
+choices = ["reciprocal"]
+default = "reciprocal"
+[params.s0_numel]
+type = "int"
+default = 200704
+[params.s0_operand]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+default = 0
+[params.s1_numel]
+type = "int"
+default = 200704
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.in0_d0]
+type = "int"
+default = 1
+[params.in0_d1]
+type = "int"
+default = 256
+[params.in0_d2]
+type = "int"
+default = 28
+[params.in0_d3]
+type = "int"
+default = 28
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d2]
+type = "int"
+default = 28
+[params.in1_d3]
+type = "int"
+default = 28
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 256
+[params.out0_d2]
+type = "int"
+default = 28
+[params.out0_d3]
+type = "int"
+default = 28
 
 [derived]
 chunks = "ceil(out0_d1 / 128)"
 full = "ds(128) + ds((out0_d1 - 1) % 128 + 1) * 65536"
-limit = "in1_d0 * in1_d2 * in1_d3"
+limit = "out0_d0 * out0_d2 * out0_d3"
 two = "0x40118000"
 factor = "0x43118700"
 neg_cap = "0xfb11f6bf"
@@ -56,14 +100,14 @@ qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
-lut_reciprocal = "LR11"
+lut_reciprocal = "LR13"
 lut_exp2 = "LR2"
-zero_threshold = "CR10"
+limit = "LR14"
 two = "CR11"
 factor = "CR12"
 neg_cap = "CR13"
 neg_inv = "CR14"
 base_cap = "CR15"
-limit = "LR14"
+zero_threshold = "CR10"
 
 [cases.default]
