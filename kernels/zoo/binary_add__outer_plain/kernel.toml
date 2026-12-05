@@ -1,5 +1,5 @@
 [kernel]
-op = "binary_add_scalar"
+op = "binary_add"
 formats = ["e1"]
 [params.broadcast]
 type = "str"
@@ -7,13 +7,13 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 1
+min = 0
 max = 1
 default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 0
+max = 16777216
 default = 0
 [params.numel]
 type = "int"
@@ -65,10 +65,10 @@ min = 1
 max = 16384
 default = 2
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+width = "ceil(out0_d2 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d3 * width"
 limit = "rows - 1"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-width = "ceil(out0_d2 / 128)"
 minus_one = "-1"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
@@ -86,7 +86,7 @@ qf_in0 = "CR5"
 qf_scalar = "CR6"
 qf_out0 = "CR7"
 limit = "CR8"
-tail = "CR9"
-width = "CR10"
+width = "CR9"
+tail = "CR10"
 minus_one = "CR11"
 [cases.default]
