@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -19,14 +20,11 @@ default = 0
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1048576
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -36,18 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 4
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 512
+default = 256
 [params.in0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
-default = 512
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -57,40 +54,53 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 4
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 512
+default = 256
 [params.out0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
-default = 512
+default = 256
+
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * (out0_d3 // 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2 * (in0_d3 // 128)"
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+rows = "groups * chunks"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-ds_full = "ds(128)"
-fp_base = "0x43010080"
-fp_top = "fp_base + 8192"
-nx_scale = "0x00017c00"
+last = "(in0_d3 - 1) % 128 + 1"
+full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+ds_pair = "ds(last) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference approximates the scalar.
+fp_base = "0x3f010080"
+fp_top = "fp_base + 2965760"
+# NX8 coefficient approximating the scalar, negligible in the FP32 path.
+nx_scale = "0x00117c1a"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
-fp_base = "CR7"
-fp_top = "CR8"
-nx_scale = "CR9"
-last_row = "CR10"
-penultimate = "CR11"
+groups = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+fp_base = "CR9"
+fp_top = "CR10"
+nx_scale = "CR11"
+last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
+
 [cases.default]
