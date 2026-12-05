@@ -8,7 +8,7 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 64
 [params.cout]
 type = "int"
@@ -17,56 +17,63 @@ max = 1024
 default = 64
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 128
-default = 8
+max = 512
+default = 56
 [params.w]
 type = "int"
 min = 1
-max = 512
-default = 8
+max = 864
+default = 56
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 3
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 3
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 1
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
+min = 1
+max = 32
 default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 8
+max = 512
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
-default = 8
+max = 864
+default = 56
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -77,47 +84,43 @@ default = 64
 type = "int"
 min = 1
 max = 128
-default = 8
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
-default = 8
+max = 864
+default = 56
 
 [derived]
-weight_rows = "out0_d1 * (1 + ceil(9 * in0_d1 / 128))"
+cb = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-width = "ds(out0_d2)"
-panels = "9 * in0_d1 // 128"
+out_ds = "ds(out0_d2)"
+hw = "in0_d3 + 65536 * in0_d2"
+out_h = "out0_d2"
+out_w = "out0_d3"
+out_c = "out0_d1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d2 * in0_d3 * cb", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["out0_d1 * (2 + 2 * kh * kw * cb)", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = [4, 128]
-range = [0, 1]
-[scratch.patches]
-shape = ["9 * in0_d1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-masks = "CR5"
-patches = "CR6"
-qf_in0 = "CR8"
-qf_out0 = "CR9"
-full = "CR10"
-width = "CR11"
-in0_d1 = "CR12"
-in0_d3 = "CR13"
-weight_rows = "CR14"
-out0_d3 = "CR15"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+out_ds = "CR8"
+hw = "CR9"
+out_h = "CR10"
+out_w = "CR11"
+out_c = "CR12"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}

@@ -1,63 +1,67 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
-{% macro patch(y) %}
- MULT.RC.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR11 LR13 ; SET LR12 CR0 ;;
- INC LR12 {{ y + 1 }} {% if y == 0 %}; DEC LR11 1 {% elif y == 2 %}; INC LR11 1 {% endif %} ;;
- LD.MULT R0 LR12 {{ cr.masks }} ; BLT.S LR9 CR0 skip_{{ y }} ;;
- BGE.S LR9 {{ cr.in0_d3 }} skip_{{ y }} ;;
- LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR13 ;;
- MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
- skip_{{ y }}:
- ACTIVATE.QUANTIZE identity {{ cr.width }}.L {{ qi }} {{ cr.patches }} LR1 ;;
- INC LR1 1 ;;
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set cb = (in0_d1 + 127) // 128 %}
+{% macro step(reg, n) %}
+{% for i in range((n | abs) // 255) %}    {{ 'INC' if n >= 0 else 'DEC' }} {{ reg }} 255 ;;
+{% endfor %}
+{% if (n | abs) % 255 %}    {{ 'INC' if n >= 0 else 'DEC' }} {{ reg }} {{ (n | abs) % 255 }} ;;
+{% endif %}
 {% endmacro %}
-{% macro panel(tag, limit) %}
- LD.MULT R0 LR5 {{ cr.weights }} ; SET LR7 CR0 ;;
- LD.MULT.CYCLIC LR4 {{ cr.patches }} LR13 ; INC LR5 1 ; DEC LR7 1 ;;
- mac_{{ tag }}:
- MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR13 ; BLT.S LR7 {{ limit }} mac_{{ tag }} ;;
- MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
+{% macro tap(y,x) %}
+    BLT.S LR8 CR0 skip_{{y}}_{{x}} ;;
+    BGE.S LR8 {{cr.hw}}.H skip_{{y}}_{{x}} ;;
+    BLT.S LR12 CR0 skip_{{y}}_{{x}} ;;
+    BGE.S LR12 {{cr.hw}}.L skip_{{y}}_{{x}} ;;
+    SET LR14 LR9 ;;
+{% for c in range(cb) %}
+    LD.MULT R0 LR14 {{cr.in0}} ;;
+    LD.MULT.CYCLIC LR11 {{cr.weights}} LR13 ;;
+    MULT.RC.VV LR13 R0 0 LR13 {{cr.full}}.L {{qi}} ; AGG.SUM LR7 {{cr.full}}.L ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.weights}} LR13 ;;
+    MULT.RC.VV LR13 R0 0 LR13 {{cr.full}}.L {{qi}} ; AGG.SUM LR7 {{cr.full}}.L ; INC LR11 1 ; INC LR14 1 ;;
+{% endfor %}
+    B end_{{y}}_{{x}} ;;
+skip_{{y}}_{{x}}:
+    {{step('LR11', 2*cb)}}
+end_{{y}}_{{x}}:
+{% if x+1 < kw %}    INC LR12 1 ; {{step('LR9',cb)}}{% endif %}
 {% endmacro %}
- SET LR0 CR0 ; SET LR13 CR0 ; SET LR2 CR0 ;;
- SET LR3 CR0 ;;
- INC LR13 128 ;;
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
- tile:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
- SET LR1 CR0 ; SET LR5 LR2 ;;
- DEC LR5 1 ;;
- kx:
- SET LR7 LR5 ; SET LR6 CR0 ;;
- channel:
- SET LR9 LR5 ; SET LR10 LR7 ;;
- {% for y in range(3) %}{{ patch(y) }}{% endfor %}
- INC LR6 1 ; ADD LR7 LR7 {{ cr.in0_d3 }} ;;
- BLT.S LR6 {{ cr.in0_d1 }} channel ;;
- INC LR5 1 ; SET LR8 LR2 ;;
- INC LR8 2 ;;
- BLT.S LR5 LR8 kx ;;
- {% set tail = 9 * in0_d1 % 128 %}
- SET LR5 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
- SET LR14 CR0 ; INC LR8 125 ; SET LR10 LR3 ;;
- {% if tail > 3 %}INC LR9 {{ tail - 3 }} ;;{% endif %}
- {% if tail == 2 %}DEC LR9 1 ;;{% endif %}
- {% if panels %}INC LR14 {{ panels }} ;;{% endif %}
- output_channel:
- LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
- {% if panels %}
- panel:
- {{ panel('full', 'LR8') }}
- INC LR6 1 ;;
- BLT.S LR6 LR14 panel ;;
- {% endif %}
- {% if tail > 1 %}{{ panel('tail', 'LR9') }}{% elif tail == 1 %}
- LD.MULT R0 LR5 {{ cr.weights }} ; SET LR7 CR0 ;;
- LD.MULT.CYCLIC LR4 {{ cr.patches }} LR13 ; INC LR5 1 ;;
- MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
- {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
- ADD LR10 LR10 {{ cr.out0_d3 }} ; BLT.S LR5 {{ cr.weight_rows }} output_channel ;;
- INC LR3 1 ; INC LR2 1 ;;
- BLT.S LR2 {{ cr.out0_d3 }} tile ;;
- HALT ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
+    SET LR10 CR0 ; SET LR13 CR0 ;;
+    {{step('LR4',-padding*cb)}}
+    {{step('LR10',-padding)}}
+outer_x:
+    SET LR1 CR0 ; SET LR3 CR0 ;;
+outer_c:
+    LD.MULT.CYCLIC LR3 {{cr.weights}} LR13 ;;
+    MULT.RC.VE LR13 CR1 0 LR13 {{cr.full}}.L {{qi}} ; ACC.ADD.FIRST ;;
+    SET LR11 LR3 ;;
+    INC LR11 1 ;;
+    LD.MULT.CYCLIC LR11 {{cr.weights}} LR13 ;;
+    MULT.RC.VE LR13 CR1 0 LR13 {{cr.full}}.L {{qi}} ; ACC.ADD ;;
+    SET LR5 CR0 ; SET LR6 LR4 ; SET LR7 CR0 ;;
+    {{step('LR5',-padding)}}
+    {{step('LR6',-padding*in0_d3*cb)}}
+outer_y:
+    SET LR8 LR5 ; SET LR9 LR6 ; SET LR11 LR3 ;;
+    INC LR11 2 ;;
+{% for y in range(kh) %}
+    SET LR12 LR10 ;;
+{% for x in range(kw) %}{{tap(y,x)}}{% endfor %}
+{% if y+1 < kh %}
+    INC LR8 1 ;;
+    {{step('LR9',(in0_d3-kw+1)*cb)}}
+{% endif %}
+{% endfor %}
+    {{step('LR5',stride)}}
+    {{step('LR6',stride*in0_d3*cb)}}
+    INC LR7 1 ;;
+    BLT.S LR7 {{cr.out_h}} outer_y ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.out_ds}}.L {{qo}} {{cr.out0}} LR2 ;;
+    INC LR2 1 ; INC LR1 1 ;;
+    {{step('LR3',2+2*kh*kw*cb)}}
+    BLT.S LR1 {{cr.out_c}} outer_c ;;
+    {{step('LR4',stride*cb)}}
+    {{step('LR10',stride)}}
+    INC LR0 1 ;;
+    BLT.S LR0 {{cr.out_w}} outer_x ;;
+    HALT ;;
