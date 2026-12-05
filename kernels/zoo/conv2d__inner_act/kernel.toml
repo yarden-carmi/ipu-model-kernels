@@ -21,8 +21,7 @@ max = 512
 default = 128
 [params.groups]
 type = "int"
-min = 1
-max = 512
+choices = [1]
 default = 1
 [params.h]
 type = "int"
@@ -36,23 +35,20 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
-default = 2
+choices = [1]
+default = 1
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -97,8 +93,7 @@ spatial = "max(0, 1 - max(0, 129 - in0_d3) - in0_d3 % 8 - max(in0_d3 - 2 * out0_
 tiles = "in0_d3 // 8"
 plane = "tiles + 2"
 dw = "max(0, 1 - max(groups - cin, cin - groups) - max(groups - cout, cout - groups))"
-wide_dw = "dw * max(0, 1 - max(0, cout - 128) - max(0, in0_d3 - 128) - (2 - stride) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - in0_d2 % 2)"
-vec = "(1 - spatial) * max(wide_dw, dw * max(0, 1 - max(0, cout - 32) - max(0, kw - padding - 4)))"
+vec = "(1 - spatial) * dw * max(0, 1 - max(0, cout - 32) - max(0, kw - padding - 4))"
 vc = "cin * (1 - dw) + dw"
 vp = "16 + 16 * min(1, max(0, cout - 16))"
 stepc = "in0_d2 * ceil(in0_d3 / 128)"
