@@ -40,6 +40,10 @@ fast_pad:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; SET LR2 CR0 ;;
 {% endmacro %}
+{% macro gather_add(lane) %}
+    MULT.EE {{ lane }} CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; DEC LR12 1 ; SET LR10 LR2 ; INC LR11 1 ;;
+    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR10 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; INC LR2 1 ; BLT.S LR11 LR8 gather ;;
+{% endmacro %}
 
 // The viewed element (a,b,c) has input storage index a + A*b + A*B*c.
 // LR4:LR5 locate the spatial origin; LR6:LR7 walk its channel stride.
@@ -63,6 +67,20 @@ cap_chunk:
     BLT.S LR8 LR9 gather ;;
     SET LR8 LR9 ;;
 gather:
+{% if 128 < in0_d2 <= 256 %}
+    // Lanes below 128 need neither logical wrapping nor a physical block offset.
+    LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR13 gather_low ;;
+    BLT.S LR7 {{ cr.span }}.L gather_high ;;
+    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR13 gather_low ;;
+gather_high:
+    SUB LR9 LR7 LR13 ; ADD LR10 LR6 CR1 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    {{ gather_add('LR9') }}
+    B gather_end ;;
+gather_low:
+    {{ gather_add('LR7') }}
+gather_end:
+{% else %}
     SET LR9 LR7 ; SET LR10 LR6 ; BLT.S LR7 {{ cr.span }}.L locate ;;
     SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
     SET LR9 LR7 ; SET LR10 LR6 ;;
@@ -81,8 +99,8 @@ block:
 load:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
 loaded:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; DEC LR12 1 ; SET LR10 LR2 ; INC LR11 1 ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR10 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; INC LR2 1 ; BLT.S LR11 LR8 gather ;;
+    {{ gather_add('LR9') }}
+{% endif %}
     ADD LR9 LR13 {{ cr.outdim }}.H ; BNE LR2 LR13 advance ;;
     {{ flush('CR15.L') }}
 advance:
