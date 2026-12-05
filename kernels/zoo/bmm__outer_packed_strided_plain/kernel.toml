@@ -1,55 +1,63 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
+
 [params]
-b = {type="int", min=1, max=512, default=16}
-k = {type="int", min=12, max=64, multiple_of=12, default=48}
-m = {type="int", min=1, max=2048, default=64}
-n = {type="int", min=1, max=2048, default=64}
+b = {type="int", min=4, max=64, multiple_of=4, default=16}
+k = {type="int", min=2, max=256, multiple_of=2, default=36}
+m = {type="int", min=16, max=2048, multiple_of=16, default=256}
+n = {type="int", choices=[16,32,48,64,128,256,384,512,640,768,896,1024,1152,1280,1408,1536,1664,1792,1920,2048], default=256}
 in0_d0 = {type="int", min=4, max=4, default=4}
-in0_d1 = {type="int", min=2, max=32, multiple_of=2, default=4}
-in0_d2 = {type="int", min=1, max=2048, default=64}
-in0_d3 = {type="int", min=1, max=64, default=48}
+in0_d1 = {type="int", min=1, max=16, default=4}
+in0_d2 = {type="int", min=16, max=2048, multiple_of=16, default=256}
+in0_d3 = {type="int", min=2, max=256, multiple_of=2, default=36}
 in1_d0 = {type="int", min=4, max=4, default=4}
-in1_d1 = {type="int", min=1, max=2048, default=64}
-in1_d2 = {type="int", min=1, max=65536, default=576}
+in1_d1 = {type="int", choices=[16,32,48,64,128,256,384,512,640,768,896,1024,1152,1280,1408,1536,1664,1792,1920,2048], default=256}
+in1_d2 = {type="int", min=2, max=65536, multiple_of=2, default=432}
 out0_d0 = {type="int", min=4, max=4, default=4}
-out0_d1 = {type="int", min=1, max=512, default=4}
-out0_d2 = {type="int", min=1, max=2048, default=64}
-out0_d3 = {type="int", min=1, max=2048, default=64}
+out0_d1 = {type="int", min=1, max=16, default=4}
+out0_d2 = {type="int", min=16, max=2048, multiple_of=16, default=256}
+out0_d3 = {type="int", choices=[16,32,48,64,128,256,384,512,640,768,896,1024,1152,1280,1408,1536,1664,1792,1920,2048], default=256}
+
 [inputs.in0]
-shape = ["in0_d1", "in0_d3", "2*ceil(in0_d2/64)", 128]
+shape = ["in0_d1", "in0_d3", "ceil(in0_d2/64)*256"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d2", "ceil(in1_d1/32)", 128]
+shape = ["in1_d0", "ceil(in1_d2/2)", "ceil(in1_d1*2/128)*128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-[scratch.apanel]
-shape = ["in0_d1*ceil(m/2)*ceil(k/6)", 128]
-[scratch.bpanel]
-shape = ["4*k", 128]
-[scratch.tmp]
-shape = [4, 128]
+
 [derived]
-ds = "ds(128) + 65536*ds((n-1)%128+1)"
-half_panel = "ds(64)"
-source = "0x03020100"
-destlo = "0x30201000"
-desthi = "0x70605040"
+astep = "2*ceil(in0_d2/64)"
+pair = "ceil(in1_d1*2/128)"
+halfstep = "in1_d1//128"
+steps = "astep + 65536*k*astep"
+rsteps = "halfstep + 65536*(pair-halfstep)"
+rhs_start = "base(in1) + ((in1_d2-2*out0_d1*k)//2)*pair"
+rhs_head = "(k//2)*pair"
+rhs_group = "((in1_d2-out0_d1*k)//2)*pair"
+sizes = "m + 65536*(k//2)"
+groups = "out0_d1 + 65536*in0_d0"
+width = "ds(min(n,128)) + 65536*ceil(n/128)"
+shift_qf = "n*(1-min(1,n//128))"
+wrap = "m//4"
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+rhs_start = "CR3"
 out0 = "CR4"
-apanel = "CR5"
-bpanel = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-ds = "CR10"
-tmp = "CR11"
-half_panel = "CR12"
-source = "CR13"
-destlo = "CR14"
-desthi = "CR15"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+width = "CR7"
+steps = "CR8"
+rsteps = "CR9"
+sizes = "CR10"
+groups = "CR11"
+rhs_head = "CR12"
+rhs_group = "CR13"
+wrap = "CR14"
+qf_in1 = "CR15"
+shift_qf = "LR9"
+
 [cases.default]
