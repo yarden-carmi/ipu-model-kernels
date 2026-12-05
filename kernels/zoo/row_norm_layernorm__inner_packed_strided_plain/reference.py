@@ -57,10 +57,10 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor):
+    def split(tensor, rounds=2):
         residual = tensor.reshape(-1, 128)
         parts = []
-        for _ in range(2):
+        for _ in range(rounds):
             peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
             step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
             part = torch.round(residual / step) * step
@@ -68,7 +68,7 @@ def fold(module, **params):
             residual = residual - part
         return torch.cat([*parts, residual])
     def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
+        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "crow": split(torch.full((128,), 1 / channels)),
             "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
