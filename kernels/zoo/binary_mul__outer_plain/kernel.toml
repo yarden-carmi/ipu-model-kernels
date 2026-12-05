@@ -1,95 +1,57 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
+
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 240
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 465708
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 12
+default = 47040
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 197
+default = 14
 [params.in0_d3]
 type = "int"
-min = 2
-max = 65536
-default = 197
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 197
-[params.out0_d3]
-type = "int"
-min = 2
-max = 65536
-default = 197
-[inputs.in0]
-shape = ["rows0", 128]
-range = [-2.0, 2.0]
-[inputs.coeff]
-shape = [1, 128]
-range = [0.125, 0.125]
-[outputs.out0]
-shape = ["rowsout", 128]
+default = 14
+
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-ds_full = "ds(128)"
-ds_tail = "ds(in0_d2 - 128 * (chunks - 1))"
-planes = "in0_d0 * in0_d1 * in0_d3"
-km1 = "chunks - 1"
-rows0 = "planes * chunks"
-pm1 = "planes - 1"
-rowsout = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+valid = "ds(in0_d2)"
+width = "in0_d3"
+width_end = "width - 1"
+full_end = "125"
+tail_end = "(inner - 1) % 128 - 2"
+
+[inputs.in0]
+shape = ["width * inner", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["width * inner", 128]
+
 [abi]
-in0 = { register = "CR2", offset = 1 }
-out0 = "CR3"
-coeff = "CR4"
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
-ds_full = "CR7"
-ds_tail = "CR8"
-chunks = "CR9"
-km1 = "CR10"
-pm1 = "CR11"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+inner = "CR8"
+width = "CR9"
+width_end = "CR10"
+full_end = "CR11"
+tail_end = "CR12"
+valid = "CR15"
+
 [cases.default]
+numel = 47040
