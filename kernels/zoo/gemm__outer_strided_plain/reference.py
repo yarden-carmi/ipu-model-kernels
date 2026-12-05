@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,21 +39,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 257, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Bias followed by weights in output-tile order."""
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    if 128 % params["in0_d3"] == 0 and k in (256, 384, 512) and n % 128 == 0:
-        return {"w": torch.cat((b.reshape(-1, 1, 128), w.reshape(-1, k, 128)), dim=1)
-                          .reshape(-1, 128).float().contiguous()}
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    """Absorb the output scale, then split each coefficient row into digits."""
+    n, k = params['n'], params['k']
+    scale = module.op1_lambda1.detach().double().reshape(n)
+    weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    bias = module.op0_bias.detach().double().reshape(n) * scale if params['bias'] else weight.new_zeros(n)
+    rows = torch.cat((bias[None], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 3)
+    parts = []
+    for _ in range(4):
+        digit = (rows / step).round() * step
+        parts.append(digit)
+        rows = rows - digit
+        step = step / 16
+    return {'w': torch.stack(parts, dim=2).reshape(-1, 128).float()}
