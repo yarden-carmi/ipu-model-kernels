@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Elementwise scalar multiply over rows; input and output share the row order [0, 3, 1] (dimension 2 on the lanes), so both stream in order, one row per word."
+notes = "in0 is read with d2 (197) on the lanes and rows [0, 3, 1], not the writer's lanes 3: the output's rows then follow the input's row for row, with no transpose. Padding lanes are 0 in the input and stay 0 through the multiply."
 
 [layout.in0]
 lanes = 2
