@@ -49,29 +49,40 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 100, 384])}
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack bias and weights in the order consumed by the MAC stream."""
     n, k = params['n'], params['k']
-    weight = module.weight.detach().double().reshape(n, k)
-    bias = module.bias.detach().double().reshape(n) if params['bias'] and module.bias is not None else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k + 1).transpose(1, 2)
-    b = rows[:, :1]
-    step = torch.ldexp(torch.ones_like(b[..., :1]), torch.frexp(b.abs().amax(dim=-1, keepdim=True))[1] - 4)
-    coarse = (b / step).round() * step
-    w = rows[:, 1:]
-    step = torch.ldexp(torch.ones_like(w[..., :1]), torch.frexp(w.abs().amax(dim=-1, keepdim=True))[1] - 4)
-    high = (w / step).round() * step
-    rem = w - high
-    step = torch.ldexp(torch.ones_like(rem[..., :1]), torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1] - 4)
-    mid = (rem / step).round() * step
-    parts = torch.stack((high, mid, rem - mid), dim=2).reshape(-1, 3 * k, 128)
-    coeff = torch.cat((coarse, b - coarse, parts), dim=1).reshape(-1, 128)
-    return {'coeff': torch.cat((coeff, coeff.new_zeros(1, 128)), dim=0)}
+    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weights = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weights = weights * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    if not params['bias']:
+        bias = weights.new_zeros(n)
+
+    chunks = (k + 127) // 128
+    padded = torch.nn.functional.pad(weights, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    b = bias[:, None, None].expand(n, 1, 128)
+    rows = torch.cat((b, padded), dim=1)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    local = torch.frexp(rows.abs())[1]
+    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
+    coarse = torch.round(rows / step) * step
+    return {'coeff': torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)}

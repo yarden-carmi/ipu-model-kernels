@@ -1,6 +1,7 @@
 [kernel]
 op = "gemm"
 formats = ["e1", "e2"]
+
 [params.bias]
 type = "bool"
 default = true
@@ -10,71 +11,82 @@ choices = ["relu"]
 default = "relu"
 [params.k]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 384
-[params.m]
-type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 24
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
-[params.in0_d0]
+default = 88
+[params.m]
 type = "int"
 min = 1
 max = 65536
+default = 784
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
+
 [derived]
-ochunks = "ceil(n / 128)"
-ichunks = "ceil(k / 128)"
-rows = "in0_d0 * in0_d1"
-full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+pitch = "in0_d2"
+batch_pitch = "in0_d1 * pitch"
+chunks = "ceil(k / 128)"
+full_ds = "ds(in0_d3)"
+
 [inputs.in0]
-shape = ["rows * ichunks", 128]
+shape = ["in0_d0 * batch_pitch", 128]
 [inputs.coeff]
-shape = ["ochunks * (3 * k + 2) + 1", 128]
+shape = ["n * (2 + 2 * chunks)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ochunks", 128]
+shape = ["out0_d1 * out0_d0 * out0_d2", 128]
+
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-ochunks = "CR9"
-rows = "CR11"
-ichunks = "CR12"
+full_ds = "CR7"
+pitch = "CR8"
+batch_pitch = "CR9"
+n = "CR10"
+
 [cases.default]
