@@ -26,11 +26,11 @@ inner_end = "inner - 1"
 wrap = "127"
 two = "2"
 twentyeight = "28"
-pack = "min(in0_d2, 128 // in0_d3)"
-plane = "(in0_d2 + pack - 1) // pack"
+pack = "in0_d2"
+plane = "(in0_d2 * in0_d3 + 127) // 128"
 last_prefetch = "plane - 1"
-valid = "ds(pack * in0_d3)"
-last_valid = "ds(((in0_d2 - 1) % pack + 1) * in0_d3)"
+valid = "ds(128)"
+last_valid = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
 [inputs.in0]
 shape = ["plane * inner", 128]
 range = [-2, 2]

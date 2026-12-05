@@ -6,7 +6,7 @@ notes = "Spatial-packed input matches output, avoiding a transpose and increasin
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+pack = "d2"
 [view.in0]
 kind = "whole"
 [layout.in1]
@@ -16,5 +16,5 @@ rows = [0, 2, 3]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+rows = [1, 0, 2]
+pack = "d2"
