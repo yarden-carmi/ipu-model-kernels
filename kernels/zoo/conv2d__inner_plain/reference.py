@@ -49,27 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [16, 16])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op0_weight, None, [2, 2])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 196, 768], [150528, 1, 196], 0)], 1)
+    r0 = aten.batch_norm.default(_v(op0, [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 197, 768])}
+    return {"out0": _out(op1, [1, 512, 7, 7])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     weight = module.op0_weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + cin * kh * kw, 128))
-    # row k = ci*kh*kw + ky*kw + kx, lanes = output channel within the block
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 2, 3, 4, 1
-    ).reshape(blocks, cin * kh * kw, 128)
-    # row 0 of each block: the class embedding (token 0), padded with zeros
-    cls = weight.new_zeros(blocks * 128)
-    cls[:cout] = module.op1_class_embedding.reshape(-1)
-    rows[:, 0] = cls.reshape(blocks, 128)
-    return {"weights": rows.reshape(-1, 128)}
+    scale = module.op1_weight * torch.rsqrt(module.op1_running_var + 1e-5)
+    bias = module.op1_bias - module.op1_running_mean * scale
+    taps = (weight * scale[:, None, None, None]).reshape(weight.shape[0], -1)
+    values = torch.cat((bias[:, None], taps), dim=1).T
+    values = torch.nn.functional.pad(values, (0, (-values.shape[1]) % 128))
+    values = values.reshape(values.shape[0], -1, 128).permute(1, 0, 2)
+    maximum = values.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30)
+    step = torch.pow(2.0, torch.floor(torch.log2(maximum)) - 4)
+    high = torch.round(values / step) * step
+    return {"weights": torch.stack((high, values - high), dim=2).reshape(-1, 128)}
