@@ -271,6 +271,8 @@ tile_ready:
  INC LR10 128 ; SET LR11 {{ cr.K }} ;;
  ADD LR11 LR11 {{ cr.K }} ;;
  INC LR11 32 ;;
+ SET LR15 LR10 ;;
+ DEC LR15 1 ;;
 transpose_channel:
  SET LR7 LR13 ; SET LR8 CR0 ;;
  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
@@ -279,10 +281,9 @@ transpose_channel:
  DEC LR6 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
 transpose_row:
  MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ full }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ full }} ; ADD LR7 LR7 {{ cr.K }} ; ADD LR1 LR1 LR6 ;;
- INC LR8 1 ;;
- BEQ LR8 LR10 transpose_store ;;
- LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR7 LR12 transpose_row ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ full }} ; ADD LR7 LR7 {{ cr.K }} ; ADD LR1 LR1 LR6 ; BEQ LR8 LR15 transpose_store ;;
+ {# The lookahead on a partial tile is still within the 128-row scratch tile. #}
+ INC LR8 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR7 LR12 transpose_row ;;
 transpose_store:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
  ADD LR2 LR2 LR14 ;;
