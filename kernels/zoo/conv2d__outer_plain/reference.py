@@ -58,20 +58,19 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = module.op0_weight.double()
-    bias = getattr(module, "op0_bias", None)
-    bias = weight.new_zeros(weight.shape[0]) if bias is None else bias.double()
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-        weight = weight * scale[:, None, None, None]
-    cout, cin, kh, kw = weight.shape
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    panels = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2)
-    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent.double() - 6)
-    high = (panels / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, panels - high), dim=-2).reshape(cout, -1, 128)
-    return {"weights": torch.cat((bias[:, None, None].expand(-1, 1, 128), digits), dim=1).reshape(-1, 128)}
+    import numpy as np
+    weight = module.op0_weight.detach().to(torch.float64)
+    scale = module.op1_weight.detach().to(torch.float64) * torch.rsqrt(module.op1_running_var.detach().to(torch.float64) + 1e-5)
+    bias = module.op1_bias.detach().to(torch.float64) - module.op1_running_mean.detach().to(torch.float64) * scale
+    weight = weight * scale[:, None, None, None]
+    co, ci, kh, kw = weight.shape
+    blocks = (ci + 127) // 128
+    rows = weight.new_zeros((co, 1 + kh * kw * blocks, 128))
+    rows[:, 0, 0] = bias
+    padded = weight.new_zeros((co, kh, kw, blocks * 128))
+    padded[..., :ci] = weight.permute(0, 2, 3, 1)
+    rows[:, 1:] = padded.reshape(co, kh * kw * blocks, 128)
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(-1, 128)}
