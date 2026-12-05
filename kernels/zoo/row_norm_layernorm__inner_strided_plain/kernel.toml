@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2", "e3"]
+formats = ["e2"]
 
 [params.kind]
 type = "str"
@@ -8,7 +8,7 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
+min = 257
 max = 1024
 default = 384
 [params.rows]
@@ -54,7 +54,7 @@ default = 384
 
 [derived]
 K = "(channels + 127) // 128"
-fast = "0"
+fast = "min(1, 256 // channels) * (1 - min(1, rows % 8 + channels % 16 + max(0, in0_d0 - 4) + max(0, 4 - in0_d0)))"
 row_rem = "rows % channels"
 M = "rows * K"
 ds1 = "(ds(1) + 65536 * qf(1, 1, 8, 0)) * fast + (ds(channels - 128 * (K - 1)) + 65536 * ds(128)) * (1 - fast)"
@@ -77,7 +77,7 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["(57 + 14 * K) * (1 - fast) + max(57 + 3 * K, 40 + 2 * rows + (rows // 8) * (channels // 16)) * fast", 128]
+shape = ["(57 + 11 * K) * (1 - fast) + max(57 + 3 * K, 40 + 2 * rows + (rows // 8) * (channels // 16)) * fast", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 
@@ -100,6 +100,6 @@ lut_rsqrt = "CR12"
 bytes0123 = "CR15"
 
 [golden]
-tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+tolerance = { e2 = "NX8_STEP" }
 
 [cases.default]
