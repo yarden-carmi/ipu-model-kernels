@@ -9,46 +9,31 @@ default = "relu"
 
 [params.numel]
 type = "int"
-min = 256
 default = 16384
-
-[params.in0_d0]
-type = "int"
-default = 1
-
-[params.in0_d1]
-type = "int"
-default = 64
 
 [params.in0_d2]
 type = "int"
-min = 8
-multiple_of = 8
 default = 16
 
 [params.in0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
 default = 16
 
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / min(16, max(1, 128 // in0_d3))) * ceil(in0_d3 / 128)"
-out_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / min(2, 128 // in0_d3))"
-ratio = "min(16, 128 // in0_d3, in0_d2) // min(2, 128 // in0_d3, in0_d2)"
-ratio_last = "ratio - 1"
-step = "min(2, 128 // in0_d3) * in0_d3"
-neg_step = "-step"
+capacity = "min(in0_d2, max(1, 128 // in0_d3))"
+pack = "1 + (capacity - 1) * (1 - min(1, in0_d2 % capacity))"
+rows = "numel // (pack * in0_d3) * ((in0_d3 + 127) // 128)"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 minus_one = "-1"
-active = "ds(step)"
+active = "ds(min(128, pack * in0_d3))"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
 
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -59,8 +44,5 @@ qf_out0 = "CR6"
 active = "CR7"
 penultimate = "CR8"
 minus_one = "CR9"
-ratio_last = "CR10"
-step = "CR11"
-neg_step = "CR12"
 
 [cases.default]
