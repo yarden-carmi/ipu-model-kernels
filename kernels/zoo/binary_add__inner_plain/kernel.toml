@@ -34,12 +34,8 @@ default = 144
 type = "int"
 min = 1
 max = 16384
-default = 32
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
+multiple_of = 128
+default = 768
 [params.in1_d0]
 type = "int"
 min = 1
@@ -54,12 +50,8 @@ default = 256
 type = "int"
 min = 1
 max = 16384
-default = 144
-[params.in1_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
+multiple_of = 128
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -74,18 +66,14 @@ default = 256
 type = "int"
 min = 1
 max = 16384
-default = 144
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
+multiple_of = 128
+default = 768
 
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 last = "rows - 1"
 limit = "rows - 2"
-tail = "ds(min(128, out0_d3))"
+tail = "ds(128)"
 minusone = "-1"
 
 [inputs.in0]
