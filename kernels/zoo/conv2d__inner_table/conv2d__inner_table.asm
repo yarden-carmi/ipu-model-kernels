@@ -63,64 +63,122 @@
   {% if kx + 1 == kw and x + 1 == ox %}INC LR7 1 ; BLT.S LR7 LR10 shift_y ;{% endif %} ;;
 {% endmacro %}
 
-{% if groups == cin == cout and ix == 1 and in0_d3 <= 128 and out0_d3 <= 128 %}
+{% if groups == 1 and not (cin == cout == 1) and ix == 1 %}
+ {# Read spatial rows in place, broadcasting one lane across output channels. #}
+ {% set blocks = (cout + 127) // 128 %}
+ SET LR0 CR0 ; SET LR4 CR0 ; SET LR15 CR0 ;;
+ DEC LR15 1 ; DEC LR4 1 ;;
+ {% for i in range(5) %}LD.LUT {{ i }} {{ cr.lut }} LR15 ; INC LR15 1 ;;{% endfor %}
+ {{ bound('LR14', cin) }}
+ {{ bound('LR12', in0_d3 + 128) }}
+ {{ bound('LR13', in0_d2) }}
+ {{ bound('LR3', -blocks) }}
+ dense_block:
+ SET LR2 CR0 ; SET LR6 CR0 ;;
+ {% for i in range(padding) %}SUB LR6 LR6 LR14 ;;{% endfor %}
+ dense_y:
+ SET LR1 CR0 ;;
+ dense_x:
+ {{ bound('LR15', 128) }}
+ SET LR5 LR4 ; SET LR7 LR6 ; SET LR8 LR2 ;;
+ {% if stride == 2 %}ADD LR8 LR8 LR2 ;;{% endif %}
+ DEC LR8 {{ padding }} ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
+ {% for ky in range(kh) %}
+ BLT.S LR8 CR0 dense_skip_y_{{ ky }} ;;
+ BGE.S LR8 LR13 dense_skip_y_{{ ky }} ;;
+ SET LR9 LR1 ;;
+ {% if stride == 2 %}ADD LR9 LR9 LR1 ;;{% endif %}
+ INC LR9 {{ 128 - padding }} ;;
+ {% for kx in range(kw) %}
+ {% set label = ky ~ '_' ~ kx %}
+ {% if kx < padding %}BLT.S LR9 LR15 dense_skip_x_{{ label }} ;;{% endif %}
+ BGE.S LR9 LR12 dense_skip_x_{{ label }} ;;
+ SET LR10 LR7 ; SET LR11 CR0 ;;
+ DEC LR10 1 ;;
+ dense_c_{{ label }}:
+ INC LR10 1 ; LD.MULT R1 LR10 {{ cr.in0 }} ;;
+ INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+ MULT.RC.VE LR0 LR9 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+ MULT.RC.VE LR0 LR9 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR11 1 ;;
+ BLT.S LR11 LR14 dense_c_{{ label }} ;;
+ B dense_end_x_{{ label }} ;;
+ dense_skip_x_{{ label }}:
+ ADD LR5 LR5 LR14 ;;
+ ADD LR5 LR5 LR14 ;;
+ dense_end_x_{{ label }}:
+ INC LR9 1 ;;
+ {% endfor %}
+ B dense_end_y_{{ ky }} ;;
+ dense_skip_y_{{ ky }}:
+ {% for i in range(2 * kw) %}ADD LR5 LR5 LR14 ;;{% endfor %}
+ dense_end_y_{{ ky }}:
+ ADD LR7 LR7 LR14 ; INC LR8 1 ;;
+ {% endfor %}
+ SET LR15 {{ cr.weights_end }} ;;
+ INC LR15 1 ;;
+ LD.MULT R1 LR15 {{ cr.weights }} ;;
+ {{ bound('LR15', 128) }}
+ MULT.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
+ {% if cout % 128 and blocks > 1 %}
+ BGE.S LR5 {{ cr.weights_end }} dense_tail ;;
+ ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 {{ blocks }} ; BEQ CR0 CR0 dense_stored ;;
+ dense_tail:
+ {% endif %}
+ ACTIVATE.QUANTIZE generic {{ cr.ds_out }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 {{ blocks }} ;;
+ dense_stored:
+ INC LR1 1 ;;
+ BLT.S LR1 {{ cr.plane }}.L dense_x ;;
+ {% for i in range(stride) %}ADD LR6 LR6 LR14 ;;{% endfor %}
+ INC LR2 1 ;;
+ BLT.S LR2 {{ cr.plane }}.H dense_y ;;
+ SET LR4 LR5 ;;
+ BGE.S LR4 {{ cr.weights_end }} dense_done ;;
+ {{ adjust('LR3', 1 - out0_d2 * out0_d3 * blocks) }}
+ B dense_block ;;
+ dense_done:
+ HALT ;;
+{% elif groups == cin == cout and ix == 1 and in0_d3 <= 128 and out0_d3 <= 128 %}
  {# Keep one depthwise channel's shifted rows in scratch, rather than all channels. #}
  {% set opack = 128 %}
  {% set blocks = (cout + opack - 1) // opack %}
- {% set padded_y = stride == 1 and kh == 5 and kw == 5 and padding == 2 and in0_d2 == out0_d2 and out0_d2 > 7 and in0_d2 < 128 %}
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- INC LR1 128 ; INC LR2 255 ;;
- INC LR2 1 ;;
+  SET LR0 CR0 ; SET LR1 CR0 ;;
+  INC LR1 128 ;;
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
  SET LR9 CR0 ; SET LR13 CR0 ; SET LR11 CR0 ;;
  {{ adjust('LR7', -blocks) }}
  DEC LR13 1 ;;
  {% for i in range(5) %}LD.LUT {{ i }} {{ cr.lut }} LR13 ; INC LR13 1 ;;{% endfor %}
  MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.shifted }} LR0 ;;
- LD.MULT.CYCLIC LR0 {{ cr.shifted }} LR0 ;;
- LD.MULT.CYCLIC LR0 {{ cr.shifted }} LR2 ;;
- {% if padded_y %}
- SET LR13 CR0 ;;
- {% for i in range(padding) %}
- ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.shifted }} LR13 ; INC LR13 1 ;;
- {% endfor %}
- INC LR13 {{ in0_d2 }} ;;
- {% for i in range(padding) %}
- ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.shifted }} LR13 ; INC LR13 1 ;;
- {% endfor %}
- {% endif %}
+   LD.MULT.CYCLIC LR0 {{ cr.shifted }} LR0 ;;
+  {# Distance between the high and residual channel planes. #}
+  {{ bound('LR2', [128,cout]|min * out0_d2) }}
 dw_channel:
  SET LR5 LR6 ;;
  SET LR4 CR0 ; SET LR8 CR0 ; SET LR15 CR0 ;;
- {% if padded_y %}INC LR4 {{ padding }} ;;{% endif %}
  {{ adjust('LR15', in0_d2 - 1) }}
 dw_stage_y:
  LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR1 ;;
  {{ adjust('LR5', cin) }}
  {% if stride == 1 %}
  MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_in }}.H {{ qi }} {{ cr.shifted }} LR4 ; INC LR4 1 ;;
- {% else %}
- SET LR13 {{ cr.plane }} ;;
- MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_in }}.H {{ qi }} {{ cr.shifted }} LR13 ;;
- LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
- {% for kx in range(kw) %}
- SET LR13 LR1 ;;
- {{ adjust('LR13', kx - padding) }}
- MULT.RC.VE LR13 CR1 0 LR0 {{ ds }} {{ qi }} ; {% if stride == 2 %}ACC.STRIDE 64 on off LR0{% else %}ACC.ADD.FIRST{% endif %} ; ACTIVATE.QUANTIZE identity {{ di }} {{ qi }} {{ cr.shifted }} LR4 ; INC LR4 1 ;;
+  {% else %}
+  SET LR13 {{ cr.plane }} ;;
+  MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_in }}.H {{ qi }} {{ cr.shifted }} LR13 ;;
+  LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
+  SET LR13 LR1 ;;
+  {{ adjust('LR13', -padding - 1) }}
+  {% for kx in range(kw) %}
+  MULT.RC.VE LR13 CR1 0 LR0 {{ ds }} {{ qi }} ; {% if stride == 2 %}ACC.STRIDE 64 on off LR0{% else %}ACC.ADD.FIRST{% endif %} ; ACTIVATE.QUANTIZE identity {{ di }} {{ qi }} {{ cr.shifted }} LR4 ; INC LR4 1 ; INC LR13 1 ;;
  {% endfor %}
  {% endif %}
  INC LR8 1 ; BLT.S LR8 LR15 dw_stage_y ;;
  SET LR8 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
- {% if padded_y %}
- SET LR10 CR1 ;;
- {{ bound('LR15', out0_d2) }}
- {% else %}
  {{ adjust('LR10', -padding) }}
  {{ adjust('LR12', 1 - padding * kw) }}
  {{ bound('LR15', in0_d2) }}
- {% endif %}
- {% set static_y = stride == 1 and kh == 5 and kw == 5 and padding == 2 and in0_d2 == 7 and out0_d2 == 7 %}
- {% macro output_row(y) %}
+dw_output_y:
  LD.MULT R0 LR9 {{ cr.weights }} ;;
  SET LR13 LR9 ;;
  INC LR13 1 ;;
@@ -132,60 +190,39 @@ dw_stage_y:
  MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
  SET LR14 CR0 ; SET LR3 LR1 ;;
  DEC LR14 1 ; DEC LR3 1 ;;
- {% if padded_y %}
- SET LR12 LR10 ; SET LR13 LR1 ;;
- DEC LR13 {{ padding + 1 }} ; DEC LR12 1 ;;
- LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR1 ; INC LR12 1 ;;
- {% endif %}
  {% for ky in range(kh) %}
-  {% if not static_y and not padded_y %}
-  SET LR13 LR10 ;;
-  {{ adjust('LR13', ky) }}
-  BLT.S LR13 CR0 dw_skip_{{ ky }} ;;
-  BLT.S LR13 LR15 dw_valid_{{ ky }} ;;
-  BEQ CR0 CR0 dw_skip_{{ ky }} ;;
- dw_valid_{{ ky }}:
-  {% endif %}
-  {% if not static_y or (0 <= y + ky - padding < in0_d2) %}
-  {% if stride == 1 %}
-  {% if padded_y %}
-   {% if ky > 0 %}DEC LR13 {{ kw }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR1 ; INC LR12 1 ;;{% endif %}
-  {% else %}
-  {% if static_y %}
-  {{ bound('LR13', y + ky - padding + 1) }}
-  {% else %}
-  SET LR13 LR10 ;;
-  {{ adjust('LR13', ky) }}
-  INC LR13 1 ;;
-  {% endif %}
-  LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
-  SET LR13 LR1 ;;
-  {% endif %}
-   {% if not padded_y %}{{ adjust('LR13', -padding - 1) }}{% endif %}
-  {% for kx in range(kw) %}
-  MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ;;
+ SET LR13 LR10 ;;
+ {{ adjust('LR13', ky) }}
+ BLT.S LR13 CR0 dw_skip_{{ ky }} ;;
+ BLT.S LR13 LR15 dw_valid_{{ ky }} ;;
+ BEQ CR0 CR0 dw_skip_{{ ky }} ;;
+dw_valid_{{ ky }}:
+ {% if stride == 1 %}
+ SET LR13 LR10 ;;
+ {{ adjust('LR13', ky) }}
+ INC LR13 1 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
+ {% for kx in range(kw) %}
+ SET LR13 LR1 ;;
+ {{ adjust('LR13', kx - padding) }}
+ MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ;;
  MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
  {% endfor %}
  {% else %}
- SET LR13 LR12 ;;
- {{ adjust('LR13', ky * kw) }}
- {% for kx in range(kw) %}
- LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
- MULT.RC.VE LR1 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ;;
- MULT.RC.VE LR1 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ; INC LR13 1 ;;
+  SET LR13 LR12 ;;
+  {{ adjust('LR13', ky * kw) }}
+  LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
+  {% for kx in range(kw) %}
+  MULT.RC.VE LR1 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ;;
+  MULT.RC.VE LR1 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ; {% if not loop.last %}LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ; INC LR13 1 ;{% endif %} ;;
  {% endfor %}
  {% endif %}
-  {% endif %}
-  {% if not static_y and not padded_y %}
-  BEQ CR0 CR0 dw_end_{{ ky }} ;;
- dw_skip_{{ ky }}:
-  INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
- dw_end_{{ ky }}:
-  {% elif static_y and not (0 <= y + ky - padding < in0_d2) %}
-  INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
-  {% endif %}
+ BEQ CR0 CR0 dw_end_{{ ky }} ;;
+dw_skip_{{ ky }}:
+ INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
+dw_end_{{ ky }}:
  {% endfor %}
- {{ bound('LR13', cout * 2) }}
+  SET LR13 {{ cr.weights_end }} ;;
  LD.MULT R1 LR13 {{ cr.weights }} ;;
  MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
  SET LR13 {{ cr.plane }} ;;
@@ -195,20 +232,11 @@ dw_stage_y:
  ACTIVATE.QUANTIZE identity {{ di }} {{ qi }} {{ cr.shifted }} LR13 ;;
  LD.MULT R0 LR13 {{ cr.shifted }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.SUB ;;
- {{ adjust('LR13', [128,cout]|min * out0_d2) }}
+  ADD LR13 LR13 LR2 ;;
  ACTIVATE.QUANTIZE identity {{ di }} {{ qi }} {{ cr.shifted }} LR13 ; INC LR8 1 ;;
- INC LR10 {{ stride }} ; {% if not padded_y %}INC LR12 {{ stride * kw }} ;{% endif %} {% if padded_y %}BLT.S LR8 LR15 dw_output_y ;{% endif %} ;;
- {% endmacro %}
- {% if static_y %}
- {% for y in range(out0_d2) %}{{ output_row(y) }}{% endfor %}
- {% else %}
- dw_output_y:
- {{ output_row(0) }}
- {% if not padded_y %}
+ INC LR10 {{ stride }} ; INC LR12 {{ stride * kw }} ;;
  {{ bound('LR13', out0_d2) }}
  BLT.S LR8 LR13 dw_output_y ;;
- {% endif %}
- {% endif %}
  INC LR9 2 ; INC LR6 1 ;;
  {{ adjust('LR11', out0_d2) }}
  {{ bound('LR13', cout) }}
@@ -232,11 +260,11 @@ dw_pack_row:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
 dw_pack_pixel:
   SET LR10 CR0 ;;
-  DEC LR10 1 ;;
  SET LR4 {{ cr.plane }} ;;
  ADD LR4 LR4 LR12 ;;
  INC LR4 1 ;;
- {% if out0_d2 <= 255 %}
+  {% if out0_d2 <= 255 %}
+  DEC LR10 1 ;;
  DEC LR4 {{ out0_d2 }} ;;
  SET LR3 LR4 ;;
  {{ adjust('LR3', [128,cout]|min * out0_d2) }}
@@ -244,6 +272,7 @@ dw_pack_pixel:
  INC LR2 128 ;;
  LD.MULT R0 LR4 {{ cr.shifted }} ; INC LR4 {{ out0_d2 }} ;;
 dw_pack_channel:
+  {# AGG sees the incremented slot; both halves fold into that same lane. #}
   MULT.EE LR11 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ cr.ds128 }}.H ; LD.MULT R1 LR3 {{ cr.shifted }} ; INC LR3 {{ out0_d2 }} ; INC LR10 1 ;;
   MULT.EE LR2 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM LR10 {{ cr.ds128 }}.H ; LD.MULT R0 LR4 {{ cr.shifted }} ; INC LR4 {{ out0_d2 }} ; BLT.S LR10 LR8 dw_pack_channel ;;
  {% else %}
@@ -276,9 +305,9 @@ dw_pack_stored:
  INC LR12 1 ;;
  BLT.S LR12 LR15 dw_pack_row ;;
  {{ adjust('LR7', 1 - out0_d2 * out0_d3 * blocks) }}
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- INC LR1 128 ; INC LR2 255 ;;
- INC LR2 1 ;;
+  SET LR0 CR0 ; SET LR1 CR0 ;;
+  INC LR1 128 ;;
+  {{ bound('LR2', [128,cout]|min * out0_d2) }}
  SET LR11 CR0 ;;
  {{ bound('LR13', cout) }}
  BLT.S LR6 LR13 dw_channel ;;
@@ -660,7 +689,8 @@ pack_finish:
  {% endfor %}
  {% endif %}
  {% if groups != cin or groups != cout %}
- {{ bound('LR14', cout * (2 + 2 * gc)) }}
+  SET LR14 {{ cr.weights_end }} ;;
+  INC LR14 1 ;;
  LD.MULT R1 LR14 {{ cr.weights }} ;;
  MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
  {% endif %}
