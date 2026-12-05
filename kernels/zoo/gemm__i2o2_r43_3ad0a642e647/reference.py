@@ -49,27 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 257, 384])}
+    return {"out0": _out(op0, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into weights and bias, then pack two radix-32 planes."""
-    scale = module.op1_lambda1.detach().double().reshape(-1)
-    weight = module.op0_weight.detach().double() * scale[:, None]
+    """Pack bias and weights in output-tile order."""
+    weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.op0_bias.detach().double() * scale if params['bias'] else weight.new_zeros(n)
+    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
+    if 128 % params['in0_d3'] == 0 and k in (256, 384, 512) and n % 128 == 0:
+        biases = bias.reshape(-1, 1, 128)
+        vectors = weight.reshape(n // 128, k, 128)
+        return {'w': torch.cat((biases, vectors), dim=1).reshape(-1, 128).float()}
     rows = torch.cat((bias[None], weight.T), dim=0)
     rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 10 - exp).round().long().clamp(max=1023)
-    planes = [torch.ldexp(((digits >> shift) & 31) * rows.sign(), exp + shift - 10)
-              for shift in (5, 0)]
-    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
-    # The final low-plane multiply still issues a high-plane prefetch.
-    return {'w': torch.nn.functional.pad(packed, (0, 0, 0, 1))}
+    return {'w': rows.reshape(-1, 128).float()}

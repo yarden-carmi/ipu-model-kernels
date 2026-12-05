@@ -59,19 +59,22 @@ default = 384
 [derived]
 tiles = "ceil(out0_d2 / 128)"
 rows = "out0_d0 * out0_d1"
-full = "ds(128)"
+full = "ds(128) + 65536 * ds(1)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 chunks = "ceil(in0_d2 / 128)"
 head_stride = "in0_d3 * chunks"
+kchunks = "ceil(k / 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks * in0_d3", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) * 2 + 1", 128]
+shape = ["tiles * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["rows * tiles", 128]
+[scratch.packed]
+shape = ["min(kchunks, 4)", 128]
 
 [abi]
 in0 = "CR2"
@@ -87,6 +90,7 @@ in0_d2 = "CR11"
 in0_d3 = "CR12"
 k = "CR13"
 chunks = "CR14"
-head_stride = "CR15"
+head_stride = "LR5"
+packed = "CR15"
 
 [cases.default]
