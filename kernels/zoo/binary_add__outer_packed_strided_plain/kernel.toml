@@ -1,39 +1,96 @@
 [kernel]
 op = "binary_add"
-formats = ["e2", "e3"]
+formats = ["e2"]
 
-[params]
-broadcast = { type = "str", choices = ["none"], default = "none" }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 576000 }
-in0_d0 = { type = "int", choices = [1, 2, 4, 8, 16, 32, 64, 128], default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 384 }
-in1_d0 = { type = "int", choices = [1, 2, 4, 8, 16, 32, 64, 128], default = 1 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 384 }
-out0_d0 = { type = "int", choices = [1, 2, 4, 8, 16, 32, 64, 128], default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 384 }
+[params.broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 576000
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 1500
+[params.in0_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 384
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 1500
+[params.in1_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 384
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 1500
+[params.out0_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 384
 
 [derived]
-pack = "128 // in0_d0"
-groups = "(in0_d1 + pack - 1) // pack"
-rows = "out0_d2 * groups"
-rewind = "in0_d2 * groups"
-tail = "ds(((out0_d1 - 1) % pack + 1) * out0_d0)"
-valid = "((out0_d1 - 1) % pack + 1) * out0_d0"
-lanes = "128"
+rows = "out0_d0 * ceil(out0_d1 * out0_d2 / 128)"
+last = "rows - 1"
+limit = "rows - 2"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
+minusone = "-1"
+one = "ds(1)"
+eleven = "in0_d1 // 128"
+ninetytwo = "in0_d1 % 128"
+carrythreshold = "128 - in0_d1 % 128"
+hundredtwentyeight = "128"
+three = "in0_d2 // 128"
+fifteenhundred = "in0_d1"
 
 [inputs.in0]
-shape = ["in0_d2", "((in0_d1 + (128 // in0_d0) - 1) // (128 // in0_d0)) * 128"]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d2", "((in1_d1 + (128 // in1_d0) - 1) // (128 // in1_d0)) * 128"]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "((out0_d1 + (128 // out0_d0) - 1) // (128 // out0_d0)) * 128"]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -42,14 +99,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-in0_d2 = "CR8"
-in0_d1 = "CR9"
-rows = "CR10"
-valid = "CR11"
-lanes = "CR12"
-in0_d0 = "CR13"
-tail = "CR14"
-groups = "LR14"
-rewind = "LR15"
+eleven = "CR8"
+ninetytwo = "CR9"
+hundredtwentyeight = "CR10"
+three = "CR11"
+fifteenhundred = "CR12"
+one = "CR13"
+carrythreshold = "CR14"
 
 [cases.default]
