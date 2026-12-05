@@ -10,52 +10,49 @@ left_ok:
     BLT.S LR4 {{ cr.in0_d2 }} right_ok ;;
     SET LR4 {{ cr.in0_d2 }} ;;
 right_ok:
-    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ; SET LR9 CR0 ;;
-horizontal_half:
+    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ;;
+    {# The fused branch sees LR5 before the increment. #}
+    SET LR7 LR4 ;;
+    DEC LR7 2 ;;
+{% for half in range(2) %}
+    SET LR9 {{ 'CR0' if half == 0 else 'CR1' }} ;;
     ADD LR5 LR3 LR9 ;;
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; INC LR5 2 ;;
-horizontal_loop:
-    BGE.S LR5 LR4 horizontal_store ;;
+    BGE.S LR5 LR4 horizontal_store_{{ half }} ;;
+horizontal_loop_{{ half }}:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR5 2 ;;
-    BEQ CR0 CR0 horizontal_loop ;;
-horizontal_store:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR5 2 ; BLT.S LR5 LR7 horizontal_loop_{{ half }} ;;
+horizontal_store_{{ half }}:
     ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.horizontal }} LR9 ;;
-    INC LR9 1 ;;
-    SET LR8 CR1 ;;
-    INC LR8 1 ;;
-    BLT.S LR9 LR8 horizontal_half ;;
+{% endfor %}
 {# Reduce each vertical window straight into its final lane. The destination
    increments on the first tap (AGG reads it after the LR update). #}
 {% macro tap(first, updates) %}
     MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; {{ 'AGG.MAX.FIRST' if first else 'AGG.MAX' }} LR2 {{ cr.one }}.L ; {{ updates }} ;;
 {% endmacro %}
-{% macro interior(label, end) %}
-{{ label }}:
-{{ tap(true, 'INC LR2 1 ; DEC LR8 7') }}
-{% for i in range(7) %}
-{{ tap(false, 'INC LR8 1') }}
-{% endfor %}
-{{ tap(false, 'INC LR8 1 ; BLT.S LR2 ' ~ end ~ ' ' ~ label) }}
-{% endmacro %}
-{% macro edge(label, top) %}
-{{ label }}:
+{# Repair the four lanes at each physical end of the image. The clipped
+   windows contain 5..8 taps at the top and 8..5 at the bottom. #}
+{% macro edge(top) %}
 {% if top %}
-    SET LR8 LR0 ; SET LR11 LR2 ;;
-    INC LR11 4 ;;
+    SET LR2 LR0 ;;
+    DEC LR2 1 ;;
 {% else %}
-    SET LR8 LR2 ; SET LR11 {{ cr.in0_d1 }} ;;
-    DEC LR8 3 ; DEC LR11 2 ;;
+    SET LR2 {{ cr.in0_d1 }} ;;
+    DEC LR2 5 ;;
+{% endif %}
+{% for i in range(4) %}
+{% if top %}
+    SET LR8 LR0 ;;
+{% else %}
+    SET LR8 LR2 ;;
+    DEC LR8 3 ;;
 {% endif %}
 {{ tap(true, 'INC LR2 1') }}
-{{ label }}_tap:
-{{ tap(false, 'INC LR8 1 ; BLT.S LR8 LR11 ' ~ label ~ '_tap') }}
-{% if top %}
-    BLT.S LR2 LR12 {{ label }} ;;
-{% else %}
-    BLT.S LR2 LR15 {{ label }} ;;
-{% endif %}
+{% for j in range(4 + i if top else 7 - i) %}
+{{ tap(false, 'INC LR8 1') }}
+{% endfor %}
+{% endfor %}
 {% endmacro %}
 {# Duplicate the two rows in the cyclic register to allow shifts across the
    128-lane boundary. Two three-tap passes form the nine-element window. #}
@@ -88,15 +85,11 @@ horizontal_store:
     LD.MULT R0 LR0 {{ cr.horizontal }} ; SET LR9 CR1 ;;
     LD.MULT R1 LR9 {{ cr.horizontal }} ;;
 {{ vector_max(256, 3) }}
-    SET LR2 LR0 ; SET LR12 LR0 ;;
-    DEC LR2 1 ; INC LR12 3 ;;
-{{ edge('top_edge', true) }}
+{{ edge(true) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR14 1 ;;
 {{ vector_max(128, 3) }}
-    SET LR2 {{ cr.in0_d1 }} ; SET LR15 {{ cr.in0_d1 }} ;;
-    DEC LR2 5 ; DEC LR15 1 ;;
-{{ edge('bottom_edge', false) }}
+{{ edge(false) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR1 1 ; INC LR14 1 ;;
     BLT.S LR1 {{ cr.in0_d2 }} column ;;
