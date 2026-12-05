@@ -1,0 +1,44 @@
+[kernel]
+op = "reflected_corner_contract"
+formats = ["e2"]
+[params]
+oh = { type = "int", min = 1, max = 4096, default = 16 }
+ow = { type = "int", min = 1, max = 256, default = 16 }
+in0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 4096, default = 64 }
+in0_d2 = { type = "int", min = 1, max = 4096, default = 8 }
+in0_d3 = { type = "int", min = 1, max = 128, default = 8 }
+out0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 4096, default = 64 }
+out0_d2 = { type = "int", min = 1, max = 4096, default = 16 }
+out0_d3 = { type = "int", min = 1, max = 256, default = 16 }
+[inputs.in0]
+shape = ["in0_d1 * in0_d0 * ceil(in0_d2 / 16) * ceil(16 * in0_d3 / 128)", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
+[derived]
+one = "ds(1)"
+full = "ds(128)"
+empty = "ds(0)"
+group_end = "ds((9 * out0_d3 - 1) % 128 + 1)"
+tail = "ds((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128 + 1)"
+channels = "out0_d0 * out0_d1"
+weight9 = "19 * 65536 + 126 * 256 + 2"
+weight3 = "19 * 65536 + 124 * 256 + 8"
+weight1 = "19 * 65536 + 123 * 256"
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+one = "CR6"
+full = "CR7"
+empty = "CR8"
+group_end = "CR9"
+tail = "CR10"
+channels = "CR11"
+weight9 = "CR12"
+weight3 = "CR13"
+weight1 = "CR14"
+[cases.default]
