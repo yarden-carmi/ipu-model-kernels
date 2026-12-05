@@ -77,7 +77,7 @@ packed_x:
 {% endmacro %}
 
 {% macro store(mask) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ ACTIVATE.QUANTIZE identity {{ mask }} {{ cr.qf_out0 }}.L {{ cr.blocks }} LR13 ;;
 {% endmacro %}
 
 {% if fork %}
@@ -158,17 +158,8 @@ outer_setup:
  {% endif %}
  {% endif %}
  {% endif %}
- {% if not fork %}
- INC LR3 1 ;;
- BLT.S LR3 {{ cr.blocks }} fullstore ;;
- {% endif %}
  {{ store(cr.tail ~ '.L') }}
  INC LR13 1 ; B advance ;;
- {% if not fork %}
- fullstore:
- {{ store(cr.full ~ '.L') }}
- INC LR13 1 ; B block ;;
- {% endif %}
  advance:
  {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
  INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
@@ -182,6 +173,17 @@ outer_setup:
  ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ SET LR3 CR0 ;;
+ INC LR3 2 ;;
+pack_output:
+ LD.MULT R0 LR0 {{ cr.blocks }} ;;
+ INC LR0 1 ;;
+ MULT.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR2 ; LD.MULT R0 LR0 {{ cr.blocks }} ;;
+ INC LR0 1 ;;
+ MULT.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR3 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; BLT.S LR0 LR13 pack_output ;;
  HALT ;;
  {% if padding %}
  skip:
