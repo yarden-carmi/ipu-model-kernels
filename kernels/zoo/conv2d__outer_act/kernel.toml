@@ -93,55 +93,43 @@ max = 224
 default = 14
 
 [derived]
-fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
-ib = "ceil(in0_d1 / 128)"
-interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
-precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
+yb = "ceil(in0_d2 / 128)"
 ob = "ceil(out0_d1 / 128)"
-compact = "min(1, max(0, cin - 511) + max(0, 1 - (cin - 128) * (cin - 128))) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
-wr = "fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + (kh * kw * (2 - compact) + compact * kw) * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups))))"
-full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
-tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
-v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
-v11 = "fast * in0_d3 + (1 - fast) * kh"
-v12 = "fast * (cout - 2 + interleaved) + (1 - fast) * kw"
-v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
-offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved)"
-top_middle = "2 * cout * (1 + interleaved)"
-top_right = "5 * cout * (1 + interleaved)"
-middle_left = "7 * cout * (1 + interleaved)"
-middle = "10 * cout * (1 + interleaved)"
+wr = "2 * ob * (1 + kh * kw * in0_d1) + 1"
+lanes = "ds(128) + 65536 * ds((out0_d1 - 1) % 128 + 1)"
+input_size = "in0_d2 + 65536 * in0_d3"
+tap_last = "kh - 1 + 65536 * (kw - 1)"
+output_last = "((out0_d2 - 1) * stride - padding) % 65536 + 65536 * (((out0_d3 - 1) * stride - padding) % 65536)"
+channel_rows = "in0_d1 + 65536 * 2 * in0_d1"
+column_rows = "yb * in0_d1 * (1 + 65536 * stride)"
+last_channel = "(in0_d1 - 1) * yb"
+weight_row = "2 * in0_d1 * kw"
+origin = "-padding"
+column_origin = "-padding * yb * in0_d1"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d3", "in0_d1", "yb", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]
-[scratch.staged]
-shape = ["fast * in0_d2 * in0_d3 + (1 - fast)", 128]
-
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-v9 = "CR9"
-v10 = "CR10"
-v11 = "CR11"
-v12 = "CR12"
-v13 = "CR13"
-offsets = "CR14"
-staged = "CR15"
-top_middle = "LR9"
-top_right = "LR10"
-middle_left = "LR13"
-middle = "LR14"
+lanes = "CR7"
+input_size = "CR8"
+tap_last = "CR9"
+output_last = "CR10"
+channel_rows = "CR11"
+column_rows = "CR12"
+last_channel = "CR13"
+weight_row = "CR14"
+origin = "CR15"
+column_origin = "LR15"
 
 [cases.default]
