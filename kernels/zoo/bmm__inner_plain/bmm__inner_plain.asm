@@ -27,8 +27,7 @@ group:
 head:
     SET LR4 {{ cr.rows_heads }}.L ;;
 pair:
-    SET LR12 LR2 ; ADD LR13 LR5 {{ cr.strides }}.L ; SET LR11 LR14 ;;
-    BEQ LR11 CR1 first_tail ;;
+    SET LR12 LR2 ; ADD LR13 LR5 {{ cr.strides }}.L ; SET LR11 LR14 ; BEQ LR14 CR1 first_tail ;;
     {{ columns('first_full', 'L', true) }}
     {{ columns('first_tail', 'H', true) }}
 more_dispatch:
