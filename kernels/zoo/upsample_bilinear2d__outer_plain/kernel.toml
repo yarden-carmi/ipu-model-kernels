@@ -17,21 +17,19 @@ out0_d3 = { type = "int", min = 2, max = 8192, default = 16 }
 [derived]
 one = "ds(1)"
 full = "ds(128)"
-totalchannels = "in0_d0 * in0_d1"
+channels = "in0_d0 * in0_d1"
 ylim = "(in0_d2 - 1) * in0_d3"
 outrows = "out0_d2"
-xlim = "in0_d3 - 1"
-owlimit = "ow"
 k9 = "0x137e02"
 k3 = "0x137c08"
 k1 = "0x137b00"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-2, 2]
 
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 8)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 8)", 128]
 
 [abi]
 in0 = "CR2"
@@ -40,13 +38,11 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 one = "CR6"
 full = "CR7"
-totalchannels = "CR8"
+channels = "CR8"
 ylim = "CR9"
 outrows = "CR10"
 k9 = "CR11"
 k3 = "CR12"
 k1 = "CR13"
-xlim = "CR14"
-owlimit = "CR15"
 
 [cases.default]

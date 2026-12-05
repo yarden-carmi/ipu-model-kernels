@@ -10,6 +10,10 @@ rows = [0, 2, 3]
 kind = "whole"
 
 [layout.out0]
-lanes = 2
+lanes = 3
 pack = 8
-rows = [1, 0, 3]
+rows = [0, 1, 2]
+
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]
