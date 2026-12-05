@@ -49,22 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack feature-major weights and broadcast each output-feature bias."""
     weight = module.weight.detach()
     n, k = weight.shape
     rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
     bias = module.bias.detach() if params["bias"] else weight.new_zeros(n)
     bias_rows = bias[:, None].expand(-1, 128)
+
     if k > 512:
         result = {"w": rows.reshape(-1, 128).contiguous()}
     else:
-        result = {"w": torch.cat((bias_rows[:, None, :], rows), dim=1).reshape(-1, 128).contiguous()}
+        packed = torch.cat((bias_rows[:, None, :], rows), dim=1)
+        result = {"w": packed.reshape(-1, 128).contiguous()}
     if params["bias"]:
         result["b"] = torch.nn.functional.pad(bias_rows, (0, 0, 0, 1))
     return result
