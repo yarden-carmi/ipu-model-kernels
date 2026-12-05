@@ -42,12 +42,26 @@ vertical_store:
     BLT.S LR6 {{ cr.block }} vertical_row ;;
 horizontal_setup:
     SET LR6 LR2 ; SET LR8 LR3 ; SET LR10 CR0 ;;
+    SET LR7 {{ cr.w }} ;;
+    DEC LR7 4 ;;
 {% macro gather(first) %}
     MULT.EE LR13 CR1 0 LR0 {{ cr.wide }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR11 {{ cr.one }}.L
 {% endmacro %}
 {% macro chunk(count, ds, suffix) %}
     SET LR11 CR0 ;;
 pixel_{{ suffix }}:
+    # Interior windows that stay in one lane need no per-tap bounds checks.
+    BLT.S LR10 {{ cr.reuse }} clipped_{{ suffix }} ;;
+    BGE.S LR10 LR7 clipped_{{ suffix }} ;;
+    SET LR9 LR6 ; SET LR12 LR6 ; SET LR13 LR8 ;;
+    INC LR9 8 ;;
+    BGE.S LR9 {{ cr.block }} clipped_{{ suffix }} ;;
+    LD.MULT R0 LR12 {{ cr.vertical }} ;;
+{% for tap in range(9) %}
+    {{ gather(tap == 0) }}{% if tap < 8 %} ; LD.MULT R0 LR12 {{ cr.vertical }} ; INC LR12 1{% endif %} ;;
+{% endfor %}
+    B pixel_done_{{ suffix }} ;;
+clipped_{{ suffix }}:
     SET LR12 LR6 ; SET LR13 LR8 ; SET LR14 LR10 ;;
     INC LR14 5 ;;
     BLT.S LR14 {{ cr.w }} right_ok_{{ suffix }} ;;
