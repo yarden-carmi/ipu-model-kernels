@@ -1,28 +1,35 @@
-{% macro fast(last, mask) %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if last %}; HALT{% else %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ cr.fast_limit }} fast_row{% endif %} ;;
-{% endmacro %}
-{% if (out0_d1 <= 128 or out0_d1 % 128 == 0) and out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128) > 1 %}
-    {% set mask = 'CR15.L' if out0_d1 % 128 == 0 else cr.tail ~ '.L' %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-fast_row:
-    {{ fast(false, mask) }}
-    {{ fast(true, mask) }}
+    SET LR0 CR0 ; SET LR1 CR1 ; LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    LD.LUT 1 {{ cr.lut_exp2 }} LR1 ;;
+    INC LR1 1 ;;
+    LD.LUT 2 {{ cr.lut_exp2 }} LR1 ;;
+    INC LR1 1 ;;
+    LD.LUT 3 {{ cr.lut_exp2 }} LR1 ;;
+    INC LR1 1 ;;
+    LD.LUT 4 {{ cr.lut_exp2 }} LR1 ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR1 CR0 ;;
+    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 CR15.L {{ cr.qf_in0 }}.L {{ cr.one }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.one }} ; INC LR2 128 ; SET LR3 {{ cr.chunks }} ;;
+{% if out0_d2 % 128 == 0 and out0_d0 * out0_d1 * out0_d3 * ((out0_d2 + 127) // 128) > 1 %}
+    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR4 {{ cr.minus_one }} ; SET LR1 CR0 ;;
+fast:
+    MULT.VE LR2 {{ cr.half }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; INC LR1 1 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR4 {{ cr.fast_limit }} fast ;;
+    MULT.VE LR2 {{ cr.half }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; HALT ;;
 {% else %}
-    SET LR1 CR0 ; SET LR3 {{ cr.width }} ;;
 loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR2 {{ cr.half }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% if out0_d2 % 128 == 0 %}
+    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% else %}
     DEC LR3 1 ; BEQ LR3 CR0 last ;;
-    {% set mask = 'CR15.L' %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 CR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 CR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B next ;;
+    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B next ;;
 last:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 CR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 CR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR3 {{ cr.width }} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR3 {{ cr.chunks }} ;;
 next:
-    SET LR4 LR1 ; INC LR1 1 ; BLT.S LR4 {{ cr.limit }} loop ;;
+{% endif %}
+    INC LR1 1 ; BLT.S LR1 {{ cr.limit }} loop ;;
     HALT ;;
 {% endif %}
