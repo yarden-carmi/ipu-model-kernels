@@ -36,7 +36,7 @@ sp_pack_{{c}}_{{parity}}:
 {% endmacro %}
 {% macro spatial_pixel() %}
     SET LR8 {{ cr.offsets }} ; LD.MULT.CYCLIC LR8 {{ cr.staged }} LR0 ;;
-{% for digit in range(3) %}
+{% for digit in range(6) %}
     MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ sq }} ; ACC.ADD{{ '.FIRST' if loop.first else '' }} {% if loop.first %}; INC LR4 32 {% endif %}{% if loop.last %}; INC LR12 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 {% else %}; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.staged }} LR0 {% endif %};;
 {% endfor %}
 {% endmacro %}
@@ -91,7 +91,7 @@ sp_conv_next:
        a temporary row scale. Subtract each encoded digit before storing
        the next; reconstruct before the final activation and quantizer. #}
     SET LR8 {{ cr.offsets }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ sq }} {{ cr.staged }} LR8 ;;
-{% for digit in range(2) %}
+{% for digit in range(5) %}
     LD.MULT.CYCLIC LR8 {{ cr.staged }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ sq }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ sq }} {{ cr.staged }} LR8 ;;
 {% endfor %}
