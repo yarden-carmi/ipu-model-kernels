@@ -7,7 +7,8 @@
 {% set pipelined = h > 16 and cin == 64 and cout == 64 and in0_d2 > 2 and in0_d3 > 2 %}
 {% set paired = pipelined and h <= 32 and in0_d3 % 2 == 0 %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% set compact = cin in [128, 256] and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% set mixed = compact and cin == 256 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -333,14 +334,18 @@ kx_{{b}}:
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 ic_{{b}}_{{c}}:
-{% if not compact %}
+{% if not compact or mixed %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% endif %}
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
 {% else %}
-    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.offsets if mixed else cr.v13 }} ic_{{b}}_{{c}} ;;
+{% endif %}
+{% if mixed %}
+single_{{b}}_{{c}}:
+    SET LR15 LR8 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} single_{{b}}_{{c}} ;;
 {% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
@@ -350,7 +355,7 @@ ic_{{b}}_{{c}}:
 {% endif %}
     B tap_end_{{b}} ;;
 skip_{{b}}:
-    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
+    {{ offset('LR5', 458 if mixed else (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
 tap_end_{{b}}:
     INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
