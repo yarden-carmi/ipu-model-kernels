@@ -1,8 +1,3 @@
-def fold(module, **params):
-    """No constants."""
-    return {}
-
-
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -123,3 +118,7 @@ def reference(module, *ins, _round=None, **params):
     op0 = _cand(forward, 'pow', module, [_v(ins[0], [1, 512], [512, 1], 0)], [_v(ins[0], [1, 512], [512, 1], 0), 2])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 512])}
 # ---- end of the frozen reference ----
+
+
+def fold(module, **params):
+    return {}
