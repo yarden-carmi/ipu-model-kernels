@@ -200,7 +200,7 @@ sum_done:
  {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; B output_loop ;;
  {% elif channels != 384 %}
- INC LR5 1 ; INC LR11 1{% if channels != 384 %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
+ INC LR5 1 ; INC LR11 1 ; BLT.S LR5 LR6 output_loop ;;
  {% endif %}
  {% endmacro %}
  {% if channels == 384 %}
@@ -208,7 +208,7 @@ sum_done:
  {% else %}
  output_loop:
  {{ output_body() }}
- row_next:
+row_next:
  ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
  {% endif %}
