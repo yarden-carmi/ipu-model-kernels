@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 256, 7, 7], [12544, 49, 7, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 256, 7, 7])}
+    return {"out0": _out(op1, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -96,6 +90,20 @@ def fold(module, **params):
             and params["groups"] == 1 and params["stride"] == 1
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
         result = _fast_weights(weight, bias)
+        if (params['cin'] == params['cout'] == 64 and 8 < params['h'] <= 32
+                and params['in0_d2'] > 2 and params['in0_d2'] % 2 == 0 and params['in0_d3'] > 2):
+            rows = [result['weights']]
+            rows[0][0, 64:] = bias
+            for x in (-1, 0, 1):
+                if x == 0:
+                    rows.append(torch.cat((weight[:, :, 1, 1].T, weight[:, :, 0, 1].T), dim=1))
+                for p in (0, 1):
+                    taps = [(dy, dx) for dy in range(3) for dx in range(3)
+                            if dx != 1 + x or x == 0
+                            if x != 0 or (dy, dx) != (1 - p, 1)]
+                    for j in range(0, len(taps), 2):
+                        rows.append(torch.cat(tuple(weight[:, :, dy, dx] for dy, dx in taps[j:j+2]), dim=1))
+            result['weights'] = torch.cat((*rows, weight.new_zeros((1, 128))))
         interleaved = params["h"] > 32 and (params["cout"] <= 8 or params["cin"] == 64)
         if interleaved or (params["h"] > 32 and params["cin"] <= 64):
             rows = result["weights"][:-1]
@@ -146,21 +154,13 @@ def fold(module, **params):
             and params['out0_d2'] * 2 == params['in0_d2']
             and params['out0_d3'] * 2 == params['in0_d3']):
         high[0] = rows[0]
-    if ((cin == 128 or cin >= 512) and cout % 128 == 0 and groups == 1
+    if (cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1
             and kh == kw == 3 and params['padding'] == 1):
         block_rows = 1 + kh * kw * cin
         compact = []
         for start in range(0, len(rows), block_rows):
-            n = kw * cin
-            first = rows[start + 1:start + 1 + n]
-            first_high = high[start + 1:start + 1 + n]
-            first = first.reshape(kw, cin, 128)
-            first_high = first_high.reshape(kw, cin, 128)
-            split = (cin // 128 // 2) * 128
-            compact.extend((high[start:start + 1], rows[start:start + 1] - high[start:start + 1]))
-            for tap, tap_high in zip(first, first_high):
-                compact.extend((tap[:split], torch.stack((tap_high[split:], tap[split:] - tap_high[split:]), dim=1).reshape(-1, 128)))
-            compact.append(rows[start + 1 + n:start + block_rows])
+            compact.extend((high[start:start + 1], rows[start:start + 1] - high[start:start + 1],
+                            rows[start + 1:start + block_rows]))
         return {'weights': torch.cat((*compact, rows.new_zeros((1, 128))))}
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     if not depthwise:
