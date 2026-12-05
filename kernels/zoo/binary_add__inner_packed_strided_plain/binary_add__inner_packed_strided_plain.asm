@@ -1,72 +1,35 @@
-{% set dense = (in0_d1 * in0_d2) % 128 == 0 %}
-{% set lane_span = 128 if dense else in0_d2 %}
-{% set paired = dense and out0_d0 * out0_d1 == 64 and out0_d2 % 2 == 0 and out0_d2 >= 6 and out0_d2 % 128 not in [2, 4] %}
-{% set row_step = out0_d0 * out0_d1 // 128 %}
-{% set pipeline = dense and (out0_d0 * out0_d1) % 128 == 0 %}
-{% macro advance_row() %}{% if row_step <= 127 %}INC LR6 {{ row_step }}{% else %}ADD LR6 LR6 {{ cr.step_row }}{% endif %}{% endmacro %}
-{% macro store(mask) %}
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+{% macro add(mask) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
-{% macro gather_lane(offset) %}
-    MULT.EE {{ offset }} CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 ;
+{% macro fast(mask, last) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if last %}; HALT{% else %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ cr.fast_limit }} fast_row{% endif %} ;;
 {% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-    SET LR13 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    INC LR13 128 ;;
-batch:
-    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
-// The row starts at flat storage offset a + A*b; c advances by A*B.
-origin:
-    BLT.S LR5 {{ cr.span }}.L row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; ADD LR4 LR4 {{ cr.span }}.H ; {% if out0_d0 > lane_span %}B origin ;{% endif %} ;;
-row:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.end_width }} ;;
-chunk:
-    BGE.S LR13 LR12 tail_chunk ; SET LR11 LR12 ;;
-    SET LR11 LR13 ; DEC LR12 128 ; B start_gather ;;
-tail_chunk:
-    SET LR12 CR0 ;;
-start_gather:
-// AGG sees the incremented destination; the branch sees the old cursor.
-{% if pipeline %}
-// Whole-row strides keep the source lane fixed. Bundle the next load
-// with each gather, peeling the last lane to avoid a speculative read.
-    LD.MULT R0 LR6 {{ cr.in0 }} ; DEC LR2 1 ; BEQ LR11 CR1 gather_last ;;
-    DEC LR11 3 ;;
-gather_next:
-    {{ gather_lane('LR7') }} {{ advance_row() }} ; LD.MULT R0 LR6 {{ cr.in0 }} ; BNE LR2 LR11 gather_next ;;
-gather_last:
-    {{ gather_lane('LR7') }} {{ advance_row() }} ;;
+{% if (out0_d1 % (128 // out0_d0) == 0 or out0_d1 <= (128 // out0_d0)) and out0_d2 * ((out0_d1 + (128 // out0_d0) - 1) // (128 // out0_d0)) > 1 %}
+{% set mask = 'CR15.L' if out0_d1 % (128 // out0_d0) == 0 else cr.tail ~ '.L' %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+fast_row:
+    {{ fast(mask, false) }}
+    {{ fast(mask, true) }}
 {% else %}
-    DEC LR2 1 ; DEC LR11 2 ;;
- gather:
-{% if (out0_d0 * out0_d1) % lane_span != 0 %}
-    BLT.S LR7 {{ cr.span }}.L locate ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-locate:
-{% endif %}
-{% if dense or in0_d2 <= 128 %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR9 LR7 ;;
+    SET LR1 CR0 ; INC LR2 128 ; SET LR3 {{ cr.width }} ;;
+loop:
+{% if out0_d1 % (128 // out0_d0) == 0 %}
+    {{ add('CR15.L') }}
+{% elif out0_d1 <= (128 // out0_d0) %}
+    {{ add(cr.tail ~ '.L') }}
 {% else %}
-    SET LR10 LR6 ; SET LR9 LR7 ;;
-physical_chunk:
-    BLT.S LR9 LR13 load ;;
-    INC LR10 1 ; DEC LR9 128 ; B physical_chunk ;;
-load:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    DEC LR3 1 ; BEQ LR3 CR1 last ;;
+    {{ add('CR15.L') }}
+    B next ;;
+last:
+    {{ add(cr.tail ~ '.L') }}
+    SET LR3 {{ cr.width }} ;;
+next:
 {% endif %}
-    {{ gather_lane('LR9') }} ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; BNE LR2 LR11 gather ;;
-{% endif %}
-    BEQ LR12 CR0 end_row ;;
-    {{ store('CR15.L') }}
-    B chunk ;;
-end_row:
-    {{ store(cr.tail ~ '.L') }}
-    DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
-    BNE LR15 CR0 origin ;;
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.dims }}.L batch ;;
+    BLT.S LR4 {{ cr.limit }} loop ;;
     HALT ;;
+{% endif %}
