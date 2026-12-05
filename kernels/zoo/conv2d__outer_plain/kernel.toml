@@ -14,7 +14,7 @@ default = 384
 type = "int"
 min = 1
 max = 1024
-default = 64
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -23,28 +23,26 @@ default = 1
 [params.h]
 type = "int"
 min = 8
-max = 512
-multiple_of = 8
-default = 8
+max = 128
+default = 16
 [params.w]
 type = "int"
 min = 8
 max = 128
-multiple_of = 8
-default = 8
+default = 16
 [params.kh]
 type = "int"
-min = 1
+min = 3
 max = 3
 default = 3
 [params.kw]
 type = "int"
-min = 1
+min = 3
 max = 3
 default = 3
 [params.padding]
 type = "int"
-min = 0
+min = 1
 max = 1
 default = 1
 [params.stride]
@@ -65,15 +63,13 @@ default = 384
 [params.in0_d2]
 type = "int"
 min = 8
-max = 512
-multiple_of = 8
-default = 8
+max = 128
+default = 16
 [params.in0_d3]
 type = "int"
 min = 8
 max = 128
-multiple_of = 8
-default = 8
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -83,7 +79,7 @@ default = 1
 type = "int"
 min = 1
 max = 1024
-default = 64
+default = 384
 [params.out0_d2]
 type = "int"
 min = 1
@@ -96,20 +92,27 @@ max = 130
 default = 8
 
 [derived]
-chunks = "ceil(in0_d1 / 128)"
+channels = "in0_d1"
+outputs = "out0_d1"
+width = "in0_d3"
+panels = "2 * ceil(in0_d1 / 128)"
+panel_count = "(in0_d1 - 1) % 128 + 1"
+full_count = "128"
+bound = "(in0_d1 - 1) * (1 - in0_d2 // 128) + panel_count * (in0_d2 // 128)"
+skip = "in0_d1 * (1 - in0_d2 // 128) + panels * (in0_d2 // 128)"
+output_last = "out0_d1 - 1"
+width_last = "out0_d3 - 1"
 full = "ds(128)"
-limit = "128"
-ends = "out0_d2 + 65536 * out0_d3"
-input_hw = "in0_d2 + 65536 * in0_d3"
+tail = "ds(out0_d2)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d3 * in0_d1", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["out0_d1 * (1 + kh * kw * chunks)", 128]
+shape = ["out0_d1", "1 + kh * kw * skip", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
@@ -117,17 +120,17 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-input_hw = "CR8"
-ends = "CR9"
-out0_d1 = "CR10"
-limit = "CR11"
+channels = "CR7"
+full_count = "CR8"
+width = "CR9"
+full = "CR10"
+tail = "CR11"
+bound = "CR12"
+output_last = "CR13"
+width_last = "CR14"
+skip = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 
 [cases.default]
-cin = 1
-in0_d1 = 1
-cout = 1
-out0_d1 = 1

@@ -49,20 +49,40 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 8, 8], [24576, 64, 8, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 8, 8])}
+    return {"out0": _out(op0, [1, 32, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     weight = module.weight
     cout, cin, kh, kw = weight.shape
-    chunks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, chunks * 128, kh, kw))
-    padded[:, :cin] = weight
-    rows = weight.new_zeros((cout, 1 + kh * kw * chunks, 128))
-    rows[:, 1:] = padded.reshape(cout, chunks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, kh * kw * chunks, 128)
-    if params.get("bias", False) and getattr(module, "bias", None) is not None:
-        rows[:, 0] = module.bias[:, None]
+    if params['in0_d2'] < 128:
+        h = params['in0_d2']
+        padding = params['padding']
+        rows = weight.new_zeros((cout, 1 + kh * kw * cin, 128))
+        if getattr(module, 'bias', None) is not None:
+            rows[:, 0, :] = module.bias[:, None]
+        for x in range(kw):
+            for y in range(kh):
+                start = 1 + (x * kh + y) * cin
+                lo = max(0, padding-y)
+                hi = min(h, h + padding-y)
+                rows[:, start:start+cin, lo:hi] = weight[:, :, y, x, None]
+        return {'weights': rows}
+    panels = (cin + 127) // 128
+    rows = weight.new_zeros((cout, 1 + 2 * kh * kw * panels, 128))
+    if getattr(module, 'bias', None) is not None:
+        rows[:, 0, :] = module.bias[:, None]
+    for x in range(kw):
+        for y in range(kh):
+            start = 1 + 2 * (x * kh + y) * panels
+            for panel in range(panels):
+                n = min(128, cin - panel * 128)
+                values = weight[:, panel*128:panel*128+n, y, x]
+                scale = torch.pow(2., torch.floor(torch.log2(values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30))) - 5)
+                hi = torch.sign(values) * torch.floor(values.abs() / scale + 0.5).clamp(max=63) * scale
+                rows[:, start + panel*2, :n] = hi
+                rows[:, start + panel*2+1, :n] = values - hi
     return {"weights": rows}
