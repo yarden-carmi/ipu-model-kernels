@@ -5,7 +5,7 @@ formats = ["e2"]
 [params.n]
 type = "int"
 min = 64
-max = 64
+max = 197
 default = 64
 [params.rows]
 type = "int"
