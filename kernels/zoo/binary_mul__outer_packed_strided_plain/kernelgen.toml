@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Keep the producer's packed pixel lanes through the view transpose so every row is full and no lane shuffle is needed."
+notes = "Keep packed input lanes in the output to avoid lane rearrangement and intermediate stores."
 [layout.in0]
 lanes = 0
 rows = [2, 1]

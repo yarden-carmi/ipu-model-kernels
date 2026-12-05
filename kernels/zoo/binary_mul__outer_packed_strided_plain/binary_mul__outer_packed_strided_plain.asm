@@ -8,12 +8,12 @@
     INC LR2 128 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     DEC LR10 1 ; DEC LR11 1 ;;
 channel:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ;;
     LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ;;
     LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR11 1 ; BLT.S {{ cr.pixel_end }} LR12 tail ;;
-pixel:
-    {{ affine('LD.MULT R0 LR11 ' ~ cr.in0 ~ ' ; INC LR11 1', 'INC LR12 1 ; BLT.S LR12 ' ~ cr.pixel_end ~ ' pixel') }}
-tail:
+    LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR11 1 ;;
+{% for i in range(7) %}
+    {{ affine('LD.MULT R0 LR11 ' ~ cr.in0 ~ ' ; INC LR11 1', '') }}
+{% endfor %}
     {{ affine('', 'INC LR6 1 ; BLT.S LR6 ' ~ cr.channel_end ~ ' channel') }}
     HALT ;;
