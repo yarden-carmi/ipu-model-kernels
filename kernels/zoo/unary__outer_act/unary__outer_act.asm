@@ -1,77 +1,30 @@
-{% macro lut(offset) %}
-{% for segment in range(5) %}
-    {% if not loop.first %}INC {{ offset }} 1 ;;{% endif %}
-    LD.LUT {{ segment }} CR0 {{ offset }} ;;
-{% endfor %}
-{% endmacro %}
-{% macro reciprocal(scale, slot) %}
-    MULT.EE LR0 {{ scale }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.width }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} ;;
-{% endmacro %}
-{% macro product(scalar, acc, qf=cr.qf_in0, index='LR15') %}
-    MULT.RC.VE {{ index }} {{ scalar }} 0 LR0 {{ cr.width }}.L {{ qf }}.L ; ACC.{{ acc }}
-{% endmacro %}
-{% macro save(act, slot) %}
-    ; ACTIVATE.QUANTIZE {{ act }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.s0 }} {{ slot }}
-{% endmacro %}
-{% macro boost(acc, slot, cap=false) %}
-    {{ product('LR0', acc) }} ;;
-    {% if cap %} MULT.EE LR3 {{ cr.base_cap }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;; {% endif %}
-    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} {% if cap %}; LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0 {% endif %};;
-{% endmacro %}
-{% macro merge(acc, slot, reload=false) %}
-    {{ product('CR1', acc, cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
-    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} {% if reload %}; LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 {% endif %};;
-{% endmacro %}
-    {{ lut('LR2') }}
-    INC LR3 128 ; INC LR4 1 ; INC LR8 5 ;;
-    INC LR5 2 ; INC LR6 3 ; INC LR7 4 ; MULT.EE LR0 CR0 0 LR0 {{ cr.width }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.width }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
-    ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
-    ADD LR15 LR10 LR3 ; INC LR12 6 ;;
-    {{ lut('LR13') }}
-    SET LR13 CR0 ;;
-    INC LR13 7 ;;
-{% if out0_d1 > 2048 %}
-    SET LR2 LR11 ;;
-{% endif %}
-
-{% macro row(half) %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
-    {{ product('LR0', 'ADD.FIRST') }} {{ save('identity', 'LR7') }} ; LD.MULT R0 LR0 {{ cr.s0 }} ;;
-    {{ boost('ADD.FIRST', 'LR6') }}
-    {{ boost('SUB.FIRST', 'LR5', true) }}
-    {{ merge('ADD.FIRST', 'LR5') }}
-    {{ merge('SUB.FIRST', 'LR6', true) }}
-    {{ product(cr.two, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
-    {{ product(cr.two, 'SUB', cr.qf_out0, 'LR10') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
-    {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ cr.width }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
-    INC LR1 1 ;;
-{% endmacro %}
-
-pixel:
-    LD.MULT R0 LR9 {{ cr.in1 }} ;;
-    {{ reciprocal(cr.two, 'LR4') }}
-    {{ reciprocal(cr.factor, 'LR0') }}
-    {# Only exact zeros leave the boosted reciprocal above the threshold. #}
-    LD.MULT R0 LR0 {{ cr.s0 }} ;;
-{% for slot, acc in [('LR12', 'ADD.FIRST'), ('LR13', 'SUB.FIRST')] %}
-    MULT.EE LR0 CR1 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.{{ acc }} ;;
-    MULT.EE LR3 {{ cr.zero_threshold }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.width }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} ;;
-{% endfor %}
-    LD.MULT R0 LR12 {{ cr.s0 }} ;;
-    MULT.EE LR0 {{ cr.factor }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.s0 }} ;;
-    MULT.EE LR0 {{ cr.factor }} 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.width }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR12 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
-{% set chunks = (out0_d1 + 127) // 128 %}
-{% if chunks <= 16 %}
-{% for chunk in range(chunks) %}
-    {{ row('H' if loop.last else 'L') }}
-{% endfor %}
-{% else %}
-    ADD LR11 LR1 LR2 ;;
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR13 CR0 ;;
+    DEC LR13 1 ;;
 channel:
-    {{ row('L') }}
-    BLT.S LR1 LR11 channel ;;
-    {{ row('H') }}
-{% endif %}
-    INC LR9 1 ;;
-    BLT.S LR9 LR14 pixel ;;
+    SET LR10 LR8 ; SET LR15 CR0 ;;
+batch:
+    SET LR11 CR0 ;;
+width:
+    ADD LR12 LR10 LR11 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR14 CR0 ;;
+    LD.MULT R0 LR12 {{ cr.in0 }} ;;
+height:
+    MULT.EE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR12 LR12 {{ cr.width }} ; INC LR14 1 ; BEQ LR14 {{ cr.height_last }} height_done ;;
+    ADDBI LRD2 1 ; LD.MULT R0 LR12 {{ cr.in0 }} ; B height ;;
+height_done:
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR11 1 ; INC LR13 1 ;;
+    BLT.S LR11 {{ cr.width }} width ;;
+    ADD LR10 LR10 {{ cr.batchstep }} ; INC LR15 1 ;;
+    BLT.S LR15 {{ cr.batches }} batch ;;
+    INC LR9 1 ; INC LR4 1 ;;
+    BLT.S LR4 {{ cr.channels }} check_chunk ;;
     HALT ;;
+check_chunk:
+    {% if in0_d1 > 128 %}
+    {% set unused = 0 %}
+    SET LR1 LR9 ; INC LR1 -128 ;;
+    BLT.S LR1 CR0 channel ;;
+    SET LR9 CR0 ; ADD LR8 LR8 {{ cr.chunkstep }} ;;
+    {% endif %}
+    B channel ;;
