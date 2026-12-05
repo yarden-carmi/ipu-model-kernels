@@ -94,38 +94,27 @@ candidate = "max(1, 128 // in0_d3)"
 pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
 chunks = "ceil(in0_d3 / 128)"
 tiles = "in0_d2 // pack * chunks"
-input_size = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
-taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
-direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
-weight_parts = "2 - dense"
-wide_pack = "(1 - min(1, (in0_d3 - 112) * (in0_d3 - 112))) * (1 - min(1, (cin - 64) * (cin - 64))) * (1 - min(1, in0_d2 % 8 + max(0, in0_d2 - 120) + max(0, cout - 85)))"
-weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
-weight_size = "weight_base * (1 + direct) - 6 * cout * wide_pack"
-full = "ds(128) + 65536 * ds((pack * in0_d3 - 1) % 128 + 1)"
-scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
-input_rows = "input_size - direct * (tiles + 1)"
-weight_rows = "weight_base - direct"
-parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
-panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
-tile_ds = "tiles + 65536 * wide_pack * ds(96)"
-input_ds = "input_rows + 65536 * wide_pack * ds(80)"
-weight_ds = "weight_rows + 65536 * wide_pack * ds(64)"
-part_ds = "parts + 65536 * wide_pack * ds(48)"
-panel_ds = "panels + 65536 * wide_pack * ds(32)"
-reshape_ds = "50462720 + ds(16)"
+input_rows = "cin * tiles"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
+partitioned = "dense * min(1, in0_d3 // 16)"
+taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
+parts = "2 - dense"
+weight_rows = "cout * (2 + parts * ceil(taps / 128))"
+full = "ds(128)"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
+panels = "taps // 128"
 
 [inputs.in0]
-shape = ["input_size", 128]
+shape = ["input_rows", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_size", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense)) + 7 * wide_pack", 128]
+shape = ["1 + chunks * (taps // cin)", 128]
 range = [0, 1]
 [scratch.patches]
-shape = ["scratch_rows + wide_pack * (3 * cin + 4 * cout + 2)", 128]
+shape = ["taps", 128]
 [outputs.out0]
 shape = ["cout * tiles", 128]
 
@@ -138,11 +127,11 @@ patches = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
-reshape_ds = "CR10"
-tile_ds = "CR11"
-input_ds = "CR12"
-weight_ds = "CR13"
-part_ds = "CR14"
-panel_ds = "CR15"
+tail = "CR10"
+tiles = "CR11"
+input_rows = "CR12"
+weight_rows = "CR13"
+parts = "CR14"
+panels = "CR15"
 
 [cases.default]
