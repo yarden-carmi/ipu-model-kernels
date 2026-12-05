@@ -129,9 +129,9 @@ dw2_lane_{{part}}:
     {% if dx == 0 %}BEQ LR6 CR0 dw2_skip_{{part}}_{{tap}} ;;{% endif %}
     {% if dx == 2 and (out0_d3 - 1) * stride + 1 >= in0_d3 %}BEQ LR6 LR14 dw2_skip_{{part}}_{{tap}} ;;{% endif %}
     SET LR9 LR11 ; SET LR10 LR5 ;;
-    {{ offset('LR9', 2 + tap * 2) }}
-    {{ offset('LR10', (dy - 1) * in0_d3 + dx - 1) }}
-    LD.MULT R0 LR10 {{ cr.in0 }} ;; LD.MULT.CYCLIC LR9 {{ cr.weights }} LR0 ;;
+    {% set delta = (dy - 1) * in0_d3 + dx - 1 %}
+    INC LR9 {{ 2 + tap * 2 }}{% if delta %} ; {{ 'INC' if delta > 0 else 'DEC' }} LR10 {{ delta | abs }}{% endif %} ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 LR2 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ cr.full }}.H ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 LR2 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ cr.full }}.H ;;
 dw2_skip_{{part}}_{{tap}}:
