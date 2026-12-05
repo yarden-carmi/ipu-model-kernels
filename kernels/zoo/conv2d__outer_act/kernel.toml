@@ -35,24 +35,20 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
-min = 1
-max = 2
-default = 1
+choices = [1, 2]
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -85,47 +81,40 @@ default = 128
 type = "int"
 min = 1
 max = 224
-default = 28
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 128
+default = 14
 
 [derived]
-ih = "in0_d2"
-iw = "in0_d3"
-ib = "ceil(cin / 128)"
-wrows = "cout * (2 + 2 * kh * kw * ib)"
+ib = "ceil(in0_d1 / 128)"
+wr = "cout * (2 + 18 * ib)"
 full = "ds(128)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-zero = "ds(0)"
-endx = "out0_d3 * stride - padding"
-endy = "out0_d2 * stride - padding"
+out_ds = "ds(out0_d3)"
+x_last = "out0_d3 - 1"
+y_last = "out0_d2 - 1"
+c_last = "out0_d1 - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wrows + 1", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128) + 1", 128]
-
+shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
-out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
-zero = "CR9"
-iw = "CR10"
-kh = "CR11"
-kw = "CR12"
-endx = "CR13"
-endy = "CR14"
-wrows = "CR15"
+out_ds = "CR8"
+x_last = "CR9"
+y_last = "CR10"
+c_last = "CR11"
+out0 = "CR14"
 
 [cases.default]
