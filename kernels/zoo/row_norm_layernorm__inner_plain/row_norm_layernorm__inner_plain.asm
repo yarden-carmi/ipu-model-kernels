@@ -2,7 +2,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and rows <= 128 and channels % 128 == 0 %}
+{% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and (rows <= 128 or rows == 256) and channels % 128 == 0 %}
 {% macro at(reg,n) %}
  SET {{ reg }} CR0 ;;
  {% if n %}INC {{ reg }} {{ n }} ;;{% endif %}
@@ -46,6 +46,17 @@
 {% endmacro %}
 {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+{% endmacro %}
+{% macro next_tile() %}
+  SET LR2 LR13 ; SET LR15 CR0 ; SET LR14 CR0 ;;
+  INC LR15 32 ; INC LR14 9 ;;
+  SET LR0 CR0 ; SET LR3 CR0 ;;
+  INC LR3 128 ; SET LR4 CR0 ;;
+  INC LR4 128 ; SET LR8 CR0 ;;
+  INC LR4 128 ; INC LR8 128 ;;
+  INC LR8 128 ;;
+  INC LR8 128 ;;
+  BLT.S LR2 LR12 row_loop ;;
 {% endmacro %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
@@ -269,13 +280,22 @@ transpose_setup:
     {% if byte %}INC {{ reg }} {{ byte }} ;;{% endif %}
   {% endfor %}
   {% endmacro %}
-  SET LR0 CR0 ; SET LR13 CR0 ; SET LR7 {{ cr.K }} ;;
+  SET LR0 CR0 ; SET LR7 {{ cr.K }} ;;
+  {% if rows > 128 %}
+  SET LR13 CR0 ; BEQ LR2 LR12 blocked_second_tile ;;
+  B blocked_tile_selected ;;
+blocked_second_tile:
+  INC LR13 1 ;;
+blocked_tile_selected:
+  SET LR12 {{ cr.K }} ;;
+  {% for i in range(7) %}ADD LR12 LR12 LR12 ;;{% endfor %}
+  {% else %}SET LR13 CR0 ;;{% endif %}
   ADD LR7 LR7 LR7 ;;
   SET LR5 LR7 ;;
   INC LR5 32 ; ADD LR6 LR12 LR12 ;;
   ADD LR6 LR6 LR5 ;;
   ADD LR12 LR6 CR0 ;;
-  INC LR12 {{ rows // 4 - 1 }} ;;
+  INC LR12 {{ [rows,128] | min // 4 - 1 }} ;;
   {{ pattern('LR10', [3,2,1,0]) }}
   {{ pattern('LR11', [7,6,5,4]) }}
   {% for i in range(4) %}ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;{% endfor %}
@@ -300,7 +320,7 @@ blocked_pack:
   DEC LR14 1 ; BLT.S LR4 LR12 blocked_pack ;;
 
   SET LR8 CR0 ; SET LR15 LR13 ;;
-  INC LR15 7 ;;
+  INC LR15 {{ 14 if rows > 128 else 7 }} ;;
 blocked_channel:
   SET LR1 LR6 ; SET LR14 LR8 ; SET LR9 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ;;
@@ -311,10 +331,19 @@ blocked_unpack:
   MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; BLT.S LR1 LR12 blocked_next_rows{% endif %} ;;
   {% endfor %}
   ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
-  INC LR13 1 ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
+  INC LR13 {{ 2 if rows > 128 else 1 }} ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
   ADDBI LRD2 8 ;;
   BGE.S LR3 CR0 blocked_group ;;
-  INC LR5 2 ; BLT.S LR13 {{ cr.channels }} blocked_chunk ;;
+  {% if rows > 128 %}SET LR14 {{ cr.channels }} ;; ADD LR14 LR14 LR14 ;;{% endif %}
+  INC LR5 2 ; {% if rows > 128 %}BLT.S LR13 LR14 blocked_chunk{% else %}BLT.S LR13 {{ cr.channels }} blocked_chunk{% endif %} ;;
+  {% if rows > 128 %}
+  BNE LR13 LR14 blocked_done ;;
+  SET LR12 {{ cr.K }} ; SET LR13 CR0 ; SET LR2 CR0 ;;
+  {% for i in range(8) %}ADD LR12 LR12 LR12 ;;{% endfor %}
+  {% for i in range(7) %}{% if loop.first %}SET LR13 {{ cr.K }} ;;{% endif %}ADD LR13 LR13 LR13 ;;{% endfor %}
+  {{ next_tile() }}
+blocked_done:
+  {% endif %}
   HALT ;;
 blocked_next_rows:
   DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; B blocked_unpack ;;
@@ -355,14 +384,6 @@ transpose_row:
 transpose_next:
  BLT.S LR3 {{ cr.channels }} transpose_channel ;;
  ADD LR13 LR13 LR9 ;;
- SET LR2 LR13 ; SET LR15 CR0 ; SET LR14 CR0 ;;
- INC LR15 32 ; INC LR14 9 ;;
- SET LR0 CR0 ; SET LR3 CR0 ;;
- INC LR3 128 ; SET LR4 CR0 ;;
- INC LR4 128 ; SET LR8 CR0 ;;
- INC LR4 128 ; INC LR8 128 ;;
- INC LR8 128 ;;
- INC LR8 128 ;;
- BLT.S LR2 LR12 row_loop ;;
+  {{ next_tile() }}
   HALT ;;
 {% endif %}
