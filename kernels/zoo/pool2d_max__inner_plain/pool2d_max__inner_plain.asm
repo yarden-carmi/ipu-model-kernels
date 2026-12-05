@@ -1,14 +1,14 @@
 {% macro vec(idx='LR0') %}MULT.RC.VE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L{% endmacro %}
 {% macro store(base, ptr, ds=cr.full, qf=cr.qf_in0, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }}.L {{ qf }}.L {{ base }} {{ ptr }}{% endmacro %}
 {% macro output() %}{{ store(cr.out0, 'LR15', cr.channel_valid, cr.qf_out0, act_out0 | default('identity')) }}{% endmacro %}
-{% if in0_d1 == 64 %}
+{% if in0_d1 == 64 and in0_d3 <= 128 %}
 {# Pool pairs of channels and pack their even lanes in one scratch row. #}
 {% macro pool(ptr, extra='') %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     {{ vec() }} ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ;;
     {{ vec('LR4') }} ; ACC.MAX ;;
     {{ vec('LR3') }} ; ACC.MAX ; ADD LR1 LR1 LR14 ; ADD LR2 LR2 LR14 ;;
-    {{ vec('LR5') }} ; ACC.MAX ; {{ store(cr.stage, ptr, cr.wide) }}{{ extra }} ;;
+    {{ vec('LR5') }} ; ACC.MAX ; {{ store(cr.stage, ptr, cr.full) }}{{ extra }} ;;
 {% endmacro %}
 {# Trade the lowest pixel lane bit for the lowest channel row bit.
    The last prefetch lands in scratch padding and is not consumed. #}
@@ -73,18 +73,26 @@ fallback_batch:
 fallback_y:
     SET LR11 CR0 ; SET LR12 CR0 ;;
 fallback_x:
-    SET LR1 LR6 ; ADD LR2 LR6 CR1 ; SET LR9 CR0 ;;
+    SET LR1 LR6 ; ADD LR2 LR6 {{ cr.row_step }} ; SET LR9 CR0 ;;
     SET LR4 LR11 ; ADD LR5 LR11 CR1 ; ADD LR8 LR11 {{ cr.slot128 }} ;;
-    ADD LR3 LR8 CR1 ;;
+    ADD LR3 LR8 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 fallback_channel:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
 {% for idx in ['LR4', 'LR5', 'LR8', 'LR3'] %}
     MULT.EE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR9 {{ cr.full }}.L{% if loop.first %} ; LD.MULT R1 LR2 {{ cr.in0 }} ; ADD LR1 LR1 LR14{% elif loop.last %} ; ADD LR2 LR2 LR14{% endif %} ;;
 {% endfor %}
-    INC LR9 1 ; BLT.S LR9 LR7 fallback_channel ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR9 1 ; BLT.S LR9 LR7 fallback_channel ;;
     {{ output() }} ; INC LR15 1 ; INC LR11 2 ; INC LR12 1 ;;
+{% if in0_d3 > 128 %}
+    BLT.S LR11 {{ cr.slot128 }} fallback_no_wrap ;;
+    SET LR11 CR0 ; INC LR6 1 ;;
+fallback_no_wrap:
+{% endif %}
     BLT.S LR12 {{ cr.width }} fallback_x ;;
-    INC LR6 2 ; INC LR10 1 ;;
+{% if in0_d3 > 128 %}
+    DEC LR6 1 ;;
+{% endif %}
+    ADD LR6 LR6 {{ cr.row_step }} ; INC LR10 1 ;;
+    ADD LR6 LR6 {{ cr.row_step }} ;;
     BLT.S LR10 {{ cr.out0_d2 }} fallback_y ;;
     ADD LR13 LR13 {{ cr.batch_rows }} ; BLT.S LR15 {{ cr.output_rows }} fallback_batch ;;
     HALT ;;

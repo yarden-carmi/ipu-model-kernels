@@ -11,13 +11,13 @@ default = 64
 [params.h]
 type = "int"
 min = 1
-max = 128
+max = 224
 default = 112
 
 [params.w]
 type = "int"
 min = 1
-max = 128
+max = 224
 default = 112
 
 [params.k]
@@ -65,7 +65,7 @@ default = 112
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 256
 default = 112
 
 [params.out0_d0]
@@ -93,7 +93,7 @@ max = 128
 default = 56
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 
 [outputs.out0]
@@ -111,7 +111,9 @@ wide = "ds(min(128, 2 * out0_d3 - 1))"
 channel_last = "out0_d1 - 1"
 channel_valid = "ds(out0_d1)"
 width = "out0_d3"
-batch_rows = "in0_d1 * in0_d2"
+batch_rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+channel_rows = "in0_d2 * ceil(in0_d3 / 128)"
+row_step = "ceil(in0_d3 / 128)"
 output_rows = "out0_d0 * out0_d2 * out0_d3 - 1"
 full = "ds(128)"
 
@@ -120,7 +122,7 @@ in0 = "CR2"
 out0 = "CR3"
 batch_rows = "CR4"
 pooled = "CR6"
-in0_d2 = "LR14"
+channel_rows = "LR14"
 output_rows = "CR5"
 channel_valid = "CR10"
 slot128 = "CR11"
@@ -130,7 +132,7 @@ qf_out0 = "CR15"
 out0_d2 = "CR12"
 width = "CR7"
 stage = "CR8"
-wide = "CR9"
+row_step = "CR9"
 channel_last = "LR7"
 
 [cases.default]
