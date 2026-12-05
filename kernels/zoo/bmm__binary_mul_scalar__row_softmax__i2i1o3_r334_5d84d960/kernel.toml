@@ -25,7 +25,8 @@ dsfull = "ds(128)+65536*ds((n-1)%128+1)"
 features = "out0_d1*k"
 agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
 bgap = "(min(1,in1_d0-1)*in1_d2-features)*tiles"
-fast_k = "64*(1-min(1,n%128))"
+fast_k = "(32+32*min(1,k//64)+64*min(1,k//128))*(1-min(1,min(n%128,tiles-1)+in0_d0-1+in1_d0-1))"
+key_step = "k*tiles"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "arows*128"]
@@ -49,6 +50,7 @@ dsfull = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
+key_step = "CR14"
 out0_d1 = "CR15"
 agap = "LR14"
 bgap = "LR13"

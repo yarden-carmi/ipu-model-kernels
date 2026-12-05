@@ -33,7 +33,7 @@ normalized_{{ target }}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; BEQ {{ cr.k }} LR10 fast_head ;;
+    SET LR6 CR0 ; BEQ {{ cr.k }} LR10 fast_start ;;
 head:
     SET LR7 LR1 ; SET LR8 CR0 ;;
 row:
@@ -63,25 +63,37 @@ full:
     INC LR4 1 ;;
     B tile ;;
 
-{# A 64-wide head never spans A rows. Keep the A load resident across
-   full output tiles and pipeline the B load with the preceding MAC. #}
+{# Tile-major traversal pins the first two keys and overlaps the next
+   query load with the final multiply and store. #}
+{% macro fast_mac(slot, first=false) -%}
+    MULT.RC.VE {{ slot }} {{ 'LR2' if first else 'LR15' }} 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{%- endmacro %}
+fast_start:
+    SET LR11 CR0 ; SET LR13 CR0 ; SET LR6 {{ cr.k }} ;;
+    INC LR11 128 ; INC LR13 128 ; DEC LR6 4 ;;
+    INC LR13 128 ; SET LR3 {{ cr.tiles }} ;;
 fast_head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
-fast_row:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
+    SET LR10 CR0 ; INC LR5 1 ;;
 fast_tile:
-    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ;;
-    DEC LR9 1 ; DEC LR12 2 ; {{ load_b() }} ;;
-    {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ;;
+    ADD LR9 LR3 LR10 ; SET LR7 LR1 ; SET LR8 {{ cr.m }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR11 ; SUB LR9 LR9 {{ cr.tiles }} ; ADD LR14 LR4 LR10 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR13 ; ADD LR9 LR9 {{ cr.tiles }} ; SUB LR14 LR14 {{ cr.tiles }} ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+fast_row:
+    {{ fast_mac('LR11', true) }} SET LR15 LR2 ; ADD LR9 LR3 LR10 ; SET LR12 LR6 ;;
+    {{ fast_mac('LR13') }} {{ load_b() }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ;;
 fast_reduce:
-    {{ mac() }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 1 ; BGT.S LR12 CR1 fast_reduce ;;
-    {{ mac() }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
-    {{ store('L') }}
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
-    BLT.S LR8 {{ cr.m }} fast_row ;;
-    {{ next_head('fast_head') }}
-fast_more:
-    {{ store('L') }}
-    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+    {{ fast_mac('LR0') }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 1 ; BGT.S LR12 CR1 fast_reduce ;;
+    {{ fast_mac('LR0') }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR8 1 ; BEQ LR8 CR1 fast_last ;;
+{% macro fast_store() -%}
+    {{ fast_mac('LR0') }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;
+{%- endmacro %}
+    {{ fast_store() }} LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR7 LR7 {{ cr.arows }} ; ADD LR14 LR14 {{ cr.tiles }} ; INC LR15 1 ; B fast_row ;;
+fast_last:
+    {{ fast_store() }} ADD LR14 LR14 {{ cr.tiles }} ; INC LR10 1 ; INC LR15 1 ;;
+    BLT.S LR10 {{ cr.tiles }} fast_tile ;;
+    ADD LR3 LR3 {{ cr.key_step }} ; ADD LR2 LR2 {{ cr.k }} ; BEQ LR5 {{ cr.b }} done ;;
+    ADD LR4 LR14 CR1 ; BLT.S LR2 LR11 fast_head ;;
+    DEC LR2 128 ; INC LR1 1 ; B fast_head ;;
 done:
     HALT ;;
