@@ -1,45 +1,47 @@
-// out row k = 3*d1 + c holds out[d1, 128c + l] for lane l.
-// in0 is flat storage: element (d1, d2) is flat e = d1 + 1500*d2 = 128*R + Q, so
-// out[d1, 128c+l] = in0 row R, lane Q with (R, Q) = (1500c + d1>>7 + 11l + carries, ...).
-// Each output lane is gathered as x_l * e_l (e_l = identity row l, fold()), accumulated over l.
-    SET LR13 CR14 ;;
-    SET LR12 CR0 ;;
-    INC LR12 1 ;;
-    INC LR12 1 ;;
-    INC LR12 1 ;;
-    SET LR3 LR12 ;;
-row:
-    LD.MULT.CYCLIC LR1 CR3 LR13 ;;
-    SET LR7 LR4 ; SET LR8 LR5 ;;
-    SET LR9 CR0 ;;
-    MULT.RC.VE LR0 CR0 0 LR0 CR15.L CR5.L ; ACC.ADD.FIRST ;;
-lloop:
-    LD.MULT R0 LR7 CR2 ;;
-    LD.MULT.CYCLIC LR9 CR10 LR0 ;;
-    MULT.RC.VE LR0 LR8 0 LR0 CR15.L CR5.L ; ACC.ADD ;;
-    ADD LR8 LR8 CR12 ; ADD LR7 LR7 CR13 ; INC LR9 1 ;;
-    BLT.S LR8 CR14 l_nc ;;
-    SUB LR8 LR8 CR14 ; INC LR7 1 ;;
-l_nc:
-    BNE LR9 CR14 lloop ;;
-    MULT.RC.VE LR13 CR1 0 LR0 CR15.L CR6.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE identity CR15.L CR7.L CR4 LR1 ;;
-    INC LR1 1 ; DEC LR3 1 ;;
-    BNE LR3 CR0 same ;;
-    SET LR3 LR12 ; INC LR2 1 ; INC LR5 1 ;;
-    BLT.S LR5 CR14 g_nc ;;
-    SUB LR5 LR5 CR14 ; INC LR6 1 ;;
-g_nc:
-    SET LR4 LR6 ;;
-    BNE LR2 CR11 row ;;
-    B pad ;;
-same:
-    ADD LR4 LR4 CR11 ;;
-    B row ;;
+{#
+  Element gather: in0 is read in its stored (pack d1) order. For output row (d1, c), lane j takes
+  raw element q = d1 + S*(128c + j): row q // 128, lane q % 128. Each step adds S: the row by sq (+1 on a
+  lane carry) and the lane by sr (-128 on a carry). The carry is a branch on the lane before the step.
+  Words per element: M (multiply + gather lane j of row j, next lane update branch) and U (advance the row
+  and lane, load row j+1).
+#}
+{% macro row(c) %}
+    SET LR1 LR5 ; SET LR2 LR6 ; SET LR3 CR0 ;;
+{% for i in range(c) %}
+    ADD LR1 LR1 {{ cr.S }} ;;
+{% endfor %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; B M{{ c }} ;;
+Ua{{ c }}:
+    ADD LR2 LR2 {{ cr.sr }} ; INC LR3 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BGE.S LR3 LR9 Mlast{{ c }} ;;
+M{{ c }}:
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.sq }} ; BLT.S LR2 LR7 Ua{{ c }} ;;
+Ub{{ c }}:
+    INC LR1 1 ; SUB LR2 LR2 LR7 ; INC LR3 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR3 LR9 M{{ c }} ;;
+Mlast{{ c }}:
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ;;
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+{% endmacro %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 {{ cr.lane }} ;;
+    SUB LR7 LR7 {{ cr.sr }} ; SET LR8 CR0 ;;
+    INC LR9 126 ;;
+d1_loop:
+{% for c in range(out0_d2 // 128) %}
+    {{ row(c) }}
+{% endfor %}
+    INC LR6 1 ;;
+    BLT.S LR6 {{ cr.lane }} d1_next ;;
+    SET LR6 CR0 ; INC LR5 1 ;;
+d1_next:
+    INC LR8 1 ;;
+    BLT.S LR8 {{ cr.S }} d1_loop ;;
+    BGE.S LR4 {{ cr.padlim }} done ;;
 pad:
-    BNE LR1 CR8 pad_do ;;
+    ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+    BLT.S LR4 {{ cr.padlim }} pad ;;
+done:
     HALT ;;
-pad_do:
-    ACTIVATE.QUANTIZE identity CR9.L CR7.L CR4 LR1 ;;
-    INC LR1 1 ;;
-    B pad ;;
