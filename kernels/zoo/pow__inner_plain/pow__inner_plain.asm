@@ -17,14 +17,6 @@ LD.MULT R0 LR1 {{ cr.in0 }} ;;
 LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endmacro %}
-{% if numel != 1 %}
-SET LR0 CR0 ; SET LR1 CR0 ;;
-chunk_loop:
-{{ square('CR15.L') }}
-INC LR1 1 ;;
-BLT.S LR1 {{ cr.rows }} chunk_loop ;;
-HALT ;;
-{% else %}
 SET LR0 CR0;;
 LD.LUT 0 {{ cr.lut_rsqrt }} LR0;;
 INC LR0 1;;
@@ -55,4 +47,3 @@ INC LR1 1;;
 BLT.S LR1 {{ cr.rows }} row_loop;;
 {% endif %}
 HALT;;
-{% endif %}
