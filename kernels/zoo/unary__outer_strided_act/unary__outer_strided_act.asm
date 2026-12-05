@@ -24,6 +24,43 @@
 {% endfor %}
 {% endmacro %}
 
+{# Exchange the bottom lane bit with one bit of the pixel-group row index.
+   Each output combines the selected 64 lanes from two input rows. #}
+{% macro exchange(g, distance, src, dst) %}
+    SET LR1 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    INC LR1 {{ dst + g }} ; INC LR5 {{ dst + g + distance }} ; INC LR6 {{ dst + g + distance }} ;;
+    SET LR2 CR0 ; SET LR3 CR0 ;;
+    INC LR2 {{ src + g }} ; INC LR3 {{ src + g + distance }} ; LD.MULT R0 LR2 {{ cr.tiles }} ;;
+exchange_{{ distance }}_{{ g }}:
+{% for odd in range(2) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.batch_and_tile }}.H ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR4 ; SET LR4 CR0 ; LD.MULT R0 LR3 {{ cr.tiles }}{% if odd %} ; INC LR1 1{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.batch_and_tile }}.H ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR4 ; INC LR4 2 ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.batch_and_tile }}.H {{ cr.tiles }} {{ 'LR6' if odd else 'LR1' }}
+    {%- if not odd %} ; LD.MULT R0 LR2 {{ cr.tiles }}{% else %} ; INC LR2 1{% endif %} ;;
+{% endfor %}
+    INC LR3 1 ; INC LR6 1 ; LD.MULT R0 LR2 {{ cr.tiles }} ; BLT.S LR1 LR5 exchange_{{ distance }}_{{ g }} ;;
+{% endmacro %}
+
+{% macro store_pair(p) %}
+    SET LR1 CR0 ; SET LR6 CR0 ; SET LR10 LR11 ;;
+    INC LR1 {{ 128 + p }} ; INC LR6 {{ 192 + p }} ; LD.MULT R0 LR1 {{ cr.tiles }} ;;
+    SET LR5 CR0 ;;
+    INC LR5 {{ 176 + p }} ;;
+store_pair_{{ p }}:
+{% for odd in range(2) %}
+    MULT.VE LR0 {{ cr.tile_down }} 0 LR0 {{ cr.active }}.L {{ cr.batch_and_tile }}.H ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR4 ; SET LR4 CR0 ; LD.MULT R0 LR6 {{ cr.tiles }}{% if odd %} ; ADD LR10 LR10 LR2{% endif %} ;;
+    MULT.VE LR0 {{ cr.tile_down }} 0 LR0 {{ cr.active }}.L {{ cr.batch_and_tile }}.H ; ACC.STRIDE 64 {{ 'on_inv' if odd else 'on' }} off LR4 ; INC LR4 2 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ 'LR7' if odd else 'LR10' }}
+    {%- if not odd %} ; ADD LR7 LR10 LR3 ; LD.MULT R0 LR1 {{ cr.tiles }}{% else %} ; INC LR1 16 ; INC LR6 16 ; LD.MULT R0 LR1 {{ cr.tiles }} ; BLT.S LR1 LR5 store_pair_{{ p }}{% endif %} ;;
+{% endfor %}
+{% if p % 4 != 3 %}
+    ADD LR11 LR11 {{ cr.chunks }}.H ;;
+{% elif p != 15 %}
+    ADD LR11 LR11 LR3 ;;
+    ADD LR11 LR11 LR3 ;;
+    SUB LR11 LR11 LR2 ;;
+    ADD LR11 LR11 {{ cr.chunks }}.H ;;
+{% endif %}
+{% endmacro %}
+
 {% macro transpose_pixel(tile, i) %}
     MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; ADD LR6 LR6 {{ cr.chunks }}.L
     {%- if i != 0 %} ; ADDBI LRD4 1{% endif %}
@@ -117,8 +154,8 @@ pack_groups:
 {% endfor %}
 pack_groups_last:
     {{ pack_four(16, 'on_inv', 'on_inv', cr.tiles, 'INC LR6 4', ' ; SET LR1 CR0 ; SET LR6 LR11') }}
-    INC LR1 128 ;;
 {% endif %}
+{% if in0_d1 == 64 %}
 join_phase:
 {# Unroll the eight channels: each row load feeds two eight-lane reshapes. #}
     SET LR2 {{ cr.stride_lo }} ; SET LR3 {{ cr.stride_hi }} ; SET LR4 {{ cr.linear_lo }} ; LD.MULT R0 LR1 {{ cr.tiles }} ;;
@@ -127,6 +164,17 @@ join_phase:
     ADD LR6 LR6 {{ cr.chunks }}.H ; SET LR3 CR0 ;;
     INC LR3 {{ 136 if in0_d1 == 64 else 144 }} ; BNE LR7 CR0 join_phase ;;
     ADD LR6 LR10 {{ cr.chunks }}.H ; BLT.S LR1 LR3 join_phase ;;
+{% else %}
+{% for g in range(0, 128, 32) %}{{ exchange(g, 16, 128, 0) }}{% endfor %}
+{% for g in range(0, 128, 64) %}{{ exchange(g, 32, 0, 128) }}{% endfor %}
+    SET LR2 {{ cr.chunks }}.H ;;
+    ADD LR2 LR2 LR2 ;;
+    ADD LR2 LR2 LR2 ;;
+    ADD LR3 LR2 LR2 ;;
+    ADD LR3 LR3 LR3 ;;
+{% for p in range(16) %}{{ store_pair(p) }}{% endfor %}
+    ADD LR6 LR7 {{ cr.chunks }}.H ;;
+{% endif %}
     INC LR13 1 ; SET LR11 LR6 ;;
     BLT.S LR13 {{ cr.chunks }}.L full_chunk ;;
     SUB LR8 LR12 LR13 ;;
