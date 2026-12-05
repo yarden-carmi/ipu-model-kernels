@@ -49,32 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 64, 64], [196608, 4096, 64, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     weight = module.weight
     cout, cin, kh, kw = weight.shape
-    bias = getattr(module, "bias", None) if params.get("bias", True) else None
-    width = params["in0_d3"]
-    if (kh == kw == 3 and params["padding"] == params["stride"] == 1
-            and cin <= 72 and cin % 8 == 0 and width in (16, 32, 64, 128)
-            and params["in0_d2"] * width % 128 == 0):
-        panel = 12 if cin % 12 == 0 else 8
-        # Pack complete channels per scalar panel; retain the ABI row stride.
-        rows = weight.new_zeros((cout, 1 + kh * kw, 128))
-        if bias is not None:
-            rows[:, 0] = bias[:, None]
-        rows[:, 1:1 + cin // panel, :9 * panel] = weight.reshape(cout, -1, 9 * panel)
-        return {"weights": rows.reshape(-1, 128)}
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
-    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, -1, 128)
-    if bias is not None:
-        rows[:, 0] = bias[:, None]
-    return {"weights": rows.reshape(-1, 128)}
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
+    if params.get("bias", True) and module.bias is not None:
+        bias = weight.new_zeros(blocks * 128)
+        bias[:cout] = module.bias
+        rows[:, 0] = bias.reshape(blocks, 128)
+    values = rows.double()
+    _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (values / step).round().clamp(-63, 63) * step
+    return {"weights": torch.stack((high, values - high), dim=2).reshape(blocks, -1, 128)}
