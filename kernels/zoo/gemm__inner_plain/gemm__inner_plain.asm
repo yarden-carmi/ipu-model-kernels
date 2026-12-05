@@ -1,31 +1,82 @@
-{% set c = (k + 127) // 128 %}
-{% set slots = ['LR0', 'LR1', 'LR8', 'LR15'] %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
-    INC LR1 128 ; DEC LR6 1 ; SET LR5 CR0 ;;
-    ADD LR8 LR1 LR1 ; SET LR7 LR6 ; SET LR9 {{ cr.out0_d0 }} ;;
-    ADD LR15 LR8 LR1 ;;
-batch:
-    SET LR4 LR6 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 LR6 ;;
-feature:
-    {% if bias %}LD.MULT R1 LR14 {{ cr.b }} ; INC LR14 1 ;{% endif %} SET LR3 LR5 ; SET LR13 {{ cr.out0_d1 }} ;;
-{% for j in range(c) %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slots[j] }} ; INC LR4 1{% if j == 0 %} ; SET LR12 LR1 ; DEC LR3 1{% elif j == 1 %} ; DEC LR12 2 ; DEC LR11 1{% endif %} ;;
-{% endfor %}
-{% macro tile(name, final) %}
-{{ name }}:
-    {% if bias %}MULT.VE LR1 CR1{% else %}MULT.EE LR0 CR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ; SET LR2 LR6 ; SUB LR13 LR13 LR1 ;;
-{{ name }}_position:
-{% for j in range(c) %}
-    MULT.RC.VV {{ slots[j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L{% if j == 0 %} ; INC LR2 1{% endif %} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1{% if loop.last %} ; BLT.S LR2 LR12 {{ name }}_position{% endif %} ;;
-{% endfor %}
-{% for j in range(c) %}
-    MULT.RC.VV {{ slots[j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L{% if j == 0 %} ; INC LR2 1{% endif %}{% if not loop.last %} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1{% if not final %} ; BGE.S LR13 LR8 {{ name }}{% else %} ; ADD LR10 LR3 CR1 ; BNE LR11 CR0 feature{% endif %}{% endif %} ;;
-{% endfor %}
+{# Stream output-channel vectors, interleaving residuals for the first p
+   weights in each input chunk. Other weights use one vector product. #}
+{% macro load(slot, step=1) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 {{ step }}{% endmacro %}
+{% macro mac(slot, scalar, first=false) %}
+    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
 {% endmacro %}
-{% if out0_d1 >= 256 %}
-    {{ tile('full_tile', false) }}
-{% endif %}
-    {{ tile('last_tile', true) }}
-    SET LR5 LR10 ; DEC LR9 1 ;;
-    BNE LR9 CR0 batch ;;
+{% macro pair(prefetch) %}
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR1') }} ;;
+    {{ mac('LR1', 'LR3') }}{% if prefetch %} ; {{ load('LR0') }} ; BLT.S LR3 LR11 {{ prefetch }}{% endif %} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.more_rows }} ; DEC LR5 1 ; BEQ LR14 {{ cr.full_end }} precision_dispatch ;;
+    SET LR12 CR0 ;;
+row:
+    SUB LR4 LR0 CR1 ; SET LR6 {{ cr.tiles }} ;;
+tile:
+    SUB LR2 LR8 CR1 ; SET LR9 {{ cr.chunks }} ; {{ load('LR0') }} ;;
+    {{ mac('LR0', 'CR1', true) }} ; ADD LR4 LR4 LR12 ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; SET LR7 {{ cr.full_end }} ;;
+    BNE LR9 CR0 endpoints ;;
+    SET LR7 {{ cr.end }} ;;
+endpoints:
+    SET LR11 LR14 ; SUB LR3 LR0 CR1 ; {{ load('LR0') }} ; BLT.S LR14 LR7 pairs ;;
+    SUB LR11 LR7 CR1 ; BLT.S LR7 CR1 short_last ;;
+short_pairs:
+    {{ pair('short_pairs') }}
+short_last:
+    {{ pair(false) }}
+    B finish ;;
+pairs:
+    {{ pair('pairs') }}
+    DEC LR7 2 ;;
+    BLT.S LR7 LR3 last ;;
+    BNE LR12 CR0 raw_high_loop ;;
+raw_loop:
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR0') }} ; BLT.S LR3 LR7 raw_loop ;;
+    B last ;;
+raw_high_loop:
+    {# The long, same-format path skips every other packed row here. #}
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR0', 2) }} ; BLT.S LR3 LR7 raw_high_loop ;;
+last:
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; ADD LR4 LR4 LR12 ; BNE LR9 CR0 chunk ;;
+finish:
+    DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    {{ store(cr.full) }} ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }} ; ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ; BNE LR10 CR0 row ;;
+    HALT ;;
+
+{# Long reductions retain 80 pairs per chunk when the formats match;
+   the differing output format uses all pairs. #}
+precision_dispatch:
+    SET LR11 {{ cr.qf_in0 }} ;;
+    BNE LR11 {{ cr.qf_out0 }} precise_row ;;
+    SET LR12 CR1 ; DEC LR14 48 ; B row ;;
+precise_row:
+    {# Refill R0 in the last residual word, after its scalar is consumed. #}
+    SUB LR4 LR0 CR1 ; SET LR6 LR12 ;;
+precise_tile:
+    {{ load('LR0') }} ; SET LR2 LR8 ; SET LR9 {{ cr.more_chunks }} ;;
+    {{ mac('LR0', 'CR1', true) }} ; {{ load('LR1') }} ;;
+    {{ mac('LR1', 'CR1') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+precise_chunk:
+    {{ load('LR0') }} ; SET LR7 LR13 ; SET LR3 CR0 ; BNE LR9 CR0 precise_loop ;;
+    SET LR7 LR15 ; BLT.S LR15 CR0 precise_last_lane ;;
+precise_loop:
+    {{ mac('LR0', 'LR3') }} ; {{ load('LR1') }} ;;
+    {{ mac('LR1', 'LR11') }} ; {{ load('LR0') }} ; SET LR11 LR3 ; INC LR3 1 ; BLT.S LR3 LR7 precise_loop ;;
+precise_last_lane:
+    {{ mac('LR0', 'LR3') }} ; {{ load('LR1') }} ; BEQ LR9 CR0 precise_finish ;;
+    {{ mac('LR1', 'LR3') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; B precise_chunk ;;
+precise_finish:
+    BEQ LR6 CR0 precise_last_tile ;;
+    {{ mac('LR1', 'LR3') }} ; {{ store(cr.full) }} ; DEC LR6 1 ; B precise_tile ;;
+precise_last_tile:
+    {{ mac('LR1', 'LR3') }} ; {{ store(cr.tail) }} ; ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ; BNE LR10 CR0 precise_row ;;
     HALT ;;
