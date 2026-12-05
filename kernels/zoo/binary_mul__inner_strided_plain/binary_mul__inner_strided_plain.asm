@@ -1,32 +1,30 @@
-{# Gather a spatial tile directly into R_ACC, without rounding between products. #}
-{% macro gather(next_pixel) %}
-    MULT.RC.VE LR0 LR2 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; INC LR5 1 ; AGG.SUM.FIRST LR5 {{ cr.single }}.L ;;
-    MULT.RC.VE LR1 LR2 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.single }}.L ; {% if next_pixel %}ADD LR3 LR3 {{ cr.blocks }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; BLT.S LR5 LR6 pixel ; {% endif %};;
+{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
+{% macro affine(next_load, update, branch, split) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
+    {% if split %}MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;{% endif %}
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-    INC LR1 128 ; INC LR14 128 ; SET LR6 CR0 ;;
-    INC LR14 128 ; SET LR4 CR0 ;;
-    INC LR6 126 ;;
-    DEC LR4 1 ; SET LR10 CR0 ;;
-    SET LR11 LR4 ;;
-batch:
-    SET LR8 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
-channel:
-    LD.MULT.CYCLIC LR8 {{ cr.c0 }} LR0 ; ADD LR3 LR10 LR12 ; SET LR7 CR0 ;;
-    LD.MULT.CYCLIC LR8 {{ cr.c2 }} LR1 ;;
-    LD.MULT.CYCLIC LR8 {{ cr.c1 }} LR14 ;;
-    LD.MULT R1 LR8 {{ cr.c3 }} ;;
-tile:
-    LD.MULT R0 LR3 {{ cr.in0 }} ; SET LR5 LR11 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
+    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
+    INC LR2 128 ; BEQ {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L split_chunk ;;
+chunk:
+    LD.MULT.CYCLIC LR6 {{ cr.c3 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
 pixel:
-    {{ gather(true) }}
-    {{ gather(false) }}
-    MULT.RC.VE LR14 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ;;
-    MULT.EE LR1 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c3 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR7 1 ; ADD LR3 LR3 {{ cr.blocks }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BLT.S LR7 LR9 tile ;;
-    INC.MODP2 LR2 CR1 7 ; INC LR8 1 ;;
-    BNE LR2 CR0 channel_check ;;
-    INC LR12 1 ;;
-channel_check:
-    BLT.S LR8 {{ cr.channels }} channel ;;
-    ADD LR10 LR10 LR13 ; DEC LR15 1 ; BLT.S CR1 LR15 batch ;;
+    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel', false) }}
+tail:
+    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk', false) }}
+    HALT ;;
+split_chunk:
+    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 split_tail ;;
+split_pixel:
+    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 split_pixel', true) }}
+split_tail:
+    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' split_chunk', true) }}
     HALT ;;
