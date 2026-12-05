@@ -18,7 +18,6 @@ tile:
 channel:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
     {{ mac('LR1', 'ACC.ADD', '; INC LR7 1') }}
-    {{ mac('LR1', 'ACC.ADD') }}
     {{ mac('LR1', 'ACC.ADD', '; ADD LR5 LR5 ' ~ cr.pitch ~ ' ; BLT.S LR7 ' ~ cr.k ~ ' channel') }}
     BLT.S LR6 {{ cr.full_tiles }} store_full ;;
     {{ store(cr.last) }}

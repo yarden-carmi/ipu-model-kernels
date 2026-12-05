@@ -72,7 +72,7 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, 'bias', None)
-    rows = torch.zeros(((n + 127) // 128, 3 * k + 2, 128), dtype=torch.float64)
+    rows = torch.zeros(((n + 127) // 128, 2 * k + 2, 128), dtype=torch.float64)
     for tile, block in enumerate(rows):
         lo, hi = tile * 128, min(n, (tile + 1) * 128)
         if params['bias'] and bias is not None:
@@ -84,13 +84,13 @@ def fold(module, **params):
             block[1, :hi - lo] = b - coarse
         w = weight[lo:hi].T
         exponent = torch.frexp(w.abs().amax(dim=1, keepdim=True))[1]
-        step = torch.ldexp(torch.ones_like(exponent, dtype=w.dtype), exponent - 4)
+        local = torch.frexp(w.abs())[1]
+        step = torch.ldexp(torch.ones_like(w), torch.maximum(local - 4, exponent - 7))
         coarse = torch.round(w / step) * step
         residual = w - coarse
         exponent2 = torch.frexp(residual.abs().amax(dim=1, keepdim=True))[1]
         step2 = torch.ldexp(torch.ones_like(exponent2, dtype=w.dtype), exponent2 - 4)
         mid = torch.round(residual / step2) * step2
-        block[2::3, :hi - lo] = coarse
-        block[3::3, :hi - lo] = mid
-        block[4::3, :hi - lo] = residual - mid
+        block[2::2, :hi - lo] = coarse
+        block[3::2, :hi - lo] = residual
     return {'coeff': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))).numpy()}
