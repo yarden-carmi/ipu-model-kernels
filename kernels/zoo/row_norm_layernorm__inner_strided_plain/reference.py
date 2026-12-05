@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
 
@@ -65,11 +65,11 @@ def fold(module, **params):
         return torch.cat((part, residual - part))
     def affine(tensor, scale=1, mantissa=5):
         return split(torch.nn.functional.pad(tensor.flatten() * scale, (0, 256 - channels)), mantissa)
-    bias = affine(module.bias, mantissa=3)
-    bias = torch.cat((bias[:2], split(bias[2:], 3)))
+    bias = affine(module.bias, mantissa=5)
+    bias = torch.cat((bias[:2], split(bias[2:], 5)))
     gain = affine(module.weight, channels**0.5, 5)
     gain = torch.cat((gain[:2], split(gain[2:], 5)))
     return {"gamma": torch.cat((gain,
                                split(torch.full((1, 128), params["eps"] * channels)))),
             "beta": bias, "scalars": torch.cat((split(torch.full((128,), 1 / channels)),
-                                                               torch.ones((1, 128)), torch.full((1, 128), 0.5)))}
+                                                                torch.ones((1, 128)), torch.full((1, 128), 0.5)))}

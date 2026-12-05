@@ -57,9 +57,8 @@ K = "(channels + 127) // 128"
 ds1 = "ds(1) + 65536 * qf(1, 1, 8, 1)"
 c128 = "in0_d1"
 cC = "channels"
-dsl = "ds(channels - 128) + 65536 * 8"
-tiled = "(1 - min(1, max(channels - 144, 144 - channels))) * (1 - min(1, max(rows % channels - 16, 16 - rows % channels)))"
-penultimate = "33554432 * (1 - tiled) + 50462976 * tiled"
+dsl = "ds(channels - 128) + 65536 * (8 * min(1, rows // 128) + ds(min(rows,128)) * (1 - min(1, rows // 128)))"
+penultimate = "33554432 + 16908544 * (1 - min(1, (channels % 64)))"
 dest_high = "117835012"
 tail_count = "(channels - 128) * 16777216"
 [inputs.in0]
@@ -73,9 +72,9 @@ shape = [4, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["26 + (rows // 8) * 18 * tiled", 128]
+shape = ["26 + (rows // 8) * (channels // 8) + rows * 4 + (rows // 16) * (channels // 4)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d2 * ((out0_d0 * out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
