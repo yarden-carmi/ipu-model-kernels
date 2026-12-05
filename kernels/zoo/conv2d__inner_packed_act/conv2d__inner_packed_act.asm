@@ -11,8 +11,10 @@
 {# Pad only vertically. Three horizontal taps consume each loaded row,
    with both coefficient components resident in R0/R1. #}
  {% macro direct_taps(p, repeat, more, fast) %}
- {% for k in range(9) %}
+ {# The narrow-output specialization uses the leading coefficient alone
+    for two more taps; fold rounds the leading row on the e1 grid. #}
  {% set skip = [0,2,4,6] if cout == 16 else [0,6] %}
+ {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
@@ -71,8 +73,7 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
- {# The e1 bank comes first; the e2 bank follows it. Both fast paths
-    omit residual products at taps 0 and 6. #}
+  {# The e1 bank comes first; the e2 bank follows it. #}
  SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
  SET LR15 {{ cr.parts }} ;;
  DEC LR15 16 ;;
