@@ -79,6 +79,12 @@ up_{{ k }}:
     ADD LR10 LR10 LR9 ; BEQ CR0 CR0 rounded ;;
 {% endmacro %}
 
+    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 1 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 2 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 3 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR0 ;;
+    SET LR0 CR0 ;;
     INC LR1 128 ; INC LR14 25 ; MULT.VE LR0 CR0 0 LR0 {{ one }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ one }} {{ qi }} {{ cr.work }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
 powers:
@@ -187,6 +193,11 @@ next_y{{ c }}:
 {% if axis == -2 %}
 outer:
 {{ start() }}
+    SET LR3 LR4 ;
+{% if oc > 1 %}
+    ADD LR3 LR3 LR3 ;
+{% endif %}
+    ;;
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% if ic > 1 %}
     SET LR12 LR2 ;;
@@ -218,11 +229,9 @@ copy_x:
 {% endfor %}
 next_x:
 {{ next_phase() }}
-    INC LR11 {{ oc - (oc - 1) }} ;;
+    INC LR11 {{ out0_d1 * oc - (oc - 1) }} ;;
     BLT.S LR5 {{ cr.den }} x ;;
-    SET LR3 LR11 ;;
-    SET LR2 LR13 ;;
-    ADD LR2 LR2 {{ cr.stride }} ; INC LR4 1 ;;
+    INC LR3 {{ oc }} ; INC LR2 {{ ic }} ; INC LR4 1 ;;
     BLT.S LR4 {{ cr.outer }} outer ;;
 {% endif %}
     HALT ;;
