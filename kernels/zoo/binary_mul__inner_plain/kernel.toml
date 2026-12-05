@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2", "e6"]
+formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -15,73 +16,72 @@ type = "int"
 min = 0
 max = 1
 default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1048576
+default = 786432
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 2147483647
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 2147483647
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 2147483647
+default = 256
+
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
 rows = "groups * chunks"
-looplimit = "rows - 1"
-full = "128"
+active = "ds(128)"
 last = "(in0_d3 - 1) % 128 + 1"
 ds_pair = "ds(last) + ds(128) * 65536"
-top = "0x43017c00"
-base = "top - 8192"
+group_limit = "groups - 1"
+chunk_limit = "chunks - 1"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -90,10 +90,7 @@ qf_out0 = "CR5"
 groups = "CR6"
 chunks = "CR7"
 ds_pair = "CR8"
-base = "CR9"
-top = "CR10"
-last = "CR12"
-rows = "CR14"
-looplimit = "CR11"
-full = "CR13"
+group_limit = "CR9"
+chunk_limit = "CR10"
+
 [cases.default]
