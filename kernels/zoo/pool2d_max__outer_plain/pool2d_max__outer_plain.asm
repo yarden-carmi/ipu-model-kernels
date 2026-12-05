@@ -62,7 +62,23 @@ window_y:
 pixel_store:
     ACTIVATE.QUANTIZE identity {{ cr.one }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR2 ;;
     INC LR2 1 ;;
+    SET LR8 CR1 ;;
+    INC LR8 3 ;;
+    BEQ LR2 LR8 interior_pixel ;;
     BLT.S LR2 {{ cr.in0_d1 }} pixel ;;
+    BEQ CR0 CR0 pixels_done ;;
+interior_pixel:
+    SET LR8 LR2 ;;
+    DEC LR8 4 ;;
+    MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
+{% for i in range(8) %}
+    MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR8 1 ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.one }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR2 ;;
+    INC LR2 1 ;;
+    BLT.S LR2 LR15 interior_pixel ;;
+    BEQ CR0 CR0 pixel ;;
+pixels_done:
     SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
     SET LR15 CR1 ;;
