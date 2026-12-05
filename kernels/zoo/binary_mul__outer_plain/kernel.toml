@@ -57,6 +57,7 @@ rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
 last = "rows - 1"
 full = "ds(128)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
+spatial_limit = "in0_d0 * in0_d2 * in0_d3 - 2"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
@@ -75,4 +76,5 @@ qf_out0 = "CR7"
 full = "CR8"
 last = "CR9"
 tail = "CR10"
+spatial_limit = "CR11"
 [cases.default]
