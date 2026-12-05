@@ -53,15 +53,15 @@ transpose_block:
     ADD LR15 LR15 LR15 ; DEC LR8 1 ; INC LR9 16 ;;
     ADD LR15 LR15 LR15 ;;
     ADD LR15 LR15 LR15 ;;
-transpose_positions:
-    SET LR6 LR1 ; SET LR3 CR0 ;;
-    INC LR3 {{ groups }} ;;
-transpose_features:
-    SET LR12 LR15 ; SET LR13 LR15 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    SET LR12 LR15 ; SET LR13 LR15 ;;
     ADDBI LRD12 32 ;;
-    SET LR12 LR15 ;;
+    SET LR3 LR13 ;;
+transpose_positions:
+    SET LR6 LR1 ;;
+{% for group in range(groups) %}
+    SET LR12 LR15 ; SET LR13 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
 {% for j in range(8) %}{{ transpose_feature(j) }}{% endfor %}
-    DEC LR3 1 ; BNE LR3 CR1 transpose_features ;;
+{% endfor %}
     ADDBI LRD10 8 ; DEC LR9 1 ; BNE LR9 CR1 transpose_positions ;;
 choose_row:
     SET LR8 CR0 ; SET LR15 CR0 ;;
