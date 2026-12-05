@@ -10,7 +10,7 @@
     SET LR7 {{ cr.n }} ; INC LR5 3 ; SET LR8 CR0 ;;
     SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     INC LR9 128 ; INC LR10 128 ; INC LR11 128 ;;
-    INC LR10 128 ;;
+    INC LR10 128 ; DEC LR11 1 ; DEC LR6 1 ;;
 init_bias:
     LD.MULT R0 LR2 {{ cr.coeff }} ; INC LR2 1 ;;
     MULT.VE LR8 CR1 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.coeff }} ; INC LR2 1 ;;
@@ -20,13 +20,13 @@ channel_dot:
 {% if c == 3 %}    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
 {% elif c == 4 %}    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
 {% endif %}
-    MULT.RC.VV {% if c < 3 %}LR{{ 8 + c }}{% else %}LR0{% endif %} R0 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR5 {{ cr.coeff }} ; INC LR5 1 {% if c == 4 %}; DEC LR1 2{% endif %} ;;
-    MULT.RC.VV {% if c < 3 %}LR{{ 8 + c }}{% else %}LR0{% endif %} R0 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR5 {{ cr.coeff }} ; INC LR5 1 ;;
+    MULT.RC.VV {% if c < 3 %}LR{{ 8 + c }}{% else %}LR0{% endif %} R0 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR5 {{ cr.coeff }} ; INC LR5 1 {% if c == 0 %}; INC LR6 1 ; DEC LR7 1{% endif %}{% if c == 4 %}; DEC LR1 2{% endif %} ;;
+    MULT.RC.VV {% if c < 3 %}LR{{ 8 + c }}{% else %}LR0{% endif %} R0 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR5 {{ cr.coeff }} ; INC LR5 1 {% if c == 4 %}; BNE LR6 LR11 channel_dot{% endif %} ;;
 {% endfor %}
-    INC LR6 1 ; DEC LR7 1 ; BEQ LR7 CR1 dot_tail ;;
-    BNE LR6 LR11 channel_dot ;;
+    BEQ LR7 CR0 dot_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR6 CR0 ; DEC LR5 1 ;;
-    B init_bias ;;
+    DEC LR6 1 ; SET LR11 CR0 ;;
+    INC LR11 15 ; B init_bias ;;
 dot_tail:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
     HALT ;;
