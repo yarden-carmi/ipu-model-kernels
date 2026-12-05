@@ -1,98 +1,48 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
-
-[params.broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
+[params]
+broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
+const = { type = "int", min = 1, max = 1, default = 1 }
+inner = { type = "int", min = 0, max = 2147483647, default = 0 }
+op = { type = "str", choices = ["mul"], default = "mul" }
+numel = { type = "int", min = 1, max = 2147483647, default = 786432 }
+in0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 2147483647, default = 12 }
+in0_d2 = { type = "int", min = 1, max = 2147483647, default = 256 }
+in0_d3 = { type = "int", min = 1, max = 2147483647, default = 256 }
+out0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 2147483647, default = 12 }
+out0_d2 = { type = "int", min = 1, max = 2147483647, default = 256 }
+out0_d3 = { type = "int", min = 1, max = 2147483647, default = 256 }
 [inputs.in0]
-shape = ["total_rows", 128]
+shape = ["groups * chunks", 128]
 range = [-2.0, 2.0]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-
+[scratch.scalar]
+shape = [1, 128]
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
-total_rows = "groups * chunks"
+full_chunks = "chunks - 1"
 ds_pair = "ds((out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-# FP32 uses the difference of the first two coefficients; NX8 uses the third.
-fp_hi = "0x43012d41"
-fp_lo = "0x43010000"
-nx_scale = "0x00017c35"
-
+fp_lo = "0x43010080"
+fp_hi = "fp_lo + 8192"
+nx_scale = "0x00017c00"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 groups = "CR6"
-chunks = "CR7"
+full_chunks = "CR7"
 ds_pair = "CR8"
-fp_hi = "CR9"
-fp_lo = "CR10"
-nx_scale = "CR11"
-total_rows = "CR12"
-
+scalar = "CR9"
+fp_hi = "CR10"
+fp_lo = "CR11"
+nx_scale = "CR12"
+lut_exp2 = "CR13"
 [cases.default]

@@ -1,37 +1,35 @@
-{% macro product(coefficient, acc, ds) %}
-    MULT.VE LR0 {{ coefficient }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.{{ acc }}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set full = cr.ds_pair ~ '.H' %}
+{% set tail = cr.ds_pair ~ '.L' %}
+{% macro coefficient(value, acc) %}
+    MULT.VE LR0 {{ value }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
 {% macro row(ds) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ product(cr.fp_hi, 'ADD.FIRST', ds) }} ;;
-    {{ product(cr.fp_lo, 'SUB', ds) }} ;;
-    {{ product(cr.nx_scale, 'ADD', ds) }}
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+    ; INC LR1 1 ; INC LR2 1
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 {{ cr.total_rows }} ;;
-    DEC LR4 1 ; SET LR5 CR0 ;;
-    DEC LR5 1 ;;
-    BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H full ;;
+    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    LD.LUT 1 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 2 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 3 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 4 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    SET LR0 CR0 ;;
+    DEC LR2 1 ; SET LR3 {{ cr.groups }} ;;
+    {{ coefficient('CR0', 'ADD.FIRST') }}
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.scalar }} ;;
+    {{ coefficient(cr.fp_hi, 'ADD.FIRST') }}
+    {{ coefficient(cr.fp_lo, 'SUB') }}
+    {{ coefficient(cr.nx_scale, 'ADD') }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
 group:
-    SET LR3 CR1 ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
+    SET LR4 {{ cr.full_chunks }} ; BEQ {{ cr.full_chunks }} CR0 last_chunk ;;
 chunk:
-    {{ row(cr.ds_pair ~ '.H') }}
-    INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} chunk ;;
-tail:
-    {{ row(cr.ds_pair ~ '.L') }}
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.groups }} group ;;
-    HALT ;;
-full:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ product(cr.fp_hi, 'ADD.FIRST', cr.ds_pair ~ '.H') }} ; INC LR5 1 ;;
-    {{ product(cr.fp_lo, 'SUB', cr.ds_pair ~ '.H') }} ;;
-    {{ product(cr.nx_scale, 'ADD', cr.ds_pair ~ '.H') }}
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5
-    ; INC LR1 1 ; BLT.S LR1 LR4 full ;;
+    {{ row(full) }} ; DEC LR4 1 ; BNE LR4 CR1 chunk ;;
+last_chunk:
+    {{ row(tail) }} ; DEC LR3 1 ; BNE LR3 CR1 group ;;
     HALT ;;
