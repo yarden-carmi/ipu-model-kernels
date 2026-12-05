@@ -8,9 +8,8 @@
 {{ name }}:
 {% if right %}
     LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; SET LR12 LR3 ;;
-    INC LR12 {{ in0_d3 }} ;;
-    {{ reduce('LR0', left, true) }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR10 ;;
-    {{ reduce('LR10', right) }} ; B pixel_done ;;
+    {{ reduce('LR0', left, true) }} ; INC LR12 {{ in0_d3 }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR0 ;;
+    {{ reduce('LR0', right) }} ; B pixel_done ;;
 {% else %}
     LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ;;
     {{ reduce('LR0', left, true) }} ; B pixel_done ;;
@@ -23,35 +22,43 @@ row:
     SET LR2 LR7 ; SET LR3 CR0 ;;
     SET LR11 LR7 ; SET LR12 CR0 ;;
     INC LR11 {{ segments - 1 }} ;;
-    INC LR12 {{ in0_d3 - 2 }} ;;
+    INC LR12 {{ in0_d3 - 4 }} ;;
     {# Reduce vertically in the original physical segments before shifting. #}
 stage_segment:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR15 LR8 LR2 ;;
     SUB LR15 LR15 LR7 ; SET LR9 LR2 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; INC LR9 {{ segments }} ;;
     BLT.S LR15 LR9 stage_reduced ;;
-stage_vertical:
     LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR9 {{ segments }} ; BLT.S LR9 LR15 stage_vertical ;;
+    BGE.S LR9 LR15 stage_vertical_last ;;
+    DEC LR15 {{ segments }} ;;
+stage_vertical_next:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BLT.S LR9 LR15 stage_vertical_next ;;
+stage_vertical_last:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 stage_reduced:
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; SET LR4 CR0 ; SET LR9 CR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; SET LR4 CR0 ;;
+    {# One load supplies three legal cyclic shifts. Only the valid suffix
+       of each shifted row is consumed by the horizontal reduction. #}
 stage_shift:
-    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 ; INC LR4 1 ; BLT.S LR4 LR12 stage_shift ;;
+    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ; SET LR9 CR0 ;;
+{% for shift in range(1,4) %}
+    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 ; INC LR9 1 {% if shift == 3 %}; INC LR4 3 ; BLT.S LR4 LR12 stage_shift {% endif %};;
+{% endfor %}
     INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR11 stage_segment ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ;;
-pixel:
-    ADD LR9 LR3 LR4 ; SET LR12 LR2 ;;
+    SET LR5 CR0 ; SET LR10 CR0 ; SET LR15 CR0 ;;
+    INC LR10 {{ w - k + padding }} ;;
 {% if padding %}
-    DEC LR12 {{ padding }} ;;
-    BLT.S LR12 CR0 left_edge ;;
+    INC LR15 {{ padding }} ;;
+{% endif %}
+pixel:
+    ADD LR9 LR3 LR4 ;;
+{% if padding %}
+    BLT.S LR2 LR15 left_edge ;;
 {% endif %}
 {% if k > 1 %}
-    SET LR12 LR2 ;;
-    INC LR12 {{ k - padding }} ;;
-    DEC LR12 {{ w }} ;;
-    BLT.S CR0 LR12 right_edge ;;
+    BLT.S LR10 LR2 right_edge ;;
 {% endif %}
     SET LR12 CR0 ;;
     INC LR12 {{ in0_d3 - k + 1 }} ;;
@@ -90,11 +97,12 @@ seam:
 {% endfor %}
 {% if padding %}
 left_edge:
+    SUB LR12 LR2 LR15 ;;
     INC LR12 {{ k }} ;;
     B clipped ;;
 {% endif %}
 right_edge:
-    SUB LR12 LR0 LR12 ;;
+    SUB LR12 LR10 LR2 ;;
     INC LR12 {{ k }} ;;
 clipped:
     SET LR11 CR0 ;;
@@ -112,9 +120,7 @@ pixel_done:
     BEQ LR2 LR14 store_last ;;
 next_pixel:
 {% if padding %}
-    SET LR12 LR2 ;;
-    DEC LR12 {{ padding }} ;;
-    BGE.S CR0 LR12 pixel ;;
+    BGE.S LR15 LR2 pixel ;;
 {% endif %}
     INC LR4 1 ;;
     SET LR12 LR4 ;;
