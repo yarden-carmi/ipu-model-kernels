@@ -1,12 +1,13 @@
 {# Pack four pixels into one row by selecting one quarter of each source.
-   Repeat the same primitive on those rows to pack sixteen pixels. #}
-{% macro pack_four(width, h, v, input, source, step, tail) %}
-    LD.MULT R0 LR6 {{ input }} ; {{ source }} ;;
+   Repeat the same primitive on those rows to pack sixteen pixels.
+   The first row is already in R0. The store word loads the first row
+   of the next pack, except on the peeled final pack of each phase. #}
+{% macro pack_four(width, h, v, input, step, next_row, branch='') %}
 {% for i in range(4) %}
     MULT.VE LR0 {{ cr.tile_up if input == cr.in0 else 'CR1' }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 ~ '.L' if input == cr.in0 else cr.batch_and_tile ~ '.H' }} ; ACC.STRIDE {{ width }} {{ h }} {{ v }} LR4
     {%- if i == 0 %} ; SET LR4 CR0 ; INC LR7 1{% else %} ; INC LR4 1{% endif %}
     {%- if i < 3 %} ; LD.MULT R0 LR6 {{ input }} ; {{ step }}{% endif %}
-    {%- if i == 3 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.batch_and_tile }}.H {{ cr.tiles }} LR7{{ tail }}{% endif %} ;;
+    {%- if i == 3 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.batch_and_tile }}.H {{ cr.tiles }} LR7{{ next_row }}{{ branch }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {% macro finish_channel(c) %}
@@ -16,6 +17,9 @@
     {%- elif j > 0 %} ; ADDBI LRD4 8 ; ADDBI LRD2 {{ 64 if j % 2 else -64 }}{% endif %}
     {%- if j % 2 == 1 and j < 15 %} ; INC LR7 16 ; LD.MULT R0 LR7 {{ cr.tiles }}{% endif %}
     {%- if c > 0 and j in [2, 4, 6, 8] %} ; ADD LR10 LR10 {{ cr.chunks }}.H{% endif %}
+    {%- if c == 7 and j == 12 %} ; INC LR1 1{% endif %}
+    {%- if c == 7 and j == 14 %} ; SET LR7 LR1{% endif %}
+    {%- if c == 7 and j == 15 %} ; INC.MODP2 LR7 LR0 2{% endif %}
     {%- if j == 15 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10{% if c < 7 %} ; LD.MULT R0 LR1 {{ cr.tiles }} ; SET LR7 LR1{% endif %}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -75,32 +79,34 @@ full_pixel:
     SET LR13 CR0 ; SET LR11 LR9 ;;
 full_chunk:
     ADD LR12 LR8 LR13 ; SET LR7 CR0 ; SET LR1 CR0 ;;
-    INC LR1 127 ; DEC LR7 1 ;;
+    SET LR6 LR12 ; INC LR1 126 ; DEC LR7 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
 pack_pixels:
 {# Rows 0..127: four pixels per row, split by channel bits 0 and 6. #}
 {% for p in range(4) %}
-    {{ pack_four(64, 'on_inv' if p % 2 else 'on', 'on_inv' if p // 2 else 'on', cr.in0, 'SET LR6 LR12', 'ADD LR6 LR6 ' ~ cr.chunks ~ '.L', ' ; ADD LR12 LR6 ' ~ cr.chunks ~ '.L ; BLT.S LR7 LR1 pack_pixels' if p == 3 else '') }}
+    {{ pack_four(64, 'on_inv' if p % 2 else 'on', 'on_inv' if p // 2 else 'on', cr.in0, 'ADD LR6 LR6 ' ~ cr.chunks ~ '.L', (' ; SET LR6 LR12' if p < 3 else ' ; ADD LR12 LR6 ' ~ cr.chunks ~ '.L ; ADD LR6 LR6 ' ~ cr.chunks ~ '.L') ~ ' ; LD.MULT R0 LR6 ' ~ cr.in0, ' ; BEQ LR7 LR1 pack_pixels_last' if p == 2 else (' ; BEQ LR0 CR0 pack_pixels' if p == 3 else '')) }}
 {% endfor %}
-    SET LR10 CR0 ; INC LR1 128 ;;
+pack_pixels_last:
+    {{ pack_four(64, 'on_inv', 'on_inv', cr.in0, 'ADD LR6 LR6 ' ~ cr.chunks ~ '.L', ' ; ADD LR12 LR6 ' ~ cr.chunks ~ '.L') }}
+    SET LR6 CR0 ; INC LR1 128 ; LD.MULT R0 LR6 {{ cr.tiles }} ;;
 pack_groups:
 {# Rows 128..255: split on channel bits 1 and 5 as well. A row holds
    sixteen pixels for eight channels spaced four output rows apart. #}
 {% for p in range(16) %}
     {% set source = (p // 8) * 2 + p % 2 %}
-    {% if source %}SET LR6 LR10 ;;{% endif %}
-    {{ pack_four(16, 'on_inv' if (p // 2) % 2 else 'on', 'on_inv' if (p // 4) % 2 else 'on', cr.tiles, 'INC LR6 ' ~ source if source else 'SET LR6 LR10', 'INC LR6 4', ' ; INC LR10 16 ; BLT.S LR7 LR1 pack_groups' if p == 15 else '') }}
+    {% set next_source = ((p + 1) // 8) * 2 + (p + 1) % 2 %}
+    {% set step = 'INC LR6 1' if p == 15 else 'DEC LR6 ' ~ (12 + source - next_source) %}
+    {{ pack_four(16, 'on_inv' if (p // 2) % 2 else 'on', 'on_inv' if (p // 4) % 2 else 'on', cr.tiles, 'INC LR6 4', ' ; ' ~ step ~ ' ; LD.MULT R0 LR6 ' ~ cr.tiles, ' ; BEQ LR7 LR1 pack_groups_last' if p == 14 else (' ; BEQ LR0 CR0 pack_groups' if p == 15 else '')) }}
 {% endfor %}
-    SET LR1 CR0 ; SET LR6 LR11 ;;
+pack_groups_last:
+    {{ pack_four(16, 'on_inv', 'on_inv', cr.tiles, 'INC LR6 4', ' ; SET LR1 CR0 ; SET LR6 LR11') }}
     INC LR1 128 ;;
 join_phase:
 {# Unroll the eight channels: each row load feeds two eight-lane reshapes. #}
     SET LR2 {{ cr.stride_lo }} ; SET LR3 {{ cr.stride_hi }} ; SET LR4 {{ cr.linear_lo }} ; LD.MULT R0 LR1 {{ cr.tiles }} ;;
     SET LR5 {{ cr.linear_hi }} ; SET LR7 LR1 ; SET LR10 LR6 ;;
 {% for c in range(8) %}{{ finish_channel(c) }}{% endfor %}
-    INC LR1 1 ; ADD LR6 LR6 {{ cr.chunks }}.H ;;
-    SET LR2 LR1 ; SET LR3 CR0 ;;
-    INC.MODP2 LR2 LR0 2 ;;
-    INC LR3 144 ; BNE LR2 CR0 join_phase ;;
+    ADD LR6 LR6 {{ cr.chunks }}.H ; SET LR3 CR0 ;;
+    INC LR3 144 ; BNE LR7 CR0 join_phase ;;
     ADD LR6 LR10 {{ cr.chunks }}.H ; BLT.S LR1 LR3 join_phase ;;
     INC LR13 1 ; SET LR11 LR6 ;;
     BLT.S LR13 {{ cr.chunks }}.L full_chunk ;;
