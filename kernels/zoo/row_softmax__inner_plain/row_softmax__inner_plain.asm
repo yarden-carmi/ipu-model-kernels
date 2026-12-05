@@ -49,6 +49,7 @@
     BEQ {{ cr.tail }} {{ cr.full }} pair_start ;;
     B partial_pair_batch ;;
 dispatch_single:
+    BEQ LR8 CR0 single_batch ;;
     B generic_row ;;
 {% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_exp2) }}{% endif %}
@@ -170,6 +171,29 @@ batch_norm_loop:
    load safe even at the end of a full batch. #}
 {{ batch_norm(tail, '; ADD LR9 LR9 ' ~ cr.K, '; ADD LR2 LR2 ' ~ cr.K ~ ' ; ADD LR15 LR15 ' ~ cr.K ~ ' ; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; BLT.S LR2 LR10 batch_sum_row') }}
     BLT.S LR2 {{ cr.M }} batch_check ;;
+    HALT ;;
+single_batch:
+    SET LR14 LR2 ; SET LR12 {{ cr.M }} ; SET LR9 LR2 ;;
+    INC LR9 32 ;;
+    BLT.S LR12 LR9 single_batch_setup ;;
+    SET LR12 LR9 ;;
+single_batch_setup:
+    SET LR3 CR0 ; SET LR1 CR1 ; SUB LR9 LR12 CR1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+{{ lut(cr.lut_exp2) }}
+single_batch_exp:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{{ exp_store(tail, '; INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR9 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp, with_lut=false) }}
+    SET LR2 LR14 ; SET LR3 CR0 ; SUB LR4 LR14 CR1 ;;
+{{ lut(cr.lut_reciprocal) }}
+single_batch_norm:
+    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ;;
+    MULT.RC.VS LR10 0 LR0 {{ tail }} {{ root }} ; AGG.SUM.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VE LR10 LR13 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+{{ store(tail, 'LR10', '; INC LR2 1 ; BLT.S LR2 LR9 single_batch_norm') }}
+    BLT.S LR2 {{ cr.M }} single_batch ;;
     HALT ;;
 generic_row:
 {% set label = 'generic' %}
