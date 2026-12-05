@@ -44,7 +44,9 @@ out_chunks = "out0_d1 // 128"
 in_rows = "in0_d0 * batch_step"
 out_rows = "out0_d0 * out0_d2 * out_chunks"
 last_y = "out0_d2 - 8"
-batch_and_tile = "out0_d0 - 1 + 56 * 65536"
+channel_tail = "in0_d1 - (in0_d1 // 128) * 128"
+# High half: unsigned E2M6 scratch QF, also the tail join's loop bound.
+batch_and_tile = "out0_d0 - 1 + 40 * 65536"
 active = "ds(128) + ds(64) * 65536"
 chunks = "in_chunks + out_chunks * 65536"
 tile_up = "1114112 + 131 * 256"
@@ -59,7 +61,7 @@ range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out_rows", 128]
 [scratch.tiles]
-shape = [16, 128]
+shape = [256, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -76,4 +78,5 @@ linear_hi = "CR13"
 stride_lo = "CR14"
 stride_hi = "CR15"
 last_y = "LR1"
+channel_tail = "LR14"
 [cases.default]
