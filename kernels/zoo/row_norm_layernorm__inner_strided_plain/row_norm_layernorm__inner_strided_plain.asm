@@ -386,30 +386,33 @@ gathered_start:
  SET LR6 CR0 ;;
 gather_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
- SET LR2 CR0 ; SET LR3 CR0 ;;
- {{ at('LR7',2*(k-1)) }} BLT.S LR6 LR7 gather_full ;;
- {{ at('LR7',channels-128*(k-1)) }} B gather_ready ;;
+  SET LR2 CR0 ; SET LR3 CR0 ;;
+  {% set fused_gather = k * (rows // channels) <= 255 %}
+  {{ at('LR7',2*(k-1)) }} BLT.S LR6 LR7 gather_full ;;
+  {{ at('LR7',channels-128*(k-1)-(1 if fused_gather else 0)) }} B gather_ready ;;
 gather_full:
- SET LR7 LR15 ;;
+  {% if fused_gather %}{{ at('LR7',127) }}{% else %}SET LR7 LR15 ;;{% endif %}
 gather_ready:
- {{ vec('ADD.FIRST','CR0',iq) }} ;;
+  # The start is already normalized on the first chunk. Later chunks
+  # start with the offset left by the preceding chunk's last multiply.
+  {{ vec('ADD.FIRST','CR0',iq) }} ; BLT.S LR12 LR14 load_elem ;;
+  B gather_wrap ;;
 gather_elem:
- BGE.S LR12 LR14 wrap_elem ;;
- B load_elem ;;
-wrap_elem:
- SUB LR12 LR12 LR14 ; INC LR4 {{ k }} ;;
- BGE.S LR12 LR14 wrap_elem ;;
+  ADDBI LRD2 1 ; BLT.S LR12 LR14 load_elem ;;
+gather_wrap:
+  # The remainder step is smaller than channels, so at most one carry.
+  SUB LR12 LR12 LR14 ; INC LR4 {{ k }} ;;
 load_elem:
- SET LR13 LR12 ; SET LR10 LR4 ;;
- {% for i in range(k-1) %}
-  BLT.S LR13 LR15 low_elem ;;
-  SUB LR13 LR13 LR15 ; INC LR10 1 ;;
+  SET LR13 LR12 ; SET LR10 LR4 {% if k > 1 %}; BLT.S LR12 LR15 low_elem{% endif %} ;;
+  {% for i in range(k-1) %}
+   {% if not loop.first %}BLT.S LR13 LR15 low_elem ;;{% endif %}
+   SUB LR13 LR13 LR15 ; INC LR10 1 ;;
  {% endfor %}
 low_elem:
  LD.MULT R0 LR10 {{ cr.in0 }} ;;
-  MULT.EE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR5 1 ; ADD LR12 LR12 LR11 {% if 0 < k * (rows // channels) <= 255 %}; INC LR4 {{ k * (rows // channels) }}{% endif %} ;;
+   MULT.EE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR5 1 ; ADD LR12 LR12 LR11 {% if 0 < k * (rows // channels) <= 255 %}; INC LR4 {{ k * (rows // channels) }}{% endif %}{% if k * (rows // channels) <= 255 %} ; BLT.S LR5 LR7 gather_elem{% endif %} ;;
   {% if k * (rows // channels) > 255 %}{% for off in range(0,k * (rows // channels),255) %}INC LR4 {{ [k * (rows // channels) - off,255]|min }} ;;{% endfor %}{% endif %}
- ADDBI LRD2 1 ; BLT.S LR5 LR7 gather_elem ;;
+  {% if not fused_gather %}BLT.S LR5 LR7 gather_elem ;;{% endif %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;
  LD.MULT R0 LR6 {{ cr.tmp }} ;;
  {{ vec('SUB') }} ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;
