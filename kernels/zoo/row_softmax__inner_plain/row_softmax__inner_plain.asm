@@ -62,8 +62,11 @@ dispatch_single:
 {{ lut(cr.lut_reciprocal) }}
     MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {{ extra }} ;;
 {% endmacro %}
+{% macro scale(ds, root_slot, exp_slot, extra='', fmt=root) %}
+    MULT.RC.VE {{ root_slot }} LR13 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ fmt }} {{ cr.exps }} {{ exp_slot }} {{ extra }} ;;
+{% endmacro %}
 
-    SET LR15 CR0 ;;
+    SET LR15 CR0 ; BEQ LR8 CR0 single_start ;;
     INC LR15 15 ;;
     BEQ {{ cr.K }} LR15 wide_init ;;
 generic_row:
@@ -114,11 +117,10 @@ generic_row:
 {{ normalize(tail) }}
     HALT ;;
 
-{# Keep the logical row loop dynamic; schedule a tile of 15 chunks with
-   the last chunk masked by the runtime tail descriptor. #}
+{# Pipeline adjacent chunks in the wide tile, keeping the logical row loop dynamic. #}
 wide_init:
     SET LR1 CR1 ; SET LR4 CR0 ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR9 CR0 ; SET LR3 CR0 ; DEC LR4 1 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR9 LR2 ; SET LR3 CR0 ; DEC LR4 1 ;;
 wide_row:
 {% for i in range(15) %}
 {% set ds = tail if loop.last else full %}
@@ -140,7 +142,7 @@ wide_row:
 {% set ds = tail if loop.last else full %}
 {% set slot = 'LR10' if i % 2 == 0 else 'LR11' %}
 {% set prev = 'LR11' if i % 2 == 0 else 'LR10' %}
-    MULT.RC.VE {{ slot }} LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.exps }} LR12 {% if loop.first %}; LD.MULT.CYCLIC LR9 {{ cr.roots }} {{ prev }} ; INC LR9 1{% else %}; LD.MULT R0 LR3 {{ cr.exps }} ; INC LR3 1{% endif %} ; INC LR12 1 ;;
+{{ scale(ds, slot, 'LR12', ('; LD.MULT.CYCLIC LR9 ' ~ cr.roots ~ ' ' ~ prev ~ ' ; INC LR9 1' if loop.first else '; LD.MULT R0 LR3 ' ~ cr.exps ~ ' ; INC LR3 1') ~ ' ; INC LR12 1') }}
 {% if not loop.first %}
 {{ store(full, prev, '; LD.MULT R0 LR3 ' ~ cr.exps ~ ' ; INC LR3 1' if loop.last else '; LD.MULT.CYCLIC LR9 ' ~ cr.roots ~ ' ' ~ prev ~ ' ; INC LR9 1') }}
 {% endif %}
@@ -160,9 +162,6 @@ square_setup:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% macro scale(ds, root_slot, exp_slot, extra='', fmt=root) %}
-    MULT.RC.VE {{ root_slot }} LR13 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ fmt }} {{ cr.exps }} {{ exp_slot }} {{ extra }} ;;
-{% endmacro %}
 {% macro pair_max() %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
