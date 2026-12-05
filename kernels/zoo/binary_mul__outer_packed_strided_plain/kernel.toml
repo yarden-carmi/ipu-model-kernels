@@ -78,7 +78,7 @@ min = 1
 max = 65535
 default = 512
 [derived]
-channel_rows = "in0_d0 * in0_d1 // 128"
+channel_rows = "in0_d1 // 64"
 active = "ds(128)"
 total_rows = "in0_d2 * channel_rows"
 [inputs.in0]
@@ -94,7 +94,7 @@ range = [-2.0, 2.0]
 shape = ["in0_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 // 128", 128]
+shape = ["out0_d1 * (out0_d2 // 64)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"

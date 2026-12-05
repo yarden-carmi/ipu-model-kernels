@@ -1,16 +1,16 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Preserve packed batch lanes across the logical transpose, with no intermediate stores."
+notes = "Keep the producer's packed batch and pixel lanes in the output; swapping the logical row axes implements the view without moving data."
 [layout.in0]
 lanes = 0
+pack = 64
 rows = [2, 1]
-pack = 256
 [view.in0]
 kind = "other"
 [layout.out0]
 lanes = 0
+pack = 64
 rows = [1, 2]
-pack = 256
 [format.c1]
 format = "e1"
