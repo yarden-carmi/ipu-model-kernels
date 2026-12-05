@@ -1,16 +1,15 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Packed batch and spatial lanes preserve the input layout through the view and avoid an in-kernel transpose."
+notes = "Packed batch and token lanes retain the producer layout, avoiding an in-kernel transpose."
+
 [layout.in0]
 lanes = 0
 rows = [2, 1]
 pack = "d1"
 [view.in0]
-kind = "other"
+kind = "heads"
 [layout.out0]
 lanes = 0
-rows = [1, 2]
+rows = [1, 3, 2]
 pack = "d2"
-[format.c1]
-format = "e1"
