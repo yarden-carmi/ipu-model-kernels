@@ -1,14 +1,16 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
+notes = "Preserve packed batch lanes across the logical transpose, with no intermediate stores."
 [layout.in0]
 lanes = 0
 rows = [2, 1]
-pack = "d1"
+pack = 256
 [view.in0]
-kind = "heads"
+kind = "other"
 [layout.out0]
 lanes = 0
-rows = [1, 3, 2]
-pack = "d2"
+rows = [1, 2]
+pack = 256
+[format.c1]
+format = "e1"
