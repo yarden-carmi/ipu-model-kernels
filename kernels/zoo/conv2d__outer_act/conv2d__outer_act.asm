@@ -4,6 +4,8 @@
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
+{% set pipelined = h > 16 and cin == 64 and cout == 64 and in0_d2 > 2 and in0_d3 > 2 %}
+{% set paired = pipelined and h <= 32 and in0_d3 % 2 == 0 %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
@@ -12,27 +14,35 @@
 {% endfor %}
 {% endmacro %}
 {% if cin <= 64 and cout <= 128 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
-{% set row_schedule = not interleaved and in0_d2 > 2 and in0_d3 > 2 %}
-{% set dual = cin == 64 and cout == 64 and 8 < h <= 32 and in0_d2 > 2 and in0_d2 % 2 == 0 and in0_d3 > 2 %}
-{% macro loadtap(tap, slot) %}
+{% macro loadtap(tap, slot, addr='LR6') %}
  {% set dy, dx = tap %}
- {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
+  {{ ['SUB','SET','ADD'][dx+1] }} {{ addr }} {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC {{ addr }} {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
 {% endmacro %}
-{% macro scheduled_store(tag, x, peeled=false) %}
- SET LR6 LR3 ; INC LR3 1 ; {{ 'INC LR8 1' if peeled else 'DEC LR2 1' }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6{% if x == 0 %} ; BNE LR2 {{ 'CR0' if peeled else 'CR1' }} pixel_{{ tag }}{% elif x == 1 %} ; B next_row{% endif %}
-{% endmacro %}
-{% macro pair(tag, taps, packed=false, finish=false, pixel_tag='', x=0) %}
- {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15{% if finish %} ; DEC LR2 1{% endif %} ;;
- {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% elif packed %}{{ loadtap(taps[0], 'LR11') }} ;;{% endif %}
+{% macro pair(tag, taps, packed=false, preloaded=false, save_output=false) %}
+ {% if preloaded %}
+ SUB LR8 LR0 CR1{% if interleaved %} ; INC LR7 1{% endif %} ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% elif pipelined and packed %}
+ # Set the packed loop bound while loading the duplicated input. Peel
+ # channel zero so the input address can become the reduction counter.
+ {{ loadtap(taps[0], 'LR0', 'LR8') }} ; SET LR6 {{ cr.v12 }} ;;
+ LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ; DEC LR6 1 ;;
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; SET LR8 CR0 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% else %}
+ {% if pipelined %}{{ loadtap(taps[0], 'LR0') }} ; SUB LR8 LR0 CR1 ;;
+ {% else %}
+  {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15 ;;
+ {% endif %}
+  {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% elif packed %}{{ loadtap(taps[0], 'LR11') }} ;;{% endif %}
+ {% endif %}
  {% if interleaved %}
-  {% if packed %}SET LR6 {{ cr.v12 }}.L ;; DEC LR6 1 ;;{% endif %}
+  {% if packed and not pipelined %}SET LR6 {{ cr.v12 }} ;; DEC LR6 1 ;;{% endif %}
  {% if cout > 8 %}dot_{{ tag }}:{% endif %}
  {% for c in range(cout if cout <= 8 else (2 if cout % 2 == 0 else 1)) %}
  {% if packed %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 LR6 dot_{{ tag }}{% endif %} ;;
  {% else %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
-  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 {{ cr.v12 }}.L dot_{{ tag }}{% endif %} ;;
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }}{% endif %} ;;
  {% endif %}
  {% endfor %}
  {% elif cout <= 32 %}
@@ -41,10 +51,7 @@
  {% endfor %}
  {% else %}
  dot_{{ tag }}:
- MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 {{ cr.v12 }}.{{ 'H' if finish else 'L' }} dot_{{ tag }} ;;
- {% if finish %}
- MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; {{ scheduled_store(pixel_tag, x, true) }} ;;
- {% endif %}
+  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1{% if save_output %} ; SET LR6 LR3{% endif %} ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }} ;;
  {% endif %}
 {% endmacro %}
 {% macro pixel(y, x) %}
@@ -58,13 +65,18 @@
  {% endfor %}
  {% endfor %}
  pixel_{{ tag }}:
- {% if idx >= 5 %}SET LR7 {{ starts[idx] }} ;;{% endif %}
- {% set start_weight = 'INC LR7 1' if idx >= 5 else 'ADD LR7 ' ~ ('LR0' if idx == 0 else starts[idx]) ~ ' CR1' %}
- {% if interleaved %}
- {{ start_weight }} ; SET LR8 CR1 ; MULT.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR11 ;;
+ {% if pipelined %}
+ # Resident bias digits occupy slots 2 and 3. Use their multiply words
+ # to fill slots 0 and 1 with the first input pair.
+ MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; {{ loadtap(taps[0], 'LR0', 'LR8') }}{% if interleaved %} ; ADD LR6 LR15 LR11{% endif %} ; SET LR7 {{ starts[idx] }} ;;
+ {% if interleaved %}MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; {% endif %}{{ loadtap(taps[1], 'LR11', 'LR8') }} ; INC LR7 1 ;;
+ {% elif interleaved %}
+ SET LR7 {{ starts[idx] }} ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ; SET LR8 CR1 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR11 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% else %}
- {{ start_weight }} ; {% if row_schedule %}SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; {% endif %}MULT.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ SET LR7 {{ starts[idx] }} ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% endif %}
  {% if precise %}
  SET LR6 CR0 ;;
@@ -72,21 +84,21 @@
  LD.MULT.CYCLIC LR6 {{ cr.weights }} LR11 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
  {% endif %}
- {% set finish = row_schedule and not precise and cout > 32 %}
- {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8, finish and loop.last, tag, x) }}{% endfor %}
+ {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8, pipelined and i == 0) }}{% endfor %}
  {% if precise %}
  {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
  {{ offset('LR7', 1 + 25 * cout) }}
  LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
  {% endif %}
- {# AAQ sees the updated registers; preserve the current pixel's store offset. #}
- {% if finish %}
- {% elif row_schedule %}
- {{ scheduled_store(tag, x) }} ;;
+ {% if pipelined and y == 0 and x == -1 %}
+  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 2 ; B middle_step ;;
+ {% elif pipelined and y == 0 and x == 0 %}
+  # LR2 is x+1 here; the branch sees its value before the increment.
+  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} middle_step ;;
+  B middle_right_step ;;
  {% else %}
- SET LR6 LR3 ; INC LR3 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BLT.S LR2 {{ cr.v9 }} col ;;
- B next_row ;;
+  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
  {% endif %}
 {% endmacro %}
 {% macro dispatch(y) %}
@@ -97,86 +109,78 @@
  {{ pixel(y,1) }}
 {% endmacro %}
  INC LR11 128 ; INC LR12 64 ; DEC LR15 1 ;;
- {# Consume the previous cyclic load while issuing the next one. Peel the
-    final store so the load never runs beyond the input tensor. #}
- LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR11 ; SET LR6 {{ cr.v13 }}.L ;;
- DEC LR6 1 ; SET LR2 LR15 ;;
- {% if in0_d2 * in0_d3 > 1 %}
+ SET LR3 LR15 ;;
+ {% if paired %}
+ SET LR8 {{ cr.v13 }} ;;
+ LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; INC LR3 1 ; SET LR6 LR15 ; DEC LR8 1 ;;
  stage:
- INC LR3 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR2 ; BLT.S LR3 LR6 stage ;;
- {% endif %}
- MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR3 ;;
- SET LR3 CR0 ; LD.MULT R1 LR0 {{ cr.weights }} ;;
- {% if row_schedule %}
- {# After the left pixel, LR2 counts the remaining interior outputs. #}
- row:
- SET LR2 {{ cr.v9 }} ; BEQ LR1 CR0 pixel_0_0 ;;
- BEQ LR1 {{ cr.v10 }} pixel_2_0 ;;
- {% for y in [0,-1,1] %}
- {% for x in [-1,0,1] %}{{ pixel(y,x) }}{% endfor %}
- {% endfor %}
+ MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR6 ; INC LR6 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; BLT.S LR3 LR8 stage ;;
+ # The pipeline has loaded the last input, but its branch has fallen through.
+ MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR6 ; INC LR6 1 ;;
  {% else %}
+ stage:
+ LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; INC LR3 1 ;;
+ MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR3 ; BLT.S LR3 {{ cr.v13 }} stage ;;
+ {% endif %}
+  SET LR3 CR0 ;;
+ {% if pipelined %}
+   ADD LR15 LR11 LR11 ;;
+   {% if paired %}SET LR14 {{ cr.offsets }}.H ;; INC LR14 255 ;; INC LR14 129 ;;{% endif %}
+  LD.MULT.CYCLIC LR0 {{ cr.weights }} LR15{% if interleaved %} ; ADD LR6 LR15 LR11 ; SET LR8 CR1{% endif %} ;;
+  {% if interleaved %}LD.MULT.CYCLIC LR8 {{ cr.weights }} LR6 ;;{% endif %}
+ {% endif %}
  row:
  SET LR2 CR0 ;;
  col:
  SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; BEQ LR1 CR0 top ;;
  BEQ LR1 {{ cr.v10 }} bottom ;;
- {% if in0_d2 > 2 %}{{ dispatch(0) }}{% endif %}
+ {% if pipelined %}
+  BEQ LR2 CR0 pixel_1_0 ;;
+  B pixel_1_2 ;;
+   middle_step:
+   INC LR3 1 ; INC LR4 1 ; INC LR5 1 ;;
+   {% if paired %}
+   # The two interior pixels share the first pixel's center input. Fold
+   # that input against two different tap matrices in a single vector MAC.
+   paired_middle:
+   SET LR7 LR14 ; SUB LR8 LR11 CR1 ; ADD LR6 LR11 LR12 ; LD.MULT R1 LR3 {{ cr.in0 }} ;;
+   DEC LR6 2 ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ; MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+   common_tap:
+   MULT.RC.VE LR0 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ; INC LR7 1 ; INC LR8 1 ; BLT.S LR8 LR6 common_tap ;;
+   ADD LR6 LR3 {{ cr.v13 }} ; ADD LR8 LR15 LR11 ;;
+   INC LR6 1 ; SUB LR7 LR4 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ;;
+   ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.staged }} LR6 ; ADD LR7 LR10 LR10 ;;
+   LD.MULT.CYCLIC LR6 {{ cr.staged }} LR8 ; INC LR7 1 ;;
+   {% for p in range(2) %}
+     {% set taps = [] %}
+     {% for dy in [-1,0,1] %}{% for dx in [-1,0,1] if dy != 0 or dx != -p %}{% set unused = taps.append((dy,dx)) %}{% endfor %}{% endfor %}
+     {% if p %}
+     ADD LR8 LR15 LR11 ; {{ loadtap(taps[0], 'LR0', 'LR6') }} ;;
+     ADD LR8 LR8 LR12 ;;
+     {% endif %}
+     MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; {{ loadtap(taps[1], 'LR11', 'LR6') }} ; INC LR2 1{% if p %} ; SET LR7 {{ cr.offsets }}.H{% endif %} ;;
+     {% if p %}INC LR7 129 ;;
+     {% endif %}
+     {% for i in range(0,8,2) %}{{ pair('packed_pixel_' ~ p ~ '_' ~ i, taps[i:i+2], false, i == 0, i == 6) }}{% endfor %}
+     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR3 1 ; INC LR4 1 ; INC LR5 1{% if p %} ; BLT.S LR2 {{ cr.v9 }} paired_middle{% endif %} ;;
+   {% endfor %}
+   B pixel_1_2 ;;
+   {% else %}
+   {{ pixel(0,0) }}
+   {% endif %}
+  {{ pixel(0,-1) }}
+  middle_right_step:
+  INC LR3 1 ; INC LR4 1 ; INC LR5 1 ;;
+  {{ pixel(0,1) }}
+ {% elif in0_d2 > 2 %}{{ dispatch(0) }}{% endif %}
  top:
  {{ dispatch(-1) }}
  bottom:
  {{ dispatch(1) }}
- {% endif %}
- next_row:
- {% if dual %}
- INC LR1 1 ; BEQ LR1 CR0 dual_init ;;
- HALT ;;
- dual_init:
- {# Interior rows are processed in vertical pairs. For nine-tap windows,
-    use their shared input pixel as a broadcast, with weights for the two
-    outputs in opposite halves. The other eight taps use paired dots. #}
- SET LR13 {{ cr.v13 }}.L ; SET LR14 CR0 ; SET LR9 {{ cr.v10 }} ;;
- INC LR13 1 ; INC LR14 126 ; DEC LR9 2 ;;
- dual_row:
- SET LR2 {{ cr.v9 }} ;;
- {% for x in [-1,0,1] %}
- dual_pixel_{{ x+1 }}:
- SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; SET LR7 {{ cr.v13 }}.H ;;
- ADD LR10 LR5 {{ cr.v11 }} ; MULT.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST{% if x == 0 %} ; LD.MULT R0 LR3 {{ cr.in0 }}{% endif %} ;;
- {{ offset('LR7', [0,384,960][x+1]) }}
- {% if x == 0 %}
- LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ; SET LR8 LR15 ;;
- dual_shared:
- MULT.RC.VE LR11 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR11 ; BLT.S LR8 {{ cr.v12 }}.L dual_shared ;;
- {% endif %}
- LD.MULT R0 LR7 {{ cr.weights }} ;;
- {% for p in [0,1] %}
- {% set taps = [] %}
- {% for dy in range(3) %}{% for dx in range(3) %}
- {% if (x == 0 and (dy,dx) != (1-p,1)) or (x != 0 and dx != 1+x) %}
- {% set unused = taps.append((dy+p,dx)) %}
- {% endif %}
- {% endfor %}{% endfor %}
- {% for j in range(0,taps|length,2) %}
- {% for half in range(2) %}
- {% set dy, dx = taps[j+half] %}
- {{ ['SUB','SET','ADD'][dx] }} LR6 {{ ['LR4','LR3','LR5','LR10'][dy] }}{{ ' CR1' if dx != 1 else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if half == 0 else cr.in0 }} {{ 'LR0' if half == 0 else 'LR11' }}{% if half == 0 %} ; SET LR8 {{ 'LR15' if p == 0 else cr.v12 ~ '.L' }}{% elif p == 1 %} ; INC LR8 1{% endif %} ;;
- {% endfor %}
- dual_dot_{{ x+1 }}_{{ p }}_{{ j }}:
- MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; INC LR7 1 ; BLT.S LR8 {{ cr.v12 ~ '.L' if p == 0 else 'LR14' }} dual_dot_{{ x+1 }}_{{ p }}_{{ j }} ;;
- {% endfor %}
- {% endfor %}
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR3 1 ; SET LR6 LR3 ;;
- ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.staged }} LR13 ;;
- LD.MULT.CYCLIC LR13 {{ cr.staged }} LR0 ;;
- MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; DEC LR2 1{% if x == 0 %} ; BNE LR2 CR1 dual_pixel_1{% endif %} ;;
- {% endfor %}
- ADD LR3 LR3 {{ cr.v11 }} ; INC LR1 2 ; BLT.S LR1 LR9 dual_row ;;
- SET LR2 {{ cr.v9 }} ; B pixel_2_0 ;;
- {% else %}
+ advance:
+ INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
  HALT ;;
- {% endif %}
 {% elif depthwise and (stride == 1 or (stride == 2 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and out0_d2 * 2 == in0_d2 and out0_d3 * 2 == in0_d3)) and kh == 3 and kw == 3 and padding == 1 and ib == 1 and ob == 1 and in0_d2 > 2 and in0_d3 > 2 %}
 {% macro dw_pixel(y, x, advance='dw_advance') %}
 dw_{{y}}_{{x}}:

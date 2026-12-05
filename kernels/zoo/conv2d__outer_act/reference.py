@@ -57,20 +57,32 @@ def reference(module, *ins, _round=None, **params):
 # ---- end of the frozen reference ----
 
 
-def _fast_weights(weight, bias):
+def _fast_weights(weight, bias, paired=False):
         co, ci, _, _ = weight.shape
         padded_bias = weight.new_zeros((1, 128))
         padded_bias[0, :co] = bias
+        if paired:
+            padded_bias[0, 64:] = bias
         rows = [padded_bias]
         for y in (-1, 0, 1):
             for x in (-1, 0, 1):
                 taps = [(dy + 1, dx + 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
                         if (not y or dy != y) and (not x or dx != x)]
+                if paired and y == x == 0:
+                    taps.remove((1, 1))
+                    taps.append(None)
                 for i in range(0, len(taps), 2):
                     block = weight.new_zeros((co, 128))
-                    for half, (dy, dx) in enumerate(taps[i:i + 2]):
-                        block[:, 64 * half:64 * half + ci] = weight[:, :, dy, dx]
+                    for half, tap in enumerate(taps[i:i + 2]):
+                        if tap is not None:
+                            dy, dx = tap
+                            block[:, 64 * half:64 * half + ci] = weight[:, :, dy, dx]
                     rows.append(block)
+        if paired:
+            taps = [(y, x) for y in range(3) for x in range(3) if (y, x) != (1, 0)]
+            for a, b in zip(taps[::2], taps[1::2]):
+                rows.append(torch.cat((weight[:, :, a[0], a[1]], weight[:, :, b[0], b[1]]), dim=1))
+            rows.append(torch.cat((weight[:, :, 1, 1].T, weight[:, :, 1, 0].T), dim=1))
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
@@ -89,21 +101,9 @@ def fold(module, **params):
     if (params["cin"] <= 64 and params["cout"] <= 128
             and params["groups"] == 1 and params["stride"] == 1
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
-        result = _fast_weights(weight, bias)
-        if (params['cin'] == params['cout'] == 64 and 8 < params['h'] <= 32
-                and params['in0_d2'] > 2 and params['in0_d2'] % 2 == 0 and params['in0_d3'] > 2):
-            rows = [result['weights']]
-            rows[0][0, 64:] = bias
-            for x in (-1, 0, 1):
-                if x == 0:
-                    rows.append(torch.cat((weight[:, :, 1, 1].T, weight[:, :, 0, 1].T), dim=1))
-                for p in (0, 1):
-                    taps = [(dy, dx) for dy in range(3) for dx in range(3)
-                            if dx != 1 + x or x == 0
-                            if x != 0 or (dy, dx) != (1 - p, 1)]
-                    for j in range(0, len(taps), 2):
-                        rows.append(torch.cat(tuple(weight[:, :, dy, dx] for dy, dx in taps[j:j+2]), dim=1))
-            result['weights'] = torch.cat((*rows, weight.new_zeros((1, 128))))
+        paired = (params['cin'] == params['cout'] == 64 and 16 < params['h'] <= 32
+                  and params['in0_d2'] > 2 and params['in0_d3'] > 2 and params['in0_d3'] % 2 == 0)
+        result = _fast_weights(weight, bias, paired)
         interleaved = params["h"] > 32 and (params["cout"] <= 8 or params["cin"] == 64)
         if interleaved or (params["h"] > 32 and params["cin"] <= 64):
             rows = result["weights"][:-1]
