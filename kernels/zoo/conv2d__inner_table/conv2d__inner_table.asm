@@ -203,11 +203,10 @@ dw_valid_{{ ky }}:
   INC LR13 1 ;;
   LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
   SET LR13 LR1 ;;
-  {{ adjust('LR13', -padding) }}
+  {{ adjust('LR13', -padding - 1) }}
   {% for kx in range(kw) %}
-  MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ;;
+  MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ;;
   MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
-  {% if not loop.last %}INC LR13 1 ;;{% endif %}
  {% endfor %}
  {% else %}
  SET LR13 LR12 ;;
