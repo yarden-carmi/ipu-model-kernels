@@ -26,14 +26,14 @@
     BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
     BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
     DEC LR1 1 ; DEC LR2 1 ; SET LR4 CR1 ;;
-# Store and load offsets are advanced in the word that uses them.
-# Prime each group, then issue the next load alongside the current store.
-# Branches see the counters before increment; LR3 names the prefetched chunk.
+# Prime the first row of each group. Full chunks prefetch their successor
+# alongside the store; the masked tail never prefetches past the group.
 group:
     SET LR3 CR1 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     INC LR3 1 ;;
 chunk:
     {{ stream_row(cr.ds_pair ~ '.H', 'INC LR2 1 ; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.chunks ~ ' chunk') }}
+tail:
     {{ stream_row(cr.ds_pair ~ '.L', 'INC LR4 1 ; BLT.S LR4 ' ~ cr.groups ~ ' group') }}
     HALT ;;
 partial_stream_setup:
