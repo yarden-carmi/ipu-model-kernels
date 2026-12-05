@@ -1,11 +1,50 @@
-{% macro compute() %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+{# Transpose 8x8 tiles directly from input into scratch, with pixels
+   contiguous inside each channel. Join 16 tiles per output row. Scale up
+   before the scratch store and back down on reload so the decode floor
+   of an all-zero scratch row does not inflate tiny output values. #}
+{% macro transpose_pixel(i) %}
+    MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; ADD LR6 LR6 {{ cr.chunks }}.L
+    {%- if i != 0 %} ; ADDBI LRD4 1{% endif %}
+    {%- if i < 7 %} ; LD.MULT R0 LR6 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ cr.active }}.H {{ cr.qf_out0 }}.L {{ cr.tiles }} LR7{% endif %} ;;
 {% endmacro %}
-    SET LR2 {{ cr.minus_one }} ; SET LR3 CR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; BLT.S LR3 {{ cr.last_row }} row ;;
-    BEQ LR3 CR0 tail ;;
-row:
-    {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; BLT.S LR3 {{ cr.penultimate }} row ;;
-tail:
-    {{ compute() }} ; INC LR2 1 ;;
+
+{% macro join_tile(i) %}
+    MULT.VE LR0 {{ cr.tile_down }} 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD2 LRD4 0
+    {%- if i != 0 %} ; ADDBI LRD4 8{% endif %}
+    {%- if i < 15 %} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.tiles }}{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10{% endif %} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ;;
+batch:
+    SET LR9 LR15 ; SET LR13 CR0 ;;
+channel_group:
+    SET LR8 LR9 ; SET LR12 CR1 ;;
+pixel_chunk:
+    SET LR6 LR8 ; SET LR7 LR13 ;;
+    INC.MODP2 LR7 LR0 7 ; SET LR2 {{ cr.linear_lo }} ; SET LR3 {{ cr.linear_hi }} ;;
+    ADDB LRD2 LR7 ;;
+    SET LR7 CR0 ;;
+tile:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR4 {{ cr.stride_lo }} ; SET LR5 {{ cr.stride_hi }} ;;
+{% for i in range(8) %}{{ transpose_pixel(i) }}{% endfor %}
+    INC.MODP2 LR7 CR1 4 ;;
+    BNE LR7 CR0 tile ;;
+    SET LR8 LR6 ; SET LR6 CR0 ; SET LR10 LR11 ;;
+join_channel:
+    SET LR7 CR0 ; LD.MULT R0 LR7 {{ cr.tiles }} ;;
+    SET LR2 {{ cr.linear_lo }} ; SET LR3 {{ cr.linear_hi }} ;;
+    SET LR4 {{ cr.linear_lo }} ; SET LR5 {{ cr.linear_hi }} ; ADDB LRD2 LR6 ;;
+{% for i in range(16) %}{{ join_tile(i) }}{% endfor %}
+    ADD LR10 LR10 {{ cr.chunks }}.H ; INC LR6 8 ; BLT.S LR6 {{ cr.batch_and_tile }}.H join_channel ;;
+    INC LR11 1 ; INC LR12 1 ; BLT.S LR12 {{ cr.chunks }}.H pixel_chunk ;;
+    SUB LR11 LR10 LR12 ;;
+    INC LR11 2 ; INC LR13 8 ; BGE.S LR13 LR1 next_batch ;;
+    SET LR6 LR13 ;;
+    INC.MODP2 LR6 LR0 7 ;;
+    BNE LR6 CR0 channel_group ;;
+    INC LR9 1 ; BEQ LR0 CR0 channel_group ;;
+next_batch:
+    SUB LR8 LR8 LR9 ;;
+    ADD LR15 LR15 LR8 ; INC LR14 1 ; BLT.S LR14 {{ cr.batch_and_tile }}.L batch ;;
     HALT ;;
