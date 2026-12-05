@@ -24,9 +24,26 @@ no_wrap_{{ tag }}:
     BLT.S LR13 LR15 channels_{{ tag }} ;;
     DEC LR13 128 ; INC LR12 1 ;;
 channels_{{ tag }}:
+{% if in0_d1 >= 4 and in0_d1 % 2 == 0 %}
+    SET LR11 LR13 ;;
+    INC LR11 128 ;;
+    LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ;;
+channel_loop_{{ tag }}:
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; LD.MULT R1 LR12 {{ cr.in0 }} ; INC LR5 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR5 1 ; INC LR14 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; BLT.S LR14 {{ cr.pairs_last }} channel_loop_{{ tag }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; LD.MULT R1 LR12 {{ cr.in0 }} ; INC LR5 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+    SET LR11 LR2 ;;
+{% if x %}    INC LR11 {{ x }} ;;{% endif %}
+{% else %}
     LD.MULT R0 LR12 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; INC LR14 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; BLT.S LR14 {{ cr.in0_d1 }} channels_{{ tag }} ;;
+{% endif %}
     B end_{{ tag }} ;;
 skip_{{ tag }}:
     ADD LR5 LR5 {{ cr.in0_d1 }} ;;

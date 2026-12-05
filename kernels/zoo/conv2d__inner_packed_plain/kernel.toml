@@ -103,6 +103,7 @@ tail = "ds(out0_d1 - (blocks - 1) * 128)"
 ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
 input_hw = "in0_d3 + 65536 * in0_d2"
 skip_y = "kw * in0_d1"
+pairs_last = "in0_d1 / 2 - 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * plane", 128]
@@ -127,6 +128,7 @@ tail = "CR11"
 ends = "CR12"
 input_hw = "CR13"
 skip_y = "CR14"
+pairs_last = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
