@@ -1,112 +1,56 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e3"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
+[params.inner]
+type = "int"
+default = 16
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 2048
+default = 50176
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65536
-default = 2
+default = 1
 [params.in0_d1]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
+default = 16
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 2
-[params.in1_d0]
+default = 56
+[params.in0_d3]
 type = "int"
-min = 1
-max = 65536
-default = 2
-[params.in1_d1]
-type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
-[params.in1_d2]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 2
-[params.out0_d1]
-type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
-[params.out0_d2]
-type = "int"
-min = 2
-max = 131072
-default = 3
-[inputs.in0]
-shape = ["rows0", 128]
-range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["rows1", 128]
-range = [-2.0, 2.0]
-[inputs.coeff]
-shape = [1, 128]
-range = [0.125, 0.125]
-[outputs.out0]
-shape = ["rowsout", 128]
+default = 56
 [derived]
-ds_full = "ds(128)"
-rows0 = "in0_d0 * in0_d1 * in0_d2 // 128"
-rows1 = "in1_d0 * in1_d1 * in1_d2 // 128"
-rowsout = "out0_d0 * out0_d1 * out0_d2 // 128"
-per0 = "in0_d1 * in0_d2 // 128"
-per1 = "in1_d1 * in1_d2 // 128"
-last0 = "per0 - 1"
-last1 = "per1 - 1"
+blocks = "(in0_d1 + 127) // 128"
+rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
+last_full_block = "max(0, blocks - 2)"
+last_prefetch = "max(0, in0_d0 * in0_d2 * in0_d3 - 2)"
+full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-coeff = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-ds_full = "CR9"
-per0 = "CR10"
-per1 = "CR11"
-in0_d0 = "CR12"
-last0 = "CR13"
-last1 = "CR14"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+last_full_block = "CR10"
+last_prefetch = "CR11"
 [cases.default]
