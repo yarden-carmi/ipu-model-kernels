@@ -11,7 +11,7 @@ MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% 
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
 {% for j in range(count) %}
     {{ mac('LR1') }} ; INC LR1 1 {% if loop.first %}; LD.MULT R1 LR3 {{ cr.w }} ; INC LR3 1 ; ADD LR6 LR6 {{ cr.planes }}{% endif %} ;;
-    {{ mac('LR2') }} ; INC LR2 1 {% if not loop.first and (not loop.last or looped) %}; ADD LR6 LR6 {{ cr.planes }}{% endif %}{% if not loop.last %}; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% elif looped %}; DEC LR4 1 ; BNE LR4 CR0 {{ label }}{% endif %} ;;
+    {{ mac('LR2') }} ; INC LR2 1 {% if not loop.first and (not loop.last or looped) %}; ADD LR6 LR6 {{ cr.planes }}{% endif %}{% if not loop.last %}; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% elif looped %}; DEC LR4 1 ; BNE LR4 CR1 {{ label }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {% macro store(ds) %}
