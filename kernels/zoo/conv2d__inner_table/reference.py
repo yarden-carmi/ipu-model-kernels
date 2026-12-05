@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 288)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 288, 7, 7], [14112, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 288, 7, 7], [14112, 49, 7, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 288, 7, 7])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -171,18 +171,6 @@ def fold(module, **params):
     bias = module.op1_bias.double() + (bias0 - module.op1_running_mean.double()) * scale
     weight = weight * scale[:, None, None, None]
     taps = weight.flatten(2).numpy()
-    if params['groups'] == 1 and not (params['cin'] == cout == 1) and params['in0_d3'] <= 128:
-        blocks = (cout + 127) // 128
-        rows = np.concatenate((bias.numpy()[None], taps.transpose(2, 1, 0).reshape(-1, cout)))
-        rows = np.pad(rows, ((0, 0), (0, blocks * 128 - cout)))
-        rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
-        peak = np.frexp(np.max(abs(rows), axis=-1, keepdims=True))[1] - 1
-        exponent = np.frexp(abs(rows))[1] - 1
-        step = np.exp2(np.maximum(exponent, peak - 6) - 4.)
-        hi = np.sign(rows) * np.minimum(np.floor(abs(rows) / step + .5) * step,
-                                       np.exp2(peak) * (31. / 16.))
-        values = np.stack((hi, rows - hi), axis=2).reshape(-1, 128)
-        return {'weights': np.concatenate((values, np.full((1, 128), -3.75)))}
     if params['groups'] == params['cin'] == params['cout']:
         rows = np.pad(taps[:, 0], ((0, 0), (0, 128-kh*kw)))
         rows[:, kh*kw] = bias.numpy()
