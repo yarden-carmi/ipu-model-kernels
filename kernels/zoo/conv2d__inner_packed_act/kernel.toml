@@ -1,7 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
-
+formats = ["e3"]
 [params.act_out0]
 type = "str"
 choices = ["relu"]
@@ -10,20 +9,31 @@ default = "relu"
 type = "bool"
 choices = [true]
 default = true
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 72
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 32
+default = 72
+[params.groups]
+type = "int"
+min = 1
+max = 512
+default = 72
+[params.h]
+type = "int"
+min = 1
+max = 224
+default = 56
+[params.w]
+type = "int"
+min = 1
+max = 112
+default = 56
 [params.kh]
 type = "int"
 choices = [3]
@@ -38,23 +48,9 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 512
-default = 64
-[params.w]
-type = "int"
-min = 1
-max = 256
-default = 64
+choices = [1, 2]
+default = 2
 [params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -62,83 +58,59 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 72
+[params.in0_d2]
+type = "int"
+min = 1
+max = 224
+default = 56
+[params.in0_d3]
+type = "int"
+min = 28
+max = 112
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 512
-default = 32
-[params.in0_d2]
-type = "int"
-min = 1
-max = 512
-default = 64
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 256
-default = 64
+max = 224
+default = 28
 [params.out0_d3]
 type = "int"
-min = 1
-max = 256
-default = 64
-
+min = 28
+max = 112
+default = 28
 [derived]
-candidate = "max(1, 128 // in0_d3)"
-pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
-chunks = "ceil(in0_d3 / 128)"
-tiles = "in0_d2 // pack * chunks"
-input_size = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
-taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
-direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
-weight_parts = "2 - dense"
-weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
-single = "direct * (1 - min(1, max(0, cout - 32)))"
-weight_size = "weight_base * (1 + direct - single)"
-ring = "1 + min(1, max(0, cin - 1)) + 2 * min(1, max(0, cin - 2)) + 4 * min(1, max(0, cin - 4)) + 8 * min(1, max(0, cin - 8)) + 16 * min(1, max(0, cin - 16)) + 32 * min(1, max(0, cin - 32)) + 64 * min(1, max(0, cin - 64))"
-full = "ds(128) + 65536 * single * 2 * ring"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1) + 65536 * single * ring"
-scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + (direct - single) * 3 * cin + single * 4 * ring"
-input_rows = "(1 - single) * (input_size - direct * (tiles + 1)) + single * (cin - 2)"
-weight_rows = "weight_base - direct + single * (weight_size - weight_base)"
-parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
-panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
-
+ip = "max(1, 128 // in0_d3)"
+opack = "max(1, 128 // out0_d3)"
+ds = "ds(128) + 65536 * ds(1)"
+store = "ds(min(128, opack * out0_d3))"
+height = "in0_d2"
+weight_end = "cout * (2 + 2 * kh * kw)"
 [inputs.in0]
-shape = ["input_size", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / ip)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_size", 128]
+shape = ["weight_end", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense))", 128]
-range = [0, 1]
-[scratch.patches]
-shape = ["scratch_rows", 128]
 [outputs.out0]
-shape = ["cout * tiles", 128]
-
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / opack)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-masks = "CR5"
-patches = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
-tiles = "CR11"
-input_rows = "CR12"
-weight_rows = "CR13"
-parts = "CR14"
-panels = "CR15"
-
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+ds = "CR7"
+store = "CR8"
+height = "CR9"
+weight_end = "CR10"
 [cases.default]
