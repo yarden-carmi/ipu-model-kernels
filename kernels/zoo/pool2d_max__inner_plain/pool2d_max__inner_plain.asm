@@ -1,6 +1,6 @@
 {% macro vec(idx='LR0') %}MULT.RC.VE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L{% endmacro %}
 {% macro store(base, ptr, ds=cr.full, qf=cr.qf_in0, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }}.L {{ qf }}.L {{ base }} {{ ptr }}{% endmacro %}
-{% macro output() %}{{ store(cr.out0, 'LR15', cr.channel_valid, cr.qf_out0, act_out0 | default('identity')) }}{% endmacro %}
+{% macro output() %}{{ store(cr.out0, 'LR15', cr.full if in0_d1 == 128 and in0_d3 <= 128 else cr.pair_valid, cr.qf_out0, act_out0 | default('identity')) }}{% endmacro %}
 {% if in0_d1 == 64 and in0_d3 <= 128 %}
 {# Pool pairs of channels and pack their even lanes in one scratch row. #}
 {% macro pool(ptr, extra='') %}
@@ -26,10 +26,9 @@
     INC LR12 31 ; SET LR15 CR0 ; SET LR13 CR0 ;;
     DEC LR15 1 ;;
 batch:
-    SET LR10 CR0 ; SET LR6 LR13 ;;
+    SET LR10 CR0 ; SET LR6 LR13 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ;;
 scanline:
     SET LR1 LR6 ; ADD LR2 LR6 CR1 ; SET LR9 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 pack:
     {{ pool('LR7', ' ; LD.MULT.CYCLIC LR1 ' ~ cr.in0 ~ ' LR0') }}
     {{ pool('LR8', ' ; LD.MULT.CYCLIC LR7 ' ~ cr.stage ~ ' LR3') }}
@@ -55,7 +54,7 @@ pack:
 {% endfor %}
 {% endif %}
 {% endfor %}
-    INC LR6 2 ; INC LR10 1 ;;
+    INC LR6 2 ; INC LR10 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
     BLT.S LR10 {{ cr.out0_d2 }} scanline ;;
     ADD LR13 LR13 {{ cr.batch_rows }} ; BLT.S LR15 {{ cr.output_rows }} batch ;;
     HALT ;;
@@ -70,6 +69,35 @@ fallback_batch:
 fallback_y:
     SET LR11 CR0 ; SET LR12 CR0 ;;
 fallback_x:
+{% if in0_d1 == 128 and in0_d3 <= 128 %}
+{# RC windows may begin within three lanes of a 16-lane boundary.
+   At x modulo 8 equal to 0, 1, or 7, aggregate each input row's
+   two adjacent pixels together; use scalar taps for the other x. #}
+{% for x in range(8) %}
+{% if x in [0, 1, 7] %}
+    SET LR1 LR6 ; ADD LR2 LR6 CR1 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    SET LR4 LR11 ; ADD LR5 LR11 {{ cr.slot128 }} ; SET LR8 {{ cr.slot128 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+fallback_pair_{{ x }}:
+    {{ vec('LR4') }} ; AGG.MAX.FIRST LR9 {{ cr.pair_valid }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR8 ; ADD LR1 LR1 LR14 ; INC LR9 1 ;;
+    {{ vec('LR5') }} ; AGG.MAX LR9 {{ cr.pair_valid }}.L ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ADD LR2 LR2 LR14 ; BLT.S LR9 LR7 fallback_pair_{{ x }} ;;
+{% else %}
+    SET LR1 LR6 ; ADD LR2 LR6 CR1 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    SET LR4 LR11 ; ADD LR5 LR11 CR1 ; ADD LR8 LR11 {{ cr.slot128 }} ;;
+    ADD LR3 LR8 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+fallback_scalar_{{ x }}:
+{% for idx in ['LR4', 'LR5', 'LR8', 'LR3'] %}
+    MULT.EE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR9 {{ cr.full }}.L{% if loop.first %} ; LD.MULT R1 LR2 {{ cr.in0 }} ; ADD LR1 LR1 LR14 ; INC LR9 1{% elif loop.last %} ; ADD LR2 LR2 LR14 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR9 LR7 fallback_scalar_{{ x }}{% endif %} ;;
+{% endfor %}
+{% endif %}
+    {{ output() }} ; INC LR15 1 ; INC LR11 2 ; INC LR12 1 ;;
+    BGE.S LR12 {{ cr.width }} fallback_x_done ;;
+{% endfor %}
+    BEQ LR0 LR0 fallback_x ;;
+fallback_x_done:
+{% else %}
     SET LR1 LR6 ; ADD LR2 LR6 {{ cr.row_step }} ; SET LR9 CR0 ;;
     DEC LR9 1 ;;
     SET LR4 LR11 ; ADD LR5 LR11 CR1 ; ADD LR8 LR11 {{ cr.slot128 }} ;;
@@ -85,6 +113,7 @@ fallback_channel:
 fallback_no_wrap:
 {% endif %}
     BLT.S LR12 {{ cr.width }} fallback_x ;;
+{% endif %}
 {% if in0_d3 > 128 %}
     DEC LR6 1 ;;
 {% endif %}
