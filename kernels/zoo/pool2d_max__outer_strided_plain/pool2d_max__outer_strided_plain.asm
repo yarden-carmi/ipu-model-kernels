@@ -51,16 +51,12 @@ horizontal_setup:
     SET LR11 CR0 ;;
 pixel_{{ suffix }}:
     # Interior windows that stay in one lane need no per-tap bounds checks.
-    BLT.S LR10 {{ cr.reuse }} clipped_{{ suffix }} ;;
-    BGE.S LR10 LR7 clipped_{{ suffix }} ;;
-    SET LR9 LR6 ; SET LR12 LR6 ; SET LR13 LR8 ;;
-    INC LR9 8 ;;
-    BGE.S LR9 {{ cr.block }} clipped_{{ suffix }} ;;
-    LD.MULT R0 LR12 {{ cr.vertical }} ;;
+    SET LR9 LR6 ; SET LR12 LR6 ; SET LR13 LR8 ; BLT.S LR10 {{ cr.reuse }} clipped_{{ suffix }} ;;
+    INC LR9 8 ; BGE.S LR10 LR7 clipped_{{ suffix }} ;;
+    LD.MULT R0 LR12 {{ cr.vertical }} ; BGE.S LR9 {{ cr.block }} clipped_{{ suffix }} ;;
 {% for tap in range(9) %}
-    {{ gather(tap == 0) }}{% if tap < 8 %} ; LD.MULT R0 LR12 {{ cr.vertical }} ; INC LR12 1{% endif %} ;;
+    {{ gather(tap == 0) }}{% if tap < 8 %} ; LD.MULT R0 LR12 {{ cr.vertical }} ; INC LR12 1{% else %} ; B pixel_done_{{ suffix }}{% endif %} ;;
 {% endfor %}
-    B pixel_done_{{ suffix }} ;;
 clipped_{{ suffix }}:
     SET LR12 LR6 ; SET LR13 LR8 ; SET LR14 LR10 ;;
     INC LR14 5 ;;
