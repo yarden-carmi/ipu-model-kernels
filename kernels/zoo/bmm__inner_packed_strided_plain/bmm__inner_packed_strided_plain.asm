@@ -5,14 +5,14 @@ group:
 head:
     SET LR4 LR2 ; SET LR5 {{ cr.km }}.H ; SET LR10 CR0 ;;
 row:
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR9 LR1 ; SET LR8 {{ cr.km }}.L ; SET LR7 LR10 ;;
     INC LR4 1 ;;
-    LD.MULT R1 LR4 {{ cr.in0 }} ;;
+    LD.MULT R1 LR4 {{ cr.in0 }} ; SUB LR9 LR9 {{ cr.steps }}.H ;;
     DEC LR4 1 ;;
 {% macro tile(i, last) %}
-    SET LR9 LR1 ; SET LR8 {{ cr.km }}.L ; SET LR7 LR10 ;;
+    {% if i %} SET LR9 LR1 ; SET LR8 {{ cr.km }}.L ; SET LR7 LR10 ;; {% endif %}
     {% if i %} INC LR9 {{ i }} ;; {% endif %}
-    SUB LR9 LR9 {{ cr.steps }}.H ;;
+    {% if i %} SUB LR9 LR9 {{ cr.steps }}.H ;; {% endif %}
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.steps }}.H ; DEC LR7 1 ;;
     MULT.RC.VE LR0 LR7 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.steps }}.H ; INC LR7 1 ; DEC LR8 1 ;;
 reduce_{{ i }}:
