@@ -78,7 +78,7 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
-def old_fold(module, **params):
+def fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -213,28 +213,21 @@ def fold(module, **params):
         panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
         panels = panels.reshape(w.shape[0], -1, 128)
     bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
-
     def split(rows, high_precision=False):
-        parts = []
-        for _ in range(1):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            precision = 7 if pack == chunks == 1 and w.shape[1] <= 126 and not high_precision else 5
-            step = torch.exp2(e.double() - precision)
-            part = (rows / step).round().clamp(-(2 ** precision - 1), 2 ** precision - 1) * step
-            if high_precision:
-                pos = torch.arange(128, device=rows.device) % 9
-                skip = ((pos == 0) | (pos == 1) | (pos == 3) | (pos == 4) | (pos == 6) | (pos == 7)).reshape(1, 1, 128)
-                _, re = torch.frexp(rows.abs())
-                scale = e - 1
-                exponent = torch.maximum(re - 1, scale - 2)
-                quantum = torch.exp2(exponent.double() - 5)
-                high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
-                high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
-                part = torch.where(skip, high, part)
-            parts.append(part)
-            rows = rows - part
-        return torch.stack((*parts, rows), dim=2).flatten(1, 2)
-
+        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(e.double() - 5)
+        part = (rows / step).round().clamp(-32, 32) * step
+        if high_precision:
+            pos = torch.arange(128, device=rows.device) % 9
+            skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
+            _, re = torch.frexp(rows.abs())
+            scale = e - 1
+            exponent = torch.maximum(re - 1, scale - 2)
+            quantum = torch.exp2(exponent.double() - 5)
+            high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
+            high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
+            part = torch.where(skip, high, part)
+        return torch.stack((part, rows - part), dim=2).flatten(1, 2)
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
