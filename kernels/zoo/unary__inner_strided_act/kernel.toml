@@ -9,77 +9,34 @@ default = "relu"
 
 [params.numel]
 type = "int"
-default = 262144
-
-[params.in0_d0]
-type = "int"
-default = 2
-
-[params.in0_d1]
-type = "int"
-default = 256
-multiple_of = 32
+default = 16384
 
 [params.in0_d2]
 type = "int"
 default = 512
-multiple_of = 128
-
-[params.out0_d0]
-type = "int"
-default = 2
-
-[params.out0_d1]
-type = "int"
-default = 512
-
-[params.out0_d2]
-type = "int"
-default = 256
 
 [derived]
-in_stride = "in0_d2 // 128"
-chunks = "ceil(in0_d1 / 128)"
-chunk_stride = "128 * in_stride"
-last_chunk = "chunks - 1"
-last_lane = "min(in0_d1, 128) - 3"
-last_column = "127"
-last_block = "in_stride - 1"
-last_batch = "in0_d0 - 1"
-batch_step = "in0_d1 * in_stride - in_stride"
-active = "ds(min(in0_d1, 128))"
+rows = "numel // in0_d2 * ((in0_d2 + 127) // 128)"
+last_row = "rows - 1"
+penultimate = "rows - 2"
 minus_one = "-1"
-pack_up = "1154304"
-pack_down = "1138944"
-pack_ds = "ds(min(in0_d1, 64) * 2)"
-pack_enable = "max(0, 65 - in0_d1)"
-pair_last = "63"
+active = "ds(min(128, in0_d2))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in_stride * 128"]
+shape = ["rows", 128]
 range = [-1.0, 1.0]
 
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "chunks * 128"]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-in_stride = "CR4"
+last_row = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-last_lane = "CR8"
-chunk_stride = "CR9"
-last_chunk = "LR15"
-last_column = "LR14"
-last_block = "CR12"
-last_batch = "CR13"
-batch_step = "CR14"
-pack_ds = "CR10"
-pack_up = "CR11"
-pack_down = "CR15"
-pack_enable = "LR13"
-pair_last = "LR12"
+penultimate = "CR8"
+minus_one = "CR9"
 
 [cases.default]
