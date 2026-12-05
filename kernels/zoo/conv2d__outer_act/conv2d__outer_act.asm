@@ -81,7 +81,7 @@
   {% endif %}
    MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ADD LR8 LR6 LR11 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
   {% endif %}
-   MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; {{ loadtap(taps[0], 'LR0') }}{% if y and not x %} ; BNE LR10 {{ cr.qf_in0 }}.L edge_e2_{{ tag }}{% endif %} ;;
+   MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; {{ loadtap(taps[0], 'LR0') }} ;;
    {% elif interleaved %}
     SET LR7 {{ starts[idx] }} ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ; SET LR8 CR1 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR11 ;;
@@ -98,16 +98,8 @@
  {% endif %}
     {% for i in range(0,taps|length,2) %}
     {% set packed_digit = native_pair and not y and not x and i == 8 %}
-    {% set single = packed_digit or (native_pair and (i == (4 if taps|length >= 6 else 2) or (not y and not x and i == 2) or (y and not x and i == 0))) or (scaled and i == 6) %}
-    {% if native_pair and y and not x and i == 0 %}
-           {{ pair(tag ~ '_' ~ i, taps[i:i+2], true, false, false, true) }}
-           B edge_done_{{ tag }} ;;
-    edge_e2_{{ tag }}:
-           {{ pair(tag ~ '_e2_' ~ i, taps[i:i+2], false, false, false, true) }}
-    edge_done_{{ tag }}:
-    {% else %}
+     {% set single = packed_digit or (native_pair and (i == (4 if taps|length >= 6 else 2) or (not y and not x and i == 2))) or (scaled and i == 6) %}
            {{ pair(tag ~ '_' ~ i, taps[i:i+2], single, packed_digit, loop.last and native_pair and not y and x != 1, native_pair and i == 0, scaled and packed_digit) }}
-    {% endif %}
    {% endfor %}
  {% if precise %}
  {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
@@ -144,11 +136,11 @@
   BEQ LR2 {{ cr.v9 }}.L pixel_{{ y+1 }}_2 ;;
   {% if native_pair and not y and in0_d3 > 2 %}
     B advance_middle ;;
-  {# Interior pixels reuse the row dispatch until they reach the right edge. #}
+   {# Both formats use the rescaled weights for interior pixels. #}
   advance_middle:
-     SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; BNE LR10 {{ cr.qf_in0 }}.L enter_scaled ;;
+      SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; B enter_scaled ;;
   {% endif %}
- {% if in0_d3 > 2 %}{{ pixel(y,0) }}{% endif %}
+  {% if in0_d3 > 2 and (not native_pair or y) %}{{ pixel(y,0) }}{% endif %}
  {{ pixel(y,1) }}
   {{ pixel(y,-1) }}
   {% if native_pair and not y and in0_d3 > 2 %}
@@ -185,7 +177,7 @@
  SET LR3 CR0 ;;
  {% if native_pair %}
    ADD LR6 LR11 LR11 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR6 ;;
-    ADD LR8 LR6 LR11 ; SET LR7 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR8 {% if in0_d2 > 2 and in0_d3 > 2 %}; BEQ LR10 {{ cr.qf_in0 }}.L row{% endif %} ;;
+     ADD LR8 LR6 LR11 ; SET LR7 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR8 ;;
     {% if in0_d2 > 2 and in0_d3 > 2 %}
     SET LR14 {{ cr.offsets }}.H ;;
     {{ offset('LR14', 4 * cout + 5) }}

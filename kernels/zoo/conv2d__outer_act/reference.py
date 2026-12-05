@@ -134,16 +134,6 @@ def fold(module, **params):
                         index = start + (2 if taps >= 6 else 1) * 64
                         high[index:index + 64] = rows[index:index + 64]
                         residual[index:index + 64] = 0
-                        if y and not x:
-                            native = slice(start, start + 64)
-                            values = rows[native]
-                            scale_exp = exp[native] - 1
-                            _, elem_exp = torch.frexp(values.abs())
-                            grid = torch.exp2(torch.maximum(scale_exp - 2, elem_exp - 1).double() - 5)
-                            limit = torch.exp2(scale_exp.double()) * (2 - 1 / 32)
-                            rounded = ((values.abs() / grid + .5).floor() * grid).clamp(max=limit).copysign(values)
-                            high[native] = values
-                            residual[native] = values - rounded
                         if y == x == 0:
                             last = slice(start + 4 * 64, start + 5 * 64)
                             # Use the native e1 row directly, or recover finer
@@ -168,8 +158,8 @@ def fold(module, **params):
             digits = (torch.stack((high, low), dim=1).reshape(-1, 128),) if interleaved else (high, low)
             result["weights"] = torch.cat((*digits, scale))
             if scaled:
-                # Only the e2 interior uses the rescaled weights. Keep the
-                # original boundary blocks and e1 interior in their own rows.
+                # Both formats use the rescaled interior. Choose the scale
+                # against e2's coarser grid and retain the boundary offsets.
                 undo = _choose_output_scale(weight)
                 sw = weight / undo[:, None, None, None]
                 sb = bias / undo
