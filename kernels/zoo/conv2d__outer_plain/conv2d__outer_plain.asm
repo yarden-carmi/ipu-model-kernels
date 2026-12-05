@@ -1,46 +1,70 @@
-{% set full = cr.full ~ '.L' %}
-{% macro tap(dy,dx) %}
-    SET LR8 LR4 ; SET LR9 LR3 ;;
-    {% if dy < 0 %} DEC LR8 {{ -dy }} ;; {% elif dy > 0 %} INC LR8 {{ dy }} ;; {% endif %}
-    {% if dx < 0 %} DEC LR9 {{ -dx }} ;; {% elif dx > 0 %} INC LR9 {{ dx }} ;; {% endif %}
-    BLT.S LR8 CR0 skip_{{dy+1}}_{{dx+1}} ;;
-    BGE.S LR8 {{ cr.in0_d2 }} skip_{{dy+1}}_{{dx+1}} ;;
-    BLT.S LR9 CR0 skip_{{dy+1}}_{{dx+1}} ;;
-    BGE.S LR9 {{ cr.in0_d3 }} skip_{{dy+1}}_{{dx+1}} ;;
-    SET LR10 LR5 ;;
-{% if dy < 0 %}    DEC LR10 {{ in0_d3 }} ;; {% elif dy > 0 %}    INC LR10 {{ in0_d3 }} ;; {% endif %}
-    ADD LR10 LR10 LR9 ;;
-{% if cin > 128 %}    ADD LR10 LR10 LR10 ;;{% endif %}
-{% for k in range((cin+127)//128) %}
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR15 ;;
-    LD.MULT R0 LR7 {{ cr.weights }} ;;
-    MULT.RC.VV LR15 R0 0 LR15 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ full }} ; INC LR10 1 ; INC LR7 1 ;;
-    LD.MULT R0 LR7 {{ cr.weights }} ;;
-    MULT.RC.VV LR15 R0 0 LR15 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ full }} ; INC LR7 1 ;;
-{% endfor %}
-    B end_{{dy+1}}_{{dx+1}} ;;
-skip_{{dy+1}}_{{dx+1}}:
-    INC LR7 {{ 2*((cin+127)//128) }} ;;
-end_{{dy+1}}_{{dx+1}}:
+{% macro channel(i) %}
+{% set cur = 'LR15' if i % 2 == 0 else 'LR12' %}
+{% set nxt = 'LR12' if i % 2 == 0 else 'LR15' %}
+ MULT.RC.VE {{ cur }} LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 {% if i < 15 %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} {{ nxt }}{% else %}; BNE LR10 CR0 channels{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR15 CR0 ; SET LR6 CR0 ;;
-xloop:
-    SET LR1 CR0 ;;
-cloop:
-    SET LR7 LR2 ;;
-    LD.MULT.CYCLIC LR7 {{ cr.weights }} LR15 ; SET LR4 CR0 ; SET LR5 CR0 ; SET LR3 LR0 ;;
-    MULT.RC.VE LR15 CR1 0 LR15 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR7 1 ;;
-    INC LR7 1 ;;
-yloop:
-{% for dy in range(-1,2) %}{% for dx in range(-1,2) %}{{ tap(dy,dx) }}{% endfor %}{% endfor %}
-    SET LR7 LR2 ; INC LR4 1 ;;
-    INC LR7 2 ;;
-    ADD LR5 LR5 {{ cr.in0_d3 }} ;;
-    BLT.S LR4 {{ cr.in0_d2 }} yloop ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    ADD LR2 LR2 {{ cr.weight_stride }} ; INC LR6 1 ; INC LR1 1 ;;
-    BLT.S LR1 {{ cr.cout }} cloop ;;
-    SET LR2 CR0 ; INC LR0 1 ;;
-    BLT.S LR0 {{ cr.in0_d3 }} xloop ;;
-    HALT ;;
+{% macro shift(r,n) %}
+{% for tile in range(0,n|abs,8160) %}
+{% for k in range(tile,[tile+8160,n|abs]|min,255) %}
+ {{ 'INC' if n > 0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-k]|min }} ;;
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+ {{ shift('LR0', -padding) }}
+ {{ shift('LR1', -padding * (in0_d3 + 1)) }}
+oy:
+ SET LR2 CR0 ;;
+ {{ shift('LR2', -padding) }}
+ox:
+ SET LR3 CR0 ; SET LR4 CR0 ;;
+block:
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 {{ 'CR1' if bias else 'CR0' }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ;;
+ky:
+ ADD LR7 LR0 LR5 ; SET LR6 CR0 ;;
+ BLT.S LR7 CR0 skip_row ;;
+ BGE.S LR7 {{ cr.input_hw }}.L skip_row ;;
+kx:
+ ADD LR8 LR2 LR6 ;;
+ BLT.S LR8 CR0 skip ;;
+ BGE.S LR8 {{ cr.input_hw }}.H skip ;;
+ ADD LR9 LR14 LR6 ;;
+{% if chunks > 1 %}
+ SET LR7 LR9 ;;
+ {% for i in range(chunks - 1) %} ADD LR9 LR9 LR7 ;; {% endfor %}
+{% endif %}
+ SET LR7 CR0 ;;
+ INC LR7 {{ chunks }} ;;
+chunk:
+ SET LR10 {{ cr.panel_tail }}.H ; BEQ LR7 CR1 chunk_load ;;
+ SET LR10 CR0 ;;
+ INC LR10 128 ;;
+chunk_load:
+ LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ;;
+channels:
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; DEC LR10 16 ;;
+ {% for i in range(16) %}{{ channel(i) }}{% endfor %}
+ DEC LR7 1 ; INC LR9 1 ; BNE LR7 CR1 chunk ;;
+ B next ;;
+skip:
+ ADD LR4 LR4 {{ cr.panel_tail }}.L ;;
+next:
+ INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;
+ B next_row ;;
+skip_row:
+ {% for x in range(kw) %} ADD LR4 LR4 {{ cr.panel_tail }}.L ;; {% endfor %}
+next_row:
+ INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
+ INC LR3 1 ;;
+ BLT.S LR3 {{ cr.blocks }} fullstore ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ INC LR13 1 ; B advance ;;
+fullstore:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ INC LR13 1 ; B block ;;
+advance:
+ INC LR1 {{ stride }} ; INC LR2 {{ stride }} ;;
+ BLT.S LR2 {{ cr.xend }} ox ;;
+ ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
+ BLT.S LR0 {{ cr.yend }} oy ;;
+ HALT ;;

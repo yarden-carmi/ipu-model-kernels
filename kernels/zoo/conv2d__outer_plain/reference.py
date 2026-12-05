@@ -57,17 +57,17 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     weight = module.weight
-    co, ci, kh, kw = weight.shape
-    chunks = (ci + 127) // 128
-    padded = weight.new_zeros((co, chunks * 128, kh, kw))
-    padded[:, :ci] = weight
-    raw = padded.reshape(co, chunks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(co, -1, 128)
-    _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 7)
-    high = (raw / step).round().clamp(-127, 127) * step
-    rows = weight.new_zeros((co, 2 + 2 * kh * kw * chunks, 128))
-    rows[:, 2::2] = high
-    rows[:, 3::2] = raw - high
-    if params.get('bias') and getattr(module, 'bias', None) is not None:
-        rows[:, 0] = module.bias[:, None]
-    return {'weights': rows}
+    cout, cin, kh, kw = weight.shape
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    panel = (cin + 15) // 16 * 16
+    rows = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
+    rows[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :cin] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    )
+    if params.get("bias", True) and module.bias is not None:
+        bias = weight.new_zeros(blocks * 128)
+        bias[:cout] = module.bias
+        rows[:, 0] = bias.reshape(blocks, 128)
+    return {"weights": rows}
