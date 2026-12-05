@@ -1,42 +1,30 @@
-{% macro tap(next=true) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
-    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR12 1 {% if next %}; ADD LR2 LR2 {{ cr.spatial }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
-{% endmacro %}
-{% macro weights() %}
-    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ; SET LR3 CR0 ; SET LR12 LR13 ;;
-    INC LR11 1 ; LD.MULT R1 LR11 {{ cr.w }} ; DEC LR3 1 ; DEC LR12 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR14 {{ cr.in0_d0 }} ;;
-    SET LR15 CR0 ; DEC LR5 1 ; SET LR13 CR0 ;;
-    INC LR13 128 ;;
+{% macro mac(s, first=false) %}MULT.RC.VE LR0 {{ s }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
+SET LR0 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+SET LR12 {{ cr.in0_d0 }} ;;
 batch:
-    SET LR6 {{ cr.n }} ; SET LR4 CR0 ;;
-channel:
-    SET LR8 CR0 ; SET LR9 {{ cr.spatial }} ;;
+SET LR13 {{ cr.n }} ; SET LR9 CR0 ;;
+feature:
+SET LR14 {{ cr.pitch }} ; SET LR8 LR10 ;;
 row:
-    SET LR11 LR4 ; ADD LR2 LR15 LR8 ; SET LR10 CR0 ;;
-    DEC LR11 1 ; INC LR10 {{ (k - 1) // 32 }} ;;
-    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-{% if k > 32 %}
-block:
-    {{ weights() }}
-{% for i in range(32) %}{{ tap() }}{% endfor %}
-    DEC LR10 1 ; BNE LR10 CR1 block ;;
+SET LR7 LR9 ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+{{ mac('CR1', true) }} ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+{{ mac('CR1') }} ; INC LR7 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
+SET LR6 LR8 ; SET LR5 {{ cr.k }} ;;
+tap:
+LD.MULT R0 LR7 {{ cr.w }} ;;
+{{ mac('LR0') }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ;;
+{{ mac('LR0') }} ; INC LR7 1 ; ADD LR6 LR6 {{ cr.pitch }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; DEC LR5 1 ; BNE LR5 CR1 tap ;;
+{% if in0_d3 <= 128 and in0_d2 > 128 // in0_d3 and in0_d2 % (128 // in0_d3) %}
+BEQ LR14 CR1 last_row ;;
 {% endif %}
-    {{ weights() }}
-{% for i in range((k - 1) % 32 + 1) %}{{ tap(i + 1 < (k - 1) % 32 + 1) }}{% endfor %}
-    DEC LR9 1 ;;
-    BNE LR9 CR0 fullrow ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR8 1 ;;
-    B rowdone ;;
-fullrow:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.rowmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR8 1 ;;
-rowdone:
-    BNE LR9 CR0 row ;;
-    ADD LR4 LR4 {{ cr.wrows }} ; DEC LR6 1 ;;
-    BNE LR6 CR0 channel ;;
-    ADD LR15 LR15 {{ cr.batch }} ; DEC LR14 1 ;;
-    BNE LR14 CR0 batch ;;
-    HALT ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
+{% if in0_d3 <= 128 and in0_d2 > 128 // in0_d3 and in0_d2 % (128 // in0_d3) %}
+B row_done ;;
+last_row:
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
+row_done:
+{% endif %}
+INC LR11 1 ; INC LR8 1 ; DEC LR14 1 ; BNE LR14 CR1 row ;;
+SET LR9 LR7 ; DEC LR13 1 ; BNE LR13 CR1 feature ;;
+ADD LR10 LR10 {{ cr.batch_stride }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+HALT ;;
