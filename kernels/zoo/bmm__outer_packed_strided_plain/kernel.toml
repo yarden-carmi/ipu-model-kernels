@@ -2,41 +2,52 @@
 op = "bmm"
 formats = ["e2"]
 [params]
-b = {type="int", min=1, max=512, default=8}
-k = {type="int", min=2, max=32766, multiple_of=2, default=64}
-m = {type="int", min=1, max=64, default=64}
-n = {type="int", min=1, max=128, default=64}
-in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, max=64, default=64}
-in0_d2 = {type="int", min=2, max=65534, default=512}
-in1_d0 = {type="int", min=1, max=1, default=1}
-in1_d1 = {type="int", min=1, max=128, default=64}
-in1_d2 = {type="int", min=2, max=65534, default=512}
-out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, max=512, default=8}
-out0_d2 = {type="int", min=1, max=64, default=64}
-out0_d3 = {type="int", min=1, max=128, default=64}
+b = {type="int", min=16, max=16, default=16}
+k = {type="int", min=1, max=2048, default=48}
+m = {type="int", min=16, max=2048, multiple_of=16, default=64}
+n = {type="int", min=1, max=2048, default=64}
+in0_d0 = {type="int", min=4, max=4, default=4}
+in0_d1 = {type="int", min=4, max=4, default=4}
+in0_d2 = {type="int", min=16, max=2048, multiple_of=16, default=64}
+in0_d3 = {type="int", min=1, max=2048, default=48}
+in1_d0 = {type="int", min=1, max=4, default=4}
+in1_d1 = {type="int", min=1, max=2048, default=64}
+in1_d2 = {type="int", min=1, max=65535, default=576}
+out0_d0 = {type="int", min=1, max=4, default=4}
+out0_d1 = {type="int", min=1, max=4, default=4}
+out0_d2 = {type="int", min=1, max=2048, default=64}
+out0_d3 = {type="int", min=1, max=2048, default=64}
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d2/2)", 128]
+shape = ["in0_d1*in0_d3*ceil(in0_d2/16)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", 128]
+shape = ["in1_d0*in1_d2*ceil(in1_d1/128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+shape = ["out0_d0*out0_d1*out0_d2*ceil(out0_d3/128)", 128]
 [derived]
-ds = "ds(n)"
-pairs = "k//2 + 65536*in0_d1"
-dims = "m + 65536*k"
+steps = "ceil(in0_d2/16) + 65536*ceil(in1_d1/128)"
+sizes = "m + 65536*k"
+dsizes = "ds(128) + 65536*ds((n-1)%128+1)"
+headstep = "k*ceil(in1_d1/128)"
+offset = "4*k*ceil(in1_d1/128)"
+batchstep = "in1_d2*ceil(in1_d1/128)"
+agap = "(k-1)*ceil(in0_d2/16)"
+groups = "ceil(in0_d2/16)"
+tiles = "ceil(n/128)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-ds = "CR5"
-pairs = "CR6"
-dims = "CR7"
-qf_in0 = "CR8"
-qf_in1 = "CR9"
-qf_out0 = "CR10"
-b = "LR10"
+steps = "CR5"
+sizes = "CR6"
+dsizes = "CR7"
+headstep = "CR8"
+batchstep = "CR9"
+agap = "CR10"
+qf_in0 = "CR11"
+qf_in1 = "CR12"
+qf_out0 = "CR13"
+groups = "CR14"
+tiles = "CR15"
 [cases.default]
