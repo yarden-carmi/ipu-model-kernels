@@ -1,9 +1,11 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
-{% set compact = cin == cout and cin in [64, 128, 256] and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
-{% set normalized = compact and cin in [64, 128] %}
-{% set split = (53 if cin == 64 else 0) if normalized else 8 %}
+{% set pointwise = cin == 64 and cout == 128 and groups == 1 and kh == 1 and kw == 1 %}
+{% set spatial_compact = cin == cout and cin in [64, 128, 256] and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% set compact = pointwise or spatial_compact %}
+{% set normalized = spatial_compact and cin in [64, 128] %}
+{% set split = 44 if pointwise else (53 if cin == 64 else 0) if normalized else 8 %}
 {% set chunks = (in0_d1 + 127)//128 %}
 {% macro step(reg, delta) %}{{'INC' if delta >= 0 else 'DEC'}} {{reg}} {{[255, delta | abs] | min}}{% endmacro %}
 {% macro step_rest(reg, delta) %}

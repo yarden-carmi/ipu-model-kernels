@@ -49,7 +49,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [2, 2])
     op0 = _pick(r0, 0)  # step 0
     r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
@@ -108,8 +108,10 @@ def fold(module, **params):
         bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    compact = cin == cout and cin in (64, 128, 256) and params['groups'] == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1
-    if compact and cin in (64, 128):
+    pointwise = cin == 64 and cout == 128 and params['groups'] == 1 and kh == kw == 1
+    spatial_compact = cin == cout and cin in (64, 128, 256) and params['groups'] == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1
+    compact = pointwise or spatial_compact
+    if spatial_compact and cin in (64, 128):
         peak = weight.abs().amax(dim=(1, 2, 3))
         exp = torch.floor(torch.log2(torch.where(peak > 0, peak, 1)))
         scale = torch.where(peak > 0, peak, 1) if cin == 128 else torch.exp2(exp)
@@ -159,7 +161,7 @@ def fold(module, **params):
         chunks = max(1, cin // 128)
         v = values[:, 1:].reshape(blocks, kh * kw, chunks, cin // chunks, 128)
         h = hi[:, 1:].reshape(blocks, kh * kw, chunks, cin // chunks, 128)
-        split = 53 if cin == 64 else 0 if cin == 128 else 8
+        split = 44 if pointwise else 53 if cin == 64 else 0 if cin == 128 else 8
         single = v[:, :, :, split:]
         if cin in (64, 128):
             steps = np.exp2(np.frexp(np.max(np.abs(single), axis=-1, keepdims=True))[1] - 7.)
@@ -168,6 +170,6 @@ def fold(module, **params):
             use_fine = np.sum((single - fine)**2, axis=-1, keepdims=True) < np.sum((single - quant)**2, axis=-1, keepdims=True)
             single = np.where(use_fine, fine, single)
         taps = np.concatenate((np.stack((h[:, :, :, :split], (v-h)[:, :, :, :split]), axis=4).reshape(blocks, kh * kw, chunks, 2 * split, 128), single), axis=3).reshape(blocks, -1, 128)
-        extra = restore if cin in (64, 128) else np.zeros((blocks, 0, 128))
+        extra = restore if spatial_compact and cin in (64, 128) else np.zeros((blocks, 0, 128))
         return {"weights": np.concatenate((hi[:, :1], (values - hi)[:, :1], taps, extra, np.zeros((blocks, kh * kw * (cin - split * chunks) - extra.shape[1], 128))), axis=1)}
     return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
