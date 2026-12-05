@@ -4,7 +4,9 @@
 {% set candidate = [1, 128 // in0_d3]|max %}
 {% set pack = candidate if in0_d2 % candidate == 0 else 1 %}
 {% set dense = pack > 1 and pack * in0_d3 == 128 %}
-{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) else 9) * cin %}
+{% set flat = in0_d3 > 128 and in0_d3 % 32 == 0 and in0_d2 % 4 == 0 %}
+{% set phase_count = in0_d3 // (128 if in0_d3 % 128 == 0 else 64 if in0_d3 % 64 == 0 else 32 if in0_d3 % 32 == 0 else 16) %}
+{% set ntaps = (15 if not flat and not dense and (pack > 1 or chunks == 2) else 9) * cin %}
 
 {# The cyclic window is [previous, current, next]. Missing rows are zero. #}
 {% macro neighbors(tag) %}
@@ -25,8 +27,51 @@
 {% macro sample(delta) %}
  SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
- INC LR1 1 ;;
+ MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1{% if flat %} ; INC LR1 1{% endif %} ;;
+ {% if not flat %}INC LR1 1 ;;{% endif %}
+{% endmacro %}
+
+{% macro flat_load(offset, slot, tag) %}
+ {% if offset == 0 %}
+ LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ slot }} ;;
+ {% else %}
+ SET LR6 LR4 ; SET LR8 LR5 ;;
+ {% if offset < 0 %}DEC LR6 {{ -offset }} ; DEC LR8 {{ -offset }} ;;{% else %}INC LR6 {{ offset }} ; INC LR8 {{ offset }} ;;{% endif %}
+ {% if offset < 0 %}BLT.S LR8 CR0 flat_zero_{{ tag }} ;;{% else %}BGE.S LR8 {{ cr.tiles }} flat_zero_{{ tag }} ;;{% endif %}
+ LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} ; B flat_loaded_{{ tag }} ;;
+ flat_zero_{{ tag }}:
+ LD.MULT.CYCLIC LR0 {{ cr.masks }} {{ slot }} ;;
+ flat_loaded_{{ tag }}:
+ {% endif %}
+{% endmacro %}
+
+{% macro flat_samples(ky) %}
+ {% set center = (ky * in0_d3 + 64) // 128 %}
+ {% set shift = ky * in0_d3 - center * 128 %}
+ {% if shift <= 0 %}{{ flat_load(center-1, 'LR0', (ky+1) ~ '_prev') }}{% endif %}
+ {{ flat_load(center, 'LR11', (ky+1) ~ '_cur') }}
+ {% if shift >= 0 %}{{ flat_load(center+1, 'LR12', (ky+1) ~ '_next') }}{% endif %}
+ {% for kx in [-1,0,1] %}{{ sample(shift+kx) }}{% endfor %}
+{% endmacro %}
+
+{# Four rolling slots cover the in-plane window when the vertical pitch is
+   just under two hardware rows. Replace the oldest slot for the last tap. #}
+{% macro flat_interior() %}
+ SET LR6 LR4 ; SET LR10 LR13 ;;
+ DEC LR6 3 ;;
+ {% for slot in ['LR0', 'LR11', 'LR12', 'LR7'] %}
+ INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} ;;
+ {% endfor %}
+ {% for ky in [-1,0,1] %}
+ {% set shift = (ky * in0_d3 + 64) % 128 - 64 %}
+ {% if ky == 1 %}INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;{% endif %}
+ SET LR15 {{ 'LR12' if ky == 0 else 'LR0' }} ; LD.MULT R0 LR10 {{ cr.masks }} ;;
+ {% if shift < 2 %}DEC LR15 {{ 2-shift }} ;;{% else %}INC LR15 {{ shift-2 }} ;;{% endif %}
+ {% for kx in [-1,0,1] %}
+ MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ; INC LR15 1 ; INC LR1 1
+ {%- if kx != 1 %} ; LD.MULT R0 LR10 {{ cr.masks }}{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
 {% endmacro %}
 
 {% macro patches(ky) %}
@@ -72,7 +117,7 @@
 {# Each panel is stored as two residual components. Rewind the patch
    pointer between components, never rounding the accumulated output. #}
 {% macro panel(n, tag) %}
- {% if not dense %}SET LR10 LR4 ; SET LR14 CR0 ;;
+ {% if not dense and not flat %}SET LR10 LR4 ; SET LR14 CR0 ;;
  part_{{ tag }}:
  SET LR4 LR10 ; SET LR7 CR0 ;;
  {% else %}SET LR7 CR0 ;;{% endif %}
@@ -83,7 +128,7 @@
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; BLT.S LR7 {{ 'LR8' if n == 128 else 'LR9' }} mac_{{ tag }} ;;
  {% endif %}
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
- {% if not dense %}INC LR14 1 ;;
+ {% if not dense and not flat %}INC LR14 1 ;;
  BLT.S LR14 {{ cr.parts }} part_{{ tag }} ;;{% endif %}
 {% endmacro %}
 
@@ -91,9 +136,36 @@
  SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
  INC LR11 128 ; INC LR12 255 ;;
  INC LR12 1 ;;
+ {% if flat %}INC LR13 1 ;;{% endif %}
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
- {% if dense and in0_d3 >= 16 %}
+ {% if flat %}
+ DEC LR1 1 ;;
+ {% if 208 <= in0_d3 < 256 %}
+ {# LR7 is also used by the MAC loop, so restore the fourth slot here. #}
+ SET LR7 LR12 ; SET LR8 LR5 ;;
+ INC LR7 128 ; DEC LR8 2 ;;
+ BLT.S LR8 CR0 flat_gather ;;
+ INC LR8 4 ;;
+ BGE.S LR8 {{ cr.tiles }} flat_gather ;;
+ flat_inner_loop:
+ {{ flat_interior() }}
+ ADD LR4 LR4 {{ cr.tiles }} ;;
+ BLT.S LR4 LR14 flat_inner_loop ;;
+ B flat_gathered ;;
+ {% endif %}
+ flat_gather:
+ SET LR10 LR13 ;;
+ {% for ky in [-1,0,1] %}{{ flat_samples(ky) }}{% endfor %}
+ ADD LR4 LR4 {{ cr.tiles }} ;;
+ BLT.S LR4 LR14 flat_gather ;;
+ flat_gathered:
+ SET LR13 LR10 ; SET LR14 CR0 ;;
+ INC LR14 {{ 1 + 9 * phase_count }} ;;
+ BLT.S LR13 LR14 flat_phase_ready ;;
+ SET LR13 CR1 ;;
+ flat_phase_ready:
+ {% elif dense and in0_d3 >= 16 %}
  SET LR6 LR5 ; SET LR7 LR5 ; SET LR8 {{ cr.tiles }} ;;
  DEC LR6 1 ; INC LR7 1 ; DEC LR8 1 ;;
  SET LR13 CR1 ; SET LR15 CR0 ; SET LR10 LR11 ;;
@@ -149,11 +221,11 @@
  BLT.S LR1 {{ cr.panels }} panels ;;
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
- {% if chunks == 2 %}
+ {% if chunks == 2 and not flat %}
  BEQ LR13 CR0 store_full ;;
  {% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 %}
+ {% if chunks == 2 and not flat %}
  B stored ;;
  store_full:
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
@@ -163,7 +235,7 @@
  BLT.S LR5 {{ cr.weight_rows }} channel ;;
  SET LR5 LR2 ;;
  INC LR5 1 ; INC LR3 1 ;;
- {% if chunks == 2 %}
+ {% if chunks == 2 and not flat %}
  BEQ LR13 CR0 first_chunk ;;
  SET LR13 CR0 ;;
  B next_tile ;;
