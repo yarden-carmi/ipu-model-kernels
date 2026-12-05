@@ -49,32 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 56, 56])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if hasattr(module, "op0_weight"):
-        weight = module.op0_weight.double()
-        gain = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * gain
-        if getattr(module, "op0_bias", None) is not None:
-            bias = bias + module.op0_bias.double() * gain
-        weight = weight * gain[:, None, None, None]
-    else:
-        weight = module.weight.double()
-        bias = module.bias.double() if params["bias"] else weight.new_zeros(weight.shape[0])
-    rows = []
-    for start in range(0, weight.shape[0], 128):
-        taps = weight[start:start + 128].permute(2, 3, 1, 0).flatten(0, 2)
-        block = torch.cat((bias[None, start:start + 128], taps))
-        rows.append(torch.nn.functional.pad(block, (0, 128 - block.shape[1])))
-    rows = torch.cat(rows)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    return {"weights": torch.stack((high, rows - high), dim=1).reshape(-1, 128)}
+    weight = module.weight
+    cout, cin, kh, kw = weight.shape
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
+    if params.get("bias", True) and module.bias is not None:
+        bias = weight.new_zeros(blocks * 128)
+        bias[:cout] = module.bias
+        rows[:, 0] = bias.reshape(blocks, 128)
+    return {"weights": rows}
