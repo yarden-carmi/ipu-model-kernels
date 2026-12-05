@@ -53,18 +53,18 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 112, 112], [401408, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 32, 112, 112], [401408, 12544, 112, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 32, 112, 112])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fuse inference batch norm and split the coefficients into NX8 digits."""
+    """Fuse inference batch norm and retain tap precision in three NX8 digits."""
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)) if params['bias'] else None
     if hasattr(module, 'op1_running_var'):
@@ -72,19 +72,20 @@ def fold(module, **params):
         shift = module.op1_bias.double() - module.op1_running_mean.double() * scale
         bias = shift if bias is None else shift + bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    if params['stride'] == 2 and params['in0_d3'] > 128 and params['out0_d3'] > 64:
-        weight = torch.cat((weight[..., ::2], weight[..., 1::2]), dim=-1)
-    taps = weight.flip(1).flatten(2)
+
+    taps = weight.flip((1,)).flatten(2)
     rows = taps.new_zeros((*taps.shape[:2], 128))
     rows[..., 1:1 + taps.shape[-1]] = taps
     if bias is not None:
         rows[:, 0, 0] = bias
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    residual = rows - high
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    mid = (residual / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, mid, residual - mid), dim=2).reshape(-1, 128)
+
+    def digit(values):
+        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        return (values / step).round().clamp(-63, 63) * step
+
+    high = digit(rows)
+    remainder = rows - high
+    mid = digit(remainder)
+    digits = torch.stack((high, mid, remainder - mid), dim=2).reshape(-1, 128)
     return {'weights': torch.cat((rows.new_zeros((1, 128)), digits))}

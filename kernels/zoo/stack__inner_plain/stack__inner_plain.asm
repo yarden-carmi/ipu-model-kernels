@@ -12,15 +12,7 @@
     INC LR1 1 ; INC LR2 1 ; INC LR3 1 ;;
 {% endmacro %}
 
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
-    INC LR7 1 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR7 ;;
-    INC LR7 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR7 ;;
-    INC LR7 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR7 ;;
-    INC LR7 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR7 ;;
+    // exp2(0) supplies an exact unit to the scalar multiplier.
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.unit }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.unit }} ; INC LR6 128 ; SET LR3 {{ cr.chunks }} ;;

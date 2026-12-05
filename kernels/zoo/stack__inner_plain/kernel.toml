@@ -58,8 +58,6 @@ default = "sub"
 [inputs.in0]
 shape = ["ceil(in0_d0 / 128)", 128]
 range = [-2.0, 2.0]
-[inputs.lut_exp2]
-shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d3 * chunks", 128]
 [scratch.unit]
@@ -81,6 +79,5 @@ last = "CR7"
 pairs = "CR8"
 ds_pair = "CR9"
 unit = "CR11"
-lut_exp2 = "CR12"
 
 [cases.default]

@@ -126,5 +126,6 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op1, [1, 1, 512, 2])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
     return {}
