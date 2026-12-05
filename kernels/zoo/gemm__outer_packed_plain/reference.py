@@ -49,20 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op0, [4, 16, 720])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-    w = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
-    b = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
-    rows = torch.zeros(n, 2, 128, dtype=torch.float64)
-    rows[:, 0, 0] = b
-    rows[:, 1, :k] = w
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    d0, d1 = int(params["in0_d0"]), int(params["in0_d1"])
+    w = module.weight.detach().reshape(n, k)
+    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(-1, 128)
+    stride = ((d0 * 64 + 127) // 128) * 128
+    groups = (d1 + 63) // 64
+    mask = torch.zeros(groups, stride, dtype=w.dtype)
+    for g in range(groups):
+        mask[g, :min(64, d1 - 64 * g) * d0] = 1
+    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
+    return {"w": w.contiguous(), "b": (b[:, None] * mask.reshape(1, -1)).reshape(-1, 128).contiguous()}
