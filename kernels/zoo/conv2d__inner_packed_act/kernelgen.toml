@@ -10,11 +10,6 @@ pack = "1 + (max(1, 128 // d3) - 1) * (1 - min(1, d2 % max(1, 128 // d3)))"
 [view.in0]
 kind = "whole"
 
-[prefer.in0]
-lanes = 3
-rows = [1, 0, 2]
-pack = "1 + (max(1, 128 // d3) - 1) * (1 - min(1, d2 % max(1, 128 // d3)))"
-
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]

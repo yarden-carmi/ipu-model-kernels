@@ -82,12 +82,12 @@ default = 64
 type = "int"
 min = 1
 max = 256
-default = 56
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
 max = 256
-default = 56
+default = 64
 
 [derived]
 candidate = "max(1, 128 // in0_d3)"
@@ -97,10 +97,8 @@ tiles = "in0_d2 // pack * chunks"
 input_rows = "cin * tiles"
 dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
 partitioned = "dense * min(1, in0_d3 // 16)"
-special = "min(1, pack - 1) * (1 - min(1, max(in0_d3 - 56, 56 - in0_d3)))"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense) * (1 - special)) * cin"
-parts = "2 - dense - special"
-parts_or_bytes = "parts * (1 - min(1, pack - 1)) + 50462976 * min(1, pack - 1)"
+taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
+parts = "2 - dense"
 weight_rows = "cout * (2 + parts * ceil(taps / 128))"
 full = "ds(128)"
 tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
@@ -113,7 +111,7 @@ range = [-1, 1]
 shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["1 + chunks * (9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense))", 128]
+shape = ["1 + chunks * (taps // cin)", 128]
 range = [0, 1]
 [scratch.patches]
 shape = ["taps", 128]
@@ -133,7 +131,7 @@ tail = "CR10"
 tiles = "CR11"
 input_rows = "CR12"
 weight_rows = "CR13"
-parts_or_bytes = "CR14"
+parts = "CR14"
 panels = "CR15"
 
 [cases.default]

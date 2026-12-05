@@ -4,8 +4,7 @@
 {% set candidate = [1, 128 // in0_d3]|max %}
 {% set pack = candidate if in0_d2 % candidate == 0 else 1 %}
 {% set dense = pack > 1 and pack * in0_d3 == 128 %}
-{% set compact = pack == 2 and in0_d3 == 56 %}
-{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) and not compact else 9) * cin %}
+{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) else 9) * cin %}
 
 {# The cyclic window is [previous, current, next]. Missing rows are zero. #}
 {% macro neighbors(tag) %}
@@ -23,27 +22,10 @@
  no_next_{{ tag }}:
 {% endmacro %}
 
-{% macro sample(delta, unaligned=false, merge=false) %}
- {% if merge %}DEC LR1 1 ;;{% endif %}
+{% macro sample(delta) %}
  SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
- {% if unaligned %}
- DEC LR15 {{ 8 - delta if delta < 8 else 0 }} ;;
- {% if delta > 8 %}INC LR15 {{ delta - 8 }} ;;{% endif %}
- SET LR6 {{ cr.parts_or_bytes }} ; SET LR7 {{ cr.parts_or_bytes }} ;;
- ADDBI LRD6 4 ;;
- SET LR6 {{ cr.parts_or_bytes }} ; SET LR2 {{ cr.parts_or_bytes }} ; SET LR3 LR7 ;;
- {% for k in range(14) %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD6 LRD2 0 ; ADDBI LRD6 8{% if k %} ; ADDBI LRD2 8{% endif %}{% if loop.last and not merge %} ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1{% endif %} ;;
- {% endfor %}
- {% if merge %}
- SET LR7 CR0 ;; INC LR7 255 ;; INC LR7 129 ;;
- LD.MULT.CYCLIC LR1 {{ cr.patches }} LR7 ;;
- MULT.RC.VE LR7 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
- {% endif %}
- {% else %}
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
- {% endif %}
  INC LR1 1 ;;
 {% endmacro %}
 
@@ -63,9 +45,9 @@
  {% endif %}
  {% for kx in [-1,0,1] %}
  {% set delta = kx + (ky * in0_d3 if pack > 1 else 0) %}
- {{ sample(delta, pack == 2 and in0_d3 == 56 and ky != 0) }}
+ {{ sample(delta) }}
  {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and kx != 0)) %}
- {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0), pack == 2 and in0_d3 == 56 and ky != 0, compact) }}
+ {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0)) }}
  {% endif %}
  {% endfor %}
 {% endmacro %}
@@ -102,7 +84,7 @@
  {% endif %}
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
  {% if not dense %}INC LR14 1 ;;
-  BLT.S LR14 {{ 'LR13' if pack > 1 else cr.parts_or_bytes }} part_{{ tag }} ;;{% endif %}
+ BLT.S LR14 {{ cr.parts }} part_{{ tag }} ;;{% endif %}
 {% endmacro %}
 
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
@@ -148,8 +130,6 @@
  ADD LR4 LR4 {{ cr.tiles }} ;;
  BLT.S LR4 LR14 gather ;;
  {% endif %}
-
- {% if pack > 1 and not dense %}SET LR13 CR1 ; SET LR3 LR5 ;;{% if not compact %}INC LR13 1 ;;{% endif %}{% endif %}
 
  SET LR2 LR5 ; SET LR5 CR0 ; SET LR6 LR3 ;;
  SET LR8 CR0 ; SET LR9 CR0 ;;

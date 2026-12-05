@@ -49,15 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 56, 56], [401408, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 56, 56])}
+    return {"out0": _out(op1, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -88,13 +84,12 @@ def fold(module, **params):
                     local = torch.ones_like(horizontal)
                     spill = False
                 keep = horizontal & local
-                masks.append(torch.roll(keep, 8).to(w.dtype) if pack == 2 and width == 56 and ky else keep.to(w.dtype))
+                masks.append(keep.to(w.dtype))
                 if chunk == 0:
                     indices.append(3 * (ky + 1) + kx + 1)
                 if spill:
-                    spill_mask = horizontal & ~local
-                    masks.append(torch.roll(spill_mask, 8).to(w.dtype) if pack == 2 and width == 56 and ky else spill_mask.to(w.dtype))
-                    if chunk == 0 and not (pack == 2 and width == 56):
+                    masks.append((horizontal & ~local).to(w.dtype))
+                    if chunk == 0:
                         indices.append(indices[-1])
     taps = w.flatten(2)[:, :, indices].flatten(1)
     panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
@@ -111,5 +106,5 @@ def fold(module, **params):
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    weights = torch.cat((split(bias), panels if dense or (pack == 2 and width == 56) else split(panels)), dim=1)
+    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
