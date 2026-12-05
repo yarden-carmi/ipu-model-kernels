@@ -1,4 +1,5 @@
 {% set segments = w // in0_d3 %}
+{% set anchors = (in0_d3 + 2) // 3 %}
 {% macro reduce(index, count, first=false) %}
 {% if count == k %}{% set ds = cr.ds9 ~ '.L' %}
 {% else %}{% set ds = cr['ds' ~ (2 * ((count - 1) // 2) + 1) ~ (2 * ((count - 1) // 2) + 2)] ~ ('.L' if count % 2 else '.H') %}{% endif %}
@@ -14,7 +15,7 @@
 {% set stop = out0_d2 if out0_d2 < edge + padding else edge + padding %}
 {% if first < stop %}
     SET LR9 LR3 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 {% if seg + 1 < segments %}; INC LR3 {{ in0_d3 }} {% endif %};;
+    LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 {% if seg + 1 < segments %}; INC LR3 {{ anchors }} {% endif %};;
 {% if seg + 1 < segments %}
     LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR12 ;;
 {% endif %}
@@ -22,7 +23,7 @@
 {% set start = x - padding if x >= padding else 0 %}
 {% set end = x - padding + k if x - padding + k < w else w %}
 {% set left = (end if end < edge else edge) - start %}
-    {{ reduce('LR0', left, true) }} ; INC LR5 1 {% if x + 1 < stop and x >= padding %}; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 {% endif %};;
+    {{ reduce(['LR0', 'LR4', 'LR14'][(start - base) % 3], left, true) }} ; INC LR5 1 {% if x + 1 < stop and x >= padding and (start - base) % 3 == 2 %}; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 {% endif %};;
 {% if end > edge %}
     {{ reduce('LR12', end - edge) }} ;;
 {% endif %}
@@ -38,12 +39,13 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR4 CR0 ; SET LR14 CR0 ; SET LR10 CR0 ;;
+    INC LR4 1 ; INC LR14 2 ; INC LR10 3 ;;
     INC LR8 {{ ((h if h < k - padding else k - padding) - 1) * segments }} ;;
 row:
     SET LR2 LR7 ; SET LR3 CR0 ;;
-    SET LR11 LR7 ; SET LR12 CR0 ;;
+    SET LR11 LR7 ;;
     INC LR11 {{ segments - 1 }} ;;
-    INC LR12 {{ in0_d3 - 4 }} ;;
     {# Reduce vertically in the original physical segments before shifting. #}
 stage_segment:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR15 LR8 LR2 ;;
@@ -58,13 +60,11 @@ stage_vertical_next:
 stage_vertical_last:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 stage_reduced:
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; SET LR4 CR0 ;;
-    {# One load supplies three legal cyclic shifts. Only the valid suffix
-       of each shifted row is consumed by the horizontal reduction. #}
-stage_shift:
-    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ; SET LR9 CR0 ;;
-{% for shift in range(1,4) %}
-    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 ; INC LR9 1 {% if shift == 3 %}; INC LR4 3 ; BLT.S LR4 LR12 stage_shift {% endif %};;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ;;
+    {# Each anchor supplies three starts via legal cyclic offsets 0, 1, 2. #}
+{% for anchor in range(1, anchors) %}
+    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ;;
+    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 ;;
 {% endfor %}
     INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR11 stage_segment ;;
     SET LR3 CR0 ; SET LR5 CR0 ; SET LR12 {{ cr.block }} ;;
