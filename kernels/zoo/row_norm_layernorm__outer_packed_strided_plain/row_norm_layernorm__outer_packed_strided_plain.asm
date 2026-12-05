@@ -308,7 +308,10 @@ gather_next:
  {% endfor %}
  {% endmacro %}
  {{ at('LR14',40) }}{{ at('LR15',rows) }}
- {{ at('LR9',32) }}
+ {% if rows == 1024 and channels == 144 %}
+ {{ bytes('LR9',[108,0,36,72]) }}
+ {{ bytes('LR8',[3,0,1,2]) }}
+ {% else %}{{ at('LR9',32) }}{% endif %}
  SET LR12 CR0 ; SET LR13 CR0 ; SET LR11 CR0 ;;
  gather_token:
  {% if rows == 1024 and channels == 144 %}
@@ -316,25 +319,23 @@ gather_next:
     lane fixed and advances the source row by two. #}
  {% macro phase_setup(tail) %}
  SET LR5 LR12 ; SET LR6 LR13 ; SET LR4 LR11 ;;
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- {% if tail %}{{ bytes('LR3',[0,0,0,7]) }}{% else %}{{ bytes('LR3',[108,0,36,72]) }}{% endif %}
- ADD LR8 LR6 LR6 ; SET LR7 CR0 ; SET LR10 CR0 ;;
- ADD LR8 LR8 LR8 ;;
+ SET LR0 CR0 ; SET LR2 CR0 ; SET LR7 CR0 ;;
+ {% if tail %}SET LR1 CR0 ; SET LR3 CR0 ;;
+ INC LR1 3 ; INC LR3 7 ;;
+ {% for bit in range(24) %}ADD LR1 LR1 LR1 ; ADD LR3 LR3 LR3 ;;{% endfor %}
+ {% else %}SET LR1 LR8 ; SET LR3 LR9 ;;{% endif %}
  {# Source byte order [3,0,1,2], matching the destination. #}
- {{ bytes('LR1',[3,0,1,2] if not tail else [0,0,0,3]) }}
- SET LR0 CR0 ;;
- ADDB LRD0 LR8 ;;
- SET LR8 CR0 ; INC LR10 9 ;;
- INC LR8 8 ;;
+ ADDB LRD0 LR6 ; SET LR10 CR0 ;;
+ INC LR10 144 ;;
  {% endmacro %}
  {% macro phasesuffix(label) %}
- DEC LR4 6 ; DEC LR10 1 ; BLT.S LR5 {{ cr.cC }}.H {{ label }}_nc ;;
-  SUB LR5 LR5 {{ cr.cC }}.L ; INC LR6 1 ;; {{ adj('LR4',-channels*pitch) }}
+ DEC LR4 6 ; DEC LR10 16 ; BLT.S LR5 {{ cr.cC }}.H {{ label }}_nc ;;
+  SUB LR5 LR5 {{ cr.cC }}.L ; INC LR6 4 ;; {{ adj('LR4',-channels*pitch) }}
  ADDBI LRD0 4 ;;
  {{ label }}_nc:
- INC LR4 128 ; INC LR5 16 ; INC LR6 7 ;;
- ADDBI LRD0 28 ; BLT.S LR6 LR9 {{ label }}_nr ;;
- DEC LR6 32 ; INC LR4 1 ; ADDBI LRD0 -128 ;;
+ INC LR4 128 ; INC LR5 16 ; INC LR6 28 ;;
+ ADDBI LRD0 28 ; BLT.S LR6 {{ cr.cC }}.H {{ label }}_nr ;;
+ DEC LR6 128 ; INC LR4 1 ; ADDBI LRD0 -128 ;;
  {{ label }}_nr:
  {% endmacro %}
  {{ phase_setup(false) }}
@@ -345,7 +346,7 @@ gather_next:
  {% if g < 2 %}INC LR4 2 ; LD.MULT R0 LR4 {{ cr.in0 }} ;{% endif %}
  {% if g == 2 %}
  ADDBI LRD2 9 ;;
- BGE.S LR10 LR8 gather_head_full ;;
+ BGE.S LR10 {{ cr.cC }}.H gather_head_full ;;
   MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 5 ; B gather_head_next ;;
  gather_head_full:
  {% endif %}
@@ -363,7 +364,7 @@ gather_next:
  {{ phase_setup(true) }}
  gather_phase_tail:
  INC LR4 6 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; BGE.S LR10 LR8 gather_tail_next ;;
+  MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; BGE.S LR10 {{ cr.cC }}.H gather_tail_next ;;
  DEC LR4 2 ; ADDBI LRD2 -9 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
   MULT.VE LR7 CR1 0 LR7 CR15.L {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
  INC LR4 2 ; ADDBI LRD2 9 ;;
@@ -431,11 +432,11 @@ gather_next:
  {% endfor %}
  {% endif %}
  INC LR12 1 ; INC LR11 {{ pitch }} ; DEC LR15 1 ;; BLT.S LR12 {{ cr.cC }}.L gather_token_nc ;;
-  SUB LR12 LR12 {{ cr.cC }}.L ; INC LR13 1 ;; {{ adj('LR11',-channels*pitch) }}
+  SUB LR12 LR12 {{ cr.cC }}.L ; INC LR13 {{ 4 if rows == 1024 and channels == 144 else 1 }} ;; {{ adj('LR11',-channels*pitch) }}
  gather_token_nc:
  {# The token order is d0 outermost, d1 innermost. #}
- SET LR8 CR0 ;; INC.MODP2 LR8 LR15 2 ;;
- BEQ LR8 CR0 gather_token_wrap ;;
+ SET {{ 'LR10' if rows == 1024 and channels == 144 else 'LR8' }} CR0 ;; INC.MODP2 {{ 'LR10' if rows == 1024 and channels == 144 else 'LR8' }} LR15 2 ;;
+ BEQ {{ 'LR10' if rows == 1024 and channels == 144 else 'LR8' }} CR0 gather_token_wrap ;;
  {{ adj('LR14',rows // 2 - 2) }}
  B gather_token ;;
  gather_token_wrap:
