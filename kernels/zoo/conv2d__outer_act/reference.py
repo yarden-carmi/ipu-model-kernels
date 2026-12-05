@@ -165,16 +165,14 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    if dw and params['stride'] == 2 and cout <= 128 and kh == kw == 3 and params['padding'] == 1 and params['in0_d2'] > 2 and params['in0_d3'] > 2 and params['out0_d2'] * 2 == params['in0_d2'] and params['out0_d3'] * 2 == params['in0_d3']:
-        high[0] = rows[0]
-        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    if cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1:
+    if (cin == 128 and cout % 128 == 0 and groups == 1 and params['stride'] == 1
+            and kh == kw == 3 and params['padding'] == 1):
         block_rows = 1 + kh * kw * cin
         compact = []
         for start in range(0, len(rows), block_rows):
             compact.extend((high[start:start + 1], rows[start:start + 1] - high[start:start + 1], rows[start + 1:start + block_rows]))
         return {'weights': torch.cat((*compact, rows.new_zeros((1, 128))))}
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
@@ -191,4 +189,4 @@ def fold(module, **params):
             taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
-    return {'weights': result if dw else torch.cat((result, result.new_zeros((1, 128))))}
+    return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
