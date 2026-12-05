@@ -1,23 +1,47 @@
-    SET LR1 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ;;
-outer:
-    SET LR3 LR5 ; SET LR4 LR6 ; SET LR8 CR0 ;;
+    INC LR13 128 ;;
 row:
-    SET LR2 CR0 ;;
-element:
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    MULT.EE LR4 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; ADD LR3 LR3 {{ cr.eleven }} ;;
-    BLT.S LR4 {{ cr.carrythreshold }} nocarry ; ADD LR4 LR4 {{ cr.ninetytwo }} ; INC LR2 1 ;;
-    SUB LR4 LR4 {{ cr.hundredtwentyeight }} ; INC LR3 1 ;;
-nocarry:
-    BLT.S LR2 {{ cr.hundredtwentyeight }} element ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR8 1 ;;
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR11 CR0 ;;
+    SET LR12 LR13 ;;
+    DEC LR12 1 ;;
+{% if (out0_d0 * out0_d1) % 128 != 0 %}
+    SET LR12 LR14 ;;
+    INC LR12 1 ;;
+    BNE LR12 {{ cr.blocks }} full_gather ;;
+    SET LR12 {{ cr.valid }} ;;
+    DEC LR12 1 ;;
+    B gather ;;
+full_gather:
+    SET LR12 LR13 ;;
+    DEC LR12 1 ;;
+{% endif %}
+gather:
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR6 1 ; ADD LR4 LR4 {{ cr.stride }} ;;
+    ADDBI LRD2 1 ; BLT.S LR6 {{ cr.depth }} next ;;
+    SET LR6 CR0 ; INC LR7 1 ; ADD LR5 LR5 {{ cr.dim0 }} ;;
+    BLT.S LR7 {{ cr.dim1 }} check_lane ;;
+    SET LR7 CR0 ; INC LR8 1 ; SET LR9 CR0 ;;
+    SET LR5 LR8 ; B reset_row ;;
+check_lane:
+    BLT.S LR5 LR13 reset_row ;;
+    SET LR5 LR8 ; INC LR9 1 ;;
+reset_row:
+    SET LR4 LR9 ;;
+next:
+    INC LR11 1 ; BLT.S LR11 LR12 gather ;;
+    LD.MULT R0 LR10 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    BLT.S LR8 {{ cr.three }} row ; INC LR1 1 ;;
-    INC LR6 1 ; INC LR7 1 ;;
-    BLT.S LR6 {{ cr.hundredtwentyeight }} baseok ;;
-    SET LR6 CR0 ; INC LR5 1 ;;
-baseok:
-    BLT.S LR7 {{ cr.fifteenhundred }} outer ;;
+{% if (out0_d0 * out0_d1) % 128 != 0 %}
+    SET LR12 LR14 ;;
+    INC LR12 1 ;;
+    BNE LR12 {{ cr.blocks }} store_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; B stored ;;
+store_full:
+{% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+stored:
+    INC LR10 1 ; INC LR14 1 ;;
+    BLT.S LR14 {{ cr.blocks }} row ;;
+    SET LR14 CR0 ; INC LR15 1 ;;
+    BLT.S LR15 {{ cr.depth }} row ;;
     HALT ;;

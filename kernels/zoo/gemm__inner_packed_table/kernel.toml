@@ -1,114 +1,121 @@
 [kernel]
 op = "gemm_table"
-formats = ["e3"]
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["silu"]
+default = "silu"
+[params.bias]
+type = "bool"
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 16
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 96
+default = 64
 [params.m]
 type = "int"
 min = 1
-max = 65535
-default = 784
-[params.bias]
-type = "bool"
-default = true
-[params.act_out0]
-type = "str"
-choices = ["hardswish", "hardsigmoid"]
-default = "hardswish"
+max = 65536
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 28
+max = 65536
+default = 128
 [params.in0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 28
+max = 128
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 96
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 28
+max = 65536
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 28
+max = 128
+default = 128
+
 [derived]
-pack = "1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3))))"
-stride = "ceil(in0_d2 / pack) * ceil(in0_d3 / 128)"
-batchskip = "(in0_d1 - 1) * stride"
-inputrows = "in0_d0 * in0_d1 * stride"
-outputrows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
-tiles = "ceil(n / 128)"
-full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+pack = "1 + (min(in0_d2, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % min(in0_d2, 128 // in0_d3)))"
+height = "in0_d2 // pack"
+stripes = "in0_d0 * height"
+batch_skip = "(k - 1) * height"
+output_skip = "(n - 1) * height"
+full_blocks = "(k - 1) // 8"
+compensated = "1 - min(1, k // 97)"
+groups = "compensated * min(26, min(k // 2, k * 7 // 16)) + (1 - compensated) * min(k * 5 // 16, (k - 1) // 2)"
+small = "1 - min(1, k // 17)"
+wide = "min(1, k // 144)"
+middle = "min(1, k // 33) * (1 - min(1, k // 65))"
+quad = "small * min(1, k // 8) * (1 - min(1, k % 4))"
+tail_groups = "quad * (k // 4 + 2 * (k // 16)) + (small - quad) * (k // 2) + middle * (k // 4) + (1 - small - middle) * groups"
+paired = "(1 - quad) * (k - 2 * tail_groups)"
+pair_blocks = "(paired + 31) // 32"
+large = "min(1, k // 385)"
+corrected = "1 - min(1, k // 129)"
+coeff_rows = "large * (3 + full_blocks) + (1 - large) * (2 + (k + 127) // 128)"
+tail_b = "63"
+active = "ds(out0_d3 * pack)"
+
 [inputs.in0]
-shape = ["inputrows", 128]
+shape = ["stripes * in0_d1", 128]
 range = [-2, 2]
-[inputs.w]
-shape = ["tiles * k * 3", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["tiles * 3", 128]
+[inputs.coeff]
+shape = ["n * coeff_rows + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.three]
-shape = [1, 128]
-range = [-3, -3]
 [outputs.out0]
-shape = ["outputrows", 128]
-[scratch.tmp]
-shape = [1, 128]
+shape = ["n * stripes", 128]
+
+[scratch.sums]
+shape = ["128 + max(1, tail_groups)", 128]
+
 [abi]
 in0 = "CR2"
-w = "CR3"
-b = "CR4"
+coeff = "CR3"
+out0 = "CR4"
 lut = "CR5"
-out0 = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-qf_tmp = "CR13"
-stride = "CR9"
-in0_d1 = "CR10"
-in0_d2 = "CR11"
-in0_d3 = "CR12"
-in0_d0 = "LR12"
-full = "CR14"
-tail = "CR15"
-tiles = "LR15"
-batchskip = "LR8"
-three = "LR1"
-tmp = "LR2"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+n = "CR8"
+height = "CR9"
+output_skip = "CR10"
+stripes = "CR11"
+active = "CR12"
+sums = "CR13"
+tail_b = "CR14"
+batch_skip = "CR15"
+
 [cases.default]
