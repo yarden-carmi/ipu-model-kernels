@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 128, 14, 14], [25088, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 128, 14, 14], [25088, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 56, 56])}
+    return {"out0": _out(op2, [1, 128, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -187,3 +187,27 @@ def fold(module, **params):
     if not depthwise:
         result = torch.cat((result, result.new_zeros((1, 128))))
     return {'weights': result}
+
+
+def fold(module, **params):
+    if hasattr(module, 'weight'):
+        weight = module.weight.double()
+        bias = module.bias.double() if params['bias'] and module.bias is not None else weight.new_zeros(weight.shape[0])
+    else:
+        weight = module.op0_weight.double()
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        conv_bias = getattr(module, 'op0_bias', None)
+        if conv_bias is not None:
+            bias = bias + conv_bias.double() * scale
+        weight = weight * scale[:, None, None, None]
+    co, ci, kh, kw = weight.shape
+    ib = (ci + 127) // 128
+    padded = weight.new_zeros((co, kh, kw, ib * 128))
+    padded[..., :ci] = weight.permute(0, 2, 3, 1)
+    rows = padded.reshape(co, kh * kw * ib, 128)
+    rows = torch.cat((bias[:, None, None].expand(co, 1, 128), rows), dim=1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
