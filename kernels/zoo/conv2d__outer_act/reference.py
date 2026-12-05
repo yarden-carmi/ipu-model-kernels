@@ -64,21 +64,13 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold inference BN into the depthwise filter and bias."""
-    scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
+    """Fold inference batch norm and split each channel's coefficient panel."""
+    w = module.op0_weight.detach().double()
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    taps = module.op0_weight.double().flatten(1) * scale[:, None]
-    coefficients = torch.cat((bias[:, None], taps.reshape(-1, 3, 3).transpose(1, 2).flatten(1)), dim=1)
-    parts = []
-    for _ in range(2):
-        _, exponent = torch.frexp(coefficients.abs())
-        step = torch.exp2(exponent.double() - 5)
-        part = (coefficients / step).round() * step
-        parts.append(part)
-        coefficients = coefficients - part
-    parts.append(coefficients)
-    values = torch.stack(parts, dim=1).reshape(-1)
-    rows = values.new_zeros(values.numel(), 128)
-    # Suppress the unused odd output lanes before choosing the scratch scale.
-    rows[:, ::2] = values[:, None]
-    return {"weights": torch.cat((rows.new_zeros(1, 128), rows))}
+    taps = w[:, 0].transpose(1, 2).reshape(-1, 9) * scale[:, None]
+    panel = torch.nn.functional.pad(torch.cat((taps, bias[:, None]), dim=1), (0, 118))
+    _, exponent = torch.frexp(panel.abs().amax(dim=1, keepdim=True))
+    step = torch.exp2(exponent.double() - 6)
+    high = (panel / step).round() * step
+    return {'weights': torch.stack((high, panel - high), dim=1).reshape(-1, 128)}

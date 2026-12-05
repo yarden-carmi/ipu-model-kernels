@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
@@ -12,15 +12,17 @@ choices = [true]
 default = true
 [params.groups]
 type = "int"
-choices = [72, 88]
+choices = [16, 72, 88]
 default = 72
 [params.cin]
 type = "int"
-choices = [72, 88]
+min = 1
+max = 512
 default = 72
 [params.cout]
 type = "int"
-choices = [72, 88]
+min = 1
+max = 512
 default = 72
 [params.kh]
 type = "int"
@@ -40,88 +42,80 @@ choices = [2]
 default = 2
 [params.h]
 type = "int"
-min = 2
+min = 1
 max = 128
-multiple_of = 2
-default = 56
+default = 64
 [params.w]
 type = "int"
-min = 2
-max = 512
-multiple_of = 2
-default = 56
+min = 1
+max = 256
+default = 64
 [params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-choices = [72, 88]
+min = 1
+max = 512
+default = 72
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
 default = 72
 [params.in0_d2]
 type = "int"
-min = 2
+min = 1
 max = 128
-multiple_of = 2
-default = 56
-[params.in0_d3]
-type = "int"
-min = 2
-max = 512
-multiple_of = 2
-default = 56
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d1]
-type = "int"
-choices = [72, 88]
-default = 72
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 64
-default = 28
+default = 32
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
 max = 256
-default = 28
+default = 32
 
 [derived]
-width_out = "out0_d3"
-height_out = "out0_d2"
-weight_rows = "1 + 30 * cout"
 full = "ds(128)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-dst_lo = "50462976"
-dst_hi = "117835012"
+tail = "ds(out0_d2)"
+bias_lane = "9"
 
 [inputs.in0]
 shape = ["in0_d1 * in0_d3", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["2 * cout", 128]
 range = [-1, 1]
-[scratch.columns]
-shape = ["out0_d3", 128]
+[scratch.compact]
+shape = ["2 * in0_d1 * in0_d3", 128]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
+shape = ["out0_d3 * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-columns = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-width_out = "CR10"
-height_out = "CR11"
-weight_rows = "CR12"
-dst_lo = "CR13"
-dst_hi = "CR14"
+compact = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+w = "CR11"
+cout = "CR12"
+bias_lane = "CR14"
 
 [cases.default]
