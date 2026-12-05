@@ -49,21 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 128], [65536, 1, 512], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    return {"out0": _out(op0, [2, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Bias followed by weights in output-tile order."""
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    if 128 % params["in0_d3"] == 0 and k in (256, 384, 512) and n % 128 == 0:
-        return {"w": torch.cat((b.reshape(-1, 1, 128), w.reshape(-1, k, 128)), dim=1)
-                          .reshape(-1, 128).float().contiguous()}
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).float()
+    bias = module.bias.detach().reshape(n).float() if params["bias"] else weight.new_zeros(n)
+    groups = 512 // k
+    rows = weight.new_zeros(n, groups, 5, 128)
+    for q in range(groups):
+        for j in range(k):
+            pos = q + j * groups
+            rows[:, q, pos // 128, pos % 128] = weight[:, j]
+        rows[:, q, 4, 0] = bias
+    return {"w": torch.cat((weight.new_ones(1, 128), rows.reshape(-1, 128)))}
