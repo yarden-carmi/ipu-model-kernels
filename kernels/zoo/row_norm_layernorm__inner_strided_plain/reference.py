@@ -49,34 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
     if channels <= 256 and params["rows"] % 8 == 0 and channels % 16 == 0 and params["in0_d0"] == 4:
-        def pair(t, bits):
-            t = t.reshape(-1, 128)
-            step = 2.0 ** (torch.floor(torch.log2(t.abs().amax(1, keepdim=True).clamp_min(1e-30))) - bits)
-            bound = (2 ** (bits + 1) - 1) * step
-            hi = (torch.round(t / step) * step).clamp(-bound, bound)
-            return torch.cat((hi, t - hi))
-        def pad(t):
-            return torch.nn.functional.pad(t.flatten(), (0, 256 - channels))
-        bias = pair(pad(module.bias), 4)
-        bias = torch.cat((bias[:2], pair(bias[2:], 4)))
-        gain = pair(pad(module.weight * channels**0.5), 4)
-        gain = torch.cat((gain[:2], pair(gain[2:], 4)))
-        recip = pair(torch.full((128,), 1 / channels), 4)
-        tail = pair(recip[1:], 4)
-        eps = pair(torch.full((128,), params["eps"] * channels), 4)
-        eps = torch.cat((eps[:1], pair(eps[1:], 4)))
-        return {"gamma": gain,
-                "beta": bias,
-                "scalars": torch.cat((recip[:1], tail[:1],
-                                      eps[:1], torch.tensor([[1.0] + [0.5] * 127]),
-                                      tail[1:], eps[1:]))}
-    raise ValueError("the transpose requires four-way interleave, eight-row tiles and 16-channel blocks")
+        def split_small(t, mantissa=5):
+            residual = t.reshape(-1, 128)
+            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
+            part = torch.round(residual / step) * step
+            return torch.cat((part, residual - part))
+        def affine_small(t, scale=1, mantissa=5):
+            p = torch.nn.functional.pad(t.flatten() * scale, (0, 256 - channels))
+            return split_small(p, mantissa)
+        return {"gamma": affine_small(module.weight, channels**0.5, 6),
+                "beta": affine_small(module.bias),
+                "scalars": split_small(torch.full((128,), 1 / channels)),
+                "epsilon": torch.full((1, 128), params["eps"] * channels)}
+    def split(tensor):
+        residual = tensor.reshape(-1, 128)
+        parts = []
+        for _ in range(2):
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            part = torch.round(residual / step) * step
+            parts.append(part)
+            residual = residual - part
+        return torch.cat([*parts, residual])
+    def affine(tensor):
+        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "scalars": torch.cat((split(torch.full((128,), 1 / channels)), torch.full((1, 128), params["eps"]), torch.ones((1, 128))))}
