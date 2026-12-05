@@ -1,11 +1,11 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "in0 is read with d2 (197) on the lanes and rows [0, 3, 1], not the writer's lanes 3: the output's rows then follow the input's row for row, with no transpose. Padding lanes are 0 in the input and stay 0 through the multiply."
+notes = "in0 is read with dim 2 (197) on the lanes, rows [0, 1, 3]: the task's dim-3 lanes would need a transpose per head. out0 is the task's layout (dim 2 on lanes, rows [0, 3, 1]); the elementwise multiply makes the row order a pointer walk."
 
 [layout.in0]
 lanes = 2
-rows = [0, 3, 1]
+rows = [0, 1, 3]
 
 [view.in0]
 kind = "whole"
