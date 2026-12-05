@@ -8,7 +8,7 @@
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.scalar }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.neg1 }} ;;
 row:
     # Prime the cyclic slot. Each full chunk loads its successor.
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR3 CR1 ; BEQ CR0 {{ cr.before_last }} single ;;
@@ -16,9 +16,8 @@ row:
 chunk:
     {{ sum_chunk(cr.full, 'AGG.SUM') }} ; {{ load_chunk() }} ; INC LR3 1 ; BLT.S LR3 {{ cr.before_penultimate }} chunk ;;
 last:
-    {{ sum_chunk(cr.tail, 'AGG.SUM') }} ; {{ store() }} ;;
-next_row:
-    ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.last_row }} row ;;
+    {{ sum_chunk(cr.tail, 'AGG.SUM') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
     HALT ;;
 single:
-    {{ sum_chunk(cr.tail, 'AGG.SUM.FIRST') }} ; {{ store() }} ; BEQ CR0 CR0 next_row ;;
+    {{ sum_chunk(cr.tail, 'AGG.SUM.FIRST') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
+    HALT ;;
