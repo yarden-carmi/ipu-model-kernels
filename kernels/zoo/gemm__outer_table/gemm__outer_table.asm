@@ -1,61 +1,48 @@
-{% set shared = k > 32 and k % 2 == 0 and k != 48 %}
-{% set splits = 9 if k <= 16 else 24 %}
-{% set uniform = n <= 128 or n % 128 == 0 %}
-{% macro coeff() -%}
-INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0
+{# Traverse a sample block across all output channels. Stores step over
+   the other sample blocks so the external row order stays unchanged. #}
+{% macro tap() %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1
 {%- endmacro %}
-{% macro mac(src, first=false, idx='LR0') -%}
-MULT.RC.VE {{ idx }} {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro store(ds) -%}
-INC LR3 1 ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3
-{%- endmacro %}
-{% macro panel(count, final) %}
-{% set step = 2 if shared else 1 %}
-{% for group in range((count + 31) // 32) %}
-{% for j in range(([32, count - 32 * group] | min) // step) %}
-    {% if shared %}{{ mac('LR4') }} ; INC LR4 2 ; {{ coeff() }} ;;{% elif j < splits %}{{ mac('LR2') }} ; INC LR2 1 ; {{ coeff() }} ;;{% endif %}
-    {% if shared %}{{ mac('LR2') }} ; INC LR2 1 ; {{ coeff() }} ;;{% endif %}
-    {{ mac('LR2') }}{% if shared or j >= splits %} ; INC LR2 1{% endif %}
-    {%- if not (loop.last and group == (count - 1) // 32) %} ; {{ coeff() }}
-    {%- elif not final %} ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }}
-    {%- elif uniform %} ; {{ store(cr.tail) }}{% if n > 128 %} ; DEC LR6 1 ; BNE LR6 CR1 out_tile{% endif %}
-    {%- endif %} ;;
-{% endfor %}
-{% endfor %}
+{% macro reduce(count, label) %}
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+{% if count > 1 %}
+    {# Fold counter setup into the first tap; the loop starts at tap 1. #}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR4 LR4 {{ cr.blocks }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if count > 2 %}; INC LR7 {{ count - 3 }}{% endif %} ;;
+{% if count > 2 %}
+{{ label }}:
+    {{ tap() }} ; ADD LR4 LR4 {{ cr.blocks }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; BLT.S LR6 LR7 {{ label }} ;;
+{% endif %}
+{% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SUB LR3 LR0 CR1 ; SET LR13 CR0 ;;
-{% for j in range(5) %}
-    {% if j %}INC LR10 1 ; {% else %}SET LR10 CR0 ; {% endif %}LD.LUT {{ j }} {{ cr.lut }} LR10 ;;
-{% endfor %}
-{% if shared %}
-    SET LR1 CR1 ; INC LR5 126 ; SUB LR9 LR0 CR1 ;;
-stage:
-    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    {{ mac('CR1', true) }} ;;
-    {{ mac('CR1', false, 'LR1') }} ; ACTIVATE.QUANTIZE identity {{ cr.sum_ds }}.L {{ cr.qf_in0 }}.L {{ cr.sums }} LR9 ; BNE LR9 LR15 stage ;;
-{% endif %}
-pixel:
-    SET LR6 {{ cr.blocks }} ; SUB LR8 LR0 CR1 ;;
-out_tile:
-    {{ coeff() }} ; SET LR11 LR13 ;;
-    {{ mac('CR1', true) }} ; {{ coeff() }} ;;
-    {{ mac('CR1') }} ; LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR7 {{ cr.preceding }} ;;
+
+{% macro channels(label, ds) %}
+{{ label }}:
+    LD.MULT R0 LR2 {{ cr.coeff }} ; SET LR4 LR11 ;;
+{{ label }}_next:
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.coeff }} ; INC LR2 1 ; DEC LR5 1 {% if k > 256 %}; SET LR8 {{ cr.groups }}{% endif %} ;;
 {% if k > 128 %}
-full_panel:
-    {% if shared %}LD.MULT R1 LR11 {{ cr.sums }} ; SET LR4 LR5 ;;{% endif %}
-    {{ coeff() }} ; SUB LR2 LR0 CR1 ;;
-    {{ panel(128, false) }}
-    DEC LR7 1 ; BNE LR7 CR1 full_panel ;;
+{{ label }}_group:
+    {{ reduce(128, label ~ '_inner') }}
+    {{ tap() }} ; ADD LR4 LR4 {{ cr.blocks }} ; LD.MULT R0 LR2 {{ cr.coeff }} ; INC LR2 1 {% if k > 256 %}; DEC LR8 1 ; BNE LR8 CR1 {{ label }}_group{% endif %} ;;
 {% endif %}
-    {% if shared %}LD.MULT R1 LR11 {{ cr.sums }} ; SET LR4 LR5 ;;{% endif %}
-    {{ coeff() }} ; SUB LR2 LR0 CR1 ;;
-    {{ panel((k - 1) % 128 + 1, true) }}
-{% if not uniform %}
-    DEC LR6 1 ; BEQ LR6 CR1 tail_store ;;
-    {{ store(cr.full) }} ; B out_tile ;;
-tail_store:
-    {{ store(cr.tail) }} ;;
-{% endif %}
-    ADD LR13 LR13 {{ cr.chunks }} ; BNE LR13 {{ cr.last_pixel }} pixel ;;
+    {{ reduce((k - 1) % 128 + 1, label ~ '_tail') }}
+    {# The final tap also prefetches the next channel's bias. The coefficient
+       stream has a guard row for the last channel's unused prefetch. #}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR2 1 ; ADD LR9 LR9 {{ cr.blocks }} ; SET LR4 LR11 ; LD.MULT R0 LR2 {{ cr.coeff }} ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; BNE LR5 CR0 {{ label }}_next ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
+    DEC LR9 1 ; SET LR13 CR0 ; SET LR14 {{ cr.in0_d0 }} ;;
+{% for i in range(5) %}
+    {% if i %}INC LR1 1 ; {% else %}SET LR3 {{ cr.last_tap }} ; {% endif %}LD.LUT {{ i }} {{ cr.lut }} LR1 ;;
+{% endfor %}
+batch:
+    SET LR10 LR9 ; SET LR11 LR13 ; SET LR12 {{ cr.blocks }} ;;
+block:
+    INC LR10 1 ; SET LR2 CR0 ; SET LR5 {{ cr.n }} ;;
+    SUB LR9 LR10 {{ cr.blocks }} ; BNE LR12 CR1 full_channel ;;
+    {{ channels('tail_channel', cr.tail) }}
+    ADD LR13 LR13 {{ cr.batch_rows }} ; DEC LR14 1 ; BNE LR14 CR1 batch ;;
     HALT ;;
+    {{ channels('full_channel', cr.full) }}
+    INC LR11 1 ; DEC LR12 1 ; B block ;;

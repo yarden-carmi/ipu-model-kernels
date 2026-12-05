@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,27 +39,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), [384], module.weight, module.bias, 1e-06)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    return {"out0": _out(op0, [1, 257, 384])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    variance_scale = 1
-    masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5 / 128), split(torch.full((128,), 1 / channels)))), "beta": affine(module.bias / 128),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
+    result = {}
+    for name, t in (("gamma", module.weight), ("beta", module.bias)):
+        rem = t.reshape(-1, 128).clone()
+        pieces = []
+        for i in range(2):
+            step = 2.0 ** (torch.floor(torch.log2(rem.abs().amax(1, keepdim=True).clamp_min(1e-30))) - 4)
+            high = torch.round(rem / step) * step
+            pieces.append(high)
+            rem = rem - high
+        pieces.append(rem)
+        result[name] = torch.stack(pieces, dim=1).reshape(-1, 128)
+    c = 1 / params["channels"]
+    step = 2.0 ** (int(__import__('math').floor(__import__('math').log2(c))) - 4)
+    hi = round(c / step) * step
+    result.update(crow=torch.tensor([hi, c - hi]).reshape(2, 1).expand(2, 128).clone(),
+                  epsilon=torch.full((128,), params["eps"]))
+    return result
