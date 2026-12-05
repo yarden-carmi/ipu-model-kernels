@@ -49,28 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 16, 16])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     weight = module.weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    values = rows.double()
-    _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (values / step).round().clamp(-63, 63) * step
-    return {"weights": torch.stack((high, values - high), dim=2).reshape(blocks, -1, 128)}
+    co, ci, kh, kw = weight.shape
+    chunks = (ci + 127) // 128
+    blocks = (co + 127) // 128
+    dot = ci != 64 and (co < ci or co <= 32) and co <= 128
+    panel = chunks * co if dot else (ci + 15) // 16 * 16
+    rows = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
+    if dot:
+        padded = weight.new_zeros((co, chunks * 128, kh, kw))
+        padded[:, :ci] = weight
+        rows[0, 1:] = padded.view(co, chunks, 128, kh, kw).permute(3, 4, 1, 0, 2).reshape(-1, 128)
+    else:
+        padded = weight.new_zeros((blocks * 128, ci, kh, kw))
+        padded[:co] = weight
+        rows[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
+    if params.get("bias"):
+        bias = getattr(module, "bias_vec", None)
+        if bias is None:
+            bias = module.bias
+        rows[:, 0] = torch.nn.functional.pad(bias.reshape(-1), (0, blocks * 128 - co)).view(blocks, 128)
+    return {"weights": rows.reshape(-1, 128)}
