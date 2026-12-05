@@ -1,5 +1,3 @@
-{# LR2 is the packed spatial row, LR1 the lane within it. Each channel
-   advances the input address by pitch without changing the lane. #}
 {% macro mac(src, acc, extra='') %}
     MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ extra }} ;;
 {% endmacro %}
@@ -16,9 +14,11 @@ pixel:
 tile:
     SET LR5 LR2 ; SET LR7 CR0 ;;
     {{ mac('CR1', 'ACC.ADD.FIRST') }}
+    {{ mac('CR1', 'ACC.ADD') }}
 channel:
     LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
     {{ mac('LR1', 'ACC.ADD', '; INC LR7 1') }}
+    {{ mac('LR1', 'ACC.ADD') }}
     {{ mac('LR1', 'ACC.ADD', '; DEC LR5 1') }}
     ADD LR5 LR5 {{ cr.pitch }} ; BLT.S LR7 {{ cr.k }} channel ;;
     BLT.S LR6 {{ cr.full_tiles }} store_full ;;
