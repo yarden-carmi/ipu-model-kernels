@@ -1,58 +1,42 @@
-{# Gather one key vector into a row, then form all query dot products. #}
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    SET LR13 CR0 ;;
-group:
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-column:
-    SET LR9 LR6 ; SET LR4 CR0 ; SET LR14 {{ cr.heads }}.L ;;
-    SET LR15 CR0 ;;
-    INC LR15 128 ;;
-    BLT.S LR8 LR15 head ;;
-    INC LR9 1 ;;
-head:
-    SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR10 {{ cr.dims }}.L ;;
-    BLT.S LR15 LR10 wide_keys ;;
-    B narrow_keys ;;
-narrow_keys:
-    SET LR10 {{ cr.reduce }}.L ;;
-narrow_loop:
-    LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
-    MULT.VE LR13 CR1 0 LR13 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ;;
-    ADDBI LRD2 1 ; ADDB LRD0 {{ cr.dims }}.L ;;
-    MULT.VE LR13 CR1 0 LR13 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ;;
-    ADDBI LRD2 1 ; ADDB LRD0 {{ cr.negn }} ; INC LR9 1 ;;
-    DEC LR10 2 ;;
-    BNE LR10 CR0 narrow_loop ;;
-    B key_ready ;;
-wide_keys:
-    SET LR10 {{ cr.reduce }}.L ;;
-wide_loop:
-    LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
-    MULT.VE LR13 CR1 0 LR13 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ;;
-    ADDBI LRD2 1 ; INC LR9 2 ; DEC LR10 1 ;;
-    BNE LR10 CR0 wide_loop ;;
-key_ready:
-    ACTIVATE.QUANTIZE identity {{ cr.widths }}.L {{ cr.qf_in1 }}.L {{ cr.packed }} LR13 ;;
-    LD.MULT.CYCLIC LR13 {{ cr.packed }} LR13 ; ADD LR11 LR5 LR4 ; SET LR12 {{ cr.dims }}.H ;;
-    SET LR15 CR0 ; SET LR10 CR0 ;;
-    INC LR10 128 ;;
-query:
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    MULT.RC.VV LR13 R0 0 LR13 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR15 {{ cr.widths }}.L ; ADD LR11 LR11 {{ cr.heads }}.L ; DEC LR12 1 ;;
-    INC LR15 1 ; BEQ LR12 CR0 last_query ;;
-    BLT.S LR15 LR10 query ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.reduce }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; SET LR15 CR0 ; B query ;;
-last_query:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; INC LR4 1 ; DEC LR14 1 ;;
-    BNE LR14 CR0 head ;;
-    ADDBI LRD0 1 ; INC LR8 1 ; SET LR15 CR0 ;;
-    INC LR15 128 ; BNE LR8 LR15 no_wrap ;;
-    ADDBI LRD0 -128 ;;
-no_wrap:
-    BLT.S LR8 {{ cr.dims }}.L column ;;
-    ADD LR5 LR5 {{ cr.lhsstride }} ; ADD LR6 LR6 {{ cr.heads }}.H ;;
-    BLT.S LR5 {{ cr.lhsend }} group ;;
+{# Timing used here: LOAD, AAQ and ACC/AGG read LRs after the LR writes of their word (so an INC in a
+   word is seen by its own load or store); COND (BNE) reads LRs before the word's writes. #}
+{# Phase 1: T(h, n) = in1[h, :, n] laid on lanes (h%2)*64 + k, zero elsewhere: one 128-lane row per (h, n).
+   Each word: R0 = one-hot row n%128 (eye), R_CYCLIC = in1 row (h, k, n//128); AGG.SUM puts lane k. #}
+    SET LR6 CR15 ; SET LR7 CR0 ;;
+    INC LR7 128 ;;
+{% macro phase1(tag, c) %}
+{{ tag }}_S:
+    LD.MULT R0 LR5 {{ cr.eye }} ; SET LR1 {{ c }} ; SET LR4 LR5 ; SET LR3 {{ cr.b }} ;;
+    DEC LR1 2 ; SUB LR4 LR4 {{ cr.n }} ;;
+{{ tag }}_Z:
+    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR0 ; INC LR1 2 ; INC LR2 63 ;;
+{{ tag }}_A:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR0 ; INC LR1 2 ; INC LR6 1 ; DEC LR2 1 ; BNE LR2 CR1 {{ tag }}_A ;;
+{{ tag }}_F:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in1 }}.L {{ cr.tscr }} LR4 ; INC LR6 1 ; ADD LR4 LR4 {{ cr.n }} ; DEC LR3 1 ; BNE LR3 CR1 {{ tag }}_Z ;;
+{{ tag }}_N:
+    INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR1 {{ tag }}_S ;;
+{% endmacro %}
+{{ phase1('p1a', 'CR0') }}
+    SET LR7 {{ cr.n }} ;;
+    DEC LR7 128 ;;
+{{ phase1('p1b', 'CR1') }}
+
+{# Phase 2: out[h, i, n] (lanes i) = sum over the head's 64 features of in0 row (i, h//2) times T(h, n);
+   one AGG.SUM word per output element, lane i. Store row = (h*n + n')*2 + c. #}
+    SET LR4 CR0 ; SET LR11 CR0 ; SET LR13 {{ cr.b }} ;;
+    DEC LR4 1 ; DEC LR15 1 ; SUB LR11 LR0 {{ cr.rs }} ;;
+    SET LR1 CR1 ; SET LR12 CR0 ;;
+h_head:
+    SET LR14 {{ cr.n }} ;;
+n_row:
+    SET LR6 {{ cr.lane0 }} ; SET LR8 LR11 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tscr }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR8 LR8 {{ cr.rs }} ; SET LR9 {{ cr.lane0 }} ; SET LR10 {{ cr.cntb }} ;;
+chunk_a:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR8 LR8 {{ cr.rs }} ; INC LR6 1 ; DEC LR9 1 ; BNE LR9 CR1 chunk_a ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR8 LR8 {{ cr.rs }} ; INC LR6 1 ; INC LR15 1 ; ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ;;
+chunk_b:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR8 LR8 {{ cr.rs }} ; INC LR6 1 ; DEC LR10 1 ; BNE LR10 CR1 chunk_b ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.outds }}.L ; INC LR6 1 ; INC LR15 1 ; ACTIVATE.QUANTIZE identity {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; DEC LR14 1 ; BNE LR14 CR1 n_row ;;
+    ADD LR11 LR11 LR12 ; SUB LR12 LR1 LR12 ; DEC LR13 1 ; BNE LR13 CR1 h_head ;;
     HALT ;;
