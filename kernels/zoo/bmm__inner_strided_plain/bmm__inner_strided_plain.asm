@@ -4,9 +4,9 @@
 pack_head:
     SET LR4 LR1 ; SET LR5 {{ cr.cols }}.L ;;
 pack_row:
-    LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in1 }}.L {{ cr.packed }} LR6 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;
+    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR6 ;;
     INC LR6 1 ; ADD LR4 LR4 LR15 ; DEC LR5 1 ; BNE LR5 CR1 pack_row ;;
 {% macro next_head(target) %}
     ADD LR2 LR2 {{ cr.dotds }}.H ; DEC LR3 1 ; BEQ LR3 CR1 {{ target }}_done ;;
@@ -51,9 +51,9 @@ full_tile:
 {% if delta > 0 %} INC {{ reg }} {{ delta }} ; {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ; {% endif %}
 {%- endmacro %}
 {% macro stride(src, dst, h, v, update, store='', load=true) %}
-    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ;
-    ACC.STRIDE {{ 64 if src == cr.in1 else 16 }} {{ h }} {{ v }} LR8 ; {{ update }}
-    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in1 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
+    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ;
+    ACC.STRIDE {{ 64 if src == cr.in0 else 16 }} {{ h }} {{ v }} LR8 ; {{ update }}
+    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in0 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
 {% endmacro %}
 transpose:
     SET LR1 {{ cr.rows }}.H ; SET LR4 CR0 ;;
@@ -65,10 +65,10 @@ transpose_tile:
     SUB LR6 LR4 {{ cr.rowsteps }}.H ; SET LR7 CR0 ; SET LR9 CR0 ;;
     DEC LR7 1 ; INC LR9 31 ;;
 stride_first:
-    LD.MULT R0 LR6 {{ cr.in1 }} ; ADD LR6 LR6 {{ cr.rowsteps }}.H ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ; ADD LR6 LR6 {{ cr.rowsteps }}.H ;;
 {% for variant in range(4) %}
 {% for token in range(4) %}
-    {{ stride(cr.in1, cr.blocks, 'on_inv' if variant % 2 else 'on', 'on_inv' if variant >= 2 else 'on',
+    {{ stride(cr.in0, cr.blocks, 'on_inv' if variant % 2 else 'on', 'on_inv' if variant >= 2 else 'on',
         ('' if token == 3 and variant == 3 else ('ADD LR6 LR6 ' ~ ('LR2' if token == 3 else cr.rowsteps ~ '.H') ~ ' ;')) ~
         ('SET LR8 CR0 ;' if token == 0 else 'INC LR8 1 ;') ~ ('INC LR7 1 ;' if token == 3 else ''),
         'LR7' if token == 3 else '', token != 3 or variant != 3) }}
@@ -130,7 +130,7 @@ transpose_more:
 {%- endmacro %}
 outer_start:
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 {{ cr.heads }}.L ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR11 CR0 ;;
+    SET LR4 {{ cr.key_offset }} ; SET LR5 CR0 ; SET LR11 CR0 ;;
     INC LR11 128 ; SET LR14 CR0 ;;
     INC LR14 128 ;;
     INC LR14 128 ;;
