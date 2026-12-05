@@ -53,28 +53,32 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 56, 56])}
+    return {"out0": _out(op2, [1, 72, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold batch normalization and split constants into two precision panels."""
-    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-    w = module.op0_weight.detach().double() * scale[:, None, None, None]
-    w = w.permute(0, 2, 3, 1)
-    w = torch.nn.functional.pad(w, (0, -w.shape[-1] % 128)).reshape(w.shape[0], w.shape[1], w.shape[2], -1, 128)
-    bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None].expand(-1, 128)
-
-    def split(rows):
-        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(e.double() - 5)
-        part = (rows / step).round().clamp(-32, 32) * step
-        return torch.stack((part, rows - part), dim=-2).reshape(-1, 128)
-
-    return {'weights': split(w), 'biases': split(bias)}
+    """Fold inference BN into the depthwise filter and bias."""
+    scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    taps = module.op0_weight.double().flatten(1) * scale[:, None]
+    coefficients = torch.cat((bias[:, None], taps.reshape(-1, 3, 3).transpose(1, 2).flatten(1)), dim=1)
+    parts = []
+    for _ in range(2):
+        _, exponent = torch.frexp(coefficients.abs())
+        step = torch.exp2(exponent.double() - 5)
+        part = (coefficients / step).round() * step
+        parts.append(part)
+        coefficients = coefficients - part
+    parts.append(coefficients)
+    values = torch.stack(parts, dim=1).reshape(-1)
+    rows = values.new_zeros(values.numel(), 128)
+    # Suppress the unused odd output lanes before choosing the scratch scale.
+    rows[:, ::2] = values[:, None]
+    return {"weights": torch.cat((rows.new_zeros(1, 128), rows))}
