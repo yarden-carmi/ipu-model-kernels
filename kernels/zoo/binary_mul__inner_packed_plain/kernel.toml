@@ -1,61 +1,63 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
 
-[params]
-broadcast = {type = "str", choices = ["scalar"], default = "scalar"}
-const = {type = "int", min = 1, max = 1, default = 1}
-inner = {type = "int", min = 0, max = 1, default = 0}
-op = {type = "str", choices = ["mul"], default = "mul"}
-numel = {type = "int", min = 1, max = 268435456, default = 8192}
-in0_d0 = {type = "int", min = 1, max = 268435456, default = 1}
-in0_d1 = {type = "int", min = 1, max = 268435456, default = 8}
-in0_d2 = {type = "int", min = 1, max = 268435456, default = 32}
-in0_d3 = {type = "int", min = 1, max = 268435456, default = 32}
-out0_d0 = {type = "int", min = 1, max = 268435456, default = 1}
-out0_d1 = {type = "int", min = 1, max = 268435456, default = 8}
-out0_d2 = {type = "int", min = 1, max = 268435456, default = 32}
-out0_d3 = {type = "int", min = 1, max = 268435456, default = 32}
+[params.broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.inner]
+type = "int"
+default = 576
+[params.numel]
+type = "int"
+default = 28224
+[params.in0_d2]
+type = "int"
+default = 7
+[params.in0_d3]
+type = "int"
+default = 7
 
 [derived]
-ipack = "max(1, 128 // in0_d3)"
-opack = "max(1, 128 // out0_d3)"
-irows = "ceil(in0_d0 * in0_d1 * in0_d2 / ipack) * ceil(in0_d3 * ipack / 128)"
-orows = "ceil(out0_d0 * out0_d1 * out0_d2 / opack) * ceil(out0_d3 * opack / 128)"
-groups = "ceil(out0_d0 * out0_d1 * out0_d2 / opack)"
-chunks = "ceil(out0_d3 * opack / 128)"
-chunklast = "chunks - 1"
-grouplast = "groups - 1"
-valid = "ds(min(128, out0_d3 * opack - chunklast * 128))"
-tail = "ds(min(128, (out0_d0 * out0_d1 * out0_d2 - grouplast * opack) * out0_d3 - chunklast * 128))"
-full = "ds(128)"
-last = "orows - 1"
-penultimate = "orows - 2"
-fp_hi = "0x43012080"
-fp_lo = "0x43010080"
-nx_scale = "0x00017c00"
-chunkpenult = "chunks - 2"
+inner_end = "inner - 1"
+wrap = "127"
+two = "2"
+twentyeight = "28"
+pack = "min(in0_d2, 128 // in0_d3)"
+plane = "(in0_d2 + pack - 1) // pack"
+last_prefetch = "plane - 1"
+valid = "ds(pack * in0_d3)"
+last_valid = "ds(((in0_d2 - 1) % pack + 1) * in0_d3)"
 
 [inputs.in0]
-shape = ["irows", 128]
+shape = ["plane * inner", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["orows", 128]
+shape = ["plane * inner", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-full = "CR8"
-last = "CR9"
-penultimate = "CR10"
-chunkpenult = "CR12"
-fp_lo = "CR13"
-nx_scale = "CR14"
-chunklast = "CR6"
-grouplast = "CR7"
-valid = "CR11"
-tail = "CR15"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+inner_end = "CR8"
+plane = "CR9"
+last_valid = "CR11"
+last_prefetch = "CR10"
+wrap = "CR12"
+valid = "CR15"
+two = "CR14"
+twentyeight = "CR13"
 
 [cases.default]
+numel = 28224
