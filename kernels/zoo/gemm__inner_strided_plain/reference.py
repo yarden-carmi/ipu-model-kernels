@@ -49,25 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 512])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [4, 256, 144], [1, 4, 1024], 0), _v(op0, [4, 256, 144], [36864, 144, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Place bias and input-row-sized weight chunks in two signed radix-16 planes."""
-    k, n, width = (int(params[p]) for p in ("k", "n", "in0_d3"))
-    weight = module.weight.detach().reshape(n, k).double()
-    pieces = (k + width - 1) // width
-    weight = torch.nn.functional.pad(weight, (0, pieces * width - k))
-    weight = weight.reshape(n, pieces, width)
-    weight = torch.nn.functional.pad(weight, (0, 128 - width))
-    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias.reshape(n, 1, 1).expand(n, 1, 128), weight), dim=1)
+    """Tile affine coefficients into five signed digit planes (3, 3, 2, 2, 2 bits)."""
+    weight = module.weight.detach()
+    n, k = weight.shape
+    tiles = (n + 127) // 128
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    affine = torch.cat((bias[:, None], weight), dim=1)
+    affine = torch.nn.functional.pad(affine, (0, 0, 0, tiles * 128 - n))
+    rows = affine.reshape(tiles, 128, k + 1).transpose(1, 2)
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 8 - exponent).round().long().clamp(max=255)
-    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exponent + shift - 8)
-              for shift in (4, 0)]
-    stream = torch.stack(planes, dim=2).reshape(-1, 128).float()
-    return {"w": torch.nn.functional.pad(stream, (0, 0, 0, 1))}
+    digits = torch.ldexp(rows.abs().double(), 12 - exponent).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & mask).to(rows.dtype) * rows.sign(),
+                           exponent + shift - 12)
+              for shift, mask in ((9, 7), (6, 7), (4, 3), (2, 3), (0, 3))]
+    # The cyclic load pipeline looks one plane ahead at the end of the row.
+    return {"w": torch.nn.functional.pad(torch.stack(planes, dim=2).reshape(-1, 128), (0, 0, 0, 1))}
