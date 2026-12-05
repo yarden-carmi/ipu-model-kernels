@@ -3,9 +3,10 @@
 {% set group = 128 if in0_d2 % 128 == 0 and step % 128 == 0 else
                 64 if in0_d2 % 64 == 0 and step % 64 == 0 else
                 32 if in0_d2 % 32 == 0 and step % 32 == 0 else
-                16 if in0_d2 % 16 == 0 and step % 16 == 0 else 1 %}
+                16 if in0_d2 % 16 == 0 and step % 16 == 0 else
+                 8 if in0_d2 % 8 == 0 and step % 8 == 0 else 1 %}
 {% set phases = in0_d2 // group %}
-{% set periodic = phases <= 16 and in0_d2 <= 256 and
+{% set periodic = phases <= 32 and in0_d2 <= 256 and
      ((out0_d0 * out0_d1 + in0_d2 - 1) // in0_d2) * width < 255 %}
 {% macro delta(reg, n) %}
     {% if n > 0 %} INC {{ reg }} {{ n }} ;
