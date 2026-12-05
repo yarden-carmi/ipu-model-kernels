@@ -65,8 +65,7 @@ generic_row:
     ADD LR15 LR15 {{ cr.K }} ;;
     ADD LR15 LR15 LR15 ;;
 generic_batch:
-{# As in the two-chunk batch path, amortize both LUT loads across rows.
-   The input and output pointers still walk the original layout in order. #}
+{# Reuse each LUT across up to four rows, in the original tensor order. #}
 {{ lut(cr.lut_exp2) }}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; ADD LR7 LR2 LR15 ; SET LR3 CR0 ;;
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ; DEC LR3 1 ;;
@@ -95,14 +94,13 @@ generic_sum_loop:
 generic_sum_tail:
     MULT.RC.VS LR0 0 LR0 {{ tail }} {{ root }} ; AGG.SUM LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ root }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR14 {{ cr.roots }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ; ADD LR12 LR14 CR1 ; SET LR9 LR14 ;;
-{# Square-and-scale one chunk ahead. Alternate the root slots while R0
-   receives the preceding chunk's scaled root for the output multiply. #}
+{# Ping-pong the roots so each scale can prefetch the prior scaled root. #}
 {% macro pipeline_scale(ds, slot, extra='') %}
     MULT.RC.VE {{ slot }} LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.exps }} LR9 {{ extra }} ;;
 {% endmacro %}
 {{ pipeline_scale(full, 'LR0', '; LD.MULT.CYCLIC LR12 ' ~ cr.roots ~ ' LR13 ; DEC LR14 1') }}
     SET LR3 LR12 ; BEQ LR12 LR5 generic_norm_tail_0 ;;
-{% for i in range(2) %}
+{% for i in [0, 1] %}
 {% set prev = 'LR0' if i == 0 else 'LR13' %}
 {% set curr = 'LR13' if i == 0 else 'LR0' %}
 generic_norm_full_{{ i }}:
