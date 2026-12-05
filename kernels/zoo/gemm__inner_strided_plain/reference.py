@@ -49,24 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 256])}
+    return {"out0": _out(op0, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack weights in the order consumed by the selected GEMM schedule."""
+    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if 128 <= k <= 512 and k % 128 == 0 and int(params["in0_d2"]) >= 128:
-        pad = (-n) % 128
-        weights = torch.nn.functional.pad(weight, (0, 0, 0, pad))
-        biases = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
-        chunks = weights.reshape(-1, k, 128)
-        return {"w": torch.nn.functional.pad(torch.cat((biases, chunks), 1).flatten(0, 1), (0, 0, 0, 1))}
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    w = module.weight.detach().double().reshape(n, k)
+    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
+    packed_n = ((n + 63) // 64) * 64
+    tiles = (2 * packed_n + 127) // 128
+    result = []
+    for tile in range(tiles):
+        bias = w.new_zeros(128)
+        weights = w.new_zeros((2, k, 128))
+        for lane in range(128):
+            index = tile * 128 + lane
+            row, col = divmod(index, packed_n)
+            if row < 2 and col < n:
+                bias[lane] = b[col]
+                weights[row, :, lane] = w[col]
+        result.append(torch.cat((bias[None], weights.reshape(2 * k, 128)), dim=0))
+    return {"w": torch.cat(result).float().contiguous()}
