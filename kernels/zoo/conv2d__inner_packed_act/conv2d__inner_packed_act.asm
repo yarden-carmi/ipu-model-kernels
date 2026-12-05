@@ -176,13 +176,24 @@
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
  patch_{{ ky+1 }}:
  {% endif %}
- {% for kx in [-1,0,1] %}
+  {% if dense %}
+  SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
+  {% set start = ky * in0_d3 - 1 %}
+  {% if start < 0 %}DEC LR15 {{ -start }} ;;{% else %}INC LR15 {{ start }} ;;{% endif %}
+  {% for kx in [-1,0,1] %}
+  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 {% if not loop.last %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.masks }}{% endif %} ;;
+  INC LR1 1 {% if not loop.last %}; INC LR15 1{% endif %} ;;
+  {% endfor %}
+  INC LR10 1 ;;
+  {% else %}
+  {% for kx in [-1,0,1] %}
  {% set delta = kx + (ky * in0_d3 if pack > 1 else 0) %}
  {{ sample(delta) }}
  {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and kx != 0)) %}
  {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0)) }}
  {% endif %}
- {% endfor %}
+  {% endfor %}
+  {% endif %}
  {% endif %}
 {% endmacro %}
 
@@ -270,11 +281,15 @@
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
- {% if ntaps >= 128 %}
- panels:
- {{ panel(128, 'full') }}
- INC LR1 1 ;;
- BLT.S LR1 {{ cr.panels }} panels ;;
+  {% if ntaps >= 128 %}
+  {% if dense and ntaps // 128 <= 32 %}
+  {% for p in range(ntaps // 128) %}{{ panel(128, 'unrolled' ~ p) }}{% endfor %}
+  {% else %}
+  panels:
+  {{ panel(128, 'full') }}
+  INC LR1 1 ;;
+  BLT.S LR1 {{ cr.panels }} panels ;;
+  {% endif %}
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
  {% if chunks == 2 %}
