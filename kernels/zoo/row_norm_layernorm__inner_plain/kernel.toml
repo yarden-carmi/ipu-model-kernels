@@ -8,7 +8,7 @@ default = "layernorm"
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 896
 default = 384
 [params.rows]
 type = "int"
@@ -23,7 +23,7 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -38,7 +38,7 @@ default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -53,14 +53,15 @@ default = 384
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
+KM = "K + 65536 * M"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 half = "1277440"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["3 * K", 128]
 [inputs.beta]
-shape = ["2 * K", 128]
+shape = ["3 * K", 128]
 [inputs.crow]
 shape = [3, 128]
 [inputs.epsilon]
@@ -68,9 +69,9 @@ shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * K", 128]
+shape = ["32 + 2 * K + 256 * K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
@@ -80,8 +81,7 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-K = "CR10"
-M = "LR12"
+KM = "CR10"
 epsilon = "CR12"
 half = "CR13"
 tail = "CR14"
