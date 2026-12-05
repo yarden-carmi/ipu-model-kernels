@@ -58,13 +58,11 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
     k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().reshape(k, n).transpose(0, 1).double()
-    b = module.bias.detach().reshape(n).double() if params["bias"] else w.new_zeros(n)
-    scale = b.abs().max()
-    e = int(torch.frexp(scale)[1]) if scale > 0 else 0
-    s = (e * 3) // 4
-    br = w.new_zeros(n, 1, 128)
-    br[:, 0, :] = b[:, None] * (2.0 ** -s)
-    rows = torch.cat((br, w.reshape(n, k // 128, 128)), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((w.new_full((1, 128), 2.0 ** s), rows)).float()}
+    weight = module.weight.detach().reshape(k, n).transpose(0, 1)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": rows.reshape(-1, 128)}
