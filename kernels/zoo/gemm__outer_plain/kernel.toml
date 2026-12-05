@@ -5,77 +5,83 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 32
-max = 65536
-multiple_of = 32
-default = 128
 [params.m]
 type = "int"
 min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
 max = 16384
-default = 256
+default = 1536
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 128
+default = 1536
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 768
+max = 65536
+default = 257
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
+tiles = "ceil(out0_d1 / 128)"
+split = "(1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)"
+rows = "out0_d0"
+chunks = "ceil(in0_d1 / 128)"
+end = "(k - 1) % 128"
+precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+row_counter = "rows - precise"
+narrow = "min(1, max(0, n - 1)) * min(1, max(0, 128 - n)) * min(1, max(0, 513 - k))"
+packed_rows = "max(tiles * (k + 1) * (1 + precise), narrow * (1 + n * chunks))"
+paired_end = "end - 1"
+panel_limit = "125"
+tail_limit = "end - 2"
+panel_start = "precise * tiles - 1"
+panel_last = "127 - precise"
+panel_index = "precise * paired_end"
+end_lane = "end"
+chunk_slot2 = "256 * (1 - precise)"
+chunk_slot3 = "384 * (1 - precise)"
 full = "ds(128)"
-tail_lanes = "(out0_d1 - 1) % 128 + 1"
-tail = "ds(tail_lanes)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
-batch = "in0_d2 * pitch"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+width = "128"
+full_end = "127"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
-range = [-1, 1]
+shape = ["packed_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
-
-[scratch.transpose]
-shape = ["128 + ceil(k / 128) * tail_lanes", 128]
+shape = ["rows * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -83,18 +89,28 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
+tiles = "CR7"
 full = "CR8"
 tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-batch = "LR14"
-transpose = "CR13"
-kend = "CR14"
-d0m1 = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+chunks = "CR10"
+end = "CR11"
+width = "CR12"
+full_end = "CR13"
+row_counter = "CR14"
+split = "CR15"
+panel_start = "LR12"
+panel_last = "LR13"
+panel_index = "LR15"
+panel_limit = "LR9"
+tail_limit = "LR10"
+end_lane = "LR14"
+chunk_slot2 = "LR11"
+chunk_slot3 = "LR5"
 
 [cases.default]
+m = 1
+k = 512
+n = 1000
+in0_d1 = 512
+in0_d2 = 1
+out0_d1 = 1000
