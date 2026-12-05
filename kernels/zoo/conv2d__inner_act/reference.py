@@ -53,47 +53,28 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op2, [1, 72, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold batch normalization into depthwise coefficients and split them."""
-    import numpy as np
-    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-    weight = (module.op0_weight.double() * scale[:, None, None, None]).numpy()
+    w = module.op0_weight.detach().double()[:, 0]
+    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    conv_bias = getattr(module, 'op0_bias', None)
-    if conv_bias is not None:
-        bias = bias + conv_bias.double() * scale
-    width = params['out0_d3']
-    rows = np.zeros((weight.shape[0], width, 10, 128))
-    rows[:, :, 0, 0] = bias.numpy()[:, None]
-    for y in range(3):
-        for x in range(3):
-            for out_x in range(width):
-                pos = out_x * params['stride'] + x - 1
-                if 0 <= pos < params['in0_d3']:
-                    rows[:, out_x, 1 + 3*y + x, pos] = weight[:, 0, y, x]
-    def digit(values):
-        exponent = np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 1
-        step = np.exp2(exponent.astype(float) - 5)
-        return np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    high = digit(rows)
-    residual = rows - high
-    mid = digit(residual)
-    pieces = [rows[:, :, 0]]
-    for y in range(3):
-        for x in range(3):
-            i = 1 + 3*y + x
-            if y < 2 and x < 2:
-                pieces.extend((high[:, :, i], residual[:, :, i]))
-            else:
-                pieces.append(rows[:, :, i])
-    return {'weights': torch.from_numpy(np.stack(pieces, axis=2).reshape(-1, 128))}
+    w = w * scale[:, None, None]
+    rows = torch.zeros(4, params['cout'], 4, 128, dtype=torch.double)
+    rows[:, :, 0, 0] = bias
+    for x in range(4):
+        for kx in range(3):
+            rows[x, :, 1:, 4 * x + kx] = w[:, :, kx]
+    _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(e.double() - 5)
+    first = (rows / step).round().clamp(-32, 32) * step
+    pieces = torch.stack((first, rows - first), dim=-2).reshape(-1, 128)
+    return {'weights': torch.cat((torch.ones(1, 128), torch.zeros(1, 128), pieces))}

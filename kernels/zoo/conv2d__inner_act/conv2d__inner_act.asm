@@ -1,63 +1,68 @@
-{% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set candidate = [1, 128 // out0_d3]|max %}
-{% set pack = candidate if out0_d2 % candidate == 0 else 1 %}
-{% macro adjust(reg, n) %}
-{% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{ reg }} {{ [255, n|abs-i]|min }} ;;{% endfor %}
+{% set full = cr.full ~ '.L' %}
+{% macro product(slot, first=false, last=false) %}
+ MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ qi }} ; {{ 'AGG.SUM.FIRST' if first else 'AGG.SUM' }} LR3 {{ full }}{% if not last %} ; LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1{% endif %} ;;
 {% endmacro %}
-{% macro bias() %}
-{% for i in range(1) %}
- LD.MULT.CYCLIC LR13 {{ cr.weights }} LR1 ; INC LR13 1 ;;
- MULT.RC.VE LR1 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM{{ '.FIRST' if i == 0 else '' }} LR7 {{ full }} ;;
-{% endfor %}
+{% macro taprow(last=false) %}
+ LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 ;;
+ {{ product('LR12') }}
+ {{ product('LR12', last=last) }}
 {% endmacro %}
-{% macro taprow(row, tag) %}
-{% if tag == 'top' %}BEQ LR5 CR0 skip_top ;;{% endif %}
-{% if tag == 'bottom' %}BGE.S LR5 {{ cr.last_input }} skip_bottom ;;{% endif %}
- LD.MULT.CYCLIC {{ row }} {{ cr.in0 }} LR1 ;;
- LD.MULT R0 LR13 {{ cr.weights }} ; INC LR13 1 ;;
-{% for part in range(5 if tag != 'bottom' else 3) %}
- MULT.RC.VV LR1 {{ 'R0' if part % 2 == 0 else 'R1' }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR7 {{ full }} {% if not loop.last %}; LD.MULT {{ 'R1' if part % 2 == 0 else 'R0' }} LR13 {{ cr.weights }} ; INC LR13 1 {% endif %};;
-{% endfor %}
-{% if tag != 'middle' %}
- B end_{{ tag }} ;;
- skip_{{ tag }}:
- INC LR13 {{ 5 if tag == 'top' else 3 }} ;;
- end_{{ tag }}:
-{% endif %}
-{% endmacro %}
-
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
- INC LR1 128 ; SET LR8 CR0 ; SET LR12 CR0 ;;
- SET LR14 CR0 ;;
-channel:
- SET LR9 CR0 ; SET LR11 CR0 ; SET LR7 CR0 ;;
- SET LR5 CR0 ;;
-output_row:
- SET LR13 LR12 ; SET LR10 CR0 ; SET LR2 LR4 ;;
- DEC LR13 1 ;;
- DEC LR2 1 ; SET LR3 LR4 ;;
- INC LR3 1 ;;
-pixel:
- {{ bias() }}
- {{ taprow('LR2', 'top') }}
- {{ taprow('LR4', 'middle') }}
- {{ taprow('LR3', 'bottom') }}
- INC LR7 1 ; INC LR10 1 ;;
- BLT.S LR7 {{ cr.pack }} no_store ;;
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
- INC LR14 1 ; SET LR7 CR0 ;;
- no_store:
- BLT.S LR10 {{ cr.out0_d3 }} pixel ;;
- INC LR9 1 ; INC LR5 {{ stride }} ;;
- INC LR4 {{ stride }} ;;
- BLT.S LR9 {{ cr.out0_d2 }} output_row ;;
- {% if (out0_d2 * out0_d3) % 128 %}
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
- INC LR14 1 ;;
- {% endif %}
- {{ adjust('LR4', in0_d2 - stride * out0_d2) }}
- {{ adjust('LR12', out0_d3 * 14) }}
- INC LR8 1 ;;
- BLT.S LR8 {{ cr.out0_d1 }} channel ;;
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
+ SET LR13 CR0 ;;
+ SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+ INC LR9 128 ; INC LR10 255 ; INC LR11 255 ;;
+ INC LR10 1 ; INC LR11 129 ;;
+ LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ;;
+ SET LR7 CR1 ;;
+ LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ;;
+ row:
+ SET LR2 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+ SET LR14 CR0 ; SET LR15 CR0 ;;
+ INC LR5 1 ; INC LR15 127 ;;
+ pixel:
+ SET LR12 LR15 ;;
+ BEQ LR8 CR0 even_pixel ;;
+ INC LR12 2 ;;
+ even_pixel:
+ SET LR3 CR0 ; SET LR4 LR13 ;;
+ channel:
+ LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
+ {{ product('LR11', true) }}
+ {{ product('LR11') }}
+ SET LR7 LR4 ;;
+ DEC LR7 1 ;;
+ BEQ LR1 CR0 top_zero ;;
+ {{ taprow() }}
+ B top_ready ;;
+ top_zero:
+ SET LR7 CR1 ;;
+ LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ;;
+ LD.MULT.CYCLIC LR7 {{ cr.weights }} LR9 ;;
+ {{ product('LR12') }}
+ {{ product('LR12') }}
+ top_ready:
+ SET LR7 LR4 ;;
+ {{ taprow() }}
+ INC LR7 1 ;;
+ {{ taprow(true) }}
+ ADD LR4 LR4 {{ cr.height }} ; INC LR3 1 ;;
+ BLT.S LR3 {{ cr.channels }} channel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+ INC LR6 1 ; INC LR2 1 ;;
+ BEQ LR8 CR0 rewind_weights ;;
+ SET LR8 CR0 ; INC LR14 1 ;;
+ SET LR7 CR0 ;;
+ INC LR7 4 ;;
+ BLT.S LR14 LR7 pixel_next ;;
+ SET LR14 CR0 ; SET LR5 CR0 ; INC LR15 16 ;;
+ INC LR5 1 ; B pixel_next ;;
+ rewind_weights:
+ INC LR8 1 ; DEC LR5 255 ;;
+ DEC LR5 255 ;;
+ DEC LR5 {{ cout * 8 - 510 }} ;;
+ pixel_next:
+ BLT.S LR2 {{ cr.out_width }} pixel ;;
+ INC LR13 2 ; INC LR1 1 ;;
+ BLT.S LR1 {{ cr.out_height }} row ;;
  HALT ;;

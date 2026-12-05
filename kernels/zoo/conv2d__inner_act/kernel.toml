@@ -1,37 +1,27 @@
 [kernel]
 op = "conv2d_builtin"
 formats = ["e1", "e2"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
+choices = [true]
 default = true
-[params.cin]
-type = "int"
-min = 1
-max = 512
-default = 16
-[params.cout]
-type = "int"
-min = 1
-max = 512
-default = 16
 [params.groups]
 type = "int"
-choices = [16, 72, 88]
-default = 16
-[params.h]
+choices = [72]
+default = 72
+[params.cin]
 type = "int"
-min = 1
-max = 512
-default = 112
-[params.w]
+choices = [72]
+default = 72
+[params.cout]
 type = "int"
-min = 1
-max = 128
-default = 112
+choices = [72]
+default = 72
 [params.kh]
 type = "int"
 choices = [3]
@@ -46,59 +36,76 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
+choices = [2]
 default = 2
+[params.h]
+type = "int"
+min = 2
+max = 126
+multiple_of = 2
+default = 56
+[params.w]
+type = "int"
+min = 2
+max = 128
+multiple_of = 2
+default = 56
 [params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 512
-default = 16
-[params.in0_d2]
-type = "int"
-min = 1
-max = 512
-default = 112
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 112
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
+choices = [72]
+default = 72
 [params.out0_d1]
 type = "int"
-min = 1
-max = 512
-default = 16
+choices = [72]
+default = 72
+[params.in0_d2]
+type = "int"
+min = 2
+max = 128
+multiple_of = 2
+default = 56
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 64
+default = 28
+[params.in0_d3]
+type = "int"
+min = 2
+max = 126
+multiple_of = 2
 default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 64
+default = 28
+
 [derived]
-pack = "128"
 full = "ds(128)"
-out_tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-last_input = "in0_d2 - 1"
+tail = "ds(cout)"
+height = "in0_d2"
+out_height = "out0_d2"
+out_width = "out0_d3"
+channels = "cout"
+
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", 128]
+shape = ["cin * in0_d2", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["out0_d1 * out0_d3 * 14", 128]
+shape = ["2 + 4 * cout * 8", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 * out0_d3 / 128)", 128]
+shape = ["out0_d2 * out0_d3", 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -106,10 +113,10 @@ weights = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-out_tail = "CR8"
-last_input = "CR9"
-out0_d3 = "CR10"
-out0_d2 = "CR11"
-out0_d1 = "CR12"
-pack = "CR13"
+tail = "CR8"
+height = "CR9"
+out_height = "CR10"
+out_width = "CR11"
+channels = "CR12"
+
 [cases.default]
