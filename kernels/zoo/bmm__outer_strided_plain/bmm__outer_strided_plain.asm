@@ -195,7 +195,9 @@ direct_tile:
     ADD LR7 LR2 LR6 ; SET LR9 LR15 ; SET LR12 LR5 ;;
     LD.MULT R0 LR12 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ; DEC LR9 1 ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ; DEC LR9 1 ; B direct_next ;;
+direct_inner:
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ; DEC LR9 1 ;;
 direct_next:
     ADD LR7 LR7 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ; BNE LR9 CR1 direct_inner ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
@@ -213,5 +215,3 @@ direct_same_row:
     ADD LR1 LR1 LR3 ; ADD LR2 LR2 {{ cr.key }}.L ; ADD LR14 LR14 {{ cr.key }}.H ;;
     BLT.S LR14 {{ cr.packed }}.L direct_head ;;
     HALT ;;
-direct_inner:
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ; DEC LR9 1 ; B direct_next ;;
