@@ -4,7 +4,6 @@
 {% if in0_d1 == 64 and in0_d3 <= 128 %}
 {# Pool pairs of channels and pack their even lanes in one scratch row. #}
 {% macro pool(ptr, extra='') %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     {{ vec() }} ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ;;
     {{ vec('LR4') }} ; ACC.MAX ;;
     {{ vec('LR3') }} ; ACC.MAX ; ADD LR1 LR1 LR14 ; ADD LR2 LR2 LR14 ;;
@@ -13,10 +12,8 @@
 {# Trade the lowest pixel lane bit for the lowest channel row bit.
    The last prefetch lands in scratch padding and is not consumed. #}
 {% macro shuffle(tag, src, dst) %}
-    SET LR9 CR0 ;;
 {% for parity in ['on', 'on_inv'] %}
-    SET LR1 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ src }} LR0 ; INC LR1 1 ;;
+    SET LR1 CR1 ; LD.MULT.CYCLIC LR1 {{ src }} LR0 {% if loop.first %}; SET LR9 CR0{% endif %} ;;
 {{ tag }}_{{ parity }}:
     {{ vec() }} ; ACC.STRIDE 16 {{ parity }} off LR0 ; LD.MULT.CYCLIC LR1 {{ src }} LR3 ; INC LR1 1 ;;
     {{ vec('LR3') }} ; ACC.STRIDE 16 {{ parity }} off LR11 ; LD.MULT.CYCLIC LR1 {{ src }} LR0 ; INC LR1 1 ; INC LR9 1 ; {{ store(dst, 'LR9') }} ; BLT.S LR1 LR7 {{ tag }}_{{ parity }} ;;
@@ -32,11 +29,12 @@ batch:
     SET LR10 CR0 ; SET LR6 LR13 ;;
 scanline:
     SET LR1 LR6 ; ADD LR2 LR6 CR1 ; SET LR9 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 pack:
-    {{ pool('LR7') }}
+    {{ pool('LR7', ' ; LD.MULT.CYCLIC LR1 ' ~ cr.in0 ~ ' LR0') }}
     {{ pool('LR8', ' ; LD.MULT.CYCLIC LR7 ' ~ cr.stage ~ ' LR3') }}
     {{ vec('LR3') }} ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR8 {{ cr.stage }} LR0 ;;
-    {{ vec() }} ; ACC.STRIDE 64 on off LR11 ; INC LR9 1 ; {{ store(cr.pooled, 'LR9') }} ; BLT.S LR9 LR12 pack ;;
+    {{ vec() }} ; ACC.STRIDE 64 on off LR11 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR9 1 ; {{ store(cr.pooled, 'LR9') }} ; BLT.S LR9 LR12 pack ;;
     {{ shuffle('a', cr.pooled, cr.stage) }}
     {{ shuffle('b', cr.stage, cr.pooled) }}
     {{ shuffle('c', cr.pooled, cr.stage) }}
@@ -46,13 +44,12 @@ pack:
    the scratch row offset minus one. #}
 {% for block in range(2) %}
 {% if block * 32 < out0_d3 %}
-    SET LR1 CR0 ;;
 {% for x in range([32, out0_d3 - block * 32] | min) %}
 {% macro final(x, next) %}
     {{ vec('LR3' if x % 2 else 'LR0') }} ; ACC.STRIDE 16 {{ 'on_inv' if block % 2 else 'on' }} off LR0 ; {{ output() }} ; INC LR15 1{{ next }} ;;
 {% endmacro %}
 {% if x == 0 %}
-    LD.MULT.CYCLIC LR1 {{ cr.stage }} LR0 ; INC LR1 1 ;;
+    SET LR1 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.stage }} LR0 ;;
 {% endif %}
     {{ final(x, (' ; LD.MULT.CYCLIC LR1 ' ~ cr.stage ~ (' LR0' if x % 2 else ' LR3') ~ ' ; INC LR1 1') if not loop.last else '') }}
 {% endfor %}
@@ -74,13 +71,13 @@ fallback_y:
     SET LR11 CR0 ; SET LR12 CR0 ;;
 fallback_x:
     SET LR1 LR6 ; ADD LR2 LR6 {{ cr.row_step }} ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
     SET LR4 LR11 ; ADD LR5 LR11 CR1 ; ADD LR8 LR11 {{ cr.slot128 }} ;;
     ADD LR3 LR8 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 fallback_channel:
 {% for idx in ['LR4', 'LR5', 'LR8', 'LR3'] %}
-    MULT.EE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR9 {{ cr.full }}.L{% if loop.first %} ; LD.MULT R1 LR2 {{ cr.in0 }} ; ADD LR1 LR1 LR14{% elif loop.last %} ; ADD LR2 LR2 LR14{% endif %} ;;
+    MULT.EE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR9 {{ cr.full }}.L{% if loop.first %} ; LD.MULT R1 LR2 {{ cr.in0 }} ; ADD LR1 LR1 LR14 ; INC LR9 1{% elif loop.last %} ; ADD LR2 LR2 LR14 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR9 LR7 fallback_channel{% endif %} ;;
 {% endfor %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR9 1 ; BLT.S LR9 LR7 fallback_channel ;;
     {{ output() }} ; INC LR15 1 ; INC LR11 2 ; INC LR12 1 ;;
 {% if in0_d3 > 128 %}
     BLT.S LR11 {{ cr.slot128 }} fallback_no_wrap ;;
