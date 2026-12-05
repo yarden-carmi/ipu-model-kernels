@@ -49,17 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 48, 16, 16])}
+    return {"out0": _out(op0, [2, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
+    """Pack weights in the order consumed by the selected GEMM schedule."""
     k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((b[:, None, None].expand(n, 1, 128), w), dim=1)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if 128 <= k <= 512 and k % 128 == 0 and int(params["in0_d2"]) >= 128:
+        pad = (-n) % 128
+        weights = torch.nn.functional.pad(weight, (0, 0, 0, pad))
+        biases = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
+        chunks = weights.reshape(-1, k, 128)
+        return {"w": torch.nn.functional.pad(torch.cat((biases, chunks), 1).flatten(0, 1), (0, 0, 0, 1))}
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
