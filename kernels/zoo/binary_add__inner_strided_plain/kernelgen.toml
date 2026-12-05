@@ -10,11 +10,7 @@ kind = "other"
 [layout.in1]
 lanes = 0
 rows = [2, 1]
-pack = "128 // d0"
-[prefer.in1]
-lanes = 0
-rows = [2, 1]
-pack = "128 // d0"
+pack = "d1"
 [view.in1]
 kind = "whole"
 [layout.out0]
