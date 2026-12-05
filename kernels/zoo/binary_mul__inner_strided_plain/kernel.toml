@@ -79,7 +79,8 @@ max = 65535
 default = 512
 [derived]
 blocks = "ceil(in0_d2 / 128)"
-active = "ds(min(in0_d2, 128))"
+active = "ds(128)"
+last_active = "ds(in0_d2 - (blocks - 1) * 128)"
 pixels = "in0_d0 * in0_d1"
 total_rows = "pixels * blocks"
 [inputs.in0]
@@ -110,6 +111,7 @@ qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
+last_active = "CR13"
 c2 = "CR14"
 c3 = "CR15"
 [cases.default]
