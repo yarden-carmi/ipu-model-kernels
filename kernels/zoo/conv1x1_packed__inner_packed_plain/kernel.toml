@@ -14,13 +14,13 @@ max = 65536
 default = 768
 [params.h]
 type = "int"
-min = 1
+min = 8
 max = 4096
 default = 16
 [params.w]
 type = "int"
-min = 1
-max = 4096
+min = 16
+max = 16
 default = 16
 [params.s]
 type = "int"
@@ -39,13 +39,14 @@ max = 128
 default = 48
 [params.in0_d2]
 type = "int"
-min = 1
+min = 8
 max = 4096
+multiple_of = 8
 default = 16
 [params.in0_d3]
 type = "int"
-min = 1
-max = 4096
+min = 16
+max = 16
 default = 16
 [params.out0_d0]
 type = "int"
@@ -59,31 +60,30 @@ max = 65536
 default = 768
 [params.out0_d2]
 type = "int"
-min = 1
+min = 8
 max = 4096
 default = 16
 [params.out0_d3]
 type = "int"
-min = 1
-max = 4096
+min = 16
+max = 16
 default = 16
+
 [derived]
-pixels = "in0_d0 * in0_d2 * in0_d3"
 tiles = "in0_d2 // 8"
 batch_input = "in0_d1 * tiles"
-lane_skip = "16 - in0_d3"
-blocks = "ceil(out0_d1 / 128)"
 full = "ds(128)"
-tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
+tail = "ds(out0_d3)"
+row_lanes = "128"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * tiles", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["blocks * (cin + 1)", 128]
+shape = ["out0_d1 * 2", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["pixels * blocks", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,12 +92,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 in0_d0 = "CR7"
-blocks = "CR8"
+out0_d1 = "CR8"
 cin = "CR9"
 tiles = "CR10"
 batch_input = "CR11"
-in0_d3 = "CR12"
-lane_skip = "CR13"
+out0_d2 = "CR12"
+row_lanes = "CR13"
 full = "CR15"
 tail = "CR14"
 
