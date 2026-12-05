@@ -1,49 +1,91 @@
 [kernel]
 op = "binary_add"
-formats = ["e2", "e3"]
-
-[params]
-broadcast = { type = "str", choices = ["none"], default = "none" }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 49152 }
-in0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
-in0_d2 = { type = "int", min = 1, max = 256, default = 192 }
-in1_d0 = { type = "int", min = 1, max = 128, default = 4 }
-in1_d1 = { type = "int", min = 1, max = 16256, default = 64 }
-in1_d2 = { type = "int", min = 1, max = 256, default = 192 }
-out0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
-out0_d2 = { type = "int", min = 1, max = 256, default = 192 }
-
+formats = ["e1", "e3"]
+[params.broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 49152
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 192
+[params.in0_d2]
+type = "int"
+min = 1
+max = 32
+default = 16
+[params.in0_d3]
+type = "int"
+min = 4
+max = 32
+multiple_of = 4
+default = 16
+[params.in1_d0]
+type = "int"
+min = 4
+max = 4
+default = 4
+[params.in1_d1]
+type = "int"
+min = 1
+max = 256
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 192
+[params.out0_d0]
+type = "int"
+min = 4
+max = 4
+default = 4
+[params.out0_d1]
+type = "int"
+min = 1
+max = 256
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 192
 [derived]
-width = "ceil(in0_d2 / 128)"
-in1_width = "ceil(in1_d1 / 128)"
-in1_batch = "in1_d2 * in1_width"
-tile = "min(1, max(0, out0_d2 - 128)) * min(1, max(0, 145 - out0_d2)) * (1 - min(1, out0_d2 % 16)) * (1 - min(1, in1_d1 % 128)) * min(1, max(0, 4097 - in1_d1)) * min(1, max(0, 17 - out0_d0))"
-span = "in0_d2 + 65536 * (in1_batch - in1_width + 1)"
-in1_step = "tile * 50462976 + (1 - tile) * in1_width"
-split_width = "min(1, max(0, out0_d2 - 128)) * min(1, max(0, 145 - out0_d2))"
-column_step = "tile * 117835012 + (1 - tile) * (split_width * (126 + 65536 * (out0_d2 - 2)) + (1 - split_width) * (out0_d2 + 65536 * ((out0_d0 * out0_d1 // in0_d2) * width)))"
-dims = "out0_d0 + 65536 * out0_d1"
-pack = "1 + (out0_d1 - 1) * min(1, max(0, out0_d2 - 144))"
-tail = "ds((pack * out0_d2 - 1) % 128 + 1) + 65536 * ds(1)"
-scalar = "tile * 807407616 + (1 - tile) * ds(1)"
-tile_format = "ds(128) + 65536 * qf(1, 2, 8, 1)"
-
+n = "in0_d3 // 4"
+slo = "4 * max(0, n - 8) + 1024 * max(0, n - 7) + 262144 * max(0, n - 6) + 67108864 * max(0, n - 5)"
+shi = "4 * max(0, n - 4) + 1024 * max(0, n - 3) + 262144 * max(0, n - 2) + 67108864 * max(0, n - 1)"
+dlo = "max(0, n - 8) + 256 * max(0, n - 7) + 65536 * max(0, n - 6) + 16777216 * max(0, n - 5)"
+dhi = "max(0, n - 4) + 256 * max(0, n - 3) + 65536 * max(0, n - 2) + 16777216 * max(0, n - 1)"
+channels = "in0_d1"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "width * 128"]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "in1_width * 128"]
+shape = ["in1_d2 * in1_d0 * ceil(in1_d1 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1 // pack", "ceil(pack * out0_d2 / 128) * 128"]
-
-[scratch.rhs_tile]
-shape = ["max(1, tile * (2 * ceil(in1_d2 / 16) + 1))", 128]
-
+shape = ["out0_d2 * out0_d0 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -51,13 +93,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-span = "CR8"
-in1_step = "CR9"
-rhs_tile = "CR10"
-dims = "CR11"
-tail = "CR12"
-column_step = "CR13"
-scalar = "CR14"
-tile_format = "CR15"
-
+slo = "CR8"
+shi = "CR9"
+dlo = "CR10"
+dhi = "CR11"
+channels = "CR12"
+tail = "CR13"
 [cases.default]
