@@ -48,7 +48,56 @@
 {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 {% endmacro %}
- {% if in0_d0 == 1 and out0_d0 == 1 and rows % 4 == 0 and channels % 128 == 0 %}
+ {% set direct = in0_d0 == 1 and out0_d0 == 1 and rows % 8 == 4 and channels % 128 == 0 %}
+ {% if direct %}
+ {# The low lane repeats every 32 channels. Each word of this ring
+    specializes one phase, including the input-row carry to the next phase.
+    Keep the ring at PC 1: tile setup computes its entry from the lane. #}
+ {% set rem = rows % 128 %}
+ {% set schedule = namespace(step=0) %}
+ {% for phase in range(32) %}{% if phase * rem % 128 == 4 %}{% set schedule.step = phase %}{% endif %}{% endfor %}
+ B direct_setup ;;
+ direct_ring:
+ {% for lap in range(2) %}
+ {% for phase in range(32) %}
+ {% set lane = (phase * rem) % 128 %}
+ {% set prev = ((phase - 1) * rem) % 128 %}
+ MULT.VE LR10 CR1 0 LR10 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 4 ; ADDBI LRD0 {{ lane - prev }} ; ADDBI LRD2 2{% if rows // 128 + (lane + rem) // 128 %} ; INC LR5 {{ rows // 128 + (lane + rem) // 128 }}{% endif %} ; LD.MULT R0 LR5 {{ cr.in0 }} ; BEQ LR3 {{ cr.phase_limit }} direct_store ;;
+ {% endfor %}
+ {% endfor %}
+ direct_setup:
+ SET LR4 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
+ DEC LR11 1 ; DEC LR12 1 ; SET LR6 CR1 ;;
+ direct_tile:
+ ADD LR15 LR6 CR1 ; SET LR8 CR0 ;;
+ INC LR8 {{ 128 - rem }} ;;
+ SET LR8 CR0 ; BLT.S LR4 LR8 direct_step ;;
+ INC LR8 1 ;;
+ direct_step:
+ {% if rows // 128 %}INC LR8 {{ rows // 128 }} ; {% endif %}SET LR9 CR0 ; SET LR5 LR7 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ DEC LR9 1 ;;
+ direct_group:
+ SET LR1 LR14 ; SET LR3 LR13 ; SET LR10 CR0 ;;
+ MULT.VE LR10 CR1 0 LR10 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 4 ; ADDB LRD0 LR4 ; ADD LR5 LR5 LR8 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BR LR15 ;;
+ direct_store:
+ ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR9 ; INC LR9 1 ; INC LR10 {{ channels // 32 - 1 }} ;;
+ BLT.S LR9 LR10 direct_group ; SET LR10 CR0 ;;
+ {% for row in range(4) %}
+ SET LR5 CR0 ; SET LR0 CR0 ; SET LR9 CR0 ;;
+ DEC LR0 1 ; INC LR9 {{ channels // 32 - 1 }} ; LD.MULT R0 LR5 {{ cr.tmp }} ;;
+ direct_unpack_{{ row }}:
+ {% for part in range(4) %}
+ MULT.VE LR10 CR1 0 LR10 {{ full }} {{ iq }} ; ACC.STRIDE 64 {{ 'on_inv' if row % 2 else 'on' }} {{ 'on_inv' if row // 2 else 'on' }} LR0 ; INC LR0 1 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.tmp }}{% if part == 3 %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR11 ; INC LR11 1 ; BLT.S LR5 LR9 direct_unpack_{{ row }}{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ SET LR8 CR0 ; SET LR15 CR0 ;;
+ INC LR8 {{ schedule.step }} ; INC LR15 128 ; INC LR4 4 ;;
+ INC.MODP2 LR6 LR8 5 ; BLT.S LR4 LR15 direct_next ;;
+ SET LR4 CR0 ; INC LR7 1 ;;
+ direct_next:
+ BLT.S LR11 LR12 direct_tile ;;
+ INC LR12 1 ;;
+ {% elif in0_d0 == 1 and out0_d0 == 1 and rows % 4 == 0 and channels % 128 == 0 %}
  {% set phased = rows % 8 == 4 %}
  {# Transpose four adjacent view rows together. The input stride is a
     multiple of four, so all four lanes always share a memory row. #}
