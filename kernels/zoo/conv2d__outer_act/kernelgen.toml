@@ -13,3 +13,6 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 pack = "max(1, 256 // d3)"
+
+[format.out0]
+format = "e1"
