@@ -1,7 +1,7 @@
 {# Stage eight channels by eight pixels per scratch row. Each reshape
    scatters a contiguous pixel slice directly from the input row. #}
 {% macro transpose_chunk(tag, channels, ds_half) %}
-{% if out0_d2 > 256 and tag != 'full0' %}
+{% if out0_d2 > 256 and tag not in ['full0', 'full1'] %}
     SET LR7 LR6 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     ADDB LRD2 LR11 ; SET LR10 LR12 ; SET LR15 LR6 ;;
 {% set span = (channels - 2) * (in0_d2 // 128) %}
