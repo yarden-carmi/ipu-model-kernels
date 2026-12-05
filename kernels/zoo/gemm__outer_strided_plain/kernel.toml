@@ -8,68 +8,70 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 144
+default = 768
 [params.m]
 type = "int"
 min = 1
 max = 16384
-default = 1024
+default = 197
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
 max = 16384
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 4
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 197
 [params.in0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 36
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 16384
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 197
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 768
 [derived]
 pitch = "ceil(in0_d2 / 128)"
-nextplane = "(in0_d3 - 1) * pitch + 1"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
-tiles = "ceil(n / 128)"
-groups = "in0_d1"
-cols = "in0_d3"
-spatial = "in0_d2"
-width = "128"
 rows = "out0_d0 * out0_d1"
+tiles = "ceil(n / 128)"
+rowsend = "rows - 1"
+tilesend = "tiles - 1"
+wrap = "(in0_d3 - 1) * pitch + 1"
+mid = "128"
+dim = "in0_d2"
+colend = "in0_d3 - 1"
+kend = "k"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["tiles * (k + 1) + 1", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["rows * tiles", 128]
@@ -82,11 +84,13 @@ qf_out0 = "CR6"
 pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-tiles = "CR10"
-groups = "CR11"
-cols = "CR12"
-spatial = "CR13"
-width = "CR14"
-rows = "CR15"
-nextplane = "LR15"
+rows = "CR10"
+tiles = "CR11"
+wrap = "CR12"
+mid = "CR13"
+dim = "CR14"
+colend = "CR15"
+kend = "LR15"
+rowsend = "LR13"
+tilesend = "LR14"
 [cases.default]
