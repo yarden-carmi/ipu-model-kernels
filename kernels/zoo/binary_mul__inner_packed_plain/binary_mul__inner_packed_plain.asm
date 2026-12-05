@@ -5,16 +5,15 @@
 {% endmacro %}
 {% macro row() %}
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ;;
     DEC LR0 1 ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+{% endfor %}
     SET LR0 CR0 ;;
+    # Seed ones with exp2(0), then synthesize 1/8 in the input format.
     {{ coefficient('CR0', 'ADD.FIRST') }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.scalar }} ;;
