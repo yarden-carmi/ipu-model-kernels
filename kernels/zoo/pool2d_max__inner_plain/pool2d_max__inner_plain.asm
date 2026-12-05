@@ -1,30 +1,49 @@
-    SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; SET LR15 CR0 ;;
-pixel:
-    SET LR7 LR6 ; SET LR8 CR0 ; SET LR9 LR4 ;;
-    DEC LR9 1 ; SET LR10 LR4 ;;
-    INC LR10 1 ;;
-channel:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR11 LR7 ; SET LR12 LR7 ;;
-    DEC LR11 1 ; INC LR12 1 ;;
-    MULT.EE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR8 {{ cr.one }}.L ;;
-{% for dy,dx in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)] %}
-{% if dy == -1 %}    BEQ LR5 LR0 skip_{{ loop.index }} ;;
-{% elif dy == 1 %}    BGE.S LR5 {{ cr.last_y }} skip_{{ loop.index }} ;;
-{% endif %}
-{% if dx == -1 %}    BEQ LR4 LR0 skip_{{ loop.index }} ;;
-{% elif dx == 1 %}    BGE.S LR4 {{ cr.last_x }} skip_{{ loop.index }} ;;
-{% endif %}
-    LD.MULT R0 {{ 'LR11' if dy < 0 else 'LR12' if dy > 0 else 'LR7' }} {{ cr.in0 }} ;;
-    MULT.EE {{ 'LR9' if dx < 0 else 'LR10' if dx > 0 else 'LR4' }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR8 {{ cr.one }}.L ;;
-skip_{{ loop.index }}:
+{% macro pair(edge) %}
+    SET LR4 LR1 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR10 CR0 ;;
+    INC LR6 64 ;;
+channel_{{ 'edge' if edge else 'inner' }}:
+    SET LR7 LR4 ;;
+{% for row in range(3) %}
+    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR8 LR3 ;;
+{% for p in range(2) %}
+{% for t in range(3) %}
+    MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if row == 0 and t == 0 else '' }} {{ 'LR5' if p == 0 else 'LR6' }} {{ cr.one }}.L {% if t > 0 and not (edge and p == 0 and t == 1) %}; INC LR8 1 {% endif %};;
 {% endfor %}
-    ADD LR7 LR7 {{ cr.in0_d2 }} ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.in0_d1 }} channel ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ;;
-    INC LR15 1 ; INC LR4 2 ;;
-    BGE.S LR15 {{ cr.rows }} done ;;
-    BLT.S LR4 {{ cr.width }} pixel ;;
-    SET LR4 CR0 ; INC LR5 2 ; INC LR6 2 ; BEQ LR0 LR0 pixel ;;
-done:
+{% endfor %}
+{% if row == 0 %}
+    BEQ LR11 CR0 top_{{ 'edge' if edge else 'inner' }} ;;
+    INC LR7 1 ;;
+top_{{ 'edge' if edge else 'inner' }}:
+{% elif row == 1 %}
+    INC LR7 1 ;;
+{% endif %}
+{% endfor %}
+    INC LR4 {{ in0_d2 }} ; INC LR5 1 ; INC LR6 1 ;;
+    INC LR10 1 ; BLT.S LR10 LR13 channel_{{ 'edge' if edge else 'inner' }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR13 63 ;;
+row:
+    SET LR3 CR0 ;;
+    {{ pair(true) }}
+    SET LR3 CR0 ; SET LR12 CR0 ;;
+    INC LR3 3 ; INC LR12 1 ;;
+column:
+    {{ pair(false) }}
+    INC LR3 4 ; INC LR12 1 ;;
+    SET LR9 CR0 ;;
+    INC LR9 {{ out0_d3 // 2 }} ;;
+    BLT.S LR12 LR9 column ;;
+    INC LR1 1 ;;
+    BEQ LR11 CR0 first_row ;;
+    INC LR1 1 ;;
+first_row:
+    INC LR11 1 ;;
+    SET LR9 CR0 ;;
+    INC LR9 {{ out0_d2 }} ;;
+    BLT.S LR11 LR9 row ;;
     HALT ;;

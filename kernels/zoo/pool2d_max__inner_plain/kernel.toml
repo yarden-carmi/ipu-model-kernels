@@ -1,20 +1,22 @@
 [kernel]
 op = "pool2d"
-formats = ["e1"]
+formats = ["e2"]
 [params.channels]
 type = "int"
-min = 1
-max = 128
+min = 64
+max = 64
 default = 64
 [params.h]
 type = "int"
-min = 1
-max = 4096
+min = 4
+max = 128
+multiple_of = 2
 default = 112
 [params.w]
 type = "int"
-min = 1
+min = 8
 max = 128
+multiple_of = 4
 default = 112
 [params.k]
 type = "int"
@@ -42,18 +44,20 @@ max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 128
+min = 64
+max = 64
 default = 64
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 4
+max = 128
+multiple_of = 2
 default = 112
 [params.in0_d3]
 type = "int"
-min = 1
+min = 8
 max = 128
+multiple_of = 4
 default = 112
 [params.out0_d0]
 type = "int"
@@ -62,45 +66,33 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 128
+min = 64
+max = 64
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2048
+min = 2
+max = 64
 default = 56
 [params.out0_d3]
 type = "int"
-min = 1
+min = 4
 max = 64
+multiple_of = 2
 default = 56
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / 2)", 128]
 [derived]
 full = "ds(128)"
 one = "ds(1)"
-valid = "ds(out0_d1)"
-last_y = "in0_d2 - 1"
-last_x = "in0_d3 - 1"
-rows = "out0_d2 * out0_d3"
-width = "in0_d3"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-in0_d2 = "CR4"
-in0_d1 = "CR5"
-out0_d3 = "CR6"
-last_y = "CR7"
-last_x = "CR8"
-rows = "CR9"
-width = "CR12"
-one = "CR10"
-valid = "CR11"
-full = "CR13"
+full = "CR4"
+one = "CR5"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
