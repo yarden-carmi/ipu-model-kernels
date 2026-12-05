@@ -59,7 +59,7 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
-shape = ["max(K, 64)", 128]
+shape = ["max(K, 240)", 128]
 [scratch.exps]
 shape = ["max(K, 2)", 128]
 
