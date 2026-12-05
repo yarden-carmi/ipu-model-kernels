@@ -93,12 +93,12 @@ max = 224
 default = 14
 
 [derived]
-winner = "max(0, 1 - max(cin - 64, 64 - cin, cout - 64, 64 - cout, groups - 1, stride - 1, padding - 1, 1 - padding, kh - 3, 3 - kh, kw - 3, 3 - kw, 2 - in0_d2, in0_d2 - 128, 2 - in0_d3, in0_d3 - 127))"
 spatial = "max(0, 1 - max(0, 129 - in0_d3) - in0_d3 % 8 - max(in0_d3 - 2 * out0_d3, 2 * out0_d3 - in0_d3) - (2 - stride) - (groups - 1) - max(0, cin - 3) - max(0, cout - 32) - max(0, 2 - kw))"
 tiles = "in0_d3 // 8"
 plane = "tiles + 2"
 dw = "max(0, 1 - max(groups - cin, cin - groups) - max(groups - cout, cout - groups))"
-vec = "(1 - spatial) * dw * max(0, 1 - max(0, cout - 32) - max(0, kw - padding - 4))"
+wide_dw = "dw * max(0, 1 - max(0, cout - 128) - max(0, in0_d3 - 128) - (2 - stride) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - in0_d2 % 2)"
+vec = "(1 - spatial) * max(wide_dw, dw * max(0, 1 - max(0, cout - 32) - max(0, kw - padding - 4)))"
 vc = "cin * (1 - dw) + dw"
 vp = "16 + 16 * min(1, max(0, cout - 16))"
 stepc = "in0_d2 * ceil(in0_d3 / 128)"
@@ -129,7 +129,7 @@ middle = "10 * cout"
 shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["579 * winner + wr * (1 - winner)", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]

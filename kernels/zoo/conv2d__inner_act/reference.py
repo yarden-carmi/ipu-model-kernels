@@ -53,13 +53,32 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 28, 28])}
+    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
+
+def _fast_weights(weight, bias):
+        co, ci, _, _ = weight.shape
+        padded_bias = weight.new_zeros((1, 128))
+        padded_bias[0, :co] = bias
+        rows = [padded_bias]
+        for y in (-1, 0, 1):
+            for x in (-1, 0, 1):
+                taps = [(dy + 1, dx + 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                        if (not y or dy != y) and (not x or dx != x)]
+                for i in range(0, len(taps), 2):
+                    block = weight.new_zeros((co, 128))
+                    for half, (dy, dx) in enumerate(taps[i:i + 2]):
+                        block[:, 64 * half:64 * half + ci] = weight[:, :, dy, dx]
+                    rows.append(block)
+        rows.append(weight.new_zeros((1, 128)))
+        return {"weights": torch.cat(rows)}
 
 def fold(module, **params):
     if hasattr(module, "weight"):
@@ -73,18 +92,10 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    if (params["cin"] == params["cout"] == 64
+    if (False and params["h"] <= 32 and params["cin"] <= 64 and params["cout"] <= 128
             and params["groups"] == 1 and params["stride"] == 1
-            and params["kh"] == params["kw"] == 3 and params["padding"] == 1
-            and 2 <= params["in0_d2"] <= 128 and 2 <= params["in0_d3"] <= 127):
-        rows = weight.new_zeros((579, 128))
-        _, exponent = torch.frexp(bias.abs().amax())
-        step = torch.exp2(exponent.double() - 6)
-        high = (bias / step).round().clamp(-63, 63) * step
-        rows[0, :64] = high
-        rows[1, :64] = bias - high
-        rows[2:-1, :64] = weight.permute(2, 1, 3, 0).reshape(-1, 64)
-        return {'weights': rows}
+            and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
+        return _fast_weights(weight, bias)
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
     total_cin = params["cin"]
@@ -102,7 +113,10 @@ def fold(module, **params):
         for slot in range(4):
             padded[:-1, slot * 32:slot * 32 + cout] = digits
         return {"weights": padded}
-    if cout <= 32 and kw - params["padding"] <= 4 and dw:
+    wide_dw = (cout <= 128 and width <= 128 and params["stride"] == 2
+               and kh == kw == 3 and params["padding"] == 1
+               and params["in0_d2"] % 2 == 0)
+    if dw and ((cout <= 32 and kw - params["padding"] <= 4) or wide_dw):
         packed = weight.new_zeros((cout, cin, 128))
         packed[:, 0, 0] = bias
         packed[:, :, 1:1 + kh * kw] = weight.flatten(2)
