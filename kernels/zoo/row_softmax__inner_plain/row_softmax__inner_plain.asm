@@ -70,8 +70,8 @@ generic_row:
 {{ label }}_max_tail:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; LD.LUT 0 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
     ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; SUB LR4 LR2 CR1 ; SUB LR3 LR0 CR1 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-    LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ;;
+{# The generic exponent uses an immediate coefficient, so it does not
+   need the cyclic coefficients used by the short-row fallback. #}
     LD.MULT R1 LR1 {{ cr.tmp }} ;;
     LD.LUT 1 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ;;
