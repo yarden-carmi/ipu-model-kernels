@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e1"]
+formats = ["e1", "e3"]
 [params.bias]
 type = "bool"
 default = true
@@ -22,7 +22,7 @@ default = 40
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
@@ -37,12 +37,12 @@ default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 14
+max = 128
 default = 14
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
@@ -57,22 +57,27 @@ default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 14
+max = 128
 default = 14
 [derived]
-planes = "ceil(in0_d2 / 9)"
+planes = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
 channels = "out0_d1"
-depth = "k"
-wstride = "k + 1"
-full = "ds(9 * out0_d3)"
-tail = "ds(((out0_d2 - 1) % 9 + 1) * out0_d3)"
+blocks = "(k - 1) // 32"
+wstride = "2 + 2 * ceil(k / 32)"
+full = "ds(128)"
+group_end = "ds((9 * out0_d3 - 1) % 128 + 1)"
+tail = "ds((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128 + 1)"
+batches = "in0_d0"
+empty = "ds(0)"
+groups = "ceil(in0_d2 / 9)"
+batch_stride = "k * planes"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * planes", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (k + 1)", 128]
+shape = ["n * wstride", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -81,8 +86,13 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 planes = "CR7"
 channels = "CR8"
-depth = "CR9"
+blocks = "CR9"
 wstride = "CR10"
 full = "CR11"
 tail = "CR12"
+group_end = "CR13"
+empty = "CR14"
+batch_stride = "CR15"
+batches = "LR15"
+groups = "LR12"
 [cases.default]

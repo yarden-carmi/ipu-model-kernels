@@ -49,18 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 40, 14, 14])}
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-    w = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
-    b = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
-    data = torch.cat((b[:, None], w), dim=1)
-    return {"w": data.reshape(-1, 1).expand(-1, 128).float().contiguous()}
+    source = getattr(module, "weight", getattr(module, "op0_weight", None))
+    w = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, "bias", getattr(module, "op0_bias", None))
+    b = source_bias.detach().double().reshape(n) if params["bias"] and source_bias is not None else w.new_zeros(n)
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.detach().double() * torch.rsqrt(module.op1_running_var.detach().double() + 1e-5)
+        w = w * scale[:, None]
+        b = module.op1_bias.detach().double() + (b - module.op1_running_mean.detach().double()) * scale
+
+    def digits(values):
+        exponent = torch.frexp(values.abs().amax(dim=-1, keepdim=True))[1]
+        step = torch.ldexp(torch.ones_like(values[..., :1]), exponent - 4)
+        high = torch.round(values / step) * step
+        return torch.stack((high, values - high), dim=-2)
+
+    pad = torch.nn.functional.pad
+    taps = pad(w, (0, (-k) % 32)).reshape(n, -1, 32)
+    coeff = pad(digits(taps), (0, 96)).reshape(n, -1, 128)
+    seed = digits(b[:, None]).expand(-1, -1, 128)
+    return {"w": torch.cat((seed, coeff), dim=1).reshape(-1, 128)}
