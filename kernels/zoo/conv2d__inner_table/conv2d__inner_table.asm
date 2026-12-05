@@ -102,7 +102,8 @@ dw_stage_y:
  {{ adjust('LR10', -padding) }}
  {{ adjust('LR12', 1 - padding * kw) }}
  {{ bound('LR15', in0_d2) }}
-dw_output_y:
+ {% set static_y = stride == 1 and kh == 5 and kw == 5 and padding == 2 and in0_d2 == 7 and out0_d2 == 7 %}
+ {% macro output_row(y) %}
  LD.MULT R0 LR9 {{ cr.weights }} ;;
  SET LR13 LR9 ;;
  INC LR13 1 ;;
@@ -115,22 +116,29 @@ dw_output_y:
  SET LR14 CR0 ; SET LR3 LR1 ;;
  DEC LR14 1 ; DEC LR3 1 ;;
  {% for ky in range(kh) %}
- SET LR13 LR10 ;;
- {{ adjust('LR13', ky) }}
- BLT.S LR13 CR0 dw_skip_{{ ky }} ;;
- BLT.S LR13 LR15 dw_valid_{{ ky }} ;;
- BEQ CR0 CR0 dw_skip_{{ ky }} ;;
-dw_valid_{{ ky }}:
- {% if stride == 1 %}
- SET LR13 LR10 ;;
- {{ adjust('LR13', ky) }}
+  {% if not static_y %}
+  SET LR13 LR10 ;;
+  {{ adjust('LR13', ky) }}
+  BLT.S LR13 CR0 dw_skip_{{ ky }} ;;
+  BLT.S LR13 LR15 dw_valid_{{ ky }} ;;
+  BEQ CR0 CR0 dw_skip_{{ ky }} ;;
+ dw_valid_{{ ky }}:
+  {% endif %}
+  {% if not static_y or (0 <= y + ky - padding < in0_d2) %}
+  {% if stride == 1 %}
+  {% if static_y %}
+  {{ bound('LR13', y + ky - padding + 1) }}
+  {% else %}
+  SET LR13 LR10 ;;
+  {{ adjust('LR13', ky) }}
   INC LR13 1 ;;
+  {% endif %}
   LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
   SET LR13 LR1 ;;
   {{ adjust('LR13', -padding - 1) }}
   {% for kx in range(kw) %}
   MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ;;
-  MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
+ MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
  {% endfor %}
  {% else %}
  SET LR13 LR12 ;;
@@ -141,10 +149,15 @@ dw_valid_{{ ky }}:
  MULT.RC.VE LR1 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ; INC LR13 1 ;;
  {% endfor %}
  {% endif %}
- BEQ CR0 CR0 dw_end_{{ ky }} ;;
-dw_skip_{{ ky }}:
- INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
-dw_end_{{ ky }}:
+  {% endif %}
+  {% if not static_y %}
+  BEQ CR0 CR0 dw_end_{{ ky }} ;;
+ dw_skip_{{ ky }}:
+  INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
+ dw_end_{{ ky }}:
+  {% elif not (0 <= y + ky - padding < in0_d2) %}
+  INC LR14 {{ kw }} ; INC LR3 {{ kw }} ;;
+  {% endif %}
  {% endfor %}
  {{ bound('LR13', cout * 2) }}
  LD.MULT R1 LR13 {{ cr.weights }} ;;
@@ -159,8 +172,15 @@ dw_end_{{ ky }}:
  {{ adjust('LR13', [128,cout]|min * out0_d2) }}
  ACTIVATE.QUANTIZE identity {{ di }} {{ qi }} {{ cr.shifted }} LR13 ; INC LR8 1 ;;
  INC LR10 {{ stride }} ; INC LR12 {{ stride * kw }} ;;
+ {% endmacro %}
+ {% if static_y %}
+ {% for y in range(out0_d2) %}{{ output_row(y) }}{% endfor %}
+ {% else %}
+ dw_output_y:
+ {{ output_row(0) }}
  {{ bound('LR13', out0_d2) }}
  BLT.S LR8 LR13 dw_output_y ;;
+ {% endif %}
  INC LR9 2 ; INC LR6 1 ;;
  {{ adjust('LR11', out0_d2) }}
  {{ bound('LR13', cout) }}
