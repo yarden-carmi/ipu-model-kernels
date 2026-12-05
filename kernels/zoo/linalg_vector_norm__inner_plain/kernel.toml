@@ -1,0 +1,89 @@
+[kernel]
+op = "site_f64_energy"
+formats = ["e2"]
+
+[params.numel]
+type = "int"
+min = 1
+default = 200704
+[params.out]
+type = "int"
+min = 1
+default = 784
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 1
+[params.out0_d2]
+type = "int"
+min = 1
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
+
+[derived]
+chunks = "ceil(in0_d3 / 128)"
+tiles = "in0_d0 * in0_d2 * chunks"
+tail = "(in0_d3 - 1) % 128 + 1"
+one = "ds(1)"
+rowstep = "in0_d1 * chunks"
+lanes = "128"
+ds_tail = "ds(tail)"
+channel_chunks = "ceil(in0_d1 / 128)"
+channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d2 * in0_d1 * chunks", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+[scratch.tmp]
+shape = [1, 128]
+[scratch.values]
+shape = ["channel_chunks", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+tmp = "CR4"
+values = "CR5"
+lut_rsqrt = "CR6"
+lut_reciprocal = "CR7"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
+in0_d1 = "CR10"
+chunks = "CR11"
+tiles = "CR12"
+tail = "LR13"
+one = "CR14"
+rowstep = "LR15"
+lanes = "LR14"
+channel_tail = "CR13"
+channel_chunks = "LR12"
+
+[cases.default]
