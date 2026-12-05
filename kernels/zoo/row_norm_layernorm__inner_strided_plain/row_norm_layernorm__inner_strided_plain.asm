@@ -81,16 +81,15 @@ gather_chunk:
   INC LR10 1 ;;
   B gather_pick ;;
  gather_advance_fast:
-  ADDBI LRD2 1 ; ADD LR5 LR5 LR14 ;;
-  BLT.S LR5 LR13 gather_pick ;;
+   ADDBI LRD2 1 ; SET LR5 LR1 ; BLT.S LR1 LR13 gather_pick ;;
   SUB LR5 LR5 LR13 ; INC LR4 2 ;;
  gather_pick:
   {# The two physical chunks map directly to MULT.EE's R0/R1 lane space. #}
   BLT.S LR5 LR11 gather_extract ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
   ADD LR1 LR4 CR1 ; LD.MULT R1 LR1 {{ cr.in0 }} ;;
  gather_extract:
-  MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ row_step }} ; INC LR10 1 ; BLT.S LR10 LR7 gather_advance_fast ;;
-  ADD LR5 LR5 LR14 ;;
+   MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ row_step }} ; INC LR10 1 ; ADD LR1 LR5 LR14 ; BLT.S LR10 LR7 gather_advance_fast ;;
+   SET LR5 LR1 ;;
   BLT.S LR5 LR13 gather_div_done ;;
   SUB LR5 LR5 LR13 ; INC LR4 2 ;;
  gather_div_done:
