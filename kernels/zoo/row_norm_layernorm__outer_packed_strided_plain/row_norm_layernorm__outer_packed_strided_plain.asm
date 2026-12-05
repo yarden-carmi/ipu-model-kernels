@@ -453,8 +453,8 @@ gather_next:
    {{ at('LR11',8) }}
    SET LR15 LR2 ;;
   {{ at('LR2',2 * rows) }}
-  {% if false %}
- {% set one = cr.ds1 ~ '.L' %}
+   {% if rows == 1024 and channels == 144 %}
+  {% set one = cr.ds1 ~ '.L' %}
  {% set wide = cr.ds1 ~ '.H' %}
  {# Retain both input halves in cyclic registers through the mean reduction.
     Encode the leading mean before adding the correction, then recover the
@@ -465,11 +465,23 @@ gather_next:
  MULT.RC.VV LR4 R0 0 LR0 CR15.L {{ q }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 ;;
  MULT.RC.VV LR12 R0 0 LR0 {{ cr.dsl }}.L {{ q }} ; AGG.SUM LR0 {{ cr.dsl }}.L ; SET LR1 CR1 ; LD.MULT R0 LR1 {{ cr.crow }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ wide }} {{ cr.tmp }} LR6 ;;
  MULT.RC.VV LR4 R0 0 LR0 CR15.L {{ q }} ; AGG.SUM LR0 CR15.L ; SET LR9 LR8 ; LD.MULT R1 LR6 {{ cr.tmp }} ;;
- MULT.RC.VV LR12 R0 0 LR0 {{ cr.dsl }}.L {{ q }} ; AGG.SUM LR0 {{ cr.dsl }}.L ; ADD LR1 LR6 CR1 ;;
+  MULT.RC.VV LR12 R0 0 LR0 {{ cr.dsl }}.L {{ q }} ; AGG.SUM LR0 {{ cr.dsl }}.L ; ADD LR1 LR6 CR1 ;;
+  {% for h in range(4) %}
+  ADD LR5 LR14 LR2 ;; {% if h >= 2 %}ADD LR5 LR5 LR2 ;;{% endif %}{% if h % 2 %}INC LR5 1 ;;{% endif %}
+  LD.MULT R0 LR5 {{ cr.tmp }} ; SET LR1 CR0 ;;
+  LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0 ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ 'CR15.L' if h % 2 == 0 else cr.dsl ~ '.L' }} {{ q }} ; AGG.SUM LR0 {{ 'CR15.L' if h % 2 == 0 else cr.dsl ~ '.L' }} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.crow }} LR3 ;;
+  MULT.RC.VV LR3 R0 0 LR0 {{ 'CR15.L' if h % 2 == 0 else cr.dsl ~ '.L' }} {{ q }} ; AGG.SUM LR0 {{ 'CR15.L' if h % 2 == 0 else cr.dsl ~ '.L' }} ;;
+  {% endfor %}
+  ADD LR1 LR6 CR1 ;;
  MULT.EE LR3 CR1 0 LR0 {{ one }} {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ one }} {{ wide }} {{ cr.tmp }} LR1 ;;
  {% for h in range(2) %}
  {% set ds = 'CR15.L' if h == 0 else cr.dsl ~ '.L' %}
- MULT.RC.VE {{ 'LR4' if h == 0 else 'LR12' }} CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST {% if h %}; INC LR9 1{% else %}; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
+  MULT.RC.VE {{ 'LR4' if h == 0 else 'LR12' }} CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST {% if h %}; INC LR9 1{% endif %} ;;
+  ADD LR5 LR14 LR2 ;; {% if h %}INC LR5 1 ;;{% endif %}
+  LD.MULT R0 LR5 {{ cr.tmp }} ;;
+  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ADD LR5 LR5 LR2 ; LD.MULT R0 LR5 {{ cr.tmp }} ;;
+  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ;;
  MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9 ;;
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} {{ 'LR0' if h == 0 else 'LR3' }} ;;
