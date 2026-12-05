@@ -154,7 +154,7 @@ def fold(module, **params):
         outer_high = digit(outer)
         center = taps[:, :, 1]
         if cin == 64 and width == 32:
-            coeffs = (outer_high, outer - outer_high, center)
+            coeffs = (outer, center)
         else:
             center_high = digit(center)
             coeffs = (outer_high, outer - outer_high, center_high, center - center_high)

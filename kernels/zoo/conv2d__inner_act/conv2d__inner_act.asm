@@ -358,6 +358,11 @@ dot_next_y{{ y }}:
    The second half is selected with a +64 cyclic window; the store drops
    all lanes beyond cout. Use the freed load slot to prefetch R0. #}
 {% macro paired_channel(tag, left, right, advance) %}
+{% if compact %}
+    MULT.RC.VE LR0 {{ left }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; {% if advance %}INC LR9 {{ in0_d2 }} ; {% endif %};;
+    MULT.RC.VE LR4 {{ right }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if advance %}; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}} {% endif %};;
+{% else %}
     MULT.RC.VE LR0 {{ left }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR11 ; INC LR5 1 ; {% if advance %}INC LR9 {{ in0_d2 }} ; {% endif %};;
     MULT.RC.VE LR11 {{ left }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     MULT.RC.VE LR14 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if not compact %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% endif %};;
@@ -366,6 +371,7 @@ dot_next_y{{ y }}:
 {% endif %}
     MULT.RC.VE LR4 {{ right }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR13 {{ right }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if advance %}; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}} {% endif %};;
+{% endif %}
 {% endmacro %}
 {# A single activation load feeds all three horizontal taps.
    Use a constant zero at the edges, not padded data. #}
