@@ -3,20 +3,22 @@ op = "pool2d"
 formats = ["e2"]
 [params.channels]
 type = "int"
-min = 1
-max = 4096
-default = 64
+min = 64
+max = 128
+multiple_of = 64
+default = 128
 [params.h]
 type = "int"
 min = 2
 max = 4096
-default = 224
+multiple_of = 2
+default = 56
 [params.w]
 type = "int"
-min = 56
-max = 256
-multiple_of = 2
-default = 224
+min = 44
+max = 4096
+multiple_of = 4
+default = 56
 [params.k]
 type = "int"
 min = 2
@@ -43,21 +45,22 @@ max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 4096
-default = 64
+min = 64
+max = 128
+multiple_of = 64
+default = 128
 [params.in0_d2]
 type = "int"
 min = 2
 max = 4096
 multiple_of = 2
-default = 224
+default = 56
 [params.in0_d3]
 type = "int"
-min = 56
-max = 256
-multiple_of = 2
-default = 224
+min = 44
+max = 4096
+multiple_of = 4
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
@@ -65,42 +68,41 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 4096
-default = 64
+min = 64
+max = 128
+multiple_of = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2048
-default = 112
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 112
+max = 2048
+default = 28
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))))", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2 // (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3))))", 128]
+shape = ["ceil(out0_d0 * out0_d2 * out0_d3 / max(1, 128 // out0_d1))", 128]
 [derived]
-opack = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
-chunks = "ceil(in0_d3 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d2 // opack"
-full = "ds(128)"
+valid = "ds(128)"
 one = "ds(1)"
-outds = "ds(out0_d3 * opack)"
-lastcol = "out0_d3 - 1"
+count = "in0_d1"
+width = "ceil(in0_d3 / 128)"
+ow = "ceil(in0_d2 / (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))) * ceil(in0_d3 / 128)"
+oh = "out0_d2"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-chunks = "CR4"
-rows = "CR5"
-full = "CR6"
+width = "CR4"
+ow = "CR5"
+oh = "CR6"
 one = "CR7"
-outds = "CR8"
-out0_d3 = "CR9"
-lastcol = "CR10"
+count = "CR8"
+valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
