@@ -6,7 +6,7 @@
     SET LR7 CR0 ;;
     DEC LR6 1 ;;
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% if out0_d0 * ((out0_d1 + 127) // 128) * out0_d2 * out0_d3 > 1 %}
+{% if out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) * out0_d3 > 1 %}
 loop:
     {{ row(cr.tail_mask, true, true) }}
 {% endif %}
