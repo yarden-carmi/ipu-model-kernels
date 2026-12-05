@@ -2,62 +2,9 @@
 {% set full = cr.full ~ '.L' %}
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set candidate = [1, 128 // in0_d3]|max %}
-{% set special = in0_d3 == 224 %}
-{% set pack = 4 if special else 1 %}
+{% set pack = candidate if in0_d2 % candidate == 0 else 1 %}
 {% set dense = pack > 1 and pack * in0_d3 == 128 %}
-{% set ntaps = (9 if special else (15 if not dense and (pack > 1 or chunks == 2) else 9)) * cin %}
-
-{% macro packed_page(delta, slot, tag) %}
- SET LR6 LR4 ; SET LR8 LR5 ;;
- {% if delta < 0 %}
- DEC LR6 {{ -delta }} ; DEC LR8 {{ -delta }} ;;
- BLT.S LR8 CR0 packed_zero_{{ tag }} ;;
- {% elif delta > 0 %}
- INC LR6 {{ delta }} ; INC LR8 {{ delta }} ;;
- BGE.S LR8 {{ cr.tiles }} packed_zero_{{ tag }} ;;
- {% endif %}
- LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} ;;
- B packed_loaded_{{ tag }} ;;
- packed_zero_{{ tag }}:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} {{ slot }} ;;
- packed_loaded_{{ tag }}:
-{% endmacro %}
-
-{% macro packed_gather() %}
- SET LR10 LR13 ; SET LR8 {{ cr.tiles }} ;;
- INC LR10 1 ;;
- DEC LR8 2 ;;
- BEQ LR5 CR0 packed_first ;;
- SET LR6 CR1 ;;
- BEQ LR5 LR6 packed_second ;;
- BEQ LR5 LR8 packed_penultimate ;;
- INC LR8 1 ;;
- BEQ LR5 LR8 packed_last ;;
- B packed_mask_ready ;;
- packed_first: SET LR10 CR0 ;; INC LR10 64 ;; B packed_mask_ready ;;
- packed_second: SET LR10 CR0 ;; INC LR10 73 ;; B packed_mask_ready ;;
- packed_penultimate: SET LR10 CR0 ;; INC LR10 82 ;; B packed_mask_ready ;;
- packed_last: SET LR10 CR0 ;; INC LR10 91 ;;
- packed_mask_ready:
- SET LR9 LR10 ;;
- packed_channels:
- SET LR10 LR9 ;;
- {% for ky in range(3) %}
- {% set base = [-2, 0, 1][ky] %}
- {% for j in range(3) %}
- {{ packed_page(base + j - 1, ['LR0','LR11','LR12'][j], ky ~ '_' ~ j) }}
- {% endfor %}
- {% for kx in range(3) %}
- SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
- {% set shift = [32,0,96][ky] + kx - 1 %}
- {% if shift > 0 %}INC LR15 {{ shift }} ;;{% elif shift < 0 %}DEC LR15 {{ -shift }} ;;{% endif %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
- INC LR1 1 ;;
- {% endfor %}
- {% endfor %}
- ADD LR4 LR4 {{ cr.tiles }} ;;
- BLT.S LR4 LR14 packed_channels ;;
-{% endmacro %}
+{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) else 9) * cin %}
 
 {# The cyclic window is [previous, current, next]. Missing rows are zero. #}
 {% macro neighbors(tag) %}
@@ -146,9 +93,7 @@
  INC LR12 1 ;;
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
- {% if special %}
- {{ packed_gather() }}
- {% elif dense and in0_d3 >= 16 %}
+ {% if dense and in0_d3 >= 16 %}
  SET LR6 LR5 ; SET LR7 LR5 ; SET LR8 {{ cr.tiles }} ;;
  DEC LR6 1 ; INC LR7 1 ; DEC LR8 1 ;;
  SET LR13 CR1 ; SET LR15 CR0 ; SET LR10 LR11 ;;
@@ -175,7 +120,7 @@
  gather:
  SET LR10 CR0 ;;
  INC LR10 1 ;;
- {% if chunks == 2 and not special %}
+ {% if chunks == 2 %}
  BEQ LR13 CR0 mask_start ;;
  INC LR10 15 ;;
  mask_start:
@@ -204,11 +149,11 @@
  BLT.S LR1 {{ cr.panels }} panels ;;
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
- {% if chunks == 2 and not special %}
+ {% if chunks == 2 %}
  BEQ LR13 CR0 store_full ;;
  {% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 and not special %}
+ {% if chunks == 2 %}
  B stored ;;
  store_full:
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
@@ -217,23 +162,14 @@
  ADD LR6 LR6 {{ cr.tiles }} ;;
  BLT.S LR5 {{ cr.weight_rows }} channel ;;
  SET LR5 LR2 ;;
- INC LR5 1 ;;
- {% if special %}
- INC LR3 1 ; INC LR13 9 ;;
- SET LR6 CR0 ;; INC LR6 63 ;;
- BLT.S LR13 LR6 packed_phase_ready ;;
+ INC LR5 1 ; INC LR3 1 ;;
+ {% if chunks == 2 %}
+ BEQ LR13 CR0 first_chunk ;;
  SET LR13 CR0 ;;
- packed_phase_ready:
- {% elif chunks == 2 %}
-  BEQ LR13 CR0 first_chunk ;;
-  SET LR13 CR0 ;;
-  INC LR3 1 ;;
-  B next_tile ;;
-  first_chunk:
-  INC LR13 1 ; INC LR3 1 ;;
-  next_tile:
- {% else %}
- INC LR3 1 ;;
+ B next_tile ;;
+ first_chunk:
+ INC LR13 1 ;;
+ next_tile:
  {% endif %}
  BLT.S LR5 {{ cr.tiles }} tile ;;
  HALT ;;

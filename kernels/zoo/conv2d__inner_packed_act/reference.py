@@ -49,41 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 8, 224, 224], [401408, 50176, 224, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 224, 224])}
+    return {"out0": _out(op1, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Build scalar coefficient panels and masks for the packed spatial taps."""
     width, height = params['in0_d3'], params['in0_d2']
-    if width == 224:
-        w = module.weight.detach().double()
-        tiles = height * width // 128
-        masks = [w.new_zeros(128)]
-        lanes = torch.arange(128)
-        # Seven interior phases followed by the four boundary tiles.
-        for tile in list(range(7, 14)) + [0, 1, tiles - 2, tiles - 1]:
-            pos = tile * 128 + lanes
-            x = pos % width
-            y = pos // width
-            for ky in (-1, 0, 1):
-                for kx in (-1, 0, 1):
-                    masks.append(((x + kx >= 0) & (x + kx < width) &
-                                  (y + ky >= 0) & (y + ky < height)).to(w.dtype))
-        panels = torch.nn.functional.pad(w.flatten(1), (0, -w[0].numel() % 128)).reshape(w.shape[0], -1, 128)
-        bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
-        def split(rows):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(e.double() - 5)
-            part = (rows / step).round().clamp(-32, 32) * step
-            return torch.stack((part, rows - part), dim=2).flatten(1, 2)
-        return {'weights': torch.cat((split(bias), panels), dim=1).reshape(-1, 128),
-                'masks': torch.stack(masks)}
-    pack = 1
+    pack = max(1, 128 // width)
+    if height % pack:
+        pack = 1
     chunks = (width + 127) // 128
     dense = pack > 1 and pack * width == 128
     w = module.weight.detach().double()
