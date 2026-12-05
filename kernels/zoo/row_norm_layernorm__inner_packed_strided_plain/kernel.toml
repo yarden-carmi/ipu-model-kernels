@@ -7,13 +7,13 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 384
-max = 384
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [params.rows]
 type = "int"
-min = 1
-max = 4096
+choices = [64, 128, 256, 512, 1024, 2048, 4096]
 default = 256
 [params.eps]
 type = "float"
@@ -22,44 +22,43 @@ max = 1.0
 default = 1e-12
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
-default = 1
+choices = [4]
+default = 4
 [params.in0_d1]
 type = "int"
-min = 1
-max = 4096
-default = 256
+min = 16
+max = 1024
+multiple_of = 16
+default = 64
 [params.in0_d2]
 type = "int"
-min = 384
-max = 384
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
-default = 1
+choices = [4]
+default = 4
 [params.out0_d1]
 type = "int"
-min = 1
-max = 4096
-default = 256
+min = 16
+max = 1024
+multiple_of = 16
+default = 64
 [params.out0_d2]
 type = "int"
-min = 384
-max = 384
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
-S = "in0_d1"
-rowstep = "in0_d1 // 128"
-lanestep = "in0_d1 % 128"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 half = "1277440"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["2 * K", 128]
 [inputs.beta]
@@ -90,29 +89,4 @@ half = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
-S = "LR13"
-rowstep = "LR10"
-lanestep = "LR11"
 [cases.default]
-channels = 384
-rows = 1500
-eps = 1e-05
-kind = "layernorm"
-in0_d0 = 1
-in0_d1 = 1500
-in0_d2 = 384
-out0_d0 = 1
-out0_d1 = 1500
-out0_d2 = 384
-
-[cases.small]
-channels = 384
-rows = 50
-eps = 1e-05
-kind = "layernorm"
-in0_d0 = 1
-in0_d1 = 50
-in0_d2 = 384
-out0_d0 = 1
-out0_d1 = 50
-out0_d2 = 384
