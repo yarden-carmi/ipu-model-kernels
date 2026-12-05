@@ -23,7 +23,7 @@ default = 112
 [params.k]
 type = "int"
 min = 2
-max = 3
+max = 2
 default = 2
 
 [params.kind]
@@ -34,12 +34,12 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
 
 [params.stride]
 type = "int"
-min = 1
+min = 2
 max = 2
 default = 2
 
@@ -59,6 +59,7 @@ default = 64
 type = "int"
 min = 1
 max = 4096
+multiple_of = 2
 default = 112
 
 [params.in0_d3]
@@ -92,40 +93,44 @@ max = 128
 default = 56
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+
+[scratch.pooled]
+shape = [34, 128]
 
 [scratch.stage]
-shape = [1, 128]
+shape = [34, 128]
 
 [derived]
-rows = "out0_d1 * out0_d0 * out0_d2"
-valid = "ds(out0_d3)"
-pair = "ds(2)"
 slot128 = "128"
-triple = "ds(3)"
-last_x = "out0_d3 - 1"
 wide = "ds(min(128, 2 * out0_d3 - 1))"
-single = "ds(1)"
+channel_last = "out0_d1 - 1"
+channel_valid = "ds(out0_d1)"
+width = "out0_d3"
+batch_rows = "in0_d1 * in0_d2"
+output_rows = "out0_d0 * out0_d2 * out0_d3 - 1"
+full = "ds(128)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-rows = "CR4"
-single = "CR6"
+batch_rows = "CR4"
+pooled = "CR6"
 in0_d2 = "LR14"
-out0_d2 = "CR5"
-pair = "CR10"
+output_rows = "CR5"
+channel_valid = "CR10"
 slot128 = "CR11"
-valid = "CR13"
+full = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-triple = "CR12"
-last_x = "CR7"
+out0_d2 = "CR12"
+width = "CR7"
 stage = "CR8"
 wide = "CR9"
+channel_last = "LR7"
 
 [cases.default]
