@@ -49,60 +49,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 32, 32])}
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Build scalar coefficient panels and masks for the packed spatial taps."""
-    width, height = params['in0_d2'], params['in0_d3']
-    pack = 1
-    chunks = (width + 127) // 128
-    dense = pack > 1 and pack * width == 128
-    w = module.weight.detach().double().transpose(-1, -2)
-    indices = []
-    masks = [w.new_zeros(128)]
-    lanes = torch.arange(128)
-    for chunk in range(chunks):
-        x = lanes % width if chunks == 1 else lanes + 128 * chunk
-        active = lanes < pack * width if chunks == 1 else x < width
-        for ky in (-1, 0, 1):
-            for kx in (-1, 0, 1):
-                horizontal = active & (x + kx >= 0) & (x + kx < width)
-                if pack > 1:
-                    local = (lanes // width + ky >= 0) & (lanes // width + ky < pack)
-                else:
-                    local = (lanes + kx >= 0) & (lanes + kx < 128)
-                spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
-                if dense:
-                    local = torch.ones_like(horizontal)
-                    spill = False
-                keep = horizontal & local
-                masks.append(keep.to(w.dtype))
-                if chunk == 0:
-                    indices.append(3 * (ky + 1) + kx + 1)
-                if spill:
-                    masks.append((horizontal & ~local).to(w.dtype))
-                    if chunk == 0:
-                        indices.append(indices[-1])
-    taps = w.flatten(2)[:, :, indices].flatten(1)
-    panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
-    panels = panels.reshape(w.shape[0], -1, 128)
-    bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
+    """Fold batch normalization and split constants into two precision panels."""
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    w = module.op0_weight.detach().double() * scale[:, None, None, None]
+    w = w.permute(0, 2, 3, 1)
+    w = torch.nn.functional.pad(w, (0, -w.shape[-1] % 128)).reshape(w.shape[0], w.shape[1], w.shape[2], -1, 128)
+    bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None].expand(-1, 128)
 
     def split(rows):
-        parts = []
-        for _ in range(1):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(e.double() - 5)
-            part = (rows / step).round().clamp(-32, 32) * step
-            parts.append(part)
-            rows = rows - part
-        return torch.stack((*parts, rows), dim=2).flatten(1, 2)
+        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(e.double() - 5)
+        part = (rows / step).round().clamp(-32, 32) * step
+        return torch.stack((part, rows - part), dim=-2).reshape(-1, 128)
 
-    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
-    return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
+    return {'weights': split(w), 'biases': split(bias)}
