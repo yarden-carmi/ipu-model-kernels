@@ -8,6 +8,20 @@
 {% set tail = cr.ds_pair ~ '.L' %}
 {% set k = (channels + 127) // 128 %}
 {% set tiled = in0_d0 == 1 and channels % 128 == 0 and rows % 4 == 0 and rows >= 128 and rows // 128 < 255 %}
+{% set phase_scatter = tiled and rows % 128 == 92 %}
+{% if phase_scatter %}
+ # PC 1..32: each word advances from source phase p to p+1 while
+ # loading the row required by phase p+2. The two half tiles share it.
+ B setup ;;
+ phase_ring:
+ {% for p in range(32) %}
+ {% set prev = (p * 92) % 128 %}
+ {% set curr = (prev + 92) % 128 %}
+ MULT.VE LR7 CR1 0 LR7 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 4 ; ADDBI LRD0 {{ curr-prev }} ; ADDBI LRD2 2 ; INC LR4 {{ rows//128 + (1 if curr >= 36 else 0) }} ; LD.MULT R0 LR4 {{cr.in0}} ; BGE.S LR2 CR14 phase_end ;;
+ {% endfor %}
+ B phase_ring ;;
+ setup:
+{% endif %}
 {% macro at(r,n) %}
  SET {{ r }} CR0 ;;
  {% for off in range(0,n,255) %}INC {{ r }} {{ [n-off,255]|min }} ;;{% endfor %}
@@ -71,11 +85,59 @@ row_loop:
  tile_initial_lane:
  BLT.S LR13 LR15 tile_initial_done ;;
  SUB LR13 LR13 LR15 ; INC LR4 1 ; B tile_initial_lane ;;
- tile_initial_done:
- SET LR0 CR0 ; SET LR1 CR15 ; SET LR5 LR13 ;;
+  tile_initial_done:
+ {% if phase_scatter %}
+ # Invert lane = 92 * phase mod 128, then calculate both entry PCs.
+ ADD LR10 LR13 LR13 ; SET LR0 CR0 ; SET LR1 CR15 ;;
+ ADD LR10 LR10 LR10 ; ADDB LRD0 LR13 ; SET LR6 CR0 ;;
+ ADD LR10 LR10 LR10 ; INC LR6 {{ 57+3*k }} ; SET LR14 CR0 ;;
+ SUB LR10 LR10 LR13 ; INC LR14 {{ 57+11*k-1 }} ; SET LR7 CR0 ;;
+ INC.MODP2 LR10 CR0 7 ; SET LR5 CR1 ;;
+ phase_index:
+ BEQ LR10 CR0 phase_index_done ;;
+ DEC LR10 4 ; INC LR5 1 ; B phase_index ;;
+ phase_index_done:
+ DEC LR5 1 ; SET LR13 CR15 ; SET LR12 CR0 ;;
+ SET LR11 LR5 ; ADDBI LRD12 36 ; INC LR5 1 ;;
+ INC LR11 16 ;;
+ INC.MODP2 LR11 CR0 5 ;;
+ INC LR11 1 ;;
+ tile_begin:
+ SET LR12 LR5 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+ phase_half:
+ # Only the upper four reshape bytes are active. The unused lower
+ # bytes count the 14 pipelined channels: 7 + 2*13 crosses CR14.
+ ADDBI LRD2 7 ; LD.MULT R0 LR4 {{cr.in0}} ; BEQ LR12 LR11 phase_high ;;
+ SET LR3 CR14 ; B phase_first ;;
+ phase_high:
+ SET LR3 CR14 ; SET LR10 LR2 ;;
+ ADDBI LRD2 64 ;;
+ SET LR2 LR10 ;;
+ phase_first:
+ MULT.VE LR7 CR1 0 LR7 {{full}} {{iq}} ; ACC.RESHAPE LRD0 LRD2 4 ; INC LR4 {{ rows//128 }} ; BLT.S LR1 LR13 phase_first_load ;;
+ INC LR4 1 ;;
+ phase_first_load:
+ LD.MULT R0 LR4 {{cr.in0}} ; BR LR12 ;;
+ phase_end:
+ # Peel channel 15 so the last tile never reads beyond the input.
+ BLT.S LR1 LR13 phase_end_wrap ;;
+ ADDBI LRD0 -36 ; B phase_last ;;
+ phase_end_wrap:
+ ADDBI LRD0 92 ;;
+ phase_last:
+ MULT.VE LR7 CR1 0 LR7 {{full}} {{iq}} ; ACC.RESHAPE LRD0 LRD2 4 ; ADDBI LRD2 2 ; INC LR4 {{ rows//128 }} ; BLT.S LR1 LR13 phase_next_no_carry ;;
+ INC LR4 1 ; ADDBI LRD0 -36 ; B phase_next_half ;;
+ phase_next_no_carry:
+ ADDBI LRD0 92 ;;
+ phase_next_half:
+ BEQ LR12 LR11 phase_tile_done ;;
+ SET LR12 LR11 ; SET LR2 CR0 ; SET LR3 CR0 ; B phase_half ;;
+ phase_tile_done:
+ {% else %}
+  SET LR0 CR0 ; SET LR1 CR15 ; SET LR5 LR13 ;;
  ADDB LRD0 LR13 ; SET LR6 CR0 ;;
  INC LR6 {{ 57+3*k }} ; SET LR14 CR0 ;;
- INC LR14 {{ 57+11*k }} ; SET LR11 CR15 ;;
+ INC LR14 {{ 57+11*k-1 }} ; SET LR11 CR15 ;;
  ADDBI LRD10 {{ (128-rows%128) if rows%128 else 127 }} ; SET LR12 CR0 ;;
  INC LR12 15 ; SET LR7 CR0 ;;
  tile_begin:
@@ -96,14 +158,13 @@ row_loop:
  DEC LR4 1 ; ADDBI LRD0 {{ rows%128 }} ;;
  {% endif %}
  tile_half_done_{{h}}:
- {% if not loop.last %}SET LR10 CR0 ; ADDBI LRD2 34 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;{% endif %}
+  {% if not loop.last %}SET LR10 CR0 ; ADDBI LRD2 34 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;{% endif %}
  {% endfor %}
- SET LR0 CR0 ;;
- ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR6 ;;
+ {% endif %}
+ ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR6 ; SET LR0 CR0 ;;
  LD.MULT R0 LR6 {{ cr.tmp }} ;;
  {{ vec('SUB','CR1',iq) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ; INC LR6 1 ;;
- INC LR6 1 ;;
- BLT.S LR6 LR14 tile_begin ;;
+ INC LR6 1 ; BLT.S LR6 LR14 tile_begin ;;
  unpack_tiles:
  SET LR6 CR0 ; SET LR14 CR0 ; SET LR13 LR8 ;;
  INC.MODP2 LR13 CR0 2 ; INC LR8 1 ; INC LR14 {{ 2*k-1 }} ;;
@@ -223,7 +284,7 @@ row_loop:
  {{ cached('LR11','ADD','R1') }} ;;
  {{ cached('LR11') }} ; SET LR7 LR4 ; LD.MULT R0 LR4 {{cr.tmp}} ; INC LR6 1 ;;
  {% for j in range(3) %}
- {{ vec() }} {% if not loop.last %}; INC LR7 {{k}} ; LD.MULT R0 LR7 {{cr.tmp}}{% else %}; ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR9{% endif %} ;;
+ {{ vec() }} {% if not loop.last %}; INC LR7 {{k}} ; LD.MULT R0 LR7 {{cr.tmp}}{% else %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR9{% endif %} ;;
  {% endfor %}
  INC LR5 1 ; INC LR4 1 ; INC LR9 1 ; BLT.S LR5 LR12 tiled_affine ;;
  {% elif in0_d0 == 1 and channels % 128 == 0 %}
@@ -254,7 +315,7 @@ row_loop:
   ADDBI LRD2 {{ phase.period }} ; INC LR7 {{ rows // 128 }} ;;
   {% endif %}
   {% endfor %}
-  INC LR13 {{ rows % 128 }} ; ADDBI LRD2 {{ phase.period - 127 }} ;;
+   INC LR13 {{ rows % 128 }} ; ADDBI LRD2 {{ phase.period - 127 }} ;;
   BLT.S LR13 LR15 fast_phase_no_carry ;;
   SUB LR13 LR13 LR15 ; INC LR7 1 ;;
   fast_phase_no_carry:
