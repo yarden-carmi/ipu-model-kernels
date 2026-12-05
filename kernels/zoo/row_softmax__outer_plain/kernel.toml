@@ -43,6 +43,7 @@ default = 257
 type = "int"
 min = 1
 default = 257
+
 [derived]
 K = "ceil(in0_d2 / 128)"
 M = "in0_d0 * in0_d1 * n * K"
