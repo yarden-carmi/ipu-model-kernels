@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 56, 56])}
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -93,4 +93,20 @@ def fold(module, **params):
         mid = torch.round(residual / step2) * step2
         block[2::2, :hi - lo] = coarse
         block[3::2, :hi - lo] = residual
+    width, height = params['in0_d3'], params['in0_d2']
+    if 64 < n <= 96 and 4 <= k <= 32 and k % 4 == 0 and 1 < width <= 32 and height % (128 // width) == 0:
+        packed = rows.new_zeros((k, 96))
+        packed[:, :n] = weight.T
+        packed = packed.reshape(-1, 128)
+        exponent = torch.frexp(packed.abs().amax(dim=1, keepdim=True))[1]
+        local = torch.frexp(packed.abs())[1]
+        step = torch.ldexp(torch.ones_like(packed), torch.maximum(local - 4, exponent - 7))
+        coarse = torch.round(packed / step) * step
+        residual = packed - coarse
+        # Interleave pages in their load order: residual 0, coarse 0,
+        # coarse 1, residual 1, coarse 2, residual 2.
+        c, r = coarse.reshape(-1, 3, 128), residual.reshape(-1, 3, 128)
+        rows[0, 2:2 + 6 * len(c)] = torch.stack(
+            (r[:, 0], c[:, 0], c[:, 1], r[:, 1], c[:, 2], r[:, 2]), dim=1
+        ).reshape(-1, 128)
     return {'coeff': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))).numpy()}
