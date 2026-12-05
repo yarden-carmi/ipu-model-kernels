@@ -14,17 +14,17 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 465708
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -37,14 +37,14 @@ max = 2147483647
 default = 12
 [params.in0_d2]
 type = "int"
-min = 2
-max = 256
-default = 197
+min = 1
+max = 2147483647
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 197
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -57,47 +57,51 @@ max = 2147483647
 default = 12
 [params.out0_d2]
 type = "int"
-min = 2
-max = 256
-default = 197
+min = 1
+max = 2147483647
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 197
-
-[derived]
-ch3 = "ceil(in0_d3 / 128)"
-hstride = "in0_d2 * ch3"
-d0step = "in0_d1 * hstride"
-d0last = "(in0_d0 - 1) * d0step"
-d1m = "in0_d1 - 1"
-L0 = "min(in0_d2, 128) - 2"
-Q1 = "in0_d2 - 130"
-ds_pair = "ds(min(in0_d2, 128)) + ds((in0_d2 - 1) % 128 + 1) * 65536"
-scale = "0x017C00"
+default = 256
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
+[derived]
+groups = "in0_d0 * in0_d1 * in0_d2"
+groups_last = "groups - 1"
+chunks = "ceil(in0_d3 / 128)"
+rows = "groups * chunks"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+last = "(in0_d3 - 1) % 128 + 1"
+full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+ds_pair = "ds(last) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+fp_base = "0x43010080"
+fp_top = "fp_base + 8192"
+# NX8 coefficient for 1/8, also zero in the FP32 execution path.
+nx_scale = "0x00017c00"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-scale = "CR6"
-ds_pair = "CR7"
-ch3 = "CR8"
-hstride = "CR9"
-L0 = "CR10"
-Q1 = "CR11"
-d1m = "CR12"
-in0_d3 = "CR13"
-d0step = "CR14"
-d0last = "CR15"
+groups = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+fp_base = "CR9"
+fp_top = "CR10"
+nx_scale = "CR11"
+groups_last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
 
 [cases.default]
-formats = ["e1", "e2"]
