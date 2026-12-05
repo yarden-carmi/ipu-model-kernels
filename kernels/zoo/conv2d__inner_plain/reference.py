@@ -48,18 +48,17 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    w = module.op0_weight.to(torch.float64)
-    co, ci, kh, kw = w.shape
-    blocks = co // 128
-    stream = params['padding'] == 0
-    # The streaming loop prefetches one row beyond its last tap.
-    weights = w.new_zeros((blocks, 1 + kh * kw * ci + stream, 128))
-    weights[:, 1:1 + kh * kw * ci] = w.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 2, 4, 1).reshape(blocks, -1, 128)
+    w = module.op0_weight
+    cout, cin, kh, kw = w.shape
+    last = w.new_zeros((cout, 1 + cin * ((kh + 1) // 2), 128))
+    taps = last[:, 1:].reshape(cout, cin, (kh + 1) // 2, 128)
+    positions = [0, 1, 2, 3, 13, 14, 15, 16, 29, 30, 31, 32, 45, 46]
+    taps[:, :, :, positions] = w[:, :, 0::2, :]
+    taps[:, :, :, [p + 64 for p in positions]] = w[:, :, 1::2, :]
+    n = params['out0_d1']
+    blocks = (n + 127) // 128
+    initial = w.new_zeros((cout, blocks * 128))
     if params['bias']:
-        weights[:, 0] = module.op0_bias.reshape(blocks, 128)
-    cls = getattr(module, 'op1_cls_token', None)
-    if cls is None:
-        cls = getattr(module, 'op1_class_embedding', None)
-    tokens = [cls, getattr(module, 'op1_detection_tokens', None)]
-    rows = [t.to(torch.float64).reshape(-1, 128) for t in tokens if t is not None]
-    return {'weights': weights, 'tokens': torch.cat(rows) if rows else w.new_zeros((1, 128))}
+        initial[:, 1:n] = module.op0_bias[:, None]
+    initial[:, 0] = module.op1_cls_token.reshape(-1)
+    return {'weights': last.reshape(-1, 128), 'initial': initial.reshape(-1, 128)}
