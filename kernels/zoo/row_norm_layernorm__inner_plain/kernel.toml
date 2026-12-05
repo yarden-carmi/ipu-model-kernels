@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -58,9 +58,9 @@ half = "1277440"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["3 * K", 128]
+shape = ["2 * K", 128]
 [inputs.beta]
-shape = ["3 * K", 128]
+shape = ["2 * K", 128]
 [inputs.crow]
 shape = [3, 128]
 [inputs.epsilon]
