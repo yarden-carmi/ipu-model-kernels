@@ -112,6 +112,5 @@ active = "CR11"
 pixels = "CR12"
 c2 = "CR14"
 c3 = "CR13"
-qf_c3 = "CR15"
 [cases.default]
 formats = ["e1", "e2"]
