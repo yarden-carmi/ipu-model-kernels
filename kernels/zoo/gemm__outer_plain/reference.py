@@ -49,49 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512], [512, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1000])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 24, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the channel scale and pack weights for the selected accumulation path."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if k == 1536 and int(params['m']) == 257:
-        row_exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1] - 1
-        elem_exp = torch.frexp(rows.abs())[1] - 1
-        step_exp = torch.maximum(row_exp - 2, elem_exp) - 5
-        codes = torch.ldexp(rows.abs(), -step_exp).add(0.5).floor()
-        limit = torch.ldexp(torch.full_like(rows[:, :, :1], 63 / 32), row_exp)
-        hi = torch.minimum(torch.ldexp(codes, step_exp), limit).copysign(rows)
-        return {"w": torch.stack((hi, rows - hi), dim=2).reshape(-1, 128).float()}
-    if 2 <= n < 128 and k <= 512:
-        chunks = (k + 127) // 128
-        vectors = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(-1, 128)
-        packed = torch.cat((rows[:, 0], vectors), dim=0)
-        return {"w": torch.nn.functional.pad(packed, (0, 0, 0, max(k, n * chunks) + 1 - len(packed))).float()}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.op0_weight.detach().reshape(n, k).double()
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    weight = weight * scale[:, None]
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    def digits(rows):
+        exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        coarse = torch.round(rows / step) * step
+        return torch.stack((coarse, rows - coarse), dim=-2)
     chunks = (k + 127) // 128
-    tail = n % 128
-    if int(params['m']) > 1 and n >= 128 and 0 < tail and chunks <= 4 and tail * chunks + 8 < k:
-        panels = rows[:-1] if params['bias'] else rows[:-1, 1:]
-        vectors = torch.nn.functional.pad(w[-tail:], (0, (-k) % 128)).reshape(-1, 128)
-        packed = torch.cat((panels.reshape(-1, 128), rows[-1, :1], vectors), dim=0)
-        return {"w": torch.nn.functional.pad(packed, (0, 0, 0, rows.numel() // 128 - len(packed))).float()}
-    if not params['bias'] and int(params['m']) > 1 and k <= 768:
-        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    dots = torch.nn.functional.pad(weight, (0, 128 * chunks - k)).reshape(n, chunks, 128)
+    b = digits(bias[:, None].expand(-1, 128))
+    return {"w": torch.cat((b, digits(dots).reshape(n, 2 * chunks, 128)), 1).reshape(-1, 128)}
