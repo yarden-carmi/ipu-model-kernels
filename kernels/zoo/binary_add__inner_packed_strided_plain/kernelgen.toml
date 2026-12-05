@@ -8,23 +8,13 @@ rows = [0, 1]
 pack = "d1"
 [view.in0]
 kind = "other"
-[prefer.in0]
+[layout.in1]
 lanes = 2
 rows = [0, 1]
 pack = "d1"
-
-[layout.in1]
-lanes = 0
-rows = [2, 1]
-pack = "128 // d0"
-[prefer.in1]
-lanes = 0
-rows = [2, 1]
-pack = "128 // d0"
 [view.in1]
 kind = "whole"
-
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = "128 // d0"
+lanes = 2
+rows = [0, 1]
+pack = "d1"
