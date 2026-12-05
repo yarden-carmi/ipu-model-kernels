@@ -1,42 +1,24 @@
-{% macro product() -%}
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; DEC LR8 1 ; ADDBI LRD6 -1
+{% set planes = ((in0_d2 + 8) // 9) * ((9 * in0_d3 + 127) // 128) %}
+{% macro mask(p) -%}
+{%- set chunks = (9 * in0_d3 + 127) // 128 -%}
+{%- set last_chunks = (((in0_d2 - 1) % 9 + 1) * in0_d3 + 127) // 128 -%}
+{{ (cr.empty if p // chunks == (in0_d2 - 1) // 9 and p % chunks >= last_chunks else (cr.plane_tail if p // chunks == (in0_d2 - 1) // 9 and p % chunks == last_chunks - 1 else (cr.group_end if p % chunks == chunks - 1 else cr.full))) }}
 {%- endmacro %}
-{% macro chunk(label, start, count, ds) %}
-    ADD LR11 LR2 {{ start }} ; SET LR10 {{ cr.plane }} ; SUB LR1 LR3 {{ cr.chunks }} ;;
-{{ label }}_plane:
-    SET LR14 {{ cr.full_pixels }} ; BNE LR10 CR1 {{ label }}_plane_ready ;;
-    SET LR14 {{ cr.tail_pixels }} ;;
-{{ label }}_plane_ready:
-    SET LR5 LR0 ;;
-{{ label }}_pixel:
-    SET LR4 CR1 ;;
-    INC LR4 1 ;;
-    SET LR9 LR11 ; SET LR6 LR0 ; SET LR7 LR0 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    # Set every destination byte to the chunk size; the multiply steps down first.
-    SET LR8 {{ count }} ; {% if label == 'full' %}ADDBI LRD6 127{% else %}ADDB LRD6 {{ count }}{% endif %} ;;
-{% if label == 'full' %}
-    ADDBI LRD6 1 ;;
-{% endif %}
-    BEQ LR8 CR1 {{ label }}_store ;;
-{{ label }}_channel:
-    {{ product() }} ; ADD LR9 LR9 {{ cr.neg_plane }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BNE LR8 LR4 {{ label }}_channel ;;
-{{ label }}_store:
-    {{ product() }} ; ADD LR1 LR1 {{ cr.chunks }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    ADDBI LRD4 1 ; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_pixel ;;
-    INC LR11 1 ; DEC LR10 1 ; BNE LR10 CR1 {{ label }}_plane ;;
+{% macro block(b, count) %}
+    SET LR1 CR0 ; SET LR3 CR0 ;;
+    INC LR1 {{ b }} ;;
+    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+block_{{ b }}:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR4 ; INC LR0 1 ;;
+{% for p in range(planes) %}
+    MULT.RC.VE LR4 LR3 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask(p) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if p + 1 < planes %}; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR4 ; INC LR0 1 {% else %}; INC LR3 1 ; BLT.S LR3 {{ count }} block_{{ b }} {% endif %};;
+{% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-{% if inner >= 128 %}
-full_chunk:
-    LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    ADD LR7 LR12 {{ cr.neg_plane }} ; SET LR13 CR0 ;;
-    INC LR13 128 ;;
-{{ chunk('full', 'LR7', 'LR13', cr.full_ds) }}
-    ADD LR2 LR2 LR12 ; INC LR3 1 ;;
-    BLT.S LR3 LR15 full_chunk ;;
-{% endif %}
-{% if inner % 128 %}
-    LD.MULT R0 LR3 {{ cr.in1 }} ; SET LR7 {{ cr.tail_config }}.H ; SET LR13 {{ cr.tail_config }}.L ;;
-{{ chunk('tail', 'LR7', 'LR13', cr.tail_ds) }}
-{% endif %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
+    SET LR5 {{ cr.slot }} ;;
+    DEC LR0 1 ; DEC LR2 1 ;;
+{% for b in range((in0_d1 + 127) // 128) %}
+{{ block(b, cr.block_tail if b == (in0_d1 + 127) // 128 - 1 else cr.block_full) }}
+{% endfor %}
     HALT ;;

@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_mul_col"
-formats = ["e1"]
-
+formats = ["e3"]
 [params.broadcast]
 type = "str"
 choices = ["col"]
@@ -16,37 +15,63 @@ default = 576
 [params.numel]
 type = "int"
 default = 28224
+[params.in0_d0]
+type = "int"
+default = 1
+[params.in0_d1]
+type = "int"
+default = 576
 [params.in0_d2]
 type = "int"
 default = 7
 [params.in0_d3]
 type = "int"
 default = 7
-
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 576
+[params.in1_d2]
+type = "int"
+default = 1
+[params.in1_d3]
+type = "int"
+default = 1
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 576
+[params.out0_d2]
+type = "int"
+default = 7
+[params.out0_d3]
+type = "int"
+default = 7
 [derived]
-pack = "min(in0_d2, 128 // in0_d3)"
-plane = "(in0_d2 + pack - 1) // pack"
-neg_plane = "0 - plane"
-full_pixels = "pack * in0_d3"
-tail_pixels = "((in0_d2 - 1) % pack + 1) * in0_d3"
-chunks = "(inner + 127) // 128"
-full_chunks = "inner // 128"
-full_ds = "ds(128)"
-tail_count = "(inner - 1) % 128 + 1"
-tail_ds = "ds(tail_count)"
-tail_start = "(tail_count - 1) * plane"
-tail_config = "tail_start * 65536 + tail_count"
-full_advance = "128 * plane"
-
+blocks = "(in0_d1 + 127) // 128"
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
+last = "rows - 1"
+full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+spatial_limit = "in0_d0 * in0_d2 * in0_d3 - 2"
+block_full = "127"
+block_tail = "(in0_d1 - 1) % 128"
+group_end = "ds((9 * in0_d3 - 1) % 128 + 1)"
+plane_tail = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128 + 1)"
+empty = "ds(0)"
+slot = "128"
 [inputs.in0]
-shape = ["plane * inner", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["(inner + 127) // 128", 128]
+shape = ["(in1_d1 + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["in0_d2 * in0_d3 * chunks", 128]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -54,16 +79,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-plane = "CR8"
-neg_plane = "CR9"
-full_pixels = "CR10"
-tail_pixels = "CR11"
-chunks = "CR12"
-full_ds = "CR13"
-tail_ds = "CR14"
-full_chunks = "LR15"
-tail_config = "CR15"
-full_advance = "LR12"
-
+full = "CR8"
+slot = "CR10"
+spatial_limit = "CR11"
+empty = "CR9"
+block_full = "CR12"
+block_tail = "CR13"
+group_end = "CR14"
+plane_tail = "CR15"
 [cases.default]
-numel = 28224
