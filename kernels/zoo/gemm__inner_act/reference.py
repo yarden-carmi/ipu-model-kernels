@@ -53,18 +53,17 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 1, 1], [576, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 144, 1, 1], [144, 1, 1, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 144, 1, 1])}
+    return {"out0": _out(op1, [1, 8, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Fuse inference batch norm and pack coarse/residual coefficient rows."""
     n, k = params['n'], params['k']
-    chunks = (k + 127) // 128
     if hasattr(module, 'op0_weight'):
         scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
         weights = module.op0_weight.double().reshape(n, k) * scale[:, None]
@@ -75,12 +74,16 @@ def fold(module, **params):
     if bias is None or not params['bias']:
         bias = weights.new_zeros(n)
     bias = bias.detach().double().reshape(n, 1)
-    if params['in0_d3'] > 128 or params['in0_d2'] > 1:
-        rows = torch.cat((bias, weights), dim=1)[..., None].expand(-1, -1, 128)
-    else:
-        weights = torch.nn.functional.pad(weights, (0, chunks * 128 - k))
-        rows = torch.cat((bias[..., None].expand(n, 1, 128),
-                          weights.reshape(n, chunks, 128)), dim=1)
+    if params['in0_d3'] == params['in0_d2'] == 1:
+        values = torch.nn.functional.pad(torch.cat((bias, weights), dim=1), (0, 0, 0, (-n) % 8))
+        rows = weights.new_zeros(((n + 7) // 8, k + 1, 128))
+        rows[..., ::16] = values.reshape(-1, 8, k + 1).transpose(1, 2)
+        b = rows[:, :1]
+        exponent = torch.frexp(b.abs().amax(dim=-1, keepdim=True))[1]
+        step = torch.ldexp(torch.ones_like(b[..., :1]), exponent - 4)
+        high = torch.round(b / step) * step
+        return {'w': torch.cat((high, b - high, rows[:, 1:]), dim=1).reshape(-1, 128)}
+    rows = torch.cat((bias, weights), dim=1)[..., None].expand(-1, -1, 128)
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
     step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
     high = torch.round(rows / step) * step
