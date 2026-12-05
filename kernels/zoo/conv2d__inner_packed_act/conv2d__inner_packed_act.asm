@@ -149,17 +149,6 @@ kx_{{b}}:
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
 {% endif %}
-{% if ob == 1 %}
-    INC LR15 128 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-    INC LR5 1 ;;
-ic_{{b}}_{{c}}:
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ; INC LR8 128 ;;
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; DEC LR8 128 ;;
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ; INC LR8 128 ;;
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; DEC LR8 127 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
-    DEC LR5 1 ;;
-{% else %}
 ic_{{b}}_{{c}}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ;;
@@ -172,7 +161,6 @@ ic_{{b}}_{{c}}:
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qw }} ; ACC.ADD ;;
     DEC LR8 128 ;;
     INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
-{% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
 {% endif %}
