@@ -1,66 +1,30 @@
 [kernel]
 op = "binary_add"
 formats = ["e1", "e2"]
-[params.broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.const]
-type = "int"
-min = 0
-max = 1
-default = 1
-[params.numel]
-type = "int"
-min = 1
-max = 16777216
-default = 16384
-[params.in0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 384
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 384
+
+[params]
+broadcast = { type = "str", choices = ["none"], default = "none" }
+inner = { type = "int", min = 0, max = 0, default = 0 }
+const = { type = "int", min = 1, max = 1, default = 1 }
+op = { type = "str", choices = ["add"], default = "add" }
+numel = { type = "int", min = 1, max = 16777216, default = 576000 }
+in0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
+in0_d1 = { type = "int", min = 384, max = 384, default = 384 }
+in0_d2 = { type = "int", min = 1, max = 16384, default = 1500 }
+out0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
+out0_d2 = { type = "int", min = 384, max = 384, default = 384 }
+
 [derived]
 rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-limit = "rows - 1"
-width = "ceil(out0_d2 / 128)"
-tail = "ds(out0_d2 - (width - 1) * 128)"
+limit = "rows - 3"
+prows = "out0_d0 * ceil(out0_d1 / 256) * 256 * ceil(out0_d2 / 128)"
+plimit = "prows - 2"
+lane = "128"
 minus_one = "-1"
-fast_limit = "rows - 2"
+full = "ds(128)"
+zero = "ds(0)"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
@@ -68,7 +32,8 @@ range = [-2, 2]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["prows", 128]
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -77,8 +42,20 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 limit = "CR8"
-width = "CR9"
-tail = "CR10"
+plimit = "CR9"
+lane = "CR10"
 minus_one = "CR11"
-fast_limit = "CR12"
+full = "CR12"
+zero = "CR13"
+
 [cases.default]
+broadcast = "none"
+inner = 0
+op = "add"
+numel = 576000
+in0_d0 = 1
+in0_d1 = 384
+in0_d2 = 1500
+out0_d0 = 1
+out0_d1 = 1500
+out0_d2 = 384

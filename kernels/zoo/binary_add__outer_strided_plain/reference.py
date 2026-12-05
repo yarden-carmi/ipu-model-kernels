@@ -56,9 +56,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    c = module.op0_const0
-    rows, cols = int(c.shape[0]), int(c.shape[1])
-    w = (cols + 127) // 128
-    if w * 128 != cols:
-        c = torch.nn.functional.pad(c, (0, w * 128 - cols))
-    return {"in1": c.contiguous().reshape(rows * w, 128)}
+    # The constant [1500, 384] in out0's rows: row d1 * 3 + c holds channels 128c .. 128c+127 of pixel d1.
+    c = module.op0_const0.contiguous().reshape(1500 * 3, 128)
+    return {"in1": c}

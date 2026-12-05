@@ -1,16 +1,15 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "in0 is read as its stored [1, 384, 1500] (channels on lanes, rows per pixel and channel chunk); out0 as the task states."
 
 [layout.in0]
 lanes = 1
 rows = [0, 2]
 [view.in0]
 kind = "other"
-[prefer.in0]
-lanes = 1
-rows = [0, 2]
 
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+pack = 256
