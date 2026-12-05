@@ -266,25 +266,23 @@ tile_index:
  BEQ LR7 LR13 tile_ready ;;
  ADD LR7 LR7 LR9 ; INC LR15 1 ; B tile_index ;;
 tile_ready:
- SET LR0 CR0 ; SET LR2 LR15 ; SET LR3 CR0 ;;
+ SET LR0 CR0 ; SET LR3 CR0 ;;
+ SET LR7 LR15 ; SUB LR15 LR2 {{ cr.K }} ; SET LR2 LR7 ;;
  SET LR4 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 128 ; SET LR11 {{ cr.K }} ;;
  ADD LR11 LR11 {{ cr.K }} ;;
  INC LR11 32 ;;
- SET LR15 LR10 ;;
- DEC LR15 1 ;;
+ SET LR6 {{ cr.K }} ;;
+ ADD LR6 LR6 {{ cr.K }} ;;
+ DEC LR6 1 ;;
 transpose_channel:
  SET LR7 LR13 ; SET LR8 CR0 ;;
- MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
- ADD LR1 LR11 LR4 ; SET LR6 {{ cr.K }} ;;
- ADD LR6 LR6 {{ cr.K }} ;;
- DEC LR6 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; DEC LR8 1 ; ADD LR1 LR11 LR4 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
 transpose_row:
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ full }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
- MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ full }} ; ADD LR7 LR7 {{ cr.K }} ; ADD LR1 LR1 LR6 ; BEQ LR8 LR15 transpose_store ;;
- {# The lookahead on a partial tile is still within the 128-row scratch tile. #}
- INC LR8 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR7 LR12 transpose_row ;;
-transpose_store:
+ {# Both pieces accumulate into the same lane. Advance it on the leading piece,
+    and compare the cycle-start input pointer against the tile's last row. #}
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ full }} ; INC LR8 1 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ full }} ; ADD LR7 LR7 {{ cr.K }} ; ADD LR1 LR1 LR6 ; LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR7 LR15 transpose_row ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
  ADD LR2 LR2 LR14 ;;
  INC LR3 1 ; INC LR5 1 ;;
