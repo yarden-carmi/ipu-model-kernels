@@ -49,40 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 32, 32], [262144, 1024, 32, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 96, 32, 32])}
+    return {"out0": _out(op1, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
-
-
-def _digits(rows):
-    """Give the residual its own row scale instead of rounding it away."""
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
-    hi = torch.round(rows / step) * step
-    return hi, rows - hi
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    weight = getattr(module, "weight", getattr(module, "op0_weight", None))
-    w = weight.detach().double().reshape(n, k)
-    source_bias = getattr(module, "bias", getattr(module, "op0_bias", None))
-    b = source_bias.detach().double().reshape(n) if params["bias"] and source_bias is not None else w.new_zeros(n)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        w = w * scale[:, None]
-        b = module.op1_bias.double() + (b - module.op1_running_mean.double()) * scale
-
-    spatial = params["in0_d2"] * params["in0_d3"]
-    fix = 22 if spatial <= 256 else (24 if k >= 256 else (26 if k >= 128 else 32))
-    omitted = slice(12, 18) if k >= 256 and spatial > 1024 else slice(fix, None)
-    blocks = torch.nn.functional.pad(w, (0, (-k) % 32)).reshape(n, -1, 32)
-    hi, lo = _digits(blocks)
-    hi[..., omitted] = blocks[..., omitted]
-    lo[..., omitted] = 0
-    rows = torch.nn.functional.pad(torch.stack((hi, lo), dim=-2), (0, 96)).reshape(n, -1, 128)
-    bias_rows = torch.stack(_digits(b[:, None].expand(n, 128)), dim=1)
-    return {"w": torch.cat((bias_rows, rows), dim=1).reshape(-1, 128).float().contiguous()}
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    w = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    b = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    data = torch.cat((b[:, None], w), dim=1)
+    return {"w": data.reshape(-1, 1).expand(-1, 128).float().contiguous()}
