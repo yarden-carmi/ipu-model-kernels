@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e1"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
@@ -67,11 +67,12 @@ max = 64
 default = 64
 
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2 // 2"
-period = "in0_d2 // 2"
+pack = "1 + (128 // in0_d3 - 1) * (1 - min(1, in0_d2 % (128 // in0_d3)))"
+rows = "numel // (in0_d3 * pack)"
+period = "inner // (in0_d3 * pack)"
 last_row = "period - 1"
 penultimate_row = "period - 2"
-tail = "ds(64)"
+tail = "ds(out0_d3)"
 
 [inputs.in0]
 shape = ["rows", 128]
