@@ -9,6 +9,7 @@ default = "relu"
 
 [params.numel]
 type = "int"
+min = 256
 default = 16384
 
 [params.in0_d1]
