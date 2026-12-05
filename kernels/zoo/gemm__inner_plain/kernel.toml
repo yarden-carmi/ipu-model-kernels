@@ -2,73 +2,28 @@
 op = "gemm"
 formats = ["e2", "e3"]
 
-[params.bias]
-type = "bool"
-default = true
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 192
-[params.m]
-type = "int"
-min = 1
-max = 16384
-default = 256
-[params.n]
-type = "int"
-min = 1
-max = 16384
-default = 576
-[params.in0_d0]
-type = "int"
-min = 1
-max = 16384
-default = 4
-[params.in0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 64
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 192
-[params.out0_d0]
-type = "int"
-min = 1
-max = 16384
-default = 4
-[params.out0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 576
+[params]
+bias = {type = "bool", default = true}
+k = {type = "int", min = 129, max = 512, default = 144}
+m = {type = "int", min = 1, max = 65536, default = 256}
+n = {type = "int", min = 1, max = 65536, default = 432}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+in0_d1 = {type = "int", min = 128, max = 65536, multiple_of = 128, default = 256}
+in0_d2 = {type = "int", min = 129, max = 512, default = 144}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+out0_d1 = {type = "int", min = 128, max = 65536, multiple_of = 128, default = 256}
+out0_d2 = {type = "int", min = 1, max = 65536, default = 432}
 
 [derived]
-chunks = "ceil(k / 128)"
-wstep = "chunks + 1 - min(1, (k - 1) // 512)"
-istep = "ceil(in0_d2 / 128)"
-span_limit = "2 * 65536 + ((out0_d1 - 1) % 128) * istep"
-rewind = "n * ceil(out0_d1 / 128) - 1"
+chunks = "ceil(in0_d2 / 128)"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * chunks", 128]
 [inputs.w]
-shape = ["n * wstep", 128]
-range = [-1, 1]
+shape = ["n * chunks", 128]
 [inputs.b]
-shape = ["n + 1", 128]
-range = [-1, 1]
+shape = ["n", 128]
 when = "bias"
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
@@ -76,17 +31,13 @@ shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-rewind = "CR7"
+b = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
 full = "CR8"
-tail = "CR9"
-istep = "CR10"
-in0_d0 = "CR11"
-in0_d1 = "CR12"
-n = "CR13"
-b = "CR14"
-span_limit = "CR15"
+out0_d0 = "CR13"
+out0_d1 = "CR14"
+out0_d2 = "CR15"
 
 [cases.default]
