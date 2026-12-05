@@ -14,10 +14,9 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 {{ cr.pairheads }}.L ;;
 unpack_a:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 LR6 ; SET LR9 LR7 ; SET LR10 LR6 ;;
-    SET LR11 LR7 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 LR6 ; SET LR9 LR7 ;;
 {% for i in range((m+7)//8) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; {% if i %}ADDBI LRD8 8 ; ADDBI LRD10 8 ;{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; {% if i %}ADDBI LRD8 8 ; ADDBI LRD10 8 ;{% else %}SET LR10 LR6 ; SET LR11 LR7 ;{% endif %} ;;
 {% endfor %}
     ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.a }} LR2 ; SET LR8 LR6 ; SET LR9 LR7 ;;
     INC LR2 1 ; SET LR10 LR6 ; SET LR11 LR7 ;;
@@ -33,10 +32,10 @@ unpack_a:
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR4 CR0 ; SET LR5 {{ cr.pairheads }}.H ;;
 head:
-    SET LR8 CR0 ;;
+    SET LR8 CR0 ; SET LR6 CR0 ;;
+    DEC LR6 1 ;;
 row:
-    SET LR7 LR1 ; SET LR9 CR0 ; SET LR12 {{ cr.lasts }}.L ;;
-    DEC LR9 1 ; LD.MULT R0 LR7 {{ cr.a }} ;;
+    SET LR7 LR1 ; SET LR9 LR6 ; SET LR12 {{ cr.lasts }}.L ; LD.MULT R0 LR1 {{ cr.a }} ;;
 gather:
     MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.outpartial }}.H ; INC LR7 1 ; INC LR9 1 ; DEC LR12 1 ; LD.MULT R0 LR7 {{ cr.a }} ; BNE LR12 CR1 gather ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.outpartial }}.H ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
