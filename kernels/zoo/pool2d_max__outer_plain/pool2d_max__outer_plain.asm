@@ -54,28 +54,48 @@ horizontal_store:
 {% if top %}
     BLT.S LR2 LR12 {{ label }} ;;
 {% else %}
-    BEQ LR2 LR13 full_store ;;
     BLT.S LR2 LR15 {{ label }} ;;
 {% endif %}
 {% endmacro %}
-    LD.MULT R0 LR0 {{ cr.horizontal }} ; SET LR2 LR0 ; SET LR12 LR0 ; SET LR13 LR0 ;;
-    SET LR9 CR1 ; DEC LR2 1 ; INC LR12 3 ;;
-    LD.MULT R1 LR9 {{ cr.horizontal }} ; INC LR13 127 ; SET LR15 {{ cr.in0_d1 }} ;;
-    DEC LR15 1 ; SET LR10 {{ cr.in0_d1 }} ;;
-    DEC LR10 5 ;;
+{# Duplicate the two rows in the cyclic register to allow shifts across the
+   128-lane boundary. Two three-tap passes form the nine-element window. #}
+{% macro load_pair(base) %}
+    SET LR5 CR0 ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    INC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    DEC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+    INC LR5 1 ; INC LR6 128 ;;
+    LD.MULT.CYCLIC LR5 {{ base }} LR6 ;;
+{% endmacro %}
+{% macro vector_max(center, shift) %}
+    SET LR6 CR0 ;;
+    INC LR6 {{ center - shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ;;
+    INC LR6 {{ shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    INC LR6 {{ shift }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% endmacro %}
+{{ load_pair(cr.horizontal) }}
+{{ vector_max(256, 1) }}
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR0 ;;
+{{ vector_max(128, 1) }}
+    SET LR9 CR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR9 ;;
+{{ load_pair(cr.vertical) }}
+    LD.MULT R0 LR0 {{ cr.horizontal }} ; SET LR9 CR1 ;;
+    LD.MULT R1 LR9 {{ cr.horizontal }} ;;
+{{ vector_max(256, 3) }}
+    SET LR2 LR0 ; SET LR12 LR0 ;;
+    DEC LR2 1 ; INC LR12 3 ;;
 {{ edge('top_edge', true) }}
-    SET LR8 LR0 ;;
-    INC LR8 7 ;;
-    BLT.S LR10 LR13 short_interior ;;
-{{ interior('full_interior', 'LR13') }}
-    BEQ CR0 CR0 full_store ;;
-{{ interior('short_interior', 'LR10') }}
-    BEQ CR0 CR0 bottom_edge ;;
-full_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR14 1 ;;
-    BGE.S LR2 LR10 bottom_edge ;;
-{{ interior('tail_interior', 'LR10') }}
+{{ vector_max(128, 3) }}
+    SET LR2 {{ cr.in0_d1 }} ; SET LR15 {{ cr.in0_d1 }} ;;
+    DEC LR2 5 ; DEC LR15 1 ;;
 {{ edge('bottom_edge', false) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
     INC LR1 1 ; INC LR14 1 ;;

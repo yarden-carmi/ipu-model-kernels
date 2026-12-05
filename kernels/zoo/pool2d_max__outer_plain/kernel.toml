@@ -9,7 +9,7 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 129
+min = 132
 max = 256
 default = 224
 [params.w]
@@ -43,7 +43,7 @@ max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 129
+min = 132
 max = 256
 default = 224
 [params.in0_d2]
@@ -58,7 +58,7 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 129
+min = 132
 max = 256
 default = 224
 [params.out0_d2]
@@ -74,6 +74,8 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [scratch.horizontal]
 shape = [2, 128]
+[scratch.vertical]
+shape = [2, 128]
 [derived]
 valid = "ds(128)"
 one = "ds(1)"
@@ -84,6 +86,7 @@ out0 = "CR3"
 in0_d2 = "CR4"
 in0_d1 = "CR6"
 horizontal = "CR7"
+vertical = "CR8"
 tail = "CR9"
 one = "CR10"
 valid = "CR13"
