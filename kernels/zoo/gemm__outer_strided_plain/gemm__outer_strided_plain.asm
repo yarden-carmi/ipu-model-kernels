@@ -1,48 +1,50 @@
-{# LR2/LR3/LR7/LR13 traverse the physical row, d2, d3 and scalar lane. #}
-{% macro load(slot) -%}
-LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1
+{# Replay the merged input cursor for each output tile. LR1 is its row,
+   LR2 its lane, LR3 and LR4 count down d3 and d2 respectively. #}
+{% macro load(slot) %}LD.MULT.CYCLIC LR6 {{ cr.w }} {{ slot }} ; INC LR6 1{% endmacro %}
+{% macro mac(slot, scalar, first=false) %}
+    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
 {%- endmacro %}
 {% macro dot(scalar, first=false) %}
-{% if not first %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% endif %}
-    {{ load('LR0') }} ;;
-{% for i in range(4) %}
-    MULT.RC.VE {{ 'LR0' if i % 2 == 0 else 'LR1' }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ (cr.qf_w if first else cr.qf_in0) }}.L ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if not loop.last %} ; {{ load('LR1' if i % 2 == 0 else 'LR0') }}{% endif %} ;;
-{% endfor %}
+    {{ load('LR0') }}{% if not first %} ; DEC LR3 1 ; ADD LR1 LR1 {{ cr.chunks }}{% endif %} ;;
+    {{ mac('LR0', scalar, first) }} ; INC LR6 1{% if not first %} ; DEC LR8 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BNE LR3 CR0 wide_scalar_ready{% endif %} ;;
 {% endmacro %}
 {% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    INC LR7 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    INC LR1 128 ; SET LR8 CR0 ; SET LR11 CR0 ;;
-    SET LR12 CR0 ; SET LR15 CR0 ; DEC LR5 1 ;;
-row:
-    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
-    DEC LR4 1 ;;
-tile:
-    SET LR2 LR8 ; SET LR3 LR11 ; SET LR7 LR12 ;;
-    SET LR13 LR15 ; SET LR9 {{ cr.k }} ;;
-    {{ dot('CR1', first=true) }}
-feature:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR7 1 ; DEC LR9 1 ;;
-    {{ load('LR0') }} ; ADD LR2 LR2 {{ cr.chunks }} ;;
-{% for i in range(4) %}
-    MULT.RC.VE {{ 'LR0' if i % 2 == 0 else 'LR1' }} LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if not loop.last %} ; {{ load('LR1' if i % 2 == 0 else 'LR0') }}{% else %} ; BNE LR7 {{ cr.in0_d3 }} advanced{% endif %} ;;
-{% endfor %}
-    SET LR7 CR0 ; INC LR3 1 ; INC.MODP2 LR13 CR1 7 ;;
-    BEQ LR3 {{ cr.in0_d2 }} next_plane ;;
-    SUB LR2 LR2 LR14 ; BNE LR13 CR0 advanced ;;
-    INC LR2 1 ; B advanced ;;
-next_plane:
-    SET LR3 CR0 ; SET LR13 CR0 ; SUB LR2 LR2 {{ cr.chunk_pad }} ;;
-advanced:
-    BNE LR9 CR0 feature ;;
-    DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
-    {{ store(cr.full) }}
-    B tile ;;
-last_tile:
-    {{ store(cr.tail) }}
-    SET LR8 LR2 ; SET LR11 LR3 ; SET LR12 LR7 ;;
-    SET LR15 LR13 ; DEC LR10 1 ; BNE LR10 CR1 row ;;
+{% set tag = 'wide' %}
+    SET LR0 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 {{ cr.in0_d3 }} ;;
+    INC LR15 128 ; SET LR4 {{ cr.in0_d2 }} ; SET LR14 {{ cr.rows }} ;;
+{{ tag }}_row:
+    SET LR10 LR1 ; SET LR11 LR2 ; SET LR12 LR3 ;;
+    SET LR6 CR0 ; SET LR9 {{ cr.tiles }} ; SET LR13 LR4 ;;
+    DEC LR6 1 ;;
+{{ tag }}_tile:
+    SET LR1 LR10 ; SET LR2 LR11 ; SET LR3 LR12 ;;
+    SET LR8 {{ cr.k }} ; SET LR4 LR13 ;;
+{{ dot('CR1' if bias else 'CR0', true) }}
+{{ tag }}_scalar:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{{ tag }}_scalar_ready:
+{{ dot('LR2') }}
+{{ tag }}_end_group:
+    SET LR3 {{ cr.in0_d3 }} ; DEC LR4 1 ; INC LR2 1 ;;
+    BEQ LR4 CR0 {{ tag }}_next_head ;;
+    SUB LR1 LR1 {{ cr.head_stride }} ;;
+    BNE LR2 LR15 {{ tag }}_next_scalar ;;
+    INC LR1 1 ; SET LR2 CR0 ; B {{ tag }}_next_scalar ;;
+{{ tag }}_next_head:
+    SUB LR1 LR1 {{ cr.chunks }} ; SET LR4 {{ cr.in0_d2 }} ;;
+    INC LR1 1 ; SET LR2 CR0 ;;
+{{ tag }}_next_scalar:
+    BNE LR8 CR0 {{ tag }}_scalar ;;
+    DEC LR9 1 ;;
+    BEQ LR9 CR0 {{ tag }}_last_tile ;;
+{{ store(cr.full) }}
+    B {{ tag }}_tile ;;
+{{ tag }}_last_tile:
+{{ store(cr.tail) }}
+    DEC LR14 1 ;;
+    BNE LR14 CR0 {{ tag }}_row ;;
     HALT ;;
