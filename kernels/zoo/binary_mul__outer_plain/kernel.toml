@@ -11,61 +11,46 @@ choices = ["mul"]
 default = "mul"
 [params.inner]
 type = "int"
-default = 576
+default = 16
 [params.numel]
 type = "int"
-default = 28224
+default = 50176
 [params.in0_d0]
 type = "int"
 default = 1
 [params.in0_d1]
 type = "int"
-default = 576
+default = 16
 [params.in0_d2]
 type = "int"
-default = 7
+default = 56
 [params.in0_d3]
 type = "int"
-default = 7
-[params.in1_d0]
-type = "int"
-default = 1
-[params.in1_d1]
-type = "int"
-default = 576
-[params.in1_d2]
-type = "int"
-default = 1
-[params.in1_d3]
-type = "int"
-default = 1
-[params.out0_d0]
-type = "int"
-default = 1
-[params.out0_d1]
-type = "int"
-default = 576
-[params.out0_d2]
-type = "int"
-default = 7
-[params.out0_d3]
-type = "int"
-default = 7
+default = 56
 [derived]
 blocks = "(in0_d1 + 127) // 128"
 rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
-last = "rows - 1"
-full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
-spatial_limit = "in0_d0 * in0_d2 * in0_d3 - 2"
+pack = "min(in0_d2, 128 // in0_d3)"
+plane = "ceil(in0_d2 / pack)"
+width = "pack * in0_d3"
+last_width = "(in0_d2 - (plane - 1) * pack) * in0_d3"
+full = "ds(width)"
+tail = "ds(last_width)"
+tile_ds = "ds(64)"
+seq_low = "50462976"
+seq_high = "117835012"
+step_low = "403703808"
+step_high = "942680096"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["(in1_d1 + 127) // 128", 128]
+shape = ["blocks", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["in0_d0 * in0_d1 * plane", 128]
+[scratch.tile]
+shape = ["ceil(width / 8)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -74,7 +59,11 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 full = "CR8"
-last = "CR9"
-tail = "CR10"
-spatial_limit = "CR11"
+tail = "CR9"
+tile = "CR10"
+tile_ds = "CR11"
+seq_low = "CR12"
+seq_high = "CR13"
+step_low = "CR14"
+step_high = "CR15"
 [cases.default]
