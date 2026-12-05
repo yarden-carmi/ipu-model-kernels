@@ -15,8 +15,9 @@ channel_{{ y }}_{{ x }}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR10 ;;
     MULT.RC.VE LR10 LR13 0 LR10 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; INC LR14 1 ;;
 {% else %}
-{% for i in range(16) %}
-    MULT.RC.VE LR10 LR13 0 LR10 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; INC LR13 1 ; INC LR14 1 {% if i < 15 %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR10{% endif %} ;;
+{% set unroll = 32 if cin % 32 == 0 else 16 %}
+{% for i in range(unroll) %}
+    MULT.RC.VE LR10 LR13 0 LR10 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; INC LR13 1 ; INC LR14 1 {% if i + 1 < unroll %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR10{% endif %} ;;
 {% endfor %}
 {% endif %}
     BGE.S LR14 {{ cr.in0_d1 }} end_{{ y }}_{{ x }} ;;
