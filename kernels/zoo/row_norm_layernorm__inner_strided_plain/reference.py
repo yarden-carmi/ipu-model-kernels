@@ -57,20 +57,6 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     channels = params["channels"]
-    if channels <= 256 and params["rows"] % 8 == 0 and channels % 16 == 0 and params["in0_d0"] == 4:
-        def split_small(t, mantissa=5):
-            residual = t.reshape(-1, 128)
-            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
-            part = torch.round(residual / step) * step
-            return torch.cat((part, residual - part))
-        def affine_small(t, scale=1, mantissa=5):
-            p = torch.nn.functional.pad(t.flatten() * scale, (0, 256 - channels))
-            return split_small(p, mantissa)
-        return {"gamma": affine_small(module.weight, channels**0.5, 6),
-                "beta": affine_small(module.bias),
-                "scalars": split_small(torch.full((128,), 1 / channels)),
-                "epsilon": torch.full((1, 128), params["eps"] * channels)}
     def split(tensor):
         residual = tensor.reshape(-1, 128)
         parts = []
@@ -84,4 +70,5 @@ def fold(module, **params):
     def affine(tensor):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "scalars": torch.cat((split(torch.full((128,), 1 / channels)), torch.full((1, 128), params["eps"]), torch.ones((1, 128))))}
+            "crow": split(torch.full((128,), 1 / channels)),
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
