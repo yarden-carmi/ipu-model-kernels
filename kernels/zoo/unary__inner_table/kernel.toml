@@ -61,7 +61,7 @@ shape = [1, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-lut = "CR4"
+lut = { register = "CR4", offset = -1 }
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 input_active = "CR8"
