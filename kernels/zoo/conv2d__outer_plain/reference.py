@@ -49,21 +49,35 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 16, 16])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 256, 7, 7])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight
+    weight = module.op0_weight.to(torch.float64)
+    conv_bias = getattr(module, "op0_bias", None)
+    bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
+        bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
+        weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    chunks = (cin + 127) // 128
-    taps = weight.permute(0, 2, 3, 1).contiguous()
-    taps = torch.nn.functional.pad(taps, (0, chunks * 128 - cin))
-    rows = taps.reshape(cout, kh * kw * chunks, 128)
-    if params.get("bias"):
-        seed = module.bias.reshape(cout, 1, 1).expand(-1, 1, 128)
-    else:
-        seed = weight.new_zeros((cout, 1, 128))
-    return {"weights": torch.cat((seed, rows), dim=1).reshape(-1, 128)}
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
+    bias = weight.new_zeros(blocks * 128)
+    bias[:cout] = bias_value
+    rows[:, 0] = bias.reshape(blocks, 128)
+    import numpy as np
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
