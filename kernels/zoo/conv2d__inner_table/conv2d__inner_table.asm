@@ -124,13 +124,13 @@ dw_valid_{{ ky }}:
  {% if stride == 1 %}
  SET LR13 LR10 ;;
  {{ adjust('LR13', ky) }}
- INC LR13 1 ;;
- LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
- {% for kx in range(kw) %}
- SET LR13 LR1 ;;
- {{ adjust('LR13', kx - padding) }}
- MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ;;
- MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
+  INC LR13 1 ;;
+  LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
+  SET LR13 LR1 ;;
+  {{ adjust('LR13', -padding - 1) }}
+  {% for kx in range(kw) %}
+  MULT.RC.VE LR13 LR14 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ;;
+  MULT.RC.VE LR13 LR3 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; INC LR3 1 ;;
  {% endfor %}
  {% else %}
  SET LR13 LR12 ;;
@@ -183,8 +183,8 @@ dw_pack_full:
 dw_pack_row:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
 dw_pack_pixel:
- SET LR10 CR0 ;;
- DEC LR10 1 ;;
+  SET LR10 CR0 ;;
+  DEC LR10 1 ;;
  SET LR4 {{ cr.plane }} ;;
  ADD LR4 LR4 LR12 ;;
  INC LR4 1 ;;
@@ -196,8 +196,8 @@ dw_pack_pixel:
  INC LR2 128 ;;
  LD.MULT R0 LR4 {{ cr.shifted }} ; INC LR4 {{ out0_d2 }} ;;
 dw_pack_channel:
- MULT.EE LR11 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ cr.ds128 }}.H ; LD.MULT R1 LR3 {{ cr.shifted }} ; INC LR3 {{ out0_d2 }} ; INC LR10 1 ;;
- MULT.EE LR2 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM LR10 {{ cr.ds128 }}.H ; LD.MULT R0 LR4 {{ cr.shifted }} ; INC LR4 {{ out0_d2 }} ; BLT.S LR10 LR8 dw_pack_channel ;;
+  MULT.EE LR11 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ cr.ds128 }}.H ; LD.MULT R1 LR3 {{ cr.shifted }} ; INC LR3 {{ out0_d2 }} ; INC LR10 1 ;;
+  MULT.EE LR2 CR1 0 LR14 {{ ds }} {{ qi }} ; AGG.SUM LR10 {{ cr.ds128 }}.H ; LD.MULT R0 LR4 {{ cr.shifted }} ; INC LR4 {{ out0_d2 }} ; BLT.S LR10 LR8 dw_pack_channel ;;
  {% else %}
 dw_pack_channel:
  LD.MULT R0 LR4 {{ cr.shifted }} ;;
