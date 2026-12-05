@@ -1,83 +1,105 @@
 [kernel]
 op = "gemm"
 formats = ["e1", "e2"]
-[params.bias]
-type = "bool"
-default = true
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
+[params.bias]
+type = "bool"
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 32
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 2147483647
+default = 50176
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 1829
+max = 4096
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65535
+default = 224
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65535
+default = 224
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 224
+
 [derived]
-ichunks = "ceil(in0_d2 / 128)"
-ochunks = "ceil(n / 128)"
-start = "(in0_d1 - m) * ichunks"
-full = "ds(128)"
-tail = "ds(n - (ochunks - 1) * 128)"
-final_limit = "(k - 1) % 128 - 2"
+tiles = "ceil(in0_d3 / 128)"
+out_tiles = "ceil(out0_d3 / 128)"
+batch_stride = "in0_d2 * in0_d1 * tiles"
+input_channel_stride = "in0_d2 * tiles"
+tile_or_pair_span = "tiles"
+chunks = "ceil(k / 128)"
+dot_path = "(1 - min(1, in0_d0 - 1)) * (1 - min(1, in0_d2 - 1)) * (1 - min(1, in0_d3 - 1)) * (1 - min(1, k // 128))"
+coeff_rows = "dot_path * (2 * n + 2) + (1 - dot_path) * 2 * n * (1 + chunks + min(1, tiles - 1) * (k - chunks))"
+full_ds = "ds(128)"
+tail_ds = "ds(out0_d3 - (out_tiles - 1) * 128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ichunks", 128]
-[inputs.coeff]
-shape = ["ochunks * (k + 2)", 128]
+shape = ["in0_d0 * batch_stride", 128]
+[inputs.w]
+shape = ["coeff_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * out_tiles", 128]
+[scratch.packed]
+shape = [1, 128]
+
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-start = "CR9"
-ichunks = "CR10"
-ochunks = "CR11"
-m = "CR12"
-k = "CR13"
-final_limit = "CR14"
+full_ds = "CR7"
+tile_or_pair_span = "CR8"
+in0_d2 = "CR9"
+batch_stride = "CR10"
+n = "CR11"
+out0_d0 = "CR12"
+packed = "CR13"
+tail_ds = "CR15"
+input_channel_stride = "LR10"
+
 [cases.default]
