@@ -54,7 +54,6 @@ default = 1
 [derived]
 cb = "ceil(in0_d1 / 128)"
 cbm1 = "ceil(in0_d1 / 128) - 1"
-cbm2 = "ceil(in0_d1 / 128) - 2"
 nm1 = "n - 1"
 nm2 = "max(0, n - 2)"
 # Encode the reciprocal as an unsigned E1 MULT scalar with its own exponent.
@@ -79,7 +78,7 @@ cb = "CR8"
 cbm1 = "CR9"
 valid = "CR15"
 lastv = "CR14"
-cbm2 = "CR11"
+nm1 = "CR11"
 nm2 = "CR12"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
