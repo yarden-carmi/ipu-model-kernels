@@ -78,7 +78,7 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
-def fold(module, **params):
+def old_fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -213,7 +213,6 @@ def fold(module, **params):
         panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
         panels = panels.reshape(w.shape[0], -1, 128)
     bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
-
     def split(rows, high_precision=False):
         _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(e.double() - 5)
@@ -229,7 +228,6 @@ def fold(module, **params):
             high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
             part = torch.where(skip, high, part)
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
-
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
