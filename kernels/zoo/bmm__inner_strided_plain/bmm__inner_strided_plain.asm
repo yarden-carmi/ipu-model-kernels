@@ -1,43 +1,43 @@
-{% macro mac(slot, scalar, first=false) -%}
-    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{# A query's reduction axis is contiguous. Hold it in R0 and stream keys
+   one load ahead through the cyclic register. The final prefetch is still
+   in bounds: this heads view reads the middle third of the key storage. #}
+{% macro mac(first=false, repeat=false) -%}
+    MULT.RC.VE LR15 LR11 0 LR15 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR15 ; ADD LR9 LR9 {{ cr.stride }}.H ; INC LR11 1 ; DEC LR8 1 ; {% if repeat %}BNE LR8 CR1 reduce{% else %}BEQ LR8 CR1 store{% endif %} ;;
 {%- endmacro %}
-{% macro rows(tag, ds) %}
-{{ tag }}:
-    {{ mac('LR11','LR2',true) }} SET LR10 LR6 ; SET LR13 LR2 ;;
-    {{ mac('LR14','LR13') }} LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR10 LR10 {{ cr.heads }}.H ; INC LR13 1 ; SET LR12 {{ cr.cols }}.H ;;
-{{ tag }}_reduce:
-    {{ mac('LR0','LR13') }} LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR10 LR10 {{ cr.heads }}.H ; INC LR13 1 ; DEC LR12 1 ; BLT.S CR1 LR12 {{ tag }}_reduce ;;
-    {{ mac('LR0','LR13') }} LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR10 LR10 {{ cr.heads }}.H ; INC LR13 1 ; BEQ LR8 CR1 {{ tag }}_last ;;
-    {{ mac('LR0','LR15') }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.{{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; ADD LR9 LR9 {{ cr.heads }}.H ; ADD LR7 LR7 {{ cr.rowsteps }}.L ; DEC LR8 1 ; LD.MULT R0 LR7 {{ cr.in0 }} ; B {{ tag }} ;;
-{{ tag }}_last:
-    {{ mac('LR0','LR15') }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.{{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; ADD LR9 LR9 {{ cr.heads }}.H ; B tile_done ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.heads }}.L ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR11 CR0 ; SET LR14 CR0 ;;
-    INC LR11 128 ; INC LR14 128 ;;
-    INC LR14 128 ;;
+    SET LR0 CR0 ; SET LR15 CR0 ; SET LR3 {{ cr.b }} ;;
+    SUB LR2 LR15 CR1 ;;
+group:
+    SET LR4 {{ cr.heads_lanes }}.L ; SET LR7 LR0 ;;
 head:
-    SET LR6 LR4 ; ADD LR15 LR2 {{ cr.dotds }}.H ;;
-    DEC LR15 1 ;;
+    SET LR5 LR7 ; SET LR6 {{ cr.k_m }}.H ;;
+row:
+    SET LR12 CR0 ; {% if in0_d3 <= 128 %}LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
 tile:
-    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR11 ; SET LR8 {{ cr.rows }}.L ; SET LR7 LR1 ; SUB LR9 LR5 {{ cr.heads }}.H ;;
-    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; ADD LR6 LR6 {{ cr.heads }}.H ;;
-    LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR12 LR4 {{ cr.heads }}.H ;;
-    ADD LR12 LR12 {{ cr.heads }}.H ;;
-    DEC LR12 1 ;;
-    BLT.S LR6 LR12 full_rows ;;
-    B tail_rows ;;
-    {{ rows('full_rows', 'L') }}
-    {{ rows('tail_rows', 'H') }}
-tile_done:
-    INC LR5 1 ; SUB LR6 LR6 {{ cr.heads }}.H ;;
-    INC LR6 1 ;;
-    ADD LR12 LR4 {{ cr.heads }}.H ;;
-    BLT.S LR6 LR12 tile ;;
-    SET LR5 LR9 ; DEC LR3 1 ; BEQ LR3 CR1 done ;;
-    INC LR5 1 ; ADD LR2 LR2 {{ cr.dotds }}.H ; ADD LR4 LR4 {{ cr.rows }}.H ;;
-    BLT.S LR2 LR11 head ;;
-    SET LR2 CR0 ; INC LR1 1 ; B head ;;
+    ADD LR9 LR1 LR12 ; SET LR8 {{ cr.k_m }}.L ; SUB LR11 LR15 CR1 ;;
+    {% if in0_d3 > 128 %} SET LR10 LR5 ; LD.MULT R0 LR10 {{ cr.in0 }} ;; {% endif %}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR15 ;;
+    {{ mac(true) }}
+{% if in0_d3 <= 128 %}
+reduce:
+    {{ mac(repeat=true) }}
+{% else %}
+    {% for i in range(15) %}{{ mac() }}{% endfor %}
+block:
+    {% for i in range(16) %}{{ mac() }}{% endfor %}
+    INC LR11 1 ;;
+    BLT.S LR11 {{ cr.heads_lanes }}.H next_block ;;
+    INC LR10 1 ; SUB LR11 LR15 CR1 ; LD.MULT R0 LR10 {{ cr.in0 }} ; B block ;;
+next_block:
+    DEC LR11 1 ; B block ;;
+{% endif %}
+store:
+    INC LR12 1 ;;
+    BEQ LR12 {{ cr.tile_chunks }}.L tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B tile ;;
+tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; ADD LR5 LR5 {{ cr.stride }}.L ; DEC LR6 1 ; BNE LR6 CR1 row ;;
+    SUB LR1 LR9 LR12 ; DEC LR3 1 ; BEQ LR3 CR1 done ;;
+    INC LR1 1 ; ADD LR7 LR7 {{ cr.tile_chunks }}.H ; DEC LR4 1 ; BNE LR4 CR1 head ;;
+    ADD LR1 LR1 LR14 ; ADD LR0 LR0 LR13 ; B group ;;
 done:
     HALT ;;
