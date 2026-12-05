@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
@@ -8,69 +8,75 @@ default = true
 [params.k]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 65536
+multiple_of = 32
+default = 256
 [params.m]
 type = "int"
-min = 128
+min = 1
 max = 65536
-multiple_of = 128
-default = 256
+default = 512
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 96
+max = 65536
+default = 256
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 65536
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 512
 [params.in0_d2]
 type = "int"
-min = 128
-max = 16384
-multiple_of = 128
-default = 384
+min = 1
+max = 65536
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 65536
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 96
+max = 65536
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 16
-[params.out0_d3]
-type = "int"
-choices = [1, 2, 4, 8, 16, 32, 64, 128]
-default = 16
-
+default = 256
 [derived]
-pitch = "m // 128"
+tiles = "ceil(n / 128)"
+# Match the eight-token ASM dispatch using shape arithmetic. That path unrolls
+# both output tiles and uses CR7 for the packed destination bytes [0,16,32,48].
+octet = "1 // (1 + max(k - 512, 512 - k) + max(n - 256, 256 - n) + out0_d1 % 8 + max(0, 128 - in0_d2))"
+tile_arg = "octet * 807407616 + (1 - octet) * tiles"
 full = "ds(128)"
-width = "128"
-batch_stride = "k * pitch"
+tail = "ds((n - 1) % 128 + 1)"
+rows = "out0_d0 * out0_d1"
+lanes = "min(in0_d2, 128)"
+stride = "512 // min(in0_d2, 128)"
+batchstep = "in0_d1 * ceil(in0_d2 / 128)"
+batches = "out0_d0"
+batchrows = "out0_d1"
+pair_indices = "16777216 + octet * 33685760"
+kblocks = "k // 32"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * (in0_d2 // 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.w]
-shape = ["1 + n * 3 * (1 + ceil(k / 128))", 128]
-range = [-1, 1]
+shape = ["tiles * (k + 1) + 1", 128]
+[scratch.gathered]
+# 32 strips plus one row for a joined 128-feature segment.
+shape = [33, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / (128 // out0_d3))", 128]
+shape = ["rows * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -78,12 +84,19 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-n = "CR7"
+tile_arg = "CR7"
 full = "CR8"
-pitch = "CR10"
-out0_d0 = "CR11"
-k = "CR13"
-width = "CR14"
-batch_stride = "CR15"
+tail = "CR9"
+lanes = "CR10"
+batchrows = "CR11"
+pair_indices = "CR12"
+stride = "CR13"
+batchstep = "CR14"
+gathered = "CR15"
+batches = "LR7"
+kblocks = "LR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
