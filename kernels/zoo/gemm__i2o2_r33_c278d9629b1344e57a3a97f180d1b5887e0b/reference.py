@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 257, 384])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -62,6 +72,10 @@ def fold(module, **params):
     data = torch.cat((b[:, None], w), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    if 2 <= n < 128 and k <= 512 and int(params['m']) > 1:
+        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
+        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
     if not (k == 1536 and int(params["m"]) == 257):
         return {"w": rows.reshape(-1, 128).float().contiguous()}
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
