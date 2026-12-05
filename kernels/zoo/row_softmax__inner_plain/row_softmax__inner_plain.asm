@@ -48,11 +48,8 @@
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
 {% macro exp_store(ds, load='', first_load='', second_load='', third_load='') %}
-{# Two dyadic terms approximate log2(e)/2 with relative error below 5e-5. #}
-{% for index in ['LR0','LR13'] %}
-    MULT.RC.VV {{ index }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST {{ first_load }}{% else %} {{ third_load }}{% endif %} ;;
-    MULT.RC.VE {{ index }} LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }}{% else %} {{ second_load }}{% endif %} ;;
-{% endfor %}
+    MULT.VE LR0 {{ cr.half_log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST {{ first_load }} ;;
+    MULT.EE LR13 {{ cr.half_log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }} ;;
 {% endmacro %}
 {% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
 {% macro store(ds, slot, extra='', fmt=root) %}
@@ -66,24 +63,25 @@ dispatch_single:
 generic_row:
 {% set label = 'generic' %}
     SUB LR4 LR2 CR1 ; ADD LR9 LR2 LR7 ; SET LR15 CR0 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR1 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR1 ; DEC LR15 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BEQ LR4 LR9 {{ label }}_max_tail ;;
 {{ label }}_max_next:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR4 LR9 {{ label }}_max_next ;;
 {{ label }}_max_tail:
-    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; LD.LUT 0 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
     ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; SUB LR4 LR2 CR1 ; SUB LR3 LR0 CR1 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; DEC LR15 1 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ;;
     LD.MULT R1 LR1 {{ cr.tmp }} ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
     LD.LUT 1 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ;;
 {# The first chunk installs the rest of the exp2 table while forming its exponent. #}
 {% set exp_next = '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR5 ' ~ label ~ '_exp_loop' %}
 {% macro exp_lut_segment(i) %}; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR15 ; INC LR15 1{% endmacro %}
-{{ exp_store(full, exp_next, exp_lut_segment(2), exp_lut_segment(3), exp_lut_segment(4)) }}
-    B {{ label }}_exp_tail ;;
+    LD.LUT 2 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
+    LD.LUT 3 {{ cr.lut_exp2 }} LR15 ; INC LR15 1 ;;
+{% set exp_first_next = '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BEQ LR3 LR5 ' ~ label ~ '_exp_tail' %}
+{{ exp_store(full, exp_first_next, exp_lut_segment(4)) }}
 {{ label }}_exp_loop:
 {{ exp_store(full, exp_next) }}
 {{ label }}_exp_tail:
