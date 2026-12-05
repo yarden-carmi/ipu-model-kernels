@@ -1,7 +1,7 @@
 {% macro vec(idx='LR0') %}MULT.RC.VE {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L{% endmacro %}
 {% macro store(base, ptr, ds=cr.full, qf=cr.qf_in0, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }}.L {{ qf }}.L {{ base }} {{ ptr }}{% endmacro %}
 {% macro output(base=cr.out0) %}{{ store(base, 'LR15', cr.full if base == cr.out0 and in0_d1 == 128 and in0_d3 <= 128 else cr.pair_valid, cr.qf_in0 if base != cr.out0 else cr.qf_out0, 'identity' if base != cr.out0 else act_out0 | default('identity')) }}{% endmacro %}
-{% if in0_d1 == 64 and out0_d3 == 56 %}
+{% if in0_d0 == 1 and in0_d1 == 64 and in0_d3 <= 128 and out0_d3 == 56 %}
 {# A half-row rotation on even channels lets a cyclic window join two
    channels before decimation. The right half uses the next pair around
    the channel ring; undo its one-channel rotation at the final store. #}
@@ -83,7 +83,6 @@
     SET LR0 CR0 ; SET LR3 {{ cr.slot128 }} ; SET LR13 CR0 ;;
     ADD LR4 LR3 LR3 ; SET LR6 CR0 ; SET LR15 CR0 ;;
     ADD LR5 LR4 LR3 ; INC LR6 64 ; DEC LR15 1 ;;
-    ADD LR8 LR4 LR6 ;;
 fast_line:
     ADD LR7 LR6 CR1 ; ADD LR8 LR4 LR6 ; SET LR1 LR13 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ;;
     LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR3 ; ADD LR2 LR13 CR1 ; ADD LR9 LR8 CR1 ; SET LR10 CR0 ;;
@@ -268,9 +267,9 @@ fallback_no_wrap:
 {% if in0_d3 > 128 %}
     DEC LR6 1 ;;
 {% endif %}
-    ADD LR6 LR6 {{ cr.row_step }} ; INC LR10 1 ;;
     ADD LR6 LR6 {{ cr.row_step }} ;;
-    BLT.S LR10 {{ cr.out0_d2 }} fallback_y ;;
+    ADD LR6 LR6 {{ cr.row_step }} ;;
+    INC LR10 1 ; BLT.S LR10 {{ cr.height_last }} fallback_y ;;
     ADD LR13 LR13 {{ cr.batch_rows }} ; BLT.S LR15 {{ cr.output_rows }} fallback_batch ;;
     HALT ;;
 {% endif %}
