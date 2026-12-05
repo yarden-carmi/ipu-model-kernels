@@ -49,24 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    return {"out0": _out(op0, [1, 32, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight
-    cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    return {"weights": rows}
+    weight = module.weight.detach()
+    channels = weight.shape[0]
+    bias = module.bias.detach() if params["bias"] else weight.new_zeros(channels)
+    rows = [bias.reshape(channels, 1).expand(-1, 128)]
+    for x in range(3):
+        for panel in weight[..., x].split(42, dim=1):
+            taps = panel.reshape(channels, -1)
+            rows.append(torch.nn.functional.pad(taps, (0, 128 - taps.shape[1])))
+    h = params["in0_d2"]
+    edge = weight.new_zeros((1, 128))
+    edge[:, :h - 1] = 1
+    return {"weights": torch.cat((torch.stack(rows, dim=1).reshape(-1, 128), edge))}
