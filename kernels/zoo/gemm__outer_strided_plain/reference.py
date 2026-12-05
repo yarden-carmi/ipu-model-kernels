@@ -49,21 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 32], [16384, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 64])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).float()
-    bias = module.bias.detach().reshape(n).float() if params["bias"] else weight.new_zeros(n)
-    groups = 512 // k
-    rows = weight.new_zeros(n, groups, 5, 128)
-    for q in range(groups):
-        for j in range(k):
-            pos = q + j * groups
-            rows[:, q, pos // 128, pos % 128] = weight[:, j]
-        rows[:, q, 4, 0] = bias
-    return {"w": torch.cat((weight.new_ones(1, 128), rows.reshape(-1, 128)))}
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1).T
+    return {"w": torch.nn.functional.pad(data, (0, (-n) % 128)).reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).contiguous()}
