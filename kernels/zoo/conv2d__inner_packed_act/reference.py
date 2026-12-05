@@ -185,10 +185,7 @@ def fold(module, **params):
         for ky in (-1, 0, 1):
             for kx in (-1, 0, 1):
                 horizontal = active & (x + kx >= 0) & (x + kx < width)
-                if pack > 1:
-                    local = (lanes // width + ky >= 0) & (lanes // width + ky < pack)
-                else:
-                    local = (lanes + kx >= 0) & (lanes + kx < 128)
+                local = ((lanes // width + ky >= 0) & (lanes // width + ky < pack)) if pack > 1 else ((lanes + kx >= 0) & (lanes + kx < 128))
                 spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
                 if dense:
                     local = torch.ones_like(horizontal)
@@ -213,7 +210,6 @@ def fold(module, **params):
         panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
         panels = panels.reshape(w.shape[0], -1, 128)
     bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
-
     def split(rows, high_precision=False):
         _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(e.double() - 5)
@@ -229,7 +225,6 @@ def fold(module, **params):
             high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
             part = torch.where(skip, high, part)
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
-
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
