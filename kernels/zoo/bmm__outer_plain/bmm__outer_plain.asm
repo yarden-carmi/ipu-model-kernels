@@ -1,48 +1,48 @@
-{# Accumulate directly on M lanes in the handed output layout.
-   Each MAC can prefetch the next B row; the intervening word loads A. #}
-{% macro product(first, prefetch, loop=false) %}
-    MULT.RC.VE LR12 LR5 0 LR12 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
-    {%- if prefetch %} ; ADD LR9 LR9 {{ cr.bc }} ; LD.MULT R0 LR9 {{ cr.in1 }}
-    {%- else %} ; ADD LR11 LR11 {{ cr.chunks }} ; B store_chunk
-    {%- endif %}{% if loop %} ; B reduce{% endif %} ;;
+{# LR0 is zero. LR8/LR5 walk the packed B columns across heads.
+   LR13 is the first A row for the current head, and LR9 is the output cursor. #}
+{% macro mac(first, prefetch=false) %}
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds_rows }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% if prefetch %} ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; ADD LR10 LR10 {{ cr.a_stride }}{% endif %}
 {% endmacro %}
 {% macro store(half) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_rows }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
-    SET LR12 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR13 CR0 ; SET LR4 CR1 ;;
 group:
-    SET LR2 LR1 ; SET LR5 CR0 ; SET LR4 {{ cr.out0_d1 }} ;;
+    SET LR2 CR0 ; SET LR5 CR0 ;;
 head:
-    SET LR8 {{ cr.n }} ;;
+    SET LR3 CR0 ;;
 column:
-    SET LR10 CR0 ; SET LR15 {{ cr.chunks }} ;;
-chunk:
-    ADD LR11 LR7 LR10 ; SET LR9 LR2 ; SET LR14 {{ cr.k }} ;;
-    LD.MULT R0 LR9 {{ cr.in1 }} ; DEC LR14 1 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR12 ; BEQ LR14 CR0 single ;;
-    {{ product(true, true) }}
+    SET LR6 CR0 ; SET LR7 LR13 ;;
+tile:
+    SET LR10 LR7 ; SET LR11 LR8 ; SET LR12 {{ cr.k }} ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; DEC LR12 1 ; BEQ LR12 LR4 first_last ;;
+{# Consume the current A row while fetching the next. B uses the separate load word. #}
+    {{ mac(true, true) }} ;;
 reduce:
-    ADD LR11 LR11 {{ cr.chunks }} ; LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR12 ; DEC LR14 1 ; BEQ LR14 CR1 drain ;;
-    {{ product(false, true, true) }}
-drain:
-    {{ product(false, false) }}
-single:
-    {{ product(true, false) }}
-store_chunk:
-    DEC LR15 1 ;;
-    BEQ LR15 CR0 tail ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ; ADD LR11 LR11 {{ cr.b_stride }} ; DEC LR12 1 ; BEQ LR12 LR4 last ;;
+    {{ mac(false, true) }} ; B reduce ;;
+first_last:
+    {{ mac(true) }} ; B reduced ;;
+last:
+    {{ mac(false) }} ;;
+reduced:
+    INC LR6 1 ;;
+    BGE.S LR6 {{ cr.tiles }} tail ;;
     {{ store('L') }}
-    INC LR10 1 ; INC LR0 1 ; B chunk ;;
+    INC LR7 1 ; INC LR9 1 ; B tile ;;
 tail:
     {{ store('H') }}
-    INC.MODP2 LR5 CR1 7 ; DEC LR8 1 ; INC LR0 1 ;;
-    BNE LR5 CR0 same_row ;;
-    INC LR2 1 ;;
-same_row:
-    BNE LR8 CR0 column ;;
-    SUB LR7 LR11 LR10 ; DEC LR4 1 ;;
-    BNE LR4 CR0 head ;;
-    ADD LR1 LR1 {{ cr.bgroup }} ; DEC LR3 1 ;;
-    BNE LR3 CR0 group ;;
+    INC LR9 1 ; INC LR3 1 ;;
+    INC.MODP2 LR5 CR1 7 ;;
+    BNZ LR5 same_chunk ;;
+    INC LR8 1 ;;
+same_chunk:
+    BLT.S LR3 {{ cr.n }} column ;;
+    ADD LR13 LR13 {{ cr.tiles }} ; INC LR2 1 ;;
+    BLT.S LR2 {{ cr.b }} head ;;
+    ADD LR13 LR13 {{ cr.a_skip }} ; INC LR1 1 ;;
+    SET LR8 LR11 ;;
+    INC LR8 1 ; BLT.S LR1 LR15 group ;;
     HALT ;;
