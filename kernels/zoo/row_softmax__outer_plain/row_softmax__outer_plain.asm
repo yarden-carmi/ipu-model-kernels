@@ -53,8 +53,11 @@ count_{{ slot }}:
 {% endfor %}
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
-    SET LR8 {{ cr.K }} ; SET LR2 CR0 ;;
+    SET LR8 {{ cr.KP }}.L ; SET LR2 CR0 ;;
     DEC LR8 1 ; SUB LR10 LR15 CR1 ;;
+{# LR2 is the column's first row (column-major over (h, chunk), chunks
+   innermost). LR9 is the end of the current batch (b) block. #}
+    SET LR9 {{ cr.KP }}.H ;;
 
 {# Combine staggered exp2 quantizations in a wide accumulator. Phase zero
    arrives prefetched. The final speculative preload lands on the already
@@ -76,20 +79,20 @@ count_{{ slot }}:
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; SET LR6 LR5 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
 {% for phase in range(3) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; ADD LR6 LR6 LR15{% if loop.first %} ; INC LR5 1{% if next_label %} ; LD.MULT R1 LR14 {{ cr.tmp }}{% endif %}{% elif loop.last and next_label %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }} ; SET LR7 LR14 ; BLT.S LR5 LR10 {{ next_label }}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; ADD LR6 LR6 LR15{% if loop.first %} ; INC LR5 1{% if next_label %} ; LD.MULT R1 LR14 {{ cr.tmp }}{% endif %}{% elif loop.last and next_label %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.KP }}.H ; SET LR7 LR14 ; BLT.S LR5 LR10 {{ next_label }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
-{# One softmax per active lane; successive columns are K memory rows apart. #}
+{# One softmax per active lane; successive rows of a column are HK memory rows apart. #}
 {% macro tile(tag,ds) %}
 {{ lut(cr.lut_exp2) }}
 {{ imm('LR1',11) }}
-    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ; ADD LR9 LR2 LR3 ;;
-    SET LR4 LR9 ; SET LR5 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
+    SET LR4 LR2 ; SET LR5 CR0 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR10 CR0 {{ tag }}_max_single ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 2 ; BEQ LR10 CR1 {{ tag }}_max_last ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.KP }}.H ; INC LR5 2 ; BEQ LR10 CR1 {{ tag }}_max_last ;;
 {{ tag }}_max:
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 1 ; BLT.S LR5 LR10 {{ tag }}_max ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.KP }}.H ; INC LR5 1 ; BLT.S LR5 LR10 {{ tag }}_max ;;
 {{ tag }}_max_last:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; B {{ tag }}_max_done ;;
 {{ tag }}_max_single:
@@ -101,7 +104,7 @@ count_{{ slot }}:
     MULT.VE LR13 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR0 ;;
     SET LR12 LR11 ;;
     INC LR12 128 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ; SET LR4 LR9 ; SET LR5 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ; SET LR4 LR2 ; SET LR5 CR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR13 ;;
 {{ imm('LR14',5) }}
 {{ imm('LR1',12) }}
@@ -137,7 +140,7 @@ count_{{ slot }}:
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR12 ;;
-    SUB LR4 LR9 {{ cr.K }} ; SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
+    SUB LR4 LR2 {{ cr.KP }}.H ; SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
 {{ tag }}_out:
 {{ weights(ds,true) }}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
@@ -147,16 +150,23 @@ count_{{ slot }}:
     MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
     MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
     MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.K }} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
+    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.KP }}.H ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
 {% endmacro %}
+{# Columns run in order (h, chunk): the full chunks of a column group first,
+   then its last chunk. LR2 steps one column at a time; at the end of a batch
+   block it jumps over the block's rows. #}
 batch:
     SET LR3 CR0 ; BEQ LR8 CR0 tail_tile ;;
 full_tile:
 {{ tile('full',full) }}
-    INC LR3 1 ;;
+    INC LR2 1 ; INC LR3 1 ;;
     BLT.S LR3 LR8 full_tile ;;
 tail_tile:
 {{ tile('tail',tail) }}
-    ADD LR2 LR2 {{ cr.row_group }} ;;
+    INC LR2 1 ;;
+    BLT.S LR2 LR9 batch ;;
+{# Next batch block: its first column is (b+1) * n * H * K. #}
+    ADD LR2 LR2 {{ cr.rg }} ; ADD LR9 LR9 {{ cr.rg }} ;;
+    ADD LR9 LR9 {{ cr.KP }}.H ;;
     BLT.S LR2 {{ cr.M }} batch ;;
     HALT ;;
