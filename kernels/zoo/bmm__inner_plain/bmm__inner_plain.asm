@@ -1,23 +1,26 @@
-{# Keep the two queries in cyclic slots, streaming one RHS row for both
-   products. Each K chunk accumulates into the same packed output lanes. #}
 {% macro dot(slot, lane, half, first) %}
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} {{ lane }} {{ cr.widths }}.{{ half }}
 {%- endmacro %}
-
 {% macro columns(tag, half, first) %}
 {{ tag }}:
     SET LR7 CR0 ; SET LR8 {{ cr.n }} ; SET LR9 LR12 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
     DEC LR7 1 ; DEC LR8 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR10 ;;
-    LD.MULT R0 LR9 {{ cr.rhs_start }} ; BEQ LR7 LR15 {{ tag }}_last ;;
+    LD.MULT R0 LR9 {{ cr.rhs_start }} ; BEQ LR8 {{ cr.out_width }}.H {{ tag }}_unrolled ;;
+    BEQ LR7 LR15 {{ tag }}_last ;;
 {{ tag }}_loop:
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ;;
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.strides }}.H ; BLT.S LR7 LR15 {{ tag }}_loop ;;
+    B {{ tag }}_last ;;
+{{ tag }}_unrolled:
+{% for i in range(31) %}
+    {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ;;
+    {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.strides }}.H ;;
+{% endfor %}
 {{ tag }}_last:
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ; INC LR5 1 ; INC LR12 1 ;;
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; INC LR13 1 ;
     {% if half == 'L' %} DEC LR11 1 ; B more_dispatch {% else %} B store {% endif %} ;;
 {% endmacro %}
-
     INC LR10 128 ;;
 group:
     SET LR2 LR1 ; SET LR3 {{ cr.rows_heads }}.H ;;
