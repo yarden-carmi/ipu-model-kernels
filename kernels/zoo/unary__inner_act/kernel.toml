@@ -1,6 +1,6 @@
 [kernel]
 op = "unary_builtin__binary_mul_scalar"
-formats = ["e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.act_s0]
 type = "str"
