@@ -56,27 +56,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack 12-bit tile codes in two radix-64 planes."""
+    """Pack bias and weights in output-tile order."""
     weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
+    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
+    if 128 % params['in0_d3'] == 0 and k in (256, 384, 512) and n % 128 == 0:
+        biases = bias.reshape(-1, 1, 128)
+        vectors = weight.reshape(n // 128, k, 128)
+        return {'w': torch.cat((biases, vectors), dim=1).reshape(-1, 128).float()}
     rows = torch.cat((bias[None], weight.T), dim=0)
     rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-
-    def encode(v):
-        exp = torch.frexp(v.abs().amax(dim=-1, keepdim=True))[1]
-        code = torch.ldexp(v.abs(), 12 - exp).round().long().clamp(max=4095)
-        return torch.stack([torch.ldexp(((code >> shift) & 63) * v.sign(), exp + shift - 12)
-                            for shift in (6, 0)], dim=-2)
-
-    d3 = params["in0_d3"]
-    if k % 128 == 0 and 128 % d3 == 0:
-        # Tile, then chunk, then output channel, then radix plane.
-        dot = rows[:, 1:].reshape(-1, k // 128, 128, 128).transpose(-1, -2)
-        packed = torch.cat((encode(rows[:, 0]), encode(dot).reshape(rows.shape[0], -1, 128)), dim=1)
-        # The load paired with the last multiply reads one row ahead.
-        packed = torch.nn.functional.pad(packed.reshape(-1, 128), (0, 0, 0, 1))
-    else:
-        packed = encode(rows)
-    return {"w": packed.reshape(-1, 128).float()}
+    return {'w': rows.reshape(-1, 128).float()}

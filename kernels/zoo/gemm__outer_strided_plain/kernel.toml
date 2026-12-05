@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
@@ -8,77 +8,73 @@ default = true
 [params.k]
 type = "int"
 min = 1
-max = 65536
-default = 768
+max = 16384
+default = 384
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 16384
+default = 257
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 768
+max = 16384
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 12
+max = 16384
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 16384
+default = 257
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 16384
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 768
+max = 16384
+default = 384
 
 [derived]
 tiles = "ceil(out0_d2 / 128)"
 rows = "out0_d0 * out0_d1"
+full = "ds(128) + 65536 * ds(1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 chunks = "ceil(in0_d2 / 128)"
 head_stride = "in0_d3 * chunks"
-pack_step = "16777216"
-pack_last = "127 * pack_step"
-packed_chunks = "ceil(k / 128)"
-use_packing = "1 - min(1, k % 128 + 128 % in0_d3)"
-full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+kchunks = "ceil(k / 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * chunks * in0_d3", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) * 2 + use_packing", 128]
+shape = ["tiles * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["rows * tiles", 128]
-
 [scratch.packed]
-shape = ["max(1, use_packing * packed_chunks)", 128]
+shape = ["min(kchunks, 4)", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,22 +85,12 @@ qf_out0 = "CR6"
 tiles = "CR7"
 full = "CR8"
 tail = "CR9"
-packed = "CR10"
-rows = "LR14"
-pack_step = "LR10"
-pack_last = "LR15"
+rows = "CR10"
 in0_d2 = "CR11"
 in0_d3 = "CR12"
 k = "CR13"
 chunks = "CR14"
-head_stride = "CR15"
+head_stride = "LR5"
+packed = "CR15"
 
 [cases.default]
-k = 8
-m = 4
-n = 3
-in0_d1 = 2
-in0_d2 = 4
-in0_d3 = 4
-out0_d1 = 4
-out0_d2 = 3

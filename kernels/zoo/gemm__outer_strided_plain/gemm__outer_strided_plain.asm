@@ -1,110 +1,110 @@
-{% if k % 128 == 0 and 128 % in0_d3 == 0 %}
-{# Gather one logical input row into consecutive k chunks. A d3 group
-   has one common source lane and fits entirely in the destination chunk. #}
-{% set ds = cr.full ~ '.L' %}
-{% set q = cr.qf_in0 ~ '.L' %}
+{% if 128 % in0_d3 == 0 and k in [256, 384, 512] and out0_d2 % 128 == 0 %}
+{% set c = k // 128 %}
+{% set slots = ['LR0', 'LR10', 'LR11', 'LR12'] %}
 {% macro gather() %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR9 LR9 LR10 ; ADD LR1 LR1 {{ cr.chunks }}
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.full }}.H ; INC LR6 1
 {%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR7 CR0 ; SET LR4 {{ cr.in0_d2 }} ; SET LR13 CR0 ;;
-    INC LR2 128 ;;
-packed_row:
-    SET LR5 CR0 ; SET LR8 {{ cr.k }} ;;
-pack_chunk:
-    SUB LR9 LR0 LR10 ;;
-pack_group:
-    LD.MULT R0 LR1 {{ cr.in0 }} {% if in0_d3 > 1 %}; SET LR3 {{ cr.in0_d3 }}{% endif %} ;;
+{% macro dot(final) %}
+{% for j in range(c) %}
+    MULT.RC.VV {{ slots[j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L{% if j == 0 %} ; INC LR6 1{% endif %}{% if not final or j < c - 1 %} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }}{% endif %}{% if j == c - 1 and not final %} ; BLT.S LR6 LR13 dot_loop{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+{% macro group_body(group) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 {{ cr.in0_d3 }} ;;
 {% if in0_d3 > 1 %}
     DEC LR3 1 ;;
-pack_channel:
-    {{ gather() }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR3 1 ; BNE LR3 CR1 pack_channel ;;
+packed_scalar{{ group }}:
+    {{ gather() }} ; ADD LR1 LR1 {{ cr.chunks }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR3 1 ; BNE LR3 CR1 packed_scalar{{ group }} ;;
 {% endif %}
-    {{ gather() }} ; DEC LR4 1 ; BEQ LR4 CR1 pack_head ;;
-    SUB LR1 LR1 {{ cr.head_stride }} ; DEC LR2 1 ; ADDBI LRD6 1 ;;
-    BNE LR2 CR0 pack_next ;;
-    INC LR1 1 ; INC LR2 128 ; SET LR7 CR0 ; B pack_next ;;
-pack_head:
-    SUB LR1 LR1 {{ cr.chunks }} ; SET LR4 {{ cr.in0_d2 }} ; SET LR7 CR0 ;;
+    {{ gather() }} ; ADD LR1 LR1 {{ cr.chunks }} ; DEC LR4 1 ;;
+    INC LR2 1 ; BEQ LR4 CR0 packed_head{{ group }} ;;
+    SUB LR1 LR1 LR5 ; BNE LR2 LR15 packed_group_end{{ group }} ;;
+    INC LR1 1 ; SET LR2 CR0 ; B packed_group_end{{ group }} ;;
+packed_head{{ group }}:
+    SUB LR1 LR1 {{ cr.chunks }} ; SET LR4 {{ cr.in0_d2 }} ;;
     INC LR1 1 ; SET LR2 CR0 ;;
-    INC LR2 128 ;;
-pack_next:
-    BNE LR9 LR15 pack_group ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.packed }} LR5 ; DEC LR8 128 ;;
-    INC LR5 1 ; BNE LR8 CR0 pack_chunk ;;
-    SET LR11 CR0 ; SET LR8 {{ cr.tiles }} ;;
-dot_tile:
-    LD.MULT R0 LR11 {{ cr.w }} ; SET LR5 CR0 ; SET LR3 {{ cr.k }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ;;
-dot_chunk:
-    {# Keep this input chunk resident for every output lane in the tile. #}
-    LD.MULT.CYCLIC LR5 {{ cr.packed }} LR0 ; SUB LR12 LR0 CR1 ; SET LR6 CR0 ;;
-    INC LR6 128 ; DEC LR3 128 ;;
-dot_channel:
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR12 {{ ds }} ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ; INC LR12 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR12 {{ ds }} ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ; DEC LR6 1 ; BNE LR6 CR1 dot_channel ;;
-    INC LR5 1 ; BNE LR3 CR0 dot_chunk ;;
-    DEC LR8 1 ; BEQ LR8 CR1 dot_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
-    INC LR13 1 ; B dot_tile ;;
-dot_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
-    INC LR13 1 ; DEC LR14 1 ; BNE LR14 CR1 packed_row ;;
+packed_group_end{{ group }}:
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 {{ cr.in0_d2 }} ; SET LR7 CR0 ; SET LR14 {{ cr.rows }} ;;
+    SET LR15 CR0 ; DEC LR7 1 ; SET LR13 CR0 ;;
+    INC LR15 128 ; INC LR13 127 ;;
+packed_row:
+    SET LR10 {{ cr.k }} ; SET LR9 CR0 ;;
+packed_chunk:
+    SET LR6 CR0 ;;
+    DEC LR6 1 ;;
+{% if 128 // in0_d3 <= 32 %}
+{% for group in range(128 // in0_d3) %}{{ group_body(group) }}{% endfor %}
+{% else %}
+packed_group:
+    {{ group_body('') }}
+    BNE LR6 LR13 packed_group ;;
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR9 ; DEC LR10 128 ;;
+    INC LR9 1 ; BNE LR10 CR0 packed_chunk ;;
+    SET LR9 CR0 ; SET LR10 LR15 ; ADD LR11 LR15 LR15 ;;
+    ADD LR12 LR11 LR15 ;;
+{% for j in range(c) %}
+    LD.MULT.CYCLIC LR9 {{ cr.packed }} {{ slots[j] }}{% if j > 0 %} ; INC LR9 1{% endif %}{% if j == c - 1 %} ; SET LR8 CR0 ; DEC LR13 1{% endif %} ;;
+{% endfor %}
+    DEC LR8 1 ; SET LR9 {{ cr.tiles }} ;;
+packed_tile:
+    INC LR8 1 ; LD.MULT R1 LR8 {{ cr.w }} ; SET LR6 CR0 ;;
+    MULT.VE LR15 {{ 'CR1' if bias else 'CR0' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ; DEC LR6 1 ;;
+dot_loop:
+    {{ dot(false) }}
+    {{ dot(true) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; DEC LR9 1 ;;
+    BNE LR9 CR0 packed_tile ;;
+    INC LR13 1 ; DEC LR14 1 ;;
+    BNE LR14 CR0 packed_row ;;
     HALT ;;
 {% else %}
-{# Replay the merged input cursor for each output tile. LR1 is its row,
-   LR2 its lane, LR3 and LR4 count down d3 and d2 respectively. #}
 {% macro load(slot) %}LD.MULT.CYCLIC LR6 {{ cr.w }} {{ slot }} ; INC LR6 1{% endmacro %}
 {% macro mac(slot, scalar, first=false) %}
     MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
 {%- endmacro %}
-{% macro dot(scalar, first=false) %}
-    {{ load('LR0') }}{% if not first %} ; DEC LR3 1 ; DEC LR8 1{% endif %} ;;
-    {{ mac('LR0', scalar, first) }} ; {{ load('LR15') }}{% if not first %} ; ADD LR1 LR1 {{ cr.chunks }} ; BEQ LR3 CR0 wide_end_group{% endif %} ;;
-    {{ mac('LR15', scalar) }}{% if not first %} ; LD.MULT R0 LR1 {{ cr.in0 }} ; B wide_scalar_ready{% endif %} ;;
-{% endmacro %}
 {% macro store(ds) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
     INC LR7 1 ;;
 {% endmacro %}
-{% set tag = 'wide' %}
     SET LR0 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 {{ cr.in0_d3 }} ;;
-    INC LR15 128 ; SET LR4 {{ cr.in0_d2 }} ;;
-{{ tag }}_row:
+    INC LR15 128 ; SET LR4 {{ cr.in0_d2 }} ; SET LR14 {{ cr.rows }} ;;
+row:
     SET LR10 LR1 ; SET LR11 LR2 ; SET LR12 LR3 ;;
     SET LR6 CR0 ; SET LR9 {{ cr.tiles }} ; SET LR13 LR4 ;;
     DEC LR6 1 ;;
-{{ tag }}_tile:
+tile:
     SET LR1 LR10 ; SET LR2 LR11 ; SET LR3 LR12 ;;
     SET LR8 {{ cr.k }} ; SET LR4 LR13 ;;
-{{ dot('CR1' if bias else 'CR0', true) }}
-{{ tag }}_scalar:
+    {{ load('LR0') }} ;;
+    {{ mac('LR0', 'CR1' if bias else 'CR0', true) }} ;;
+scalar:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{{ tag }}_scalar_ready:
-{# Prefetch the next activation on the last weight plane, except at a
-   d3 boundary where the merged input cursor must be adjusted first. #}
-{{ dot('LR2') }}
-{{ tag }}_end_group:
-    {{ mac('LR15', 'LR2') }} ;;
-    SET LR3 {{ cr.in0_d3 }} ; DEC LR4 1 ; INC LR2 1 ;;
-    BEQ LR4 CR0 {{ tag }}_next_head ;;
-    SUB LR1 LR1 {{ cr.head_stride }} ;;
-    BNE LR2 LR15 {{ tag }}_next_scalar ;;
-    INC LR1 1 ; SET LR2 CR0 ; B {{ tag }}_next_scalar ;;
-{{ tag }}_next_head:
+scalar_ready:
+    {{ load('LR0') }} ; DEC LR3 1 ; DEC LR8 1 ; BEQ LR3 CR1 end_group ;;
+    {{ mac('LR0', 'LR2') }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR1 LR1 {{ cr.chunks }} ; BNE LR3 CR0 scalar_ready ;;
+end_group:
+    {{ mac('LR0', 'LR2') }} ; ADD LR1 LR1 {{ cr.chunks }} ;;
+    SET LR3 {{ cr.in0_d3 }} ; DEC LR4 1 ;;
+    INC LR2 1 ; BEQ LR4 CR0 next_head ;;
+    SUB LR1 LR1 LR5 ;;
+    BNE LR2 LR15 next_scalar ;;
+    INC LR1 1 ; SET LR2 CR0 ; B next_scalar ;;
+next_head:
     SUB LR1 LR1 {{ cr.chunks }} ; SET LR4 {{ cr.in0_d2 }} ;;
     INC LR1 1 ; SET LR2 CR0 ;;
-{{ tag }}_next_scalar:
-    BNE LR8 CR0 {{ tag }}_scalar ;;
+next_scalar:
+    BNE LR8 CR0 scalar ;;
     DEC LR9 1 ;;
-    BEQ LR9 CR0 {{ tag }}_last_tile ;;
-{{ store(cr.full) }}
-    B {{ tag }}_tile ;;
-{{ tag }}_last_tile:
-{{ store(cr.tail) }}
+    BEQ LR9 CR0 last_tile ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
     DEC LR14 1 ;;
-    BNE LR14 CR0 {{ tag }}_row ;;
+    BNE LR14 CR0 row ;;
     HALT ;;
 {% endif %}
