@@ -1,89 +1,71 @@
-{% macro weight() %}LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1{% endmacro %}
-{% macro output() %}ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% endmacro %}
-{% macro bias() %}
-    {{ weight() }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ weight() }} ;;
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    SET LR15 {{ cr.out0_d0 }} ; DEC LR5 1 ;;
-{% if in0_d2 == 1 and in0_d3 == 1 %}
-{% macro scalar(load_next) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if load_next %}; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1{% endif %} ;;
-{%- endmacro %}
-scalar_batch:
-    SUB LR11 LR0 CR1 ;;
-{% if blocks > 1 %}
-    SET LR6 CR0 ;;
-    INC LR6 {{ blocks - 1 }} ;;
-scalar_block:
-{% endif %}
-    SUB LR4 LR8 CR1 ; SET LR7 CR0 ;;
-    {{ bias() }}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ;;
-{% if k > 32 %}
-    INC LR7 {{ k - 2 }} ;;
-scalar_reduce:
-    {{ weight() }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; DEC LR7 1 ; BNE LR7 CR0 scalar_reduce ;;
-    {{ weight() }} ;;
-    {{ scalar(false) }}
+{% macro coef() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0{% endmacro %}
+{% macro mac() %}INC LR7 1 ; MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
+{% macro store(ds) %}INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endmacro %}
+{% if k == 384 and n == 384 %}
+    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR10 125 ; DEC LR11 1 ; INC LR13 127 ;;
+    SET LR2 LR11 ;;
+row_fast:
+    SET LR4 LR11 ;;
+{% for t in range(3) %}
+    {{ coef() }} ; SET LR6 LR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ;;
+{% for p in range(3) %}
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ;;
+panel_fast_{{ t }}_{{ p }}:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 panel_fast_{{ t }}_{{ p }} ;;
+{% if p < 2 %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ;;
 {% else %}
-{% for i in range(k) %}
-    {{ weight() }} ;;
-    {{ scalar(not loop.last) }}
+    {{ mac() }} ;;
+{% endif %}
 {% endfor %}
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.packed }} LR0 ; SET LR2 CR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.packed }} LR0 ;;
-{% macro scatter(count) %}
-{% for j in range(count) %}
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; {{ output() }} {% if not loop.first %}; INC LR2 16{% endif %} ;;
+    {{ store(cr.full) }} ;;
 {% endfor %}
-{%- endmacro %}
-{% if blocks > 1 %}
-    BEQ LR6 CR0 scalar_tail ;;
-    {{ scatter(8) }}
-    DEC LR6 1 ; B scalar_block ;;
-scalar_tail:
-{% endif %}
-    {{ scatter((n - 1) % 8 + 1) }}
-    ADD LR8 LR8 {{ cr.batch_stride }} ; DEC LR15 1 ; BNE LR15 CR1 scalar_batch ;;
-{% else %}
-{% macro broadcast() %}LD.MULT R0 LR11 {{ cr.w }} ; INC LR11 1{% endmacro %}
-{% macro next_pixel() %}LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.channel_stride }}{% endmacro %}
-{% macro spatial_mac() %}MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
-spatial_batch:
-    SUB LR9 LR0 CR1 ; SET LR6 {{ cr.n }} ;;
-spatial_channel:
-    SET LR12 LR8 ; SET LR13 {{ cr.in0_d2 }} ;;
-spatial_row:
-    SET LR7 {{ cr.tile_or_pair_span }} ;;
-spatial_tile:
-    SET LR11 LR9 ; SUB LR4 LR12 {{ cr.channel_stride }} ; SET LR14 CR0 ;;
-    {{ bias() }}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ next_pixel() }} ;;
-    {{ broadcast() }} {% if k > 32 %}; INC LR14 {{ k - 1 }}{% endif %} ;;
-{% macro spatial_step(last) %}
-    {{ spatial_mac() }} ; {{ broadcast() }} ;;
-    {{ spatial_mac() }} {% if not last %}; {{ next_pixel() }}{% endif %} ;;
-    {% if not last %}{{ broadcast() }} {% if k > 32 %}; DEC LR14 1 ; BNE LR14 CR1 spatial_reduce{% endif %} ;;{% endif %}
-{%- endmacro %}
-{% if k > 32 %}
-spatial_reduce:
-    {{ spatial_step(false) }}
-    {{ spatial_step(true) }}
-{% else %}
-{% for i in range(k) %}{{ spatial_step(loop.last) }}{% endfor %}
-{% endif %}
-{% if tiles > 1 %}
-    BNE LR7 CR1 spatial_full ;;
-{% endif %}
-    {{ output() }} ; INC LR12 1 ; DEC LR13 1 ; BNE LR13 CR1 spatial_row ;;
-    SET LR9 LR11 ; DEC LR6 1 ; BNE LR6 CR1 spatial_channel ;;
-    ADD LR8 LR8 {{ cr.batch_stride }} ; DEC LR15 1 ; BNE LR15 CR1 spatial_batch ;;
-{% endif %}
+    ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ; BLT.S CR1 LR3 row_fast ;;
     HALT ;;
-{% if (in0_d2 > 1 or in0_d3 > 1) and tiles > 1 %}
-spatial_full:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ; DEC LR7 1 ; B spatial_tile ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    INC LR9 128 ; INC LR10 125 ; DEC LR11 1 ;;
+    SET LR2 LR11 ; SET LR12 {{ cr.final_limit }} ; SET LR13 CR0 ;;
+    INC LR13 127 ;;
+row:
+    SET LR4 LR11 ; SET LR5 {{ cr.ochunks }} ;;
+tile:
+    {{ coef() }} ; SET LR6 LR1 ; SET LR8 {{ cr.k }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ;;
+{% if k == 384 %}
+{% for p in range(3) %}
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ;;
+panel_{{ p }}:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 panel_{{ p }} ;;
+{% if p < 2 %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ;;
+{% else %}
+    {{ mac() }} ; BEQ LR5 CR1 last_tile ;;
+{% endif %}
+{% endfor %}
+{% else %}
+panel:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ; BLT.S LR9 LR8 full_panel ;;
+    B final_panel ;;
+full_panel:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 full_panel ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ; DEC LR8 128 ; B panel ;;
+{% if (k - 1) % 128 + 1 > 1 %}
+final_panel:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR12 final_panel ;;
+{% else %}
+final_panel:
+{% endif %}
+    {{ mac() }} ; BEQ LR5 CR1 last_tile ;;
+{% endif %}
+    {{ store(cr.full) }} ; DEC LR5 1 ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }} ; ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ; BLT.S CR1 LR3 row ;;
+    HALT ;;
 {% endif %}
