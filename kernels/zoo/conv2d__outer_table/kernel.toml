@@ -23,10 +23,10 @@ out0_d2 = {type="int", min=1, max=4096, default=1500}
 ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d1 / 128)"
 weight_block = "2 + kw * cin"
+pair_path = "(2-stride) * max(0, 1-max(kw-3, 3-kw)) * max(0, 1-max(padding-1, 1-padding)) * max(0, 2-ic) * (1-out0_d2%2) * min(1, oc-1)"
 ds128 = "ds(128)"
-window_jump = "(in0_d2 + 2 * padding - kw) * ic"
-row_last = "in0_d2 * ic - 2"
-row_jump = "stride * (in0_d2 + 2 * padding - out0_d2) * ic"
+window_jump = "in0_d2-1"
+row_last = "oc"
 lpix = "(padding + stride - 1) // stride"
 rfirst = "min((in0_d2 - kw + padding) // stride + 1, out0_d2)"
 rpix = "out0_d2 - rfirst"
@@ -46,7 +46,7 @@ shape = ["(lrows + rrows) * ic", 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "oc", 128]
 [scratch.epilogue]
-shape = [2, 128]
+shape = ["10 + pair_path * 2 * cin", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -59,7 +59,6 @@ qf_out0 = "CR9"
 ds128 = "CR10"
 row_last = "CR11"
 window_jump = "CR12"
-row_jump = "CR13"
 weight_block = "CR14"
 epilogue = "CR15"
 [golden]
