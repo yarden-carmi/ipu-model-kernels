@@ -3,6 +3,7 @@
 {% set sq = cr.store ~ '.H' %}
 {% set width = in0_d3 %}
 {% set packed = width * (128 // width) %}
+{% set digits = 3 %}
 
 {# Advance one logical scanline within the packed input. #}
 {% macro next_row(phase, row, tag) %}
@@ -21,21 +22,19 @@
 zero_{{ ky }}:
     LD.MULT.CYCLIC LR0 {{ cr.weights }} LR0 ;;
 loaded_{{ ky }}:
-    SET LR2 LR0 ;;
+    SET LR2 LR0 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
     DEC LR2 1 ;;
 {% for tap in range(6) %}
-    LD.MULT R0 LR10 {{ cr.weights }} ;;
-    MULT.RC.VV LR2 R0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD{{ '.FIRST' if tap == 0 else '' }} ; INC LR10 1 ;;
+    MULT.RC.VV LR2 R{{ tap % 2 }} 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD{{ '.FIRST' if tap == 0 else '' }}{% if tap < 5 or ky == 1 %} ; LD.MULT R{{ 1 - tap % 2 }} LR10 {{ cr.weights }}{% endif %} ; INC LR10 1 ;;
 {% if tap % 2 == 1 and tap < 5 %}    INC LR2 1 ;;{% endif %}
 {% endfor %}
 {% if ky == 1 %}
 {% for digit in range(2) %}
-    LD.MULT R0 LR10 {{ cr.weights }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR10 1 ;;
+    MULT.VE LR{{ 0 if digit == 0 else 2 }} CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD{% if digit == 0 %} ; LD.MULT R1 LR10 {{ cr.weights }} ; SET LR2 {{ cr.bank }}{% endif %} ; INC LR10 1 ;;
 {% endfor %}
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.partial }} LR11 ;;
-{% for digit in range(2) %}
+{% for digit in range(digits - 1) %}
     LD.MULT R0 LR11 {{ cr.partial }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.SUB ; INC LR11 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.partial }} LR11 ;;
 {% endfor %}
@@ -77,12 +76,12 @@ pixel:
 {% endfor %}
     SET LR3 CR0 ; SET LR2 CR0 ;;
     DEC LR3 1 ; DEC LR2 1 ;;
-gather:
     LD.MULT R0 LR3 {{ cr.partial }} ; INC LR3 1 ;;
+gather:
 {% for ky in range(3) %}
-{% for digit in range(3) %}
-{% set bank = (ky * 3 + digit) % 2 %}
-    MULT.EE LR{{ 8 + ky if bank else 7 - ky }} CR1 0 LR0 {{ ds }} {{ sq }} ; AGG.SUM{{ '.FIRST' if ky == 0 and digit == 0 else '' }} LR2 {{ cr.desc }}.H {% if ky != 2 or digit != 2 %}; LD.MULT R{{ 1 - bank }} LR3 {{ cr.partial }} ; INC LR3 1 {% else %}; BLT.S LR2 LR1 gather {% endif %}{% if ky == 0 and digit == 0 %}; INC LR2 1 {% endif %};;
+{% for digit in range(digits) %}
+{% set bank = (ky * digits + digit) % 2 %}
+    MULT.EE LR{{ 8 + ky if bank else 7 - ky }} CR1 0 LR0 {{ ds }} {{ sq }} ; AGG.SUM{{ '.FIRST' if ky == 0 and digit == 0 else '' }} LR2 {{ cr.desc }}.H ; LD.MULT R{{ 0 if ky == 2 and digit == digits - 1 else 1 - bank }} LR3 {{ cr.partial }} ; INC LR3 1 {% if ky == 2 and digit == digits - 1 %}; BLT.S LR2 LR1 gather {% endif %}{% if ky == 0 and digit == 0 %}; INC LR2 1 {% endif %};;
 {% endfor %}
 {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.store }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ; INC LR4 1 ;;
