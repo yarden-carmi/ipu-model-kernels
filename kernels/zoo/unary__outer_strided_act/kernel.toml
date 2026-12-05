@@ -6,45 +6,37 @@ formats = ["e1", "e2"]
 type = "str"
 choices = ["relu"]
 default = "relu"
-
 [params.numel]
 type = "int"
 default = 16384
-
 [params.in0_d0]
 type = "int"
 min = 1
 default = 2
-
 [params.in0_d1]
 type = "int"
 min = 8
 multiple_of = 8
 default = 32
-
 [params.in0_d2]
 type = "int"
 min = 128
 multiple_of = 128
 default = 256
-
 [params.out0_d0]
 type = "int"
 min = 1
 default = 2
-
 [params.out0_d1]
 type = "int"
 min = 128
 multiple_of = 128
 default = 256
-
 [params.out0_d2]
 type = "int"
 min = 8
 multiple_of = 8
 default = 32
-
 [derived]
 in_chunks = "ceil(in0_d1 / 128)"
 batch_step = "in0_d2 * in_chunks"
@@ -55,25 +47,19 @@ last_y = "out0_d2 - 8"
 batch_and_tile = "out0_d0 - 1 + 56 * 65536"
 active = "ds(128) + ds(64) * 65536"
 chunks = "in_chunks + out_chunks * 65536"
-# Signed e1 MULT constants: mantissa zero, biased scales for 2^4 and 2^-4.
 tile_up = "1114112 + 131 * 256"
 tile_down = "1114112 + 123 * 256"
-# Byte lists for ACC.RESHAPE: [0..7] and [0, 8, ..., 56].
 linear_lo = "50462976"
 linear_hi = "117835012"
 stride_lo = "403703808"
 stride_hi = "942680096"
-
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-1.0, 1.0]
-
 [outputs.out0]
 shape = ["out_rows", 128]
-
 [scratch.tiles]
 shape = [16, 128]
-
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -90,5 +76,4 @@ linear_hi = "CR13"
 stride_lo = "CR14"
 stride_hi = "CR15"
 last_y = "LR1"
-
 [cases.default]

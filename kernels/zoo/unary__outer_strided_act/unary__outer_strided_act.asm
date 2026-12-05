@@ -1,19 +1,13 @@
-{# Transpose 8x8 tiles directly from input into scratch, with pixels
-   contiguous inside each channel. Join 16 tiles per output row. Scale up
-   before the scratch store and back down on reload so the decode floor
-   of an all-zero scratch row does not inflate tiny output values. #}
 {% macro transpose_pixel(i) %}
     MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; ADD LR6 LR6 {{ cr.chunks }}.L
     {%- if i != 0 %} ; ADDBI LRD4 1{% endif %}
     {%- if i < 7 %} ; LD.MULT R0 LR6 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ cr.active }}.H {{ cr.qf_out0 }}.L {{ cr.tiles }} LR7{% endif %} ;;
 {% endmacro %}
-
 {% macro join_tile(i) %}
     MULT.VE LR0 {{ cr.tile_down }} 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD2 LRD4 0
     {%- if i != 0 %} ; ADDBI LRD4 8{% endif %}
     {%- if i < 15 %} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.tiles }}{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10{% endif %} ;;
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
     SET LR15 CR0 ;;
 batch:
@@ -25,15 +19,13 @@ pixel_chunk:
     INC.MODP2 LR7 LR0 7 ; SET LR2 {{ cr.linear_lo }} ; SET LR3 {{ cr.linear_hi }} ;;
     ADDB LRD2 LR7 ;;
     SET LR7 CR0 ;;
-tile:
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR4 {{ cr.stride_lo }} ; SET LR5 {{ cr.stride_hi }} ;;
+{% for tile in range(16) %}
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR4 {{ cr.stride_lo }} ; SET LR5 {{ cr.stride_hi }}{% if tile %} ; INC LR7 1{% endif %} ;;
 {% for i in range(8) %}{{ transpose_pixel(i) }}{% endfor %}
-    INC.MODP2 LR7 CR1 4 ;;
-    BNE LR7 CR0 tile ;;
+{% endfor %}
     SET LR8 LR6 ; SET LR6 CR0 ; SET LR10 LR11 ;;
 join_channel:
-    SET LR7 CR0 ; LD.MULT R0 LR7 {{ cr.tiles }} ;;
-    SET LR2 {{ cr.linear_lo }} ; SET LR3 {{ cr.linear_hi }} ;;
+    SET LR7 CR0 ; LD.MULT R0 LR0 {{ cr.tiles }} ; SET LR2 {{ cr.linear_lo }} ; SET LR3 {{ cr.linear_hi }} ;;
     SET LR4 {{ cr.linear_lo }} ; SET LR5 {{ cr.linear_hi }} ; ADDB LRD2 LR6 ;;
 {% for i in range(16) %}{{ join_tile(i) }}{% endfor %}
     ADD LR10 LR10 {{ cr.chunks }}.H ; INC LR6 8 ; BLT.S LR6 {{ cr.batch_and_tile }}.H join_channel ;;
