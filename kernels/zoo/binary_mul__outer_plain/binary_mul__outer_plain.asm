@@ -14,18 +14,10 @@ tail:
     {{ row(cr.ds_pair ~ '.L', cr.attention_top, cr.attention_base, 'LR2', cr.groups, 'group') }}
     HALT ;;
 dense_select:
-    BEQ CR0 CR0 attention ;;
+    BEQ {{ cr.qf_in0 }}.L {{ cr.dispatch }}.H attention ;;
 dense:
-    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'dense') }}
+    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, '', cr.rows, 'dense') }}
     HALT ;;
 attention:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR5 {{ cr.rows }} ;;
-    DEC LR5 1 ; BEQ LR5 CR0 attention_tail ;;
-    DEC LR5 1 ;;
-attention_loop:
-    MULT.VE LR0 {{ cr.attention_top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S LR1 LR5 attention_loop ;;
-attention_tail:
-    MULT.VE LR0 {{ cr.attention_top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, '', cr.rows, 'attention') }}
     HALT ;;
