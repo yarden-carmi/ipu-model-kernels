@@ -72,6 +72,11 @@ last = "rows - 1"
 limit = "rows - 2"
 tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 minusone = "-1"
+one = "ds(1)"
+thirtytwo = "32"
+hundredtwentyeight = "128"
+inputrows = "384"
+four = "4"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -93,5 +98,10 @@ last = "CR8"
 tail = "CR9"
 minusone = "CR10"
 limit = "CR11"
+one = "CR12"
+thirtytwo = "CR13"
+hundredtwentyeight = "CR14"
+inputrows = "LR14"
+four = "LR15"
 
 [cases.default]
