@@ -49,18 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 257, 1536], [394752, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 576])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 257, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
+    """Fold the channel scale, then put output channels on lanes."""
     k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k)
-    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
-    rows = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    biases = b[:, None, None].expand(n, 1, 128)
-    packed = torch.cat((biases, rows), dim=1).reshape(-1, 128).float()
-    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1)).contiguous()}
+    scale = module.op1_lambda1.detach().double().reshape(n)
+    w = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    b = module.op0_bias.detach().double().reshape(n) * scale if params["bias"] else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    def split(block):
+        block = block.float()
+        mag = block.abs()
+        exp = torch.frexp(mag)[1] - 1
+        scale = exp.masked_fill(mag == 0, -126).amax(dim=-1, keepdim=True)
+        step = torch.exp2(torch.maximum(exp - 5, scale - 7).clamp(min=-149).float())
+        high = block.sign() * torch.minimum(torch.floor(mag / step + 0.5) * step,
+                                           torch.exp2(scale.float()) * (63 / 32))
+        return torch.stack((high, block - high), dim=-2).flatten(-3, -2)
+
+    groups = k // 512
+    data = rows[:, 1:1 + 512 * groups].reshape(-1, groups, 512, 128) if groups else None
+    pieces = [rows[:, :1]]
+    if groups:
+        packed = torch.cat((data[:, :, :128], split(data[:, :, 128:192]),
+                            data[:, :, 192:384], split(data[:, :, 384:])), dim=2)
+        pieces.append(packed.flatten(1, 2))
+    pieces.append(rows[:, 1 + 512 * groups:])
+    return {"w": torch.cat(pieces, dim=1).reshape(-1, 128).float().contiguous()}
