@@ -38,6 +38,11 @@ type = "int"
 min = 1
 max = 4096
 default = 384
+[params.in0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -53,19 +58,24 @@ type = "int"
 min = 1
 max = 4096
 default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 1
 [derived]
 ichunks = "ceil(in0_d1 / 128)"
 ochunks = "ceil(n / 128)"
-start_row = "(in0_d1 - m) // 128"
-start_lane = "(in0_d1 - m) % 128"
+start = "0"
 full = "ds(128)"
 tail = "ds(n - (ochunks - 1) * 128)"
+final_limit = "(k - 1) % 128 - 2"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ichunks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ichunks", 128]
 [inputs.coeff]
-shape = ["ochunks * (k + 2)", 128]
+shape = ["ochunks * (k * (1 + 2 * min(1, ceil(33 / k) - 1)) + 2)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
@@ -74,10 +84,10 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-start_row = "CR9"
+start = "CR9"
 ichunks = "CR10"
 ochunks = "CR11"
 m = "CR12"
 k = "CR13"
-start_lane = "CR14"
+final_limit = "CR14"
 [cases.default]
