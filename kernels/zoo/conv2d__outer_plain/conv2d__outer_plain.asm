@@ -1,5 +1,6 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
+{% set dot = cr.full ~ '.H' %}
 {% set chunks = (in0_d1 + 127) // 128 %}
 {% set pack = [8, 128 // out0_d3] | min %}
 {% set whole_tiles = out0_d2 % pack == 0 and out0_d3 <= 64 %}
@@ -7,7 +8,7 @@
 {# One tap and channel chunk at a time. The weight stays resident while
    input rows stream directly into R0 and reduce to packed spatial lanes. #}
 {% macro mac(load=false, control='') %}
-MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{full}} ; INC LR9 1
+MULT.RC.VV LR0 R0 0 LR0 {{dot}} {{qi}} ; AGG.SUM LR9 {{dot}} ; INC LR9 1
 {% if load %}; LD.MULT R0 LR8 {{cr.in0}} ; ADD LR8 LR8 {{cr.steps}}.L{% endif %}
 {{control}} ;;
 {% endmacro %}
@@ -17,7 +18,7 @@ MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{full}} ; INC LR9 1
 {% set left = 1 if dx < 0 else 0 %}
 {% set right = [out0_d3, (in0_d3 - 1 - dx) // stride + 1] | min %}
 {% set width = right - left %}
-{% set start = (left*stride + dx)*chunks %}
+{% set start = (left*stride + dx)*chunks*in0_d3 %}
 {% set bound = cr.bounds ~ ('.H' if dy == -1 else '.L') %}
 SET LR15 CR0 ; LD.MULT.CYCLIC LR4 {{cr.weights}} LR0 ; INC LR4 1 ;;
 chunk_{{tag}}:
@@ -52,7 +53,7 @@ BEQ LR12 CR0 end_chunk_{{tag}} ;;
 row_{{tag}}:
 LD.MULT R0 LR8 {{cr.in0}} ; SET LR8 LR6 ; SET LR9 LR7 ; ADD LR6 LR6 {{cr.steps}}.H ;;
 stream_{{tag}}:
-MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{full}} ; INC LR9 {{out0_d3-width+1}} ; LD.MULT R0 LR8 {{cr.in0}} ; ADD LR8 LR8 {{cr.steps}}.L {% if width > 32 %}; INC LR10 {{width - 3}}{% endif %} ;;
+MULT.RC.VV LR0 R0 0 LR0 {{dot}} {{qi}} ; AGG.SUM LR9 {{dot}} ; INC LR9 {{out0_d3-width+1}} ; LD.MULT R0 LR8 {{cr.in0}} ; ADD LR8 LR8 {{cr.steps}}.L {% if width > 32 %}; INC LR10 {{width - 3}}{% endif %} ;;
 {% if width > 32 %}
 pixels_{{tag}}:
 {{mac(true, '; DEC LR10 1 ; BNE LR10 CR1 pixels_' ~ tag)}}
@@ -62,7 +63,7 @@ pixels_{{tag}}:
 {% endfor %}
 {% endif %}
 {{mac(true, '; DEC LR12 1 ; BEQ LR12 CR1 finish_' ~ tag)}}
-MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{full}} ; INC LR9 1 ; LD.MULT R0 LR8 {{cr.in0}} ; SET LR8 LR6 ; ADD LR6 LR6 {{cr.steps}}.H ; B stream_{{tag}} ;;
+MULT.RC.VV LR0 R0 0 LR0 {{dot}} {{qi}} ; AGG.SUM LR9 {{dot}} ; INC LR9 1 ; LD.MULT R0 LR8 {{cr.in0}} ; SET LR8 LR6 ; ADD LR6 LR6 {{cr.steps}}.H ; B stream_{{tag}} ;;
 finish_{{tag}}:
 {{mac()}}
 {% else %}

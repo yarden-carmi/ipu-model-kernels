@@ -49,17 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
-
 
 def fold(module, **params):
     weight = module.weight
     cout, cin, kh, kw = weight.shape
     chunks = (cin + 127) // 128
-    taps = weight.permute(0, 2, 3, 1).contiguous()
+    taps = weight.permute(0, 3, 2, 1).contiguous()
     taps = torch.nn.functional.pad(taps, (0, chunks * 128 - cin))
     rows = taps.reshape(cout, kh * kw * chunks, 128)
     if params.get("bias"):

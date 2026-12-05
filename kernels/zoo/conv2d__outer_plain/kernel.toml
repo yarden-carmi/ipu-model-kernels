@@ -93,14 +93,14 @@ chunks = "ceil(in0_d1 / 128)"
 last_chunk = "chunks - 1"
 input_rows = "in0_d2 * in0_d3 * chunks"
 tiles = "ceil(out0_d2 / pack)"
-steps = "stride * chunks + 65536 * stride * in0_d3 * chunks"
+steps = "stride * in0_d3 * chunks + 65536 * stride * chunks"
 spatial = "ds(out0_d3 * pack) + 65536 * ds(out0_d3 * (out0_d2 - (tiles - 1) * pack))"
 counts = "out0_d1 + 65536 * tiles"
 bounds = "in0_d2 + 65536 * (in0_d2 - 1)"
-pitch = "in0_d3 * chunks"
+pitch = "chunks"
 tile_step = "pack * stride * pitch + 65536 * pack * stride"
 last = "tiles - 1"
-full = "ds(128)"
+full = "ds(128) + 65536 * ds(min(128, in0_d1))"
 
 [inputs.in0]
 shape = ["input_rows", 128]
