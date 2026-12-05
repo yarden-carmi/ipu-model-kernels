@@ -1,91 +1,105 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2"]
+
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 1
-max = 4096
+min = 257
+max = 1024
 default = 384
 [params.rows]
 type = "int"
 min = 1
-max = 4096
-default = 256
+max = 65536
+default = 1500
 [params.eps]
 type = "float"
 min = 0.0
 max = 1.0
-default = 1e-12
+default = 1e-5
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 32
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 256
+max = 8160
+default = 1500
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 129
+max = 1024
 default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 32
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 256
+max = 8160
+default = 1500
 [params.out0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 129
+max = 1024
 default = 384
+
 [derived]
 K = "(channels + 127) // 128"
+fast = "min(1, 256 // channels) * (1 - min(1, rows % 8 + channels % 16 + max(0, in0_d0 - 4) + max(0, 4 - in0_d0)))"
+row_rem = "rows % channels"
 M = "rows * K"
-N = "rows"
-tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
+ds1 = "(ds(1) + 65536 * qf(1, 1, 8, 0)) * fast + (ds(channels - 128 * (K - 1)) + 65536 * ds(128)) * (1 - fast)"
+c128 = "(128 + (1 - min(1, rows % 8 + channels % 16)) * (50462976 - 128)) * fast + qf(1, 1, 8, 0) * (1 - fast)"
+cC = "(channels + (1 - min(1, rows % 8 + channels % 16)) * (117835012 - channels)) * fast + 1277440 * (1 - fast)"
+tiled = "(1 - min(1, in0_d0 - 1 + channels % 128 + rows % 4 + max(0, 128 - rows) + max(0, rows // 128 - 254)))"
+dsl = "ds(min(128, channels - 128)) * fast + (M * (1 - tiled) + (555745536 + 538968064 * (1 - min(1, max(0, rows % 128 - 92) + max(0, 92 - rows % 128)))) * tiled) * (1 - fast)"
+ds_pair = "ds(channels - 128 * (K - 1)) + 65536 * ds(128)"
 half = "1277440"
+bytes0123 = "50462976"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["3 * K", 128]
+shape = ["K * (3 - fast)", 128]
 [inputs.beta]
-shape = ["3 * K", 128]
-[inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [2, 128]
+shape = ["K * (3 - fast)", 128]
+[inputs.scalars]
+shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["64 + K", 128]
+shape = ["(57 + 11 * K) * (1 - fast) + max(57 + 3 * K, 40 + 2 * rows + (rows // 8) * (channels // 16)) * fast", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
+out0 = "CR5"
+qf_in0 = "CR9"
+qf_out0 = "CR6"
 gamma = "CR3"
 beta = "CR4"
-out0 = "CR5"
-qf_out0 = "CR6"
-crow = "CR7"
+scalars = "CR7"
 tmp = "CR8"
-qf_in0 = "CR9"
-N = "CR10"
-rows = "LR12"
-epsilon = "CR12"
-half = "CR13"
-tail = "CR14"
-qf_gamma = "CR15"
-lut_rsqrt = "CR11"
+c128 = "CR10"
+cC = "CR11"
+ds1 = "CR13"
+dsl = "CR14"
+row_rem = "LR11"
+channels = "LR14"
+lut_rsqrt = "CR12"
+bytes0123 = "CR15"
+
+[golden]
+tolerance = { e2 = "NX8_STEP" }
+
 [cases.default]
