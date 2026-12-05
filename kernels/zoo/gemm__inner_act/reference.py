@@ -49,47 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op1, [1, 100, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack split bias and one coefficient row per reduction element."""
     n, k = params['n'], params['k']
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weight = weight.detach().double().reshape(n, k)
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = bias.detach().double().reshape(n) if params['bias'] and bias is not None else weight.new_zeros(n)
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-
+    weight = module.weight.detach().double().reshape(n, k)
+    bias = module.bias.detach().double().reshape(n) if params['bias'] and module.bias is not None else weight.new_zeros(n)
     rows = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    bias_rows = rows[:, :1]
-    exponent = torch.frexp(bias_rows.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(bias_rows[..., :1]), exponent - 4)
-    coarse = (bias_rows / step).round() * step
-    weights = rows[:, 1:]
-    exponent = torch.frexp(weights.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(weights[..., :1]), exponent - 4)
-    high = (weights / step).round() * step
-    rem = weights - high
-    exponent = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(rem[..., :1]), exponent - 4)
+    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k + 1).transpose(1, 2)
+    b = rows[:, :1]
+    step = torch.ldexp(torch.ones_like(b[..., :1]), torch.frexp(b.abs().amax(dim=-1, keepdim=True))[1] - 4)
+    coarse = (b / step).round() * step
+    w = rows[:, 1:]
+    step = torch.ldexp(torch.ones_like(w[..., :1]), torch.frexp(w.abs().amax(dim=-1, keepdim=True))[1] - 4)
+    high = (w / step).round() * step
+    rem = w - high
+    step = torch.ldexp(torch.ones_like(rem[..., :1]), torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1] - 4)
     mid = (rem / step).round() * step
     parts = torch.stack((high, mid, rem - mid), dim=2).reshape(-1, 3 * k, 128)
-    coeff = torch.cat((coarse, bias_rows - coarse, parts), dim=1)
-    return {'coeff': coeff.reshape(-1, 128)}
+    return {'coeff': torch.cat((coarse, b - coarse, parts), dim=1).reshape(-1, 128)}
