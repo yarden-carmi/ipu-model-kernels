@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -68,9 +68,11 @@ shape = [4, 128]
 [inputs.crow]
 shape = [2, 128]
 [inputs.epsilon]
-shape = [1, 128]
+shape = [2, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [scratch.tmp]
-shape = ["40 + 2 * rows + (rows // 8) * (channels // 16)", 128]
+shape = ["40 + 6 * rows + (rows // 8) * (channels // 16)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * 2", 128]
 [abi]
@@ -82,12 +84,12 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-c128 = "CR10"
+lut_rsqrt = "CR10"
 cC = "CR11"
 epsilon = "CR12"
 ds1 = "CR13"
 dsl = "CR14"
 [golden]
-tolerance = { e2 = "NX8_STEP" }
+tolerance = { e3 = "NX8_STEP" }
 
 [cases.default]
