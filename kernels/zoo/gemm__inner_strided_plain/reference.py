@@ -56,7 +56,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Place bias and input-row-sized weight chunks in load order."""
+    """Place bias and input-row-sized weight chunks in two signed radix-16 planes."""
     k, n, width = (int(params[p]) for p in ("k", "n", "in0_d3"))
     weight = module.weight.detach().reshape(n, k).double()
     pieces = (k + width - 1) // width
@@ -65,5 +65,9 @@ def fold(module, **params):
     weight = torch.nn.functional.pad(weight, (0, 128 - width))
     bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
     rows = torch.cat((bias.reshape(n, 1, 1).expand(n, 1, 128), weight), dim=1)
-    stream = rows.reshape(-1, 128).float()
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 8 - exponent).round().long().clamp(max=255)
+    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exponent + shift - 8)
+              for shift in (4, 0)]
+    stream = torch.stack(planes, dim=2).reshape(-1, 128).float()
     return {"w": torch.nn.functional.pad(stream, (0, 0, 0, 1))}
