@@ -1,13 +1,12 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Packed contiguous stored input makes the transposed view's m dimension contiguous in memory, enabling direct 128-lane multiplies without an input transpose."
 [layout.in0]
-lanes = 2
-rows = [0, 1]
-pack = "max(1, 128 // d2)"
+lanes = 3
+rows = [0, 1, 2]
+pack = 4
 [view.in0]
-kind = "other"
+kind = "merge"
 [layout.out0]
 lanes = 1
 rows = [0, 2]

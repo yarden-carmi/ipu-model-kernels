@@ -1,16 +1,15 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
-
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 32
+min = 128
 max = 65536
-multiple_of = 32
-default = 128
+multiple_of = 128
+default = 384
 [params.m]
 type = "int"
 min = 1
@@ -20,7 +19,7 @@ default = 256
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -30,12 +29,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 128
+default = 256
+[params.in0_d3]
+type = "int"
+min = 32
+max = 32
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
@@ -50,51 +54,39 @@ default = 256
 type = "int"
 min = 1
 max = 16384
-default = 768
-
+default = 384
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-full = "ds(128)"
-tail_lanes = "(out0_d1 - 1) % 128 + 1"
-tail = "ds(tail_lanes)"
-tlast = "pitch - 1"
+chunks = "k / 128"
+wrows = "chunks + 1"
+batchrows = "m * chunks"
+batches = "out0_d0"
+mm1 = "m - 1"
 nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
-batch = "in0_d2 * pitch"
-
+cm1 = "chunks - 1"
+bm1 = "batches - 1"
+full = "ds(128)"
+tail = "ds((m - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / 4)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["2 + n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
-
-[scratch.transpose]
-shape = ["128 + ceil(k / 128) * tail_lanes", 128]
-
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-full = "CR8"
-tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-batch = "LR14"
-transpose = "CR13"
-kend = "CR14"
-d0m1 = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
+full = "CR7"
+tail = "CR8"
+chunks = "CR9"
+wrows = "CR10"
+batchrows = "CR11"
+bm1 = "CR12"
+mm1 = "CR13"
+nm1 = "CR14"
+cm1 = "CR15"
 [cases.default]
