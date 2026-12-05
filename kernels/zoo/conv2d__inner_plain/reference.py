@@ -49,35 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 56, 56])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", None)
-    bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
-        bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
-        weight = weight * scale[:, None, None, None]
+    weight = module.weight.detach()
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = bias_value
-    rows[:, 0] = bias.reshape(blocks, 128)
-    import numpy as np
-    values = rows.numpy()
-    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
-    high = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + .5), 63) * step
-    return {"weights": np.stack((high, values - high), axis=2).reshape(blocks, -1, 128)}
+    panels = (cin + 127) // 128
+    rows = weight.new_zeros((cout, 1 + 9 * panels, 128))
+    bias = getattr(module, "bias", None)
+    if bias is not None and params["bias"]:
+        rows[:, 0, :] = bias[:, None]
+    for y in range(3):
+        for x in range(3):
+            a = 1 + (y * 3 + x) * panels
+            for p in range(panels):
+                n = min(128, cin - p * 128)
+                rows[:, a+p, :n] = weight[:, p*128:p*128+n, y, x]
+    return {"weights": rows.reshape(-1, 128)}
