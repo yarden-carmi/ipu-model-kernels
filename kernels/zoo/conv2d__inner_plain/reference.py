@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,29 +39,27 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 64, 64], [196608, 4096, 64, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, module.op0_bias, [14, 14])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 256, 384], [98304, 1, 256], 0)], 1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 257, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach()
-    channels = weight.shape[0]
-    taps = weight.permute(0, 2, 1, 3).reshape(channels, -1) * (2.0 ** -16)
-    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128))
-    bias = getattr(module, "bias", None) if params["bias"] else None
-    if bias is None:
-        bias = weight.new_zeros(channels)
-    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
-    ow, oh = params["out0_d3"], params["out0_d2"]
-    candidate = min(oh, 128 // ow)
-    pack = candidate if oh % candidate == 0 else 1
-    x = torch.arange(ow, device=weight.device) * params["stride"]
-    masks = weight.new_zeros((1 + 3 * pack, 128))
-    for kx in range(3):
-        ix = x + kx - 1
-        valid = (ix >= 0) & (ix < params["in0_d3"])
-        for item in range(pack):
-            masks[1 + kx * pack + item, item * ow:(item + 1) * ow] = valid * (2.0 ** 16)
-    return {"weights": rows.reshape(-1, 128), "masks": masks}
+    w = module.op0_weight.to(torch.float64)
+    co, ci, kh, kw = w.shape
+    blocks = co // 128
+    stream = params['padding'] == 0
+    # The streaming loop prefetches one row beyond its last tap.
+    weights = w.new_zeros((blocks, 1 + kh * kw * ci + stream, 128))
+    weights[:, 1:1 + kh * kw * ci] = w.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 2, 4, 1).reshape(blocks, -1, 128)
+    if params['bias']:
+        weights[:, 0] = module.op0_bias.reshape(blocks, 128)
+    cls = getattr(module, 'op1_cls_token', None)
+    if cls is None:
+        cls = getattr(module, 'op1_class_embedding', None)
+    tokens = [cls, getattr(module, 'op1_detection_tokens', None)]
+    rows = [t.to(torch.float64).reshape(-1, 128) for t in tokens if t is not None]
+    return {'weights': weights, 'tokens': torch.cat(rows) if rows else w.new_zeros((1, 128))}
