@@ -1,5 +1,5 @@
-{% macro reciprocal(scale, slot, reload=false) %}
-    MULT.EE LR0 {{ scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} {% if reload %}; LD.MULT R0 {{ slot }} {{ cr.s0 }}{% endif %} ;;
+{% macro reciprocal(scale, slot, read_factor=false) %}
+    MULT.EE LR0 {{ scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} {% if read_factor %}; LD.MULT R0 LR0 {{ cr.s0 }}{% endif %} ;;
 {% endmacro %}
 {% macro product(scalar, acc, qf=cr.qf_in0, index='LR15') %}
     MULT.RC.VE {{ index }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ qf }}.L ; ACC.{{ acc }}
@@ -12,45 +12,47 @@
     {% if cap %} MULT.EE LR3 {{ cr.base_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;; {% endif %}
     MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} {% if cap %}; LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0{% endif %} ;;
 {% endmacro %}
-{% macro merge(acc, slot, last=false) %}
+{% macro merge(acc, slot) %}
     {{ product('CR1', acc, cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
-    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} {% if last %}; LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0{% endif %} ;;
+    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} ;;
 {% endmacro %}
-{% macro table(offset) %}
+{% macro load_table(offset) %}
 {% for i in range(5) %}
-    {% if not loop.first %}INC {{ offset }} 1 ;{% endif %} LD.LUT {{ i }} {{ cr.s0 }} {{ offset }} ;;
+    LD.LUT {{ i }} {{ cr.s0 }} {{ offset }} {% if not loop.first %}; INC {{ offset }} 1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
-    {{ table('LR2') }}
+    {{ load_table('LR11') }}
     INC LR3 128 ; INC LR4 1 ; INC LR8 5 ;;
     INC LR5 2 ; INC LR6 3 ; INC LR7 4 ; MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
     ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
-    {{ table('LR11') }}
     ADD LR15 LR10 LR3 ; INC LR12 6 ; INC LR13 7 ;;
+    {{ load_table('LR2') }}
+    SUB LR2 LR0 CR1 ;;
 
 {% macro row(ds) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
-    {{ product('LR0', 'ADD.FIRST') }} {{ save('identity', 'LR7') }} ; LD.MULT R0 LR0 {{ cr.s0 }} ;;
+    {{ product('LR0', 'ADD.FIRST') }} {{ save('identity', 'LR7') }} ; LD.MULT R0 LR0 {{ cr.s0 }} ; INC LR1 1 ; INC LR2 1 ;;
     {{ boost('ADD.FIRST', 'LR6') }}
     {{ boost('SUB.FIRST', 'LR5', true) }}
     {{ merge('ADD.FIRST', 'LR5') }}
-    {{ merge('SUB.FIRST', 'LR6', true) }}
+    {{ merge('SUB.FIRST', 'LR6') }}
+    LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 ;;
     {{ product(cr.two, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
     {{ product(cr.two, 'SUB', cr.qf_out0, 'LR10') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
-    {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
-    INC LR1 1 ;;
+    {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
 {% endmacro %}
 
 pixel:
     LD.MULT R0 LR9 {{ cr.in1 }} ;;
-    {{ reciprocal(cr.two, 'LR4') }}
-    {{ reciprocal(cr.factor, 'LR0', true) }}
+    {{ reciprocal(cr.factor, 'LR0') }}
+    {{ reciprocal(cr.two, 'LR4', true) }}
     {# Only exact zeros can leave the boosted reciprocal above the threshold.
        Restore IEEE infinity for those zeros without altering finite NX8 quotients. #}
 {% for slot, acc in [('LR12', 'ADD.FIRST'), ('LR13', 'SUB.FIRST')] %}
     MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ acc }} ;;
-    MULT.EE LR3 {{ cr.zero_threshold }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} {% if loop.last %}; LD.MULT R0 LR12 {{ cr.s0 }}{% endif %} ;;
+    MULT.EE LR3 {{ cr.zero_threshold }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} ;;
 {% endfor %}
+    LD.MULT R0 LR12 {{ cr.s0 }} ;;
     MULT.EE LR0 {{ cr.factor }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.s0 }} ;;
     MULT.EE LR0 {{ cr.factor }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR12 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
 {% set chunks = (out0_d1 + 127) // 128 %}
