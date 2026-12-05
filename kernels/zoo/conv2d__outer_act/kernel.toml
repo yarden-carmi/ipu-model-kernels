@@ -36,11 +36,13 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
@@ -91,26 +93,27 @@ max = 224
 default = 14
 
 [derived]
-fast = "0"
+fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
 ib = "ceil(in0_d1 / 128)"
-interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
-precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
+interleaved = "min(1, max(0, h - 32)) * min(1, max(0, 9 - cout))"
+precise = "min(1, max(0, h - 32)) * min(1, max(0, 64 - cin)) * (1 - interleaved)"
 ob = "ceil(out0_d1 / 128)"
 compact = "max(0, 1 - (cin - 128) * (cin - 128)) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
-wr = "cout * (2 + 2 * kh * kw * ib)"
-full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-empty = "ds(0)"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
+outer2 = "(stride - 1) * min(1, max(0, 129 - cin)) * max(0, 1 - (cout - 128) * (cout - 128)) * max(0, 2 - groups) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1)) * min(1, max(0, in0_d2 - 2)) * min(1, max(0, in0_d3 - 2))"
+wr = "outer2 * (5 + 9 * cin) + (1 - outer2) * (fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1 + 4 * min(1, max(0, h - 32)) * max(0, 1 - (cin - 64) * (cin - 64)) * min(1, max(0, cout - 8))) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact))))"
+aff = "fast * min(1, max(0, h - 32)) * max(0, 1 - (cin - 64) * (cin - 64)) * min(1, max(0, cout - 8))"
+full = "ds(128) + 65536 * (fast * 15 * cout * (1 + interleaved) + aff)"
+tail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * (fast * 18 * cout * (1 + interleaved) + aff)"
+v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2 + 65536 * fast * min(1, max(0, h - 32)) * max(0, 1 - (cin - 64) * (cin - 64)) * min(1, max(0, cout - 8)) * (25 * cout + 1)"
 v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
 v11 = "fast * in0_d3 + (1 - fast) * kh"
 v12 = "fast * (cout - 2 + interleaved) + (1 - fast) * kw"
 v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
-offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved)"
-top_middle = "2 * cout * (1 + interleaved)"
-top_right = "5 * cout * (1 + interleaved)"
-middle_left = "7 * cout * (1 + interleaved)"
-middle = "10 * cout * (1 + interleaved)"
+offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved) + aff * 65537"
+top_middle = "2 * cout * (1 + interleaved) + aff"
+top_right = "5 * cout * (1 + interleaved) + aff"
+middle_left = "7 * cout * (1 + interleaved) + aff"
+middle = "10 * cout * (1 + interleaved) + aff"
 
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ib", 128]
@@ -119,7 +122,9 @@ range = [-1, 1]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 * out0_d3 / 256) * 2", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
+[scratch.staged]
+shape = ["fast * (in0_d2 * in0_d3 + 1) + (1 - fast)", 128]
 
 [abi]
 in0 = "CR2"
@@ -129,13 +134,13 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-empty = "CR15"
 v9 = "CR9"
 v10 = "CR10"
 v11 = "CR11"
 v12 = "CR12"
 v13 = "CR13"
 offsets = "CR14"
+staged = "CR15"
 top_middle = "LR9"
 top_right = "LR10"
 middle_left = "LR13"
