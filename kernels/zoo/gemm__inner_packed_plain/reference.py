@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 28, 28], [200704, 784, 28, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 144, 32, 32])}
+    return {"out0": _out(op0, [1, 256, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -76,7 +76,9 @@ def fold(module, **params):
     if k <= 127 and pack * d3 == 128 and d2 % pack == 0:
         return {'w': torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1), (0, 127 - k))}
     b = _digits(bias[:, None].expand(-1, 128))
-    w = _digits(weight.unsqueeze(-1).expand(-1, -1, 128)).reshape(n, 2*k, 128)
+    chunks = (k + 127) // 128
+    dots = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    w = _digits(dots).reshape(n, 2*chunks, 128)
     return {'w': torch.cat((b, w), dim=1).reshape(-1, 128)}
 
 

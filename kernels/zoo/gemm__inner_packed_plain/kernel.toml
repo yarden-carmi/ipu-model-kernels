@@ -7,7 +7,7 @@ default = true
 [params.k]
 type = "int"
 min = 1
-max = 4096
+max = 512
 default = 144
 [params.m]
 type = "int"
@@ -62,12 +62,13 @@ full = "ds(128)"
 active = "ds(min(128, ip * in0_d3))"
 tail = "ds(min(128, (in0_d2 - (ceil(in0_d2 / ip) - 1) * ip) * in0_d3))"
 packed = "1 - min(1, max(0, k - 127) + max(128 - ip * in0_d3, ip * in0_d3 - 128) + in0_d2 % ip)"
-end = "k - 2"
+chunks = "ceil(k / 128)"
+end = "packed * (k - 2) + (1 - packed) * min(128, k)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (1 + (1 - packed) * (1 + 2 * k))", 128]
+shape = ["n * (1 + (1 - packed) * (1 + 2 * ceil(k / 128)))", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out_pitch", 128]
