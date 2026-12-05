@@ -64,25 +64,33 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fuse inference batch norm and pack coarse/residual coefficient rows."""
     n, k = params['n'], params['k']
-    chunks = (k + 127) // 128
-    if hasattr(module, 'op0_weight'):
-        scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
-        weights = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - scale * module.op1_running_mean.double()
+    if hasattr(module, 'op1_weight'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     else:
-        weights = module.weight.detach().double().reshape(n, k)
+        weight = module.weight.double().reshape(n, k)
         bias = getattr(module, 'bias', None)
-    if bias is None or not params['bias']:
-        bias = weights.new_zeros(n)
-    bias = bias.detach().double().reshape(n, 1)
-    if k > 32:
-        weights = torch.nn.functional.pad(weights, (0, chunks * 128 - k))
-        rows = torch.cat((bias[..., None].expand(n, 1, 128), weights.reshape(n, chunks, 128)), dim=1)
-    else:
-        rows = torch.cat((bias, weights), dim=1)[..., None].expand(-1, -1, 128)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-    high = torch.round(rows / step) * step
-    return {'w': torch.stack((high, rows - high), dim=2).reshape(-1, 128).detach().numpy()}
+    rows = torch.zeros(((n + 127) // 128, 2 * k + 2, 128), dtype=torch.float64)
+    for tile, block in enumerate(rows):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        if params['bias'] and bias is not None:
+            b = bias.reshape(n)[lo:hi]
+            exponent = torch.frexp(b.abs().amax())[1]
+            step = torch.ldexp(torch.ones_like(exponent, dtype=b.dtype), exponent - 4)
+            coarse = torch.round(b / step) * step
+            block[0, :hi - lo] = coarse
+            block[1, :hi - lo] = b - coarse
+        w = weight[lo:hi].T
+        exponent = torch.frexp(w.abs().amax(dim=1, keepdim=True))[1]
+        local = torch.frexp(w.abs())[1]
+        step = torch.ldexp(torch.ones_like(w), torch.maximum(local - 4, exponent - 7))
+        coarse = torch.round(w / step) * step
+        residual = w - coarse
+        exponent2 = torch.frexp(residual.abs().amax(dim=1, keepdim=True))[1]
+        step2 = torch.ldexp(torch.ones_like(exponent2, dtype=w.dtype), exponent2 - 4)
+        mid = torch.round(residual / step2) * step2
+        block[2::2, :hi - lo] = coarse
+        block[3::2, :hi - lo] = residual
+    return {'coeff': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))).numpy()}

@@ -1,74 +1,66 @@
-{% macro coeff() %}
-    LD.MULT R0 LR11 {{ cr.w }} ; INC LR11 1
-{%- endmacro %}
-{% macro step(last) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coeff() }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if not last %}; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.tiles }}{% elif k <= 32 %}; BNE LR7 CR1 full_tile{% endif %} ;;
-{% if not last %}    {{ coeff() }} ;;
-{% endif %}
+{% macro mac(src, acc, extra='') %}
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ extra }} ;;
 {% endmacro %}
-{% if k > 32 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    INC LR1 128 ; SET LR6 {{ cr.n }} ; SET LR9 CR0 ;;
-    DEC LR5 1 ;;
-channel:
-    SET LR12 CR0 ; SET LR7 {{ cr.tiles }} ;;
-tile:
-    SET LR11 LR9 ; SET LR4 LR12 ; SET LR14 CR0 ;;
-    INC LR14 {{ chunks }} ; DEC LR11 1 ; SUB LR4 LR4 {{ cr.tiles }} ;;
-    LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-chunk:
-    SET LR2 CR0 ; SET LR3 LR1 ;;
-{% if k % 128 %}
-    BNE LR14 CR1 load_coeff ;;
-    SET LR3 CR0 ;;
-    INC LR3 {{ k % 128 }} ;;
-load_coeff:
-{% endif %}
-    LD.MULT R0 LR11 {{ cr.w }} ; INC LR11 1 ;;
-    LD.MULT R1 LR11 {{ cr.w }} ; INC LR11 1 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.tiles }} ; DEC LR3 1 ;;
-reduce:
-    MULT.RC.VE LR0 LR2 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR0 LR2 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR2 LR2 LR1 ; BLT.S LR2 LR3 next_scalar ;;
-    DEC LR14 1 ; BNE LR14 CR1 chunk ;;
-    BNE LR7 CR1 full_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ;;
-    ADD LR9 LR11 CR1 ; DEC LR6 1 ; BNE LR6 CR1 channel ;;
+{% macro store(ds, extra='') %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {{ extra }} ;;
+{% endmacro %}
+{% if n <= 128 and 1 < k <= 32 and in0_d3 > 1 and in0_d2 % (128 // in0_d3) == 0 %}
+    # One output tile and complete packed strips. Keep the pixel loop on
+    # the packed lane index, with a single output pointer across all strips.
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; SET LR11 CR0 ;;
+fast_strip:
+    SET LR1 CR0 ; SET LR8 CR0 ; SUB LR5 LR2 {{ cr.pitch }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR4 CR0 ;;
+fast_pixel:
+    {{ mac('CR1', 'ACC.ADD.FIRST') }}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
+    {% for c in range(k) %}
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
+    {{ mac('LR1', 'ACC.ADD') }}
+    # The residual uses the current scalar while its load slot fetches
+    # the next channel. Neither load replaces an operand of this multiply.
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+        {%- if not loop.last %} ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }}
+        {%- else %} ; SET LR8 CR0 ; SUB LR5 LR2 {{ cr.pitch }} ; INC LR4 1
+        {%- endif %} ;;
+    {% endfor %}
+    {{ store(cr.last, '; SET LR1 LR4 ; LD.MULT.CYCLIC LR8 ' ~ cr.coeff ~ ' LR0 ; BLT.S LR4 ' ~ cr.packed_width ~ ' fast_pixel') }}
+    BGE.S LR11 LR13 fast_next_batch ;;
+    INC LR11 1 ; INC LR2 1 ; B fast_strip ;;
+fast_next_batch:
+    DEC LR15 1 ; SUB LR2 LR2 LR13 ; SET LR11 CR0 ;;
+    ADD LR2 LR2 LR14 ; BNE LR15 CR0 fast_strip ;;
     HALT ;;
-full_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ; DEC LR7 1 ; B tile ;;
-next_scalar:
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.tiles }} ; DEC LR2 127 ; B reduce ;;
 {% else %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
-    SET LR6 {{ cr.n }} ; DEC LR5 1 ;;
-channel:
-    SET LR12 CR0 ; SET LR7 {{ cr.tiles }} ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; DEC LR2 1 ;;
+batch:
+    SET LR1 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
+pixel:
+    SET LR8 CR0 ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
 tile:
-    SET LR11 LR9 ; SUB LR4 LR12 {{ cr.tiles }} ;;
-    DEC LR11 1 {% if k > 32 %}; SET LR14 CR0{% endif %} ;;
-    {{ coeff() }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coeff() }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.tiles }} ;;
-    {{ coeff() }} {% if k > 32 %}; SET LR14 {{ cr.k }}{% endif %} ;;
-{% if k <= 32 %}
-{% for i in range(k) %}{{ step(loop.last) }}{% endfor %}
-{% else %}
-reduce:
-    {{ step(true) }}
-    DEC LR14 1 ; BEQ LR14 CR1 finish ;;
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.tiles }} ;;
-    {{ coeff() }} ; B reduce ;;
-finish:
-{% endif %}
-{% if k > 32 %}    BNE LR7 CR1 full_tile ;;{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ;;
-    ADD LR9 LR11 CR1 ; DEC LR6 1 ; BNE LR6 CR1 channel ;;
+    ADD LR5 LR2 CR1 ; SET LR7 CR0 ;;
+    {{ mac('CR1', 'ACC.ADD.FIRST') }}
+    {{ mac('CR1', 'ACC.ADD') }}
+channel:
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {{ mac('LR1', 'ACC.ADD', '; INC LR7 1') }}
+    {{ mac('LR1', 'ACC.ADD', '; ADD LR5 LR5 ' ~ cr.pitch ~ ' ; BLT.S LR7 ' ~ cr.k ~ ' channel') }}
+    BLT.S LR6 {{ cr.full_tiles }} store_full ;;
+    {{ store(cr.last) }}
+    INC LR1 1 ; INC LR11 1 ;;
+    BLT.S LR11 {{ cr.in0_d3 }} pixel ;;
+    INC LR9 1 ; SET LR11 CR0 ;;
+    BGE.S LR9 {{ cr.in0_d2 }} next_batch ;;
+    BLT.S LR1 {{ cr.packed_width }} pixel ;;
+    SET LR1 CR0 ; INC LR2 1 ; B pixel ;;
+store_full:
+    {{ store(cr.full) }}
+    INC LR6 1 ; B tile ;;
+next_batch:
+    DEC LR15 1 ; SUB LR2 LR2 LR13 ;;
+    ADD LR2 LR2 LR14 ; BNE LR15 CR0 batch ;;
     HALT ;;
-full_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ; DEC LR7 1 ; B tile ;;
 {% endif %}
