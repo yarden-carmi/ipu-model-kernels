@@ -159,4 +159,12 @@ def fold(module, **params):
         values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
     else:
         values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    return {'weights': np.concatenate((np.full((1, 128), -3.75), values))}
+    extra = []
+    if (not dw and kh == kw == 3 and params['stride'] == 1
+            and params['padding'] == 1 and params['in0_d3'] >= 3 and cin <= 256 and 0 < cout % 128 <= 32):
+        tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
+        tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
+        extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
+    else:
+        extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
+    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}

@@ -97,7 +97,47 @@ pixel:
 {% else %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;
 {% if direct %}
- {# Skip out-of-bounds taps without touching input memory or changing weight order. #}
+ {% if 0 < cout % 128 <= 32 and cin <= 256 %}
+  SET LR15 CR0 ;;
+  INC LR15 {{ oc - 1 }} ;;
+  BNE LR2 LR15 dense_regular ;;
+  MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR7 ; SET LR12 LR7 ;;
+  DEC LR9 1 ; INC LR12 1 ; SET LR13 {{ cr.tail_base }} ;;
+  DEC LR13 1 ;;
+tail_y:
+  BLT.S LR9 CR0 tail_skip_y ;;
+  BGE.S LR9 {{ cr.out0_d2 }} tail_skip_y ;;
+  {% for x in range(3) %}
+  {% if x != 1 %}
+  BNE LR6 {{ 'CR0' if x == 0 else 'LR10' }} tail_x{{ x }} ;;
+  INC LR4 {{ ic }} ; INC LR13 {{ ic * (cout % 128) }} ;;
+  B tail_end{{ x }} ;;
+tail_x{{ x }}:
+  {% endif %}
+  {% for c in range(ic) %}
+  LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR14 CR0 ;;
+  DEC LR14 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ;;
+  {% if cout % 128 > 1 %}
+  SET LR15 CR0 ;;
+  {% if cout % 128 > 2 %}INC LR15 {{ (cout % 128) - 3 }} ;;{% else %}DEC LR15 1 ;;{% endif %}
+tail_loop_{{ x }}_{{ c }}:
+  MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ qw }} ; AGG.SUM LR14 {{ ds }} ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ; INC LR14 1 ; BLT.S LR14 LR15 tail_loop_{{ x }}_{{ c }} ;;
+  {% endif %}
+  MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ qw }} ; AGG.SUM LR14 {{ ds }} ; INC LR14 1 ;;
+  {% endfor %}
+  {% if x != 1 %}tail_end{{ x }}:{% endif %}
+  {% endfor %}
+  {{ step('LR4',(in0_d3-3)*ic) }}
+  B tail_next_y ;;
+tail_skip_y:
+  {{ step('LR4',in0_d3*ic) }}
+  {{ step('LR13',3*ic*(cout % 128)) }}
+tail_next_y:
+  INC LR9 1 ; BLT.S LR9 LR12 tail_y ;;
+  B dense_finish ;;
+dense_regular:
+ {% endif %}
+  {# Skip out-of-bounds taps without touching input memory or changing weight order. #}
  MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR7 ; SET LR12 LR7 ;;
  DEC LR9 1 ; INC LR12 1 ;;
 direct_y:
@@ -136,9 +176,10 @@ kernel_y:
 {% endfor %}
  ADD LR4 LR4 {{ cr.window_jump }} ; INC LR9 1 ;;
  BLT.S LR9 LR12 kernel_y ;;
-{% endif %}
-{% endif %}
- MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
+ {% endif %}
+ {% endif %}
+dense_finish:
+  MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
  ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR8 ; INC LR8 {{ oc }} ; INC LR5 {{ stride*pc }} ; INC LR6 1 ; BLT.S LR6 LR10 pixel ;;
  INC LR7 1 ; SET LR6 CR0 ;;
  {% if not direct %}{{ step('LR5',stride*(wp-out0_d3)*pc) }}{% endif %}

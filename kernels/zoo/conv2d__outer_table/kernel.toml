@@ -27,13 +27,15 @@ oc = "ceil(out0_d1 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
 pc = "dw + (1 - dw) * ic"
 weight_block = "2 + 2 * kh * kw * dw + kh * kw * cin * (1 - dw)"
+tail_base = "1 + oc * weight_block"
+tail_rows = "(cout % 128) * kh * kw * ic"
 ds128 = "ds(128)"
 window_jump = "(in0_d3 + 2 * padding - kw) * pc"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["oc * weight_block + 1", 128]
+shape = ["oc * weight_block + 1 + tail_rows", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -55,4 +57,5 @@ ds128 = "CR10"
 window_jump = "CR12"
 out0_d2 = "CR13"
 weight_block = "CR14"
+tail_base = "CR11"
 [cases.default]
