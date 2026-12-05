@@ -1,89 +1,90 @@
 [kernel]
 op = "site_f64_energy"
 formats = ["e2"]
+
 [params.numel]
 type = "int"
-min = 1
 default = 200704
+min = 1
 [params.out]
 type = "int"
-min = 1
 default = 784
+min = 1
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
+min = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 256
+min = 1
 [params.in0_d2]
 type = "int"
-min = 1
 default = 28
+min = 1
 [params.in0_d3]
 type = "int"
-min = 1
 default = 28
+min = 1
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
+min = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 1
+min = 1
 [params.out0_d2]
 type = "int"
-min = 1
 default = 28
+min = 1
 [params.out0_d3]
 type = "int"
-min = 1
 default = 28
-[derived]
-planes = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
-one_full = "halves(ds(1), ds(128))"
-channel_chunks = "ceil(in0_d1 / 128)"
-channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
-correction = "constant(0, 116, 1, 0)"
-upscale = "constant(0, 159, 1, 0)"
-downscale = "constant(0, 95, 1, 0)"
-lanes = "128"
-width = "in0_d3"
-height = "in0_d2"
-total = "out0_d0 * out0_d2 * out0_d3"
-batch_skip = "(in0_d1 - 1) * planes"
+min = 1
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * planes", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)", 128]
+range = [-1, 1]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 [scratch.tmp]
-shape = [5, 128]
-[scratch.values]
-shape = ["2 * channel_chunks", 128]
+shape = [1, 128]
+[derived]
+one = "ds(1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+chunks = "ceil(in0_d1 / 128)"
+rows = "out0_d0 * out0_d2 * out0_d3"
+planes = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
+groups = "ceil(in0_d2 / 4)"
+group_elements = "4 * in0_d3"
+last_elements = "((in0_d2 - 1) % 4 + 1) * in0_d3"
+channel_limit = "in0_d1 - 2"
+packed_ds = "ds(4 * in0_d3)"
+correction = "constant(0, 118, 1, 0)"
+correction2 = "constant(0, 117, 1, 0)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 tmp = "CR4"
-values = "CR5"
-lut_rsqrt = "CR6"
-lut_reciprocal = "CR7"
-qf_in0 = "CR8"
-qf_out0 = "CR9"
-in0_d1 = "LR9"
-downscale = "CR10"
-height = "CR11"
-total = "CR12"
-correction = "CR13"
-upscale = "CR15"
-one_full = "CR14"
-channel_chunks = "LR12"
-width = "LR13"
-lanes = "LR14"
-planes = "LR15"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+one = "CR7"
+chunks = "CR9"
+rows = "CR10"
+lut_rsqrt = "CR11"
+lut_reciprocal = "CR12"
+planes = "LR8"
+groups = "LR9"
+group_elements = "LR10"
+last_elements = "LR11"
+channel_limit = "LR12"
+packed_ds = "CR13"
+correction = "CR14"
+correction2 = "CR8"
 [cases.default]
+[golden]
+tolerance = { e2 = "NX8_STEP" }
