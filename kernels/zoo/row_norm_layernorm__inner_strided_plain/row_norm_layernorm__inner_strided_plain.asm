@@ -55,8 +55,55 @@
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ADD LR10 LR10 LR12 ;;
  ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR10 ;;
 {% endmacro %}
+{% macro scatter(p, advance=true, bump=true, first=false, branch='') %}
+ MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7{% if bump %} ; ADDBI LRD2 1{% endif %}{% if not first and p != 0 %} ; {% if p == 8 %}DEC LR5 112{% else %}INC LR5 16{% endif %}{% endif %}{% if advance %} ; INC LR4 {{ 15 if p >= 7 else 14 }} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %}{{ branch }} ;;
+{% endmacro %}
+{% macro gather_phase(p) %}
+ {# A phase comprises four adjacent view rows, repeated every 36 rows.
+    Group equal phases so the gather can use one fixed nine-step loop.
+    Each period advances two input rows and 72 scratch rows (two chunks
+    per view row); writing by address preserves the normalization order. #}
+ SET LR9 LR11 ; SET LR14 CR0 ;;
+ INC LR14 {{ (16 if p == 0 else 14) + (1 if p == 8 else 0) }}{% if p and p != 8 %} ; INC LR9 {{ 16*p }}{% endif %} ;;
+ SET LR15 LR9 ;; INC LR15 16 ;;
+ phase_sub_{{ p }}:
+ SET LR13 {{ 'CR1' if p == 8 else 'CR0' }} ; SET LR6 LR8 ;;
+ phase_period_{{ p }}:
+ SET LR4 LR13 ; SET LR5 LR9 ; SET LR2 CR0 ;;
+ SET LR1 CR0 ; SET LR3 CR0 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {{ scatter(p,bump=false,first=true) }}
+ {# First chunk: one initial lane, fourteen nine-lane cycles, one last lane. #}
+ phase_cycle_{{ p }}:
+ {% for k in range(1,10) %}
+ {{ scatter((p+k)%9, branch=(' ; BLT.S LR2 LR7 phase_cycle_' ~ p) if loop.last else '') }}
+ {% endfor %}
+ {{ scatter((p+1)%9) }}
+ {{ gather_save(full) }}
+ INC LR6 1 ; SET LR2 CR0 ; SET LR3 CR0 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {% for k in range(16) %}
+ {{ scatter((p+2+k)%9, advance=not loop.last, bump=not loop.first) }}
+ {% endfor %}
+ {{ gather_save(tail) }}
+ INC LR13 2 ; INC LR6 71 ;;
+ BLT.S LR13 LR14 phase_period_{{ p }} ;;
+ INC LR8 2 ; INC LR9 4 ;;
+ BLT.S LR9 LR15 phase_sub_{{ p }} ;;
+{% endmacro %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
+ {% if channels == 144 and in0_d0 == 4 and in0_d1 == 256 and rows == 1024 %}
+ SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+ INC LR8 36 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+ {# LR2 counts in packed bytes via ADDBI; use the same encoding for the bound. #}
+ ADDBI LRD6 125 ;;
+ phase_batch:
+ {% for p in range(9) %}{{ gather_phase(p) }}{% endfor %}
+ {# Each phase advances LR8 by eight; skip the rest of this batch's 512 rows. #}
+ {% for n in [128,128,128,56] %}INC LR8 {{ n }} ;;{% endfor %}
+ INC LR11 1 ; SET LR15 CR0 ;;
+ INC LR15 4 ;;
+ BLT.S LR11 LR15 phase_batch ;;
+ {% else %}
  {# Gather the strided view into channel-lane rows. #}
  {{ setnum('LR6', 32 + 2 * ((channels + 127) // 128)) }}
  {{ setnum('LR13', channels) }}{{ setnum('LR14', rows % channels) }}{{ setnum('LR15', in0_d1) }}
@@ -76,38 +123,7 @@ gather_chunk:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ;;
   {% set row_step = (rows // channels) * ((channels + 127) // 128) %}
-  {% if channels == 144 and rows == 1024 %}
-  {# The source lane advances by 16 modulo 144.  Its nine phases have
-     fixed physical-row steps; preload the next row in each scatter word. #}
-  SET LR10 CR0 ; SET LR11 CR0 ; BEQ LR7 LR13 gather_special_tail ;;
-   ADDBI LRD10 125 ; B gather_special_dispatch ;;
- gather_special_tail:
-   ADDBI LRD10 13 ;;
- gather_special_dispatch:
-  {% for p in range(1,9) %}
-  SET LR1 CR0 ;; INC LR1 {{ p * 16 }} ;; BLT.S LR5 LR1 gather_phase_{{ p-1 }} ;;
-  {% endfor %}
-  DEC LR5 128 ; INC LR4 1 ; B gather_phase_8 ;;
-  {% for p in range(9) %}
-  gather_phase_{{ p }}:
-   LD.MULT R0 LR4 {{ cr.in0 }} ;;
-   MULT.EE LR1 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; SET LR1 LR5 ; INC LR4 {{ 15 if p >= 7 else 14 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; B gather_step_{{ (p+1)%9 }} ;;
-  {% endfor %}
-  {% for p in range(9) %}
- gather_step_{{ p }}:
-   MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; {% if p == 8 %}DEC LR5 112 ; {% elif p != 0 %}INC LR5 16 ; {% endif %}INC LR4 {{ 15 if p >= 7 else 14 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR2 LR10 gather_final_{{ (p+1)%9 }} ;;
-  {% endfor %}
-  B gather_step_0 ;;
-  {% for p in range(9) %}
- gather_final_{{ p }}:
-   MULT.EE LR5 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; {% if p == 8 %}DEC LR5 112 ; {% elif p != 0 %}INC LR5 16 ; {% endif %}INC LR4 {{ 15 if p >= 7 else 14 }} ;;
-   {% if p == 7 %}DEC LR5 112 ;;{% elif p != 8 %}INC LR5 16 ;;{% endif %}
-  {% if p == 7 %}INC LR5 128 ; DEC LR4 1 ;;{% endif %}
-  B gather_special_done ;;
-  {% endfor %}
- gather_special_done:
-  SET LR10 LR7 ; SET LR11 CR0 ;; INC LR11 128 ;;
-  {% elif channels > 128 and 1 <= row_step <= 128 %}
+   {% if channels > 128 and 1 <= row_step <= 128 %}
   {# The fused branch sees LR10 before INC, so count from one. #}
   INC LR10 1 ;;
   B gather_pick ;;
@@ -156,6 +172,7 @@ gather_last:
  {% if in0_d0 > 1 %}
  {{ setnum('LR10', in0_d0) }}
  BLT.S LR8 LR10 gather_row ;;
+ {% endif %}
  {% endif %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  SET LR0 CR0 ; INC LR3 128 ;;
