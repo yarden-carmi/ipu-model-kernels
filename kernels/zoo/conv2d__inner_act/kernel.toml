@@ -21,7 +21,8 @@ max = 512
 default = 128
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
@@ -35,20 +36,23 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
+choices = [1, 2]
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
