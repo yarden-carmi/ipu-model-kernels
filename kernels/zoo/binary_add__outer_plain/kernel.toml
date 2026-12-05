@@ -95,6 +95,7 @@ tail = "CR10"
 in0_d1 = "CR11"
 in0_d2 = "CR12"
 batch_stride = "CR13"
+width = "CR14"
 
 [golden]
 tolerance = { e2 = "EXACT", e3 = "EXACT", e4 = "EXACT" }
