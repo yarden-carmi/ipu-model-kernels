@@ -1,60 +1,42 @@
-{# The winner packs nine spatial items per group, even when a group spans
-   multiple physical rows. Walk those rows directly; no input staging. #}
-{% set group_rows = (9 * out0_d3 + 127) // 128 %}
-{% set last_rows = (((out0_d2 - 1) % 9 + 1) * out0_d3 + 127) // 128 %}
-{% macro mac(scalar, first=false) %}
-MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro taps(count, label, looped=false) %}
-{# R0 and R1 hold the coarse and residual digits for the same taps. #}
-    LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ; SUB LR1 LR0 CR1 ; SET LR2 LR14 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-{% for j in range(count) %}
-    {{ mac('LR1') }} ; INC LR1 1 {% if loop.first %}; LD.MULT R1 LR3 {{ cr.w }} ; INC LR3 1 ; ADD LR6 LR6 {{ cr.planes }}{% endif %} ;;
-    {{ mac('LR2') }} ; INC LR2 1 {% if not loop.first and (not loop.last or looped) %}; ADD LR6 LR6 {{ cr.planes }}{% endif %}{% if not loop.last %}; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% elif looped %}; DEC LR4 1 ; BNE LR4 CR1 {{ label }}{% endif %} ;;
-{% endfor %}
+{% macro tap(next=true) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR12 1 {% if next %}; ADD LR2 LR2 {{ cr.spatial }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
 {% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR9 1 ;;
+{% macro weights() %}
+    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.w }} ; SET LR3 CR0 ; SET LR12 LR13 ;;
+    INC LR11 1 ; LD.MULT R1 LR11 {{ cr.w }} ; DEC LR3 1 ; DEC LR12 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR13 CR0 ;;
-    SET LR14 CR0 ;;
-    INC LR14 127 ; DEC LR5 1 ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR14 {{ cr.in0_d0 }} ;;
+    SET LR15 CR0 ; DEC LR5 1 ; SET LR13 CR0 ;;
+    INC LR13 128 ;;
 batch:
-    SET LR8 {{ cr.channels }} ; SUB LR7 LR0 CR1 ;;
+    SET LR6 {{ cr.n }} ; SET LR4 CR0 ;;
 channel:
-    SET LR9 LR13 ; SET LR10 LR12 ;;
-group:
-    SET LR11 CR0 ;;
-    INC LR11 {{ group_rows }} ;;
-{% if last_rows != group_rows %}
-    BNE LR10 CR1 row ;;
-    DEC LR11 {{ group_rows - last_rows }} ;;
-{% endif %}
+    SET LR8 CR0 ; SET LR9 {{ cr.spatial }} ;;
 row:
-    SET LR3 LR7 ; SET LR6 LR9 ; SET LR4 {{ cr.blocks }} ;;
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1 ;;
-    {{ mac('CR1', true) }} ; LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1 ;;
-    {{ mac('CR1') }} ;;
+    SET LR11 LR4 ; ADD LR2 LR15 LR8 ; SET LR10 CR0 ;;
+    DEC LR11 1 ; INC LR10 {{ (k - 1) // 32 }} ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% if k > 32 %}
 block:
-    {{ taps(32, 'block', true) }}
+    {{ weights() }}
+{% for i in range(32) %}{{ tap() }}{% endfor %}
+    DEC LR10 1 ; BNE LR10 CR1 block ;;
 {% endif %}
-    {{ taps((k - 1) % 32 + 1, 'last') }}
-    BNE LR11 CR1 full_row ;;
-    BEQ LR10 CR1 tail_row ;;
-    {{ store(cr.group_end) }}
-    DEC LR10 1 ; B group ;;
-full_row:
-    {{ store(cr.full) }}
-    DEC LR11 1 ; B row ;;
-tail_row:
-    {{ store(cr.tail) }}
-{% if last_rows != group_rows %}
-{% for _ in range(group_rows - last_rows) %}
-    ACTIVATE.QUANTIZE identity {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-{% endfor %}
-{% endif %}
-    ADD LR7 LR7 {{ cr.wstride }} ; DEC LR8 1 ; BNE LR8 CR1 channel ;;
-    ADD LR13 LR13 {{ cr.batch_stride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+    {{ weights() }}
+{% for i in range((k - 1) % 32 + 1) %}{{ tap(i + 1 < (k - 1) % 32 + 1) }}{% endfor %}
+    DEC LR9 1 ;;
+    BNE LR9 CR0 fullrow ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR8 1 ;;
+    B rowdone ;;
+fullrow:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.rowmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR8 1 ;;
+rowdone:
+    BNE LR9 CR0 row ;;
+    ADD LR4 LR4 {{ cr.wrows }} ; DEC LR6 1 ;;
+    BNE LR6 CR0 channel ;;
+    ADD LR15 LR15 {{ cr.batch }} ; DEC LR14 1 ;;
+    BNE LR14 CR0 batch ;;
     HALT ;;

@@ -1,24 +1,24 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e3"]
+formats = ["e3"]
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 1
+max = 65536
+default = 120
 [params.m]
 type = "int"
 min = 1
 max = 65536
 default = 196
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 240
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 40
+max = 65536
+default = 48
 [params.in0_d0]
 type = "int"
 min = 1
@@ -27,8 +27,8 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 240
+max = 65536
+default = 120
 [params.in0_d2]
 type = "int"
 min = 1
@@ -47,8 +47,8 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 40
+max = 65536
+default = 48
 [params.out0_d2]
 type = "int"
 min = 1
@@ -60,39 +60,33 @@ min = 1
 max = 128
 default = 14
 [derived]
-planes = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
-channels = "out0_d1"
-blocks = "(k - 1) // 32"
-wstride = "2 + 2 * ceil(k / 32)"
+spatial = "ceil(in0_d2 / (128 // in0_d3))"
+outspatial = "ceil(out0_d2 / (128 // out0_d3))"
+wrows = "2 + 2 * ceil(k / 32)"
 full = "ds(128)"
-group_end = "ds((9 * out0_d3 - 1) % 128 + 1)"
-tail = "ds((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128 + 1)"
-batches = "in0_d0"
-empty = "ds(0)"
-groups = "ceil(in0_d2 / 9)"
-batch_stride = "k * planes"
+last = "k - 1"
+batch = "in0_d1 * spatial"
+rowmask = "ds((128 // out0_d3) * out0_d3)"
+tailmask = "ds(((out0_d2 - 1) % (128 // out0_d3) + 1) * out0_d3)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * planes", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * spatial", 128]
 [inputs.w]
-shape = ["n * wstride", 128]
+shape = ["n * wrows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * outspatial", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-planes = "CR7"
-channels = "CR8"
-blocks = "CR9"
-wstride = "CR10"
-full = "CR11"
-tail = "CR12"
-group_end = "CR13"
-empty = "CR14"
-batch_stride = "CR15"
-batches = "LR15"
-groups = "LR12"
+spatial = "CR7"
+full = "CR8"
+k = "CR9"
+n = "CR10"
+wrows = "CR11"
+in0_d0 = "CR12"
+batch = "CR14"
+rowmask = "CR15"
+tailmask = "CR13"
 [cases.default]
