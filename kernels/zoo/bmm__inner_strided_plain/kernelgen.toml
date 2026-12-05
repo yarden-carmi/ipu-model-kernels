@@ -17,6 +17,7 @@ lanes = 1
 rows = [0, 2]
 [layout.out0]
 lanes = 3
+pack = 2
 rows = [0, 1, 2]
 
 [format.in0]
