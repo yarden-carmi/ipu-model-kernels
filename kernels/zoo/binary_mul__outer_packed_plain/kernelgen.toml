@@ -4,9 +4,8 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 2
-rows = [1, 0, 3]
-pack = "d3"
-pad = "(-d2 * d3) % 256"
+rows = [0, 1, 3]
+pack = "min(d3, 128 // d2)"
 
 [view.in0]
 kind = "whole"
@@ -20,6 +19,5 @@ kind = "whole"
 
 [layout.out0]
 lanes = 2
-rows = [1, 0, 3]
-pack = "d3"
-pad = "(-d2 * d3) % 256"
+rows = [0, 1, 3]
+pack = "min(d3, 128 // d2)"
