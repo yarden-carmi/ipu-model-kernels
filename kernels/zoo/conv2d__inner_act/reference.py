@@ -53,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 32, 224, 224], [1605632, 50176, 224, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 224, 224])}
+    r0 = aten.relu_.default(_v(op1, [1, 256, 7, 7], [12544, 49, 7, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 256, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -90,6 +92,10 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
+    if (False and params["h"] <= 32 and params["cin"] <= 64 and params["cout"] <= 128
+            and params["groups"] == 1 and params["stride"] == 1
+            and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
+        return _fast_weights(weight, bias)
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
     total_cin = params["cin"]
@@ -113,6 +119,8 @@ def fold(module, **params):
         packed[:, :, 1:1 + kh * kw] = weight.flatten(2)
         _, exponent = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))
         _, individual = torch.frexp(packed.abs())
+        # Round each coefficient on its own mantissa grid, bounded by the row's
+        # smallest normal exponent, and give the residual its own row scale.
         step = torch.exp2(torch.maximum(individual, exponent - 6).double() - 5)
         high = (packed / step).round() * step
         rows = torch.stack((high, packed - high), dim=2).reshape(-1, 128)
@@ -156,7 +164,12 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
-        if blocks == 1 and width <= 61 and 3 <= height <= 127:
+        if blocks > 1 and width <= 31 and height <= 127:
+            source = result.reshape(blocks, 2 + 9 * cin, 128)
+            taps = result.new_zeros((blocks, 3, (cin + 2) // 3 * 3, 3, 128))
+            taps[:, :, :cin] = source[:, 2:].reshape(blocks, 3, cin, 3, 128)
+            result = torch.cat((source[:, :2], taps.reshape(blocks, -1, 128)), dim=1).reshape(-1, 128)
+        elif blocks == 1 and width <= 61 and 3 <= height <= 127:
             taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
