@@ -7,8 +7,8 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 1
-max = 4096
+min = 384
+max = 384
 default = 384
 [params.rows]
 type = "int"
