@@ -1,33 +1,30 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
-    INC LR1 128 ;;
-    SET LR8 CR0 ; SET LR14 CR0 ;;
-batch:
-    SET LR9 CR0 ; SET LR10 LR14 ; SET LR15 CR0 ;;
-    SET LR2 CR0 ; SET LR3 CR0 ;;
-column:
-    SET LR12 CR0 ; SET LR13 LR10 ;;
-group:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR11 LR12 ;;
-    INC LR11 128 ;;
-    BLE.S LR11 {{ cr.rows }} limit_ready ;;
-    SET LR11 {{ cr.rows }} ;;
-limit_ready:
-    LD.MULT R0 LR13 {{ cr.in0 }} ; SET LR6 LR13 ;;
-    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-gather:
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADD LR6 LR6 {{ cr.stride }} ; INC LR12 1 ;;
-    ADDBI LRD4 1 ; BLT.S LR12 LR11 gather ;;
-    LD.MULT R0 LR7 {{ cr.in1 }} ; SET LR13 LR6 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ;;
-    BLT.S LR12 {{ cr.rows }} group ;;
-    INC LR9 1 ; INC LR15 1 ; ADDBI LRD2 1 ;;
-    BGE.S LR9 {{ cr.cols }} next_batch ;;
-    BLT.S LR15 LR1 column ;;
-    SET LR15 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    INC LR10 1 ; B column ;;
-next_batch:
-    ADD LR14 LR14 {{ cr.batch_stride }} ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.batches }} batch ;;
+{% set chunks = (in0_d2 + 127) // 128 %}
+{% if chunks <= 32 %}
+{% macro add_row(final) %}
+{% for chunk in range(chunks) %}
+{% set mask = cr.tail ~ '.L' if loop.last else 'CR15.L' %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR4 {{ cr.in1 }} ; SET LR5 LR1 ; INC LR1 1 ;;
+    MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 {% if not (final and loop.last) %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} {% if not loop.last %}; INC LR4 1 {% elif not final %}; SET LR4 CR0 ; INC LR3 1 ; BLT.S LR3 {{ cr.penultimate_row }} row {% else %}; HALT {% endif %} ;;
+{% endfor %}
+{% endmacro %}
+{# Load one word ahead across row boundaries; peel the last row to avoid an out-of-bounds load. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; SET LR3 CR0 ; SET LR4 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if in0_d0 * in0_d1 > 1 %}
+row:
+    {{ add_row(false) }}
+{% endif %}
+    {{ add_row(true) }}
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; SET LR3 CR0 ;;
+row:
+    SET LR4 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.last_chunk }} CR0 last ;;
+chunk:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR4 {{ cr.in1 }} ; SET LR5 LR1 ; INC LR1 1 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR4 {{ cr.penultimate_chunk }} chunk ;;
+last:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR4 {{ cr.in1 }} ; SET LR5 LR1 ; INC LR1 1 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR3 1 ; BLT.S LR3 {{ cr.last_row }} row ;;
     HALT ;;
+{% endif %}
