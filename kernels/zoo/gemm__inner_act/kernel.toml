@@ -1,28 +1,28 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
-[params.bias]
-type = "bool"
-default = true
+formats = ["e3"]
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
+[params.bias]
+type = "bool"
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 24
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 100
+default = 784
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 88
 [params.in0_d0]
 type = "int"
 min = 1
@@ -31,13 +31,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 1829
+max = 4096
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -46,38 +51,48 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [derived]
-ichunks = "ceil(in0_d2 / 128)"
-ochunks = "ceil(n / 128)"
-start = "(in0_d1 - m) * ichunks"
+pitch = "in0_d2"
+last_strip = "pitch - 1"
+batch_pitch = "in0_d1 * pitch"
+packed_width = "in0_d3"
+tiles = "ceil(n / 128)"
+full_tiles = "tiles - 1"
+last = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
-tail = "ds(n - (ochunks - 1) * 128)"
-final_limit = "(k - 1) % 128 - 2"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ichunks", 128]
+shape = ["in0_d0 * batch_pitch", 128]
 [inputs.coeff]
-shape = ["ochunks * (k + 2)", 128]
+shape = ["tiles * (3 * k + 2) + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-start = "CR9"
-ichunks = "CR10"
-ochunks = "CR11"
-m = "CR12"
-k = "CR13"
-final_limit = "CR14"
+k = "CR8"
+pitch = "CR9"
+in0_d2 = "CR10"
+packed_width = "CR11"
+full_tiles = "CR12"
+in0_d3 = "CR13"
+last = "CR14"
+full = "CR15"
+batch_pitch = "LR14"
+in0_d0 = "LR15"
+last_strip = "LR13"
 [cases.default]

@@ -1,31 +1,38 @@
-{% macro coef() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0{% endmacro %}
-{% macro mac() %}INC LR7 1 ; MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
-{% macro store(ds) %}INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endmacro %}
-    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;
-    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
-    INC LR9 128 ; INC LR10 125 ; DEC LR11 1 ;;
-    SET LR2 LR11 ; SET LR12 {{ cr.final_limit }} ; SET LR13 CR0 ;;
-    INC LR13 127 ;;
-row:
-    SET LR4 LR11 ; SET LR5 {{ cr.ochunks }} ;;
+{% macro mac(src, acc, extra='') %}
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ extra }} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; DEC LR2 1 ;;
+batch:
+    SET LR1 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
+pixel:
+    SET LR8 CR0 ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
 tile:
-    {{ coef() }} ; SET LR6 LR1 ; SET LR8 {{ cr.k }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ;;
-panel:
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ; BLT.S LR9 LR8 full_panel ;;
-    B final_panel ;;
-full_panel:
-    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 full_panel ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ; DEC LR8 128 ; B panel ;;
-{% if (k - 1) % 128 + 1 > 1 %}
-final_panel:
-    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR12 final_panel ;;
-{% else %}
-final_panel:
-{% endif %}
-    {{ mac() }} ; BEQ LR5 CR1 last_tile ;;
-    {{ store(cr.full) }} ; DEC LR5 1 ; B tile ;;
-last_tile:
-    {{ store(cr.tail) }} ; ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ; BLT.S CR1 LR3 row ;;
+    SET LR5 LR2 ; SET LR7 CR0 ;;
+    {{ mac('CR1', 'ACC.ADD.FIRST') }}
+    {{ mac('CR1', 'ACC.ADD') }}
+channel:
+    LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
+    {{ mac('LR1', 'ACC.ADD', '; INC LR7 1') }}
+    {{ mac('LR1', 'ACC.ADD') }}
+    {{ mac('LR1', 'ACC.ADD', '; DEC LR5 1') }}
+    ADD LR5 LR5 {{ cr.pitch }} ; BLT.S LR7 {{ cr.k }} channel ;;
+    BLT.S LR6 {{ cr.full_tiles }} store_full ;;
+    {{ store(cr.last) }}
+    INC LR1 1 ; INC LR11 1 ;;
+    BLT.S LR11 {{ cr.in0_d3 }} pixel ;;
+    INC LR9 1 ; SET LR11 CR0 ;;
+    BGE.S LR9 {{ cr.in0_d2 }} next_batch ;;
+    BLT.S LR1 {{ cr.packed_width }} pixel ;;
+    SET LR1 CR0 ; INC LR2 1 ; B pixel ;;
+store_full:
+    {{ store(cr.full) }}
+    INC LR6 1 ; B tile ;;
+next_batch:
+    DEC LR15 1 ; SUB LR2 LR2 LR13 ;;
+    ADD LR2 LR2 LR14 ; BNE LR15 CR0 batch ;;
     HALT ;;

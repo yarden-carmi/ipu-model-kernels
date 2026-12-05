@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [702336, 384, 1], 663936), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 100, 384])}
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -69,11 +75,24 @@ def fold(module, **params):
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
-    rows = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    bias_rows = rows[:, :1]
-    exponent = torch.frexp(bias_rows.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(bias_rows[..., :1]), exponent - 4)
-    coarse = (bias_rows / step).round() * step
-    return {'coeff': torch.cat((coarse, bias_rows - coarse, rows[:, 1:]), dim=1).reshape(-1, 128)}
+    rows = torch.zeros(((n + 127) // 128, 3 * k + 2, 128), dtype=torch.float64)
+    for tile, block in enumerate(rows):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        b = bias[lo:hi]
+        bexp = torch.frexp(b.abs().amax())[1]
+        bstep = torch.ldexp(torch.ones_like(bexp, dtype=b.dtype), bexp - 4)
+        bcoarse = (b / bstep).round() * bstep
+        block[0, :hi - lo] = bcoarse
+        block[1, :hi - lo] = b - bcoarse
+        w = weight[lo:hi].T
+        exponent = torch.frexp(w.abs().amax(dim=1, keepdim=True))[1]
+        step = torch.ldexp(torch.ones_like(w[:, :1]), exponent - 4)
+        coarse = (w / step).round() * step
+        residual = w - coarse
+        rexp = torch.frexp(residual.abs().amax(dim=1, keepdim=True))[1]
+        rstep = torch.ldexp(torch.ones_like(w[:, :1]), rexp - 4)
+        mid = (residual / rstep).round() * rstep
+        block[2::3, :hi - lo] = coarse
+        block[3::3, :hi - lo] = mid
+        block[4::3, :hi - lo] = residual - mid
+    return {'coeff': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))).numpy()}
