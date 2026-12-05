@@ -1,6 +1,7 @@
 [kernel]
 op = "conv2d"
 formats = ["e1", "e2"]
+
 [params.bias]
 type = "bool"
 default = true
@@ -12,23 +13,22 @@ default = 64
 [params.cout]
 type = "int"
 min = 1
-max = 768
-default = 32
+max = 1024
+default = 64
 [params.groups]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 512
+default = 56
 [params.w]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 64
+default = 56
 [params.kh]
 type = "int"
 min = 1
@@ -51,8 +51,7 @@ max = 2
 default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
@@ -62,61 +61,66 @@ default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 512
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 768
-default = 32
+max = 1024
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 512
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 64
+default = 56
+
 [derived]
 blocks = "ceil(in0_d1 / 128)"
+tiles = "ceil(out0_d2 / 2)"
+weight_stride = "1 + 2 * kh * kw * blocks"
 full = "ds(128)"
-one = "ds(1)"
-outds = "ds(out0_d2)"
-xend = "out0_d3 * stride - padding"
+active = "ds(2 * out0_d3) + 65536 * ds(out0_d3)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+row_stride = "in0_d3 * blocks"
+tile_step = "2 * stride * in0_d3 * blocks"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
-range = [-2, 2]
+range = [-1, 1]
 [inputs.weights]
-shape = ["out0_d1", "2 * (1 + kh * kw * blocks)", 128]
+shape = ["cout * weight_stride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3", 128]
+shape = ["out0_d0 * out0_d1 * tiles", 128]
+
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
+out0 = "CR3"
+weights = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-in0_d2 = "CR7"
-in0_d3 = "CR8"
-full = "CR9"
-one = "CR10"
-outds = "CR11"
-xend = "CR12"
-out0_d2 = "CR13"
-out0_d1 = "CR14"
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+full = "CR7"
+active = "CR8"
+input_hw = "CR9"
+row_stride = "CR10"
+tile_step = "CR11"
+tiles = "CR12"
+out0_d1 = "CR13"
+out0_d2 = "CR14"
+out0_d3 = "CR15"
+
 [cases.default]
