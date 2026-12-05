@@ -48,21 +48,14 @@ default = 512
 [derived]
 chunks = "ceil(out0_d1 / 128)"
 rows = "out0_d0 * chunks"
-full = "ds(128) + ds(6) * 65536"
+full = "ds(128) + ds(s0_numel) * 65536"
 tail = "ds((out0_d1 - 1) % 128 + 1) + rows * 65536"
-two = "0x40118000"
-factor = "0x43118700"
-neg_cap = "0xfb11f6bf"
-neg_inv = "0xc21185be"
-base_cap = "0x6211c500"
+scale_up = "0x4011a700"
+wide = "0x168"
+neg_cap = "0x4011d6bc"
+neg_scale_up = "0x4011a780"
 lut_delta = "base(lut_reciprocal) - base(lut_exp2)"
-big = "0x0011fc10"
-floor = "0x00110000"
-neg_sign_scale = "0x00119d80"
-pos_sign_scale = "0x00119d00"
-mask_fraction = "0x0011797c"
-mask_dest = "0x7f000000"
-unsigned_qf = "24"
+neg_one = "0x40117f80"
 
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 / 128)", 128]
@@ -75,7 +68,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "chunks", 128]
 [scratch.s0]
-shape = [12, 128]
+shape = [6, 128]
 
 [abi]
 in0 = "CR2"
@@ -87,14 +80,12 @@ qf_in1 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
 tail = "LR12"
-big = "CR11"
-floor = "CR12"
-neg_sign_scale = "CR13"
-mask_fraction = "CR14"
-pos_sign_scale = "CR15"
-mask_dest = "LR11"
-unsigned_qf = "LR14"
-lut_delta = "LR13"
+scale_up = "CR11"
+wide = "CR12"
+neg_cap = "CR13"
+neg_scale_up = "CR14"
+neg_one = "CR15"
 lut_exp2 = "CR10"
+lut_delta = "LR13"
 
 [cases.default]
