@@ -10,26 +10,33 @@
 {% macro boost(acc, slot, cap=false) %}
     {{ product('LR0', acc) }} ;;
     {% if cap %} MULT.EE LR3 {{ cr.base_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;; {% endif %}
-    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} ;;
+    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} {% if cap %}; LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0 {% endif %};;
 {% endmacro %}
-{% macro merge(acc, slot) %}
+{% macro merge(acc, slot, prefetch=false) %}
     {{ product('CR1', acc, cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
-    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} ;;
+    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} {% if prefetch %}; LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 {% endif %};;
 {% endmacro %}
+{% macro load_lut(ptr) %}
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.s0 }} {{ ptr }} ;;
+    INC {{ ptr }} 1 ;;
+{% endfor %}
+{% endmacro %}
+    {{ load_lut('LR8') }}
+    SET LR8 CR0 ;;
     INC LR3 128 ; INC LR4 1 ; INC LR8 5 ;;
     INC LR5 2 ; INC LR6 3 ; INC LR7 4 ; MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
     ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
     ADD LR15 LR10 LR3 ; INC LR12 6 ; INC LR13 7 ;;
+    {{ load_lut('LR11') }}
 
 {% macro row(ds) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
     {{ product('LR0', 'ADD.FIRST') }} {{ save('identity', 'LR7') }} ; LD.MULT R0 LR0 {{ cr.s0 }} ;;
     {{ boost('ADD.FIRST', 'LR6') }}
     {{ boost('SUB.FIRST', 'LR5', true) }}
-    LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0 ;;
     {{ merge('ADD.FIRST', 'LR5') }}
-    {{ merge('SUB.FIRST', 'LR6') }}
-    LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 ;;
+    {{ merge('SUB.FIRST', 'LR6', true) }}
     LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
     {{ product(cr.two, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
     {{ product(cr.two, 'SUB', cr.qf_out0, 'LR10') }} ;;
