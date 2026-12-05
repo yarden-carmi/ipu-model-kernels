@@ -45,6 +45,29 @@ zero_{{tag}}:
     LD.MULT.CYCLIC LR0 {{cr.masks}} {{slot}} ;;
 ready_{{tag}}:
 {% endmacro %}
+{# Aligned widths need no residual shifts. Like the fork's gather, resolve
+   the tile edges outside the input-channel loop. The spatial masks already
+   zero every lane that would read a missing neighbor, so alias it to current. #}
+{% macro aligned_gather() %}
+    SET LR13 LR4 ; SET LR14 LR4 ; BEQ LR4 CR0 aligned_prev_ready ;;
+    DEC LR13 1 ;;
+aligned_prev_ready:
+    BEQ LR4 {{cr.last_tile}} gather_aligned ;;
+    INC LR14 1 ;;
+gather_aligned:
+    LD.MULT.CYCLIC LR13 {{cr.in0}} LR2 ; SET LR8 LR5 ; SET LR15 LR11 ;;
+    LD.MULT.CYCLIC LR7 {{cr.in0}} LR1 ; ADD LR13 LR13 {{cr.tiles}} ;;
+    LD.MULT.CYCLIC LR14 {{cr.in0}} LR3 ; ADD LR7 LR7 {{cr.tiles}} ;;
+    LD.MULT R0 LR8 {{cr.masks}} ; ADD LR14 LR14 {{cr.tiles}} ;;
+{% for tap in range(9) %}
+    MULT.RC.VV LR15 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR9 ; INC LR9 1
+    ; INC LR15 1
+    {% if tap % 3 != 2 %}; INC LR8 1 ; LD.MULT R0 LR8 {{cr.masks}}{% elif loop.last %}; INC LR6 1 ; BLT.S LR6 {{cr.last_ic}} gather_aligned{% endif %} ;;
+{% if tap in [2,5] %}
+    SET LR15 {{'LR10' if tap == 2 else 'LR12'}} ; INC LR8 1 ; LD.MULT R0 LR8 {{cr.masks}} ;;
+{% endif %}
+{% endfor %}
+{% endmacro %}
 {% macro mac(count, tag) %}
     LD.MULT R0 LR10 {{cr.weights}} ; SET LR12 LR2 ;;
 {% if count > 1 %}
@@ -63,14 +86,15 @@ mac_{{tag}}:
     {{setint('LR3',256)}}
     {{setint('LR4',0)}}
     {{setint('LR5',1)}}
-    {{setint('LR13',125)}}
-    SET LR15 {{cr.ntaps}} ;;
 tile:
 {% for dy in [-1,0,1] %}
     {{setint('LR' ~ (dy+11),126+((dy*w+8)//16)*16)}}
 {% endfor %}
     SET LR7 LR4 ; SET LR9 LR0 ; SET LR6 LR0 ;;
     DEC LR9 1 ;;
+{% if w % 16 == 0 %}
+    {{aligned_gather()}}
+{% else %}
 gather:
     SET LR8 LR5 ; LD.MULT.CYCLIC LR7 {{cr.in0}} LR1 ;;
     {{neighbor(-1)}}{{neighbor(1)}}
@@ -78,6 +102,9 @@ gather:
     {{slide(-1)}}
     {{slide(1)}}
     ADD LR7 LR7 {{cr.tiles}} ; INC LR6 1 ; BLT.S LR6 {{cr.last_ic}} gather ;;
+{% endif %}
+    {{setint('LR13',125)}}
+    SET LR15 {{cr.ntaps}} ;;
     LD.MULT.CYCLIC LR0 {{cr.masks}} LR0 ;;
     MULT.RC.VE LR0 CR0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patches}} LR15 ;;
     SET LR10 LR0 ; SET LR11 LR4 ; DEC LR2 1 ;;

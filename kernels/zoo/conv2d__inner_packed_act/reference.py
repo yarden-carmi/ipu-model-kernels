@@ -60,6 +60,7 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op1, [1, 64, 112, 112])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
     w, h = params['w'], params['h']
     weight = module.weight[:, :, [1, 0, 2], :].reshape(params['cout'], -1)
