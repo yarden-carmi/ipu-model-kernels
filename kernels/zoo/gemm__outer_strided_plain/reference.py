@@ -56,15 +56,16 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack bias and weights in output-tile order."""
+    """Store one row per weight vector and two precision planes for bias."""
     weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
-    if 128 % params['in0_d3'] == 0 and k in (256, 384, 512) and n % 128 == 0:
-        biases = bias.reshape(-1, 1, 128)
-        vectors = weight.reshape(n // 128, k, 128)
-        return {'w': torch.cat((biases, vectors), dim=1).reshape(-1, 128).float()}
+    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
     rows = torch.cat((bias[None], weight.T), dim=0)
     rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-    return {'w': rows.reshape(-1, 128).float()}
+    bias_rows = rows[:, :1]
+    exp = torch.frexp(bias_rows.abs().amax(dim=-1, keepdim=True))[1]
+    code = torch.ldexp(bias_rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((code >> shift) & 63) * bias_rows.sign(), exp + shift - 12)
+              for shift in (6, 0)]
+    return {"w": torch.cat((*planes, rows[:, 1:]), dim=1).reshape(-1, 128).float()}
