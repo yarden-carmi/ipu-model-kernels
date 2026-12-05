@@ -7,10 +7,9 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 2048
-multiple_of = 128
-default = 384
+min = 131
+max = 255
+default = 144
 [params.rows]
 type = "int"
 min = 1
@@ -35,12 +34,18 @@ default = 256
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 32
+[params.in0_d3]
+type = "int"
+min = 4
+max = 128
+multiple_of = 4
+default = 32
 [params.out0_d0]
 type = "int"
-min = 1
-max = 4096
-default = 1
+min = 4
+max = 4
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
@@ -54,11 +59,10 @@ default = 384
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
-chunk_meta = "K - 1 + 65536 * 32"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-pair_lanes = "16777472"
+half = "1277440"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * ((in0_d3 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["3 * K", 128]
 [inputs.beta]
@@ -66,11 +70,11 @@ shape = ["3 * K", 128]
 [inputs.crow]
 shape = [3, 128]
 [inputs.epsilon]
-shape = [3, 128]
+shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["64 + 5 * K", 128]
+shape = ["32 + 2 * K + M", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
@@ -82,10 +86,10 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-chunk_meta = "CR10"
-rows = "LR12"
+K = "CR10"
+M = "LR12"
 epsilon = "CR12"
-pair_lanes = "CR13"
+half = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
