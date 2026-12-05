@@ -13,6 +13,3 @@ kind = "whole"
 lanes = 2
 rows = [0, 3, 1]
 
-[format.out0]
-format = "e5"
-
