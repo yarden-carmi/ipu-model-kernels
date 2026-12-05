@@ -71,6 +71,8 @@ shape = ["in0_d0 * in0_d1 * in0_d2 // 2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 // 2", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 // 2"
 last_row = "rows - 1"
@@ -79,6 +81,10 @@ ds_full = "ds(128)"
 fp_base = "0x43010080"
 fp_top = "fp_base + 8192"
 nx_scale = "0x00017c00"
+initial_store = "0 - 1"
+valid = "ds(128)"
+[scratch.scalar]
+shape = [1, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -90,4 +96,7 @@ fp_top = "CR8"
 nx_scale = "CR9"
 last_row = "CR10"
 penultimate = "CR11"
+scalar = "CR12"
+lut_exp2 = "CR13"
+initial_store = "LR2"
 [cases.default]
