@@ -63,8 +63,8 @@ dispatch_single:
 {% macro store(ds, slot, extra='', fmt=root) %}
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
 {% endmacro %}
-{% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root) %}
-{{ lut(cr.lut_reciprocal) }}
+{% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root, with_lut=true) %}
+{% if with_lut %}{{ lut(cr.lut_reciprocal) }}{% endif %}
     MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {{ extra }} ;;
 {% endmacro %}
 
@@ -313,12 +313,12 @@ pair_cube_coeff:
 single_start:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 {{ cr.M }} ;;
     INC LR3 11 ; DEC LR9 12 ; SET LR5 CR0 ;;
-    DEC LR9 4 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
 unpack_loop:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 CR0 ;;
-    DEC LR6 32 ;;
-{% for i in range(4) %}
-    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; INC LR6 32 ;{% if loop.last %} INC LR5 4 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
+    DEC LR6 64 ;;
+{% for i in range(2) %}
+    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; INC LR6 64 ;{% if loop.last %} INC LR5 2 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
 {% endfor %}
     SET LR2 CR0 ;;
     INC LR2 12 ; SET LR6 CR0 ;;
@@ -341,7 +341,7 @@ single_row:
 {{ single_max('; SET LR3 CR1') }}
 {{ exp_store(tail, '', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', '; LD.MULT.CYCLIC LR0 ' ~ cr.roots ~ ' LR10', with_lut=false) }}
 {{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR1 ' ~ cr.roots ~ ' LR11') }}
-{{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1') }}
+{{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1', with_lut=false) }}
 {{ scale(tail, 'LR10', 'LR0', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
 {{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.tmp) }}
 {{ store(tail, 'LR10', '; LD.MULT R0 LR1 ' ~ cr.tmp) }}
