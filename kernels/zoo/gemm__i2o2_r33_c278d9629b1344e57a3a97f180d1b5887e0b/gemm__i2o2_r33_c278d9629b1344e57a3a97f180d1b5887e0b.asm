@@ -20,12 +20,13 @@ feature_narrow:
     HALT ;;
 {% elif nchunks <= 6 and m > 1 %}
 {% set slots = ['LR0', 'LR1', 'LR11', 'LR5', 'LR0', 'LR0'] %}
-{# Keep bias in R1 and a boundary weight for each subsequent input chunk
-   in the cyclic bank. Each boundary MAC can then prefetch the next input. #}
+{# Keep chunk-boundary weights in the cyclic bank so boundary MACs can
+   prefetch the next input. Like the inner-layout kernel, initialize an
+   unbiased tile directly to zero instead of loading a bias row. #}
 {% macro product(slot, lane) %}MULT.RC.VE {{ slot }} {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
 {% macro weight() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endmacro %}
 {% macro row_body(tag, ds, again, next_panel=false) %}
-    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR4 LR2 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR3 LR12{% if again %} ; DEC LR8 1{% endif %} ;;
+    {% if bias %}MULT.VE LR1 CR1{% else %}MULT.EE LR0 CR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR4 LR2 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR3 LR12{% if again %} ; DEC LR8 1{% endif %} ;;
 {% for j in range(nchunks) %}
 {% set count = [128, k - 128 * j] | min %}
 {% if j > 0 and count > 1 %}
@@ -35,12 +36,12 @@ feature_narrow:
 {{ tag }}_lane_{{ j }}:
     {{ product('LR0', 'LR3') }} ; INC LR3 1 ; {{ weight() }} ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} {{ tag }}_lane_{{ j }} ;;
 {% endif %}
-    {{ product(slots[j] if j and count == 1 else 'LR0', 'LR13' if count == 128 else 'LR14') }}{% if not loop.last %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR4 1{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; ADD LR7 LR7 {{ cr.tiles }}{% if next_panel %} ; ADD LR2 LR4 CR1 ; INC LR15 1 ; BLT.S LR15 {{ cr.split }} full_panel{% elif again %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BNE LR8 CR1 {{ tag }}{% endif %}{% endif %} ;;
+    {{ product(slots[j] if j and count == 1 else 'LR0', 'LR13' if count == 128 else 'LR14') }}{% if not loop.last %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR4 1{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; ADD LR7 LR7 {{ cr.tiles }}{% if next_panel %} ; {% if bias %}ADD LR2 LR4 CR1{% else %}SET LR2 LR4{% endif %} ; INC LR15 1 ; BLT.S LR15 {{ cr.split }} full_panel{% elif again %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BNE LR8 CR1 {{ tag }}{% endif %}{% endif %} ;;
 {% if not loop.last and j >= 3 %}    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;{% endif %}
 {% endfor %}
 {% endmacro %}
 {% macro panel(tag, ds, next_panel=false) %}
-    SET LR6 CR0 ; SET LR8 {{ cr.rows }} ; ADD LR3 LR2 CR1 ; LD.MULT R1 LR2 {{ cr.w }} ;;
+    SET LR6 CR0 ; SET LR8 {{ cr.rows }} ; ADD LR3 LR2 CR1{% if bias %} ; LD.MULT R1 LR2 {{ cr.w }}{% endif %} ;;
 {% for j in range(1, [nchunks, 4] | min) %}
     ADD LR3 LR3 {{ cr.width }} ; LD.MULT.CYCLIC LR3 {{ cr.w }} {{ slots[j] }}{% if k == 768 and m == 256 and j == 1 %} ; ADD LR5 LR11 {{ cr.width }} ; SET LR9 {{ cr.full_end }}.L{% elif k == 768 and m == 256 and j == 2 %} ; SET LR12 {{ cr.full_end }}.H{% endif %} ;;
 {% endfor %}
@@ -63,6 +64,9 @@ feature_narrow:
 {% if nchunks > 3 %}
     ADD LR5 LR11 {{ cr.width }} ;;
 {% endif %}
+{% endif %}
+{% if not bias %}
+    SUB LR2 LR0 CR1 ;;
 {% endif %}
 {% if n >= 128 %}
 full_panel:
