@@ -1,247 +1,264 @@
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
-{% set chunks = (in0_d3 + 127) // 128 %}
-{% set candidate = [1, 128 // in0_d3]|max %}
-{% set pack = candidate if in0_d2 % candidate == 0 else 1 %}
-{% set dense = pack > 1 and pack * in0_d3 == 128 %}
-{% set flat = in0_d3 > 128 and in0_d3 % 32 == 0 and in0_d2 % 4 == 0 %}
-{% set phase_count = in0_d3 // (128 if in0_d3 % 128 == 0 else 64 if in0_d3 % 64 == 0 else 32 if in0_d3 % 32 == 0 else 16) %}
-{% set ntaps = (15 if not flat and not dense and (pack > 1 or chunks == 2) else 9) * cin %}
+{% set w = in0_d3 %}{% set h = in0_d2 %}
+{% set p = 128 // w %}{% set ox = out0_d3 %}{% set oy = out0_d2 %}
+{% set co = out0_d1 %}{% set cb = (co + 7) // 8 %}{% set xb = (ox + 7) // 8 %}
+{% set hybrid = p == 2 and h % 2 == 0 and stride == 2 %}
+{% set qi = cr.qf_in0 ~ '.L' %}{% set qt = cr.ds_all ~ '.L' %}
+{% set full = cr.ds_out ~ '.L' %}
+{% set digits = 3 %}
 
-{# The cyclic window is [previous, current, next]. Missing rows are zero. #}
-{% macro neighbors(tag) %}
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ; SET LR6 LR9 ; SET LR7 LR9 ; SET LR8 LR5 ;;
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ; DEC LR6 1 ; INC LR7 1 ;;
- {% if pack == 1 %}
- {% if tag == 'top' %}DEC LR8 {{ chunks }} ;;{% elif tag == 'bottom' %}INC LR8 {{ chunks }} ;;{% endif %}
- {% endif %}
- LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR11 ; BEQ LR8 CR0 no_prev_{{ tag }} ;;
- LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
- no_prev_{{ tag }}:
- INC LR8 1 ;;
- BGE.S LR8 {{ cr.tiles }} no_next_{{ tag }} ;;
- LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ;;
- no_next_{{ tag }}:
+{% macro seq(pair, spaced=false) %}
+SET LR{{pair}} {{cr.step8lo if spaced else cr.seqlo}} ; SET LR{{pair+1}} {{cr.step8hi if spaced else cr.seqhi}}
+{% endmacro %}
+{% macro integer(reg, value) %}
+SET {{reg}} CR0 ;;
+{% for bit in range(16)|reverse %}
+{% if value // (2**bit) >= 2 %}ADD {{reg}} {{reg}} {{reg}} ;;{% endif %}
+{% if (value // (2**bit)) % 2 %}INC {{reg}} 1 ;;{% endif %}
+{% endfor %}
 {% endmacro %}
 
-{% macro sample(delta) %}
- SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
- {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1{% if flat %} ; INC LR1 1{% endif %} ;;
- {% if not flat %}INC LR1 1 ;;{% endif %}
+{% if stride == 2 and p <= 2 and h % p == 0 %}
+{% set t = h // p %}
+{% set fd = cr.ds_all ~ '.H' %}
+{# Split the low pixel bit into the row address, inserting the next
+   channel bit at the high end of the lane address. #}
+{% macro butterfly(s, zero, src, dst) %}
+radix_{{s}}_{{'tail' if zero else 'pair'}}:
+LD.MULT.CYCLIC LR4 {{cr.weights if zero else src}} LR1 ;;
+radix_{{s}}_{{'tail' if zero else 'pair'}}_live:
+MULT.RC.VE LR0 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on off LR0{% if not zero %} ; LD.MULT.CYCLIC LR3 {{src}} LR1{% endif %} ;;
+MULT.RC.VE LR1 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on off LR2 ; ACTIVATE.QUANTIZE identity {{fd}} {{qi}} {{dst}} LR5 ; BEQ LR5 LR8 radix_{{s}}_{{'tail' if zero else 'pair'}}_last ;;
+MULT.RC.VE LR0 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on_inv off LR0 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{src}} LR0 ;;
+MULT.RC.VE LR1 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on_inv off LR2 ; INC LR3 1 ; ACTIVATE.QUANTIZE identity {{fd}} {{qi}} {{dst}} LR6 ; INC LR6 1 ; B radix_{{s}}_{{'tail' if zero else 'pair'}}_live ;;
+radix_{{s}}_{{'tail' if zero else 'pair'}}_last:
+MULT.RC.VE LR0 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on_inv off LR0 ; INC LR5 1 ;;
+MULT.RC.VE LR1 CR1 0 LR0 {{fd}} {{qi}} ; ACC.STRIDE 64 on_inv off LR2 ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{fd}} {{qi}} {{dst}} LR6 ;;
 {% endmacro %}
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR1 ;;
+INC LR1 128 ; INC LR2 1 ; SET LR7 CR0 ;;
+INC LR7 20 ;;
+{% for s in range(7) %}
+{% set src = cr.in0 if s == 0 else (cr.aligned if s % 2 else cr.spatial) %}
+{% set dst = cr.spatial if s % 2 else cr.aligned %}
+{% set chunk = (2**s)*t %}
+{% set ng = (co + 2**s - 1) // 2**s %}
+{% set pairs = ng // 2 %}
+{{integer('LR9',chunk)}}
+{{integer('LR10',2*chunk*pairs)}}
+SET LR5 CR0 ;;
+{% if pairs %}
+radix_{{s}}_group:
+ADD LR8 LR5 LR9 ; ADD LR3 LR5 LR9 ; ADD LR6 LR5 LR9 ;;
+DEC LR8 1 ; DEC LR6 1 ; LD.MULT.CYCLIC LR5 {{src}} LR0 ; B radix_{{s}}_pair_live ;;
+{{butterfly(s,false,src,dst)}}
+ADD LR5 LR5 LR9 ;;
+BLT.S LR5 LR10 radix_{{s}}_group ;;
+{% endif %}
+{% if ng % 2 %}
+ADD LR8 LR5 LR9 ; ADD LR6 LR5 LR9 ; SET LR4 LR7 ;;
+DEC LR8 1 ; DEC LR6 1 ; LD.MULT.CYCLIC LR5 {{src}} LR0 ; B radix_{{s}}_tail ;;
+{{butterfly(s,true,src,dst)}}
+{% endif %}
+{% endfor %}
 
-{% macro flat_load(offset, slot, tag) %}
- {% if offset == 0 %}
- LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ slot }} ;;
- {% else %}
- SET LR6 LR4 ; SET LR8 LR5 ;;
- {% if offset < 0 %}DEC LR6 {{ -offset }} ; DEC LR8 {{ -offset }} ;;{% else %}INC LR6 {{ offset }} ; INC LR8 {{ offset }} ;;{% endif %}
- {% if offset < 0 %}BLT.S LR8 CR0 flat_zero_{{ tag }} ;;{% else %}BGE.S LR8 {{ cr.tiles }} flat_zero_{{ tag }} ;;{% endif %}
- LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} ; B flat_loaded_{{ tag }} ;;
- flat_zero_{{ tag }}:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} {{ slot }} ;;
- flat_loaded_{{ tag }}:
- {% endif %}
+{# Channel-lane stencil in the transposed view: x steps by the packed
+   height, and the odd-y half (when packed in pairs) is a separate plane. #}
+{{integer('LR10',t)}}
+{{integer('LR11',w*t if p == 2 else 1)}}
+{{integer('LR12',ox-1)}}
+{{integer('LR13',oy-1)}}
+SET LR4 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+DEC LR4 1 ;;
+conv_y:
+SET LR6 LR5 ; ADD LR7 LR5 LR11 ; ADD LR14 LR5 LR11 ;;
+SET LR9 CR0 ; DEC LR7 {{1 if p == 2 else 2}} ;;
+conv_x:
+SET LR3 CR0 ; LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ; BEQ LR8 CR0 conv_top ;;
+{% macro stencil(top,left,label) %}
+{{label}}:
+{% set taps = [] %}
+{% for ky in range(3) %}{% for kx in range(3) %}
+{% if not (top and ky == 0 or left and kx == 0) %}{% set _ = taps.append((['LR7','LR6','LR14'][ky], kx,2*(ky*3+kx+1))) %}{% endif %}
+{% endfor %}{% endfor %}
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ;;
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ; LD.MULT R0 {{taps[0][0]}} {{cr.aligned}} ; INC LR3 {{taps[0][2]-1}} ;;
+LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ;;
+{% for addr,kx,weight in taps %}
+{% set last = loop.last %}{% set next = taps[loop.index] if not last else none %}
+MULT.RC.VV LR0 {{'R0' if loop.index0 % 2 == 0 else 'R1'}} 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ;;
+MULT.RC.VV LR0 {{'R0' if loop.index0 % 2 == 0 else 'R1'}} 0 LR0 {{full}} {{qi}} ; ACC.ADD
+{%- if last %} ; INC LR4 1 ; INC LR9 1 ; ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR4 ; BLT.S LR9 LR12 conv_x
+{%- else %} ; LD.MULT {{'R1' if loop.index0 % 2 == 0 else 'R0'}} {{next[0]}} {{cr.aligned}} ; INC LR3 {{next[2]-weight-1}}{% if kx < 2 %} ; ADD {{addr}} {{addr}} LR10{% endif %}{% endif %} ;;
+{% if not last %}LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ;;{% endif %}
+{% endfor %}
+B conv_advance ;;
 {% endmacro %}
+BEQ LR9 CR0 conv_left ;;
+{{stencil(false,false,'conv_mid')}}
+{{stencil(false,true,'conv_left')}}
+conv_top:
+BEQ LR9 CR0 conv_top_left ;;
+{{stencil(true,false,'conv_top_mid')}}
+{{stencil(true,true,'conv_top_left')}}
+conv_advance:
+INC LR5 {{2//p}} ; INC LR8 1 ; BLT.S LR8 LR13 conv_y ;;
+HALT ;;
+{% else %}
+{% if p > 1 %}
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+DEC LR5 1 ;;
+{% if hybrid %}INC LR4 1 ; INC LR7 {{w}} ;;{% endif %}
+{{integer('LR8',co*h-1)}}
+SET LR9 CR0 ;;
+INC LR9 {{p*w}} ;;
+unpack:
+{% if not hybrid %}BNE LR7 CR0 unpack_live ;;{% endif %}
+LD.MULT.CYCLIC LR5 {{cr.in0}} LR0 ; INC LR5 1 ;;
+unpack_live:
+{{seq(2)}} ; SET LR10 {{cr.seqlo}} ;;
+SET LR11 {{cr.seqhi}} ; ADDB LRD2 LR7 ;;
+{% for j in range((w+7)//8) %}
+{% set n = [8, w-8*j]|min %}
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.RESHAPE LRD2 LRD10 {{8-n}}
+{%- if j %} ; ADDBI LRD2 {{n}} ; ADDBI LRD10 {{n}}{% endif %}
+{%- if loop.last %} ; ACTIVATE.QUANTIZE identity {{cr.ds_all}}.H {{qi}} {{cr.aligned}} LR4{% endif %} ;;
+{% endfor %}
+{% if hybrid %}
+INC LR4 2 ; BLT.S LR4 LR8 unpack ;;
+{% else %}
+INC LR7 {{w}} ;;
+BLT.S LR7 LR9 unpack_next ;;
+SET LR7 CR0 ;;
+unpack_next:
+INC LR4 1 ; BLT.S LR4 LR8 unpack ;;
+{% endif %}
+{% endif %}
 
-{% macro flat_samples(ky) %}
- {% set center = (ky * in0_d3 + 64) // 128 %}
- {% set shift = ky * in0_d3 - center * 128 %}
- {% if shift <= 0 %}{{ flat_load(center-1, 'LR0', (ky+1) ~ '_prev') }}{% endif %}
- {{ flat_load(center, 'LR11', (ky+1) ~ '_cur') }}
- {% if shift >= 0 %}{{ flat_load(center+1, 'LR12', (ky+1) ~ '_next') }}{% endif %}
- {% for kx in [-1,0,1] %}{{ sample(shift+kx) }}{% endfor %}
+{# Spatial convolution. Slot 0 is the preceding row, 128 the center,
+   and 256 the following row. Only misaligned packed rows need unpacking. #}
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+INC LR1 128 ; INC LR2 128 ; SET LR3 CR0 ;;
+INC LR2 128 ; DEC LR3 1 ; SET LR4 CR0 ;;
+SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+SET LR11 CR0 ; SET LR12 CR1 ; SET LR13 CR0 ;;
+INC LR9 {{(oy-1)*stride}} ; INC LR10 {{co-1}} ; INC LR11 {{co}} ;;
+DEC LR7 1 ; DEC LR13 1 ;;
+channel:
+LD.MULT R0 LR7 {{cr.weights}} ; SET LR8 CR0 ; INC LR7 1 ;;
+spatial_row:
+{% set midbase = cr.in0 if hybrid or p == 1 else cr.aligned %}
+{% set sidebase = cr.in0 if p == 1 else cr.aligned %}
+LD.MULT.CYCLIC LR{{6 if hybrid else 5}} {{midbase}} LR1 ; SET LR14 LR5 ; BEQ LR8 CR0 top ;;
+DEC LR14 1 ; LD.MULT.CYCLIC LR14 {{sidebase}} LR0 ; B top_ready ;;
+top:
+LD.MULT.CYCLIC LR11 {{cr.weights}} LR0 ;;
+top_ready:
+{% if (oy-1)*stride == h-1 %}
+BEQ LR8 LR9 bottom ;;
+{% endif %}
+SET LR14 LR5 ;;
+INC LR14 1 ; LD.MULT.CYCLIC LR14 {{sidebase}} LR2
+{%- if (oy-1)*stride == h-1 %} ; B bottom_ready{% endif %} ;;
+{% if (oy-1)*stride == h-1 %}
+bottom:
+LD.MULT.CYCLIC LR11 {{cr.weights}} LR2 ;;
+bottom_ready:
+{% endif %}
+{% for d in range(digits) %}
+MULT.EE LR15 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if d == 0 %}.FIRST ; SET LR15 CR0{% else %} ; INC LR15 1{% endif %}{% if loop.last %} ; SET LR14 LR3{% endif %} ;;
+{% endfor %}
+{% for ky in range(3) %}
+{% for kx in range(3) %}
+{% for d in range(digits) %}
+MULT.RC.VE LR14 LR15 0 {{['LR12','LR0','LR3'][kx]}} {{full}} {{qi}} ; ACC.ADD ; INC LR15 1
+{%- if d == 0 and (ky or kx) %} ; INC LR14 {{126 if kx == 0 else 1}}{% endif %}
+{%- if ky == 2 and kx == 2 and d == digits-1 %} ; ACTIVATE.QUANTIZE relu {{cr.ds_out}}.H {{qt}} {{cr.spatial}} LR13 ; INC LR13 1{% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% endfor %}
+INC LR8 {{stride}} ; INC LR5 {{stride}}{% if hybrid %} ; INC LR6 1{% endif %} ; BLT.S LR8 LR9 spatial_row ;;
+{% if h != oy*stride %}{% if h > oy*stride %}INC LR5 {{h-oy*stride}} ;;{% else %}DEC LR5 {{oy*stride-h}} ;;{% endif %}{% endif %}
+INC LR4 1 ; BLT.S LR4 LR10 channel ;;
+
+{# Two 8-lane scatters implement a blocked spatial-to-channel transpose.
+   Intermediate rows use an unsigned format for the nonnegative values. #}
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 CR0 ;;
+SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+INC LR12 {{ox*stride}} ; INC LR13 {{co}} ; INC LR14 {{oy-1}} ;;
+INC LR15 {{oy}} ; DEC LR4 1 ;;
+tile_y:
+SET LR5 CR0 ;;
+tile_x:
+SET LR7 LR1 ; SET LR8 CR0 ;;
+tile_c:
+{% macro tile(n, label) %}
+{% if n < 8 %}{{label}}:{% endif %}
+{{seq(2,stride == 2)}} ; SET LR10 {{cr.seqlo}} ;;
+SET LR11 {{cr.seqhi}} ;;
+ADDB LRD2 LR5 ; LD.MULT.CYCLIC LR7 {{cr.spatial}} LR0 ;;
+{% if n < 8 %}MULT.RC.VE LR0 CR0 0 LR0 {{full}} {{qt}} ; ACC.ADD.FIRST ;;
+{% endif %}
+{% for i in range(n) %}
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qt}} ; ACC.RESHAPE LRD2 LRD10 0
+{%- if i %} ; ADDBI LRD10 8{% endif %}
+{%- if not loop.last %} ; LD.MULT.CYCLIC LR7 {{cr.spatial}} LR0 ; ADD LR7 LR7 LR15
+{%- else %} ; ACTIVATE.QUANTIZE identity {{full}} {{qt}} {{cr.tiled}} LR4 ; INC LR4 1 ; INC LR8 {{n}}
+{%- endif %} ;;
+{% endfor %}
+ADD LR7 LR7 LR15{% if n < 8 %} ; B tile_next{% endif %} ;;
 {% endmacro %}
+{% if co % 8 %}
+SET LR9 LR8 ; INC LR9 {{co % 8}} ; BEQ LR9 LR13 tile_tail ;;
+{% endif %}
+{% if co >= 8 %}
+{{tile(8,'tile_full')}}
+BLT.S LR8 LR13 tile_c ;;
+B tile_next ;;
+{% endif %}
+{% if co % 8 %}{{tile(co % 8,'tile_tail')}}{% endif %}
+tile_next:
+INC LR5 {{8*stride}} ;;
+BLT.S LR5 LR12 tile_x ;;
+INC LR1 1 ; BLT.S LR1 LR14 tile_y ;;
 
-{# Four rolling slots cover the in-plane window when the vertical pitch is
-   just under two hardware rows. Replace the oldest slot for the last tap. #}
-{% macro flat_interior() %}
- SET LR6 LR4 ; SET LR10 LR13 ;;
- DEC LR6 3 ;;
- {% for slot in ['LR0', 'LR11', 'LR12', 'LR7'] %}
- INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} ;;
- {% endfor %}
- {% for ky in [-1,0,1] %}
- {% set shift = (ky * in0_d3 + 64) % 128 - 64 %}
- {% if ky == 1 %}INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;{% endif %}
- SET LR15 {{ 'LR12' if ky == 0 else 'LR0' }} ; LD.MULT R0 LR10 {{ cr.masks }} ;;
- {% if shift < 2 %}DEC LR15 {{ 2-shift }} ;;{% else %}INC LR15 {{ shift-2 }} ;;{% endif %}
- {% for kx in [-1,0,1] %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ; INC LR15 1 ; INC LR1 1
- {%- if kx != 1 %} ; LD.MULT R0 LR10 {{ cr.masks }}{% endif %} ;;
- {% endfor %}
- {% endfor %}
-{% endmacro %}
-
-{% macro patches(ky) %}
- {% if pack == 1 %}
- SET LR9 LR4 ; SET LR8 LR5 ;;
- {% if ky == -1 %}DEC LR9 {{ chunks }} ; DEC LR8 {{ chunks }} ;;{% elif ky == 1 %}INC LR9 {{ chunks }} ; INC LR8 {{ chunks }} ;;{% endif %}
- BLT.S LR8 CR0 zero_{{ ky+1 }} ;;
- BGE.S LR8 {{ cr.tiles }} zero_{{ ky+1 }} ;;
- {{ neighbors(['top','middle','bottom'][ky+1]) }}
- B patch_{{ ky+1 }} ;;
- zero_{{ ky+1 }}:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR11 ;;
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
- patch_{{ ky+1 }}:
- {% endif %}
- {% for kx in [-1,0,1] %}
- {% set delta = kx + (ky * in0_d3 if pack > 1 else 0) %}
- {{ sample(delta) }}
- {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and kx != 0)) %}
- {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0)) }}
- {% endif %}
- {% endfor %}
-{% endmacro %}
-
-{# For dense tiles with hardware-sized partitions, cut horizontal edges in
-   MULT and load zero vertical neighbors once per boundary tile. The row,
-   window, and patch cursors are advanced before their operands are read. #}
-{% macro dense_gather(tag, prev, next) %}
- gather_{{ tag }}:
- {% if prev %}LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; ADD LR6 LR6 {{ cr.tiles }} ;;{% endif %}
- LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR11 ; SET LR9 LR10 ; ADD LR4 LR4 {{ cr.tiles }} ;;
- {% for ky in range(3) %}
- {% for kx in range(3) %}
- MULT.RC.VE LR9 CR1 0 {{ ['LR13', 'LR0', 'LR15'][kx] }} {{ cr.tail }}.L {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR1 1 ; INC LR9 {{ in0_d3 - 2 if ky and kx == 0 else 1 }}
- {%- if next and ky == 0 and kx == 0 %} ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ; ADD LR7 LR7 {{ cr.tiles }}{% endif %}
- {%- if ky == 2 and kx == 2 %} ; BLT.S LR4 LR14 gather_{{ tag }}{% endif %} ;;
- {% endfor %}
- {% endfor %}
- B gathered ;;
-{% endmacro %}
-
-{# Each panel is stored as two residual components. Rewind the patch
-   pointer between components, never rounding the accumulated output. #}
-{% macro panel(n, tag) %}
- {% if not dense and not flat %}SET LR10 LR4 ; SET LR14 CR0 ;;
- part_{{ tag }}:
- SET LR4 LR10 ; SET LR7 CR0 ;;
- {% else %}SET LR7 CR0 ;;{% endif %}
- LD.MULT R0 LR5 {{ cr.weights }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ; DEC LR7 1 ;;
- {% if n > 1 %}
- mac_{{ tag }}:
- MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; BLT.S LR7 {{ 'LR8' if n == 128 else 'LR9' }} mac_{{ tag }} ;;
- {% endif %}
- MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
- {% if not dense and not flat %}INC LR14 1 ;;
- BLT.S LR14 {{ cr.parts }} part_{{ tag }} ;;{% endif %}
-{% endmacro %}
-
- SET LR0 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
- SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
- INC LR11 128 ; INC LR12 255 ;;
- INC LR12 1 ;;
- {% if flat %}INC LR13 1 ;;{% endif %}
- tile:
- SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
- {% if flat %}
- DEC LR1 1 ;;
- {% if 208 <= in0_d3 < 256 %}
- {# LR7 is also used by the MAC loop, so restore the fourth slot here. #}
- SET LR7 LR12 ; SET LR8 LR5 ;;
- INC LR7 128 ; DEC LR8 2 ;;
- BLT.S LR8 CR0 flat_gather ;;
- INC LR8 4 ;;
- BGE.S LR8 {{ cr.tiles }} flat_gather ;;
- flat_inner_loop:
- {{ flat_interior() }}
- ADD LR4 LR4 {{ cr.tiles }} ;;
- BLT.S LR4 LR14 flat_inner_loop ;;
- B flat_gathered ;;
- {% endif %}
- flat_gather:
- SET LR10 LR13 ;;
- {% for ky in [-1,0,1] %}{{ flat_samples(ky) }}{% endfor %}
- ADD LR4 LR4 {{ cr.tiles }} ;;
- BLT.S LR4 LR14 flat_gather ;;
- flat_gathered:
- SET LR13 LR10 ; SET LR14 CR0 ;;
- INC LR14 {{ 1 + 9 * phase_count }} ;;
- BLT.S LR13 LR14 flat_phase_ready ;;
- SET LR13 CR1 ;;
- flat_phase_ready:
- {% elif dense and in0_d3 >= 16 %}
- SET LR6 LR5 ; SET LR7 LR5 ; SET LR8 {{ cr.tiles }} ;;
- DEC LR6 1 ; INC LR7 1 ; DEC LR8 1 ;;
- SET LR13 CR1 ; SET LR15 CR0 ; SET LR10 LR11 ;;
- DEC LR15 1 ; DEC LR10 {{ in0_d3 + 2 }} ; DEC LR1 1 ;;
- SUB LR4 LR4 {{ cr.tiles }} ; SUB LR6 LR6 {{ cr.tiles }} ; SUB LR7 LR7 {{ cr.tiles }} ;;
- SUB LR14 LR14 {{ cr.tiles }} ;;
- {% if in0_d2 == pack %}
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
- {{ dense_gather('single', false, false) }}
- {% else %}
- BEQ LR5 CR0 gather_top_init ;;
- BEQ LR5 LR8 gather_bottom_init ;;
- {{ dense_gather('middle', true, true) }}
- gather_top_init:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
- {{ dense_gather('top', false, true) }}
- gather_bottom_init:
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
- {{ dense_gather('bottom', true, false) }}
- {% endif %}
- gathered:
- {% else %}
- gather:
- SET LR10 CR0 ;;
- INC LR10 1 ;;
- {% if chunks == 2 %}
- BEQ LR13 CR0 mask_start ;;
- INC LR10 15 ;;
- mask_start:
- {% endif %}
- {% if pack > 1 %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
- {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
- ADD LR4 LR4 {{ cr.tiles }} ;;
- BLT.S LR4 LR14 gather ;;
- {% endif %}
-
- SET LR2 LR5 ; SET LR5 CR0 ; SET LR6 LR3 ;;
- SET LR8 CR0 ; SET LR9 CR0 ;;
- INC LR8 125 ;;
- {% set tail = ntaps % 128 %}
- {% if tail > 3 %}INC LR9 {{ tail - 3 }} ;;{% elif tail == 2 %}DEC LR9 1 ;;{% endif %}
- channel:
- SET LR4 CR0 ; SET LR1 CR0 ;;
- {% for p in range(2) %}
- LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
- {% endfor %}
- {% if ntaps >= 128 %}
- panels:
- {{ panel(128, 'full') }}
- INC LR1 1 ;;
- BLT.S LR1 {{ cr.panels }} panels ;;
- {% endif %}
- {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
- {% if chunks == 2 and not flat %}
- BEQ LR13 CR0 store_full ;;
- {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 and not flat %}
- B stored ;;
- store_full:
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- stored:
- {% endif %}
- ADD LR6 LR6 {{ cr.tiles }} ;;
- BLT.S LR5 {{ cr.weight_rows }} channel ;;
- SET LR5 LR2 ;;
- INC LR5 1 ; INC LR3 1 ;;
- {% if chunks == 2 and not flat %}
- BEQ LR13 CR0 first_chunk ;;
- SET LR13 CR0 ;;
- B next_tile ;;
- first_chunk:
- INC LR13 1 ;;
- next_tile:
- {% endif %}
- BLT.S LR5 {{ cr.tiles }} tile ;;
- HALT ;;
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+SET LR6 CR0 ; SET LR7 CR0 ; SET LR15 CR0 ;;
+SET LR12 CR0 ; SET LR13 CR0 ; INC LR15 {{cb-1}} ;;
+INC LR12 {{ox}} ; INC LR13 8 ; DEC LR4 1 ;;
+emit_y:
+SET LR6 CR0 ;;
+emit_tile:
+SET LR5 CR0 ;;
+emit_x:
+{{seq(2,true)}} ; SET LR10 {{cr.seqlo}} ;;
+{% if stride == 2 %}
+{% for i in range(2) %}ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;{% endfor %}
+{% endif %}
+SET LR11 {{cr.seqhi}} ; ADDB LRD2 LR5 ; SET LR9 CR0 ;;
+SET LR8 LR7 ; LD.MULT.CYCLIC LR8 {{cr.tiled}} LR0 ;;
+{% if cb > 1 %}
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qt}} ; ACC.RESHAPE LRD2 LRD10 0 ; LD.MULT.CYCLIC LR8 {{cr.tiled}} LR0 ; INC LR8 1 ; INC LR9 1 ;;
+{% if cb > 2 %}
+DEC LR15 1 ;;
+emit_c:
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qt}} ; ACC.RESHAPE LRD2 LRD10 0 ; ADDBI LRD10 8 ; LD.MULT.CYCLIC LR8 {{cr.tiled}} LR0 ; INC LR8 1 ; INC LR9 1 ; BLT.S LR9 LR15 emit_c ;;
+INC LR15 1 ;;
+{% endif %}
+{% endif %}
+MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qt}} ; ACC.RESHAPE LRD2 LRD10 0 ; ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR4 ; INC LR4 1 ; INC LR5 1{% if cb > 1 %} ; ADDBI LRD10 8{% endif %} ;;
+INC LR6 1 ;;
+{% if xb > 1 %}
+BLT.S LR5 LR13 emit_more ;;
+INC LR7 {{cb}} ; BLT.S LR6 LR12 emit_tile ;;
+B emit_next ;;
+emit_more:
+{% endif %}
+BLT.S LR6 LR12 emit_x ;;
+{% if ox % 8 or xb == 1 %}INC LR7 {{cb}} ;;{% endif %}
+emit_next:
+INC LR1 1 ; BLT.S LR1 LR14 emit_y ;;
+HALT ;;
+{% endif %}

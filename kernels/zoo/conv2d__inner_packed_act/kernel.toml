@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e3"]
 
 [params.act_out0]
 type = "str"
@@ -8,22 +8,32 @@ choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-choices = [true]
 default = true
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 512
-default = 64
+max = 128
+default = 72
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 32
+max = 128
+default = 72
+[params.groups]
+type = "int"
+min = 1
+max = 128
+default = 72
+[params.h]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.w]
+type = "int"
+min = 1
+max = 128
+default = 28
 [params.kh]
 type = "int"
 choices = [3]
@@ -38,114 +48,92 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 512
-default = 64
-[params.w]
-type = "int"
-min = 1
-max = 256
-default = 64
+choices = [1, 2]
+default = 2
 [params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 64
+max = 128
+default = 72
+[params.in0_d2]
+type = "int"
+min = 3
+max = 224
+default = 28
+[params.in0_d3]
+type = "int"
+min = 3
+max = 128
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 32
-[params.in0_d2]
-type = "int"
-min = 1
-max = 512
-default = 64
+max = 128
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 256
-default = 64
+max = 224
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 256
-default = 64
+max = 224
+default = 14
 
 [derived]
-candidate = "max(1, 128 // in0_d3)"
-flat = "min(1, in0_d3 // 129) * (1 - min(1, in0_d3 % 32 + in0_d2 % 4))"
-pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate)) + 3 * flat"
-chunks = "ceil(pack * in0_d3 / 128)"
-tiles = "in0_d2 // pack * chunks"
-input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - flat)"
-partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense) * (1 - flat)) * cin"
-parts = "2 - dense - flat"
-weight_rows = "cout * (2 + parts * ceil(taps / 128))"
-full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
-panels = "taps // 128"
+pack = "max(1, 128 // in0_d3)"
+packed_rows = "ceil(in0_d1 * in0_d2 / pack)"
+groups8 = "ceil(out0_d1 / 8)"
+tiles = "ceil(out0_d3 / 8)"
+packed_height = "ceil(in0_d2 / pack)"
+radix = "(stride - 1) * (1 - min(1, in0_d2 % pack)) * (1 - min(1, max(0, pack - 2)))"
+ds_all = "72 + 65536 * ds(in0_d3 + radix * (128 - in0_d3))"
+ds_out = "ds(out0_d1) + 65536 * ds(out0_d3 * stride - stride + 1)"
+seqlo = "50462976"
+seqhi = "117835012"
+step8lo = "403703808 + (100925952 - 403703808) * (stride - 1)"
+step8hi = "942680096 + (235670024 - 942680096) * (stride - 1)"
+input_count = "in0_d1 * in0_d2"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["packed_rows", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["(1 - radix) * (out0_d1 + 1) + radix * 21", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["1 + (chunks - flat * (chunks // 2) * (1 - min(1, chunks % 2)) - flat * (chunks // 2 - chunks // 4) * (1 - min(1, chunks % 4))) * (taps // cin)", 128]
-range = [0, 1]
-[scratch.patches]
-shape = ["taps", 128]
 [outputs.out0]
-shape = ["cout * tiles", 128]
+shape = ["out0_d2", "out0_d3", 128]
+
+[scratch.aligned]
+shape = ["max(input_count, radix * 128 * packed_height)", 128]
+[scratch.spatial]
+shape = ["max(out0_d1 * out0_d2, radix * 128 * packed_height)", 128]
+[scratch.tiled]
+shape = ["out0_d2 * tiles * groups8", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-masks = "CR5"
-patches = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
-tiles = "CR11"
-input_rows = "CR12"
-weight_rows = "CR13"
-parts = "CR14"
-panels = "CR15"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+ds_all = "CR7"
+ds_out = "CR8"
+aligned = "CR9"
+spatial = "CR10"
+tiled = "CR11"
+seqlo = "CR12"
+seqhi = "CR13"
+step8lo = "CR14"
+step8hi = "CR15"
 
 [cases.default]
-
-[cases.flat]
-cin = 32
-cout = 8
-h = 224
-w = 224
-in0_d1 = 32
-in0_d2 = 224
-in0_d3 = 224
-out0_d1 = 8
-out0_d2 = 224
-out0_d3 = 224
-formats = ["e1"]
