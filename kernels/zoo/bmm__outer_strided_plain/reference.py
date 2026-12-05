@@ -56,4 +56,4 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {"sentinel": torch.full((128,), 2.0**-100)}
+    return {}
