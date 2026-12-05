@@ -1,29 +1,37 @@
-{% macro group(head, group) %}
-{% set off = head * out0_d3 + group * 4 %}
-{% if group == 0 or off % 128 == 0 %}
-    SET LR0 {{ cr.indices }} ; SET LR1 {{ cr.indices }} ;;
-    {% if off % 128 %}ADDBI LRD0 {{ off % 128 }} ;;{% endif %}
-    {% if off // 128 %}SET LR5 LR6 ;;
-    INC LR5 {{ off // 128 }} ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    {% else %}LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    {% endif %}
-{% endif %}
-    MULT.VE LR4 {{ cr.scalar36 if out0_d3 == 36 else cr.scalar }} 0 LR4 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 4 {% if group > 0 %}; ADDBI LRD2 4{% if off % 128 != 0 %} ; ADDBI LRD0 4{% endif %}{% endif %} ;;
-{% endmacro %}
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-    SET LR4 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ;;
 batch:
-{% for head in range(out0_d1) %}
-    SET LR6 LR9 ; SET LR7 CR0 ;;
-pixel_{{ head }}:
-    SET LR2 {{ cr.indices }} ; SET LR3 {{ cr.indices }} ;;
-{% for g in range(out0_d3 // 4) %}
-    {{ group(head, g) }}
-{% endfor %}
-    ACTIVATE.QUANTIZE identity {{ cr.tailwidth }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; ADD LR6 LR6 {{ cr.chunks }} ; INC LR7 1 ;;
-    INC LR11 1 ; BLT.S LR7 {{ cr.out0_d2 }} pixel_{{ head }} ;;
-{% endfor %}
-    ADD LR9 LR9 {{ cr.batchstride }} ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.out0_d0 }} batch ;;
+    SET LR6 CR0 ; SET LR14 CR0 ;;
+head:
+    SET LR7 CR0 ;;
+position:
+    ADD LR9 LR6 LR7 ; SET LR8 CR0 ;;
+chunk_index:
+    BLT.S LR9 {{ cr.width }} chunk_ready ;;
+    SUB LR9 LR9 {{ cr.width }} ; INC LR8 1 ; B chunk_index ;;
+chunk_ready:
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR10 CR0 ;;
+    ADDB LRD0 LR9 ; ADD LR11 LR5 LR8 ;;
+output_chunk:
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR15 CR0 ;;
+channel:
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR4 ;;
+    MULT.RC.VE LR4 {{ cr.scalar }} 0 LR4 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR15 1 ;;
+    ADDBI LRD2 1 ; ADD LR11 LR11 {{ cr.chunks_in }} ; INC LR10 1 ;;
+    BGE.S LR10 {{ cr.channels }} last_chunk ;;
+    BLT.S LR15 {{ cr.width }} channel ;;
+    ACTIVATE.QUANTIZE identity {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ;;
+    INC LR12 1 ; B output_chunk ;;
+last_chunk:
+    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ;;
+    INC LR12 1 ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.positions }} position ;;
+    ADD LR6 LR6 {{ cr.positions }} ; INC LR14 1 ;;
+    BLT.S LR14 {{ cr.heads }} head ;;
+    SET LR10 CR0 ;;
+advance_batch:
+    ADD LR5 LR5 {{ cr.chunks_in }} ; INC LR10 1 ;;
+    BLT.S LR10 {{ cr.channels }} advance_batch ;;
+    INC LR13 1 ;;
+    BLT.S LR13 {{ cr.batches }} batch ;;
     HALT ;;
