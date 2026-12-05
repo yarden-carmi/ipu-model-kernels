@@ -56,13 +56,11 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
     k, n = int(params["k"]), int(params["n"])
-    width = int(params["out0_d1"])
-    w = module.weight.detach().reshape(n, k)
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128, 0, n % 2)).reshape(-1, 2, (k + 127) // 128, 128)
-    b = torch.nn.functional.pad(b, (0, n % 2)).reshape(-1, 2)
-    biases = w.new_zeros((len(b), 128))
-    biases[:, :width] = b[:, 0, None]
-    biases[:, width:2 * width] = b[:, 1, None]
-    return {"w": torch.cat((biases[:, None], w.reshape(len(b), -1, 128)), dim=1).reshape(-1, 128).contiguous()}
+    w = module.weight.detach().double().reshape(n, k)
+    b = module.bias.detach().double().reshape(n) if params["bias"] else w.new_zeros(n)
+    rows = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    biases = b[:, None, None].expand(n, 1, 128)
+    packed = torch.cat((biases, rows), dim=1).reshape(-1, 128).float()
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1)).contiguous()}
