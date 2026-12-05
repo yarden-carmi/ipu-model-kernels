@@ -1,22 +1,23 @@
-{% macro compute(ds) %}
-    MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_hi_base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 {{ cr.fp_lo_base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.nx_hi }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 {{ cr.nx_lo }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ;;
+{% macro affine(next_load, update, branch, precise) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
+    {% if precise %}MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;{% endif %}
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
+{% endmacro %}
+{% macro body(label, precise) %}
+{{ label }}:
+    LD.MULT.CYCLIC LR6 {{ cr.c0 if precise else cr.c3 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 {{ label }}_tail ;;
+{{ label }}_pixel:
+    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 ' ~ label ~ '_pixel', precise) }}
+{{ label }}_tail:
+    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' ' ~ label, precise) }}
+    HALT ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; DEC LR1 1 ;;
-token:
-    SET LR4 CR0 ;;
-chunk:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR4 1 ;;
-    BEQ LR4 LR6 last ;;
-    {{ compute(cr.ds_pair ~ '.H') }}
-    B chunk ;;
-last:
-    {{ compute(cr.ds_pair ~ '.L') }}
-    INC LR3 1 ; ADD LR2 LR2 {{ cr.skip }} ;;
-    BLT.S LR3 {{ cr.tokens }} token ;;
-    HALT ;;
+    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
+    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
+    INC LR2 128 ; BEQ {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L precise ;;
+    {{ body('fast', false) }}
+    {{ body('precise', true) }}
