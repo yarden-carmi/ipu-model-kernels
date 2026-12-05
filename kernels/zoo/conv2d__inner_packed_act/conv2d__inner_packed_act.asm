@@ -11,9 +11,7 @@
 {# Pad only vertically. Three horizontal taps consume each loaded row,
    with both coefficient components resident in R0/R1. #}
  {% macro direct_taps(p, repeat, more, fast) %}
- {# The narrow-output specialization uses the leading coefficient alone
-    for two more taps; fold rounds the leading row on the e1 grid. #}
- {% set skip = [0,2,4,6] if cout == 16 else [0,6] %}
+ {% set skip = [0,1,2,4,6,7] if cout == 16 else [0,6] %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
@@ -21,7 +19,7 @@
   MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %}{% if not fast or k not in skip %} ;;
   MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
- {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
+  {% if k < 8 or repeat or more %}{% if fast and k in skip and more %} ;;{% else %};{% endif %} LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}{% endif %}
  {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
   {% endif %} ;;
@@ -73,7 +71,8 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
-  {# The e1 bank comes first; the e2 bank follows it. #}
+ {# The e1 bank comes first; the e2 bank follows it. Both fast paths
+    omit residual products at taps 0 and 6. #}
  SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
  SET LR15 {{ cr.parts }} ;;
  DEC LR15 16 ;;

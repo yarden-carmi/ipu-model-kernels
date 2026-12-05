@@ -120,7 +120,7 @@ def fold(module, **params):
                 pos = torch.arange(128, device=rows.device) % 9
                 skip = (pos == 0) | (pos == 6)
                 if w.shape[0] == 16:
-                    skip = skip | (pos == 2) | (pos == 4)
+                    skip = skip | (pos == 1) | (pos == 2) | (pos == 4) | (pos == 7)
                 skip = skip.reshape(1, 1, 128)
                 _, re = torch.frexp(rows.abs())
                 scale = e - 1
