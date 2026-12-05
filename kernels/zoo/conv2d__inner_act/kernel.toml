@@ -93,25 +93,17 @@ max = 224
 default = 14
 
 [derived]
-fast = "0"
-ib = "ceil(in0_d1 / 128)"
 ob = "ceil(out0_d1 / 128)"
-compact = "max(0, 1 - (stride - 1) - max(padding - 1, 1 - padding) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(0, in0_d3 - 128) - max(0, 128 - in0_d1))"
-packed = "max(0, compact - 2) * max(0, 1 - max(0, out0_d1 - 128) - max(0, in0_d3 - 61) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
-pc = "ceil(in0_d1 / 3) * 3"
-wr = "1 + ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * packed * (pc - in0_d1)"
-full = "ds(128) + packed * 65536 * ds(max(1, min(32, in0_d3 - 29)), 4, 3)"
-tail = "ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
-v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
-v11 = "kh + packed * ((in0_d1 - in0_d1 % 3) // 3 - 1 - kh)"
-v12 = "kw + packed * (1 + 9 * pc - kw)"
+wr = "3 + ob * (2 + kh * kw * in0_d1 * 2)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+v9 = "in0_d2"
+v10 = "in0_d3"
+v11 = "kh"
+v12 = "kw"
 v13 = "in0_d1 - 1"
-offsets = "(6 - compact) * in0_d1"
-top_middle = "2 * cout"
-top_right = "5 * cout"
-middle_left = "7 * cout"
-middle = "10 * cout"
+offsets = "6 * in0_d1"
+e2 = "qf(1, 2, 8, 0)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
@@ -121,8 +113,6 @@ shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]
-[scratch.staged]
-shape = ["max(1, packed * (1 + min(1, max(0, in0_d3 - 32))) * pc)", 128]
 
 [abi]
 in0 = "CR2"
@@ -138,10 +128,6 @@ v11 = "CR11"
 v12 = "CR12"
 v13 = "CR13"
 offsets = "CR14"
-staged = "CR15"
-top_middle = "LR9"
-top_right = "LR10"
-middle_left = "LR13"
-middle = "LR14"
+e2 = "CR15"
 
 [cases.default]
