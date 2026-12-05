@@ -54,17 +54,17 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op0, [1, 32, 128, 128])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    weight = module.weight
+    weight = module.weight.to(torch.float64)
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, kh * kw * cin, 128)
-    if params.get("bias", True) and module.bias is not None:
-        bias = weight.new_zeros(blocks * 128)
-        bias[:cout] = module.bias
-        rows[:, 0] = bias.reshape(blocks, 128)
-    return {"weights": rows}
+    blocks = (cin + 127) // 128
+    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
+    padded[:, :cin] = weight
+    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
+    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, kh * kw * blocks, 128)
+    if getattr(module, 'bias', None) is not None:
+        rows[:, 0, 0] = module.bias.to(torch.float64)
+    maximum = rows.abs().amax(dim=-1, keepdim=True)
+    step = torch.where(maximum > 0, torch.pow(2.0, torch.floor(torch.log2(maximum.clamp_min(1e-300))) - 1), 1.0)
+    high = torch.round(rows / step) * step
+    return {"weights": torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)}
