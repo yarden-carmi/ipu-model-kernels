@@ -1,70 +1,87 @@
-{% set pack = [4, 128 // in0_d3] | min %}
-{% set rowcount = (in0_d2 + pack - 1) // pack %}
-{% set ob = (out0_d1 + 127) // 128 %}
-{% macro offset(reg, value) %}
-{% for n in range(0, value | abs, 255) %}
- {{ 'INC' if value > 0 else 'DEC' }} {{reg}} {{[255, (value | abs) - n] | min}} ;;
-{% endfor %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set full = cr.full ~ '.L' %}
+{% set p = 2 if cout % 128 else 1 %}
+{% set ip = 2 if in0_d3 <= 64 else 1 %}
+{% set blocks = (p * cout + 127) // 128 %}
+{% macro offset(reg, v) %}
+{% for n in range(0, v|abs, 255) %}{{ 'INC' if v > 0 else 'DEC' }} {{reg}} {{ [255, v|abs-n]|min }} ;;{% endfor %}
 {% endmacro %}
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- {{offset('LR2', -padding)}}
+{% macro tap(ky, kx, half, block) %}
+    SET LR4 LR2 ; SET LR5 LR3 ; SET LR10 LR8 ;;
+    SET LR11 LR1 ;;
+    {% if ky == 0 %}DEC LR11 1 ;;{% elif ky == 2 %}INC LR11 1 ;;{% endif %}
+    {{ offset('LR10', kx - 1 + half * stride) }}
+    BLT.S LR11 CR0 skip_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    BGE.S LR11 {{cr.height}} skip_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    BLT.S LR10 CR0 skip_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    BGE.S LR10 {{cr.width}} skip_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    {% if ip == 2 and ky != 1 %}
+    {% if ky == 0 %}
+    BNE LR3 CR0 prev_same_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    DEC LR4 1 ; INC LR5 {{in0_d3}} ; B prev_done_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    prev_same_{{block}}_{{ky}}_{{kx}}_{{half}}: DEC LR5 {{in0_d3}} ;;
+    prev_done_{{block}}_{{ky}}_{{kx}}_{{half}}:
+    {% else %}
+    BEQ LR3 CR0 next_same_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    INC LR4 1 ; DEC LR5 {{in0_d3}} ; B next_done_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    next_same_{{block}}_{{ky}}_{{kx}}_{{half}}: INC LR5 {{in0_d3}} ;;
+    next_done_{{block}}_{{ky}}_{{kx}}_{{half}}:
+    {% endif %}
+    {% elif ip == 1 and ky != 1 %}{{ 'DEC' if ky == 0 else 'INC' }} LR4 1 ;;{% endif %}
+    ADD LR5 LR5 LR10 ; SET LR7 CR1 ;;
+    loop_{{block}}_{{ky}}_{{kx}}_{{half}}:
+    LD.MULT R0 LR4 {{cr.in0}} ;;
+    LD.MULT.CYCLIC LR6 {{cr.weights}} LR15 ;;
+    MULT.RC.VE LR15 LR5 0 LR14 {{full}} {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{cr.weights}} LR15 ; INC LR6 1 ;;
+    MULT.RC.VE LR15 LR5 0 LR14 {{full}} {{qi}} ; ACC.ADD ; ADD LR4 LR4 {{cr.channel_rows}} ; INC LR7 1 ; INC LR6 1 ; BLT.S LR7 {{cr.channels}} loop_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    B done_{{block}}_{{ky}}_{{kx}}_{{half}} ;;
+    skip_{{block}}_{{ky}}_{{kx}}_{{half}}:
+    {{offset('LR6', 2 * cin)}}
+    done_{{block}}_{{ky}}_{{kx}}_{{half}}:
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR0 1 ; SET LR3 CR0 ; SET LR15 CR0 ;;
+    INC LR15 128 ; SET LR14 CR0 ;;
 y_loop:
- SET LR3 CR0 ; SET LR10 CR0 ;;
- {{offset('LR3', -padding)}}
+    SET LR8 CR0 ; SET LR9 CR0 ;;
 x_loop:
- SET LR5 CR0 ;;
-{% for b in range(ob) %}
- LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
- INC LR5 1 ;;
- LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ;;
- INC LR5 1 ;;
- SET LR6 LR2 ; SET LR11 CR0 ;;
-ky_{{b}}:
- SET LR7 LR3 ; SET LR13 CR0 ;;
-kx_{{b}}:
- BLT.S LR6 CR0 skip_{{b}} ;;
- BGE.S LR6 {{cr.height}} skip_{{b}} ;;
- BLT.S LR7 CR0 skip_{{b}} ;;
- BGE.S LR7 {{cr.width}} skip_{{b}} ;;
- SET LR9 CR0 ; SET LR15 LR6 ;;
-div_{{b}}:
- SET LR8 CR0 ;;
- INC LR8 {{pack}} ;;
- BLT.S LR15 LR8 div_done_{{b}} ;;
- DEC LR15 {{pack}} ; INC LR9 1 ; B div_{{b}} ;;
-div_done_{{b}}:
- SET LR8 CR0 ;;
-lane_{{b}}:
- BEQ LR15 CR0 lane_done_{{b}} ;;
- {{offset('LR8', in0_d3)}}
- DEC LR15 1 ; B lane_{{b}} ;;
-lane_done_{{b}}:
- ADD LR15 LR8 LR7 ; SET LR14 CR0 ;;
- SET LR8 CR0 ;;
- LD.MULT.CYCLIC LR5 {{cr.weights}} LR14 ;;
-ic_{{b}}:
- LD.MULT R0 LR9 {{cr.in0}} ;;
- MULT.RC.VE LR14 LR15 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{cr.weights}} LR14 ;;
- MULT.RC.VE LR14 LR15 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR5 1 ; ADD LR9 LR9 {{cr.rowcount}} ; INC LR8 1 ; LD.MULT.CYCLIC LR5 {{cr.weights}} LR14 ; BLT.S LR8 {{cr.channels}} ic_{{b}} ;;
- B tap_end_{{b}} ;;
-skip_{{b}}:
- {{offset('LR5', 2 * in0_d1)}}
-tap_end_{{b}}:
- INC LR7 1 ; INC LR13 1 ;;
- BLT.S LR13 {{cr.kw}} kx_{{b}} ;;
- INC LR6 1 ; INC LR11 1 ;;
- BLT.S LR11 {{cr.kh}} ky_{{b}} ;;
- ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail if b == ob - 1 else cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
- INC LR1 1 ;;
-{% endfor %}
- INC LR10 1 ; {{offset('LR3', stride)}}
- SET LR15 CR0 ;;
- {{offset('LR15', out0_d3)}}
- BLT.S LR10 LR15 x_loop ;;
- {{offset('LR2', stride)}}
- SET LR15 CR0 ;;
- {{offset('LR15', out0_d2 * stride - padding)}}
- BLT.S LR2 LR15 y_loop ;;
- HALT ;;
+    SET LR6 CR0 ; SET LR13 CR0 ;;
+block_loop:
+{% set b = 0 %}
+{% if bias %}
+    LD.MULT R1 LR6 {{cr.weights}} ;;
+    MULT.VE LR15 CR1 0 LR14 {{full}} {{qi}} ; ACC.ADD.FIRST ; LD.MULT R1 LR6 {{cr.weights}} ; INC LR6 1 ;;
+    MULT.VE LR15 CR1 0 LR14 {{full}} {{qi}} ; ACC.ADD ; INC LR6 1 ;;
+{% else %}
+    MULT.EE LR15 CR0 0 LR14 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR6 2 ;;
+{% endif %}
+    {% for ky in range(3) %}{% for kx in range(3) %}{% for half in range(p) %}{{tap(ky,kx,half,b)}}{% endfor %}{% endfor %}{% endfor %}
+    INC LR0 1 ;;
+{% if blocks > 1 and (p * cout) % 128 %}
+    BEQ LR13 {{cr.last_block}} last_store ;;
+    ACTIVATE.QUANTIZE identity {{full}} {{qo}} {{cr.out0}} LR0 ; B stored ;;
+last_store:
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{qo}} {{cr.out0}} LR0 ;;
+stored:
+{% else %}
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{qo}} {{cr.out0}} LR0 ;;
+{% endif %}
+    INC LR13 1 ;;
+    BLT.S LR13 {{cr.blocks}} block_loop ;;
+    {{offset('LR8', p * stride)}}
+    {{offset('LR9', p)}}
+    BLT.S LR9 {{cr.out_width}} x_loop ;;
+    {{offset('LR1', stride)}}
+{% if ip == 1 %}
+    {{offset('LR2', stride)}}
+{% elif stride == 2 %}
+    INC LR2 1 ;;
+{% else %}
+    BEQ LR3 CR0 even_y ;;
+    SET LR3 CR0 ; INC LR2 1 ; B next_y ;;
+even_y: INC LR3 {{in0_d3}} ;;
+next_y:
+{% endif %}
+    BLT.S LR1 {{cr.height}} y_loop ;;
+    HALT ;;

@@ -49,38 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [2, 2])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 14, 14])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
-    cout, cin, kh, kw = weight.shape
-    bias = weight.new_zeros(cout)
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None, None, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    elif params['bias']:
-        source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-        if source_bias is not None:
-            bias = source_bias.double()
-    blocks = (cout + 127) // 128
-    w = weight.new_zeros((blocks * 128, cin, kh, kw))
-    w[:cout] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:cout] = bias
+    weight = module.weight.double()
+    cout, cin = weight.shape[:2]
+    bias = getattr(module, 'bias', None)
+    bias = bias.double() if params['bias'] and bias is not None else weight.new_zeros(cout)
+    p = 2 if cout % 128 else 1
     rows = []
-    for block in range(blocks):
-        rows.append(b[block*128:(block+1)*128].reshape(1, 128))
-        rows.append(w[block*128:(block+1)*128].permute(2, 3, 1, 0).reshape(-1, 128))
-    rows = torch.cat(rows)
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 6)
+    for b in range((p * cout + 127) // 128):
+        row = weight.new_zeros(128)
+        for half in range(p):
+            lo = max(b * 128, half * cout)
+            hi = min((b + 1) * 128, (half + 1) * cout)
+            if lo < hi:
+                row[lo - b * 128:hi - b * 128] = bias[lo - half * cout:hi - half * cout]
+        rows.append(row)
+        for y in range(3):
+            for x in range(3):
+                for half in range(p):
+                    for c in range(cin):
+                        row = weight.new_zeros(128)
+                        lo = max(b * 128, half * cout)
+                        hi = min((b + 1) * 128, (half + 1) * cout)
+                        if lo < hi:
+                            row[lo - b * 128:hi - b * 128] = weight[lo - half * cout:hi - half * cout, c, y, x]
+                        rows.append(row)
+    rows = torch.stack(rows)
+    _, e = torch.frexp(rows.abs().amax(dim=1, keepdim=True))
+    step = torch.exp2(e.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
+    return {'weights': torch.stack((high, rows - high), dim=1).reshape(-1, 128)}
