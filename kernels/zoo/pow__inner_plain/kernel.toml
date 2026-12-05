@@ -1,6 +1,6 @@
 [kernel]
 op = "self_product"
-formats = ["e2", "e3"]
+formats = ["e1", "e2", "e3"]
 
 [params.numel]
 type = "int"
@@ -30,6 +30,12 @@ default = 512
 [inputs.in0]
 shape = ["in0_d0", "128 * ceil(in0_d1 / 128)"]
 
+[inputs.lut_rsqrt]
+shape = [5, 128]
+
+[scratch.inv_root]
+shape = [128]
+
 [outputs.out0]
 shape = ["out0_d0", "128 * ceil(out0_d1 / 128)"]
 
@@ -46,5 +52,7 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full_chunks = "CR7"
 tail_ds = "CR8"
+inv_root = "CR9"
+lut_rsqrt = "CR10"
 
 [cases.default]
