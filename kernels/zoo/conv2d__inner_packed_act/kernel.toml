@@ -99,15 +99,16 @@ dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 
 taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
 direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
 weight_parts = "2 - dense"
-weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
+stream = "dense * min(1, tiles - 1) * (1 - min(1, (pack - 2) * (pack - 2))) * (1 - min(1, cin % 4))"
+weight_base = "cout * (2 + stream * ceil(cin / 12) + (1 - stream) * ((1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14)))"
 weight_size = "weight_base * (1 + direct)"
 full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1 - 64 * stream, 1 + stream)"
 scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
-input_rows = "input_size - direct * (tiles + 1)"
-weight_rows = "weight_base - direct"
-parts = "direct * 280 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
-panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
+input_rows = "(1 - stream) * (input_size - direct * (tiles + 1)) + stream * (tiles - 2)"
+weight_rows = "weight_base - direct - stream"
+parts = "stream * (cin - 1) + (1 - stream) * (direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts)))"
+panels = "(1 - stream) * (1 - direct) * (taps // 128) + (direct + stream) * (tiles - 1)"
 
 [inputs.in0]
 shape = ["input_size", 128]

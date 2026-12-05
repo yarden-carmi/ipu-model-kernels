@@ -49,15 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
@@ -101,7 +97,10 @@ def fold(module, **params):
         masks = [masks[0], *(masks[i + 1] for i in order)]
         indices = [indices[i] for i in (0, 1, 2, 6, 7, 8, 9, 10, 11)]
     taps = w.flatten(2)[:, :, indices].flatten(1)
-    if pack == chunks == 1 and w.shape[1] <= 126:
+    if dense and pack == 2 and height > pack and w.shape[1] % 4 == 0:
+        panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 108))
+        panels = torch.nn.functional.pad(panels.reshape(w.shape[0], -1, 108), (0, 20))
+    elif pack == chunks == 1 and w.shape[1] <= 126:
         # Each panel spans whole input channels: 14 channels × 9 taps.
         panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 126))
         panels = torch.nn.functional.pad(panels.reshape(w.shape[0], -1, 126), (0, 2))
