@@ -131,7 +131,7 @@ batch_size_ready:
 batch_start:
 {{ lut(cr.lut_exp2, '; SET LR3 CR0 ; SET LR1 CR1') }}
     LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ;;
-    DEC LR3 1 ;;
+    DEC LR3 1 ; SET LR8 CR0 ;;
 {% macro batch_exp(next_row, extra='') %}
 {# The immediate coefficient lets each chunk form its exponent in two
    multiplies without a cyclic coefficient row. Keep both input chunks live
@@ -143,7 +143,6 @@ batch_start:
     MULT.EE LR13 {% if loop.first %}{{ cr.half_log2e }}{% else %}{{ cr.full_log2e }}{% endif %} 0 {% if loop.last and not next_row %}LR15{% else %}LR0{% endif %} {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.roots }} LR3 ; INC LR3 1 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% elif next_row %}; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 {{ extra }}{% else %}; DEC LR0 1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
-    SET LR8 CR0 ;;
 batch_exp_loop:
 {% for i in range(8) %}
 {{ batch_exp(true, '; INC LR8 1 ; BLT.S LR8 LR7 batch_exp_loop' if loop.last else '') }}
