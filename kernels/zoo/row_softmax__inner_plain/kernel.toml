@@ -40,7 +40,10 @@ default = 50
 K = "ceil(n / 128)"
 M = "rows * K"
 full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128)"
+# The tail DS occupies the low half; keep the chunk count in the high half.
+tail = "ds(n - (K - 1) * 128) + K * 65536"
+# Unsigned e1 MULT scalar: (1 + 57/128) * 2^-1 ≈ log2(e)/2.
+half_log2e = "57 + 126 * 256 + 65536"
 # Unsigned e2 scratch format.
 scratch_qf = "40 + 56 * 65536"
 # Low half: signed e1 dispatch tag. High half: one active lane.
@@ -69,7 +72,7 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-K = "CR7"
+half_log2e = "CR7"
 M = "CR8"
 exps = "CR9"
 qf_out0 = "CR10"
