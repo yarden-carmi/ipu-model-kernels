@@ -23,7 +23,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,18 +33,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 64
 [params.in0_d3]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 256
+min = 64
+max = 64
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,36 +53,36 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 64
 [params.out0_d3]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 256
+min = 64
+max = 64
+default = 64
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["rows0", 128]
 range = [-2.0, 2.0]
+[inputs.coeff]
+shape = [1, 128]
+range = [0.125, 0.125]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["rowsout", 128]
 [derived]
 ds_full = "ds(128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * in0_d3 // 128"
-limit = "rows - 1"
-looplimit = "rows - 2"
-scalar = "97333"
+rows0 = "in0_d0 * in0_d1 * in0_d2"
+rowsout = "out0_d0 * out0_d1 * out0_d2 // 2"
+looplimit = "rows0 // 2 - 1"
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ds_full = "CR6"
-limit = "CR7"
-looplimit = "CR8"
-scalar = "CR9"
+out0 = "CR4"
+coeff = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR8"
+ds_full = "CR9"
+looplimit = "CR12"
 [cases.default]
