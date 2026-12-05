@@ -1,4 +1,4 @@
-{# Keep the affine constants resident across all rows of the lane block. #}
+{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
 {% macro affine(split, next_load, update, branch) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
     {% if split %}

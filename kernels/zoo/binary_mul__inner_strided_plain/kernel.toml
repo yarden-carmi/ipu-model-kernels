@@ -110,7 +110,7 @@ qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
-c3 = "CR13"
 c2 = "CR14"
+c3 = "CR13"
 [cases.default]
 formats = ["e1", "e2"]
