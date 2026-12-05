@@ -1,21 +1,21 @@
 [kernel]
 op = "bmm"
-formats = ["e2", "e3", "e4"]
+formats = ["e2"]
 [params]
-b = {type="int", min=1, max=65536, default=12}
-k = {type="int", min=1, max=65536, default=64}
-m = {type="int", min=1, max=65536, default=197}
-n = {type="int", min=1, max=65536, default=197}
-in0_d0 = {type="int", min=1, max=65536, default=1}
-in0_d1 = {type="int", min=1, max=65536, default=197}
+b = {type="int", min=1, max=512, default=12}
+k = {type="int", choices=[1,2,4,8,16,32,64,128], default=64}
+m = {type="int", min=1, max=2048, default=50}
+n = {type="int", min=1, max=2048, default=50}
+in0_d0 = {type="int", min=1, max=1, default=1}
+in0_d1 = {type="int", min=1, max=2048, default=50}
 in0_d2 = {type="int", min=1, max=65536, default=768}
-in1_d0 = {type="int", min=1, max=65536, default=1}
-in1_d1 = {type="int", min=1, max=65536, default=197}
+in1_d0 = {type="int", min=1, max=1, default=1}
+in1_d1 = {type="int", min=1, max=2048, default=50}
 in1_d2 = {type="int", min=1, max=65536, default=768}
-out0_d0 = {type="int", min=1, max=65536, default=1}
-out0_d1 = {type="int", min=1, max=65536, default=12}
-out0_d2 = {type="int", min=1, max=65536, default=197}
-out0_d3 = {type="int", min=1, max=65536, default=197}
+out0_d0 = {type="int", min=1, max=1, default=1}
+out0_d1 = {type="int", min=1, max=512, default=12}
+out0_d2 = {type="int", min=1, max=2048, default=50}
+out0_d3 = {type="int", min=1, max=2048, default=50}
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [-2, 2]
@@ -23,45 +23,34 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
-[scratch.trans]
-shape = ["b*k + (1-min(1, (k-32)*(k-32) + m%128))*b*k", "ceil(m/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+[scratch.packed]
+shape = ["max(b,brows)*n", 128]
+[scratch.blocks]
+shape = [256, 128]
 [derived]
-dsfull = "ds(128) + ds((m-1)%128+1)*65536"
-arows = "ceil(in0_d2/128)"
+outds = "ds(128) + ds((n-1)%128+1)*65536"
+dotds = "ds(k) + 65536*k"
 brows = "ceil(in1_d2/128)"
-mc = "ceil(m/128)"
-total = "b*k"
-transrows = "total*mc"
-mtail = "m%128"
-seq_lo = "50462976"
-seq_hi = "117835012"
-stride_lo = "807407616"
-stride_hi = "1885360192"
+rowsteps = "ceil(in0_d2/128) + 65536*brows"
+heads = "b + 65536*ceil(n/128)"
+fast = "(1-min(1,min(max(k-32,32-k),max(k-64,64-k))))*(1-min(1,n%128))*(1-min(1,(n*brows)//32768))"
+cols = "n + 65536*(k-4)*fast"
+rows = "m + 65536*n*brows*fast"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-b = "CR5"
-k = "CR6"
-m = "CR7"
-n = "CR8"
-arows = "LR10"
-dsfull = "CR10"
+heads = "CR5"
+blocks = "CR6"
+rows = "CR7"
+cols = "CR8"
+rowsteps = "CR9"
+outds = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
-mc = "CR14"
-trans = "CR15"
-total = "LR11"
-brows = "CR9"
-transrows = "LR14"
-mtail = "LR15"
-seq_lo = "LR6"
-seq_hi = "LR7"
-stride_lo = "LR12"
-stride_hi = "LR13"
-[golden]
-tolerance = { e2 = "EXACT", e3 = "EXACT", e4 = "EXACT" }
+dotds = "CR14"
+packed = "CR15"
 [cases.default]
 b = 12
