@@ -2,8 +2,7 @@
   Element gather: in0 is read in its stored (pack d1) order. For output row (d1, c), lane j takes
   raw element q = d1 + S*(128c + j): row q // 128, lane q % 128. Each step adds S: the row by sq (+1 on a
   lane carry) and the lane by sr (-128 on a carry). The carry is a branch on the lane before the step.
-  Words per element: M (multiply + gather lane j of row j, next lane update branch) and U (advance the row
-  and lane, load row j+1).
+  Output rows are (d1, c) in order: row 3*d1 + c, so no padding.
 #}
 {% macro row(c) %}
     SET LR1 LR5 ; SET LR2 LR6 ; SET LR3 CR0 ;;
@@ -38,10 +37,4 @@ d1_loop:
 d1_next:
     INC LR8 1 ;;
     BLT.S LR8 {{ cr.S }} d1_loop ;;
-    BGE.S LR4 {{ cr.padlim }} done ;;
-pad:
-    ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ;;
-    BLT.S LR4 {{ cr.padlim }} pad ;;
-done:
     HALT ;;
