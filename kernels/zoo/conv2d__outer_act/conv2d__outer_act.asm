@@ -212,6 +212,97 @@ dw_next_row:
     BLT.S LR2 {{ cr.v9 }} dw_row ;;
     HALT ;;
     {% endif %}
+{% elif compact and ob == 1 and in0_d2 > 2 and in0_d3 > 2 %}
+{% macro compact_pixel(y, x) %}
+cp_{{y}}_{{x}}:
+    SET LR5 CR0 ; SET LR14 CR0 ; SET LR9 LR12 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% set state = namespace(pos=0) %}
+{% for dy in range(3) %}{% for dx in range(3) %}
+{% if (y == 0 and dy == 0) or (y == 2 and dy == 2) or (x == 0 and dx == 0) or (x == 2 and dx == 2) %}
+    INC LR5 128 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% else %}
+    {% set pos = (dy - 1) * in0_d3 + dx - 1 %}
+    {% set delta = pos - state.pos %}
+    {% if delta %}{{ 'INC' if delta > 0 else 'DEC' }} LR9 {{ delta | abs }} ; {% endif %}SET LR8 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+cp_ic_{{y}}_{{x}}_{{dy}}_{{dx}}:
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} cp_ic_{{y}}_{{x}}_{{dy}}_{{dx}} ;;
+    {% set state.pos = pos %}
+{% endif %}
+{% endfor %}{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B cp_advance ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR12 CR0 ;;
+cp_y:
+    SET LR3 CR0 ;;
+cp_x:
+    BEQ LR2 CR0 cp_top ;;
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 - 1) }}
+    BEQ LR2 LR15 cp_bottom ;;
+    BEQ LR3 CR0 cp_1_0 ;;
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d3 - 1) }}
+    BEQ LR3 LR15 cp_1_2 ;;
+    B cp_1_1 ;;
+cp_top:
+    BEQ LR3 CR0 cp_0_0 ;;
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d3 - 1) }}
+    BEQ LR3 LR15 cp_0_2 ;;
+    B cp_0_1 ;;
+cp_bottom:
+    BEQ LR3 CR0 cp_2_0 ;;
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d3 - 1) }}
+    BEQ LR3 LR15 cp_2_2 ;;
+    B cp_2_1 ;;
+{% for y in range(3) %}{% for x in range(3) %}{{ compact_pixel(y, x) }}{% endfor %}{% endfor %}
+cp_advance:
+    INC LR1 1 ; INC LR12 1 ; INC LR3 1 ;;
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
+    BLT.S LR3 LR15 cp_x ;;
+    INC LR2 1 ; SET LR15 CR0 ;; {{ offset('LR15', out0_d2) }}
+    BLT.S LR2 LR15 cp_y ;;
+    HALT ;;
+{% elif compact %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR12 CR0 ;;
+compact_y:
+    SET LR3 CR0 ;;
+compact_x:
+    SET LR5 CR0 ; SET LR14 CR0 ;;
+{% for b in range(ob) %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% for dy in range(3) %}{% for dx in range(3) %}
+    {% if dy == 0 %}BEQ LR2 CR0 compact_skip_{{b}}_{{dy}}_{{dx}} ;;{% endif %}
+    {% if dy == 2 %}SET LR15 CR0 ;; {{ offset('LR15', out0_d2 - 1) }} BEQ LR2 LR15 compact_skip_{{b}}_{{dy}}_{{dx}} ;;{% endif %}
+    {% if dx == 0 %}BEQ LR3 CR0 compact_skip_{{b}}_{{dy}}_{{dx}} ;;{% endif %}
+    {% if dx == 2 %}SET LR15 CR0 ;; {{ offset('LR15', out0_d3 - 1) }} BEQ LR3 LR15 compact_skip_{{b}}_{{dy}}_{{dx}} ;;{% endif %}
+    SET LR9 LR12 ; SET LR8 CR0 ;;
+    {% set delta = (dy - 1) * in0_d3 + dx - 1 %}
+    {% if delta %}{{ 'INC' if delta > 0 else 'DEC' }} LR9 {{ delta | abs }} ; {% endif %}LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+compact_ic_{{b}}_{{dy}}_{{dx}}:
+{% for i in range(3) %}
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% endfor %}
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} compact_ic_{{b}}_{{dy}}_{{dx}} ;;
+compact_end_{{b}}_{{dy}}_{{dx}}:
+{% endfor %}{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+{% endfor %}
+    INC LR12 1 ; INC LR3 1 ; SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
+    BLT.S LR3 LR15 compact_x ;;
+    INC LR2 1 ; SET LR15 CR0 ;; {{ offset('LR15', out0_d2) }}
+    BLT.S LR2 LR15 compact_y ;;
+    HALT ;;
+{% for b in range(ob) %}{% for dy in range(3) %}{% for dx in range(3) %}
+compact_skip_{{b}}_{{dy}}_{{dx}}:
+    INC LR5 128 ; B compact_end_{{b}}_{{dy}}_{{dx}} ;;
+{% endfor %}{% endfor %}{% endfor %}
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
@@ -254,6 +345,9 @@ kx_{{b}}:
 ic_{{b}}_{{c}}:
 {% if not compact %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+{% endif %}
+{% if compact %}
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 {% endif %}
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
