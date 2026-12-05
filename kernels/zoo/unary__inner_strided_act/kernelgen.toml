@@ -7,10 +7,10 @@ lanes = 2
 rows = [0, 1]
 
 [prefer.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
 [view.in0]
 kind = "other"
 [layout.out0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
