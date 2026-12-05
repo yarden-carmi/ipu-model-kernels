@@ -49,90 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 128, 128])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 256, 7, 7])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach()
-    channels = weight.shape[0]
-    bias = module.bias.detach() if params["bias"] else weight.new_zeros(channels)
-    rows = [bias.reshape(channels, 1).expand(-1, 128)]
-    left, center, right = weight.unbind(-1)
-    share = (params['in0_d2'] == params['out0_d2'] == 128
-            and params['in0_d3'] == params['out0_d3'] and params['in0_d3'] % 2 == 0
-            and weight.shape[1] <= 168)
-    if share:
-        n = min(22, weight.shape[1])
-        common = center[:, -n:]
-        l, r = left[:, -n:], right[:, -n:]
-
-        # Choose the center and the two folded side coefficients together:
-        # the effective side weights after reconstruction are dl-c and dr-c.
-        def scale(t):
-            return torch.floor(torch.log2(t.abs().amax((1, 2), keepdim=True).clamp_min(1e-30)))
-
-        def quant(t, e):
-            step = torch.exp2(torch.maximum(torch.floor(torch.log2(t.abs().clamp_min(1e-30))), e - 2) - 5)
-            return t.sign() * (torch.floor(t.abs() / step + 0.5) * step).minimum(torch.exp2(e) * (63 / 32))
-
-        import itertools
-        scales = scale(common), scale(l + common), scale(r + common)
-        best_row = torch.full_like(scales[0], float('inf'))
-        c0, l0, r0 = common, l + common, r + common
-        ec, el, er = scales
-        for offsets in itertools.product((0, -1), repeat=3):
-            sc, sl, sr = (s + d for s, d in zip(scales, offsets))
-            step = torch.exp2(torch.maximum(torch.floor(torch.log2(common.abs().clamp_min(1e-30))), sc - 2) - 5)
-            best = torch.full_like(common, float('inf'))
-            cs, ls, rs = c0, l0, r0
-            for delta in (0, -0.52, 0.52, -1.04, 1.04):
-                c = quant(common + step * delta, sc)
-                dl, dr = quant(l + c, sl), quant(r + c, sr)
-                error = 2 * (c - common).square() + (dl - c - l).square() + (dr - c - r).square()
-                take = error < best
-                best = torch.minimum(best, error)
-                cs, ls, rs = (torch.where(take, a, b) for a, b in ((c, cs), (dl, ls), (dr, rs)))
-            error = best.sum((1, 2), keepdim=True)
-            take = error < best_row
-            best_row = torch.minimum(error, best_row)
-            c0, l0, r0, ec, el, er = (torch.where(take, a, b) for a, b in
-                zip((cs, ls, rs, sc, sl, sr), (c0, l0, r0, ec, el, er)))
-        special = {id(t): e for t, e in ((c0, ec), (l0, el), (r0, er))}
-        banks = [c0, left, center[:, :-n], right[:, :-n], r0,
-                 left[:, :-n], l0, center[:, :-n], right]
-    else:
-        special = {}
-        banks = [left, center, right]
-    for bank in banks:
-        if bank.shape[1] == 0:
-            continue
-        for panel in bank.split(42, dim=1):
-            taps = panel.reshape(channels, -1)
-            padded = torch.nn.functional.pad(taps, (0, 128 - taps.shape[1]))
-            if id(bank) in special:
-                # The final lane is never multiplied; it pins the row scale.
-                padded[:, -1] = torch.exp2(special[id(bank)].reshape(-1))
-            elif share:
-                v = taps.unsqueeze(-1)
-                e = scale(v)
-                coarse, fine = quant(v, e), quant(v, e - 1)
-                better = (fine - v).square().sum(1, keepdim=True) < (coarse - v).square().sum(1, keepdim=True)
-                padded[:, :taps.shape[1]] = torch.where(better, fine, coarse).squeeze(-1)
-                padded[:, -1] = torch.exp2(torch.where(better, e - 1, e).reshape(-1))
-            rows.append(padded)
-    h = params["in0_d2"]
-    edge = weight.new_zeros((1, 128))
-    edge[:, :h - 1] = 1
-    if share:
-        direct = [rows[0]]
-        for bank in (left, center, right):
-            for panel in bank.split(42, dim=1):
-                taps = panel.reshape(channels, -1)
-                direct.append(torch.nn.functional.pad(taps, (0, 128 - taps.shape[1])))
-        return {"weights": torch.cat((torch.stack(rows, dim=1).reshape(-1, 128),
-                                       torch.stack(direct, dim=1).reshape(-1, 128), edge))}
-    rows = torch.cat((torch.stack(rows, dim=1).reshape(-1, 128), edge))
-    return {"weights": rows}
+    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+    weight = module.op0_weight.double() * scale[:, None, None, None]
+    cout, cin, kh, kw = weight.shape
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
+    bias = weight.new_zeros(blocks * 128)
+    bias[:cout] = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    rows[:, 0] = bias.reshape(blocks, 128)
+    import numpy as np
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    result = [hi[:, :1], (values-hi)[:, :1]]
+    taps = values[:, 1:].reshape(blocks, kh * kw, cin, 128)
+    highs = hi[:, 1:].reshape(blocks, kh * kw, cin, 128)
+    for t in range(kh * kw):
+        for c in range(0, cin, 128):
+            n = min(64 if cin <= 64 else 16, cin-c)
+            a, b = taps[:, t, c:c+n], highs[:, t, c:c+n]
+            result.append(np.stack((b, a-b), axis=2).reshape(blocks, -1, 128))
+            result.append(taps[:, t, c+n:min(c+128, cin)])
+    return {"weights": np.concatenate(result, axis=1)}
