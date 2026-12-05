@@ -19,6 +19,9 @@ default = 0
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
 min = 1
@@ -31,19 +34,31 @@ max = 65536
 default = 2
 [params.in0_d1]
 type = "int"
-min = 1
+min = 128
 max = 65536
-default = 12
+multiple_of = 128
+default = 512
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 197
-[params.in0_d3]
+min = 2
+max = 2
+default = 2
+[params.in1_d0]
 type = "int"
 min = 1
 max = 65536
-default = 197
+default = 2
+[params.in1_d1]
+type = "int"
+min = 128
+max = 65536
+multiple_of = 128
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -51,21 +66,20 @@ max = 65536
 default = 2
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
 max = 65536
-default = 12
+multiple_of = 128
+default = 512
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 197
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 197
+min = 3
+max = 3
+default = 3
 [inputs.in0]
 shape = ["rows0", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["rows1", 128]
 range = [-2.0, 2.0]
 [inputs.coeff]
 shape = [1, 128]
@@ -74,39 +88,30 @@ range = [0.125, 0.125]
 shape = ["rowsout", 128]
 [derived]
 ds_full = "ds(128)"
-chunks = "ceil(in0_d2 / 128)"
-rows0 = "in0_d0 * in0_d1 * in0_d3 * chunks"
-rowsout = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-gcount = "in0_d0 * in0_d1 * in0_d3"
-tail0 = "chunks - 1"
-limit2 = "gcount - 2"
-ds_tail = "ds(in0_d2 - 128 * (chunks - 1))"
-limit0 = "rows0 - 1"
-looplimit0 = "rows0 - 2"
+rows0 = "in0_d0 * in0_d2 * in0_d1 // 128"
+rows1 = "in1_d0 * in1_d2 * in1_d1 // 128"
+rowsout = "out0_d0 * out0_d1"
+chunks = "in0_d1 // 128"
+total_chunks = "in0_d0 * chunks"
+width = "128"
+dest1 = "16777216"
+dest2 = "33554432"
+ds_out = "ds(3)"
+index128 = "128"
 [abi]
 in0 = "CR2"
+in1 = "CR3"
 out0 = "CR4"
 coeff = "CR5"
 qf_in0 = "CR6"
+qf_in1 = "CR7"
 qf_out0 = "CR8"
 ds_full = "CR9"
-limit0 = "CR10"
-looplimit0 = "CR12"
-chunks = "CR3"
-tail0 = "CR7"
-limit2 = "CR11"
-ds_tail = "CR13"
+chunks = "CR10"
+total_chunks = "CR11"
+width = "CR12"
+dest1 = "CR13"
+dest2 = "CR14"
+ds_out = "CR15"
+index128 = "LR10"
 [cases.default]
-broadcast = "scalar"
-const = 1
-inner = 0
-op = "mul"
-numel = 2048
-in0_d0 = 2
-in0_d1 = 12
-in0_d2 = 197
-in0_d3 = 197
-out0_d0 = 2
-out0_d1 = 12
-out0_d2 = 197
-out0_d3 = 197
