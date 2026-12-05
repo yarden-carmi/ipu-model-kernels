@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 128, 128], [524288, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 128, 128])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -110,7 +108,7 @@ def fold(module, **params):
 
     blocks = (k + 31) // 32
     taps = pad(weight, (0, blocks * 32 - k)).reshape(n, blocks, 32)
-    high, low = _digits(taps, 5 if k >= 256 and spatial > 1024 or k == 64 and params['in0_d3'] == 128 else 4).unbind(-2)
+    high, low = _digits(taps, 5 if k >= 256 and spatial > 64 or k == 64 and params['in0_d3'] == 128 else 4).unbind(-2)
     pack3 = params['in0_d3'] == 32 and params['in0_d2'] % 4 == 0 and k <= 96
     count = (((18 if k % 32 == 0 and params['in0_d3'] <= 128 and not pack3 else 22) if k <= 64 else (16 if k >= 256 else 12))
              if params['bias'] else (11 if pack3 else 14))
@@ -123,7 +121,7 @@ def fold(module, **params):
     if params['bias'] and k == 128 and spatial > 1024:
         split = (idx % 4 == 0) & (idx < 28)
         split[-1, 28] = True
-    if params['bias'] and k >= 256 and spatial > 1024:
+    if params['bias'] and k >= 256 and spatial > 64:
         split = (idx < 21) | (idx == 31)
         for block in range((blocks - 1) % 2 + 1, blocks - 1, 2):
             split[block] = (idx[block] < 10) | (idx[block] >= 22)
@@ -162,7 +160,7 @@ def fold(module, **params):
             split[:, -1] = True
     high = torch.where(split, high, taps)
     low = low.masked_fill(~split, 0)
-    if params['bias'] and k >= 256 and spatial > 1024:
+    if params['bias'] and k >= 256 and spatial > 64:
         high, low = _balance(high, low, split)
     elif params['bias'] and k == 64 and params['in0_d3'] == 128:
         high, low = _balance(high, low, split, 0.0)

@@ -9,7 +9,7 @@
    and residual coefficient vectors into the two multiplier banks. #}
 {% set pack3 = in0_d3 == 32 and in0_d2 % 4 == 0 and k <= 96 %}
 {% set stride = (in0_d3+127)//128 %}
-{% set wide_reduction = bias and k >= 256 and spatial > 1024 %}
+{% set wide_reduction = bias and k >= 256 and spatial > 64 %}
 {% set shallow = bias and k <= 64 %}
 {# Full tap blocks can prefetch the next high-digit row on the last
    high-digit multiply. The residual multiply then loads the next tile. #}
