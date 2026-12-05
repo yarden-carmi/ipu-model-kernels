@@ -49,22 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 28, 28])}
+    return {"out0": _out(op1, [1, 48, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
     scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    exp = torch.frexp(weight.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(weight.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((digits >> shift) & 63) * weight.sign(), exp + shift - 12) for shift in (6, 0)]
-    weight = torch.stack(planes, dim=2).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), weight), dim=1).reshape(-1, 128).float()}
+    w = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    b = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    rows = torch.zeros(n, 2, 128, dtype=torch.float64)
+    rows[:, 0, 0] = b
+    rows[:, 1, :k] = w
+    return {"w": rows.reshape(-1, 128).float().contiguous()}
