@@ -9,8 +9,8 @@ kind = "whole"
 [format.in0]
 format = "s0e1w8"
 [layout.in1]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
 [view.in1]
 kind = "whole"
 [layout.out0]

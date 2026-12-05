@@ -42,17 +42,28 @@ MULT.VE LR0 CR1 0 LR0 {{ full }} CR9.L; ACC.SUB;;
 ACTIVATE.QUANTIZE identity {{ full }} CR9.L CR6 LR4;;
 INC LR6 1; INC LR4 1;;
 BNE LR6 LR14 gate;;
-tile:
-SET LR4 LR3; SET LR7 LR8; SET LR6 CR0;;
+# Pack the scalar gates into a single vector.
+SET LR4 LR3; SET LR6 CR0;;
 MULT.VE LR12 CR0 0 LR0 {{ full }} CR11.L; ACC.ADD.FIRST;;
-tag:
+pack:
 LD.MULT R0 LR4 CR6;;
-LD.MULT.CYCLIC LR7 CR3 LR0;;
-INC LR6 1; INC LR4 1; ADD LR7 LR7 CR15; MULT.RC.VE LR0 LR0 0 LR0 {{ full }} CR9.L; ACC.ADD;;
-BNE LR6 LR14 tag;;
-INC LR8 1;;
-BNE LR8 LR13 full_tile;;
-DEC LR8 1; ACTIVATE.QUANTIZE {{ output_act }} CR13.H CR10.L CR4 LR8; HALT;;
-full_tile:
-DEC LR8 1; ACTIVATE.QUANTIZE {{ output_act }} {{ full }} CR10.L CR4 LR8;;
-INC LR8 1; BEQ LR0 CR0 tile;;
+MULT.EE LR0 CR1 0 LR0 {{ full }} CR9.L; AGG.SUM LR6 CR12.H;;
+INC LR4 1; INC LR6 1;;
+BNE LR6 LR14 pack;;
+INC LR4 1; ACTIVATE.QUANTIZE identity CR12.L CR9.L CR6 LR4;;
+LD.MULT R0 LR4 CR6;;
+SET LR6 CR0; SET LR7 CR0; SET LR8 CR0;;
+clear_output:
+MULT.VE LR12 CR0 0 LR0 {{ full }} CR11.L; ACC.ADD.FIRST;;
+output:
+LD.MULT.CYCLIC LR6 CR3 LR0;;
+MULT.RC.VV LR0 R0 0 LR0 {{ full }} CR9.L; AGG.SUM LR7 CR12.L;;
+INC LR6 1; INC LR7 1;;
+BEQ LR6 LR15 last;;
+BEQ LR7 LR12 store;;
+BEQ LR0 CR0 output;;
+store:
+ACTIVATE.QUANTIZE {{ output_act }} {{ full }} CR10.L CR4 LR8;;
+INC LR8 1; SET LR7 CR0; BEQ LR0 CR0 clear_output;;
+last:
+ACTIVATE.QUANTIZE {{ output_act }} CR13.H CR10.L CR4 LR8; HALT;;
