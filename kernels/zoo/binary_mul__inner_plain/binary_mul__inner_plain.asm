@@ -8,6 +8,8 @@
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
     ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endmacro %}
+{# Keep the current row in cyclic slot zero for all three products.
+   The final product consumes it before the next row replaces it. #}
 {% macro grouped_row(ds, counter, limit, loop, prefetch=false) %}
     MULT.RC.VE LR0 {{ cr.fp_top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
     MULT.RC.VE LR0 {{ cr.fp_base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; INC LR4 1 ; INC {{ counter }} 1 ;;
