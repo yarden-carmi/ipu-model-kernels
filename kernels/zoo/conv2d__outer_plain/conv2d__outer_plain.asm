@@ -59,8 +59,8 @@ packed_x:
     SET LR1 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.weights }} LR15 ;;
     MULT.RC.VE LR15 CR1 0 LR15 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.weights }} LR15 ;;
     MULT.RC.VE LR15 CR1 0 LR15 {{ full }} {{ qi }} ; ACC.ADD ; INC LR1 1 ; SET LR6 LR3 ; LD.MULT R0 LR1 {{ cr.weights }} ;;
-    {{ pair(1,1,2,1,false,1) }}
-    {{ pair(2,0,1,2,false,0) }}
+    {{ pair(1,1,2,1,true,1) }}
+    {{ pair(2,0,1,2,true,0) }}
     {{ pair(3,2,2,0,false,0) }}
     {{ pair(4,0,2,2,false,1) }}
     {{ pair(5,1,1,1,false,0,true) }}
@@ -91,7 +91,7 @@ outer_setup:
  {{ step('LR2', -padding) }}
  ox:
  SET LR3 CR0 ; SET LR4 CR0 ;;
- {% if fork %}{{ step('LR4', 2 + 5 * cout) }}{% endif %}
+  {% if fork %}{{ step('LR4', 2 + 8 * cout) }}{% endif %}
  block:
  {% if fork %}INC LR4 1 ;{% endif %} LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
