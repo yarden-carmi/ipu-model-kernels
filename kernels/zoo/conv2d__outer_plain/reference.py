@@ -61,11 +61,12 @@ def fold(module, **params):
     bias = getattr(module, "bias", None) if params.get("bias", True) else None
     width = params["in0_d3"]
     if (kh == kw == 3 and params["padding"] == params["stride"] == 1
-            and cin <= 72 and cin % 8 == 0 and width in (16, 32, 64, 128)
+            and (cin <= 72 and cin % 8 == 0 or cin == 96 or 128 < cin <= 192 and cin % 24 == 0)
+            and width in (16, 32, 64, 128)
             and params["in0_d2"] * width % 128 == 0):
         panel = 12 if cin % 12 == 0 else 8
         # Pack complete channels per scalar panel; retain the ABI row stride.
-        rows = weight.new_zeros((cout, 1 + kh * kw, 128))
+        rows = weight.new_zeros((cout, 1 + kh * kw * ((cin + 127) // 128), 128))
         if bias is not None:
             rows[:, 0] = bias[:, None]
         rows[:, 1:1 + cin // panel, :9 * panel] = weight.reshape(cout, -1, 9 * panel)
