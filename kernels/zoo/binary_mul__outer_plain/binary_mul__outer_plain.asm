@@ -1,33 +1,40 @@
-{% macro first(ds) %}
-    MULT.VE LR0 {{ cr.scale_top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1
+{% set blocks = (in0_d1 + 127) // 128 %}
+{% set spatial = in0_d0 * in0_d2 * in0_d3 %}
+{% macro product(ds) -%}
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 {{ blocks }}
+{%- endmacro %}
+{% macro stream(ds, label) %}
+    # Each scale row stays resident across all spatial positions of its block.
+    SET LR1 LR3 ; SET LR2 LR3 ; SET LR4 CR0 ; LD.MULT R0 LR3 {{ cr.in1 }} ;;
+    DEC LR2 {{ blocks }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% if spatial > 1 %}
+{{ label }}:
+    {{ product(ds) }} ; INC LR1 {{ blocks }} ; INC LR4 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR4 {{ cr.last_prefetch }} {{ label }} ;;
+{% endif %}
+    {{ product(ds) }} ;;
 {% endmacro %}
-{% macro store(ds) %}
-    MULT.VE LR0 {{ cr.scale_base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1
-{% endmacro %}
-{% macro row(ds, advance, limit, loop) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ first(ds) }} ; INC {{ advance }} 1 ;;
-    {{ store(ds) }} ; BLT.S {{ advance }} {{ limit }} {{ loop }} ;;
-{% endmacro %}
-{% set full = cr.ds_pair ~ '.H' %}
-{% set tail = cr.ds_pair ~ '.L' %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SUB LR4 LR0 CR1 ; BEQ {{ cr.last }} {{ cr.lanes }} dense_start ;;
-group:
-    SET LR3 CR1 ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
-chunk:
-    {{ row(full, 'LR3', cr.chunks, 'chunk') }}
-tail:
-    {{ row(tail, 'LR2', cr.groups, 'group') }}
+{% if blocks == 2 and spatial > 1 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR1 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    SUB LR2 LR0 CR1 ; SET LR4 CR0 ; LD.MULT R1 LR3 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+paired_rows:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR4 {{ cr.last_prefetch }} paired_rows ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% elif blocks == 1 and spatial > 1 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SUB LR2 LR0 CR1 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+single_rows:
+    {{ product(cr.tail) }} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR1 {{ cr.last_prefetch }} single_rows ;;
+    {{ product(cr.tail) }} ;;
+{% else %}
+    SET LR0 CR0 ; SET LR3 CR0 ;;
+{% if blocks > 1 %}
+full_block:
+    {{ stream(cr.full, 'full_rows') }}
+    INC LR3 1 ; BLT.S LR3 {{ cr.last_full_block }} full_block ;;
+{% endif %}
+    {{ stream(cr.tail, 'tail_rows') }}
+{% endif %}
     HALT ;;
-dense_start:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 {{ cr.rows }} ;;
-    DEC LR3 1 ; BEQ LR3 CR0 final_row ;;
-dense:
-    {{ first(full) }} ; DEC LR3 1 ;;
-    {# Multiply reads the current R0 while the next row is loaded. #}
-    {{ store(full) }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; BNE LR3 CR0 dense ;;
-final_row:
-    {{ first(full) }} ;;
-    {{ store(full) }} ; HALT ;;

@@ -1,101 +1,56 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
-
+op = "binary_mul_col"
+formats = ["e3"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 16
+[params.numel]
+type = "int"
+default = 50176
 [params.in0_d0]
 type = "int"
-min = 1
-max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 16
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 56
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
+default = 56
+[derived]
+blocks = "(in0_d1 + 127) // 128"
+rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
+last_full_block = "max(0, blocks - 2)"
+last_prefetch = "max(0, in0_d0 * in0_d2 * in0_d3 - 2)"
+full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 [inputs.in0]
 shape = ["rows", 128]
-range = [-2.0, 2.0]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
-
-[derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-rows = "groups * chunks"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-lanes = "128"
-# Top holds the NX8 coefficient for 1/sqrt(32); base is negligible in NX8.
-# Their difference encodes the same coefficient for the FP32 logic check.
-scale_top = "0x43017c35"
-scale_base = "scale_top - 11585"
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-scale_base = "CR11"
-last = "CR12"
-lanes = "CR13"
-rows = "CR14"
-scale_top = "CR15"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+last_full_block = "CR10"
+last_prefetch = "CR11"
 [cases.default]
