@@ -10,19 +10,20 @@ choices = ["relu"]
 default = "relu"
 [params.k]
 type = "int"
-min = 1
+min = 128
 max = 4096
-default = 24
+multiple_of = 128
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 784
+default = 100
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 88
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -32,17 +33,12 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 100
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 28
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 28
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -52,40 +48,41 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 88
+default = 100
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 28
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 28
+default = 384
 [derived]
-tiles = "in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-tile_stride = "in0_d1 * chunks"
-full_ds = "ds(128)"
-store_ds = "ds((out0_d2 - 1) % 128 + 1)"
+pitch = "ceil(in0_d1 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "k / 128 - 1"
+wrows = "k / 128 + 1"
+batch = "in0_d2 * pitch"
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * tile_stride", 128]
-[inputs.coeff]
-shape = ["2 * n * (k + 1)", 128]
+shape = ["in0_d0 * batch", 128]
+[inputs.w]
+shape = ["1 + n * wrows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-k = "CR7"
-tiles = "CR8"
-n = "CR9"
-chunks = "CR10"
-tile_stride = "CR11"
-full_ds = "CR12"
-store_ds = "CR13"
+pitch = "CR7"
+full = "CR8"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "CR13"
+wrows = "CR14"
+d0m1 = "CR15"
 [cases.default]
