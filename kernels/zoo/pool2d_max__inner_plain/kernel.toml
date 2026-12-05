@@ -1,104 +1,141 @@
 [kernel]
 op = "pool2d"
 formats = ["e1"]
+
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
+
 [params.h]
 type = "int"
-min = 4
-max = 4096
-multiple_of = 4
+min = 1
+max = 224
 default = 112
+
 [params.w]
 type = "int"
-min = 16
-max = 128
-multiple_of = 8
+min = 1
+max = 224
 default = 112
+
 [params.k]
 type = "int"
 min = 2
 max = 2
 default = 2
+
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
+
 [params.padding]
 type = "int"
 min = 0
 max = 0
 default = 0
+
 [params.stride]
 type = "int"
 min = 2
 max = 2
 default = 2
+
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 64
 default = 1
+
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
+
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
+multiple_of = 2
 default = 112
+
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 256
 default = 112
+
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 64
 default = 1
+
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
+
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
 default = 56
+
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
+max = 128
 default = 56
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
+
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / 2)", 128]
-[scratch.tmp]
-shape = [2, 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+
+[scratch.pooled]
+shape = [48, 128]
+
+[scratch.stage]
+shape = ["66 + (1 + 2 * out0_d2 * out0_d3) * (1 - min(1, 128 - in0_d1 + in0_d0 - 1 + max(0, in0_d2 - 28) + max(0, in0_d3 - 56)))", 128]
+
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2 / 4"
+special = "min(1, 128 - in0_d1 + in0_d0 - 1 + max(0, in0_d2 - 28) + max(0, in0_d3 - 56))"
+slot128 = "128"
+wide = "ds(min(128, 2 * out0_d3 - 1))"
+channel_last = "out0_d1 - 1"
+channel_valid = "ds(out0_d1)"
+pair_valid = "ds(min(out0_d1, 2 + 62 * (1 - special) + 126 * special * min(1, 128 - in0_d1 + max(0, in0_d3 - 128))))"
+width = "(out0_d2 * out0_d3 + 34) * (1 - special) + out0_d3 * special"
+batch_rows = "(out0_d2 * out0_d3 - 2) * (1 - special) + in0_d1 * in0_d2 * ceil(in0_d3 / 128) * special"
+channel_rows = "in0_d2 * ceil(in0_d3 / 128)"
+row_step = "ceil(in0_d3 / 128)"
+output_rows = "64 * in0_d2 * (1 - special) + (out0_d0 * out0_d2 * out0_d3 - 1) * special"
 full = "ds(128)"
-outds = "ds(out0_d3 * 2)"
-indiceslo = "50462976"
-indiceshi = "117835012"
+height_last = "out0_d2 - 1"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-tmp = "CR4"
-rows = "CR5"
-full = "CR6"
-outds = "CR7"
-qf_in0 = "CR8"
-qf_out0 = "CR9"
-indiceslo = "CR10"
-indiceshi = "CR11"
+batch_rows = "CR4"
+pooled = "CR6"
+channel_rows = "LR14"
+output_rows = "CR5"
+pair_valid = "CR10"
+slot128 = "CR11"
+full = "CR13"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+height_last = "CR12"
+width = "CR7"
+stage = "CR8"
+row_step = "CR9"
+channel_last = "LR7"
+
 [cases.default]
