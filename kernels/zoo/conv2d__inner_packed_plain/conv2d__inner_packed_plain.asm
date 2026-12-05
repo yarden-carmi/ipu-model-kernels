@@ -1,100 +1,89 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set ds = cr.spatial ~ '.L' %}
-{% set ci = cr.in0_d1 %}
 {% set w = in0_d3 %}
-
-{# Load the previous/current/next packed tiles into slots 0/1/2. #}
-{% macro tile_edge(tag, ptr, slot, tile, bound) %}
- {% if tile == 'top' %}BEQ LR1 CR0 zero_{{tag}} ;;
- {% else %}BGE.S LR1 {{bound}} zero_{{tag}} ;;{% endif %}
- LD.MULT.CYCLIC {{ptr}} {{cr.in0}} {{slot}} ; B ready_{{tag}} ;;
- zero_{{tag}}:
- LD.MULT.CYCLIC LR0 {{cr.zero}} {{slot}} ;;
- ready_{{tag}}:
+{% set tail = cr.ds ~ ('.H' if out0_d1 % 128 else '.L') %}
+{% macro bump(reg, delta) %}
+{% for k in range(0, delta | abs, 255) %}
+ {{ 'INC' if delta > 0 else 'DEC' }} {{reg}} {{[255, (delta | abs) - k] | min}} ;;
+{% endfor %}
 {% endmacro %}
-
-{% macro tiny_patch(y,x) %}
- {% set dx = x - 1 %}
- SET LR11 {{cr.maps}} ;;
- ADDBI LRD10 4 ;;
- SET LR10 {{cr.maps}} ;;
- {% if dx == 1 %}ADDBI LRD10 -1 ;;{% endif %}
- MULT.RC.VE LR0 CR0 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ;;
- {% for r in range(8) %}
-  {% set sy = r + y - 1 %}
-  {% set src = 'LR0' if sy < 0 else 'LR7' if sy >= 8 else 'LR6' %}
-  SET LR9 {{cr.maps}} {% if not loop.first %}; ADDBI LRD10 8{% endif %} ;;
-  ADDBI LRD8 4 ;;
-  SET LR8 {{cr.maps}} ;;
-  {% if sy % 8 %}ADDBI LRD8 {{(sy % 8)*8}} ;;{% endif %}
-  {% if dx == -1 %}ADDBI LRD8 -1 ;;{% endif %}
-  MULT.RC.VE {{src}} CR1 0 LR0 {{ds}} {{qi}} ; ACC.RESHAPE LRD8 LRD10 {{1 if dx else 0}} ;;
+{% macro tap(dy,dx) %}
+{% set tag = (dy+1) ~ '_' ~ (dx+1) %}
+{% if dy == -1 %}BEQ LR3 CR0 skip_{{tag}} ;;{% endif %}
+{% if dy == 1 and (out0_d2-1)*stride+1 >= in0_d2 %}BEQ LR3 {{cr.edges}}.H skip_{{tag}} ;;{% endif %}
+{% if dx == -1 %}BEQ LR4 CR0 skip_{{tag}} ;;{% endif %}
+{% if dx == 1 and (out0_d3-1)*stride+1 >= w %}BEQ LR4 {{cr.edges}}.L skip_{{tag}} ;;{% endif %}
+ SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 CR0 ;;
+ {% set delta = dy*w+dx %}
+ {{bump('LR9',delta)}}
+ {% if delta < 0 %}
+ BGE.S LR9 CR0 mapped_{{tag}} ;;
+ INC LR9 128 ; DEC LR8 1 ;;
+ {% elif delta > 0 %}
+ {% for k in range((delta+127)//128) %}
+ BLT.S LR9 LR14 mapped_{{tag}} ;;
+ DEC LR9 128 ; INC LR8 1 ;;
  {% endfor %}
- ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.patches}} LR12 ; INC LR12 1 ;;
-{% endmacro %}
-
-{% macro panel(n, tag) %}
- LD.MULT R0 LR3 {{cr.weights}} ; INC LR3 1 ; SET LR4 {{cr.panel_bounds}}.{{'H' if tag == 'tail' else 'L'}} ; SET LR5 LR14 ;;
+ {% endif %}
+ mapped_{{tag}}:
+ LD.MULT R0 LR8 {{cr.in0}} ; DEC LR7 1 ;;
+ LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ;;
+ {# The low digit uses the current input while the next channel is loaded. #}
+ {% if in0_d1 > 1 %}
  mac_{{tag}}:
- {% if w == 8 %}
- MULT.RC.VE LR6 LR5 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR12 {{cr.patches}} LR6 ; INC LR12 1 ; INC LR5 1 ; BLT.S LR5 LR4 mac_{{tag}} ;;
- {% else %}
- MULT.RC.VE LR8 LR5 0 LR10 {{ds}} {{qi}} ; ACC.ADD ; INC LR5 1 ;;
- MULT.RC.VE LR6 LR5 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; INC LR5 1 ;;
- MULT.RC.VE LR9 LR5 0 LR11 {{ds}} {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR12 {{cr.patches}} LR6 ; INC LR12 1 ; INC LR5 1 ; BLT.S LR5 LR4 mac_{{tag}} ;;
+ MULT.RC.VE LR0 LR9 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ;;
+ MULT.RC.VE LR0 LR9 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD ; LD.MULT R0 LR8 {{cr.in0}} ; ADD LR8 LR8 {{cr.pitch}}.L ; INC LR10 1 ;;
+ LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ; BLT.S LR10 {{cr.pitch}}.H mac_{{tag}} ;;
+ {% endif %}
+ MULT.RC.VE LR0 LR9 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ;;
+ MULT.RC.VE LR0 LR9 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD ; INC LR7 1 ;;
+ {% if dx or dy %}
+ B done_{{tag}} ;;
+ skip_{{tag}}:
+ ADD LR7 LR7 {{cr.block}}.H ;;
+ done_{{tag}}:
  {% endif %}
 {% endmacro %}
-
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- SET LR6 CR0 ; SET LR7 CR0 ; DEC LR2 1 ;;
- INC LR6 128 ; INC LR7 128 ;;
- INC LR7 128 ;;
- tile:
- SET LR4 LR1 ; SUB LR3 LR1 CR1 ; ADD LR5 LR1 CR1 ;;
- SET LR12 CR0 ; SET LR13 CR1 ;;
- DEC LR12 1 ;;
- {% if w != 8 %}
- SET LR8 LR6 ; SET LR9 LR6 ; SET LR10 CR0 ;;
- DEC LR8 {{w}} ; INC LR9 {{w}} ; INC LR10 1 ;;
- SET LR14 {{ci}} ;;
- ADD LR15 LR14 {{ci}} ; DEC LR14 1 ;;
- DEC LR15 1 ;;
+ SET LR0 CR0 ; SET LR14 CR0 ; SET LR6 CR0 ;;
+ INC LR14 128 ; SET LR12 CR0 ;;
+ block:
+ SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+ SET LR5 LR12 ;;
+ row:
+ SET LR4 CR0 ;;
+ pixel:
+ SUB LR7 LR6 CR1 ;;
+ LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR7 {{cr.weights}} LR0 ; INC LR7 1 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{cr.ds}}.L {{qi}} ; ACC.ADD ; INC LR7 1 ;;
+ {% for dy in range(-padding, kh-padding) %}{% for dx in range(-padding, kw-padding) %}{{tap(dy,dx)}}{% endfor %}{% endfor %}
+ {% if tail.endswith('.H') and out0_d1 > 128 %}
+ BEQ LR12 {{cr.counts}}.H store_tail ;;
+ ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; B stored ;;
+ store_tail:
  {% endif %}
- prepare:
- {{tile_edge('prev','LR3','LR0','top',cr.last)}}
- LD.MULT.CYCLIC LR4 {{cr.in0}} LR6 ;;
- {{tile_edge('next','LR5','LR7','bottom',cr.last)}}
- {% if w == 8 %}
- {% for y in range(3) %}{% for x in range(3) %}{{tiny_patch(y,x)}}{% endfor %}{% endfor %}
- {% else %}
- {% for slot,ptr in [('LR8','LR12'),('LR6','LR14'),('LR9','LR15')] %}
- MULT.RC.VE {{slot}} CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.patches}} {{ptr}} ; INC {{ptr}} 1 ;;
+ ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
+ stored:
+ INC LR5 {{(out0_d1+127)//128}} ; INC LR2 {{stride}} ; INC LR4 1 ;;
+ BLT.S LR2 LR14 next_col ;;
+ DEC LR2 128 ; INC LR1 1 ;;
+ next_col:
+ BLT.S LR4 {{cr.edges}}.L pixel ;;
+ {# The column loop uses an inclusive last-column bound; visit it too. #}
+ BEQ LR4 {{cr.edges}}.L pixel ;;
+ {% set advance = stride*(w-out0_d3) %}
+ {{bump('LR2', advance)}}
+ {% if advance < 0 %}
+ BGE.S LR2 CR0 next_row ;;
+ INC LR2 128 ; DEC LR1 1 ;;
+ {% endif %}
+ {% for k in range((advance+127)//128) %}
+ BLT.S LR2 LR14 next_row ;;
+ DEC LR2 128 ; INC LR1 1 ;;
  {% endfor %}
- {% endif %}
- ADD LR3 LR3 {{cr.tiles}} ; ADD LR4 LR4 {{cr.tiles}} ; ADD LR5 LR5 {{cr.tiles}} ;;
- INC LR13 1 ; BLT.S LR13 {{ci}} prepare ;;
-
- SET LR3 CR0 ; SET LR15 CR1 ; SET LR14 CR0 ;;
- SUB LR2 LR1 {{cr.tiles}} ;;
- DEC LR3 1 ; DEC LR14 1 ;;
- {% if w != 8 %}
- SET LR8 LR6 ; SET LR9 LR6 ; SET LR11 CR0 ;;
- DEC LR8 1 ; INC LR9 1 ; DEC LR11 1 ;;
- {% endif %}
- output:
- LD.MULT R0 LR3 {{cr.weights}} ; INC LR3 1 ; SET LR12 CR0 ;;
- MULT.VE LR0 {{'CR1' if bias else 'CR0'}} 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR0 {{cr.patches}} LR6 ;;
- {% set cap = 128 if w == 8 else 42 %}
- {% set taps = in0_d1 * (9 if w == 8 else 3) %}
- {% if taps // cap <= 8 %}
- {% for p in range(taps // cap) %}{{panel(cap if w == 8 else cap*3, 'p' ~ p)}}{% endfor %}
- {% else %}
- SET LR13 CR1 ;;
- panels:
- {{panel(cap if w == 8 else cap*3, 'full')}}
- INC LR13 1 ; BLT.S LR13 {{cr.counts}}.H panels ;;
- {% endif %}
- {% if taps % cap %}{{panel((taps % cap) * (1 if w == 8 else 3), 'tail')}}{% endif %}
- ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; ADD LR2 LR2 {{cr.tiles}} ; INC LR15 1 ; BLT.S LR15 {{cr.counts}}.L output ;;
- INC LR1 1 ; BLT.S LR1 {{cr.last}} tile ;;
+ next_row:
+ INC LR3 1 ;;
+ BLT.S LR3 {{cr.edges}}.H row ;;
+ BEQ LR3 {{cr.edges}}.H row ;;
+ INC LR12 1 ; ADD LR6 LR6 {{cr.block}}.L ;;
+ BLT.S LR12 {{cr.counts}}.L block ;;
  HALT ;;
