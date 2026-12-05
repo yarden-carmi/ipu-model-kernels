@@ -2,8 +2,9 @@
 {% if 2 <= n < 128 and nchunks <= 4 and m > 1 %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    ADD LR5 LR11 {{ cr.width }} ; SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
-    DEC LR6 1 ;;
+    {% if nchunks > 3 %}ADD LR5 LR11 {{ cr.width }} ;{% else %}DEC LR6 1 ;{% endif %} SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
+{% if nchunks > 3 %}    DEC LR6 1 ;;
+{% endif %}
 row_narrow:
 {% for j in range(nchunks) %}
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} ; INC LR6 1{% if loop.first %} ; SET LR3 CR0{% endif %} ;;
