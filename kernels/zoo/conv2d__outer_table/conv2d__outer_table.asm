@@ -1,7 +1,3 @@
-{% set in0_d3 = in0_d2 %}
-{% set in0_d2 = 1 %}
-{% set out0_d3 = out0_d2 %}
-{% set out0_d2 = 1 %}
 {% set dw = groups == cin == cout %}
 {% set ic = (in0_d1 + 127)//128 %}
 {% set oc = (out0_d1 + 127)//128 %}
@@ -59,7 +55,7 @@ stage_plane:
  SET LR9 CR0 ; SET LR10 LR2 ; SET LR7 CR0 ;;
  DEC LR9 1 ; SET LR11 CR0 ;;
  {{ step('LR11',in0_d3*pc-2) }}
- {{ zeros('top',padding*pc) }}
+ {{ zeros('top',(wp+1)*padding*pc) }}
  SET LR12 CR0 ;;
  {{ step('LR12',in0_d2) }}
 copy_y:
@@ -72,7 +68,7 @@ copy_x:
  {{ zeros('edges',2*padding*pc) }}
  INC LR7 1 ;;
  BLT.S LR7 LR12 copy_y ;;
- {{ zeros('bottom',0) }}
+ {{ zeros('bottom',(wp-1)*padding*pc) }}
 {% endif %}
 output_chunk:
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
@@ -101,10 +97,14 @@ pixel:
 {% else %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;
 {% if direct %}
- {% if 0 < cout % 128 <= 32 and cin <= 256 %}
+ {% if 0 < cout % 128 <= 32 %}
   SET LR15 CR0 ;;
   INC LR15 {{ oc - 1 }} ;;
-  BNE LR2 LR15 dense_regular ;;
+   BNE LR2 LR15 dense_regular ;;
+   {% if cin > 256 %}
+   {# Keep output-oriented weight quantization on the top border. #}
+   BEQ LR7 CR0 dense_regular ;;
+   {% endif %}
   MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR7 ; SET LR12 LR7 ;;
   DEC LR9 1 ; INC LR12 1 ; SET LR13 {{ cr.tail_base }} ;;
   DEC LR13 1 ;;
@@ -187,7 +187,7 @@ dense_finish:
  ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR8 ; INC LR8 {{ oc }} ; INC LR5 {{ stride*pc }} ; INC LR6 1 ; BLT.S LR6 LR10 pixel ;;
  INC LR7 1 ; SET LR6 CR0 ;;
  {% if not direct %}{{ step('LR5',stride*(wp-out0_d3)*pc) }}{% endif %}
- BLT.S LR7 CR1 pixel ;;
+ BLT.S LR7 {{ cr.out0_d2 }} pixel ;;
  INC LR2 1 ; ADD LR3 LR3 {{ cr.weight_block }} ; SET LR15 CR0 ;;
  INC LR15 {{ oc }} ;;
  BLT.S LR2 LR15 {{ 'stage_plane' if dw else 'output_chunk' }} ;;

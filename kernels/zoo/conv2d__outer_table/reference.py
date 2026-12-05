@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv1d.default(_v(ins[0], [1, 80, 3000], [240000, 3000, 1], 0), module.weight, module.bias, [1], [1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 320, 8, 8], [20480, 64, 8, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 48, 3000], [144000, 3000, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 3000])}
+    r0 = aten.silu_.default(_v(op1, [1, 160, 8, 8], [10240, 64, 8, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 160, 8, 8])}
 # ---- end of the frozen reference ----
 
 
@@ -75,7 +81,7 @@ def _old_fold(module, **params):
     element_exp = np.frexp(np.abs(rows))[1] - 1
     step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
     hi = np.sign(rows) * np.floor(np.abs(rows) / step + 0.5) * step
-    parts = [rows[:, :1], np.zeros_like(rows[:, :1])]
+    parts = [hi[:, :1], rows[:, :1] - hi[:, :1]]
     if (params['stride'] == 1 and kw == 3 and params['padding'] == 1
             and cin <= 128 and params['out0_d2'] % 2 == 0 and chunks >= 2):
         from itertools import product
@@ -119,7 +125,7 @@ def _old_fold(module, **params):
     return {'weights': np.concatenate((clamp, np.concatenate(parts, axis=1).reshape(-1, 128)))}
 
 
-def _unused_fold(module, **params):
+def fold(module, **params):
     import numpy as np
     w = module.op0_weight.double()
     cout, ni, kh, kw = w.shape
@@ -155,17 +161,10 @@ def _unused_fold(module, **params):
         values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
     extra = []
     if (not dw and kh == kw == 3 and params['stride'] == 1
-            and params['padding'] == 1 and params['in0_d3'] >= 3 and cin <= 256 and 0 < cout % 128 <= 32):
+            and params['padding'] == 1 and params['in0_d3'] >= 3 and 0 < cout % 128 <= 32):
         tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
         tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
         extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
     else:
         extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
     return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
-
-def fold(module, **params):
-    import numpy as np
-    weights = _old_fold(module, **params)['weights']
-    cin, cout, kh, kw = (params[k] for k in ('cin', 'cout', 'kh', 'kw'))
-    extra = (cout % 128) * kh * kw * ((cin + 127) // 128)
-    return {'weights': np.concatenate((weights, np.zeros((extra, 128))))}
