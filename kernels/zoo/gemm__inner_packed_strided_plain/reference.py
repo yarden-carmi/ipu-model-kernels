@@ -49,20 +49,56 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 384])}
+    return {"out0": _out(op0, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Bias rows first (one per 128 outputs), then per output tile t the W rows (n, chunk c) at row
-    t*384 + 3n + c (three 128-value k chunks, k zero-padded to 384), then one zero row."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    nt = -(-n // 128)
-    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
-    wp = torch.nn.functional.pad(weight, (0, 384 - k, 0, nt * 128 - n)).reshape(nt * 128, 3, 128)
-    bp = torch.nn.functional.pad(bias, (0, nt * 128 - n)).reshape(nt, 128)
-    rows = torch.cat((bp, wp.reshape(nt * 384, 128), torch.zeros(1, 128, dtype=bp.dtype)))
-    return {"w": rows.float().contiguous()}
+    """Arrange each block's weights in the appropriate packed input half."""
+    w = module.weight.detach().reshape(params["n"], 2, 96)
+    result = torch.zeros((params["n"], 3, 128), dtype=w.dtype)
+    if params["bias"]:
+        result[:, 0, :] = module.bias.detach().reshape(-1, 1)
+    result[:, 1:, :96] = w
+    return {"w": result.reshape(-1, 128).float().contiguous()}
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
+    else:
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    if 2 <= n < 128 and k <= 512:
+        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
+        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
+    if not params["bias"] and int(params["m"]) > 1 and k <= 768:
+        # Keep the same buffer size for both bias modes, but put all unused
+        # zero rows at the end so the panel loop can skip them entirely.
+        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
+    if not (k == 1536 and int(params["m"]) == 257):
+        return {"w": rows.reshape(-1, 128).float().contiguous()}
+    def split(block):
+        block = block.float()
+        mag = block.abs()
+        exp = torch.frexp(mag)[1] - 1
+        row_exp = exp.masked_fill(mag == 0, -126).amax(dim=-1, keepdim=True)
+        step = torch.exp2(torch.maximum(exp - 5, row_exp - 7).clamp(min=-149).float())
+        high = block.sign() * torch.minimum(torch.floor(mag / step + 0.5) * step,
+                                            torch.exp2(row_exp.float()) * (63 / 32))
+        return torch.stack((high, block - high), dim=-2).flatten(-3, -2)
+
+    data = rows[:, 1:].reshape(-1, k // 512, 512, 128)
+    packed = torch.cat((data[:, :, :128], split(data[:, :, 128:192]),
+                        data[:, :, 192:384], split(data[:, :, 384:])), dim=2)
+    return {"w": torch.cat((rows[:, :1], packed.flatten(1, 2)), dim=1).reshape(-1, 128).float().contiguous()}

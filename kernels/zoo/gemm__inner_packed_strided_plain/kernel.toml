@@ -1,86 +1,79 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
-
+formats = ["e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 384
-max = 384
-default = 384
 [params.m]
 type = "int"
-min = 1
-max = 2048
-default = 1500
+min = 256
+max = 256
+default = 256
+[params.k]
+type = "int"
+min = 192
+max = 192
+default = 192
 [params.n]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 16384
+default = 192
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 4
+max = 4
+default = 4
 [params.in0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 6
+min = 4
+max = 4
+default = 4
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 1500
+min = 64
+max = 64
+default = 64
 [params.in0_d3]
 type = "int"
-min = 1
-max = 16384
-default = 64
+min = 48
+max = 48
+default = 48
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 4
+max = 4
+default = 4
 [params.out0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 1500
+min = 64
+max = 64
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
-
+default = 192
 [derived]
-nt = "ceil(n / 128)"
 full = "ds(128)"
-
+pairs = "31"
+groups = "1"
+last_n = "n - 1"
 [inputs.in0]
-shape = ["m * 3", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["nt * 385 + 1", 128]
-range = [-1, 1]
+shape = ["n * 3", 128]
 [outputs.out0]
-shape = ["m * nt", 128]
-
-[cases.default]
-bias = true
-k = 384
-m = 128
-n = 384
-
+shape = ["out0_d2 * ceil(out0_d1 / 32)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-m = "CR7"
-full = "CR8"
-nt = "CR9"
+full = "CR7"
+pairs = "CR8"
+groups = "CR9"
+last_n = "CR10"
+[cases.default]
