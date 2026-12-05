@@ -10,7 +10,16 @@ MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; {{ op }}
 ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1
 {%- endmacro %}
 
-{% if m == 1 and in0_d0 * in0_d2 * in0_d3 == 1 and k == in0_d1 and k <= 640 %}
+{% if m == 1 and in0_d0 * in0_d2 * in0_d3 == 1 and k == in0_d1 and k <= 128 and n <= 8 %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; DEC LR3 1 ; SUB LR8 LR0 CR1 ; SET LR6 CR0 ;;
+    LD.MULT R0 LR8 {{ cr.coeff }} ; INC LR8 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR8 {{ cr.coeff }} ; INC LR8 1 ; DEC LR6 1 ;;
+{% for j in range(n) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full_ds }}.L ; INC LR6 1 {% if j + 1 < n %}; LD.MULT R0 LR8 {{ cr.coeff }} ; INC LR8 1{% endif %} ;;
+{% endfor %}
+    {{ store(cr.tail_ds) }} ; HALT ;;
+{% elif m == 1 and in0_d0 * in0_d2 * in0_d3 == 1 and k == in0_d1 and k <= 640 %}
 {% set tiles = (k + 127) // 128 %}
 {% set groups = (n + 127) // 128 %}
 {% set slots = ['LR0', 'LR1', 'LR11', 'LR12'] %}
