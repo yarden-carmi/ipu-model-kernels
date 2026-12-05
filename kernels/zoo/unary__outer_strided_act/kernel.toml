@@ -53,7 +53,8 @@ tile_up = "1114112 + 131 * 256"
 tile_down = "1114112 + 123 * 256"
 linear_lo = "50462976"
 linear_hi = "117835012"
-stride_lo = "403703808"
+# Full tiles reuse this CR for the output step between channel quartets.
+stride_lo = "403703808 * min(channel_tail, 1) + 29 * out_chunks * (1 - min(channel_tail, 1))"
 stride_hi = "942680096"
 [inputs.in0]
 shape = ["in_rows", 128]
