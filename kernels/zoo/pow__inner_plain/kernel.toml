@@ -1,6 +1,6 @@
 [kernel]
 op = "self_product"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.numel]
 type = "int"
