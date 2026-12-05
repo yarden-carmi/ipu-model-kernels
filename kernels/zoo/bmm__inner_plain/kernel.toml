@@ -27,6 +27,8 @@ counts = "n + 65536*out0_d1"
 key_ds = "ds(k)+65536*ds(128)"
 pack_out = "1 + (1 - min(1, out0_d2 % 2 + max(0, out0_d3 - 64)))"
 out_ds = "ds(n*pack_out)+65536*ds(64)"
+full_ds = "ds(128)+65536*ds(64)"
+unpack_limits = "max(0,k-33)+65536*30"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", 128]
@@ -37,18 +39,20 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2//pack_out", 128]
 [scratch.panel]
-shape = ["in1_d0*columns+1", 128]
+shape = ["max(130,in1_d0*columns+1)", 128]
 
 [abi]
 in0 = "CR2"
 rhs = "CR3"
 out0 = "CR4"
+unpack_limits = "CR5"
 qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
 rhs_stride = "CR9"
 in0_d0 = "CR10"
 panel = "CR11"
+full_ds = "CR12"
 counts = "CR13"
 key_ds = "CR14"
 out_ds = "CR15"
