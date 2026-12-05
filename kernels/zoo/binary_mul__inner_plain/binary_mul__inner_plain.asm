@@ -1,34 +1,17 @@
-{% macro row(ds, advance, limit, loop) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if advance %}; INC {{ advance }} 1 {% endif %};;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance or 'LR1' }} {{ limit }} {{ loop }} ;;
+{# Rows of 128 lanes, two per input row (chunk 0 full, chunk 1 holds the last lanes): one word a row.
+   The constant row (0.125) sits in R0; each word multiplies the row loaded one word earlier and loads the next. #}
+{% macro row(ds, next_load, branch) %}
+    MULT.RC.VV LR0 R0 0 LR5 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; {% if next_load %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR1 ; {% endif %}INC.MODP2 LR0 LR3 9 ; {% if next_load %}INC.MODP2 LR1 LR3 9 ; {% endif %}INC LR2 1 {% if branch %}; BLT.S LR2 LR4 loopA {% endif %};;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SUB LR4 LR0 CR1 ; SET LR5 CR1 ;;
-    INC LR5 1 ;;
-    BEQ {{ cr.chunks }} LR5 two_setup ;;
-group:
-    SET LR3 CR1 ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
-chunk:
-    {{ row(cr.ds_pair ~ '.H', 'LR3', cr.chunks, 'chunk') }}
-tail:
-    {{ row(cr.ds_pair ~ '.L', 'LR2', cr.groups, 'group') }}
-    HALT ;;
-two_setup:
-    SUB LR1 LR0 CR1 ; SET LR6 {{ cr.groups }} ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
-    DEC LR6 1 ;;
-    BEQ LR6 CR0 two_final ;;
-    DEC LR6 1 ;;
-two_loop:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR6 two_loop ;;
-two_final:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+    SET LR5 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR3 128 ; INC LR0 128 ; SET LR4 {{ cr.rows_m3 }} ;;
+    LD.MULT R0 LR5 {{ cr.c0 }} ; INC LR0 128 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR1 ; INC LR0 128 ; BEQ {{ cr.rows_m2 }} CR0 finalA ;;
+loopA:
+{{ row(cr.ds128, true, false) }}
+loopB:
+{{ row(cr.dlast, true, true) }}
+finalA:
+{{ row(cr.ds128, true, false) }}
+    {{ row(cr.dlast, false, false) }}
     HALT ;;

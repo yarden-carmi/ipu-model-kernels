@@ -46,4 +46,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {}
+    # The reference's scalar multiplier (0.125), as one row of 128 lanes.
+    return {'c0': torch.full((1, 128), 0.125, dtype=torch.float32)}
