@@ -40,7 +40,7 @@ default = 50
 K = "ceil(n / 128)"
 M = "rows * K"
 full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128)"
+tail = "ds(n - (K - 1) * 128) + 280 * 65536" # High half: signed e1 QF (0x118).
 # Unsigned e2 scratch format.
 scratch_qf = "40 + 56 * 65536"
 # Low half: signed e1 dispatch tag. High half: one active lane.
