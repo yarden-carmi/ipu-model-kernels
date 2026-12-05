@@ -1,47 +1,43 @@
-{# Broadcast one input tap across a tile of output channels. #}
-{% macro coeff() -%}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1
-{%- endmacro %}
-{% macro mac(more) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 {% if more %}; {{ coeff() }} ; BLT.S LR3 LR7 taps{% endif %} ;;
-{% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-{% endmacro %}
-{% macro lut_row(i) %}
-    LD.LUT {{ i }} {{ cr.lut }} LR10 ;;
-    INC LR10 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
-    SET LR8 CR0 ; SET LR12 {{ cr.rows }} ; DEC LR5 1 ;;
+    SET LR0 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR11 1 ;;
 {% for i in range(5) %}
-    {{ lut_row(i) }}
+    {% if i %}INC LR10 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut }} LR10 ;;
 {% endfor %}
+    SET LR10 CR0 ; SET LR12 LR13 ; SET LR15 CR0 ;;
+    INC LR15 125 ;;
 row:
-    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ; SET LR1 CR0 ;;
-    DEC LR4 1 ; DEC LR1 1 ;;
+    SET LR5 CR0 ; SET LR8 CR0 ; SET LR7 {{ cr.tiles }} ;;
+    DEC LR5 1 ; DEC LR8 1 ;;
 tile:
-    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
-{% if bias %}
-    LD.MULT R0 LR1 {{ cr.b }} ; INC LR1 1 ;;
-{% endif %}
-    MULT.VE LR0 {{ 'CR1' if bias else 'CR0' }} 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR2 1 ; DEC LR6 1 ;;
-chunk:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ; SET LR7 {{ cr.full_bound }} ; BNE LR9 CR0 preload ;;
-    SET LR7 {{ cr.tail_bound }} ;;
-preload:
-    {{ coeff() }} ; BLT.S LR7 LR3 last_tap ;;
-taps:
-    {{ mac(true) }}
-last_tap:
-    {{ mac(false) }}
-    BNE LR9 CR0 chunk ;;
-    BEQ LR6 CR0 last_tile ;;
-    {{ store(cr.full_ds) }}
-    B tile ;;
-last_tile:
-    {{ store(cr.tail_ds) }}
-    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR12 1 ;;
-    BNE LR12 CR0 row ;;
+    SUB LR4 LR10 CR1 ; SET LR6 {{ cr.kblocks }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+block:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ;;
+tap:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; BLT.S LR3 LR15 tap ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
+    DEC LR6 1 ; BNE LR6 CR1 block ;;
+    SET LR9 CR0 ; SET LR14 CR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR9 ;;
+    ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR14 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ; SET LR2 CR0 ;;
+    INC LR2 3 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR2 ;;
+    LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    INC LR14 1 ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR14 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; DEC LR7 1 ;;
+    BEQ LR7 CR0 last ;;
+    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 ; B tile ;;
+last:
+    ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 ; ADD LR10 LR10 {{ cr.kblocks }} ; DEC LR12 1 ; BNE LR12 CR1 row ;;
     HALT ;;
