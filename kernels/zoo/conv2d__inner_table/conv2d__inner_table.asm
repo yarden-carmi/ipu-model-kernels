@@ -201,12 +201,21 @@ dw_stage_y:
   {% endif %}
  {% endif %}
   SET LR8 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
- {{ adjust('LR10', -padding) }}
+  {% if inplace3 %}{{ adjust('LR10', out0_d2) }}{% else %}{{ adjust('LR10', -padding) }}{% endif %}
   {{ adjust('LR12', 1 if halo else 1 - padding * kw) }}
  {% if inplace3 %}SET LR12 LR6 ;; {{ adjust('LR12', -cin) }}{% endif %}
   {{ bound('LR15', in0_d2) }}
  {% if inplace3 %}{{ bound('LR15', cin) }}{% endif %}
 dw_output_y:
+ {% if inplace3 %}
+ SET LR13 LR9 ; SET LR14 CR0 ; SET LR3 LR1 ; LD.MULT R0 LR9 {{ cr.weights }} ;;
+ INC LR13 1 ; INC LR14 {{ kh * kw }} ; DEC LR3 1 ;;
+ LD.MULT R1 LR13 {{ cr.weights }} ;;
+ SET LR3 LR14 ;; INC LR3 128 ;;
+ MULT.EE LR14 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ;;
+ MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
+ SET LR14 CR0 ; SET LR3 LR1 ;; DEC LR14 1 ; DEC LR3 1 ;;
+ {% else %}
  LD.MULT R0 LR9 {{ cr.weights }} ;;
  SET LR13 LR9 ;;
  INC LR13 1 ;;
@@ -217,7 +226,8 @@ dw_output_y:
  MULT.EE LR14 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ;;
  MULT.EE LR3 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
   SET LR14 CR0 ; SET LR3 LR1 ;;
-  DEC LR14 1 ; DEC LR3 1 ;;
+   DEC LR14 1 ; DEC LR3 1 ;;
+ {% endif %}
  {% if halo %}
  SET LR13 LR12 ;;
  LD.MULT.CYCLIC LR13 {{ cr.shifted }} LR1 ;;
@@ -246,8 +256,7 @@ dw_valid_{{ ky }}:
  {% endfor %}
  {% else %}
    {% if inplace3 %}
-   SET LR13 LR12 ;;
-   {% for i in range(ky) %}ADD LR13 LR13 LR15 ;;{% endfor %}
+   {% if ky == 0 %}SET LR13 LR12 ;;{% else %}ADD LR13 LR12 LR15 ;;{% for i in range((ky - 1)) %}ADD LR13 LR13 LR15 ;;{% endfor %}{% endif %}
    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR1 ;;
    SET LR13 LR1 ;; DEC LR13 2 ;;
    {% elif not halo %}SET LR13 LR12 ;;
@@ -266,22 +275,32 @@ dw_skip_{{ ky }}:
 dw_end_{{ ky }}:
  {% endif %}
  {% endfor %}
-  SET LR13 {{ cr.weights_end }} ;;
+ {% if inplace3 %}
+ SET LR13 {{ cr.weights_end }} ;;
+ LD.MULT R1 LR13 {{ cr.weights }} ;;
+ MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ; SET LR13 {{ cr.plane }} ;;
+ {% else %}
+ SET LR13 {{ cr.weights_end }} ;;
  LD.MULT R1 LR13 {{ cr.weights }} ;;
  MULT.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
  SET LR13 {{ cr.plane }} ;;
+ {% endif %}
  ADD LR13 LR13 LR11 ;;
  ADD LR13 LR13 LR8 ;;
- INC LR13 1 ;;
+  INC LR13 1 ;;
    ACTIVATE.QUANTIZE identity {{ cr.ds_in ~ '.H' if inplace3 else di }} {{ qi }} {{ cr.shifted }} LR13 ;;
  LD.MULT R0 LR13 {{ cr.shifted }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.SUB ;;
   ADD LR13 LR13 LR2 ;;
    ACTIVATE.QUANTIZE identity {{ cr.ds_in ~ '.H' if inplace3 else di }} {{ qi }} {{ cr.shifted }} LR13 ; INC LR8 1 ;;
-   INC LR10 {{ stride }} ; {% if not inplace3 %}INC LR12 {{ stride * kw }} ;{% endif %} ;;
- {% if inplace3 %}ADD LR12 LR12 LR15 ;; ADD LR12 LR12 LR15 ;;{% endif %}
- {{ bound('LR13', out0_d2) }}
- BLT.S LR8 LR13 dw_output_y ;;
+  {% if inplace3 %}
+   ADD LR12 LR12 LR15 ;;
+   ADD LR12 LR12 LR15 ;;
+  {% else %}
+   INC LR10 {{ stride }} ; INC LR12 {{ stride * kw }} ;;
+  {{ bound('LR13', out0_d2) }}
+  {% endif %}
+  BLT.S LR8 {{ 'LR10' if inplace3 else 'LR13' }} dw_output_y ;;
  INC LR9 2 ; INC LR6 1 ;;
  {{ adjust('LR11', out0_d2) }}
  {{ bound('LR13', cout) }}
