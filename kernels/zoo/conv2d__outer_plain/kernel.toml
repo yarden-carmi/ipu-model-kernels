@@ -8,13 +8,13 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -22,34 +22,36 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 7
+min = 8
 max = 512
-default = 7
+multiple_of = 8
+default = 16
 [params.w]
 type = "int"
-min = 7
+min = 8
 max = 128
-default = 7
+multiple_of = 8
+default = 16
 [params.kh]
 type = "int"
 min = 1
 max = 3
-default = 1
+default = 3
 [params.kw]
 type = "int"
 min = 1
 max = 3
-default = 1
+default = 3
 [params.padding]
 type = "int"
 min = 0
 max = 1
-default = 0
+default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 2
-default = 1
+max = 32
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -58,18 +60,20 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.in0_d2]
 type = "int"
-min = 7
+min = 8
 max = 512
-default = 7
+multiple_of = 8
+default = 16
 [params.in0_d3]
 type = "int"
-min = 7
+min = 8
 max = 128
-default = 7
+multiple_of = 8
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -78,37 +82,36 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.out0_d2]
 type = "int"
 min = 1
-max = 514
-default = 7
+max = 64
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
 max = 130
-default = 7
+default = 8
 
 [derived]
-blocks = "ceil(in0_d1 / 128)"
+chunks = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-tail = "ds(out0_d2 * out0_d3 - (ceil(out0_d2 * out0_d3 / 128) - 1) * 128)"
-xend = "out0_d3 * stride - padding"
-pixels = "out0_d2 * out0_d3"
-height = "in0_d2"
-width = "in0_d3"
-channels = "out0_d1"
+outmask = "ds(out0_d2 * 2) + 65536 * ds(out0_d2)"
+hw = "in0_d3 + 65536 * in0_d2"
+yend = "out0_d2 * stride - padding"
+xend = "out0_d3 * stride"
+outchannels = "out0_d1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["out0_d1", "2 * (1 + kh * kw * blocks)", 128]
+shape = ["out0_d1 * (1 + kh * kw * chunks)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 2)", 128]
 
 [abi]
 in0 = "CR2"
@@ -116,13 +119,12 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
+hw = "CR7"
+yend = "CR8"
 xend = "CR9"
-pixels = "CR10"
-height = "CR11"
-width = "CR12"
-channels = "CR13"
+outchannels = "CR10"
+full = "CR11"
+outmask = "CR12"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
