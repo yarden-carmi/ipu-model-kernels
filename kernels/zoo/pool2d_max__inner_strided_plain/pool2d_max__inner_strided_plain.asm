@@ -6,6 +6,9 @@
 {% endmacro %}
 {% macro vertical(name, left, right=0) %}
 {{ name }}:
+{% if name.startswith('clipped_') %}
+    SET LR10 {{ cr.block }} ;;
+{% endif %}
     LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; {% if right %}SET LR12 LR9 {% else %}SET LR12 LR11 {% endif %} ;;
 {% if right %}
     SUB LR12 LR12 LR4 ;;
@@ -46,22 +49,16 @@ stage_shift:
     INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR11 stage_row ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ;;
-pixel:
-    SET LR9 LR3 ; SUB LR11 LR8 LR7 ; SET LR12 LR2 ;;
-    ADD LR11 LR11 LR3 ;;
-    ADD LR9 LR9 LR9 ;;
-    ADD LR15 LR9 LR9 ;;
+    SUB LR15 LR8 LR7 ;;
+    ADD LR15 LR15 LR15 ;;
     ADD LR9 LR15 LR15 ;;
-    ADD LR9 LR9 LR9 ;;
-    ADD LR9 LR9 LR9 ;;
-    SUB LR9 LR9 LR15 ;;
-    ADD LR11 LR11 LR11 ;;
-    ADD LR15 LR11 LR11 ;;
-    ADD LR11 LR15 LR15 ;;
-    ADD LR11 LR11 LR11 ;;
-    ADD LR11 LR11 LR11 ;;
-    SUB LR11 LR11 LR15 ;;
-    ADD LR9 LR9 LR4 ; ADD LR11 LR11 LR4 ;;
+    ADD LR15 LR9 LR9 ;;
+    ADD LR15 LR15 LR15 ;;
+    ADD LR15 LR15 LR15 ;;
+    SUB LR15 LR15 LR9 ;;
+pixel:
+    ADD LR9 LR3 LR4 ; SET LR12 LR2 ;;
+    ADD LR11 LR9 LR15 ;;
 {% if padding %}
     DEC LR12 {{ padding }} ;;
     BLT.S LR12 CR0 left_edge ;;
@@ -97,10 +94,10 @@ right_edge:
     SUB LR12 LR0 LR12 ;;
     INC LR12 {{ k }} ;;
 clipped:
-    SET LR15 CR0 ;;
+    SET LR10 CR0 ;;
 {% for n in range(1, k-1) %}
-    INC LR15 1 ;;
-    BEQ LR12 LR15 clipped_{{ n }} ;;
+    INC LR10 1 ;;
+    BEQ LR12 LR10 clipped_{{ n }} ;;
 {% endfor %}
     B clipped_{{ k-1 }} ;;
 {% for n in range(1, k) %}
@@ -120,7 +117,7 @@ next_pixel:
     SET LR12 LR4 ;;
     DEC LR12 {{ in0_d3 }} ;;
     BLT.S LR12 CR0 pixel ;;
-    SET LR4 CR0 ; INC LR3 1 ; B pixel ;;
+    SET LR4 CR0 ; INC LR3 {{ in0_d3 }} ; B pixel ;;
 store_full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
     INC LR6 1 ; SET LR5 CR0 ;;
