@@ -1,13 +1,15 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
-{% set chunks = (in0_d2 + 127) // 128 %}
+{% set chunks = (in0_d3 + 127) // 128 %}
+{% set candidate = [1, 128 // in0_d3]|max %}
 {% set pack = 1 %}
-{% set dense = false %}
-{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) else 9) * cin %}
+{% set dense = pack > 1 and pack * in0_d3 == 128 %}
+{% set ntaps = (98 if kh == 7 else (15 if not dense and (pack > 1 or chunks == 2) else 9)) * cin %}
 
 {# The cyclic window is [previous, current, next]. Missing rows are zero. #}
 {% macro neighbors(tag) %}
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ; SET LR6 LR9 ; SET LR7 LR9 ; SET LR8 LR5 ;;
+ {% if stride == 2 %}ADD LR8 LR8 LR5 ;;{% endif %}
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ; DEC LR6 1 ; INC LR7 1 ;;
  {% if pack == 1 %}
  {% if tag == 'top' %}DEC LR8 {{ chunks }} ;;{% elif tag == 'bottom' %}INC LR8 {{ chunks }} ;;{% endif %}
@@ -16,7 +18,8 @@
  LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
  no_prev_{{ tag }}:
  INC LR8 1 ;;
- BGE.S LR8 {{ cr.tiles }} no_next_{{ tag }} ;;
+ {% if stride == 2 %}SET LR15 CR0 ;; INC LR15 {{ in0_d3 }} ;;{% endif %}
+ BGE.S LR8 {{ 'LR15' if stride == 2 else cr.tiles }} no_next_{{ tag }} ;;
  LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ;;
  no_next_{{ tag }}:
 {% endmacro %}
@@ -24,16 +27,18 @@
 {% macro sample(delta) %}
  SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
+  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.STRIDE 64 on off LR0' if stride == 2 else 'ACC.ADD.FIRST' }} ; ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if stride == 2 else full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
  INC LR1 1 ;;
 {% endmacro %}
 
 {% macro patches(ky) %}
  {% if pack == 1 %}
  SET LR9 LR4 ; SET LR8 LR5 ;;
+ {% if stride == 2 %}ADD LR8 LR8 LR5 ;;{% endif %}
  {% if ky == -1 %}DEC LR9 {{ chunks }} ; DEC LR8 {{ chunks }} ;;{% elif ky == 1 %}INC LR9 {{ chunks }} ; INC LR8 {{ chunks }} ;;{% endif %}
  BLT.S LR8 CR0 zero_{{ ky+1 }} ;;
- BGE.S LR8 {{ cr.tiles }} zero_{{ ky+1 }} ;;
+  {% if stride == 2 %}SET LR15 CR0 ;; INC LR15 {{ in0_d3 }} ;;{% endif %}
+  BGE.S LR8 {{ 'LR15' if stride == 2 else cr.tiles }} zero_{{ ky+1 }} ;;
  {{ neighbors(['top','middle','bottom'][ky+1]) }}
  B patch_{{ ky+1 }} ;;
  zero_{{ ky+1 }}:
@@ -91,8 +96,49 @@
  INC LR11 128 ; INC LR12 255 ;;
  INC LR12 1 ;;
  tile:
- SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
- {% if dense and in0_d3 >= 16 %}
+  SET LR1 CR0 ; SET LR4 LR5 ;;
+  {% if stride == 2 %}ADD LR4 LR4 LR5 ;;{% endif %}
+  {% if kh == 7 %}ADD LR4 LR4 LR4 ;;{% endif %}
+  ADD LR14 LR4 {{ cr.input_rows }} ;;
+  {% if kh == 7 %}
+  SET LR6 CR0 ; SET LR7 CR0 ; SET LR13 CR0 ;;
+  INC LR6 2 ; INC LR7 {{ in0_d3 }} ; INC LR13 255 ;;
+  INC LR13 129 ;;
+  gather7:
+  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
+  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR13 ;;
+  {% for x in range(-3,4) %}
+  SET LR8 LR5 ; SET LR9 LR4 ;;
+  ADD LR8 LR8 LR5 ;;
+  {% if x < 0 %}DEC LR8 {{ -x }} ; DEC LR9 {{ -2*x }} ;;{% elif x > 0 %}INC LR8 {{ x }} ; INC LR9 {{ 2*x }} ;;{% endif %}
+  BLT.S LR8 CR0 zero7_{{ x+3 }} ;;
+  BGE.S LR8 LR7 zero7_{{ x+3 }} ;;
+  LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR11 ;;
+  INC LR9 1 ;;
+  LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+  B loaded7_{{ x+3 }} ;;
+  zero7_{{ x+3 }}:
+  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR11 ;;
+  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
+  loaded7_{{ x+3 }}:
+  {% for y in range(-3,4) %}
+  SET LR10 CR0 ; SET LR15 LR11 ;;
+  INC LR10 {{ y+4 }} ;;
+  {% if y < 0 %}DEC LR15 {{ -y }} ;;{% elif y > 0 %}INC LR15 {{ y }} ;;{% endif %}
+  LD.MULT R0 LR10 {{ cr.masks }} ;;
+  MULT.RC.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR0 ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 7 ;;
+  INC LR1 1 ;;
+  LD.MULT R0 LR10 {{ cr.masks }} ; SET LR15 LR12 ;;
+  {% if y < 0 %}DEC LR15 {{ -y }} ;;{% elif y > 0 %}INC LR15 {{ y }} ;;{% endif %}
+  MULT.RC.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR6 ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ qi }} {{ cr.patches }} LR1 ;;
+  INC LR1 1 ;;
+  {% endfor %}
+  {% endfor %}
+  SET LR15 CR0 ;; INC LR15 224 ;; ADD LR15 LR15 LR15 ;; ADD LR4 LR4 LR15 ;;
+  BLT.S LR4 LR14 gather7 ;;
+  {% elif dense and in0_d3 >= 16 %}
  SET LR6 LR5 ; SET LR7 LR5 ; SET LR8 {{ cr.tiles }} ;;
  DEC LR6 1 ; INC LR7 1 ; DEC LR8 1 ;;
  SET LR13 CR1 ; SET LR15 CR0 ; SET LR10 LR11 ;;
@@ -119,14 +165,14 @@
  gather:
  SET LR10 CR0 ;;
  INC LR10 1 ;;
- {% if chunks == 2 %}
+  {% if chunks == 2 and kh != 7 %}
  BEQ LR13 CR0 mask_start ;;
  INC LR10 15 ;;
  mask_start:
  {% endif %}
  {% if pack > 1 %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
  {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
- ADD LR4 LR4 {{ cr.tiles }} ;;
+  {% if stride == 2 %}SET LR15 CR0 ;; INC LR15 {{ in0_d3 }} ;; ADD LR4 LR4 LR15 ;;{% else %}ADD LR4 LR4 {{ cr.tiles }} ;;{% endif %}
  BLT.S LR4 LR14 gather ;;
  {% endif %}
 
@@ -137,7 +183,7 @@
  {% if tail > 3 %}INC LR9 {{ tail - 3 }} ;;{% elif tail == 2 %}DEC LR9 1 ;;{% endif %}
  channel:
  SET LR4 CR0 ; SET LR1 CR0 ;;
- {% for p in range(2) %}
+  {% for p in range(3) %}
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
@@ -148,11 +194,11 @@
  BLT.S LR1 {{ cr.panels }} panels ;;
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
- {% if chunks == 2 %}
+  {% if chunks == 2 and kh != 7 %}
  BEQ LR13 CR0 store_full ;;
  {% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 %}
+  {% if chunks == 2 and kh != 7 %}
  B stored ;;
  store_full:
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
@@ -162,7 +208,7 @@
  BLT.S LR5 {{ cr.weight_rows }} channel ;;
  SET LR5 LR2 ;;
  INC LR5 1 ; INC LR3 1 ;;
- {% if chunks == 2 %}
+  {% if chunks == 2 and kh != 7 %}
  BEQ LR13 CR0 first_chunk ;;
  SET LR13 CR0 ;;
  B next_tile ;;

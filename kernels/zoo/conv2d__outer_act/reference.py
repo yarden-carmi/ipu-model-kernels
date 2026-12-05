@@ -49,21 +49,48 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 32, 32])}
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Build scalar coefficient panels and masks for the packed spatial taps."""
-    width, height = params['in0_d2'], params['in0_d3']
+    if params['kh'] == 7:
+        scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        w = (module.op0_weight.detach().double().transpose(2, 3) * scale[:, None, None, None]).flatten(1).repeat_interleave(2, dim=1)
+        panels = torch.nn.functional.pad(w, (0, -w.shape[1] % 128)).reshape(w.shape[0], -1, 128)
+        bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None, None].expand(-1, 1, 128)
+        def split(rows):
+            parts = []
+            for _ in range(2):
+                _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+                step = torch.exp2(e.double() - 5)
+                part = (rows / step).round().clamp(-32, 32) * step
+                parts.append(part)
+                rows = rows - part
+            return torch.stack((*parts, rows), dim=2).flatten(1, 2)
+        masks = [torch.zeros(128)]
+        for chunk in range(2):
+            y = torch.arange(128) + chunk * 128
+            for delta in range(-3, 4):
+                masks.append(((y < params['in0_d2']) & (y + delta >= 0) & (y + delta < params['in0_d2'])).float())
+        return {'weights': torch.cat((split(bias), split(panels)), dim=1).reshape(-1, 128), 'masks': torch.stack(masks)}
+    width, height = params['in0_d3'], params['in0_d2']
     pack = 1
     chunks = (width + 127) // 128
     dense = pack > 1 and pack * width == 128
-    w = module.weight.detach().double().transpose(-1, -2)
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    w = module.op0_weight.detach().double().transpose(2, 3) * scale[:, None, None, None]
     indices = []
     masks = [w.new_zeros(128)]
     lanes = torch.arange(128)
@@ -92,11 +119,11 @@ def fold(module, **params):
     taps = w.flatten(2)[:, :, indices].flatten(1)
     panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
     panels = panels.reshape(w.shape[0], -1, 128)
-    bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
+    bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None, None].expand(-1, 1, 128)
 
     def split(rows):
         parts = []
-        for _ in range(1):
+        for _ in range(2):
             _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
             step = torch.exp2(e.double() - 5)
             part = (rows / step).round().clamp(-32, 32) * step
