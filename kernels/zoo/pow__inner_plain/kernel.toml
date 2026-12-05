@@ -1,6 +1,6 @@
 [kernel]
-op = "magnitude_square"
-formats = ["e3"]
+op = "self_product"
+formats = ["e2"]
 
 [params.numel]
 type = "int"
@@ -48,3 +48,8 @@ full_chunks = "CR7"
 tail_ds = "CR8"
 
 [cases.default]
+numel = 512
+in0_d0 = 1
+in0_d1 = 512
+out0_d0 = 1
+out0_d1 = 512
