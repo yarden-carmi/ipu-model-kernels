@@ -7,14 +7,16 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 384
-max = 384
-default = 384
+min = 144
+max = 256
+multiple_of = 16
+default = 144
 [params.rows]
 type = "int"
-min = 1500
-max = 1500
-default = 1500
+min = 1
+max = 4096
+default = 1024
+multiple_of = 8
 [params.eps]
 type = "float"
 min = 0.0
@@ -23,54 +25,55 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 8
+default = 4
 [params.in0_d1]
 type = "int"
-min = 1500
-max = 1500
-default = 1500
+min = 1
+max = 4096
+default = 256
 [params.in0_d2]
 type = "int"
-min = 384
-max = 384
-default = 384
+min = 1
+max = 4096
+default = 144
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 8
+default = 4
 [params.out0_d1]
 type = "int"
-min = 1500
-max = 1500
-default = 1500
+min = 1
+max = 4096
+default = 256
 [params.out0_d2]
 type = "int"
-min = 384
-max = 384
-default = 384
+min = 1
+max = 4096
+default = 144
 [derived]
 K = "(channels + 127) // 128"
-M = "rows"
-tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-half = "1277440"
-bytes0123 = "50462976"
-bytesdest = "555745536"
+ds1 = "ds(1) + 65536 * qf(1, 1, 8, 1)"
+c128 = "in0_d1"
+cC = "channels"
+dsl = "ds(channels - 128) + 65536 * 8"
+tiled = "(1 - min(1, max(channels - 144, 144 - channels))) * (1 - min(1, max(rows % channels - 16, 16 - rows % channels)))"
+penultimate = "33554432 * (1 - tiled) + 50462976 * tiled"
+dest_high = "117835012"
+tail_count = "(channels - 128) * 16777216"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["3 * K + 2", 128]
 [inputs.beta]
-shape = ["2 * K", 128]
-[inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [2, 128]
+shape = ["3 * K", 128]
+[inputs.scalars]
+shape = [4, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = [128, 128]
+shape = ["26 + (rows // 8) * 18 * tiled", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
@@ -79,14 +82,16 @@ gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+scalars = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-bytesdest = "CR10"
-M = "LR12"
-epsilon = "CR12"
-bytes0123 = "CR13"
-tail = "CR14"
-qf_gamma = "CR15"
-lut_rsqrt = "CR11"
+c128 = "CR10"
+cC = "CR11"
+lut_rsqrt = "CR12"
+ds1 = "CR13"
+dsl = "CR14"
+rows = "LR14"
+penultimate = "LR12"
+tail_count = "LR11"
+dest_high = "LR13"
 [cases.default]
