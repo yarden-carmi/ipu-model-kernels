@@ -47,11 +47,6 @@ skip_{{ tag }}:
     INC LR15 1 ; ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.work }} LR15 ;;
 {% endmacro %}
 
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR12 ;;
-{% if i < 4 %}    INC LR12 1 ;;{% endif %}
-{% endfor %}
-    SET LR12 CR0 ;;
     INC LR1 128 ; INC LR14 20 ; MULT.VE LR0 CR0 0 LR0 {{ one }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ one }} {{ qi }} {{ cr.work }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
 powers:
@@ -75,18 +70,10 @@ next_weight:
 {# The two taps are either whole row vectors or scalar lanes. In the latter
    case AGG.SUM with DS=1 accumulates directly into the destination lane. #}
 {% macro dot(a, b, scalar, ds) %}
-{% if scalar %}
-    SET LR15 LR8 ; LD.MULT.CYCLIC LR15 {{ cr.work }} LR0 ;;
-{% for k in range(4) %}
-    {% if k < 3 %}INC LR15 1 ; {% endif %}MULT.RC.VE LR0 {{ a if k < 2 else b }} 0 LR0 {{ ds }} {{ qi }} ; {{ 'AGG.SUM.FIRST' if k == 0 else 'AGG.SUM' }} LR10 {{ one }} ;;
-    {% if k < 3 %}LD.MULT.CYCLIC LR15 {{ cr.work }} LR0 ;;{% endif %}
-{% endfor %}
-{% else %}
     SET LR15 LR8 ; LD.MULT R0 LR15 {{ cr.work }} ;;
 {% for k in range(4) %}
     {% if k < 3 %}INC LR15 1 ; LD.MULT R0 LR15 {{ cr.work }} ; {% endif %}MULT.RC.VE {{ a if k < 2 else b }} LR0 0 LR0 {{ ds }} {{ qi }} ; {% if scalar %}{{ 'AGG.SUM.FIRST' if k == 0 else 'AGG.SUM' }} LR10 {{ one }}{% else %}{{ 'ACC.ADD.FIRST' if k == 0 else 'ACC.ADD' }}{% endif %} ;;
 {% endfor %}
-{% endif %}
 {% endmacro %}
 
 {% macro horizontal(c, ds) %}
@@ -100,8 +87,7 @@ next_weight:
 {{ dot('LR6', 'LR9', true, one) }}
     BEQ CR0 CR0 next_x{{ c }} ;;
 copy_x{{ c }}:
-    LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    MULT.RC.VE LR0 LR6 0 LR0 {{ one }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ one }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ one }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ one }} ;;
 next_x{{ c }}:
     INC LR10 1 ; ADD LR7 LR7 {{ cr.step }} ; INC LR8 4 ;;
     BLT.S LR10 LR14 normalize_x{{ c }} ;;
@@ -125,10 +111,10 @@ next_x{{ c }}:
 outer:
 {{ start() }}
 {% if axis == -1 %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% if ic > 1 %}
     SET LR12 LR2 ;;
-    INC LR12 1 ; LD.MULT R1 LR12 {{ cr.in0 }} ;;
+    INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR1 ;;
 {% endif %}
 {% for c in range(oc) %}
 {{ horizontal(c, tail if c + 1 == oc else full) }}

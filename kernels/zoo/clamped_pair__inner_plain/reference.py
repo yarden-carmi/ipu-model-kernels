@@ -62,11 +62,11 @@ def fn(x,axis,out):
 
 import torch
 
-_STEP_PARAMS = {'axis': -1, 'out': 224}
-_STEP_NUMEL = 917504
+_STEP_PARAMS = {'axis': -2, 'out': 224}
+_STEP_NUMEL = 1605632
 
 def forward(module, *inputs):
-    """Step 1 of 2 of the replacement (clamped_pair): its primitive's recorded reference, as the chain check calls it."""
+    """Step 2 of 2 of the replacement (clamped_pair): its primitive's recorded reference, as the chain check calls it."""
     import inspect
     named = {**vars(module), **_STEP_PARAMS}
     ps = inspect.signature(fn).parameters
@@ -116,9 +116,10 @@ def forward(module, *inputs):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = forward(module, _v(ins[0], [1, 32, 128, 128], [524288, 16384, 128, 1], 0))  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 32, 128, 224])}
+    op0 = forward(module, _v(ins[0], [1, 32, 128, 224], [917504, 28672, 224, 1], 0))  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 32, 224, 224])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     return {}

@@ -53,12 +53,10 @@ max = 256
 default = 224
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d2", "ic * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ic * 128"]
 range = [-1, 1]
-[inputs.lut_exp2]
-shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", "oc * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "oc * 128"]
 [scratch.work]
 shape = ["21 + 4 * out", 128]
 
@@ -89,6 +87,5 @@ step = "CR11"
 last = "CR12"
 outer = "CR13"
 in_advance = "CR14"
-lut_exp2 = "CR15"
 
 [cases.default]
