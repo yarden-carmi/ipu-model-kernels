@@ -1,3 +1,8 @@
+{% macro load_table(ptr) %}
+{% for segment in range(5) %}
+    {% if segment != 0 %}INC {{ ptr }} 1 ;{% endif %} LD.LUT {{ segment }} CR0 {{ ptr }} ;;
+{% endfor %}
+{% endmacro %}
 {% macro reciprocal(scale, slot) %}
     MULT.EE LR0 {{ scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }} ;;
 {% endmacro %}
@@ -5,31 +10,23 @@
     MULT.RC.VE {{ index }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ qf }}.L ; ACC.{{ acc }}
 {% endmacro %}
 {% macro save(act, slot) %}
-    ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.s0 }} {{ slot }}
+    ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} {{ slot }}
 {% endmacro %}
 {% macro boost(acc, slot, cap=false) %}
     {{ product('LR0', acc) }} ;;
     {% if cap %} MULT.EE LR3 {{ cr.base_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;; {% endif %}
     MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} ;;
 {% endmacro %}
-{% macro merge(acc, slot, load_first=false) %}
-    {{ product('CR1', acc, cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
-    {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} {% if load_first %}; LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0{% endif %} ;;
+{% macro merge(acc, slot) %}
+    {{ product('CR1', acc, cr.qf_in0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
+    {{ product(cr.neg_inv, 'MAX', cr.qf_in0, 'LR10') }} {{ save('relu', slot) }} ;;
 {% endmacro %}
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.in0 }} LR9 ;;
-    INC LR9 1 ;;
-{% endfor %}
-    SET LR9 CR0 ;;
+    {{ load_table('LR2') }}
     INC LR3 128 ; INC LR4 1 ; INC LR8 5 ;;
     INC LR5 2 ; INC LR6 3 ; INC LR7 4 ; MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.in0 }} LR10 ;;
-    INC LR10 1 ;;
-{% endfor %}
-    SET LR10 CR0 ;;
     ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
     ADD LR15 LR10 LR3 ; INC LR12 6 ; INC LR13 7 ;;
+    {{ load_table('LR11') }}
 
 {% macro row(ds) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
@@ -38,10 +35,10 @@
     {{ boost('SUB.FIRST', 'LR5', true) }}
     LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR0 ;;
     {{ merge('ADD.FIRST', 'LR5') }}
-    {{ merge('SUB.FIRST', 'LR6', true) }}
-    LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
-    {{ product(cr.two, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
-    {{ product(cr.two, 'SUB', cr.qf_out0, 'LR10') }} ;;
+    {{ merge('SUB.FIRST', 'LR6') }}
+    LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 ;;
+    {{ product(cr.two, 'ADD.FIRST', cr.qf_in0, 'LR0') }} ; LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
+    {{ product(cr.two, 'SUB', cr.qf_in0, 'LR10') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
     {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
     INC LR1 1 ;;
 {% endmacro %}

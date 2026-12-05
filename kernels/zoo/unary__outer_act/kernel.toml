@@ -34,10 +34,10 @@ type = "int"
 default = 256
 [params.in0_d2]
 type = "int"
-default = 1
+default = 28
 [params.in0_d3]
 type = "int"
-default = 512
+default = 28
 [params.in1_d0]
 type = "int"
 default = 1
@@ -47,7 +47,7 @@ max = 1
 default = 1
 [params.in1_d2]
 type = "int"
-default = 512
+default = 28
 [params.in1_d3]
 type = "int"
 default = 28
@@ -59,7 +59,7 @@ type = "int"
 default = 256
 [params.out0_d2]
 type = "int"
-default = 512
+default = 28
 [params.out0_d3]
 type = "int"
 default = 28
@@ -75,8 +75,6 @@ neg_cap = "0xfb11f6bf"
 neg_inv = "0xc21185be"
 base_cap = "0x6211c500"
 zero_threshold = "0x7c11f700"
-exp_offset = "base(lut_exp2) - base(in0)"
-recip_offset = "base(lut_reciprocal) - base(in0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
@@ -107,7 +105,7 @@ factor = "CR12"
 neg_cap = "CR13"
 neg_inv = "CR14"
 base_cap = "CR15"
-exp_offset = "LR9"
-recip_offset = "LR10"
+lut_exp2 = "LR2"
+lut_reciprocal = "LR11"
 
 [cases.default]
