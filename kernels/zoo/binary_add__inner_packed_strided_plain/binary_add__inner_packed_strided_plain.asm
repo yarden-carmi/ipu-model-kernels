@@ -26,16 +26,16 @@ ps0:
     SET LR14 CR0 ;;
 i_top:
     SET LR6 LR12 ; SET LR7 LR13 ; SET LR2 CR0 ;;
-    DEC LR2 32 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    DEC LR2 33 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
 {% for s in range(32) %}
+{% set nxt = ('g0_' ~ (s + 1)) if s < 31 else 'store' %}
 g0_{{ s }}:
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 33 ; {% if s > 0 %}INC.MODP2 LR7 {{ cr.step_lane }} 7 ; {% endif %}ADD LR6 LR6 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; ADD LR6 LR6 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; ADD LR6 LR6 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; ADD LR6 LR6 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; BLT.S LR7 LR9 snc_{{ s }} ;;
-    SUB LR6 LR6 LR5 ; INC.MODP2 LR7 {{ cr.step_lane }} 7 ; INC LR2 1 ; LD.MULT R0 LR6 {{ cr.in0 }} {% if s < 31 %}; B g0_{{ s + 1 }} {% else %}; B store {% endif %};;
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; ADD LR6 LR6 LR3 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR9 snc_{{ s }} ;;
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; SUB LR6 LR6 LR5 ; LD.MULT R0 LR6 {{ cr.in0 }} ; B {{ nxt }} ;;
 snc_{{ s }}:
-    SUB LR6 LR6 LR4 ; INC.MODP2 LR7 {{ cr.step_lane }} 7 ; INC LR2 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 32 ; SUB LR6 LR6 LR4 ; LD.MULT R0 LR6 {{ cr.in0 }} ; B {{ nxt }} ;;
 {% endfor %}
 store:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
