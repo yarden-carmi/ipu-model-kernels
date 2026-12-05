@@ -166,18 +166,7 @@ tile_next:
  {% for chunk in range((channels + 127) // 128) %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
- {% if in0_d0 == 4 and in0_d1 == 64 and in0_d2 == 192 and channels == 192 %}
- {# Each batch has 96 data rows followed by 288 packed padding rows. #}
- {% if chunk == 0 %}SET LR4 LR8 ; SET LR13 CR0 ;; INC LR13 48 ;;{% endif %}
- INC LR10 {{ [128, channels - chunk * 128] | min }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
- gather_padded_{{ b }}_{{ chunk }}:
- MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 2 ; DEC LR13 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
- ADDBI LRD2 1 ; DEC LR10 1 ; BNE LR13 CR0 gather_padded_next_{{ b }}_{{ chunk }} ;;
- {% if loop.last %}BEQ LR10 CR0 gather_padded_next_{{ b }}_{{ chunk }} ;;{% endif %}
- INC LR4 144 ;; INC LR4 144 ; INC LR13 48 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
- gather_padded_next_{{ b }}_{{ chunk }}:
- BNE LR10 CR0 gather_padded_{{ b }}_{{ chunk }} ;;
- {% elif out0_d0 == 4 and rows == 64 %}
+ {% if out0_d0 == 4 and rows == 64 %}
  INC LR10 {{ ([128, channels - chunk * 128] | min) // 2 }} ;;
  gather_{{ b }}_{{ chunk }}:
  LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -218,12 +207,6 @@ tile_next:
  DEC LR7 128 ; INC LR8 1 ;;
  gather_next_{{ b }}:
  BNE LR11 CR0 gather_row_{{ b }} ;;
- {% endfor %}
- {% endif %}
- {% if in0_d0 == 4 and in0_d1 == 64 and in0_d2 == 192 and channels == 192 %}
- SET LR12 CR0 ;;
- {% for offset in range(0, rows * ((channels + 127) // 128), 255) %}
- INC LR12 {{ [255, rows * ((channels + 127) // 128) - offset] | min }} ;;
  {% endfor %}
  {% endif %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
