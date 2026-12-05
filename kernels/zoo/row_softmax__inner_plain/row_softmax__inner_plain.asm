@@ -353,7 +353,8 @@ single_batch_norm:
     DEC LR9 1 ;
     BEQ LR2 LR9 single_done ;;
 single_small:
-    DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
+    DEC LR9 1 ;;
+    BEQ LR2 LR9 single_last ;;
 {% macro single_exp(extra='', prefetch='') %}
 {{ single_max() }}
 {{ lut(cr.lut_exp2) }}
