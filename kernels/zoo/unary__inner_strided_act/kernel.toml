@@ -11,6 +11,10 @@ default = "relu"
 type = "int"
 default = 16384
 
+[params.in0_d1]
+type = "int"
+default = 128
+
 [params.in0_d2]
 type = "int"
 default = 512
