@@ -1,170 +1,225 @@
-{# Gather the token-major query view into K-major vectors, then keep a
-   whole vector of query results live while streaming K. #}
-{% macro pack(half) %}
-    INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ cr.ds }}.{{ half }} {{ cr.qf_in0 }}.L {{ cr.packed }} LR10
-{%- endmacro %}
-{% macro mac(first=false) %}
-    INC LR9 1 ; MULT.RC.VE LR0 LR9 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
-{%- endmacro %}
-{% macro scatter(mask) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ mask }}
-{%- endmacro %}
-{# Mark an unused lane to keep an all-zero packed row from acquiring
-   scale zero (which would decode its zero values as tiny nonzeros). #}
-{% macro marked_pack() %}
-    MULT.EE LR14 {{ cr.marker }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.ds }}.L ; {{ pack('L') }}
-{%- endmacro %}
-{% macro output(half) %}
-    INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7
-{%- endmacro %}
-{% macro small_segment(tag, advance=false) %}
-    SET LR9 LR13 ; SET LR14 {{ cr.geom }}.H ; {% if advance %}ADD LR12 LR12 {{ cr.span }}.L ;{% endif %} LD.MULT R0 LR12 {{ cr.in0 }} ;;
-    DEC LR14 32 ; {{ scatter(4) }} ; {% if advance %}ADD LR11 LR11 LR5 ;{% endif %} ;;
-    BLT.S LR14 CR0 {{ tag }}_next ;;
-{{ tag }}_group:
-    ADD LR9 LR9 LR15 ; ADD LR11 LR11 LR5 ; DEC LR14 16 ; {{ scatter(4) }} ; BGT.S LR14 CR0 {{ tag }}_group ;;
-{{ tag }}_next:
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    {# Generate the marker source in scratch: mask lane 0 to +inf,
-       clamp it to 6, then scale it down when inserting the marker. #}
-    SET LR7 CR0 ; SET LR12 CR1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR0 0 LR12 {{ cr.marker }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.ds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR0 ;;
-    DEC LR7 1 ;;
+    SET LR9 CR1 ;;
+    INC LR9 1 ;;
+    BNE LR12 CR1 packed_start ;;
+    BEQ LR9 {{ cr.key }}.H direct_start ;;
+packed_start:
+{# Pack eight query positions by sixteen K channels in each scratch row.
+   Keep K order intact in the dot product. LR10 is the zero cyclic slot. #}
+    SET LR10 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    DEC LR15 1 ;;
+batch:
+    SET LR0 {{ cr.lanes_lo }} ; SET LR1 {{ cr.lanes_hi }} ; SET LR7 LR13 ;;
+    SET LR6 {{ cr.query }}.L ; SET LR8 CR0 ;;
+    DEC LR8 1 ;;
+pack_block:
+    SET LR4 LR7 ; SET LR5 {{ cr.packed }}.L ;;
+    SUB LR4 LR4 {{ cr.query }}.H ;;
+pack_chunk:
+    SET LR2 {{ cr.lanes_lo }} ; SET LR3 {{ cr.lanes_hi }} ; ADD LR4 LR4 {{ cr.query }}.H ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR10 ;;
+    {% for j in range(16) %}
+    MULT.RC.VE LR10 CR1 0 LR10 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0
+    {%- if j %} ; ADDBI LRD2 8 {% endif %}
+    {%- if j < 15 %} ; ADD LR4 LR4 {{ cr.query }}.H ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR10
+    {%- else %} ; INC LR8 1 ; DEC LR5 1 ; ACTIVATE.QUANTIZE identity {{ cr.packed }}.H {{ cr.qf_in0 }}.L {{ cr.packed_a }} LR8 ; BGT.S LR5 CR1 pack_chunk
+    {%- endif %} ;;
+    {% endfor %}
+    DEC LR6 8 ; ADDBI LRD0 8 ;;
+    BLE.S LR6 CR0 pack_end ;;
+    BGE.S LR0 CR0 pack_block ;;
+    SET LR0 {{ cr.lanes_lo }} ; SET LR1 {{ cr.lanes_hi }} ; INC LR7 1 ; B pack_block ;;
+pack_end:
+    {# Sentinel for the unconditional final-chunk prefetch. #}
+    INC LR8 1 ; MULT.RC.VE LR10 CR0 0 LR10 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.packed }}.H {{ cr.ds }}.H {{ cr.packed_a }} LR8 ;;
+    SET LR6 CR0 ;;
+    INC LR6 128 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.packed_a }} LR6 ;;
+    INC LR8 1 ;;
+    SET LR9 {{ cr.packed }}.H ;;
+    DEC LR9 127 ;;
+    BNE LR9 {{ cr.ds }}.L no_vector_tail ;;
+    SET LR0 LR13 ; SET LR1 LR14 ; SET LR2 LR15 ;;
+    SET LR3 CR0 ;;
+vector_tail_head:
+    SET LR9 {{ cr.query }}.L ;;
+vector_tail_chunk:
+    SET LR4 LR0 ; ADD LR5 LR1 LR11 ; SET LR6 {{ cr.key }}.H ;;
+    DEC LR5 1 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR10 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.RC.VE LR10 LR10 0 LR10 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR4 LR4 {{ cr.query }}.H ; ADD LR5 LR5 LR11 ; DEC LR6 1 ;;
+vector_tail_reduce:
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR10 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.RC.VE LR10 LR10 0 LR10 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR4 LR4 {{ cr.query }}.H ; ADD LR5 LR5 LR11 ; DEC LR6 1 ; BGT.S LR6 CR1 vector_tail_reduce ;;
+    ACTIVATE.QUANTIZE identity {{ cr.packed }}.H {{ cr.ds }}.H {{ cr.packed_a }} LR8 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.packed_a }} LR10 ;;
+    MULT.RC.VE LR10 CR1 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.SUB ; INC LR8 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.packed }}.H {{ cr.ds }}.H {{ cr.packed_a }} LR8 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.packed_a }} LR10 ;;
+    MULT.RC.VE LR10 CR1 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.SUB ; INC LR8 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.packed }}.H {{ cr.ds }}.H {{ cr.packed_a }} LR8 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.packed_a }} LR10 ;;
+    DEC LR8 1 ;;
+    LD.MULT R1 LR8 {{ cr.packed_a }} ;;
+    DEC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.packed_a }} ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 128 ;;
+vector_tail_scatter:
+    MULT.RC.VE LR10 CR1 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.RESHAPE LRD4 LRD6 7 ;;
+    MULT.EE LR7 CR1 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.ADD ;;
+    MULT.EE LR7 CR1 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.ADD ; INC LR7 128 ; ADDBI LRD4 1 ;;
+    MULT.RC.VE LR6 {{ cr.batch_step }} 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.ADD ;;
+    MULT.RC.VE LR6 {{ cr.batch_step }} 0 LR10 {{ cr.packed }}.H {{ cr.ds }}.H ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; ADD LR2 LR2 LR11 ; DEC LR9 1 ; DEC LR7 127 ;;
+    BEQ LR9 CR0 vector_tail_head_end ;;
+    BGE.S LR5 CR0 vector_tail_scatter ;;
+    INC LR0 1 ; B vector_tail_chunk ;;
+vector_tail_head_end:
+    INC LR0 1 ;;
+    SUB LR0 LR0 {{ cr.query }}.H ; SET LR6 {{ cr.key }}.H ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+vector_tail_advance:
+    ADD LR0 LR0 {{ cr.query }}.H ; DEC LR6 1 ; BGT.S LR6 CR1 vector_tail_advance ;;
+    ADD LR1 LR1 {{ cr.key }}.L ; ADD LR3 LR3 {{ cr.key }}.H ;;
+    BLT.S LR3 {{ cr.packed }}.L vector_tail_head ;;
+no_vector_tail:
+    SET LR0 CR0 ; SET LR1 LR14 ;;
+    SUB LR1 LR1 LR11 ;;
 head:
-    SET LR8 LR1 ; SET LR10 CR0 ; LD.MULT R1 LR0 {{ cr.packed }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    BNE {{ cr.steps }}.L CR1 pack_plane ;;
-    SET LR14 CR0 ; SET LR13 {{ cr.scatter_dst }} ;;
-    INC LR14 128 ; ADD LR13 LR13 LR13 ; ADD LR15 LR5 LR5 ;;
-    BGE.S {{ cr.reset }}.H LR14 pack_plane ;;
-    ADD LR13 LR13 LR13 ; ADD LR15 LR15 LR15 ;;
-    ADDB LRD12 LR3 ;;
-small_plane:
-    SET LR12 LR8 ; SET LR11 {{ cr.scatter_dst }} ;;
-    {{ small_segment('s0') }}
-    {{ small_segment('s1', true) }}
-    {{ small_segment('s2', true) }}
-    {{ small_segment('s3', true) }}
-    BEQ {{ cr.ds }}.H {{ cr.ds }}.L small_full ;;
-    SET LR14 {{ cr.ds }}.L ; SET LR12 {{ cr.marker }}.L ;;
-    {{ marked_pack() }} ; ADD LR8 LR8 {{ cr.steps }}.L ; B small_step ;;
-small_full:
-    {{ pack('L') }} ; ADD LR8 LR8 {{ cr.steps }}.L ;;
-small_step:
-    SUB LR14 LR8 LR1 ;;
-    BLT.S LR14 {{ cr.span }}.L small_plane ;;
-    B compute ;;
-pack_plane:
-    SET LR14 CR0 ;;
-    INC LR14 128 ;;
-    BGE.S {{ cr.reset }}.H LR14 generic_plane ;;
-    SET LR12 LR8 ; SET LR13 {{ cr.steps }}.L ;;
-fast_tile:
-    SET LR11 {{ cr.scatter_dst }} ; SET LR15 {{ cr.geom }}.L ;;
-fast_segment:
-    SET LR9 {{ cr.scatter_dst }} ; SET LR14 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
-    ADD LR9 LR9 LR9 ;;
-    ADD LR9 LR9 LR9 ;;
-    ADDB LRD8 LR3 ; SET LR14 LR8 ;;
-    SET LR8 LR14 ; SET LR14 CR0 ;;
-    INC LR14 128 ;;
-    BLE.S LR14 {{ cr.geom }}.H fast_first ;;
-    SET LR14 {{ cr.geom }}.H ;;
-fast_first:
-    DEC LR14 32 ; {{ scatter(4) }} ;;
-    BLT.S LR14 CR0 fast_segment_end ;;
-fast_scatter:
-    ADD LR9 LR9 LR5 ;;
-    ADD LR9 LR9 LR5 ;;
-    ADD LR9 LR9 LR5 ;;
-    ADD LR9 LR9 LR5 ; ADD LR11 LR11 LR5 ; DEC LR14 16 ; {{ scatter(4) }} ; BGT.S LR14 CR0 fast_scatter ;;
-fast_segment_end:
-    INC LR12 1 ; DEC LR13 1 ; DEC LR15 1 ; BNE LR13 CR1 fast_next ;;
-    SUB LR12 LR12 {{ cr.steps }}.L ; SET LR13 {{ cr.steps }}.L ;;
-    ADD LR12 LR12 {{ cr.span }}.L ;;
-fast_next:
-    BEQ LR15 CR0 fast_store ;;
-    ADD LR11 LR11 LR5 ; B fast_segment ;;
-fast_store:
-    SUB LR14 LR12 LR8 ; BEQ {{ cr.steps }}.L CR1 fast_tail ;;
-    {{ pack('L') }} ; BNE LR14 {{ cr.span }}.H fast_tile ;;
-    B next_plane ;;
-fast_tail:
-    {{ pack('H') }} ; B next_plane ;;
-
-{# When a four-lane gather could cross a storage boundary, resolve the
-   flattened view index for every lane instead. #}
-generic_plane:
-    SET LR13 LR3 ; SET LR14 {{ cr.geom }}.H ;;
-generic_tile:
-    SET LR15 CR0 ; MULT.VE LR0 CR0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-generic_lane:
-    SET LR12 LR8 ; SET LR9 LR13 ;;
-generic_head:
-    BLT.S LR9 {{ cr.geom }}.H generic_chunk ;;
-    SUB LR9 LR9 {{ cr.geom }}.H ; ADD LR12 LR12 {{ cr.span }}.L ; B generic_head ;;
-generic_chunk:
-    SET LR11 CR0 ;;
-    INC LR11 128 ;;
-generic_chunk_loop:
-    BLT.S LR9 LR11 generic_read ;;
-    DEC LR9 128 ; INC LR12 1 ; B generic_chunk_loop ;;
-generic_read:
-    LD.MULT R0 LR12 {{ cr.in0 }} ; SET LR11 CR0 ; SET LR12 LR9 ;;
+    SET LR2 {{ cr.query }}.L ; SET LR3 CR0 ; SET LR4 LR0 ;;
+row:
     SET LR9 CR0 ;;
-    ADDB LRD8 LR12 ; SET LR12 LR8 ;;
-    ADDB LRD10 LR15 ; SET LR0 LR10 ;;
-    {# Save the original low source half before the byte add. #}
-    MULT.VE LR8 CR1 0 LR8 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; SET LR8 CR0 ;;
-    SET LR8 LR12 ; SET LR10 LR0 ; SET LR0 CR0 ;;
-    ADD LR13 LR13 {{ cr.geom }}.L ; SET LR12 CR0 ;;
-    INC LR12 128 ;;
-    INC LR15 1 ; DEC LR14 1 ; BEQ LR14 CR1 generic_tail ;;
-    BLT.S LR15 LR12 generic_lane ;;
-    {{ pack('L') }} ; B generic_tile ;;
-generic_tail:
-    BEQ {{ cr.ds }}.H {{ cr.ds }}.L generic_full_tail ;;
-    SET LR14 {{ cr.ds }}.L ; SET LR12 {{ cr.marker }}.L ;;
-    {{ marked_pack() }} ; B next_plane ;;
-generic_full_tail:
-    {{ pack('L') }} ;;
-next_plane:
-    ADD LR8 LR8 {{ cr.steps }}.L ;;
-    SUB LR14 LR8 LR1 ;;
-    BLT.S LR14 {{ cr.span }}.L pack_plane ;;
-
-compute:
-    SET LR10 LR4 ; SET LR8 {{ cr.kn }}.H ; ADD LR14 LR2 {{ cr.kn }}.L ;;
-    SET LR0 CR0 ;;
-column:
-    LD.MULT R0 LR10 {{ cr.in1 }} ; SET LR13 CR0 ; SET LR11 {{ cr.steps }}.L ; INC LR0 128 ;;
-    BLE.S LR14 LR0 tile ;;
-    INC LR10 1 ; LD.MULT R1 LR10 {{ cr.in1 }} ;;
-    DEC LR10 1 ;;
 tile:
-    SET LR12 LR13 ; SET LR9 LR2 ; SET LR0 CR0 ;;
-    INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.packed }} LR0 ;;
-    SET LR15 {{ cr.kn }}.L ;;
-    DEC LR9 1 ; DEC LR15 2 ;;
-    {{ mac(true) }} ; ADD LR12 LR12 {{ cr.steps }}.L ; LD.MULT.CYCLIC LR12 {{ cr.packed }} LR0 ; BEQ LR15 CR0 last_mac ;;
-reduce:
-    {{ mac() }} ; ADD LR12 LR12 {{ cr.steps }}.L ; LD.MULT.CYCLIC LR12 {{ cr.packed }} LR0 ; DEC LR15 1 ; BNE LR15 CR1 reduce ;;
-last_mac:
-    {{ mac() }} ; BEQ LR11 CR1 tail ;;
-    B full ;;
-full:
-    {{ output('L') }} ; INC LR13 1 ; DEC LR11 1 ; B tile ;;
+    SET LR5 {{ cr.packed }}.H ;;
+    DEC LR5 127 ;;
+    BNE LR5 {{ cr.ds }}.L normal_tile ;;
+    INC LR9 1 ;;
+    BEQ LR9 LR11 skip_tail_tile ;;
+    DEC LR9 1 ;;
+normal_tile:
+    SET LR5 LR4 ; ADD LR6 LR1 LR9 ; SET LR8 {{ cr.key }}.H ; LD.MULT R0 LR5 {{ cr.packed_a }} ;;
+    {% macro chunk(first) %}
+    SET LR7 LR3 ; ADD LR6 LR6 LR11 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR10 ;;
+    {% for j in range(16) %}
+    MULT.RC.VE LR10 LR7 0 LR10 {{ cr.packed }}.H {{ cr.qf_in1 }}.L ; ACC.ADD{% if first and j == 0 %}.FIRST{% endif %}{% if j %} ; INC LR7 8 {% endif %}
+    {%- if j < 15 %} ; ADD LR6 LR6 LR11 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR10
+    {%- else %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.packed_a }} ; DEC LR8 1
+    {%- endif %}
+    {%- if first and j == 0 %} ; INC LR9 1 ; INC LR15 1 {% endif %}
+    {%- if j == 15 %}{% if first %} ; BEQ LR8 CR1 chunk_end {% else %} ; BGT.S LR8 CR1 more {% endif %}{% endif %} ;;
+    {% endfor %}
+    {% endmacro %}
+    {{ chunk(true) }}
+more:
+    {{ chunk(false) }}
+chunk_end:
+    BEQ LR9 LR11 tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; B tile ;;
 tail:
-    {{ output('H') }} ; ADD LR10 LR10 {{ cr.steps }}.H ; DEC LR8 1 ; BNE LR8 CR1 column ;;
-    INC LR0 128 ;;
-    INC LR3 1 ; ADD LR2 LR2 {{ cr.kn }}.L ; DEC LR6 1 ; BEQ LR6 CR1 done ;;
-    BLT.S LR2 LR0 head_offset_ready ;;
-    DEC LR2 128 ; INC LR4 1 ;;
-head_offset_ready:
-    SET LR0 CR0 ; BNE LR3 {{ cr.geom }}.L head ;;
-    SET LR3 CR0 ; SET LR2 {{ cr.reset }}.H ; ADD LR4 LR4 {{ cr.reset }}.L ;;
-    INC.MODP2 LR2 CR0 7 ;;
-    ADD LR1 LR1 {{ cr.span }}.H ; B head ;;
-done:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; DEC LR2 1 ; INC.MODP2 LR3 CR1 3 ; BEQ LR2 CR1 head_end ;;
+    B after_tail ;;
+skip_tail_tile:
+    INC LR15 1 ; DEC LR2 1 ; INC.MODP2 LR3 CR1 3 ; BEQ LR2 CR1 head_end ;;
+after_tail:
+    BNE LR3 CR0 row ;;
+    ADD LR4 LR4 {{ cr.packed }}.L ; B row ;;
+head_end:
+    ADD LR0 LR0 {{ cr.key }}.H ; ADD LR1 LR1 {{ cr.key }}.L ;;
+    BLT.S LR0 {{ cr.packed }}.L head ;;
+    DEC LR12 1 ; ADD LR13 LR13 {{ cr.batch_step }}.L ; ADD LR14 LR14 {{ cr.batch_step }}.H ; BGT.S LR12 CR1 batch ;;
+    HALT ;;
+
+{# Direct path for short reductions, avoiding a lossy scratch transpose. #}
+direct_start:
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR10 CR0 ; SET LR14 CR0 ;;
+    SET LR15 {{ cr.key }}.H ;;
+    ADD LR15 LR15 LR15 ;;
+    ADD LR15 LR15 LR15 ;;
+    ADD LR15 LR15 LR15 ;;
+    ADD LR15 LR15 LR15 ;;
+    SET LR3 CR0 ; SET LR12 LR15 ;;
+direct_stride:
+    ADD LR3 LR3 {{ cr.query }}.H ; DEC LR12 1 ; BGT.S LR12 CR1 direct_stride ;;
+    SET LR8 CR1 ;;
+    ADD LR8 LR8 LR8 ;;
+    BNE LR11 LR8 direct_head ;;
+    SET LR8 CR1 ;;
+    INC LR8 127 ;;
+    ADD LR8 LR8 LR8 ;;
+    BNE LR8 {{ cr.query }}.L direct_head ;;
+    DEC LR10 1 ; SET LR8 CR0 ;;
+    INC LR8 127 ; B fast_direct_head ;;
+direct_head:
+    SET LR4 CR0 ; SET LR5 LR1 ; SET LR13 CR0 ;;
+direct_row:
+    SET LR6 CR0 ;;
+direct_tile:
+    ADD LR7 LR2 LR6 ; SET LR9 LR15 ; SET LR12 LR5 ;;
+    LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+    {% macro direct_block(first) %}
+    {% for j in range(16) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and j == 0 %}.FIRST{% endif %} ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    ADD LR7 LR7 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+    {% endfor %}
+    {% endmacro %}
+    {# The final pair is peeled, avoiding out-of-bounds prefetch. #}
+    {% macro direct_partial(first) %}
+    {% for j in range(15) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and j == 0 %}.FIRST{% endif %} ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    ADD LR7 LR7 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+    {% endfor %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    {% endmacro %}
+    {{ direct_block(true) }}
+    {{ direct_partial(false) }}
+    INC LR6 1 ;;
+    BEQ LR6 LR11 direct_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    INC LR10 1 ; B direct_tile ;;
+direct_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    INC LR10 1 ; INC LR4 1 ; INC.MODP2 LR13 CR1 7 ;;
+    BNE LR13 CR0 direct_same_row ;;
+    INC LR5 1 ;;
+direct_same_row:
+    BLT.S LR4 {{ cr.query }}.L direct_row ;;
+    ADD LR1 LR1 LR3 ; ADD LR2 LR2 {{ cr.key }}.L ; ADD LR14 LR14 {{ cr.key }}.H ;;
+    BLT.S LR14 {{ cr.packed }}.L direct_head ;;
+    HALT ;;
+
+{# Two adjacent tiles, traversing K in opposite directions, retain the last
+   query row across tile boundaries. The final multiply prefetches the next
+   tile's first key row. #}
+fast_direct_head:
+    SET LR4 CR0 ; SET LR13 CR0 ; SET LR12 LR1 ;;
+    SET LR7 LR2 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+fast_direct_row:
+    {% for j in range(31) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD{% if j == 0 %}.FIRST{% endif %} ; ADD LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    ADD LR7 LR7 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 {% if j == 30 %}; INC LR10 1 {% endif %} ;;
+    {% endfor %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    {% for j in range(31) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD{% if j == 0 %}.FIRST{% endif %} ; SUB LR12 LR12 {{ cr.query }}.H ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    SUB LR7 LR7 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 {% if j == 30 %}; INC LR4 1 ; INC LR10 1 {% endif %} ;;
+    {% endfor %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.packed }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC.MODP2 LR13 CR1 7 ; BNE LR13 LR8 fast_direct_row ;;
+    BEQ LR4 {{ cr.query }}.L fast_direct_end ;;
+    INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in0 }} ; B fast_direct_row ;;
+fast_direct_end:
+    ADD LR1 LR1 LR3 ; ADD LR2 LR2 {{ cr.key }}.L ; ADD LR14 LR14 {{ cr.key }}.H ;;
+    BLT.S LR14 {{ cr.packed }}.L fast_direct_head ;;
     HALT ;;
