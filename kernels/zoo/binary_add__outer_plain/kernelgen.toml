@@ -1,10 +1,12 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Dimension-1 output lanes preserve the input layout and avoid a transpose."
 
 [layout.in0]
 lanes = 1
 rows = [0, 2]
+
 [view.in0]
 kind = "whole"
 
