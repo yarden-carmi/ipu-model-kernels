@@ -19,10 +19,27 @@ tile:
     {{ multiply('MULT.VE LR0 CR1', 'ACC.ADD.FIRST' if plane == 0 else 'ACC.ADD') }}
 {% endfor %}
     SET LR10 LR8 ; SET LR14 CR0 ;;
+{% if out0_d0 == 1 and (k + in0_d3 - 1) // in0_d3 <= 32 %}
+    INC LR14 128 ; BNE LR7 CR1 dot_setup ;;
+{% else %}
     INC LR14 128 ; BNE LR7 CR1 dot ;;
+{% endif %}
     SET LR14 CR0 ;;
     INC LR14 {{ (m - 1) % 128 + 1 }} ;;
+{% if out0_d0 == 1 and (k + in0_d3 - 1) // in0_d3 <= 32 %}
+dot_setup:
+    SET LR14 LR14 ;;
+{% endif %}
 dot:
+{% if out0_d0 == 1 and (k + in0_d3 - 1) // in0_d3 <= 32 %}
+    SET LR8 LR10 ; SET LR11 LR5 ; LD.MULT R0 LR10 {{ cr.w }} ;;
+{% for piece in range((k + in0_d3 - 1) // in0_d3) %}
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ;;
+    {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L') }}
+    {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L', ' ; INC LR11 1' ~ (' ; ADD LR5 LR5 ' ~ cr.pieces if loop.last else '')) }}
+{% endfor %}
+    INC LR9 1 ; BLT.S LR9 LR14 dot ;;
+{% else %}
     SET LR8 LR10 ; SET LR11 LR5 ; SET LR12 {{ cr.pieces }} ; LD.MULT R0 LR8 {{ cr.w }} ;;
 piece:
     LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; DEC LR12 1 ;;
@@ -35,6 +52,7 @@ piece:
     SET LR5 LR4 ;;
 lane_ready:
     BLT.S LR9 LR14 dot ;;
+{% endif %}
     DEC LR7 1 ;;
     BEQ LR7 CR0 last_tile ;;
     {{ store(cr.full) }}
