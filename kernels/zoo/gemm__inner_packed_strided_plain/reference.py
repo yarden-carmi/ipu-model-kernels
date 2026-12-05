@@ -49,21 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 1500, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Arrange each bias and its weights for the selected multiply path."""
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if int(params["in0_d3"]) == 64:
-        weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-        return {"w": torch.cat((bias[:, None, None].expand(-1, 1, 128), weight), dim=1).reshape(-1, 128)}
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    """Bias rows first (one per 128 outputs), then per output tile t the W rows (n, chunk c) at row
+    t*384 + 3n + c (three 128-value k chunks, k zero-padded to 384), then one zero row."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    nt = -(-n // 128)
+    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
+    wp = torch.nn.functional.pad(weight, (0, 384 - k, 0, nt * 128 - n)).reshape(nt * 128, 3, 128)
+    bp = torch.nn.functional.pad(bias, (0, nt * 128 - n)).reshape(nt, 128)
+    rows = torch.cat((bp, wp.reshape(nt * 384, 128), torch.zeros(1, 128, dtype=bp.dtype)))
+    return {"w": rows.float().contiguous()}
