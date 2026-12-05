@@ -12,83 +12,80 @@ default = "relu"
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 24
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 100
+default = 784
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 88
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 1829
+max = 4096
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 1
+max = 65536
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 100
+max = 4096
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 1
+max = 65536
+default = 28
 [derived]
-ichunks = "ceil(in0_d1 / 128)"
-ochunks = "ceil(n / 128)"
-start = "0"
-full = "ds(128)"
-tail = "ds(n - (ochunks - 1) * 128)"
-final_limit = "(k - 1) % 128 - 2"
+tiles = "in0_d3"
+chunks = "ceil(in0_d2 / 128)"
+tile_stride = "in0_d1 * chunks"
+full_ds = "ds(128)"
+store_ds = "ds((out0_d2 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ichunks", 128]
+shape = ["in0_d0 * in0_d3 * tile_stride", 128]
 [inputs.coeff]
-shape = ["max(3 * n + 2, ochunks * (k * (1 + 2 * min(1, ceil(33 / k) - 1)) + 2))", 128]
+shape = ["2 * n * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-start = "CR9"
-ichunks = "CR10"
-ochunks = "CR11"
-m = "CR12"
-k = "CR13"
-final_limit = "CR14"
-n = "CR15"
+k = "CR7"
+tiles = "CR8"
+n = "CR9"
+chunks = "CR10"
+tile_stride = "CR11"
+full_ds = "CR12"
+store_ds = "CR13"
 [cases.default]
