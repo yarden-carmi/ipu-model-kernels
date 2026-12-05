@@ -1,20 +1,20 @@
 [kernel]
 op = "conv2d"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
-default = true
+default = false
 [params.cin]
 type = "int"
 min = 1
-max = 18
+max = 1024
 default = 3
 [params.cout]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 768
 [params.groups]
 type = "int"
 min = 1
@@ -22,26 +22,26 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 14
+min = 16
 max = 512
-multiple_of = 14
+multiple_of = 16
 default = 224
 [params.w]
 type = "int"
-min = 129
+min = 144
 max = 256
-multiple_of = 14
+multiple_of = 16
 default = 224
 [params.kh]
 type = "int"
-min = 14
-max = 14
-default = 14
+min = 16
+max = 16
+default = 16
 [params.kw]
 type = "int"
-min = 14
-max = 14
-default = 14
+min = 16
+max = 16
+default = 16
 [params.padding]
 type = "int"
 min = 0
@@ -49,9 +49,9 @@ max = 0
 default = 0
 [params.stride]
 type = "int"
-min = 14
-max = 14
-default = 14
+min = 16
+max = 16
+default = 16
 [params.in0_d0]
 type = "int"
 min = 1
@@ -60,19 +60,19 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 18
+max = 1024
 default = 3
 [params.in0_d2]
 type = "int"
-min = 14
+min = 16
 max = 512
-multiple_of = 14
+multiple_of = 16
 default = 224
 [params.in0_d3]
 type = "int"
-min = 129
+min = 144
 max = 256
-multiple_of = 14
+multiple_of = 16
 default = 224
 [params.out0_d0]
 type = "int"
@@ -81,47 +81,49 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 2
-max = 4096
-default = 257
+min = 1
+max = 1000000
+default = 197
 [params.out0_d2]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 768
 
 [derived]
-blocks = "ceil(out0_d1 / 128)"
+blocks = "ceil(out0_d2 / 128)"
+blocks_m1 = "blocks - 1"
+kp1 = "1 + in0_d1 * kh * kw"
+cin_m1 = "in0_d1 - 1"
+pw_m1 = "in0_d3 // 16 - 1"
+ph_m1 = "in0_d2 // 16 - 1"
+cstep = "in0_d2 * 2"
 full = "ds(128)"
-tail = "ds(out0_d1 - (blocks - 1) * 128) + 65536 * ds(1)"
-width = "in0_d3 + 65536 * (ceil(in0_d3 / 128) * (in0_d2 - kh))"
-limits = "out0_d1 + 65536 * cout"
-dims = "kh + 65536 * cin"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * 2", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["cout * (1 + cin * ceil(kh / 2))", 128]
-range = [-1, 1]
-[inputs.initial]
-shape = ["cout * blocks", 128]
+shape = ["blocks * kp1", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * blocks", 128]
+shape = ["out0_d0 * out0_d1 * blocks", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-initial = "CR4"
-out0 = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-qf_initial = "CR15"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+blocks_m1 = "CR7"
+kp1 = "CR8"
+cin_m1 = "CR9"
 full = "CR10"
-tail = "CR11"
-width = "CR12"
-dims = "CR13"
-limits = "CR14"
+pw_m1 = "CR12"
+ph_m1 = "CR13"
+cstep = "CR14"
+
+[golden]
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 
 [cases.default]

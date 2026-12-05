@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,26 +49,27 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, module.op0_bias, [14, 14])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [16, 16])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 256, 384], [98304, 1, 256], 0)], 1)
+    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 196, 768], [150528, 1, 196], 0)], 1)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 257, 384])}
+    return {"out0": _out(op1, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    w = module.op0_weight
-    cout, cin, kh, kw = w.shape
-    last = w.new_zeros((cout, 1 + cin * ((kh + 1) // 2), 128))
-    taps = last[:, 1:].reshape(cout, cin, (kh + 1) // 2, 128)
-    positions = [0, 1, 2, 3, 13, 14, 15, 16, 29, 30, 31, 32, 45, 46]
-    taps[:, :, :, positions] = w[:, :, 0::2, :]
-    taps[:, :, :, [p + 64 for p in positions]] = w[:, :, 1::2, :]
-    n = params['out0_d1']
-    blocks = (n + 127) // 128
-    initial = w.new_zeros((cout, blocks * 128))
-    if params['bias']:
-        initial[:, 1:n] = module.op0_bias[:, None]
-    initial[:, 0] = module.op1_cls_token.reshape(-1)
-    return {'weights': last.reshape(-1, 128), 'initial': initial.reshape(-1, 128)}
+    weight = module.op0_weight
+    cout, cin, kh, kw = weight.shape
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + cin * kh * kw, 128))
+    # row k = ci*kh*kw + ky*kw + kx, lanes = output channel within the block
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 2, 3, 4, 1
+    ).reshape(blocks, cin * kh * kw, 128)
+    # row 0 of each block: the class embedding (token 0), padded with zeros
+    cls = weight.new_zeros(blocks * 128)
+    cls[:cout] = module.op1_class_embedding.reshape(-1)
+    rows[:, 0] = cls.reshape(blocks, 128)
+    return {"weights": rows.reshape(-1, 128)}
