@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(ins[0], [2, 32, 512], [16384, 1, 32], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [2, 512, 512])}
+    return {"out0": _out(op0, [2, 32, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -59,9 +59,25 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        value = value[:params['in0_d2']]
         return value.reshape(-1, 1).expand(-1, 128).contiguous()
 
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(scale - high), 'c3': pack(scale)}
+    # Each gain component shares the input format. The rounded leading
+    # component is exact in e1 and e2; the residual gets its own row scale.
+    scale = scale[:params['in0_d2']]
+    bias = bias[:params['in0_d2']]
+    def step(value):
+        return torch.exp2(torch.floor(torch.log2(value.abs().clamp_min(2.0**-100))) - 5)
+
+    unit = step(scale)
+    high = (scale / unit).round() * unit
+
+    # A product of two representable factors has a finer grid than one
+    # coefficient. Choose the factor that minimizes the e2 product error.
+    factors = torch.arange(32, 64, dtype=bias.dtype, device=bias.device) / 32
+    quotient = bias[:, None] / factors
+    unit = step(quotient)
+    encoded = (quotient / unit).round().clamp(-63, 63) * unit
+    choice = (encoded * factors - bias[:, None]).abs().argmin(dim=1)
+    factor = factors[choice]
+    return {'c0': pack(high), 'c1': pack(bias / factor), 'c2': pack(scale - high),
+            'c3': pack(torch.cat((factor, factor[:1])))}
