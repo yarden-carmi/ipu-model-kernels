@@ -35,9 +35,9 @@ tap_{{ block }}:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_tmp }}.L ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; DEC LR7 1 ;;
-    BEQ LR7 CR0 last ;;
-    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 ; B tile ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    BEQ LR7 CR1 last ;;
+    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 ; DEC LR7 1 ; B tile ;;
 last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 ; ADD LR10 LR10 {{ cr.kblocks }} ; DEC LR12 1 ; BNE LR12 CR1 row ;;
     HALT ;;
