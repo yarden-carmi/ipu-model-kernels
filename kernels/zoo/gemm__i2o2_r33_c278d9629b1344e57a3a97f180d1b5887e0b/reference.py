@@ -39,11 +39,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 1536], [394752, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 257, 384])}
+    return {"out0": _out(op0, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -64,7 +62,7 @@ def fold(module, **params):
     data = torch.cat((b[:, None], w), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if 2 <= n < 128 and k <= 512 and int(params['m']) > 1:
+    if 2 <= n < 128 and k <= 512:
         packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
         flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
         return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}

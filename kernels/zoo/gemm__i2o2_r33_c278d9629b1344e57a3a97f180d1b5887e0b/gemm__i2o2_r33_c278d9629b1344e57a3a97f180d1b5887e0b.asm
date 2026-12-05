@@ -1,6 +1,6 @@
 {% set nchunks = (k + 127) // 128 %}
 {% set precise = k == 1536 and m == 257 %}
-{% if 2 <= n < 128 and nchunks <= 4 and m > 1 %}
+{% if 2 <= n < 128 and nchunks <= 4 %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
     {% if nchunks > 3 %}ADD LR5 LR11 {{ cr.width }} ;{% else %}DEC LR6 1 ;{% endif %} SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
