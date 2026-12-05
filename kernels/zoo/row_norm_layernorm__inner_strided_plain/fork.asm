@@ -1,4 +1,7 @@
-{% set cr = dict(in0=cr.in0, out0=cr.out0, qf_in0=cr.qf_in0, qf_out0=cr.qf_out0, gamma=cr.gamma, beta=cr.beta, crow=cr.scalars, tmp=cr.tmp, c128=cr.c128, cC=cr.cC, epsilon=cr.epsilon, ds1=cr.ds1, dsl=cr.dsl) %}
+{% set cr = dict(in0=cr.in0, out0=cr.out0, qf_in0=cr.qf_in0, qf_out0=cr.qf_out0, gamma=cr.gamma, beta=cr.beta, crow=cr.scalars, tmp=cr.tmp, c128=cr.c128, cC=cr.cC, epsilon=cr.scalars, ds1=cr.ds1, dsl=cr.dsl, lut_rsqrt=cr.lut_rsqrt) %}
+ SET LR0 CR0 ;;
+ {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
+ SET LR0 CR0 ;;
 {% set q = cr.qf_in0 ~ '.L' %}
 {% macro at(reg,n) %}
  SET {{ reg }} CR0 ;;
@@ -314,7 +317,8 @@ gather_next:
  MULT.RC.VE {{ 'LR0' if h == 0 else 'LR3' }} CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ wide }} {{ cr.tmp }} LR9 {% if h == 1 %}; SET LR10 CR0{% endif %} ;;
  {% endfor %}
  MULT.RC.VS LR0 0 LR0 CR15.L {{ wide }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR4 ;;
- MULT.RC.VS LR3 0 LR0 CR15.L {{ wide }} ; AGG.SUM LR0 CR15.L ; LD.MULT R0 LR0 {{ cr.epsilon }} ;;
+ SET LR1 CR0 ;; INC LR1 2 ;;
+ MULT.RC.VS LR3 0 LR0 CR15.L {{ wide }} ; AGG.SUM LR0 CR15.L ; LD.MULT R0 LR1 {{ cr.epsilon }} ;;
  {{ scalar(ds=one,tail='; ACTIVATE.QUANTIZE rsqrt ' ~ one ~ ' ' ~ wide ~ ' ' ~ cr.tmp ~ ' LR11') }}
  LD.MULT R1 LR11 {{ cr.tmp }} ; SET LR5 LR8 ; ADD LR1 LR7 CR1 ;;
  {% for h in range(2) %}
@@ -359,7 +363,8 @@ gather_next:
    {# Use the leading centered pieces for variance; retain both for the affine pass. #}
    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
    DEC LR9 2 ; MULT.RC.VS LR0 0 LR0 CR15.L {{ qgain }} ; AGG.SUM.FIRST LR0 CR15.L ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
-   MULT.RC.VS LR3 0 LR0 CR15.L {{ qgain }} ; AGG.SUM LR0 CR15.L ; LD.MULT R0 LR0 {{ cr.epsilon }} ;;
+   SET LR1 CR0 ;; INC LR1 2 ;;
+   MULT.RC.VS LR3 0 LR0 CR15.L {{ qgain }} ; AGG.SUM LR0 CR15.L ; LD.MULT R0 LR1 {{ cr.epsilon }} ;;
  {# Work in sum-of-squares units: epsilon and gamma compensate in fold(). #}
    {# Take the reciprocal square root directly in sum-of-squares units. #}
    {{ scalar(ds=one,tail='; SET LR5 LR8 ; SET LR10 CR0 ; LD.MULT.CYCLIC LR10 ' ~ cr.gamma ~ ' LR0 ; ACTIVATE.QUANTIZE rsqrt ' ~ one ~ ' ' ~ qgain ~ ' ' ~ cr.tmp ~ ' LR11') }}

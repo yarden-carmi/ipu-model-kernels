@@ -1,4 +1,4 @@
-{% if channels <= 256 and rows % 8 == 0 and channels % 16 == 0 and in0_d0 == 4 %}
+{% if false %}
 {% include 'fork.asm' %}
 {% else %}
  {% set cr = dict(in0=cr.in0, out0=cr.out0, qf_in0=cr.qf_in0, qf_out0=cr.qf_out0, gamma=cr.gamma, beta=cr.beta, scalars=cr.scalars, epsilon=cr.scalars, half=cr.cC, tmp=cr.tmp, qf_gamma=cr.c128, ds_pair=cr.ds1, M=cr.dsl, lut_rsqrt=cr.lut_rsqrt) %}
@@ -27,7 +27,7 @@
  {% for off in range(0,n,255) %}INC {{ r }} {{ [n-off,255]|min }} ;;{% endfor %}
 {% endmacro %}
 {% macro ld(n,src=cr.tmp,reg='R0') %}
- {{ at('LR10',n) }} LD.MULT {{ reg }} LR10 {{ src }} ;;
+ {{ at('LR10',n + (57+3*k if src == cr.gamma else 0)) }} LD.MULT {{ reg }} LR10 {{ cr.tmp if src == cr.gamma else src }} ;;
 {% endmacro %}
 {% macro cy(n,slot='LR0',src=cr.tmp) %}
  {{ at('LR10',n) }} LD.MULT.CYCLIC LR10 {{ src }} {{ slot }} ;;
@@ -69,6 +69,7 @@
  SET LR0 CR0 ;;
  {{ convert(cr.beta,3*k,53,'beta') }}
  {{ convert(cr.scalars,4,53+3*k,'scalars') }}
+ {{ convert(cr.gamma,3*k,57+3*k,'gamma') }}
  SET LR0 CR0 ;; INC LR0 4 ; LD.MULT R0 LR0 {{ cr.epsilon }} ;; SET LR0 CR0 ;;
  SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;; INC LR15 128 ;;
  {% if tiled %}DEC LR9 1 ;;{% endif %}
@@ -400,9 +401,10 @@ wrap_elem:
  BGE.S LR12 LR14 wrap_elem ;;
 load_elem:
  SET LR13 LR12 ; SET LR10 LR4 ;;
-lane_divide:
- BLT.S LR13 LR15 low_elem ;;
- SUB LR13 LR13 LR15 ; INC LR10 1 ; B lane_divide ;;
+ {% for i in range(k-1) %}
+  BLT.S LR13 LR15 low_elem ;;
+  SUB LR13 LR13 LR15 ; INC LR10 1 ;;
+ {% endfor %}
 low_elem:
  LD.MULT R0 LR10 {{ cr.in0 }} ;;
   MULT.EE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR5 1 ; ADD LR12 LR12 LR11 {% if 0 < k * (rows // channels) <= 255 %}; INC LR4 {{ k * (rows // channels) }}{% endif %} ;;
@@ -435,7 +437,7 @@ sum_loop:
  {{ save(24+2*i,2,tail if loop.last else full) }}
  {% endfor %}
  {{ vec('ADD.FIRST','CR0') }} ;;
- {% if k > 3 %}
+  {% if k > 3 %}
  {{ at('LR6',24) }}
  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR0 {{ full }} ;;
  variance_loop:
@@ -455,7 +457,7 @@ sum_loop:
  {% endfor %}{% endfor %}{% endfor %}
  {% endif %}
  {{ average() }}{{ ld(56+3*k) }}{{ vec() }} ;;
- {% if k > 3 %}
+  {% if true %}
  {{ save(14) }}{{ ld(14) }}{{ vec() }} ;;
  {{ at('LR10',13) }} ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR10 ;;
   {{ cy(13) }}{{ ld(13) }}{{ mac('LR0','ADD.FIRST') }} ;;{{ save(16) }}
