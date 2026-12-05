@@ -1,25 +1,11 @@
-{% macro square_row(ds) %}
-LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-LD.MULT R0 LR1 {{ cr.in0 }} ;;
-MULT.RC.VV LR0 R0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-{% endmacro %}
-SET LR0 CR0 ; SET LR1 CR0 ;;
-{% if out0_d1 % 128 == 0 %}
+# y = x * x over rows of 128 lanes. One row per trip; the row index is the offset for both tensors.
+    SET LR0 CR0 ;;                      # rc_idx = 0, mask_shift = 0
+    SET LR2 CR0 ;;                      # R_CYCLIC slot index = 0
+    SET LR1 CR0 ;;                      # row i = 0
 row_loop:
-{{ square_row('CR15.L') }}
-INC LR1 1 ;;
-BLT.S LR1 {{ cr.rows }} row_loop ;;
-{% else %}
-group_loop:
-{% if out0_d1 >= 128 %}
-SET LR2 CR0 ;;
-full_loop:
-{{ square_row('CR15.L') }}
-INC LR1 1 ; INC LR2 1 ;;
-BLT.S LR2 {{ cr.full_chunks }} full_loop ;;
-{% endif %}
-{{ square_row(cr.tail_ds ~ '.L') }}
-INC LR1 1 ;;
-BLT.S LR1 {{ cr.rows }} group_loop ;;
-{% endif %}
-HALT ;;
+    LD.MULT.CYCLIC LR1 CR2 LR2 ;;       # R_CYCLIC[0..127] = in0 row i
+    MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    NOP ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L CR3 LR1 ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.last }} row_loop ;;
+    HALT ;;
