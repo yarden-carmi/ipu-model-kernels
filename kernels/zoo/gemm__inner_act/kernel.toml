@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e3"]
 [params.bias]
 type = "bool"
 default = true
@@ -12,17 +12,17 @@ default = "relu"
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 24
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 100
+default = 784
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 88
 [params.in0_d0]
 type = "int"
 min = 1
@@ -32,12 +32,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1829
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -47,25 +52,29 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 100
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65536
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [derived]
-ichunks = "ceil(in0_d2 / 128)"
 ochunks = "ceil(n / 128)"
-start = "(in0_d1 - m) * ichunks"
 full = "ds(128)"
 tail = "ds(n - (ochunks - 1) * 128)"
-final_limit = "(k - 1) % 128 - 2"
+rows = "in0_d0 * in0_d2"
+width = "in0_d3"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ichunks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * ceil(in0_d3 / 128)", 128]
 [inputs.coeff]
-shape = ["ochunks * (k + 2)", 128]
+shape = ["ochunks * (3 * k + 2)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
@@ -74,10 +83,8 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-start = "CR9"
-ichunks = "CR10"
-ochunks = "CR11"
-m = "CR12"
-k = "CR13"
-final_limit = "CR14"
+ochunks = "CR9"
+k = "CR10"
+rows = "CR11"
+width = "CR12"
 [cases.default]
