@@ -1,11 +1,9 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
-{% set pointwise = cin == 64 and cout == 128 and groups == 1 and kh == 1 and kw == 1 %}
-{% set spatial_compact = cin == cout and cin in [64, 128, 256] and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
-{% set compact = pointwise or spatial_compact %}
-{% set normalized = spatial_compact and cin in [64, 128] %}
-{% set split = 44 if pointwise else (53 if cin == 64 else 0) if normalized else 8 %}
+{% set compact = cin == cout and cin in [64, 128, 256] and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% set normalized = compact and cin in [64, 128] %}
+{% set split = (51 if cin == 64 else 0) if normalized else 8 %}
 {% set chunks = (in0_d1 + 127)//128 %}
 {% macro step(reg, delta) %}{{'INC' if delta >= 0 else 'DEC'}} {{reg}} {{[255, delta | abs] | min}}{% endmacro %}
 {% macro step_rest(reg, delta) %}
@@ -72,6 +70,23 @@ block:
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; INC LR5 1 ;;
+{% if compact and cin == 128 %}
+    SET LR7 CR0 ; BLT.S LR1 CR0 normal_taps ;;
+    INC LR7 {{in0_d2 - 2}} ; BLT.S LR2 CR0 normal_taps ;;
+    BGE.S LR1 LR7 normal_taps ;;
+    BGE.S LR2 LR7 normal_taps ;;
+    SET LR9 LR6 ; SET LR13 CR0 ; SET LR15 CR0 ;;
+    DEC LR9 1 ; INC LR13 127 ; INC LR15 126 ; LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ;;
+{% for y in range(3) %}
+{% for x in range(3) %}
+    DEC LR13 128 ; INC LR9 {{1 if x or y == 0 else in0_d3 - 2}} ; LD.MULT R0 LR9 {{cr.in0}} ;;
+fast_{{y}}_{{x}}:
+    INC LR13 1 ; INC LR5 1 ; MULT.RC.VE LR0 LR13 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{cr.weights}} LR0 ; BLT.S LR13 LR15 fast_{{y}}_{{x}} ;;
+{% endfor %}
+{% endfor %}
+    B finished_taps ;;
+normal_taps:
+{% endif %}
 {% for y in range(kh) %}
     SET LR11 LR2 ; BLT.S LR8 CR0 skip_row_{{y}} ;;
     BGE.S LR8 {{cr.input_hw}}.H skip_row_{{y}} ;;
@@ -83,6 +98,10 @@ block:
 {% endif %}
 {% if y + 1 < kh %}end_row_{{y}}:{% endif %}
 {% endfor %}
+{% if compact and cin == 128 %}
+    NOP ;;
+finished_taps:
+{% endif %}
 {% if normalized %}
     # Retain the rounding residual before restoring the channel scales.
     ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.partial}} LR0 ;;
@@ -93,10 +112,9 @@ block:
     LD.MULT R0 LR5 {{cr.weights}} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; LD.MULT R0 LR5 {{cr.weights}} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ;;
-    MULT.RC.VV LR10 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; INC LR4 1 ;;
 {% endif %}
-    INC LR4 1 ;;
+{% if not normalized %}    INC LR4 1 ;;{% endif %}
     BLT.S LR4 {{cr.blocks}} full_store ;;
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR3 ;;
     INC LR3 1 ; B next_pixel ;;
