@@ -156,6 +156,7 @@ sp_conv_next:
 {% set tile = 128 // p %}
 {% set scratchq = cr.full ~ '.H' %}
 {% set nt = chunks if out0_d3 * stride > 128 else 1 %}
+{% set full_tiles = out0_d3 % tile == 0 %}
 {% set fast_dw = chunks == 1 and stride == 2 and kh == 3 and padding == 1 and in0_d2 % 2 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     SET LR15 CR0 ; DEC LR3 1 ;;
@@ -283,12 +284,14 @@ vec_gather:
     {{ gather(true) }}
 vec_tile_ready:
     ACTIVATE.QUANTIZE identity {{ full }} {{ cr.v10 }}.H {{ cr.staged }} LR7 ;;
-    LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ; SET LR8 CR0 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 {% if not full_tiles %}; SET LR8 CR0 {% endif %};;
+{% if not full_tiles %}
     INC LR8 {{ 128 - p }} ;;
+{% endif %}
 {% macro pixel() %}
     MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ cr.v10 }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR6 1 ; INC LR4 {{ p }} ;;
 {% endmacro %}
-{% if out0_d3 % tile == 0 %}
+{% if full_tiles %}
 {% for x in range(tile) %}
     {{ pixel() }}
 {% endfor %}
