@@ -73,7 +73,7 @@ final_limit = "(k - 1) % 128 - 2"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ichunks", 128]
 [inputs.coeff]
-shape = ["ochunks * (k * (1 + 2 * min(1, ceil(33 / k) - 1)) + 2)", 128]
+shape = ["max(3 * n + 2, ochunks * (k * (1 + 2 * min(1, ceil(33 / k) - 1)) + 2))", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
@@ -90,4 +90,5 @@ ochunks = "CR11"
 m = "CR12"
 k = "CR13"
 final_limit = "CR14"
+n = "CR15"
 [cases.default]
