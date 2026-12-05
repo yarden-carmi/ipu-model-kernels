@@ -1,36 +1,45 @@
-{% macro mac(prefetch) %}
-    MULT.RC.VE LR14 LR12 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR12 1
-    {%- if prefetch %} ; ADD LR8 LR8 {{ cr.stride }}.H ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR14 ; DEC LR3 1 ; BGT.S LR3 {{ cr.two }} key
-    {%- else %} ; BEQ LR10 CR0 store{% endif %} ;;
+{# Each accumulator vector is an M chunk of a single output column.
+   B's head columns are consecutive lanes even across head boundaries. #}
+{% macro store(half) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
 {% endmacro %}
-{% macro output(half) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1
-{%- endmacro %}
-    INC LR15 128 ; DEC LR13 1 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+    SET LR12 CR0 ; SET LR6 CR0 ;;
+    INC LR6 1 ;;
 group:
-    SET LR4 {{ cr.heads }} ;;
+    SET LR2 LR1 ; SET LR5 CR0 ; SET LR4 {{ cr.out0_d1 }} ;;
 head:
-    SET LR5 {{ cr.n }} ;;
+    SET LR8 {{ cr.n }} ;;
 column:
-    SET LR2 LR0 ; SET LR6 {{ cr.m }} ;;
-tile:
-    SET LR8 LR2 ; SET LR9 LR7 ; SET LR10 {{ cr.k }} ; MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    SET LR10 CR0 ; SET LR15 {{ cr.chunks }} ;;
 chunk:
-    SET LR3 LR10 ; BLE.S LR10 LR15 chunk_ready ;;
-    SET LR3 LR15 ;;
-chunk_ready:
-    LD.MULT R0 LR9 {{ cr.in1 }} ; SUB LR10 LR10 LR3 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR14 ; DEC LR12 1 ; BEQ LR3 CR1 drain ;;
-key:
-    {{ mac(true) }}
-drain:
-    {{ mac(false) }}
-    ADD LR8 LR8 {{ cr.stride }}.H ; INC LR9 1 ; B chunk ;;
-store:
-    BGT.S LR6 LR15 full ;;
-    {{ output('H') }} ; ADD LR7 LR7 {{ cr.stride }}.L ; DEC LR5 1 ; BGT.S LR5 CR1 column ;;
-    ADD LR0 LR0 {{ cr.a_head_rows }} ; DEC LR4 1 ; BGT.S LR4 CR1 head ;;
-    ADD LR7 LR7 LR1 ; DEC LR11 1 ; BGT.S LR11 CR1 group ;;
+    ADD LR11 LR7 LR10 ; SET LR9 LR2 ; SET LR14 {{ cr.k }} ;;
+    SUB LR11 LR11 {{ cr.chunks }} ; SUB LR9 LR9 {{ cr.bc }} ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.bc }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR12 ; ADD LR11 LR11 {{ cr.chunks }} ; DEC LR14 1 ;;
+    BEQ LR14 CR0 first_last ;;
+    MULT.RC.VE LR12 LR5 0 LR12 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR12 ; ADD LR11 LR11 {{ cr.chunks }} ;;
+reduce:
+    LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.bc }} ; DEC LR14 1 ; BEQ LR14 LR6 last ;;
+    MULT.RC.VE LR12 LR5 0 LR12 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR12 ; ADD LR11 LR11 {{ cr.chunks }} ; B reduce ;;
+first_last:
+    MULT.RC.VE LR12 LR5 0 LR12 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; B store_chunk ;;
+last:
+    MULT.RC.VE LR12 LR5 0 LR12 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+store_chunk:
+    DEC LR15 1 ; ADD LR11 LR11 {{ cr.chunks }} ;;
+    BEQ LR15 CR0 tail ;;
+    {{ store('L') }}
+    INC LR10 1 ; INC LR0 1 ; B chunk ;;
+tail:
+    {{ store('H') }}
+    INC.MODP2 LR5 CR1 7 ; DEC LR8 1 ; INC LR0 1 ;;
+    BNE LR5 CR0 same_row ;;
+    INC LR2 1 ;;
+same_row:
+    BNE LR8 CR0 column ;;
+    SUB LR7 LR11 LR10 ; DEC LR4 1 ;;
+    BNE LR4 CR0 head ;;
+    ADD LR1 LR1 {{ cr.bgroup }} ; DEC LR3 1 ;;
+    BNE LR3 CR0 group ;;
     HALT ;;
-full:
-    {{ output('L') }} ; DEC LR6 128 ; INC LR2 1 ; B tile ;;
