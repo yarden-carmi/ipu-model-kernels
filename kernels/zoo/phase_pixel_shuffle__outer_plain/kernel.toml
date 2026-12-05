@@ -4,7 +4,7 @@ formats = ["e2"]
 
 [params]
 channels = {type="int", min=1, default=48}
-s = {type="int", min=1, default=4}
+s = {type="int", min=1, max=8, default=4}
 in0_d0 = {type="int", min=1, default=1}
 in0_d1 = {type="int", min=1, default=768}
 in0_d2 = {type="int", min=1, default=16}
@@ -12,21 +12,28 @@ in0_d3 = {type="int", min=1, default=16}
 out0_d0 = {type="int", min=1, default=1}
 out0_d1 = {type="int", min=1, default=48}
 out0_d2 = {type="int", min=1, default=64}
-out0_d3 = {type="int", min=1, max=64, default=64}
+out0_d3 = {type="int", min=1, max=128, default=64}
 
 [derived]
-active = "ds(out0_d3 * 2)"
+active = "ds(min(channels, 128))"
+full = "ds(128)"
+src_lo = "s * s * 50462976"
+src_hi = "s * s * 117835012"
+dst_lo = "50462976"
+dst_hi = "117835012"
 blocks = "ceil(in0_d1 / 128)"
 ystep = "in0_d3 * blocks"
 batchstep = "in0_d2 * ystep"
-batchend = "in0_d0 * batchstep"
+batchend = "in0_d0 * batchstep - ystep"
+rows = "in0_d0 * in0_d2"
+width_last = "in0_d3 - 1"
 phase = "s * s"
 limit = "128"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2 * out0_d3"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -39,9 +46,15 @@ ystep = "CR8"
 batchstep = "CR9"
 phase = "CR10"
 limit = "CR11"
-channels = "CR12"
-batchend = "CR13"
-in0_d2 = "LR14"
-in0_d3 = "LR15"
+batchend = "CR12"
+channels = "CR14"
+in0_d0 = "CR15"
+rows = "LR14"
+width_last = "LR15"
+full = "CR13"
+src_lo = "LR10"
+src_hi = "LR11"
+dst_lo = "LR12"
+dst_hi = "LR13"
 
 [cases.default]
