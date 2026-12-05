@@ -50,17 +50,15 @@ reset_{{ tag }}:
     ADDBI LRD10 4 ;;
     SET LR10 LR9 ; SET LR12 LR9 ; SET LR13 LR11 ;;
 {% else %}
-    SET LR4 CR0 ;;
-    INC LR4 {{ mask }} ;;
+    SET LR4 CR0 ; SET {{ index }} {{ center_slot }} ;;
+    INC LR4 {{ mask }}{% if (ky - 1) * w + kx - 1 - delta %} ; {{ 'INC' if (ky - 1) * w + kx - 1 - delta > 0 else 'DEC' }} {{ index }} {{ ((ky - 1) * w + kx - 1 - delta) | abs }}{% endif %} ;;
     LD.MULT R0 LR4 {{ cr.masks }} ;;
-    {{ set_index(index, center_slot, (ky - 1) * w + kx - 1 - delta) }}
     MULT.RC.VV {{ index }} R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
 {% if ky != 1 %}
     BEQ {{ tile_reg }} {{ 'CR0' if ky == 0 else cr.last }} store_{{ tag }} ;;
-    SET LR4 CR0 ;;
-    INC LR4 {{ (4 if ky == 0 else 7) + kx + mask_base }} ;;
+    SET LR4 CR0 ; SET LR11 LR14 ;;
+    INC LR4 {{ (4 if ky == 0 else 7) + kx + mask_base }}{% if (1 - ky) * w + kx - 1 - delta %} ; {{ 'INC' if (1 - ky) * w + kx - 1 - delta > 0 else 'DEC' }} LR11 {{ ((1 - ky) * w + kx - 1 - delta) | abs }}{% endif %} ;;
     LD.MULT R0 LR4 {{ cr.masks }} ;;
-    {{ set_index('LR11', 'LR14', (1 - ky) * w + kx - 1 - delta) }}
     MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
 {% endif %}
 {% endif %}
@@ -101,17 +99,6 @@ mac_{{ tag }}:
     MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
     MULT.RC.VE LR13 LR12 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR12 1 ;;
 {% endif %}
-{% endmacro %}
-
-{# A 64-wide tile fills all 128 lanes. Stream one patch per coefficient;
-   the lookahead reads one extra row but never multiplies it. #}
-{% macro compact_panel(count, tag) %}
-    SET LR7 CR0 ; LD.MULT R0 LR5 {{ cr.weights }} ; INC LR4 1 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.patches }} LR13 ; INC LR7 {{ count - 2 }} ; SET LR12 CR0 ; INC LR5 1 ;;
-    DEC LR12 1 ;;
-compact_{{ tag }}:
-    MULT.RC.VE LR13 LR12 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR12 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR13 ; INC LR4 1 ; BLT.S LR12 LR7 compact_{{ tag }} ;;
-    DEC LR4 1 ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR13 CR0 ;;
@@ -174,21 +161,6 @@ bottom:
     {{ set_index('LR15', 'LR14', 96) }}
 {% endif %}
 output_channel:
-{% if w == 64 %}
-    LD.MULT R0 LR5 {{ cr.weights }} ; SET LR4 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; DEC LR4 1 ;;
-    INC LR7 127 ;;
-    MULT.RC.VE LR0 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-{% if panels %}
-compact_full_loop:
-    {{ compact_panel(126, 'full') }}
-    INC LR6 1 ;;
-    BLT.S LR6 {{ cr.panels }} compact_full_loop ;;
-{% endif %}
-{% if tap_count % 126 %}
-    {{ compact_panel(tap_count % 126, 'tail') }}
-{% endif %}
-{% else %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1{% if batched %} ; DEC LR4 1{% endif %} ;;
 {% if panels %}
@@ -203,7 +175,6 @@ panel:
 {% if tail > (4 if batched else 2) %}    INC LR6 {{ tail - (4 if batched else 2) }} ;;{% endif %}
 {% endif %}
     {{ reduce_panel(tail, 'tail', 'LR6' if w == 8 else 'LR9') }}
-{% endif %}
 {% endif %}
 {% if batched %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ width }} {{ qo }} {{ cr.out0 }} LR10 ;;

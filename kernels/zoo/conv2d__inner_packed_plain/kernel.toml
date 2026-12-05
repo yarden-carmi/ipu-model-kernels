@@ -94,10 +94,8 @@ input_rows = "in0_d0 * in0_d1 * tiles"
 output_rows = "out0_d0 * out0_d1 * (out0_d2 // 2)"
 tap_count = "9 * cin"
 patch_rows = "2 * tap_count + 1"
-compact = "in0_d3 // 64"
-panels = "tap_count // (128 - 2 * compact)"
-weight_rows = "cout * (compact * ceil(tap_count / 126) + (1 - compact) * (1 + 2 * ceil(tap_count / 128)))"
-weight_storage = "weight_rows + compact"
+panels = "tap_count // 128"
+weight_rows = "cout * (1 + 2 * ceil(tap_count / 128))"
 full = "ds(128)"
 reshape_seed = "50462976"
 width = "ds(2 * out0_d3)"
@@ -106,7 +104,7 @@ width = "ds(2 * out0_d3)"
 shape = ["input_rows", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_storage", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.masks]
 shape = [20, 128]
