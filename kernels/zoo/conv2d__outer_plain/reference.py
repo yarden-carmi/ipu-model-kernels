@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 256, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -76,7 +78,7 @@ def fold(module, **params):
     step = torch.exp2(exponent.double() - 6)
     high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
-    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
+    if False:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):

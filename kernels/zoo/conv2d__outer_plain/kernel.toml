@@ -92,7 +92,7 @@ max = 1056
 default = 16
 
 [derived]
-fork = "(1 - min(1, max(cin - 64, 64 - cin))) * min(1, max(0, 129 - cout)) * (1 - min(1, max(0, 3 - kw, kw - 3, 3 - kh, kh - 3, stride - 1, 1 - padding, padding - 1)))"
+fork = "0"
 chunks = "ceil(in0_d1 / 128)"
 blocks = "(1 - fork) * ceil(out0_d1 / 128) + fork * (17 * 65536 + 121 * 256)"
 panel = "32 * ceil(cin / 16)"
