@@ -75,6 +75,7 @@ sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
 sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
 coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
 row_width = "128"
+first_row_end = "min(feature_count, row_width) - 1"
 tail = "ds((feature_count - 1) % 128 + 1)"
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -95,4 +96,5 @@ in0_d0 = "CR11"
 in0_d1 = "CR12"
 row_width = "CR13"
 tail = "CR14"
+first_row_end = "CR15"
 [cases.default]
