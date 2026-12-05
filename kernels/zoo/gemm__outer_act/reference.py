@@ -72,7 +72,7 @@ def fold(module, **params):
         step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
         high = torch.round(rows / step) * step
         biasrows = torch.stack((high[:, 32:33].expand(-1, 128), (rows - high)[:, 32:33].expand(-1, 128)), dim=1).reshape(-1, 128)
-        packed = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        packed = torch.stack((rows, rows - high), dim=1).reshape(-1, 128)
         return {'coeff': torch.cat((biasrows, packed, rows[:, 24:32].repeat(1, 16), rows.new_zeros((61, 128))), dim=0)}
     rows = torch.cat((bias[:, None], weights), dim=1).reshape(-1, 1).expand(-1, 128)
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]

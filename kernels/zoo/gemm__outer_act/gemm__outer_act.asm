@@ -14,10 +14,7 @@ chunk_fast:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.chunks }} ; INC LR8 1 ;;
 {% for i in range(32) %}
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 {% if i == 23 %}; LD.MULT R0 LR10 {{ cr.coeff }}{% elif loop.last %}; LD.MULT R0 LR8 {{ cr.coeff }}{% elif i >= 24 %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.chunks }}{% endif %} ;;
-{% if i < 24 %}
-    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 {% if not loop.last %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.chunks }}{% endif %} ;;
-{% endif %}
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 {% if not loop.last %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.chunks }}{% else %}; LD.MULT R0 LR8 {{ cr.coeff }}{% endif %} ;;
 {% endfor %}
 {% if chunks > 1 %}
     BEQ LR7 CR1 tail_fast ;;
