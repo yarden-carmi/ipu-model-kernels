@@ -15,7 +15,7 @@ feature:
 tile:
     SET LR8 LR2 ; SET LR9 CR0 ;;
     INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
-{% for plane in range(2) %}
+{% for plane in range(1) %}
     {{ multiply('MULT.VE LR0 CR1', 'ACC.ADD.FIRST' if plane == 0 else 'ACC.ADD') }}
 {% endfor %}
     SET LR10 LR8 ; SET LR14 CR0 ;;
@@ -35,7 +35,6 @@ dot:
     SET LR8 LR10 ; SET LR11 LR5 ; LD.MULT R0 LR10 {{ cr.w }} ;;
 {% for piece in range((k + in0_d3 - 1) // in0_d3) %}
     LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ;;
-    {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L') }}
     {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L', ' ; INC LR11 1' ~ (' ; ADD LR5 LR5 ' ~ cr.pieces if loop.last else '')) }}
 {% endfor %}
     INC LR9 1 ; BLT.S LR9 LR14 dot ;;
@@ -43,7 +42,7 @@ dot:
     SET LR8 LR10 ; SET LR11 LR5 ; SET LR12 {{ cr.pieces }} ; LD.MULT R0 LR8 {{ cr.w }} ;;
 piece:
     LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; DEC LR12 1 ;;
-{% for plane in range(2) %}
+{% for plane in range(1) %}
     {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L', ' ; INC LR11 1 ; BNE LR12 CR0 piece' if loop.last else '') }}
 {% endfor %}
     INC LR9 1 ; INC LR6 1 ; ADD LR5 LR5 {{ cr.batch_step }} ;;

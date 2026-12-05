@@ -59,7 +59,7 @@ default = 240
 [derived]
 pieces = "ceil(k / in0_d3)"
 batch_step = "out0_d1 * pieces"
-weight_step = "2 * (pieces + 1)"
+weight_step = "pieces + 1"
 tile_count = "ceil(m / 128)"
 full = "ds(128)"
 tail = "ds((m - 1) % 128 + 1)"
