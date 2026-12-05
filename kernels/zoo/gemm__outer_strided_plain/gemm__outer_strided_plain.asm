@@ -1,50 +1,29 @@
-{# Replay the merged input cursor for each output tile. LR1 is its row,
-   LR2 its lane, LR3 and LR4 count down d3 and d2 respectively. #}
-{% macro load(slot) %}LD.MULT.CYCLIC LR6 {{ cr.w }} {{ slot }} ; INC LR6 1{% endmacro %}
-{% macro mac(slot, scalar, first=false) %}
-    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro dot(scalar, first=false) %}
-    {{ load('LR0') }}{% if not first %} ; DEC LR3 1 ; ADD LR1 LR1 {{ cr.chunks }}{% endif %} ;;
-    {{ mac('LR0', scalar, first) }} ; INC LR6 1{% if not first %} ; DEC LR8 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BNE LR3 CR0 wide_scalar_ready{% endif %} ;;
-{% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ;;
-{% endmacro %}
-{% set tag = 'wide' %}
-    SET LR0 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 {{ cr.in0_d3 }} ;;
-    INC LR15 128 ; SET LR4 {{ cr.in0_d2 }} ; SET LR14 {{ cr.rows }} ;;
-{{ tag }}_row:
-    SET LR10 LR1 ; SET LR11 LR2 ; SET LR12 LR3 ;;
-    SET LR6 CR0 ; SET LR9 {{ cr.tiles }} ; SET LR13 LR4 ;;
-    DEC LR6 1 ;;
-{{ tag }}_tile:
-    SET LR1 LR10 ; SET LR2 LR11 ; SET LR3 LR12 ;;
-    SET LR8 {{ cr.k }} ; SET LR4 LR13 ;;
-{{ dot('CR1' if bias else 'CR0', true) }}
-{{ tag }}_scalar:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{{ tag }}_scalar_ready:
-{{ dot('LR2') }}
-{{ tag }}_end_group:
-    SET LR3 {{ cr.in0_d3 }} ; DEC LR4 1 ; INC LR2 1 ;;
-    BEQ LR4 CR0 {{ tag }}_next_head ;;
-    SUB LR1 LR1 {{ cr.head_stride }} ;;
-    BNE LR2 LR15 {{ tag }}_next_scalar ;;
-    INC LR1 1 ; SET LR2 CR0 ; B {{ tag }}_next_scalar ;;
-{{ tag }}_next_head:
-    SUB LR1 LR1 {{ cr.chunks }} ; SET LR4 {{ cr.in0_d2 }} ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
-{{ tag }}_next_scalar:
-    BNE LR8 CR0 {{ tag }}_scalar ;;
+{# Dot products in stored order: each input column is a row, and the
+   folded weights select the stored lanes belonging to one viewed row. #}
+    SET LR0 CR0 ; SET LR1 {{ cr.batches }} ; SET LR2 CR0 ;;
+    SET LR10 CR0 ;;
+    DEC LR10 1 ;;
+batch:
+    SET LR3 {{ cr.nm1 }} ; SET LR4 CR1 ;;
+channel:
+    SET LR5 {{ cr.qm1 }} ; SET LR6 LR4 ; SET LR11 CR0 ;;
+group:
+    SET LR7 {{ cr.km1 }} ; SET LR8 LR2 ;;
+column:
+    SET LR9 LR8 ; SET LR12 LR6 ; LD.MULT R0 LR6 {{ cr.w }} ;;
     DEC LR9 1 ;;
-    BEQ LR9 CR0 {{ tag }}_last_tile ;;
-{{ store(cr.full) }}
-    B {{ tag }}_tile ;;
-{{ tag }}_last_tile:
-{{ store(cr.tail) }}
-    DEC LR14 1 ;;
-    BNE LR14 CR0 {{ tag }}_row ;;
+{% for i in range(4) %}
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 1 ; INC LR12 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if i == 0 else '' }} LR11 {{ cr.full }}.L ; LD.MULT R0 LR12 {{ cr.w }} ;;
+{% endfor %}
+    LD.MULT.CYCLIC LR0 {{ cr.w }} LR0 ; INC LR8 4 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; BEQ LR11 {{ cr.lastlane }} store ;;
+    INC LR11 1 ; B next_column ;;
+store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR11 CR0 ;;
+next_column:
+    DEC LR7 1 ; BNE LR7 CR0 column ;;
+    INC LR6 5 ; DEC LR5 1 ; BNE LR5 CR0 group ;;
+    SET LR4 LR6 ; DEC LR3 1 ; BNE LR3 CR0 channel ;;
+    ADD LR2 LR2 {{ cr.batchstride }} ; DEC LR1 1 ; BNE LR1 CR0 batch ;;
     HALT ;;
