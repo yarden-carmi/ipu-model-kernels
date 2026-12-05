@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e1", "e2"]
 [params.bias]
 type = "bool"
 default = true
@@ -10,8 +10,9 @@ choices = ["relu"]
 default = "relu"
 [params.k]
 type = "int"
-min = 1
+min = 128
 max = 4096
+multiple_of = 128
 default = 384
 [params.m]
 type = "int"
@@ -59,11 +60,10 @@ ichunks = "ceil(k / 128)"
 rows = "in0_d0 * in0_d1"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
-lanes = "128"
 [inputs.in0]
 shape = ["rows * ichunks", 128]
 [inputs.coeff]
-shape = ["ochunks * (3 * k + 2)", 128]
+shape = ["ochunks * (3 * k + 2) + 1", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ochunks", 128]
 [abi]
@@ -75,8 +75,6 @@ qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
 ochunks = "CR9"
-k = "CR10"
 rows = "CR11"
 ichunks = "CR12"
-lanes = "CR13"
 [cases.default]

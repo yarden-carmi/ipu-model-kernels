@@ -73,4 +73,5 @@ def fold(module, **params):
     step = torch.ldexp(torch.ones_like(rem[..., :1]), torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1] - 4)
     mid = (rem / step).round() * step
     parts = torch.stack((high, mid, rem - mid), dim=2).reshape(-1, 3 * k, 128)
-    return {'coeff': torch.cat((coarse, b - coarse, parts), dim=1).reshape(-1, 128)}
+    coeff = torch.cat((coarse, b - coarse, parts), dim=1).reshape(-1, 128)
+    return {'coeff': torch.cat((coeff, coeff.new_zeros(1, 128)), dim=0)}
