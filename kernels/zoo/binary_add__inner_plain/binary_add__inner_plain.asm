@@ -15,21 +15,11 @@ fast_row:
     {{ fast(mask, false) }}
     {{ fast(mask, true) }}
 {% else %}
-    SET LR1 CR0 ; INC LR2 128 ; SET LR3 {{ cr.width }} ;;
+    SET LR1 CR0 ; INC LR2 128 ;;
 loop:
-{% if out0_d2 % 128 == 0 %}
-    {{ add('CR15.L') }}
-{% elif out0_d2 <= 128 %}
-    {{ add(cr.tail ~ '.L') }}
-{% else %}
-    DEC LR3 1 ; BEQ LR3 CR1 last ;;
-    {{ add('CR15.L') }}
-    B next ;;
-last:
-    {{ add(cr.tail ~ '.L') }}
-    SET LR3 {{ cr.width }} ;;
-next:
-{% endif %}
+{% for i in range((out0_d2 + 127) // 128) %}
+    {{ add(cr.tail ~ '.L' if i == (out0_d2 - 1) // 128 else 'CR15.L') }}
+{% endfor %}
     BLT.S LR4 {{ cr.limit }} loop ;;
     HALT ;;
 {% endif %}
