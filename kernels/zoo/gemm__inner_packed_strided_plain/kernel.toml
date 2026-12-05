@@ -1,56 +1,50 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
+min = 32
 max = 65536
-multiple_of = 128
-default = 768
+multiple_of = 32
+default = 128
 [params.m]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 256
 [params.n]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 128
 default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 12
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 64
+max = 16384
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 256
 [params.out0_d2]
 type = "int"
@@ -59,29 +53,29 @@ max = 16384
 default = 768
 
 [derived]
-pack = "1 + (1 - min(1, in0_d2 % 2 + max(0, in0_d3 - 64) + k % (2 * in0_d3)))"
-width = "in0_d3 * pack"
-blocks = "ceil(k / width)"
-fast = "1 - min(1, max(k - 2 * width, 2 * width - k) + max(0, 129 - n) + max(0, n - 255))"
-pitch = "ceil(n / 128)"
-finish_out = "m * pitch - 3"
+pitch = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-width_ds = "ds(min(128, width))"
-last_scalar = "width - 3"
-last_short = "(k - 1) % width - 2"
-last_tile = "pitch - 1"
-tail_loop = "(n - 1) % 128 - 1"
-next_panel = "128 + width - 3"
+tail_lanes = "(out0_d1 - 1) % 128 + 1"
+tail = "ds(tail_lanes)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * pitch"
 
 [inputs.in0]
-shape = ["m * blocks", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["fast * (k + 2 + 2 * (n - 128)) + (1 - fast) * (k + 1) * pitch", 128]
+shape = ["2 + n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["m * pitch", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+
+[scratch.transpose]
+shape = ["128 + ceil(k / 128) * tail_lanes", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,17 +83,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tail_loop = "CR7"
+pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-width_ds = "CR10"
-last_scalar = "CR11"
-last_short = "CR12"
-finish_out = "CR13"
-blocks = "CR14"
-pitch = "CR15"
-last_tile = "LR10"
-m = "LR11"
-next_panel = "LR15"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "LR14"
+transpose = "CR13"
+kend = "CR14"
+d0m1 = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
