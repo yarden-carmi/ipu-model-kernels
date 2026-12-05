@@ -12,16 +12,18 @@ choices = [true]
 default = true
 [params.groups]
 type = "int"
-choices = [72]
-default = 72
+choices = [72, 88]
+default = 88
 [params.cin]
 type = "int"
-choices = [72]
-default = 72
+min = 1
+max = 128
+default = 88
 [params.cout]
 type = "int"
-choices = [72]
-default = 72
+min = 1
+max = 128
+default = 88
 [params.kh]
 type = "int"
 choices = [3]
@@ -36,20 +38,18 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [2]
-default = 2
+choices = [1, 2]
+default = 1
 [params.h]
 type = "int"
-min = 2
-max = 126
-multiple_of = 2
-default = 56
+min = 1
+max = 512
+default = 64
 [params.w]
 type = "int"
-min = 2
-max = 128
-multiple_of = 2
-default = 56
+min = 1
+max = 256
+default = 64
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -60,48 +60,48 @@ choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-choices = [72]
-default = 72
+min = 1
+max = 128
+default = 88
 [params.out0_d1]
 type = "int"
-choices = [72]
-default = 72
+min = 1
+max = 128
+default = 88
 [params.in0_d2]
 type = "int"
-min = 2
-max = 128
-multiple_of = 2
-default = 56
+min = 1
+max = 512
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 64
-default = 28
+max = 512
+default = 64
 [params.in0_d3]
 type = "int"
-min = 2
-max = 126
-multiple_of = 2
-default = 56
+min = 1
+max = 128
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
-default = 28
+max = 128
+default = 64
 
 [derived]
 full = "ds(128)"
-tail = "ds(cout)"
+one = "ds(1)"
+tail = "ds(out0_d1)"
 height = "in0_d2"
-out_height = "out0_d2"
-out_width = "out0_d3"
-channels = "cout"
+width = "in0_d3"
+channels = "cin"
 
 [inputs.in0]
-shape = ["cin * in0_d2", 128]
+shape = ["in0_d1 * in0_d2", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["2 + 4 * cout * 8", 128]
+shape = ["2 + 2 * cin", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2 * out0_d3", 128]
@@ -110,13 +110,13 @@ shape = ["out0_d2 * out0_d3", 128]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-height = "CR9"
-out_height = "CR10"
-out_width = "CR11"
-channels = "CR12"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+one = "CR5"
+height = "CR11"
+width = "CR12"
+channels = "CR13"
 
 [cases.default]
