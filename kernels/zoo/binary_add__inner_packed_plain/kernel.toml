@@ -87,7 +87,6 @@ tail = "ds((out0_d2 - (width - 1) * (128 // out0_d3)) * out0_d3)"
 minus_one = "-1"
 fast_limit = "rows - 2"
 full = "ds((128 // out0_d3) * out0_d3)"
-pair_limit = "rows - 3"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / (128 // in0_d3))", 128]
 range = [-2, 2]
@@ -109,5 +108,4 @@ tail = "CR10"
 minus_one = "CR11"
 fast_limit = "CR12"
 full = "CR13"
-pair_limit = "CR14"
 [cases.default]
