@@ -1,58 +1,36 @@
 [kernel]
 op = "self_product"
-formats = ["e1", "e2", "e3"]
+formats = ["e2"]
 
-[params.numel]
-type = "int"
-min = 1
-default = 512
-
-[params.in0_d0]
-type = "int"
-min = 1
-default = 1
-
-[params.in0_d1]
-type = "int"
-min = 1
-default = 512
-
-[params.out0_d0]
-type = "int"
-min = 1
-default = 1
-
-[params.out0_d1]
-type = "int"
-min = 1
-default = 512
+[params]
+numel = { type = "int", min = 1, default = 512 }
+in0_d0 = { type = "int", min = 1, default = 1 }
+in0_d1 = { type = "int", min = 1, default = 512 }
+out0_d0 = { type = "int", min = 1, default = 1 }
+out0_d1 = { type = "int", min = 1, default = 512 }
 
 [inputs.in0]
-shape = ["in0_d0", "128 * ceil(in0_d1 / 128)"]
-
-[inputs.lut_rsqrt]
-shape = [5, 128]
-
-[scratch.inv_root]
-shape = [128]
+shape = ["ceil(numel / 128)", 128]
+range = [-2, 2]
 
 [outputs.out0]
-shape = ["out0_d0", "128 * ceil(out0_d1 / 128)"]
+shape = ["ceil(numel / 128)", 128]
 
 [derived]
-rows = "in0_d0 * ceil(in0_d1 / 128)"
-full_chunks = "out0_d1 // 128"
-tail_ds = "ds((out0_d1 - 1) % 128 + 1)"
+active = "ds(128)"
+nrows = "ceil(numel / 128)"
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-rows = "CR4"
+out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full_chunks = "CR7"
-tail_ds = "CR8"
-inv_root = "CR9"
-lut_rsqrt = "CR10"
+nrows = "CR7"
+active = "CR8"
 
 [cases.default]
+numel = 512
+in0_d0 = 1
+in0_d1 = 512
+out0_d0 = 1
+out0_d1 = 512
