@@ -19,67 +19,66 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 147456
+default = 576000
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+multiple_of = 128
+default = 384
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
-default = 4
+max = 1
+default = 1
 [params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 1500
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+multiple_of = 128
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
-default = 4
+max = 1
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+multiple_of = 128
+default = 384
 
 [derived]
-rows = "out0_d0 * ceil(out0_d1 * out0_d2 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d2 // 128"
+inrows = "in0_d0 * ceil(in0_d1 / 16) * 16 * in0_d2 // 128"
 last = "rows - 1"
 limit = "rows - 2"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
+tail = "ds(128)"
 minusone = "-1"
-one = "ds(1)"
-thirtytwo = "32"
-hundredtwentyeight = "128"
-inputrows = "384"
-four = "4"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["inrows", 128]
 range = [-2, 2]
 [inputs.in1]
 shape = ["rows", 128]
@@ -98,10 +97,5 @@ last = "CR8"
 tail = "CR9"
 minusone = "CR10"
 limit = "CR11"
-one = "CR12"
-thirtytwo = "CR13"
-hundredtwentyeight = "CR14"
-inputrows = "LR14"
-four = "LR15"
 
 [cases.default]
