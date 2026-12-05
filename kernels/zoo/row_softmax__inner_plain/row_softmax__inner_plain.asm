@@ -82,8 +82,8 @@ generic_row:
 {# The first chunk installs the rest of the exp2 table while forming its exponent. #}
 {% set exp_next = '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR5 ' ~ label ~ '_exp_loop' %}
 {% macro exp_lut_segment(i) %}; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR15 ; INC LR15 1{% endmacro %}
-{{ exp_store(full, exp_next, exp_lut_segment(2), exp_lut_segment(3), exp_lut_segment(4)) }}
-    B {{ label }}_exp_tail ;;
+{% set exp_first = '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BGE.S LR3 LR5 ' ~ label ~ '_exp_tail' %}
+{{ exp_store(full, exp_first, exp_lut_segment(2), exp_lut_segment(3), exp_lut_segment(4)) }}
 {{ label }}_exp_loop:
 {{ exp_store(full, exp_next) }}
 {{ label }}_exp_tail:
