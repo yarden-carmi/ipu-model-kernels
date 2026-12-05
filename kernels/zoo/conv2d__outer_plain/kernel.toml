@@ -9,12 +9,12 @@ default = true
 type = "int"
 min = 1
 max = 512
-default = 1
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -22,29 +22,29 @@ max = 1
 default = 1
 [params.h]
 type = "int"
-min = 7
+min = 1
 max = 512
-default = 7
+default = 16
 [params.w]
 type = "int"
-min = 7
+min = 1
 max = 128
-default = 7
+default = 16
 [params.kh]
 type = "int"
 min = 1
 max = 3
-default = 1
+default = 3
 [params.kw]
 type = "int"
 min = 1
 max = 3
-default = 1
+default = 3
 [params.padding]
 type = "int"
 min = 0
 max = 1
-default = 0
+default = 1
 [params.stride]
 type = "int"
 min = 1
@@ -59,17 +59,17 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 1
+default = 384
 [params.in0_d2]
 type = "int"
-min = 7
+min = 1
 max = 512
-default = 7
+default = 16
 [params.in0_d3]
 type = "int"
-min = 7
+min = 1
 max = 128
-default = 7
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -78,60 +78,39 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 1024
+default = 384
 [params.out0_d2]
 type = "int"
 min = 1
-max = 64
-default = 7
+max = 514
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
 max = 130
-default = 7
+default = 8
 
 [derived]
-blocks = "ceil(in0_d1 / 128)"
+blocks = "ceil(out0_d1 / 128)"
+plane = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-tail = "ds(out0_d2 * out0_d3 - (ceil(out0_d2 * out0_d3 / 128) - 1) * 128)"
-xend = "out0_d3 * stride - padding"
-pixels = "out0_d2 * out0_d3"
-height = "in0_d2"
-width = "in0_d3"
-channels = "out0_d1"
-tiles = "ceil(pixels / 128)"
-spans = "8 * tiles"
-cgroups = "ceil(in0_d1 / 8)"
-taps = "in0_d2 + 65536 * (out0_d2 * stride - padding)"
-patch_tiles = "1 + (tiles - 1) * (1 - min(1, kh - 1) * min(1, kw - 1) * (2 - stride))"
-panels = "ceil(taps / 128)"
-parts = "2 - min(1, kh - 1) * min(1, kw - 1)"
-pointdot = "min(1, in0_d1 // 128) * (1 - min(1, max(0, in0_d1 - 256))) * (1 - min(1, kh + kw + padding - 2)) * min(1, max(0, 129 - out0_d2 * out0_d3 + 128))"
-rowlen = "(parts - (parts - 1) * pointdot) * (1 + panels)"
-xp = "ceil(out0_d3 / ceil(out0_d3 / max(2, 128 // out0_d2)))"
-point64 = "1 - min(1, max(cin - 64, 64 - cin) + kh + kw + padding - 2 + min(1, out0_d2 % 4) + max(0, out0_d2 - 32))"
-paired = "1 - min(1, max(in0_d1 - 64, 64 - in0_d1) + 3 - kh + 3 - kw + stride - 1 + 1 - padding + max(xp - 2, 2 - xp))"
-dimensions = "ds(xp * out0_d2) + 65536 * ds(max(1, out0_d3 % xp) * out0_d2)"
-tile_step = "(1-point64) * xp * stride * blocks + point64 * 64"
-tail_start = "(1-point64) * (out0_d3 // xp) * tile_step + point64 * 8"
-dstruct = "ds(128) + 65536 * tail"
-seq0 = "(1 - point64) * (out0_d3 * stride * blocks + 65536 * in0_d3 * blocks) + point64 * 50462976"
-seq1 = "(1 - point64) * (in0_d3 * blocks * stride + 65536 * (kw * blocks - 1)) + point64 * 117835012"
+tail = "ds(out0_d1 - (blocks - 1) * 128)"
+ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+skip_y = "2 * in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * plane", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["out0_d1 * (paired * 6 + (1 - paired) * (1 + kh * kw * blocks) + point64 * min(1, pixels % 128))", 128]
+shape = ["blocks", "2 * (1 + kh * kw * in0_d1)", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["1 + 2 * tiles", 128]
-range = [0, 1]
-[scratch.planes]
-shape = ["max(128 * tiles * point64, 2 * in0_d3 * (in0_d2 + 2) * paired, 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((1 - point64) * ceil(out0_d3 / xp) + point64 * tiles)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
+
+[scratch.partial]
+shape = [2, 128]
 
 [abi]
 in0 = "CR2"
@@ -139,15 +118,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-dstruct = "CR7"
-tile_step = "CR8"
-planes = "CR9"
-tail_start = "CR10"
-masks = "CR11"
-seq0 = "CR12"
-seq1 = "CR13"
-dimensions = "CR14"
-taps = "CR15"
+in0_d1 = "CR7"
+blocks = "CR8"
+plane = "CR9"
+full = "CR10"
+tail = "CR11"
+ends = "CR12"
+input_hw = "CR13"
+skip_y = "CR14"
+partial = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
