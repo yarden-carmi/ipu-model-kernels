@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+formats = ["e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -13,7 +14,7 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
 [params.op]
 type = "str"
@@ -36,14 +37,13 @@ max = 2147483647
 default = 8
 [params.in0_d2]
 type = "int"
-min = 2
-max = 2147483646
-multiple_of = 2
+min = 1
+max = 2147483647
 default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 64
+max = 2147483647
 default = 64
 [params.out0_d0]
 type = "int"
@@ -57,47 +57,49 @@ max = 2147483647
 default = 8
 [params.out0_d2]
 type = "int"
-min = 2
-max = 2147483646
-multiple_of = 2
+min = 1
+max = 2147483647
 default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
+max = 2147483647
 default = 64
-[inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 // 2", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 // 2", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2 // 2"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-ds_full = "ds(128)"
+items = "in0_d0 * in0_d1 * in0_d2"
+pack = "1 + 64 // in0_d3"
+width = "pack * in0_d3"
+groups = "ceil(items / pack)"
+last_group = "groups - 1"
+chunks = "ceil(width / 128)"
+out_pack = "1 + 64 // out0_d3"
+out_rows = "ceil(out0_d0 * out0_d1 * out0_d2 / out_pack) * ceil(out0_d3 * out_pack / 128)"
+ds_pair = "ds((width - 1) % 128 + 1) + ds(128) * 65536"
+ds_final = "ds((((items - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
+# The FP32 coefficients differ by 1/8 and decode to zero in NX8.
+loop_end = "(groups - 1) * chunks"
 fp_base = "0x43010080"
 fp_top = "fp_base + 8192"
 nx_scale = "0x00017c00"
-initial_store = "0 - 1"
-valid = "ds(2 * out0_d3)"
-[scratch.scalar]
-shape = [1, 128]
+
+[inputs.in0]
+shape = ["groups * chunks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["out_rows", 128]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
+out0 = { register = "CR3", offset = -1 }
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
-fp_base = "CR7"
-fp_top = "CR8"
-nx_scale = "CR9"
-last_row = "CR10"
-penultimate = "CR11"
-scalar = "CR12"
-lut_exp2 = "CR13"
-valid = "CR14"
-initial_store = "LR2"
+
+loop_end = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+ds_final = "CR9"
+fp_base = "CR10"
+fp_top = "CR11"
+nx_scale = "CR12"
+
 [cases.default]

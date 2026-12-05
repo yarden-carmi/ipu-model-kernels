@@ -1,30 +1,27 @@
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.ds_full ~ '.L' %}
-{% macro coefficient(value, acc) %}
-    MULT.VE LR0 {{ value }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
+{% macro product(coefficient, acc, ds) %}
+    MULT.VE LR0 {{ coefficient }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.{{ acc }}
 {% endmacro %}
-{% macro row() %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ;;
-    DEC LR0 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-{% endfor %}
-    SET LR0 CR0 ;;
-    # Seed ones with exp2(0), then synthesize 1/8 in the input format.
-    {{ coefficient('CR0', 'ADD.FIRST') }}
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    {{ coefficient(cr.fp_top, 'ADD.FIRST') }}
-    {{ coefficient(cr.fp_base, 'SUB') }}
-    {{ coefficient(cr.nx_scale, 'ADD') }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} final ;;
-stream:
-    {{ row() }} ; INC LR1 1 ; INC LR2 1 ; LD.MULT R0 LR1 {{ cr.in0 }}
-    ; BLT.S LR1 {{ cr.penultimate }} stream ;;
-final:
-    {{ row() }} ; INC LR2 1 ; HALT ;;
+
+{% macro row(ds, branch) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ product(cr.fp_top, 'ADD.FIRST', ds) }} ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ;;
+    {{ product(cr.fp_base, 'SUB', ds) }} ;;
+    {{ product(cr.nx_scale, 'ADD', ds) }}
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% if branch %} ; {{ branch }}{% endif %} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    BEQ {{ cr.loop_end }} CR0 lastgroup ;;
+group:
+    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 tail ;;
+chunk:
+    {{ row(cr.ds_pair ~ '.H', 'BLT.S LR3 ' ~ cr.chunks ~ ' chunk') }}
+tail:
+    {{ row(cr.ds_pair ~ '.L', 'BLT.S LR1 ' ~ cr.loop_end ~ ' group') }}
+lastgroup:
+    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 lasttail ;;
+lastchunk:
+    {{ row(cr.ds_pair ~ '.H', 'BLT.S LR3 ' ~ cr.chunks ~ ' lastchunk') }}
+lasttail:
+    {{ row(cr.ds_final ~ '.L', '') }}
+    HALT ;;
