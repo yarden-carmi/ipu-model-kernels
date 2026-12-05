@@ -8,16 +8,15 @@
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.scalar }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.neg1 }} ;;
+    # Set the registers and prime the cyclic slot in one word (LR writes are visible to the load).
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.neg1 }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BEQ CR0 {{ cr.before_last }} single ;;
 row:
-    # Prime the cyclic slot. Each full chunk loads its successor.
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR3 CR1 ; BEQ CR0 {{ cr.before_last }} single ;;
-    {{ sum_chunk(cr.full, 'AGG.SUM.FIRST') }} ; {{ load_chunk() }} ; BEQ CR1 {{ cr.before_last }} last ;;
+    {{ sum_chunk(cr.full, 'AGG.SUM.FIRST') }} ; {{ load_chunk() }} ; SET LR3 CR1 ; BEQ CR1 {{ cr.before_last }} last ;;
 chunk:
     {{ sum_chunk(cr.full, 'AGG.SUM') }} ; {{ load_chunk() }} ; INC LR3 1 ; BLT.S LR3 {{ cr.before_penultimate }} chunk ;;
 last:
-    {{ sum_chunk(cr.tail, 'AGG.SUM') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
+    {{ sum_chunk(cr.tail, 'AGG.SUM') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
     HALT ;;
 single:
-    {{ sum_chunk(cr.tail, 'AGG.SUM.FIRST') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
+    {{ sum_chunk(cr.tail, 'AGG.SUM.FIRST') }} ; {{ store() }} ; ADD LR1 LR1 {{ cr.advance }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR2 1 ; BLT.S LR2 {{ cr.loop_end }} row ;;
     HALT ;;
