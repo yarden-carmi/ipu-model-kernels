@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "in0 is read in the out0 layout (d2 on the lanes, rows [0, 3, 1]) instead of the writer's [0, 1, 2] with d3 on the lanes: an elementwise op then needs no transpose of the 197x197 planes."
+notes = "Elementwise scalar multiply over rows; input and output share the row order [0, 3, 1] (dimension 2 on the lanes), so both stream in order, one row per word."
 
 [layout.in0]
 lanes = 2

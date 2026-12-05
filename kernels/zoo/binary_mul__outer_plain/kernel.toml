@@ -28,42 +28,42 @@ default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
+max = 2147483647
 default = 12
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
+max = 512
 default = 197
 [params.in0_d3]
 type = "int"
-min = 2
-max = 65535
+min = 1
+max = 2147483647
 default = 197
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
+max = 2147483647
 default = 12
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
+max = 512
 default = 197
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 2147483647
 default = 197
 
 [inputs.in0]
@@ -76,25 +76,27 @@ shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 groups = "in0_d0 * in0_d1 * in0_d3"
 chunks = "ceil(in0_d2 / 128)"
 rows = "groups * chunks"
-groups_m2 = "groups - 2"
-full_rows = "chunks - 1"
-full_last = "chunks - 2"
+cm1 = "chunks - 1"
+cm2 = "chunks - 2"
+gm2 = "groups - 2"
+# 0.125 = 2^-3 in NX8: fe = 1, Exp = 0, M = 0, scale = 127 - 3 = 124 (0x7C).
+scale = "0x00017C00"
+# Low half: the partial chunk's lanes (last); high half: a full chunk of 128 lanes.
 last = "(in0_d2 - 1) % 128 + 1"
-full = "ds(128)"
-tail = "ds(last)"
-mul_scale = "0x27c00"
+ds_pair = "ds(last) + ds(128) * 65536"
 
 [abi]
 in0 = "CR2"
-out0 = { register = "CR3", offset = -1 }
+out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups_m2 = "CR6"
-full_rows = "CR7"
-full_last = "CR8"
-mul_scale = "CR9"
-full = "CR10"
-tail = "CR11"
+scale = "CR6"
+groups = "CR7"
+chunks = "CR8"
+ds_pair = "CR9"
+cm1 = "CR10"
+cm2 = "CR11"
+gm2 = "CR12"
 
 [cases.default]
 formats = ["e1", "e2"]
