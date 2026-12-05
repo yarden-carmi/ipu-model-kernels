@@ -5,26 +5,40 @@
     SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
     INC LR10 125 ; DEC LR11 1 ; INC LR13 127 ;;
-    SET LR2 LR11 ;;
+    SET LR2 LR11 ; SET LR4 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 CR0 ;;
+    INC LR8 127 ; INC LR9 253 ; INC LR12 255 ;;
 row_fast:
-    SET LR4 LR11 ;;
+# Keep panel 0 in R1; reverse the middle tile so R0 retains the needed
+# panel at each tile boundary (panel 2, then panel 1).
 {% for t in range(3) %}
-    {{ coef() }} ; SET LR6 LR1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ;;
-{% for p in range(3) %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR7 LR11 ;;
-panel_fast_{{ t }}_{{ p }}:
-    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 LR10 panel_fast_{{ t }}_{{ p }} ;;
-{% if p < 2 %}
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; INC LR6 1 ;;
-{% else %}
-    {{ mac() }} ;;
+{% set panels = [[0, 1, 2], [2, 1, 0], [0, 1, 2]][t] %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ coef() }} ; SET LR6 LR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; SET LR7 {{ 'LR11' if t == 1 else 'LR8' }} {% if t == 1 %}; INC LR6 2{% endif %} ;;
+{% for i in range(3) %}
+{% set p = panels[i] %}
+{% if p == 0 %}
+    # Keep the first input panel in R1 across all three output tiles.
+{% if t == 0 %}
+    LD.MULT R1 LR6 {{ cr.in0 }} ;;
+{% endif %}
+{% elif not (t == 1 and i == 0) and not (t == 2 and i == 1) %}
+    LD.MULT R0 LR6 {{ cr.in0 }} {% if t == 2 and i == 2 %}; DEC LR3 1{% endif %} ;;
+{% endif %}
+panel_fast_{{ t }}_{{ i }}:
+    {{ mac() }} ; {{ coef() }} ; BLT.S LR7 {{ 'LR9' if p == 0 else 'LR10' }} panel_fast_{{ t }}_{{ i }} ;;
+{% if i < 2 %}
+    MULT.RC.VE LR0 {{ 'LR12' if p == 0 else 'LR13' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ coef() }} ; {{ 'DEC' if t == 1 else 'INC' }} LR6 1 ; SET LR7 {{ 'LR8' if panels[i + 1] == 0 else 'LR11' }} ;;
 {% endif %}
 {% endfor %}
-    {{ store(cr.full) }} ;;
+    # Store the forwarded final MAC and prime the next tile's bias in the same word.
+    MULT.RC.VE LR0 {{ 'LR12' if t == 1 else 'LR13' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ store(cr.full) }} ;
+{% if t < 2 %}
+    {{ coef() }} ;;
+{% else %}
+    ADD LR1 LR1 {{ cr.ichunks }} ; SET LR4 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; BLT.S CR0 LR3 row_fast ;;
+{% endif %}
 {% endfor %}
-    ADD LR1 LR1 {{ cr.ichunks }} ; DEC LR3 1 ; BLT.S CR1 LR3 row_fast ;;
     HALT ;;
 {% else %}
     SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR3 {{ cr.m }} ;;

@@ -76,4 +76,8 @@ def fold(module, **params):
     exponent = torch.frexp(bias_rows.abs().amax(dim=-1, keepdim=True))[1]
     step = torch.ldexp(torch.ones_like(bias_rows[..., :1]), exponent - 4)
     coarse = (bias_rows / step).round() * step
-    return {'coeff': torch.cat((coarse, bias_rows - coarse, rows[:, 1:]), dim=1).reshape(-1, 128)}
+    coeff = torch.cat((coarse, bias_rows - coarse, rows[:, 1:]), dim=1)
+    if k == n == 384:
+        # The middle output tile walks input panels backwards to reuse R0.
+        coeff[1, 2:] = coeff[1, 2:].reshape(3, 128, 128).flip(0).reshape(k, 128)
+    return {'coeff': coeff.reshape(-1, 128)}
