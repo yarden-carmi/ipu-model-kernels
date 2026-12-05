@@ -80,7 +80,6 @@ default = 512
 [derived]
 active = "ds(128)"
 channel_rows = "ceil(in0_d0 * in0_d1 / 128)"
-pixel_end = "channel_rows - 2"
 channel_end = "in0_d2 - 1"
 total_rows = "channel_rows * in0_d2"
 [inputs.in0]
@@ -107,7 +106,6 @@ qf_c1 = "CR8"
 qf_out0 = "CR9"
 channel_end = "CR10"
 active = "CR11"
-pixel_end = "CR12"
 c2 = "CR14"
 [cases.default]
 formats = ["e1", "e2"]
