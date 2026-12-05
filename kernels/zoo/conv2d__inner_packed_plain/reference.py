@@ -66,9 +66,9 @@ def fold(module, **params):
         if bias is None:
             bias = module.bias
         seed[:, 0, :] = bias.reshape(-1, 1)
-    direct_quad = (params['in0_d3'] == params['out0_d3'] == 16 and params['out0_d2'] % 8 == 0)
-    direct_pair = (params['in0_d3'] == params['out0_d3'] == 64 and
-                   params['in0_d2'] % 2 == params['out0_d2'] % 2 == ci % 2 == 0 and ci <= 128)
+    direct_quad = params['in0_d3'] == params['out0_d3'] == 16 and params['out0_d2'] % 8 == 0
+    direct_pair = (params['in0_d3'] == params['out0_d3'] == 64 and ci <= 128
+                   and params['in0_d2'] % 2 == params['out0_d2'] % 2 == ci % 2 == 0)
     if (direct_quad or direct_pair) and params['stride'] == 1 and params['padding'] == 1:
         direct_panels = []
         for ky in range(kh):

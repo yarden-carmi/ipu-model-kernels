@@ -16,66 +16,60 @@
  MULT.RC.VE LR8 LR7 0 LR10 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR7 1 ; INC LR8 1 ; ADD LR4 LR4 {{cr.step}} ; LD.MULT.CYCLIC LR4 {{cr.patches}} LR13 ; BLT.S LR7 LR12 direct_mac_{{ky}}_{{tag}} ;;
 {% endmacro %}
 
-{% macro pair_taps(slot, next_a, next_b, aligned, top, bottom, target) %}
- MULT.RC.VE LR12 LR6 0 LR13 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR6 1 ; ADD LR12 {{slot}} LR15 {% if next_a %}; {% if top %}LD.MULT.CYCLIC LR0 {{cr.masks}} {{next_a}}{% else %}LD.MULT.CYCLIC LR4 {{cr.in0}} {{next_a}} ; ADD LR4 LR4 {{cr.step}}{% endif %}{% endif %} ;;
- MULT.RC.VE LR12 LR6 0 LR0 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR6 1 ; INC LR12 1 {% if next_b and not aligned %}; {% if bottom %}LD.MULT.CYCLIC LR0 {{cr.masks}} {{next_b}}{% else %}LD.MULT.CYCLIC LR5 {{cr.in0}} {{next_b}} ; ADD LR5 LR5 {{cr.step}}{% endif %}{% endif %} ;;
+{# Two packed image rows are one output vector. Odd vertical offsets
+   straddle cyclic slots; horizontal padding is masked in the multiply. #}
+{% macro pair_taps(slot, next_a, next_b, aligned, top, bottom, target, advance=false) %}
+ MULT.RC.VE LR12 LR6 0 LR13 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR6 1 ; ADD LR12 {{slot}} {{'LR14' if aligned else 'LR15'}} {% if advance %}; ADD LR4 LR4 {{cr.step}}{% elif next_a %}; {% if top %}LD.MULT.CYCLIC LR0 {{cr.masks}} {{next_a}}{% else %}LD.MULT.CYCLIC LR4 {{cr.in0}} {{next_a}} ; ADD LR4 LR4 {{cr.step}}{% endif %}{% endif %} ;;
+ MULT.RC.VE LR12 LR6 0 LR0 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR6 1 ; INC LR12 1 {% if advance %}; ADD LR5 LR5 {{cr.step}}{% elif next_b and not aligned %}; {% if bottom %}LD.MULT.CYCLIC LR0 {{cr.masks}} {{next_b}}{% else %}LD.MULT.CYCLIC LR5 {{cr.in0}} {{next_b}} ; ADD LR5 LR5 {{cr.step}}{% endif %}{% endif %} ;;
  MULT.RC.VE LR12 LR6 0 LR14 {{cr.mult_ds}}.H {{qi}} ; ACC.ADD ; INC LR6 1 ; INC LR12 1 {% if target %}; BLT.S LR6 LR7 {{target}}{% endif %} ;;
 {% endmacro %}
 
-{% macro pair_direct_panel(count, tag, aligned, top, bottom) %}
+{% macro pair_panel(count, tag, aligned, top, bottom, advance) %}
  LD.MULT R0 LR3 {{cr.weights}} ; INC LR3 1 ; SET LR6 CR0 ; SET LR7 CR0 ;;
- {% if top %}LD.MULT.CYCLIC LR0 {{cr.masks}} LR8{% else %}LD.MULT.CYCLIC LR4 {{cr.in0}} LR8{% endif %} ; DEC LR6 1 ;;
+ {% if top %}LD.MULT.CYCLIC LR0 {{cr.masks}} LR8{% else %}LD.MULT.CYCLIC LR4 {{cr.in0}} LR8{% endif %} ; DEC LR6 1 {% if count > 2 %}; INC LR7 {{3 * count - 8}}{% endif %} ;;
  {% if not aligned %}{% if bottom %}LD.MULT.CYCLIC LR0 {{cr.masks}} LR9{% else %}LD.MULT.CYCLIC LR5 {{cr.in0}} LR9{% endif %} ;;{% endif %}
  {% if count > 2 %}
- INC LR7 {{3 * count - 8}} ;;
- direct_pairs_{{tag}}:
+ pair_mac_{{tag}}:
  {{pair_taps('LR8', 'LR10', 'LR11', aligned, top, bottom, '')}}
- {{pair_taps('LR10', 'LR8', 'LR9', aligned, top, bottom, 'direct_pairs_' ~ tag)}}
+ {{pair_taps('LR10', 'LR8', 'LR9', aligned, top, bottom, 'pair_mac_' ~ tag)}}
  {% endif %}
  {{pair_taps('LR8', 'LR10', 'LR11', aligned, top, bottom, '')}}
- {{pair_taps('LR10', '', '', aligned, top, bottom, '')}}
- ADD LR4 LR4 {{cr.step}} ; ADD LR5 LR5 {{cr.step}} ;;
+ {{pair_taps('LR10', '', '', aligned, top, bottom, '', advance)}}
 {% endmacro %}
 
-{% macro pair_direct_ky(ky, tag, top, bottom) %}
- SET LR4 LR1 ; SET LR5 LR1 ; SET LR15 LR14 ;;
- {% if ky != 1 %}INC LR15 64 ; {{'DEC LR4 1' if ky == 0 else 'INC LR5 1'}} ;;{% endif %}
+{% macro pair_ky(ky, tag, top=false, bottom=false) %}
+ {{'ADD LR4 LR1 LR14' if ky == 0 else 'SET LR4 LR1'}} ; {{'ADD LR5 LR1 LR13' if ky == 2 else 'SET LR5 LR1'}} ;;
  {% for panel in range(direct_panels) %}
- {% set count = [42, in0_d1 - 42 * panel] | min %}
- {% set panel_tag = tag ~ '_' ~ panel %}
- {% set aligned = ky == 1 %}
- {{pair_direct_panel(count, panel_tag, aligned, top, bottom)}}
+ {{pair_panel([42, in0_d1 - 42 * panel] | min, tag ~ '_' ~ panel, ky == 1, top, bottom, not loop.last)}}
  {% endfor %}
 {% endmacro %}
 
 {% if pair_direct %}
- {# Odd vertical taps span two adjacent packed rows. Ping-pong between
-    cyclic slot pairs and load the next channel during the first two taps. #}
+ {# Ping-pong slot pairs: prefetch the next channel while consuming this one. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
  SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
  INC LR9 128 ; INC LR10 128 ; INC LR11 128 ;;
  INC LR10 128 ; INC LR11 128 ; SET LR13 CR0 ;;
  INC LR11 128 ; INC LR13 1 ; SET LR14 CR0 ;;
- DEC LR14 1 ;;
+ DEC LR14 1 ; SET LR15 CR0 ;;
+ INC LR15 63 ;;
  packed_tile:
  SET LR2 LR1 ; SET LR3 CR0 ;;
  DEC LR3 1 ;;
  packed_output:
  LD.MULT.CYCLIC LR3 {{cr.weights}} LR8 ; INC LR3 1 ;;
  MULT.RC.VE LR8 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; BEQ LR1 CR0 packed_top ;;
- {{pair_direct_ky(0, 'upper', false, false)}}
+ {{pair_ky(0, 'upper')}}
  B packed_middle ;;
  packed_top:
- {{pair_direct_ky(0, 'top', true, false)}}
+ {{pair_ky(0, 'top', top=true)}}
  packed_middle:
- {{pair_direct_ky(1, 'middle', false, false)}}
- SET LR7 LR1 ;;
- INC LR7 1 ;;
- BGE.S LR7 {{cr.yend}}.H packed_bottom ;;
- {{pair_direct_ky(2, 'lower', false, false)}}
+ {{pair_ky(1, 'middle')}}
+ BGE.S LR1 {{cr.input_y_bound}} packed_bottom ;;
+ {{pair_ky(2, 'lower')}}
  B packed_store ;;
  packed_bottom:
- {{pair_direct_ky(2, 'bottom', false, true)}}
+ {{pair_ky(2, 'bottom', bottom=true)}}
  packed_store:
  ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{width}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
  ADD LR2 LR2 {{cr.yend}}.H ; BLT.S LR3 {{cr.weight_end}} packed_output ;;
@@ -137,7 +131,7 @@
  LD.MULT.CYCLIC LR1 {{cr.patches}} LR13 ; INC LR12 64 ;;
  MULT.RC.VE LR12 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{width}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
  DEC LR2 1 ;;
-  ADD LR2 LR2 {{cr.yend}}.H ; BLT.S LR6 {{cr.weight_end}} direct_output ;;
+ ADD LR2 LR2 {{cr.yend}}.H ; BLT.S LR6 {{cr.weight_end}} direct_output ;;
  SET LR2 LR11 ;;
  INC LR2 2 ; INC LR3 1 ;;
  SET LR12 CR0 ;;
@@ -150,7 +144,7 @@
  SET {{row}} CR0 ; SET LR4 LR5 ; SET {{lane}} LR13 ;;
  {% if delta %}INC LR4 {{delta}} ;;{% endif %}
  BLT.S LR4 CR0 invalid_{{tag}} ;;
- BGE.S LR4 {{cr.in0_d2}} invalid_{{tag}} ;;
+ BGE.S LR4 {{cr.input_y_bound}} invalid_{{tag}} ;;
  div_{{tag}}:
  DEC LR4 {{pack}} ;;
  BLT.S LR4 CR0 rem_{{tag}} ;;
@@ -202,9 +196,9 @@
  {% if half != 0 %}SET LR4 CR0 ; SET LR11 {{lane}} ;;{% endif %}
  BLT.S {{row}} CR0 skip_{{kx}}_{{half}} ; INC LR4 {{kx + 1 + 3 * half}} ;;
  {% set dx = kx - padding - half * out0_d3 %}
-  LD.MULT R0 LR4 {{cr.masks}} {% if dx %}; {{'INC' if dx > 0 else 'DEC'}} LR11 {{dx | abs}}{% endif %} ;;
-  LD.MULT.CYCLIC {{row}} {{cr.in0}} LR13 ;;
-  MULT.RC.VV LR11 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+ LD.MULT R0 LR4 {{cr.masks}} {% if dx %}; {{'INC' if dx > 0 else 'DEC'}} LR11 {{dx | abs}}{% endif %} ;;
+ LD.MULT.CYCLIC {{row}} {{cr.in0}} LR13 ;;
+ MULT.RC.VV LR11 R0 0 LR0 {{full}} {{qi}} ; ACC.ADD ;;
  skip_{{kx}}_{{half}}:
  {% else %}
  SET LR4 CR0 ; SET LR11 {{lane}} ;;
@@ -407,7 +401,7 @@ keep_second:
  BLT.S LR10 {{cr.in0_d1}} paired_channel ;;
 {% else %}
 BLT.S LR5 CR0 zero_ky ;;
-BGE.S LR5 {{cr.in0_d2}} zero_ky ;;
+BGE.S LR5 {{cr.input_y_bound}} zero_ky ;;
 SET LR7 CR0 ; SET LR14 LR5 ; SET LR8 LR13 ;;
 {# Divide y by the input pack to find its XMEM row and cyclic lane base. #}
 packed_y:
@@ -476,7 +470,7 @@ store_pair:
  {{write_out(width)}}
 stored:
 ADD LR2 LR2 {{cr.yend}}.H ;;
- BLT.S LR6 {{cr.weight_end}} output_channel ;;
+BLT.S LR6 {{cr.weight_end}} output_channel ;;
  SET LR2 LR11 ; INC LR3 {{stride * out_pack}} ;;
  INC LR2 1 ;;
 BLT.S LR3 {{cr.yend}}.L spatial_row ;;
