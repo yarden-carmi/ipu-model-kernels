@@ -58,15 +58,31 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    if params['h'] in (28, 56) and params['cin'] <= 64 and params['cout'] <= 128 and params['kh'] == params['kw'] == 3 and params['stride'] == params['padding'] == 1:
-        weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
-        cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
-        bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
-        bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
-        if hasattr(module, 'op1_running_var'):
-            scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-            weight = weight * scale[:, None, None, None]
-            bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
+    bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+
+    co, ci, kh, kw = weight.shape
+    blocks = (co + 127) // 128
+    panel = (ci + 15) // 16 * 16
+    padded = weight.new_zeros((blocks * 128, ci, kh, kw))
+    padded[:co] = weight
+    raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
+    raw[:, 0] = torch.nn.functional.pad(bias.reshape(-1), (0, blocks * 128 - co)).view(blocks, 128)
+    raw[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = (
+        padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
+    )
+    _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.double() - 6)
+    high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
+    precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
+
+    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):
@@ -93,27 +109,5 @@ def fold(module, **params):
         high = digit(center)
         # The matching second copy of the center input is scaled by 1/64.
         rows.append(torch.cat((high, 64 * (center - high)), -1))
-        return {'weights': torch.cat((high_bias, bias - high_bias, *rows, bias * 0))}
-    weight = module.weight
-    co, ci, kh, kw = weight.shape
-    chunks = (ci + 127) // 128
-    blocks = (co + 127) // 128
-    dot = ci != 64 and (co < ci or co <= 32) and co <= 128
-    panel = chunks * co if dot else (ci + 15) // 16 * 16
-    rows = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
-    if dot:
-        padded = weight.new_zeros((co, chunks * 128, kh, kw))
-        padded[:, :ci] = weight
-        rows[0, 1:] = padded.view(co, chunks, 128, kh, kw).permute(3, 4, 1, 0, 2).reshape(-1, 128)
-    else:
-        padded = weight.new_zeros((blocks * 128, ci, kh, kw))
-        padded[:co] = weight
-        rows[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = (
-            padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
-        )
-    if params.get("bias"):
-        bias = getattr(module, "bias_vec", None)
-        if bias is None:
-            bias = module.bias
-        rows[:, 0] = torch.nn.functional.pad(bias.reshape(-1), (0, blocks * 128 - co)).view(blocks, 128)
-    return {"weights": rows.reshape(-1, 128)}
+        precise = torch.cat((high_bias, bias - high_bias, *rows, bias * 0, precise))
+    return {'weights': torch.cat((precise, precise.new_zeros((1, 128))))}
