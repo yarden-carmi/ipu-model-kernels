@@ -49,21 +49,53 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 720])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), _v(ins[1], [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    d0, d1 = int(params["in0_d0"]), int(params["in0_d1"])
-    w = module.weight.detach().reshape(n, k)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(-1, 128)
-    stride = ((d0 * 64 + 127) // 128) * 128
-    groups = (d1 + 63) // 64
-    mask = torch.zeros(groups, stride, dtype=w.dtype)
-    for g in range(groups):
-        mask[g, :min(64, d1 - 64 * g) * d0] = 1
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    return {"w": w.contiguous(), "b": (b[:, None] * mask.reshape(1, -1)).reshape(-1, 128).contiguous()}
+    """Fold batch norm and pack scalar coefficients for spatial-vector MACs."""
+    n, k = params["s0_n"], params["s0_k"]
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
+    coeff = weight.new_zeros((n, 2, 128))
+    if params["s0_bias"] and bias is not None:
+        bias = bias.double()
+        quantum = torch.ldexp(torch.ones_like(bias), torch.frexp(bias.abs())[1] - 5)
+        hi = torch.round(bias / quantum) * quantum
+        coeff[:, 0, :] = hi[:, None]
+        coeff[:, 1, :] = (bias - hi)[:, None]
+    rows = [coeff]
+
+    def pack(values):
+        rows.append(torch.nn.functional.pad(values[:, None, :], (0, 128 - values.shape[1])))
+
+    for start in range(0, k, 8):
+        split = weight[:, start:start + 8]
+        quantum = torch.ldexp(torch.ones_like(split[:, :1]), torch.frexp(split.abs().amax(-1, keepdim=True))[1] - 5)
+        hi = torch.round(split / quantum) * quantum
+        keep = torch.tensor([True, True, False, False, start % 16 != 0, True, False, True], device=split.device)[:split.shape[1]]
+        hi = torch.where(keep, hi, split)
+        ex = torch.frexp(hi.abs())[1]
+        mx = ex.amax(-1, keepdim=True)
+        grid = torch.ldexp(torch.ones_like(hi), torch.maximum(ex, mx - 2) - 6)
+        rounded = hi.sign() * torch.minimum(torch.floor(hi.abs() / grid + 0.5) * grid,
+                                             torch.ldexp(torch.full_like(hi, 63 / 64), mx))
+        error = (rounded - hi).masked_fill(keep, 0).sum(-1, keepdim=True)
+        margin = (grid * 0.49).masked_fill(~keep | (hi == 0) | (ex == mx) | (hi.abs() == torch.ldexp(torch.ones_like(hi), ex - 1)), 0)
+        hi = hi + margin * (error / margin.sum(-1, keepdim=True).clamp_min(1e-30)).clamp(-1, 1)
+        pack(hi)
+        pack(split - hi)
+    return {"w": torch.cat(rows, dim=1).reshape(-1, 128)}
