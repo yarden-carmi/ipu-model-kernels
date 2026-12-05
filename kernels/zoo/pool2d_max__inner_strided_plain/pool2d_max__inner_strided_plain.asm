@@ -15,6 +15,10 @@
     {{ reduce('LR0', left, true) }} ; B pixel_done ;;
 {% endif %}
 {% endmacro %}
+{% macro seam_pair(left) %}
+    {{ reduce('LR0', left, true) }} ; INC LR5 1 ; INC LR9 1 {% if left > 1 %}; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 {% endif %};;
+    {{ reduce('LR12', k-left) }} ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 {{ cr.block }} ;;
     INC LR8 {{ ((h if h < k - padding else k - padding) - 1) * segments }} ;;
@@ -38,8 +42,6 @@ stage_vertical_last:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 stage_reduced:
     ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; SET LR4 CR0 ;;
-    {# One load supplies three legal cyclic shifts. Only the valid suffix
-       of each shifted row is consumed by the horizontal reduction. #}
 stage_shift:
     LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ; SET LR9 CR0 ;;
 {% for shift in range(1,4) %}
@@ -84,6 +86,8 @@ whole_last:
 {% endif %}
     B pixel_done ;;
 seam:
+{% if (128 - padding) % in0_d3 >= in0_d3 - k + 2 %}
+    {# Fallback when an output store can interrupt a seam. #}
 {% for n in range(k-1, 0, -1) %}
 {% if n > 1 %}
     BEQ LR4 LR12 seam_{{ n }} ;;
@@ -95,6 +99,21 @@ seam:
 {% for n in range(1, k) %}
 {{ horizontal('seam_' ~ n, n, k-n) }}
 {% endfor %}
+{% else %}
+    {# A seam is entered at its first window. All windows share the
+       unshifted suffix source in the next physical segment. #}
+    SET LR12 {{ cr.block }} ; INC LR3 {{ in0_d3 }} ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR12 ; DEC LR5 1 ;;
+{% for n in range(k-1, 0, -1) %}
+    {{ seam_pair(n) }}
+{% endfor %}
+    SET LR4 CR0 ; INC LR5 1 ; INC LR2 {{ k - 1 }} ;;
+    BEQ LR5 {{ cr.block }} store_seam ;;
+    B pixel ;;
+store_seam:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; SET LR5 CR0 ; B pixel ;;
+{% endif %}
 {% if padding %}
 left_edge:
     SUB LR12 LR2 LR15 ;;
