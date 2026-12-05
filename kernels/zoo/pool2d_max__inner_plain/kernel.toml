@@ -1,22 +1,20 @@
 [kernel]
 op = "pool2d"
-formats = ["e2"]
+formats = ["e1"]
 [params.channels]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 [params.h]
 type = "int"
-min = 4
-max = 128
-multiple_of = 2
+min = 1
+max = 4096
 default = 112
 [params.w]
 type = "int"
-min = 8
+min = 1
 max = 128
-multiple_of = 4
 default = 112
 [params.k]
 type = "int"
@@ -44,20 +42,18 @@ max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 [params.in0_d2]
 type = "int"
-min = 4
-max = 128
-multiple_of = 2
+min = 1
+max = 4096
 default = 112
 [params.in0_d3]
 type = "int"
-min = 8
+min = 1
 max = 128
-multiple_of = 4
 default = 112
 [params.out0_d0]
 type = "int"
@@ -66,33 +62,51 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 [params.out0_d2]
 type = "int"
-min = 2
-max = 64
+min = 1
+max = 2048
 default = 56
 [params.out0_d3]
 type = "int"
-min = 4
+min = 1
 max = 64
-multiple_of = 2
 default = 56
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / 2)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+[scratch.window]
+shape = [1, 128]
+[scratch.pooled]
+shape = ["in0_d1", 128]
+[scratch.tiles]
+shape = ["ceil(in0_d1 / 8) * ceil(out0_d3 / 8)", 128]
 [derived]
-full = "ds(128)"
-one = "ds(1)"
+full = "ds(128, 1, 1, 2)"
+edge_byte = "(in0_d3 - 1) * 16777216"
+valid = "ds(out0_d1)"
+seq_lo = "50462976"
+seq_hi = "117835012"
+stride_lo = "403703808"
+stride_hi = "942680096"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-full = "CR4"
-one = "CR5"
+window = "CR4"
+pooled = "CR5"
+tiles = "CR6"
+full = "CR7"
+valid = "CR8"
+seq_lo = "CR9"
+seq_hi = "CR10"
+stride_lo = "CR11"
+stride_hi = "CR12"
+edge_byte = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
