@@ -7,7 +7,7 @@
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
-{% set dot = false %}
+{% set dot = cin == 128 and cout == 128 and in0_d3 <= 32 and 3 <= in0_d2 <= 127 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {% set dw = groups == cin and groups == cout %}
 {% set vec = cout <= 32 and kw - padding <= 4 and dw %}
 {% set spatial = chunks == 2 and in0_d3 % 8 == 0 and in0_d3 == 2 * out0_d3 and stride == 2 and groups == 1 and cin <= 3 and cout <= 32 and kw >= 2 %}
@@ -342,8 +342,7 @@ dot_next_y{{ y }}:
 {% elif in0_d3 <= 128 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
 {% set compact = 3 if in0_d1 >= 128 and in0_d3 <= 64 else (1 if in0_d1 >= 128 else 0) %}
-{% set packed = false %}
-{% set pack = 1 %}
+{% set packed = compact == 3 and ob == 1 and in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
 {# Put three channels from the same input row into separate 32-lane groups.
@@ -360,14 +359,14 @@ dot_next_y{{ y }}:
     SET LR6 LR2 ;;
 {% for ky in range(3) %}
     BLT.S LR6 CR0 reuse_skip_{{tag}}_{{ky}} ;;
-    BGE.S LR6 {{ cr.v9 }}.L reuse_skip_{{tag}}_{{ky}} ;;
+    BGE.S LR6 {{ cr.v9 }} reuse_skip_{{tag}}_{{ky}} ;;
 {% if packed %}
     SET LR5 CR0 ;;
     {{ offset('LR5', 2 + 3*pc*ky) }}
 {% endif %}
     SET LR9 LR6 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 reuse_ic_{{tag}}_{{ky}}:
-    LD.MULT R0 LR9 {{ cr.staged if pack > 1 else cr.in0 }} ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {% for src in [left, 'LR7', right] %}
 {% set last_tap = loop.last %}
 {% for digit in range(1 if (compact == 3 or (compact and 1 <= loop.index0 <= compact)) else 2) %}
@@ -385,18 +384,8 @@ reuse_skip_{{tag}}_{{ky}}:
     INC LR6 1 ;;
 {% endfor %}
 {% endmacro %}
-{% if pack > 1 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ;;
-unpack_rows:
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ; SET LR3 CR0 ;;
-{% for i in range(pack) %}
-    MULT.RC.VE LR{{ 3 }} CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR1 {% if not loop.last %}; INC LR3 {{ in0_d3 }} {% endif %};;
-{% endfor %}
-    INC LR0 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }}.H unpack_rows ;;
-{% endif %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }}.L ;;
+    DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
     DEC LR10 1 ; DEC LR12 1 ; DEC LR1 1 ;;
 reuse_y:
 {% if packed %}
@@ -527,7 +516,7 @@ ky_{{b}}:
     SET LR7 LR3 ; SET LR13 CR0 ;;
 kx_{{b}}:
     BLT.S LR6 CR0 skip_{{b}} ;;
-    BGE.S LR6 {{ cr.v9 }}.L skip_{{b}} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
     BLT.S LR7 CR0 skip_{{b}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
     SET LR9 LR4 ; SET LR15 LR7 ; SET LR8 CR0 ;;
