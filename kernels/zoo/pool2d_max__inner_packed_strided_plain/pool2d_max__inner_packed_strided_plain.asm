@@ -176,13 +176,18 @@ vertical_{{ tile }}:
     {{ rc('LR8', true) }} ;;
     {{ rc('LR8') }} ; INC LR8 3 ;;
     {{ rc('LR8') }} ; INC LR8 3 ;;
+    {% if tile != 0 %}{{ set_index('LR9', (w - 1) % 128) }}{% endif %}
     {% for distance in range(4) %}
       {% set x = distance if tile == 0 else w - 1 - distance %}
       {% set centers = [1, 3] if distance == 0 else ([1, 4] if distance == 1 else [1, 4, distance + 3]) %}
-      {{ set_index('LR9', x % 128) }}
       {% for c in centers %}
-        {{ set_index('LR8', c if tile == 0 else w - 1 - c) }}
-        {{ scalar(loop.first) }} ;;
+        {% if loop.first %}
+        {% if tile == 0 %}SET LR8 CR1 {% if distance == 0 %}; SET LR9 CR0 {% endif %};;
+        {% else %}{{ set_index('LR8', w - 1 - c) }}{% endif %}
+        {% else %}
+        {{ 'INC' if tile == 0 else 'DEC' }} LR8 {{ c - centers[loop.index0 - 1] }} ;;
+        {% endif %}
+        {{ scalar(loop.first) }} {% if loop.first and distance > 0 %}; {{ 'INC' if tile == 0 else 'DEC' }} LR9 1 {% endif %};;
       {% endfor %}
     {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds if tile == 0 else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
