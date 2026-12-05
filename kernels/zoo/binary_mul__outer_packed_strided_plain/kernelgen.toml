@@ -1,14 +1,16 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
+notes = "Keep the producer's packed pixel lanes through the view transpose so every row is full and no lane shuffle is needed."
 [layout.in0]
 lanes = 0
 rows = [2, 1]
-pack = 64
+pack = "d1"
 [view.in0]
-kind = "heads"
+kind = "other"
 [layout.out0]
 lanes = 0
-rows = [1, 3, 2]
-pack = 64
+rows = [1, 2]
+pack = "d2"
+[format.c1]
+format = "e1"
