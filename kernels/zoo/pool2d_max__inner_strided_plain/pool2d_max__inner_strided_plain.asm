@@ -7,7 +7,6 @@
 {% macro horizontal(name, left, right=0) %}
 {{ name }}:
 {% if right %}
-    {# A seam splits the horizontal reduction between two physical rows. #}
     LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; SET LR12 LR3 ;;
     INC LR12 {{ in0_d3 }} ;;
     {{ reduce('LR0', left, true) }} ; LD.MULT.CYCLIC LR12 {{ cr.shifted }} LR10 ;;
@@ -25,8 +24,7 @@ row:
     SET LR11 LR7 ; SET LR12 CR0 ;;
     INC LR11 {{ segments - 1 }} ;;
     INC LR12 {{ in0_d3 - 2 }} ;;
-    {# Max is separable: reduce the rows lane-wise before forming any shifts.
-       Only the reduced segments need shifted scratch rows. #}
+    {# Reduce vertically in the original physical segments before shifting. #}
 stage_segment:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR15 LR8 LR2 ;;
     SUB LR15 LR15 LR7 ; SET LR9 LR2 ;;
@@ -58,7 +56,26 @@ pixel:
     SET LR12 CR0 ;;
     INC LR12 {{ in0_d3 - k + 1 }} ;;
     BGE.S LR4 LR12 seam ;;
-{{ horizontal('whole', k) }}
+    {# A run of whole windows ends at the physical seam or output-store
+       boundary, whichever comes first. A whole window in the last segment
+       also cannot run past the logical output width. #}
+    SUB LR11 LR4 LR5 ; SET LR12 CR0 ;;
+    INC LR11 127 ; INC LR12 {{ in0_d3 - k }} ;;
+    BLT.S LR11 LR12 whole_run ;;
+    SET LR11 LR12 ;;
+whole_run:
+    LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; DEC LR5 1 ;;
+    BGE.S LR4 LR11 whole_last ;;
+    DEC LR11 1 ;;
+whole_loop:
+    {# LOAD sees the incremented LR9; the branch sees the old LR4. #}
+    {{ reduce('LR0', k, true) }} ; LD.MULT.CYCLIC LR9 {{ cr.shifted }} LR0 ; INC LR9 1 ; INC LR4 1 ; INC LR5 1 ; BLT.S LR4 LR11 whole_loop ;;
+whole_last:
+    {{ reduce('LR0', k, true) }} ; SET LR2 LR9 ; INC LR5 1 ;;
+{% if padding %}
+    INC LR2 {{ padding }} ;;
+{% endif %}
+    B pixel_done ;;
 seam:
 {% for n in range(k-1, 0, -1) %}
 {% if n > 1 %}
