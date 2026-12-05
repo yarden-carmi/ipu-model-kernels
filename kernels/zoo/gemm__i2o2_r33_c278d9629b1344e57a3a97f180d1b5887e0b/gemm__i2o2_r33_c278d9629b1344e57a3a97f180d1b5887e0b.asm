@@ -1,6 +1,39 @@
 {% set nchunks = (k + 127) // 128 %}
 {% set precise = k == 1536 and m == 257 %}
-{% if 2 <= n < 128 and nchunks <= 4 %}
+{% if precise %}
+{# Consume the fork's interleaved high and residual rows, including bias. #}
+{% macro load_plane(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro mul_plane(slot, scalar, first=false) %}
+    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
+{% endmacro %}
+{% macro store_plane(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ; DEC LR5 1 ;;
+row:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
+tile:
+    {{ load_plane('LR0') }} ; SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+    {{ mul_plane('LR0', 'CR1', true) }} ; {{ load_plane('LR1') }} ;;
+    {{ mul_plane('LR1', 'CR1') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+chunk:
+    {{ load_plane('LR0') }} ; SET LR7 {{ cr.full_end }} ; SET LR3 CR0 ; BNE LR9 CR0 loop_lane ;;
+    SET LR7 {{ cr.end }} ; BLT.S {{ cr.end }} CR0 last_lane ;;
+loop_lane:
+    {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ;;
+    {{ mul_plane('LR1', 'LR11') }} ; {{ load_plane('LR0') }} ; SET LR11 LR3 ; INC LR3 1 ; BLT.S LR3 LR7 loop_lane ;;
+last_lane:
+    {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ; BEQ LR9 CR0 finish_tile ;;
+    {{ mul_plane('LR1', 'LR3') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; B chunk ;;
+finish_tile:
+    {{ mul_plane('LR1', 'LR3') }} ; DEC LR6 1 ; BEQ LR6 CR0 last_tile ;;
+    {{ store_plane(cr.full) }} ; B tile ;;
+last_tile:
+    {{ store_plane(cr.tail) }} ; ADD LR8 LR8 {{ cr.split }} ; DEC LR10 1 ; BNE LR10 CR0 row ;;
+    HALT ;;
+{% elif 2 <= n < 128 and nchunks <= 4 %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
     {% if nchunks > 3 %}ADD LR5 LR11 {{ cr.width }} ;{% else %}DEC LR6 1 ;{% endif %} SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
@@ -89,11 +122,6 @@ full_panel:
     INC LR9 125 ; INC LR10 {{ (k - 1) % 128 + 1 }} ; DEC LR12 1 ;;
     DEC LR10 3 ; SET LR7 LR12 ; SET LR5 LR12 ;;
     INC LR13 127 ; INC LR14 {{ (k - 1) % 128 }} ;;
-{% if precise %}
-    {# The split prefix ends at lane 63; the full split loop leaves lane 127 to drain. #}
-    SET LR15 CR0 ;;
-    INC LR15 63 ; DEC LR14 1 ;;
-{% endif %}
 row:
     SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
 tile:
@@ -102,24 +130,11 @@ tile:
 {% for j in range(nchunks) %}
 {% set count = [128, k - 128 * j] | min %}
     INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR3 {{ 'LR12' if count > 1 else 'CR0' }} ;;
-{% if precise and j % 4 == 1 %}
-repair_prefix_{{ j }}:
-    {{ mac(true) }} ; INC LR3 1 ;;
-    {{ mac(true) }} ; BLT.S LR3 LR15 repair_prefix_{{ j }} ;;
-{% endif %}
 {% if count > 1 %}
 k_chunk_{{ j }}:
-{% if precise and j % 4 == 3 %}
-    {{ mac(true) }} ; INC LR3 1 ;;
-    {{ mac(true) }} ; BLT.S LR3 LR14 k_chunk_{{ j }} ;;
-{% else %}
     {{ mac(true) }} ; INC LR3 1 ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} k_chunk_{{ j }} ;;
 {% endif %}
-{% endif %}
-{% if precise and j % 4 == 3 %}
-    {{ mac(true) }} ; INC LR3 1 ;;
-{% endif %}
-    {{ mac(not loop.last, 'LR3' if precise and j % 4 == 3 else ('LR13' if count == 128 else 'LR14')) }}{% if loop.last and n % 128 == 0 %} ; {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile{% endif %} ;;
+    {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }}{% if loop.last and n % 128 == 0 %} ; {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile{% endif %} ;;
 {% endfor %}
 {% if n % 128 %}
     BEQ LR11 CR1 tail ;;
