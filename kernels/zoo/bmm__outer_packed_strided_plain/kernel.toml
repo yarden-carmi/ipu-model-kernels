@@ -3,52 +3,53 @@ op = "bmm"
 formats = ["e2"]
 [params]
 b = {type="int", min=1, max=512, default=16}
-k = {type="int", min=2, max=512, multiple_of=2, default=48}
-m = {type="int", min=1, max=512, default=64}
-n = {type="int", min=1, max=512, default=64}
-in0_d0 = {type="int", min=1, max=128, default=4}
-in0_d1 = {type="int", min=1, max=16, default=4}
-in0_d2 = {type="int", choices=[16,32,64,128,256,512], default=64}
-in0_d3 = {type="int", min=2, max=512, multiple_of=2, default=48}
-in1_d0 = {type="int", min=1, max=128, default=4}
+k = {type="int", min=12, max=64, multiple_of=12, default=48}
+m = {type="int", min=1, max=2048, default=64}
+n = {type="int", min=1, max=2048, default=64}
+in0_d0 = {type="int", min=4, max=4, default=4}
+in0_d1 = {type="int", min=2, max=32, multiple_of=2, default=4}
+in0_d2 = {type="int", min=1, max=2048, default=64}
+in0_d3 = {type="int", min=1, max=64, default=48}
+in1_d0 = {type="int", min=4, max=4, default=4}
 in1_d1 = {type="int", min=1, max=2048, default=64}
 in1_d2 = {type="int", min=1, max=65536, default=576}
-out0_d0 = {type="int", min=1, max=128, default=4}
-out0_d1 = {type="int", min=4, max=4, default=4}
+out0_d0 = {type="int", min=4, max=4, default=4}
+out0_d1 = {type="int", min=1, max=512, default=4}
 out0_d2 = {type="int", min=1, max=2048, default=64}
 out0_d3 = {type="int", min=1, max=2048, default=64}
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d3/2)", "ceil(2*in0_d2/128)*128"]
+shape = ["in0_d1", "in0_d3", "2*ceil(in0_d2/64)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+shape = ["in1_d2", "ceil(in1_d1/32)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+[scratch.apanel]
+shape = ["in0_d1*ceil(m/2)*ceil(k/6)", 128]
+[scratch.bpanel]
+shape = ["4*k", 128]
+[scratch.tmp]
+shape = [4, 128]
 [derived]
-steps = "(in0_d2//128) + 65536*ceil(in1_d1/128)"
-counts = "ceil(k/2) + 65536*(in0_d2/4)"
-groups = "in0_d1 + 65536*out0_d1"
-astride = "in0_d1*ceil(k/2)*ceil(2*in0_d2/128) + 65536*(in0_d2%128)"
-gstride = "ceil(k/2)*ceil(2*in0_d2/128)-ceil(in0_d2/128)+1 + 65536*(ceil(2*in0_d2/128)-in0_d2//128)"
-bstride = "in1_d2*ceil(in1_d1/128)"
-hstride = "k*ceil(in1_d1/128)"
-tiles = "ceil(n/128)"
-widths = "ds(128) + 65536*ds((n-1)%128+1)"
+ds = "ds(128) + 65536*ds((n-1)%128+1)"
+half_panel = "ds(64)"
+source = "0x03020100"
+destlo = "0x30201000"
+desthi = "0x70605040"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-steps = "CR5"
-counts = "CR6"
-groups = "CR7"
-astride = "CR8"
-gstride = "CR9"
-bstride = "CR10"
-hstride = "CR11"
-qf_out0 = "CR12"
-tiles = "CR13"
-widths = "CR14"
-qf_in0 = "CR15"
-in0_d0 = "LR15"
+apanel = "CR5"
+bpanel = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+ds = "CR10"
+tmp = "CR11"
+half_panel = "CR12"
+source = "CR13"
+destlo = "CR14"
+desthi = "CR15"
 [cases.default]
