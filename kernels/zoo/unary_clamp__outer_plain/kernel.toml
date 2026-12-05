@@ -12,29 +12,29 @@ type = "int"
 min = 1
 default = 784
 
-[params.in0_d2]
+[params.in0_d1]
 type = "int"
 min = 1
-default = 28
-
-[params.in0_d3]
-type = "int"
-min = 1
-default = 28
+max = 1
+default = 1
 
 [derived]
-rows = "numel // in0_d2 * ((in0_d2 + 127) // 128)"
+rows = "numel // in0_d1 * ((in0_d1 + 127) // 128)"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 minus_one = "-1"
-active = "ds(min(128, in0_d2))"
-three = "3"
-two = "2"
-six = "6"
+active = "ds(min(128, in0_d1))"
+full = "ds(128)"
+pair = "ds(2)"
+slot = "128"
+window = "127"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
+
+[inputs.lut_exp2]
+shape = [5, 128]
 
 [scratch.work]
 shape = [10, 128]
@@ -52,8 +52,10 @@ active = "CR7"
 penultimate = "CR8"
 minus_one = "CR9"
 work = "CR10"
-three = "CR11"
-two = "CR12"
-six = "CR13"
+full = "CR11"
+pair = "CR12"
+slot = "CR13"
+lut_exp2 = "CR14"
+window = "CR15"
 
 [cases.default]
