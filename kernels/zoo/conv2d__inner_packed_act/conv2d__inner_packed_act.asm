@@ -70,6 +70,7 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
+ # The one-component taps use the finer grid of signed E1M6.
  SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
  {% for fast in [false, true] %}
  {% if fast %}direct_fast:
@@ -232,19 +233,7 @@
  mask_start:
  {% endif %}
  {% if dense %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
- {% if dense %}
- SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
- DEC LR15 {{ in0_d3 + 1 }} ;;
- {% for ky in [-1,0,1] %}
- {% for kx in [-1,0,1] %}
- {% if not (ky == -1 and kx == -1) %}INC LR1 1 ; INC LR15 {{ in0_d3 - 2 if kx == -1 else 1 }} ;;{% endif %}
- MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 {% if not (ky == 1 and kx == 1) %}; LD.MULT R0 LR10 {{ cr.masks }} ; INC LR10 1{% endif %} ;;
- {% endfor %}
- {% endfor %}
- INC LR1 1 ;;
- {% else %}
  {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
- {% endif %}
  ADD LR4 LR4 {{ cr.tiles }} ;;
  BLT.S LR4 LR14 gather ;;
 
@@ -282,11 +271,7 @@
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
- {% if dense and 1 <= ntaps // 128 <= 32 %}
- {% for p in range(ntaps // 128) %}
- {{ panel(128, 'full_' ~ p) }}
- {% endfor %}
- {% elif ntaps >= 128 %}
+ {% if ntaps >= 128 %}
  panels:
  {{ panel(128, 'full') }}
  INC LR1 1 ;;
