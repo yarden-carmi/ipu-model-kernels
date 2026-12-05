@@ -1,34 +1,32 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 CR0 ;;
-head_loop:
-    SET LR9 CR0 ; SET LR13 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ;;
-pair_loop:
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    ADD LR3 LR2 LR13 ;;
-channel_loop:
-    SET LR6 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    ADDB LRD6 LR8 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-    ADDBI LRD4 1 ; ADDB LRD6 {{ cr.width }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-    ADDBI LRD4 -1 ; ADD LR3 LR3 LR12 ; INC LR8 1 ; BLT.S LR8 {{ cr.width }}.H channel_loop ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_hi_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 {{ cr.fp_lo_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.nx_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 {{ cr.nx_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR9 1 ; ADDBI LRD4 2 ;;
-    BGE.S LR9 {{ cr.pairs }} next_head ;;
-    BGE.S LR4 CR0 pair_loop ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; INC LR13 1 ; B pair_loop ;;
-next_head:
-    SUB LR2 LR3 LR13 ; INC LR10 1 ; DEC LR11 1 ;;
-    BLT.S LR10 LR14 more_heads ;;
-    ADD LR2 LR2 LR15 ; SET LR10 CR0 ;;
-more_heads:
-    BGT.S LR11 CR0 head_loop ;;
+batch:
+    SET LR3 CR0 ; SET LR4 LR2 ; SET LR14 CR0 ;;
+sequence:
+    SET LR5 LR4 ; SET LR6 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ;;
+new_row:
+    SET LR7 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.EE LR3 CR0 0 LR8 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+feature:
+    MULT.EE LR3 {{ cr.coefficient }} 0 LR8 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; ADD LR5 LR5 {{ cr.blocks }} ; INC LR6 1 ; INC LR7 1 ;;
+    BEQ LR6 {{ cr.feature_count }} finish_row ;;
+    BEQ LR7 {{ cr.row_width }} finish_row ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD10 1 ; BEQ CR0 CR0 feature ;;
+finish_row:
+    BEQ LR6 {{ cr.feature_count }} last_row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    BEQ CR0 CR0 new_row ;;
+last_row:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    INC LR3 1 ; INC LR14 1 ;;
+    BGE.S LR14 {{ cr.in0_d1 }} next_batch ;;
+    BLT.S LR3 {{ cr.row_width }} sequence ;;
+    SET LR3 CR0 ; INC LR4 1 ;;
+    BEQ CR0 CR0 sequence ;;
+next_batch:
+    ADD LR2 LR2 {{ cr.batch_stride }} ; INC LR0 1 ;;
+    BLT.S LR0 {{ cr.in0_d0 }} batch ;;
     HALT ;;

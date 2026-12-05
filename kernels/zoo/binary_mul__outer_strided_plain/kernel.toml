@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e2"]
-
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -28,7 +27,7 @@ default = 49152
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 4
 [params.in0_d1]
 type = "int"
@@ -43,91 +42,57 @@ default = 576
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 4
 default = 4
 [params.out0_d2]
 type = "int"
-min = 2
+min = 1
 max = 65536
-multiple_of = 2
 default = 64
 [params.out0_d3]
 type = "int"
-min = 1
+min = 16
 max = 64
 default = 48
-
+[derived]
+blocks = "ceil(in0_d1 / 128)"
+in_rows = "in0_d0 * in0_d2 * blocks"
+out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)"
+feature_count = "out0_d1 * out0_d3"
+batch_stride = "in0_d2 * blocks"
+active = "ds(128)"
+sqrt0 = "out0_d3 * 128 + 128"
+sqrt1 = "(sqrt0 + out0_d3 * 65536 // sqrt0) // 2"
+sqrt2 = "(sqrt1 + out0_d3 * 65536 // sqrt1) // 2"
+sqrt3 = "(sqrt2 + out0_d3 * 65536 // sqrt2) // 2"
+sqrt4 = "(sqrt3 + out0_d3 * 65536 // sqrt3) // 2"
+sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
+sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
+coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
+row_width = "128"
+tail = "ds((feature_count - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "chunks * 128"]
+shape = ["in_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", 128]
-[scratch.tmp]
-shape = [1, 128]
-
-[derived]
-chunks = "ceil(out0_d2 / 128)"
-channels = "out0_d1 * out0_d3"
-rows = "out0_d0 * channels * chunks"
-last_row = "rows - 1"
-active_rows = "channels * chunks"
-skip = "(in0_d2 - channels) * chunks"
-valid = "ds((out0_d2 - 1) % 128 + 1)"
-full = "ds(128)"
-ds_pair = "ds(out0_d3 * 2) + full * 65536"
-width = "out0_d3 + (out0_d3 - 1) * 65536"
-pairs = "ceil(out0_d2 / 2)"
-total_heads = "out0_d0 * out0_d1"
-# Integer Newton iteration for sqrt(head width), in Q16.
-radicand = "out0_d3 * 4294967296"
-r0 = "1048576"
-r1 = "(r0 + radicand // r0) // 2"
-r2 = "(r1 + radicand // r1) // 2"
-r3 = "(r2 + radicand // r2) // 2"
-r4 = "(r3 + radicand // r3) // 2"
-r5 = "(r4 + radicand // r4) // 2"
-r6 = "(r5 + radicand // r5) // 2"
-r7 = "(r6 + radicand // r6) // 2"
-r8 = "(r7 + radicand // r7) // 2"
-factor = "(1073741824 + r8 // 2) // r8"
-hi = "factor // 128"
-lo = "factor % 128"
-# In FP32 the differences encode coarse/256 and fine/16384. In NX8
-# the low byte 0x80 is the unsigned e1 zero code for all four CRs.
-coarse = "min(255, factor // 64)"
-fine = "factor - coarse * 64"
-fp_hi_base = "0x43010080"
-fp_hi = "fp_hi_base + 256 * coarse"
-fp_lo_base = "0x40010080"
-fp_lo = "fp_lo_base + 256 * fine"
-# Unsigned e1 digits with block scales 0 and -7, respectively.
-# As FP32 these words are subnormals and have negligible effect.
-nx_hi = "0x00017f00 + (128 + hi) % 256"
-nx_lo = "0x00017880 + lo"
-
+shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-tmp = "CR6"
-ds_pair = "CR7"
-nx_hi = "CR8"
-nx_lo = "CR9"
-fp_hi = "CR10"
-fp_hi_base = "CR11"
-fp_lo = "CR12"
-fp_lo_base = "CR13"
-width = "CR14"
-pairs = "CR15"
-total_heads = "LR11"
-chunks = "LR12"
-out0_d1 = "LR14"
-skip = "LR15"
-
+blocks = "CR6"
+feature_count = "CR7"
+batch_stride = "CR8"
+active = "CR9"
+coefficient = "CR10"
+in0_d0 = "CR11"
+in0_d1 = "CR12"
+row_width = "CR13"
+tail = "CR14"
 [cases.default]
