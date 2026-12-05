@@ -80,7 +80,7 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
 
 [scratch.shifted]
-shape = ["k * (w / in0_d3) * in0_d3", 128]
+shape = ["w", 128]
 
 [derived]
 full = "ds(128) + 65536 * ds(in0_d3)"
