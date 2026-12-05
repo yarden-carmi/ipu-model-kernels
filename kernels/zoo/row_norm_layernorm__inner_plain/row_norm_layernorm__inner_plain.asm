@@ -79,7 +79,7 @@ row_loop:
  {% if channels > 256 %}
  {% if false %}
   MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR0 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-   {% elif false %}
+   {% elif channels == 768 %}
   {% for chunk in range(4) %}
   MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR0 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
   {% endfor %}
@@ -129,7 +129,7 @@ sum_done:
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
   {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7{% if not loop.last %} ; INC LR9 2 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% else %} ; SET LR9 LR15 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
  {% endfor %}{% else %}
-   {% if false %}{% for chunk in range(6) %}
+   {% if channels == 768 %}{% for chunk in range(6) %}
    {% if loop.first %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
    {{ scalar(first=true,fmt=iq) }} ; INC LR7 2 ;;
   {% for slot in slots %}
@@ -167,7 +167,8 @@ sum_done:
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
    MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0 ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
  {% endfor %}{% else %}
-  {% if false %}{% for chunk in range(6) %}
+  {% if channels == 768 %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+  {% for chunk in range(6) %}
    {# Retain the leading piece for both cross terms, and square the residual in place. #}
    MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
@@ -259,7 +260,6 @@ sum_done:
   {% if (channels + 127) // 128 <= 6 %}{% for chunk in range((channels + 127) // 128) %}{{ output_body(chunk) }}{% endfor %}{% else %}{{ output_body() }}{% endif %}
  row_next:
  ADD LR2 LR6 CR1 ;;
- B tile_check ;;
 tile_check:
  {# LR13 is the first input row in this tile. #}
  SET LR9 {{ cr.K }} ;;
