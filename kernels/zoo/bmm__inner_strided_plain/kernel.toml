@@ -25,13 +25,19 @@ range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [scratch.trans]
-shape = ["b*k", "ceil(m/128)*128"]
+shape = ["b*k + (1-min(1, (k-32)*(k-32) + m%128))*b*k", "ceil(m/128)*128"]
 [derived]
 dsfull = "ds(128) + ds((m-1)%128+1)*65536"
 arows = "ceil(in0_d2/128)"
 brows = "ceil(in1_d2/128)"
 mc = "ceil(m/128)"
 total = "b*k"
+transrows = "total*mc"
+mtail = "m%128"
+seq_lo = "50462976"
+seq_hi = "117835012"
+stride_lo = "807407616"
+stride_hi = "1885360192"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -49,6 +55,12 @@ mc = "CR14"
 trans = "CR15"
 total = "LR11"
 brows = "CR9"
+transrows = "LR14"
+mtail = "LR15"
+seq_lo = "LR6"
+seq_hi = "LR7"
+stride_lo = "LR12"
+stride_hi = "LR13"
 [golden]
 tolerance = { e2 = "EXACT", e3 = "EXACT", e4 = "EXACT" }
 [cases.default]
