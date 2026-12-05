@@ -28,30 +28,24 @@ multiple_of = 8
 default = 16
 [params.w]
 type = "int"
-min = 8
-max = 128
-multiple_of = 8
+choices = [8, 16, 32, 64, 128]
 default = 16
 [params.kh]
 type = "int"
-min = 1
-max = 3
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 3
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 1
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
-min = 1
-max = 32
-default = 2
+choices = [1, 2]
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -70,9 +64,7 @@ multiple_of = 8
 default = 16
 [params.in0_d3]
 type = "int"
-min = 8
-max = 128
-multiple_of = 8
+choices = [8, 16, 32, 64, 128]
 default = 16
 [params.out0_d0]
 type = "int"
@@ -86,33 +78,43 @@ max = 1024
 default = 384
 [params.out0_d2]
 type = "int"
-min = 1
-max = 514
-default = 8
+min = 8
+max = 512
+multiple_of = 8
+default = 16
 [params.out0_d3]
 type = "int"
-min = 1
-max = 130
-default = 8
+choices = [8, 16, 32, 64, 128]
+default = 16
 
 [derived]
-blocks = "ceil(out0_d1 / 128)"
-plane = "in0_d2 / 8 * ceil(8 * in0_d3 / 128)"
-full = "ds(128)"
-tail = "ds(out0_d1 - (blocks - 1) * 128)"
-ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
-input_hw = "in0_d3 + 65536 * in0_d2"
-skip_y = "kw * in0_d1"
-pairs_last = "in0_d1 / 2 - 1"
+pack = "min(8, 128 // in0_d3)"
+input_rows = "ceil(in0_d2 / pack) * in0_d1"
+tiles = "ceil(out0_d2 / min(8, 128 // out0_d3))"
+plane = "ceil(in0_d2 / pack)"
+last = "tiles - 1"
+tiny = "max(stride - 1, min(1, max(0, 9 - in0_d3)))"
+spatial = "ds(out0_d3 * min(8, 128 // out0_d3)) * tiny + ds(in0_d3, pack) * (1 - tiny) + 65536 * ds(in0_d3, pack)"
+patch_rows = "in0_d1 * (3 + 6 * tiny)"
+cap = "42 + 86 * tiny"
+direct = "min(1, in0_d3 // 64) * (2 - stride)"
+weight_rows = "1 - direct + ceil(patch_rows / cap)"
+counts = "out0_d1 + 65536 * (patch_rows // cap)"
+maps = "50462976 * (2 - stride - direct) + plane * (stride - 1) + direct * (4294901760 + (in0_d1 - 1) // 14)"
+panel_bounds = "124 + 2 * tiny - 9 * direct + 65536 * (((patch_rows % cap * (3 - 2 * tiny) - 2) * (1 - direct) + (9 * ((in0_d1 - 1) % 14) - 2) * direct) % 65536)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * plane", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["blocks", "1 + kh * kw * in0_d1", 128]
+shape = ["out0_d1 * weight_rows + direct", 128]
 range = [-1, 1]
+[inputs.zero]
+shape = [1, 128]
+[scratch.patches]
+shape = ["patch_rows + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
+shape = ["out0_d1 * ceil(out0_d2 / min(8, 128 // out0_d3))", 128]
 
 [abi]
 in0 = "CR2"
@@ -121,14 +123,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 in0_d1 = "CR7"
-blocks = "CR8"
-plane = "CR9"
-full = "CR10"
-tail = "CR11"
-ends = "CR12"
-input_hw = "CR13"
-skip_y = "CR14"
-pairs_last = "CR15"
+patches = "CR8"
+zero = "CR9"
+spatial = "CR10"
+counts = "CR11"
+last = "CR12"
+tiles = "CR13"
+maps = "CR14"
+panel_bounds = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
