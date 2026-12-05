@@ -178,15 +178,13 @@ tile_next:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
   {% if in0_d0 == 1 %}
-  INC LR10 {{ ([128, channels - chunk * 128] | min) // 2 - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   INC LR10 {{ ([128, channels - chunk * 128] | min) // 2 - 2 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
   gather_whole_{{ b }}_{{ chunk }}:
   {% for part in range(2) %}
-  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ; LD.MULT R0 LR4 {{ cr.in0 }}{% if loop.last %} ; DEC LR10 1{% endif %} ;;
-  ADDBI LRD2 1{% if loop.last %} ; BNE LR10 CR0 gather_whole_{{ b }}_{{ chunk }}{% endif %} ;;
+   MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADDBI LRD2 1{% if loop.last %} ; DEC LR10 1 ; BNE LR10 CR0 gather_whole_{{ b }}_{{ chunk }}{% endif %} ;;
   {% endfor %}
-  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  ADDBI LRD2 1 ;;
-  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ;;
+   MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ (in0_d1 + 127) // 128 }} ; ADDBI LRD2 1 ;;
   {% elif in0_d0 == 4 and in0_d1 == 64 and in0_d2 == 192 and channels == 192 %}
  {# Each batch has 96 data rows followed by 288 packed padding rows. #}
  {% if chunk == 0 %}SET LR4 LR8 ; SET LR13 CR0 ;; INC LR13 48 ;;{% endif %}
