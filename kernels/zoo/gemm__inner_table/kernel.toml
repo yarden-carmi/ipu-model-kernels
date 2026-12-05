@@ -16,7 +16,7 @@ default = 2048
 type = "int"
 min = 1
 max = 65535
-default = 32
+default = 64
 [params.bias]
 type = "bool"
 default = true
@@ -33,7 +33,7 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 32
+default = 64
 [params.in0_d2]
 type = "int"
 min = 128
@@ -49,7 +49,7 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 32
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
@@ -61,7 +61,6 @@ kblocks = "k // 128"
 tiles = "ceil(n / 128)"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
-blockend = "126"
 [inputs.in0]
 shape = ["rows * kblocks", 128]
 range = [-2, 2]

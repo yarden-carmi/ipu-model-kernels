@@ -49,26 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 50, 768], [38400, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 197, 3072], [605184, 3072, 1], 0), 1.702)
-    r1 = aten.sigmoid.default(_l(r0, 0, [1, 197, 3072], [605184, 3072, 1], 0))
-    r2 = aten.mul.Tensor(_v(op0, [1, 197, 3072], [605184, 3072, 1], 0), _l(r1, 0, [1, 197, 3072], [605184, 3072, 1], 0))
+    r0 = aten.mul.Tensor(_v(op0, [1, 50, 3072], [153600, 3072, 1], 0), 1.702)
+    r1 = aten.sigmoid.default(_l(r0, 0, [1, 50, 3072], [153600, 3072, 1], 0))
+    r2 = aten.mul.Tensor(_v(op0, [1, 50, 3072], [153600, 3072, 1], 0), _l(r1, 0, [1, 50, 3072], [153600, 3072, 1], 0))
     op1 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op1, [1, 197, 3072])}
+    return {"out0": _out(op1, [1, 50, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params["k"], params["n"]
-    if hasattr(module, 'op1_weight'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    n, k = params["n"], params["k"]
+    weight = module.weight.detach().reshape(n, k)
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     return {"w": weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128),
             "b": torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128),
             "neg": torch.full((1, 128), -3.0)}

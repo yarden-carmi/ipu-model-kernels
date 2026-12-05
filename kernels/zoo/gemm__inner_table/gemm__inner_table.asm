@@ -9,17 +9,17 @@ row:
     SET LR5 CR0 ; SET LR8 CR0 ; SET LR7 {{ cr.tiles }} ;;
     DEC LR5 1 ; DEC LR8 1 ;;
 tile:
-    SUB LR4 LR10 CR1 ; SET LR6 {{ cr.kblocks }} ;;
+    SUB LR4 LR10 CR1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-block:
+{% for block in range(k // 128) %}
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR3 CR0 ;;
     DEC LR3 1 ;;
     LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ;;
-tap:
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; BLT.S LR3 LR15 tap ;;
+tap_{{ block }}:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; BLT.S LR3 LR15 tap_{{ block }} ;;
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
-    DEC LR6 1 ; BNE LR6 CR1 block ;;
+{% endfor %}
     SET LR9 CR0 ; SET LR14 CR1 ;;
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR9 ;;
     ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_tmp }}.L {{ cr.tmp }} LR14 ;;
