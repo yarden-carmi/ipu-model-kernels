@@ -49,39 +49,47 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 256, 128], [32768, 128, 1], 0), 0.5)
+    r1 = aten.pow.Tensor_Scalar(_v(op0, [1, 256, 128], [32768, 128, 1], 0), 3.0)
+    r2 = aten.mul.Tensor(_l(r1, 0, [1, 256, 128], [32768, 128, 1], 0), 0.044715)
+    r3 = aten.add.Tensor(_v(op0, [1, 256, 128], [32768, 128, 1], 0), _l(r2, 0, [1, 256, 128], [32768, 128, 1], 0))
+    r4 = aten.mul.Tensor(_l(r3, 0, [1, 256, 128], [32768, 128, 1], 0), 0.7978845608028654)
+    r5 = aten.tanh.default(_l(r4, 0, [1, 256, 128], [32768, 128, 1], 0))
+    r6 = aten.add.Tensor(_l(r5, 0, [1, 256, 128], [32768, 128, 1], 0), 1.0)
+    r7 = aten.mul.Tensor(_l(r0, 0, [1, 256, 128], [32768, 128, 1], 0), _l(r6, 0, [1, 256, 128], [32768, 128, 1], 0))
+    op1 = _pick(r7, 0)  # step 0
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 128], [32768, 128, 1], 0), [128], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 256, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params["k"], params["n"]
-    if hasattr(module, 'op1_weight'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    n, k = params['s0_n'], params['s0_k']
+    w = module.op0_weight.detach().reshape(n, k)
+    b = module.op0_bias.detach().reshape(n) if params['s0_bias'] else w.new_zeros(n)
+    pad = (-n) % 128
+    coeff = torch.nn.functional.pad(torch.cat((b[:, None], w), dim=1), (0, 0, 0, pad))
+    coeff = coeff.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()
+
     def split(rows):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        coarse = torch.round(rows / step) * step
-        residual = rows - coarse
-        _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        middle = torch.round(residual / step) * step
-        return torch.stack((coarse, middle, residual - middle), dim=-2).reshape(-1, 128)
-    return {"w": split(weight.reshape(-1, 128, k).transpose(1, 2).contiguous()),
-            "b": split(torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)),
-            "three": torch.full((1, 128), -3.0)}
+        parts = []
+        for _ in range(2):
+            peak = rows.abs().amax(dim=-1, keepdim=True).clamp_min(1e-35)
+            step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
+            part = torch.round(rows / step) * step
+            parts.append(part)
+            rows = rows - part
+        return torch.stack([*parts, rows], dim=1)
+
+    gamma, beta = [split(torch.nn.functional.pad(t.detach().reshape(n), (0, pad)).reshape(-1, 128))
+                   for t in (module.op2_weight, module.op2_bias)]
+    reciprocal = split(w.new_full((1, 128), 1 / params['s1_channels'])).reshape(3, 128)
+    if 4096 % params['s1_channels'] == 0:
+        reciprocal = reciprocal[:1]
+    eps = w.new_full((1, 128), params['s1_eps'])
+    affine = torch.cat((gamma, beta), dim=1).reshape(-1, 128)
+    return {'coeff': coeff, 'norm': torch.cat((reciprocal, eps, affine))}
