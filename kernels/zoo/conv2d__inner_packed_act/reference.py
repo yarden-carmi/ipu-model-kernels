@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 8, 224, 224], [401408, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 32, 32])}
+    return {"out0": _out(op1, [1, 8, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -65,12 +65,15 @@ def fold(module, **params):
         pack = 1
     chunks = (width + 127) // 128
     dense = pack > 1 and pack * width == 128
+    wide = width > 128 and width % 32 == 0 and height % 4 == 0
+    if wide:
+        chunks = 4 * width // 128
     w = module.weight.detach().double()
     indices = []
     masks = [w.new_zeros(128)]
     lanes = torch.arange(128)
     for chunk in range(chunks):
-        x = lanes % width if chunks == 1 else lanes + 128 * chunk
+        x = (lanes + 128 * chunk) % width if wide else (lanes % width if chunks == 1 else lanes + 128 * chunk)
         active = lanes < pack * width if chunks == 1 else x < width
         for ky in (-1, 0, 1):
             for kx in (-1, 0, 1):
@@ -80,7 +83,7 @@ def fold(module, **params):
                 else:
                     local = (lanes + kx >= 0) & (lanes + kx < 128)
                 spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
-                if dense:
+                if dense or wide:
                     local = torch.ones_like(horizontal)
                     spill = False
                 keep = horizontal & local
@@ -106,5 +109,5 @@ def fold(module, **params):
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
+    weights = torch.cat((split(bias), panels if dense or wide else split(panels)), dim=1)
     return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}

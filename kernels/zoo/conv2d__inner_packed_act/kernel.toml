@@ -91,14 +91,16 @@ default = 64
 
 [derived]
 candidate = "max(1, 128 // in0_d3)"
-pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
+wide = "min(1, in0_d3 // 129) * (1 - min(1, in0_d3 % 32 + in0_d2 % 4))"
+pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate)) + 3 * wide"
 chunks = "ceil(in0_d3 / 128)"
-tiles = "in0_d2 // pack * chunks"
+phases = "chunks * (1 - wide) + wide * (4 * in0_d3 // 128)"
+tiles = "in0_d2 // pack * phases"
 input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - wide)"
 partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
-parts = "2 - dense"
+taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense) * (1 - wide)) * cin"
+parts = "2 - dense - wide"
 weight_rows = "cout * (2 + parts * ceil(taps / 128))"
 full = "ds(128)"
 tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
@@ -111,7 +113,7 @@ range = [-1, 1]
 shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["1 + chunks * (taps // cin)", 128]
+shape = ["1 + phases * (taps // cin)", 128]
 range = [0, 1]
 [scratch.patches]
 shape = ["taps", 128]

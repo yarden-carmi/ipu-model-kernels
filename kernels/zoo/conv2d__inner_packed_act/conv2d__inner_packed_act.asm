@@ -1,10 +1,11 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set chunks = (in0_d3 + 127) // 128 %}
+{% set wide = in0_d3 > 128 and in0_d3 % 32 == 0 and in0_d2 % 4 == 0 %}
 {% set candidate = [1, 128 // in0_d3]|max %}
 {% set pack = candidate if in0_d2 % candidate == 0 else 1 %}
 {% set dense = pack > 1 and pack * in0_d3 == 128 %}
-{% set ntaps = (15 if not dense and (pack > 1 or chunks == 2) else 9) * cin %}
+{% set ntaps = (15 if not wide and not dense and (pack > 1 or chunks == 2) else 9) * cin %}
 
 {# The cyclic window is [previous, current, next]. Missing rows are zero. #}
 {% macro neighbors(tag) %}
@@ -27,6 +28,29 @@
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
  INC LR1 1 ;;
+{% endmacro %}
+
+{# Wide planes are contiguous, with a group of four scanlines aligned
+   to physical rows. Resolve each vertical displacement into a physical
+   row displacement and a cyclic lane displacement. #}
+{% macro wide_gather(ky) %}
+ {% set shift = ky * in0_d3 %}
+ {% set row = (shift + 64) // 128 %}
+ {% set lane = shift - 128 * row %}
+ {% for slot, offset in [(0,-1),(1,0),(2,1)] %}
+ {% if offset == 0 or (offset < 0 and lane <= 0) or (offset > 0 and lane >= 0) %}
+ SET LR8 LR5 ; SET LR9 LR4 ;;
+ {% set step = row + offset %}
+ {% if step %}{{ 'INC' if step > 0 else 'DEC' }} LR8 {{ step|abs }} ; {{ 'INC' if step > 0 else 'DEC' }} LR9 {{ step|abs }} ;;{% endif %}
+ BLT.S LR8 CR0 wide_zero_{{ ky+1 }}_{{ slot }} ;;
+ BGE.S LR8 {{ cr.tiles }} wide_zero_{{ ky+1 }}_{{ slot }} ;;
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} {{ ['LR0','LR11','LR12'][slot] }} ; B wide_loaded_{{ ky+1 }}_{{ slot }} ;;
+ wide_zero_{{ ky+1 }}_{{ slot }}:
+ LD.MULT.CYCLIC LR0 {{ cr.masks }} {{ ['LR0','LR11','LR12'][slot] }} ;;
+ wide_loaded_{{ ky+1 }}_{{ slot }}:
+ {% endif %}
+ {% endfor %}
+ {% for kx in [-1,0,1] %}{{ sample(lane+kx) }}{% endfor %}
 {% endmacro %}
 
 {% macro patches(ky) %}
@@ -72,7 +96,7 @@
 {# Each panel is stored as two residual components. Rewind the patch
    pointer between components, never rounding the accumulated output. #}
 {% macro panel(n, tag) %}
- {% if not dense %}SET LR10 LR4 ; SET LR14 CR0 ;;
+ {% if not dense and not wide %}SET LR10 LR4 ; SET LR14 CR0 ;;
  part_{{ tag }}:
  SET LR4 LR10 ; SET LR7 CR0 ;;
  {% else %}SET LR7 CR0 ;;{% endif %}
@@ -83,7 +107,7 @@
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; BLT.S LR7 {{ 'LR8' if n == 128 else 'LR9' }} mac_{{ tag }} ;;
  {% endif %}
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
- {% if not dense %}INC LR14 1 ;;
+ {% if not dense and not wide %}INC LR14 1 ;;
  BLT.S LR14 {{ cr.parts }} part_{{ tag }} ;;{% endif %}
 {% endmacro %}
 
@@ -120,13 +144,15 @@
  gather:
  SET LR10 CR0 ;;
  INC LR10 1 ;;
- {% if chunks == 2 %}
+ {% if wide %}
+ ADD LR10 LR10 LR13 ;;
+ {% elif chunks == 2 %}
  BEQ LR13 CR0 mask_start ;;
  INC LR10 15 ;;
  mask_start:
  {% endif %}
  {% if pack > 1 %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
- {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
+ {% for ky in [-1,0,1] %}{{ wide_gather(ky) if wide else patches(ky) }}{% endfor %}
  ADD LR4 LR4 {{ cr.tiles }} ;;
  BLT.S LR4 LR14 gather ;;
  {% endif %}
@@ -149,11 +175,11 @@
  BLT.S LR1 {{ cr.panels }} panels ;;
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
- {% if chunks == 2 %}
+ {% if chunks == 2 and not wide %}
  BEQ LR13 CR0 store_full ;;
  {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 %}
+ ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if dense or wide else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+ {% if chunks == 2 and not wide %}
  B stored ;;
  store_full:
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
@@ -163,7 +189,13 @@
  BLT.S LR5 {{ cr.weight_rows }} channel ;;
  SET LR5 LR2 ;;
  INC LR5 1 ; INC LR3 1 ;;
- {% if chunks == 2 %}
+ {% if wide %}
+ SET LR8 CR0 ; INC LR13 9 ;;
+ INC LR8 {{ 9 * (4 * in0_d3 // 128) }} ;;
+ BLT.S LR13 LR8 wide_next_tile ;;
+ SET LR13 CR0 ;;
+ wide_next_tile:
+ {% elif chunks == 2 %}
  BEQ LR13 CR0 first_chunk ;;
  SET LR13 CR0 ;;
  B next_tile ;;
