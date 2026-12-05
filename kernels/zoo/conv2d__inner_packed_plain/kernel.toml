@@ -5,31 +5,31 @@ formats = ["e1", "e2"]
 [params.bias]
 type = "bool"
 default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 64
 [params.cout]
 type = "int"
 min = 1
 max = 1024
-default = 384
-[params.groups]
-type = "int"
-min = 1
-max = 1
-default = 1
+default = 64
 [params.h]
 type = "int"
-min = 8
+min = 2
 max = 512
-multiple_of = 8
-default = 16
+multiple_of = 2
+default = 56
 [params.w]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 16
+min = 1
+max = 128
+default = 56
 [params.kh]
 type = "int"
 choices = [3]
@@ -48,91 +48,90 @@ choices = [1, 2]
 default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 64
 [params.in0_d2]
 type = "int"
-min = 8
+min = 2
 max = 512
-multiple_of = 8
-default = 16
+multiple_of = 2
+default = 56
 [params.in0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 16
+min = 1
+max = 128
+default = 56
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 1024
-default = 384
+default = 64
 [params.out0_d2]
 type = "int"
-min = 8
+min = 2
 max = 512
-multiple_of = 8
-default = 16
+multiple_of = 2
+default = 56
 [params.out0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 16
+min = 1
+max = 128
+default = 56
 
 [derived]
-pack = "min(8, 128 // in0_d3)"
-input_rows = "ceil(in0_d2 / pack) * in0_d1"
-tiles = "ceil(out0_d2 / min(8, 128 // out0_d3))"
-plane = "ceil(in0_d2 / pack)"
+tiles = "out0_d2 // min(2, 128 // out0_d3)"
 last = "tiles - 1"
-tiny = "max(stride - 1, min(1, max(0, 9 - in0_d3)))"
-spatial = "ds(out0_d3 * min(8, 128 // out0_d3)) * tiny + ds(in0_d3, pack) * (1 - tiny) + 65536 * ds(in0_d3, pack)"
-patch_rows = "in0_d1 * (3 + 6 * tiny)"
-cap = "42 + 86 * tiny"
-direct = "min(1, in0_d3 // 64) * (2 - stride)"
-weight_rows = "1 - direct + ceil(patch_rows / cap)"
-counts = "out0_d1 + 65536 * (patch_rows // cap)"
-maps = "50462976 * (2 - stride - direct) + plane * (stride - 1) + direct * (4294901760 + (in0_d1 - 1) // 14)"
-panel_bounds = "124 + 2 * tiny - 9 * direct + 65536 * (((patch_rows % cap * (3 - 2 * tiny) - 2) * (1 - direct) + (9 * ((in0_d1 - 1) % 14) - 2) * direct) % 65536)"
+input_rows = "in0_d0 * in0_d1 * (in0_d2 // min(2, 128 // in0_d3))"
+output_rows = "out0_d0 * out0_d1 * (out0_d2 // min(2, 128 // out0_d3))"
+tap_count = "9 * cin"
+patch_rows = "2 * tap_count + 1"
+panels = "tap_count // 128"
+direct = "min(1, in0_d3 // 64)"
+weight_rows = "(1 - direct) * cout * (1 + 2 * ceil(tap_count / 128)) + direct * (cout * ceil(tap_count / 126) + 1)"
+counts = "(1 - direct) * weight_rows + direct * out0_d1"
+full = "(1 - direct) * (ds(128) + (stride - 1) * 65536 * ds(16)) + direct * (115 + 65536 * ((9 * ((in0_d1 - 1) % 14) - 2) % 65536))"
+reshape_seed = "50462976"
+width = "(1 - direct) * ((2 - stride) * ds(min(128, 2 * in0_d3)) + (stride - 1) * ds(16, 8)) + direct * ds(out0_d3, 2 - in0_d3 // 128)"
+stream_panels = "(1 - direct) * panels + direct * (4294901760 + (in0_d1 - 1) // 14)"
 
 [inputs.in0]
 shape = ["input_rows", 128]
-range = [-2, 2]
-[inputs.weights]
-shape = ["out0_d1 * weight_rows + direct", 128]
 range = [-1, 1]
-[inputs.zero]
-shape = [1, 128]
+[inputs.weights]
+shape = ["weight_rows", 128]
+range = [-1, 1]
+[inputs.masks]
+shape = [20, 128]
+range = [0, 1]
 [scratch.patches]
-shape = ["patch_rows + 1", 128]
+shape = ["patch_rows", 128]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 / min(8, 128 // out0_d3))", 128]
+shape = ["output_rows", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-in0_d1 = "CR7"
-patches = "CR8"
-zero = "CR9"
-spatial = "CR10"
-counts = "CR11"
-last = "CR12"
-tiles = "CR13"
-maps = "CR14"
-panel_bounds = "CR15"
-
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+out0 = "CR3"
+weights = "CR4"
+masks = "CR5"
+patches = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+width = "CR10"
+in0_d1 = "CR11"
+counts = "CR12"
+last = "CR13"
+tiles = "CR14"
+stream_panels = "CR15"
+reshape_seed = "LR9"
 
 [cases.default]

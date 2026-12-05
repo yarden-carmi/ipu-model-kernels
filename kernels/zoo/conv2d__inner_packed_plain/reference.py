@@ -56,31 +56,41 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = module.weight
-    cout, cin, kh, kw = weight.shape
-    seed = weight.new_zeros((cout, 1, 128))
-    if params.get("bias"):
-        seed[:, 0] = module.bias.reshape(-1, 1)
-    if params["in0_d3"] == 8 or params["stride"] == 2:
-        taps = weight.reshape(cout, -1)
-        cap = 128
-    elif params["in0_d3"] >= 64:
-        taps = weight[:, :, [0, 2, 1], :].reshape(cout, -1)
-        cap = 126
-    else:
-        taps = weight.permute(0, 2, 1, 3).reshape(cout, -1)
-        cap = 126
-    rows = [torch.nn.functional.pad(p, (0, 128 - p.shape[1]))
-            for p in taps.split(cap, dim=1)]
-    if params["in0_d3"] >= 64 and params["stride"] == 1:
-        # Keep the seed in a spare lane of the first 126-tap panel.
-        rows[0][:, 127] = seed[:, 0, 0]
-        packed = torch.stack(rows, dim=1)
-    else:
-        packed = torch.cat((seed, torch.stack(rows, dim=1)), dim=1)
-    packed = packed.reshape(-1, 128)
-    if params["in0_d3"] >= 64 and params["stride"] == 1:
-        # The output store fetches the first panel of the next channel.
+    """Fuse inference batch norm and panelize each filter in channel/tap order."""
+    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).double()
+    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+    bias = bias.double() if params["bias"] and bias is not None else weight.new_zeros(weight.shape[0])
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    if params["in0_d3"] >= 64:
+        taps = weight[:, :, [0, 2, 1], :].reshape(weight.shape[0], -1)
+        parts = [torch.nn.functional.pad(p, (0, 128 - p.shape[1]))
+                 for p in taps.split(126, dim=1)]
+        parts[0][:, 127] = bias
+        packed = torch.stack(parts, dim=1).reshape(-1, 128)
         packed = torch.cat((packed, weight.new_zeros((1, 128))))
-    return {"weights": packed,
-            "zero": weight.new_zeros((1, 128))}
+        return {"weights": packed, "masks": weight.new_zeros((20, 128))}
+    taps = weight.flatten(1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(weight.shape[0], -1, 128)
+    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.double() - 6)
+    high = (panels / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, panels - high), dim=2).flatten(1, 2)
+    width = params["out0_d3"]
+    bias_row = weight.new_zeros((weight.shape[0], 1, 128))
+    bias_row[:, :, :2 * width] = bias[:, None, None]
+    if width <= 16 and width % 8 == 0:
+        bias_row[:, :, 32:32 + 2 * width] = bias[:, None, None]
+    rows = torch.cat((bias_row, digits), dim=1)
+    x = torch.arange(width, device=weight.device)
+    masks = weight.new_zeros((20, 128))
+    for kx in range(3):
+        valid = (x + kx - 1 >= 0) & (x + kx - 1 < params["in0_d3"])
+        masks[1 + kx, :2 * width] = valid.repeat(2)
+        masks[4 + kx, :width] = valid
+        masks[7 + kx, width:2 * width] = valid
+    if width <= 16 and width % 8 == 0:
+        masks[10:, 96:96 + 2 * width] = masks[:10, :2 * width]
+    return {"weights": rows.reshape(-1, 128), "masks": masks}
