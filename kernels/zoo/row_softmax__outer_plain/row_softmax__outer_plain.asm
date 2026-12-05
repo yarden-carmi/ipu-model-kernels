@@ -62,9 +62,9 @@ count_{{ slot }}:
 {# Combine staggered exp2 quantizations in a wide accumulator. Phase zero
    arrives prefetched. The final speculative preload lands on the already
    initialized first row of phase one, inside the roots buffer. #}
-{% macro weights(ds,first=false,loop_tag=none) %}
+{% macro weights(ds,first=false,loop_tag=none,save=false) %}
 {% for phase in range(4) %}
-    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; ADD LR6 {{ 'LR5' if loop.first else 'LR6' }} LR15{% elif loop_tag %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ loop_tag }}{% endif %}{% if loop.first %} ; INC LR5 1{% endif %} ;;
+    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if loop.last and save %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; ADD LR6 {{ 'LR5' if loop.first else 'LR6' }} LR15{% elif loop_tag %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ loop_tag }}{% endif %}{% if loop.first %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -142,8 +142,7 @@ count_{{ slot }}:
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR12 ;;
     SUB LR4 LR2 {{ cr.KP }}.H ; SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
 {{ tag }}_out:
-{{ weights(ds,true) }}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
+{{ weights(ds,true,save=true) }}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
