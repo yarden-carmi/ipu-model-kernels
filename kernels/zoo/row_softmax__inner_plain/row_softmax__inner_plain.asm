@@ -65,12 +65,15 @@ dispatch_single:
 {% endmacro %}
 
 {# Batch two-chunk rows so both lookup tables are amortized across rows. #}
+{% set batch_rows = 32 %}
+{% set batch_chunks = 2 * batch_rows %}
+{% set exp_unroll = 8 %}
 batch_partial_start:
     SET LR9 CR0 ; SET LR5 CR0 ; DEC LR4 1 ;;
-    INC LR9 60 ; INC LR5 57 ;;
+    INC LR9 {{ batch_chunks }} ; INC LR5 {{ batch_chunks - 3 }} ;;
     BLT.S {{ cr.M }} LR9 batch_partial_fallback ;;
     SET LR9 {{ cr.M }} ;;
-    DEC LR9 58 ;;
+    DEC LR9 {{ batch_chunks - 2 }} ;;
 batch_partial_batch:
 {{ lut(cr.lut_exp2, open=true) }}
     SET LR0 CR0 ;;
@@ -78,7 +81,7 @@ batch_partial_batch:
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ;;
     SET LR3 CR0 ; SET LR1 CR1 ; SET LR0 CR0 ;;
     SET LR15 CR0 ; SET LR7 CR0 ;;
-    INC LR7 4 ;;
+    INC LR7 {{ batch_rows // exp_unroll - 2 }} ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ; DEC LR3 1 ;;
 {% macro batch_partial_exp(next_row, branch=false) %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R1 LR12 {{ cr.in0 }} ;;
@@ -91,8 +94,8 @@ batch_partial_batch:
 {% endfor %}
 {% endmacro %}
 batch_partial_exp_loop:
-{% for i in range(5) %}{{ batch_partial_exp(true, loop.last) }}{% endfor %}
-{% for i in range(5) %}{{ batch_partial_exp(not loop.last) }}{% endfor %}
+{% for i in range(exp_unroll) %}{{ batch_partial_exp(true, loop.last) }}{% endfor %}
+{% for i in range(exp_unroll) %}{{ batch_partial_exp(not loop.last) }}{% endfor %}
 {{ lut(cr.lut_reciprocal) }}
     SET LR3 CR0 ;;
     DEC LR3 1 ;;
@@ -122,7 +125,7 @@ batch_partial_norm_loop:
     MULT.RC.VV LR13 R0 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ; BLT.S LR3 LR5 batch_partial_norm_loop ;;
     BLT.S LR2 LR9 batch_partial_batch ;;
     BEQ LR2 {{ cr.M }} batch_partial_done ; SET LR2 {{ cr.M }} ; SET LR4 {{ cr.M }} ;;
-    DEC LR2 60 ; DEC LR4 61 ; B batch_partial_batch ;;
+    DEC LR2 {{ batch_chunks }} ; DEC LR4 {{ batch_chunks + 1 }} ; B batch_partial_batch ;;
 batch_partial_fallback:
     B generic_row ;;
 batch_partial_done:
@@ -284,7 +287,7 @@ pair_cube_coeff:
 
 single_start:
     SET LR9 {{ cr.M }} ; SET LR1 CR1 ; DEC LR4 1 ;;
-    DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
+    DEC LR9 1 ; BEQ LR9 CR0 single_last ;;
 {% macro single_max(extra='') %}
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
 {% endmacro %}
