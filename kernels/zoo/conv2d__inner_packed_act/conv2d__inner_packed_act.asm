@@ -12,10 +12,11 @@
    with both coefficient components resident in R0/R1. #}
  {% macro direct_taps(p, repeat, more, fast) %}
  {% for k in range(9) %}
+ {% set skip = [0,2,4,6] if cout == 16 else [0,6] %}
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
-  MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in [0,6] %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %}{% if not fast or k not in [0,6] %} ;;
+  MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %}{% if not fast or k not in skip %} ;;
   MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
  {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}

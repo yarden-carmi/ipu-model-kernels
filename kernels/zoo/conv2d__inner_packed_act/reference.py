@@ -118,7 +118,7 @@ def fold(module, **params):
             part = (rows / step).round().clamp(-32, 32) * step
             if high_precision:
                 pos = torch.arange(128, device=rows.device) % 9
-                skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
+                skip = ((pos == 0) | (pos == 6) | (((pos == 2) | (pos == 4)) & (w.shape[0] == 16))).reshape(1, 1, 128)
                 _, re = torch.frexp(rows.abs())
                 scale = e - 1
                 exponent = torch.maximum(re - 1, scale - 2)
