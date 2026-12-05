@@ -68,7 +68,7 @@ pack = "max(1, 128 // in0_d3)"
 pitch = "ceil(in0_d2 / pack)"
 batch_pitch = "in0_d1 * pitch"
 chunks = "ceil(k / 128)"
-limit = "min(k, 128) - 1"
+limit = "min(k, 128) - 2"
 full = "ds(in0_d3 * min(pack, in0_d2))"
 batches = "out0_d0"
 [inputs.in0]

@@ -1,6 +1,5 @@
 {% macro mac(s, a='ADD') %}MULT.RC.VE LR0 {{ s }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ a }}{% endmacro %}
 {% if k <= 32 and in0_d2 > 128 // in0_d3 %}
-{# Keep both bias rows and both weight rows resident across the spatial strips. #}
 {% macro coeff(reg) %}LD.MULT {{ reg }} LR11 {{ cr.coeff }} ; INC LR11 1{% endmacro %}
 {% macro bias(slot, mode) %}MULT.RC.VE {{ slot }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ mode }}{% endmacro %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR15 {{ cr.batches }} ;;
@@ -51,13 +50,14 @@ chunk:
     {{ mac('LR10') }} {% if i %}; INC LR10 1{% endif %} {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }}{% endif %} ;;
 {% endfor %}
 {% else %}
+    DEC LR2 1 ; DEC LR10 1 ;;
 reduce:
-    {{ mac('LR2') }} ;;
-    {{ mac('LR10') }} ; BLT.S LR2 LR7 next ;;
+    {{ mac('LR2') }} ; INC LR2 1 ; INC LR10 1 ;;
+    {{ mac('LR10') }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }} ; BLT.S LR2 LR7 reduce ;;
+    {{ mac('LR2') }} ; INC LR2 1 ; INC LR10 1 ;;
+    {{ mac('LR10') }} ;;
     DEC LR14 1 ; BEQ LR14 CR1 finish ;;
     LD.MULT R0 LR11 {{ cr.coeff }} ; INC LR11 1 ; B chunk ;;
-next:
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }} ; INC LR2 1 ; INC LR10 1 ; B reduce ;;
 finish:
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ; DEC LR13 1 ; BNE LR13 CR1 strip ;;
