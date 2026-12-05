@@ -1,41 +1,91 @@
 [kernel]
 op = "binary_add"
-formats = ["e2", "e3"]
-
-[params]
-broadcast = { type = "str", choices = ["none"], default = "none" }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 576000 }
-in0_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in0_d2 = { type = "int", min = 384, max = 384, default = 384 }
-in1_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in1_d2 = { type = "int", min = 384, max = 384, default = 384 }
-out0_d0 = { type = "int", min = 1, max = 1, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-out0_d2 = { type = "int", min = 384, max = 384, default = 384 }
-
+formats = ["e1", "e2"]
+[params.broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 16384
+[params.in0_d0]
+type = "int"
+min = 1
+max = 4
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in0_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 128
+[params.in1_d0]
+type = "int"
+min = 1
+max = 4
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in1_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 128
+[params.out0_d0]
+type = "int"
+min = 1
+max = 4
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.out0_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 128
 [derived]
-sq = "in0_d1 // 128"
-sr = "in0_d1 % 128"
-S = "in0_d1"
-lane = "128"
-one = "ds(1)"
+W = "in0_d2 // 128"
+valid = "out0_d0 * out0_d1 * W"
+padend = "ceil(valid / 256) * 256"
 zero = "ds(0)"
-full = "ds(128)"
-padlim = "ceil(out0_d1 / 256) * 256 * (out0_d2 // 128)"
-
+c128 = "128"
+d92 = "in0_d1 % 128"
+d11 = "in0_d1 // 128"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 // 128", 128]
+shape = ["in0_d0 * in0_d1 * (in0_d2 // 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 // 128", 128]
+shape = ["in1_d0 * in1_d1 * (in1_d2 // 128)", 128]
 range = [-2, 2]
+[inputs.eye]
+shape = [128, 128]
+range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 256) * 256 * (out0_d2 // 128)", 128]
-
+shape = ["padend", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -43,26 +93,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-sq = "CR8"
-sr = "CR9"
-S = "CR10"
-lane = "CR11"
-one = "CR12"
-zero = "CR13"
-full = "CR14"
-padlim = "CR15"
-
+padend = "CR8"
+zero = "CR9"
+eye = "CR10"
+in0_d1 = "CR11"
+d92 = "CR12"
+d11 = "CR13"
+c128 = "CR14"
 [cases.default]
-broadcast = "none"
-inner = 0
-op = "add"
-numel = 576000
-in0_d0 = 1
-in0_d1 = 1500
-in0_d2 = 384
-in1_d0 = 1
-in1_d1 = 1500
-in1_d2 = 384
-out0_d0 = 1
-out0_d1 = 1500
-out0_d2 = 384

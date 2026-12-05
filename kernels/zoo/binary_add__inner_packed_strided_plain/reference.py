@@ -56,4 +56,4 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {}
+    return {"eye": torch.eye(128)}
