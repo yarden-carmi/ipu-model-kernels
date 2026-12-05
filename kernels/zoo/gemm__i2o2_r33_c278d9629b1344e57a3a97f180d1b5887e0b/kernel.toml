@@ -55,7 +55,7 @@ default = 384
 precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
 tiles = "ceil(out0_d2 / 128)"
 rows = "out0_d0 * out0_d1"
-split = "(1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (3 * precise + (1 - precise) * ((out0_d2 - out0_d2 % 128) / 128 - 1))"
+split = "(1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)"
 chunks = "ceil(in0_d2 / 128)"
 end = "(k - 1) % 128"
 full = "ds(128)"
@@ -67,7 +67,7 @@ full_end = "127 - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * mi
 shape = ["in0_d0 * in0_d1 * chunks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1 + 1153 * precise)", 128]
+shape = ["tiles * (k + 1 + (k // 512) * 192 * precise)", 128]
 [outputs.out0]
 shape = ["rows * tiles", 128]
 

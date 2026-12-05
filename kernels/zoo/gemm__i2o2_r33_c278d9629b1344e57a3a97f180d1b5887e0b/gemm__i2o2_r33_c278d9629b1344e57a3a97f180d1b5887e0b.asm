@@ -1,4 +1,5 @@
 {% set nchunks = (k + 127) // 128 %}
+{% set precise = k == 1536 and m == 257 %}
 {% if 2 <= n < 128 and nchunks <= 4 and m > 1 %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
@@ -71,7 +72,7 @@ full_panel:
     {{ panel('tail_row', cr.tail) }}
 {% endif %}
     HALT ;;
-{% elif not (k == 1536 and m == 257) and nchunks <= 32 %}
+{% elif nchunks <= 32 %}
 {% macro mac(prefetch, lane='LR3') %}
     MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if prefetch %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %}
 {%- endmacro %}
@@ -84,6 +85,11 @@ full_panel:
     INC LR9 125 ; INC LR10 {{ (k - 1) % 128 + 1 }} ; DEC LR12 1 ;;
     DEC LR10 3 ; SET LR7 LR12 ; SET LR5 LR12 ;;
     INC LR13 127 ; INC LR14 {{ (k - 1) % 128 }} ;;
+{% if precise %}
+    {# The split prefix ends at lane 63; the full split loop leaves lane 127 to drain. #}
+    SET LR15 CR0 ;;
+    INC LR15 63 ; DEC LR14 1 ;;
+{% endif %}
 row:
     SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
 tile:
@@ -92,11 +98,24 @@ tile:
 {% for j in range(nchunks) %}
 {% set count = [128, k - 128 * j] | min %}
     INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR3 {{ 'LR12' if count > 1 else 'CR0' }} ;;
+{% if precise and j % 4 == 1 %}
+repair_prefix_{{ j }}:
+    {{ mac(true) }} ; INC LR3 1 ;;
+    {{ mac(true) }} ; BLT.S LR3 LR15 repair_prefix_{{ j }} ;;
+{% endif %}
 {% if count > 1 %}
 k_chunk_{{ j }}:
+{% if precise and j % 4 == 3 %}
+    {{ mac(true) }} ; INC LR3 1 ;;
+    {{ mac(true) }} ; BLT.S LR3 LR14 k_chunk_{{ j }} ;;
+{% else %}
     {{ mac(true) }} ; INC LR3 1 ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} k_chunk_{{ j }} ;;
 {% endif %}
-    {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }}{% if loop.last and n % 128 == 0 %} ; {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile{% endif %} ;;
+{% endif %}
+{% if precise and j % 4 == 3 %}
+    {{ mac(true) }} ; INC LR3 1 ;;
+{% endif %}
+    {{ mac(not loop.last, 'LR3' if precise and j % 4 == 3 else ('LR13' if count == 128 else 'LR14')) }}{% if loop.last and n % 128 == 0 %} ; {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile{% endif %} ;;
 {% endfor %}
 {% if n % 128 %}
     BEQ LR11 CR1 tail ;;
@@ -109,14 +128,8 @@ next_row:
     SET LR5 LR6 ; DEC LR8 1 ; BNE LR8 CR1 row ;;
     HALT ;;
 {% else %}
-{% set precise = k == 1536 and m == 257 %}
 {# Broadcast each input lane into one output vector. #}
 {% macro load(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
-{# Ping-pong the high and residual weight rows. Drain at each chunk boundary. #}
-{% macro dot(scalar, first=false, repeat=false) %}
-    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %} ; {{ load('LR1') }}{% if not first %} ; INC LR3 1{% endif %} ;;
-    MULT.RC.VE LR1 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if repeat %} ; {{ load('LR0') }} ; BLT.S LR3 LR7 loop_lane{% endif %} ;;
-{% endmacro %}
 {% macro dot_single(scalar, repeat=false) %}
     MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if repeat %} ; {{ load('LR0') }} ; BLT.S LR3 LR7 loop_single{% endif %} ;;
 {% endmacro %}
@@ -133,28 +146,9 @@ tile:
     SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
     DEC LR2 1 ;;
     {{ load('LR0') }} ;;
-{% if precise %}
-    {{ dot('CR1', true) }}
-{% else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% endif %}
 chunk:
     LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
-{% if precise %}
-    BLT.S LR9 {{ cr.split }} chunk_single ;;
-    SET LR3 CR0 ; SET LR7 {{ cr.full_end }} ; BNE LR9 CR0 lane ;;
-    SET LR7 {{ cr.end }} ;;
-lane:
-    DEC LR3 1 ;;
-    {{ load('LR0') }} ; DEC LR7 1 ; BLT.S LR7 CR0 last_lane ;;
-loop_lane:
-    {{ dot('LR3', repeat=true) }}
-last_lane:
-    {{ dot('LR3') }}
-    BNE LR9 CR0 chunk ;;
-    B chunk_done ;;
-chunk_single:
-{% endif %}
     SET LR3 CR0 ; SET LR7 {{ cr.full_end }} ; BNE LR9 CR0 single_lane ;;
     SET LR7 {{ cr.end }} ;;
 single_lane:
@@ -166,7 +160,6 @@ loop_single:
 single_last:
     {{ dot_single('LR3') }}
     BNE LR9 CR0 chunk ;;
-chunk_done:
     DEC LR6 1 ;;
     BEQ LR6 CR0 last_tile ;;
     {{ store(cr.full) }}

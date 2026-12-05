@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,9 +39,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 257, 1536], [394752, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 257, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -78,8 +70,17 @@ def fold(module, **params):
         return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
     if not (k == 1536 and int(params["m"]) == 257):
         return {"w": rows.reshape(-1, 128).float().contiguous()}
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    hi = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    planes = (hi, rows - hi)
-    both = torch.stack(planes, dim=2)
-    return {"w": torch.cat((both[:, :1153].reshape(-1, 2306, 128), rows[:, 1153:]), dim=1).reshape(-1, 128).float()}
+    def split(block):
+        block = block.float()
+        mag = block.abs()
+        exp = torch.frexp(mag)[1] - 1
+        row_exp = exp.masked_fill(mag == 0, -126).amax(dim=-1, keepdim=True)
+        step = torch.exp2(torch.maximum(exp - 5, row_exp - 7).clamp(min=-149).float())
+        high = block.sign() * torch.minimum(torch.floor(mag / step + 0.5) * step,
+                                            torch.exp2(row_exp.float()) * (63 / 32))
+        return torch.stack((high, block - high), dim=-2).flatten(-3, -2)
+
+    data = rows[:, 1:].reshape(-1, k // 512, 512, 128)
+    packed = torch.cat((data[:, :, :128], split(data[:, :, 128:192]),
+                        data[:, :, 192:384], split(data[:, :, 384:])), dim=2)
+    return {"w": torch.cat((rows[:, :1], packed.flatten(1, 2)), dim=1).reshape(-1, 128).float().contiguous()}
