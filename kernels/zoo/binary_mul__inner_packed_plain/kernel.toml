@@ -1,105 +1,69 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e2"]
+op = "binary_mul_col"
+formats = ["e1"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 576
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 32768
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 8
+default = 28224
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 64
+default = 7
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 64
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 8
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 64
+default = 7
+
 [derived]
-items = "in0_d0 * in0_d1 * in0_d2"
-pack = "1 + 64 // in0_d3"
-width = "pack * in0_d3"
-groups = "ceil(items / pack)"
-last_group = "groups - 1"
-chunks = "ceil(width / 128)"
-out_pack = "1 + 64 // out0_d3"
-out_rows = "ceil(out0_d0 * out0_d1 * out0_d2 / out_pack) * ceil(out0_d3 * out_pack / 128)"
-ds_pair = "ds((width - 1) % 128 + 1) + ds(128) * 65536"
-ds_final = "ds((((items - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
-# The FP32 coefficients differ by 1/8 and decode to zero in NX8.
-loop_end = "(groups - 1) * chunks"
-fp_base = "0x43010080"
-fp_top = "fp_base + 8192"
-nx_scale = "0x00017c00"
+pack = "min(in0_d2, 128 // in0_d3)"
+plane = "(in0_d2 + pack - 1) // pack"
+neg_plane = "0 - plane"
+full_pixels = "pack * in0_d3"
+tail_pixels = "((in0_d2 - 1) % pack + 1) * in0_d3"
+chunks = "(inner + 127) // 128"
+full_chunks = "inner // 128"
+full_ds = "ds(128)"
+tail_count = "(inner - 1) % 128 + 1"
+tail_ds = "ds(tail_count)"
+tail_start = "(tail_count - 1) * plane"
+tail_config = "tail_start * 65536 + tail_count"
+full_advance = "128 * plane"
 
 [inputs.in0]
-shape = ["groups * chunks", 128]
+shape = ["plane * inner", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["in0_d2 * in0_d3 * chunks", 128]
 
 [abi]
 in0 = "CR2"
-out0 = { register = "CR3", offset = -1 }
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-
-loop_end = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-ds_final = "CR9"
-fp_base = "CR10"
-fp_top = "CR11"
-nx_scale = "CR12"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+plane = "CR8"
+neg_plane = "CR9"
+full_pixels = "CR10"
+tail_pixels = "CR11"
+chunks = "CR12"
+full_ds = "CR13"
+tail_ds = "CR14"
+full_chunks = "LR15"
+tail_config = "CR15"
+full_advance = "LR12"
 
 [cases.default]
+numel = 28224
