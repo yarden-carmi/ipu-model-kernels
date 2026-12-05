@@ -90,6 +90,7 @@ max = 128
 default = 28
 
 [derived]
+bank = "128"
 pack = "max(1, 128 // in0_d3)"
 pitch = "ceil(in0_d2 / pack)"
 desc = "ds(128) + 65536 * ds(1)"
@@ -121,5 +122,6 @@ geometry = "CR9"
 limits = "CR10"
 output_loop = "CR11"
 partial = "CR12"
+bank = "CR13"
 
 [cases.default]

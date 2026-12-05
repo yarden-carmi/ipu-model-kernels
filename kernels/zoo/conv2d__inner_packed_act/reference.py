@@ -156,7 +156,7 @@ def _legacy_fold(module, **params):
 
 
 def fold(module, **params):
-    if params['groups'] != params['cin'] or params['groups'] != params['cout']:
+    if params['cin'] != params['groups'] or params['cout'] != params['groups']:
         raise ValueError('depthwise convolution required')
     scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
@@ -165,7 +165,7 @@ def fold(module, **params):
     x = torch.arange(128, device=weight.device) % width
     values = torch.cat((weight[:, 0], weight[:, 1], bias[:, None], weight[:, 2]), dim=1)
     _, exponent = torch.frexp(values.abs())
-    step = torch.exp2(exponent - 4).double()
+    step = torch.exp2(exponent.double() - 4)
     high = (values / step).round().clamp(-15, 15) * step
     rows = torch.stack((high, values - high), dim=2)[..., None].expand(-1, -1, -1, 128).clone()
     rows[:, [0, 3, 7]] *= x > 0

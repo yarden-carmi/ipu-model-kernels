@@ -4,7 +4,7 @@
 {% set width = in0_d3 %}
 {% set packed = width * (128 // width) %}
 
-{# Address the next logical scanline without moving the input. #}
+{# Advance one logical scanline within the packed input. #}
 {% macro next_row(phase, row, tag) %}
     INC {{ phase }} {{ width }} ;;
     BLT.S {{ phase }} {{ cr.geometry }}.H {{ tag }} ;;
@@ -12,8 +12,8 @@
 {{ tag }}:
 {% endmacro %}
 
-{# The three vertical taps need not have the same packed-lane origin.
-   Keep horizontal sums separate until gathering the output pixel. #}
+{# Each vertical tap has its own lane origin. Save its horizontal sum
+   with residual digits so the channel gather need not round it to FP8. #}
 {% macro horizontal(ky) %}
     BLT.S LR5 CR0 zero_{{ ky }} ;;
     BGE.S LR5 {{ cr.limits }}.L zero_{{ ky }} ;;
@@ -71,12 +71,17 @@ middle_lane:
     BLT.S LR5 {{ cr.geometry }}.H pixel ;;
     DEC LR5 {{ packed }} ;;
 pixel:
+{% for ky in range(3) %}
+    ADD LR{{ 8 + ky }} LR{{ 7 - ky }} {{ cr.bank }} ;;
+{% endfor %}
     SET LR3 CR0 ; SET LR2 CR0 ;;
+    DEC LR3 1 ;;
 gather:
+    LD.MULT R0 LR3 {{ cr.partial }} ; INC LR3 1 ;;
 {% for ky in range(3) %}
 {% for digit in range(3) %}
-    LD.MULT R0 LR3 {{ cr.partial }} ;;
-    MULT.EE LR{{ 7 - ky }} CR1 0 LR0 {{ ds }} {{ sq }} ; AGG.SUM{{ '.FIRST' if ky == 0 and digit == 0 else '' }} LR2 {{ cr.desc }}.H ; INC LR3 1 ;;
+{% set bank = (ky * 3 + digit) % 2 %}
+    MULT.EE LR{{ 8 + ky if bank else 7 - ky }} CR1 0 LR0 {{ ds }} {{ sq }} ; AGG.SUM{{ '.FIRST' if ky == 0 and digit == 0 else '' }} LR2 {{ cr.desc }}.H {% if ky != 2 or digit != 2 %}; LD.MULT R{{ 1 - bank }} LR3 {{ cr.partial }} ; INC LR3 1 {% endif %};;
 {% endfor %}
 {% endfor %}
     INC LR2 1 ;;
