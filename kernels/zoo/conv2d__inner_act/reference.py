@@ -146,6 +146,19 @@ def fold(module, **params):
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    if reuse and cout <= 64 and 2 <= cin <= 127:
+        # Each half-row holds one output vector. Pair like-precision digits
+        # of the two outer taps so neither shares a scale with its residual.
+        taps = rows[1:].reshape(3, cin, 3, 128)
+        outer = torch.cat((taps[:, :, 0, :64], taps[:, :, 2, :64]), dim=-1)
+        outer_high = digit(outer)
+        center = taps[:, :, 1]
+        if cin == 64 and width == 32:
+            coeffs = (outer_high, outer - outer_high, center)
+        else:
+            center_high = digit(center)
+            coeffs = (outer_high, outer - outer_high, center_high, center - center_high)
+        return {"weights": torch.cat((result[:2], torch.stack(coeffs, dim=2).reshape(-1, 128), result.new_zeros((1, 128))))}
     if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))

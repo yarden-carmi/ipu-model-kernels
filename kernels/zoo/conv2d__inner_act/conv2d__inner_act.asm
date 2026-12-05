@@ -342,6 +342,7 @@ dot_next_y{{ y }}:
 {% elif in0_d3 <= 128 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
 {% set compact = 3 if in0_d1 >= 128 and in0_d3 <= 64 else (1 if in0_d1 >= 128 or (in0_d1 == 64 and in0_d3 == 32) else 0) %}
+{% set pair = out0_d1 <= 64 and 2 <= in0_d1 <= 127 %}
 {% set packed = compact == 3 and ob == 1 and in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
@@ -352,6 +353,19 @@ dot_next_y{{ y }}:
     MULT.RC.VE {{ windows[0] }} CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 32 off on LR8 ; SET LR8 CR0 ;;
     MULT.RC.VE {{ windows[1] }} CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 32 off on LR8 ; INC LR8 1 ;;
     MULT.RC.VE {{ windows[2] }} CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 32 off on LR8 ; INC LR8 1 ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ tile_ds }} {{ qi }} {{ cr.staged }} LR4 ;;
+{% endmacro %}
+{# For <=64 outputs, the two outer taps share each coefficient row.
+   The second half is selected with a +64 cyclic window; the store drops
+   all lanes beyond cout. Use the freed load slot to prefetch R0. #}
+{% macro paired_channel(tag, left, right, advance) %}
+    MULT.RC.VE LR0 {{ left }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR11 ; INC LR5 1 ; {% if advance %}INC LR9 {{ in0_d2 }} ; {% endif %};;
+    MULT.RC.VE LR11 {{ left }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if not compact %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% endif %};;
+{% if not compact %}
+    MULT.RC.VE LR14 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% endif %}
+    MULT.RC.VE LR4 {{ right }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR13 {{ right }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if advance %}; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}} {% endif %};;
 {% endmacro %}
 {# A single activation load feeds all three horizontal taps.
    Use a constant zero at the edges, not padded data. #}
@@ -365,7 +379,15 @@ dot_next_y{{ y }}:
     {{ offset('LR5', 2 + 3*pc*ky) }}
 {% endif %}
     SET LR9 LR6 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+{% if pair %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR8 1 ;;
+{% endif %}
 reuse_ic_{{tag}}_{{ky}}:
+{% if pair %}
+    {{ paired_channel(tag ~ '_' ~ ky, left, right, true) }}
+    {# Peel the last input channel so R0 never prefetches past the tensor. #}
+    {{ paired_channel(tag ~ '_' ~ ky, left, right, false) }}
+{% else %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {% for src in [left, 'LR7', right] %}
 {% set last_tap = loop.last %}
@@ -373,6 +395,7 @@ reuse_ic_{{tag}}_{{ky}}:
     MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ in0_d2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
 {% endfor %}
 {% endfor %}
+{% endif %}
 {% if not packed %}
     B reuse_next_{{tag}}_{{ky}} ;;
 reuse_skip_{{tag}}_{{ky}}:
@@ -387,6 +410,12 @@ reuse_skip_{{tag}}_{{ky}}:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
     DEC LR10 1 ; DEC LR12 1 ; DEC LR1 1 ;;
+{% if pair %}
+    SET LR4 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR4 64 ; INC LR11 128 ; INC LR13 192 ;;
+    SET LR14 LR11 ;;
+    INC LR14 128 ;;
+{% endif %}
 reuse_y:
 {% if packed %}
     BLT.S LR2 CR0 skip_pack ;;
