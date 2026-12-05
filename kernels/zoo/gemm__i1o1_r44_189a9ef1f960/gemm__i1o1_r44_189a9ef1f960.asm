@@ -4,7 +4,7 @@
 {% macro reduce() %}MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR3 1{% endmacro %}
 {% macro sweep(tag) %}
     SUB LR12 LR7 CR1 ; SUB LR3 LR0 CR1 ;;
-    {{ coeff() }} ; BEQ LR7 CR1 end_{{ tag }} ;;
+    {{ coeff() }} {% if n == 1 or n % 128 == 1 %}; BEQ LR7 CR1 end_{{ tag }}{% endif %} ;;
 sweep_{{ tag }}:
     {{ reduce() }} ; {{ coeff() }} ; DEC LR12 1 ; BNE LR12 CR1 sweep_{{ tag }} ;;
 end_{{ tag }}:
