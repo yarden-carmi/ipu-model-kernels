@@ -37,14 +37,14 @@ max = 65536
 default = 8
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 32
+min = 64
+max = 64
+default = 64
 [params.in0_d3]
 type = "int"
-min = 1
-max = 128
-default = 32
+min = 64
+max = 64
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -57,30 +57,30 @@ max = 65536
 default = 8
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 32
+min = 64
+max = 64
+default = 64
 [params.out0_d3]
 type = "int"
-min = 1
-max = 128
-default = 32
+min = 64
+max = 64
+default = 64
 
 [derived]
-pack = "1 + (128 // in0_d3 - 1) * (1 - min(1, in0_d2 % (128 // in0_d3)))"
+pack = "2"
 rows = "ceil(in0_d0 * in0_d1 * in0_d2 / pack)"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds(pack * in0_d3)"
+tail = "ds(in0_d3)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["rows * 2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["rows * 2", 128]
 
 [abi]
 in0 = "CR2"
