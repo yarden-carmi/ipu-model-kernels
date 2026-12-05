@@ -158,9 +158,14 @@ row_loop:
  {% endfor %}
  {% endif %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR6 ; SET LR0 CR0 ;;
+ {% if phase_scatter %}
+ INC LR6 1 ;;
+ INC LR6 1 ; BLT.S LR6 LR14 tile_begin ;;
+ {% else %}
  LD.MULT R0 LR6 {{ cr.tmp }} ;;
  {{ vec('SUB','CR1',iq) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR6 ; INC LR6 1 ;;
  INC LR6 1 ; BLT.S LR6 LR14 tile_begin ;;
+ {% endif %}
  unpack_tiles:
  SET LR6 CR0 ; SET LR14 CR0 ; SET LR13 LR8 ;;
  INC.MODP2 LR13 CR0 2 ; INC LR8 1 ; INC LR14 {{ 2*k-1 }} ;;
@@ -169,7 +174,15 @@ row_loop:
  {% for r in range(4) %}
  {% if r < 3 %}BNZ LR13 unpack_skip_{{r}} ;;{% endif %}
  unpack_chunk_{{r}}:
- {% for fmt in [iq,q] %}
+ {% if phase_scatter %}
+ SET LR10 LR5 ; SET LR11 CR0 ; LD.MULT R0 LR5 {{cr.tmp}} ;;
+ {% for c in range(k) %}
+ {% for j in range(4) %}
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.STRIDE 64 {{ 'on_inv' if r%2 else 'on' }} {{ 'on_inv' if r//2 else 'on' }} LR11{% if j or c %} ; INC LR11 1{% endif %}{% if c and j == 0 %} ; INC LR6 2{% endif %}{% if j == 3 %} ; ACTIVATE.QUANTIZE identity {{full}} {{iq}} {{cr.tmp}} LR6{% endif %}{% if j != 3 or c != k-1 %} ; INC LR10 2 ; LD.MULT R0 LR10 {{cr.tmp}}{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {% else %}
+ {% for fmt in ([iq] if phase_scatter else [iq,q]) %}
  {% if loop.first %}
  SET LR10 LR5 ; SET LR11 CR0 ; LD.MULT R0 LR5 {{cr.tmp}} ;;
  {% else %}
@@ -179,7 +192,8 @@ row_loop:
   MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.STRIDE {{64 if phase_scatter else 32}} {{ 'on_inv' if r%2 else 'on' }} {{ 'on_inv' if r//2 else 'on' }} LR11 {% if not loop.last %}; INC LR10 2 ; LD.MULT R0 LR10 {{ cr.tmp }}{% else %}; ACTIVATE.QUANTIZE identity {{full}} {{fmt}} {{cr.tmp}} LR6{% endif %}{% if not loop.first %}; INC LR11 1{% endif %} ;;
  {% endfor %}
  {% endfor %}
- INC LR6 1 ; INC LR5 8 ; BLT.S LR6 LR14 unpack_chunk_{{r}} ;;
+ INC LR6 {{ 2 if phase_scatter else 1 }} ; INC LR5 8 ; BLT.S LR6 LR14 unpack_chunk_{{r}} ;;
+ {% endif %}
  B unpack_done ;;
  {% if r < 3 %}unpack_skip_{{r}}: DEC LR13 1 ;;{% endif %}
  {% endfor %}
@@ -203,8 +217,8 @@ row_loop:
  {% else %}{{ average() }}{% endif %}
  {% endmacro %}
  SET LR6 CR0 ; LD.MULT R0 LR0 {{cr.tmp}} ; {{ vec('ADD.FIRST','CR0') }} ;;
- {% for i in range(2*k) %}
- MULT.VE LR0 CR1 0 LR0 {{full}} {{iq if i%2 == 0 else q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{full}} {% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
+ {% for i in range(k if phase_scatter else 2*k) %}
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{iq if phase_scatter or i%2 == 0 else q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{full}} {% if not loop.last %}; INC LR6 {{ 2 if phase_scatter else 1 }} ; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
  {% endfor %}
  {{ tiled_average() }}
  SET LR7 CR0 ;;
@@ -216,12 +230,12 @@ row_loop:
  INC LR5 23 ; LD.MULT R0 LR6 {{cr.tmp}} ; SET LR12 CR0 ;;
  INC LR12 {{ k-1 }} ; SET LR4 CR0 ;;
  {% for i in range(k) %}
- {{ vec('ADD.FIRST','CR1',iq) }} ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
- {{ vec() }} ;;
+ {{ vec('ADD.FIRST','CR1',iq) }} ; INC LR6 {{ 2 if phase_scatter else 1 }}{% if not phase_scatter %} ; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
+ {% if not phase_scatter %}{{ vec() }} ;;{% endif %}
  {{ repeat_scalar('LR0','SUB') }} ;;
  {{ repeat_scalar('LR15','SUB') }} ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR5 ;;
  LD.MULT R0 LR5 {{cr.tmp}} ;;
- {{ vec('SUB') }} ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR5 {% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
+ {{ vec('SUB') }} ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR5 {% if not loop.last %}; {% if not phase_scatter %}INC LR6 1 ; {% endif %}LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
  {% endfor %}
  SET LR5 CR0 ; {{ vec('ADD.FIRST','CR0') }} ;;
  INC LR5 24 ; LD.MULT.CYCLIC LR5 {{cr.tmp}} LR0 ;;
