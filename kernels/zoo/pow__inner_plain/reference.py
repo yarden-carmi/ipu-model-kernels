@@ -47,8 +47,9 @@ def _sub(module, prefix):
 
 
 # the replacement's recorded code (§4.6), the operation of op0
-def forward(module, x):
-    return x * x
+def forward(module, *inputs):
+    a = inputs[0].abs()
+    return a * a
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
