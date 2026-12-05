@@ -49,31 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 56, 56])}
+    return {"out0": _out(op0, [1, 32, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
-    bias_value = module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale
-    weight = weight * scale[:, None, None, None]
-    cout, cin, kh, kw = weight.shape
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
-    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, kh * kw * blocks, 128)
-    rows[:, 0] = bias_value[:, None]
-    import numpy as np
-    values = rows.numpy()
-    maxval = np.max(np.abs(values), axis=-1, keepdims=True)
-    row_exp = np.frexp(maxval)[1]
-    delta = np.exp2(row_exp.astype(np.float64) - 6.)
-    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / delta + .5), 63) * delta
-    result = np.stack((hi, values - hi), axis=2).reshape(cout, -1, 128)
-    return {"weights": result}
+    weight = module.weight.detach()
+    channels = weight.shape[0]
+    taps = weight.permute(0, 3, 1, 2).reshape(channels, -1)
+    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128))
+    bias = getattr(module, "bias", None) if params["bias"] else None
+    if bias is None:
+        bias = weight.new_zeros(channels)
+    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
+    y = torch.arange(params["out0_d2"], device=weight.device)
+    masks = weight.new_zeros((4, 128))
+    for k in range(3):
+        iy = y + k - 1
+        masks[1 + k, :len(y)] = (iy >= 0) & (iy < params["in0_d2"])
+    return {"weights": rows.reshape(-1, 128), "masks": masks}
