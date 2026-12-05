@@ -49,24 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 3], [1536, 3, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1500, 512], [768000, 512, 1], 0), 0.125)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1500, 512])}
+    return {"out0": _out(op0, [2, 512, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per output channel n: one row of the bias splat, then ceil(k/128) rows of its weights (k along lanes)."""
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().double().reshape(n, k) * 2**20
-    b = module.bias.detach().double().reshape(n) * 2**20 if params["bias"] else w.new_zeros(n)
-    mag = b.abs().max()
-    exponent = int(torch.frexp(mag)[1]) if mag > 0 else 0
-    s = (exponent * 3) // 4
-    brow = torch.zeros(n, 1, 128, dtype=w.dtype)
-    brow[:, 0, 0] = b * 2.0 ** -s
-    chunks = w.reshape(n, k // 128, 128)
-    rows = torch.cat((brow, chunks), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((torch.full((1, 128), 2.0 ** s, dtype=w.dtype), torch.full((1, 128), 2.0 ** -23, dtype=w.dtype), rows)).float()}
+    """Pack a bias followed by each feature's weights."""
+    w = module.weight.detach()
+    b = module.bias.detach() if params["bias"] else w.new_zeros(w.shape[0])
+    mag = w.abs()
+    exp = torch.frexp(mag)[1] - 1
+    row_exp = exp.masked_fill(mag == 0, -126).amax(dim=-1, keepdim=True)
+    step = torch.exp2(torch.maximum(exp - 5, row_exp - 7).clamp(min=-149).float())
+    high = w.sign() * torch.minimum(torch.floor(mag / step + 0.5) * step, torch.exp2(row_exp.float()) * (63 / 32))
+    pad = lambda x: torch.nn.functional.pad(x, (0, 128 - x.shape[1]))
+    return {"w": torch.stack((pad(b[:, None]), pad(high), pad(w - high)), dim=1).reshape(-1, 128).contiguous()}

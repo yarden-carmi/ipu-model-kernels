@@ -1,98 +1,78 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-multiple_of = 128
-default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 1024
+[params.k]
+type = "int"
+min = 1
+max = 32
+default = 3
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 32
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 32
+default = 3
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 32
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
+tiles = "ceil(in0_d1 / 128)"
+batchstride = "k * tiles"
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "k / 128 - 1"
-wrows = "k / 128 + 1"
-batch = "in0_d2 * pitch"
-
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * tiles", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
-range = [-1, 1]
+shape = ["n * 3", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * pitch", 128]
-
-[scratch.tmp]
-shape = [1, 128]
-
+shape = ["out0_d0 * out0_d2 * tiles", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-full = "CR8"
-tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-batch = "CR13"
-wrows = "CR14"
-d0m1 = "LR14"
-tmp = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
+tiles = "CR7"
+batchstride = "CR8"
+full = "CR9"
+tail = "CR10"
+n = "CR11"
+in0_d0 = "CR12"
 [cases.default]
