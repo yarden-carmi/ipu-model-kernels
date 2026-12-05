@@ -22,25 +22,33 @@ default = 64
 
 [params.in0_d2]
 type = "int"
+min = 8
+multiple_of = 8
 default = 16
 
 [params.in0_d3]
 type = "int"
+choices = [8, 16, 32, 64, 128]
 default = 16
 
 [derived]
 rows = "in0_d0 * in0_d1 * ceil(in0_d2 / min(16, max(1, 128 // in0_d3))) * ceil(in0_d3 / 128)"
+out_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / min(2, 128 // in0_d3))"
+ratio = "min(16, 128 // in0_d3, in0_d2) // min(2, 128 // in0_d3, in0_d2)"
+ratio_last = "ratio - 1"
+step = "min(2, 128 // in0_d3) * in0_d3"
+neg_step = "-step"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 minus_one = "-1"
-active = "ds(min(128, in0_d2 * in0_d3))"
+active = "ds(step)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
 
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -51,5 +59,8 @@ qf_out0 = "CR6"
 active = "CR7"
 penultimate = "CR8"
 minus_one = "CR9"
+ratio_last = "CR10"
+step = "CR11"
+neg_step = "CR12"
 
 [cases.default]
