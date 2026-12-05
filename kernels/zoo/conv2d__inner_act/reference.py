@@ -135,7 +135,7 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
-    if (reuse_row and cin >= 128 and blocks == 1 and 33 <= width <= 61
+    if (reuse_row and cin >= 128 and blocks == 1 and width <= 61
             and 3 <= params.get("in0_d2", params["h"]) <= 127):
         # Pad each tap row to a whole triplet of input channels.
         padded_taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
