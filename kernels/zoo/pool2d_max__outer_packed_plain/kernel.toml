@@ -5,6 +5,7 @@ formats = ["e2"]
 type = "int"
 min = 64
 max = 128
+multiple_of = 64
 default = 64
 [params.h]
 type = "int"
