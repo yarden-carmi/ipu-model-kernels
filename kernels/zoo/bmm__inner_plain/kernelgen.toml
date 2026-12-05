@@ -7,8 +7,14 @@ lanes = 3
 rows = [0, 1, 2]
 
 [layout.in1]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [2, 1]
+pack = "d1"
+
+[prefer.in1]
+lanes = 0
+rows = [2, 1]
+pack = "d1"
 
 [view.in1]
 kind = "heads"
@@ -16,4 +22,4 @@ kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 2
+pack = "1 + (1 - min(1, d2 % 2 + max(0, d3 - 64)))"
