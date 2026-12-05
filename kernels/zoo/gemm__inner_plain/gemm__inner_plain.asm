@@ -1,35 +1,50 @@
-{% set c = (k + 127) // 128 %}
-{% set slots = ['LR0', 'LR1', 'LR8', 'LR15'] %}
-{% macro dot(j) %}
-    MULT.RC.VV {{ slots[j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if j == 0 %}.FIRST{% endif %} LR2 {{ cr.full }}.L{% if j < c - 1 %} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1{% else %} ; ADD LR14 LR14 {{ cr.stride }}{% endif %}{% if j == 0 %} ; INC LR2 1{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-    INC LR1 128 ; INC LR8 128 ; SET LR15 CR0 ;;
-    INC LR8 128 ; INC LR15 128 ; SET LR7 CR0 ;;
-    INC LR15 128 ; SET LR4 CR0 ; SET LR11 {{ cr.out0_d2 }} ;;
-    SET LR12 CR0 ; DEC LR4 1 ; DEC LR7 1 ;;
-    DEC LR12 1 ;;
-feature:
-{% for j in range(c) %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slots[j] }} ; INC LR4 1 ;;
-{% endfor %}
-{% if bias %}
-    LD.MULT R1 LR12 {{ cr.b }} ; INC LR12 1 ;;
-{% endif %}
-    SET LR13 CR0 ; SET LR9 {{ cr.rows }} ;;
+{# Weight vectors are interleaved with residuals for the first p lanes of
+   each input chunk.  Keep the next vector in the cyclic register. #}
+{% macro load(slot) -%}
+LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1
+{%- endmacro %}
+{% macro mac(slot, scalar, first=false) -%}
+MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
+{%- endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ; DEC LR5 1 ;;
+row:
+    SUB LR4 LR0 CR1 ; SET LR6 {{ cr.tiles }} ;;
 tile:
-    SET LR2 CR0 ; SET LR10 CR0 ;;
-    DEC LR2 1 ;;
-position:
-    SET LR14 LR13 ;;
-{% for b in range(out0_d0) %}
-    LD.MULT R0 LR14 {{ cr.in0 }} ; SET LR3 LR14 ;;
-{% for j in range(c) %}{{ dot(j) }}{% endfor %}
-{% endfor %}
-    ADD LR13 LR13 {{ cr.chunks }} ; INC LR10 1 ; BLT.S LR10 {{ cr.last }} position ;;
-{% if bias %}
-    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; DEC LR9 1 ; BNE LR9 CR1 tile ;;
-    DEC LR11 1 ; BNE LR11 CR1 feature ;;
+    SUB LR2 LR8 CR1 ; SET LR9 {{ cr.chunks }} ; {{ load('LR0') }} ;;
+    {{ mac('LR0', 'CR1', true) }} ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; SET LR7 {{ cr.full_end }} ;;
+    BNE LR9 CR0 endpoints ;;
+    SET LR7 {{ cr.end }} ;;
+endpoints:
+    SET LR11 LR14 ; SUB LR3 LR0 CR1 ; {{ load('LR0') }} ; BLT.S LR14 LR7 pairs ;;
+    SUB LR11 LR7 CR1 ; B short_pairs ;;
+pairs:
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR1') }} ;;
+    {{ mac('LR1', 'LR3') }} ; {{ load('LR0') }} ; BLT.S LR3 LR11 pairs ;;
+    DEC LR7 2 ;;
+    BLT.S LR7 LR3 last ;;
+raw_loop:
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR0') }} ; BLT.S LR3 LR7 raw_loop ;;
+last:
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; BNE LR9 CR0 chunk ;;
+    B finish ;;
+{% macro short_pair(prefetch) %}
+    {{ mac('LR0', 'LR3') }} ; INC LR3 1 ; {{ load('LR1') }} ;;
+    {{ mac('LR1', 'LR3') }}{% if prefetch %} ; {{ load('LR0') }} ; BLT.S LR3 LR11 short_pairs_loop{% endif %} ;;
+{% endmacro %}
+short_pairs:
+    BLT.S LR11 CR0 short_pairs_last ;;
+short_pairs_loop:
+    {{ short_pair(true) }}
+short_pairs_last:
+    {{ short_pair(false) }}
+finish:
+    DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
+    BNE LR10 CR0 row ;;
     HALT ;;
