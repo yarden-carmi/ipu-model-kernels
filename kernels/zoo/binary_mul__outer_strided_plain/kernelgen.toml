@@ -1,12 +1,12 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Use input spatial lanes to match the required output spatial lanes after the input view transpose; the producer layout avoids an in-kernel transpose."
+
 [layout.in0]
 lanes = 1
 rows = [0, 2]
 [view.in0]
-kind = "other"
+kind = "heads"
 [layout.out0]
 lanes = 2
-rows = [0, 1]
+rows = [0, 1, 3]
