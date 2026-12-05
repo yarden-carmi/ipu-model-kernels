@@ -1,35 +1,68 @@
+{% macro load_a(slot, step) %}LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR{{ slot }} ; {{ step }} LR8 LR8 {{ cr.strides }}.L{% endmacro %}
+{% macro load_b(slot, step) %}LD.MULT R{{ slot % 2 }} LR9 {{ cr.in1 }} ; {{ step }} LR9 LR9 {{ cr.strides }}.H{% endmacro %}
+{% macro product(slot, first=false) %}MULT.RC.VE LR{{ slot }} LR{{ 10 + slot % 2 }} 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% endmacro %}
+{% macro sweep(tag, half, slots, step, back, reverse) %}
+{{ tag }}:
+    {{ product(slots[0], true) }} ; {{ load_b(slots[2], step) }} ; INC.MODP2 LR10 CR1 7 ; INC LR11 1 ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ; SET LR12 {{ cr.blocks }} ;;
+    {{ product(slots[2]) }} ; {{ load_a(slots[0], step) }} ;;
+    {{ product(slots[3]) }} ; {{ load_a(slots[1], step) }} ;;
+{{ tag }}_middle:
+    {{ load_a(slots[2], step) }} ;;
+    {{ load_a(slots[3], step) }} ;;
+    {{ load_b(slots[0], step) }} ;;
+    {{ load_b(slots[1], step) }} ;;
+    {{ product(slots[0]) }} ; {{ load_b(slots[2], step) }} ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ;;
+    {{ product(slots[2]) }} ; {{ load_a(slots[0], step) }} ;;
+    {{ product(slots[3]) }} ; {{ load_a(slots[1], step) }} ; DEC LR12 1 ; BGT.S LR12 CR1 {{ tag }}_middle ;;
+    {{ load_a(slots[2], step) }} ;;
+    {{ load_a(slots[3], step) }} ;;
+    {{ load_b(slots[0], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ load_b(slots[1], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ product(slots[0]) }} ; {{ load_b(slots[2], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
+    {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ; SET LR12 LR1 ;;
+    {{ product(slots[2]) }} ; {{ back }} LR9 LR9 {{ cr.strides }}.H ; DEC LR13 1 ; DEC LR12 1 ;;
+    {{ product(slots[3]) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.sizes }}.L ; BEQ LR13 CR0 {{ 'next_head' if half == 'H' else 'next_tile' }} ;;
+{% if reverse %}    BNE LR10 LR12 {{ reverse }} ;;
+{% endif %}{% endmacro %}
+{% macro tile(tag, half) %}
+{{ tag }}_tile:
+    SET LR13 {{ cr.sizes }}.H ; SET LR9 LR5 ;;
+    B {{ tag }}_preload ;;
+{{ tag }}_chunk:
+    SUB LR9 LR9 {{ cr.strides }}.H ;;
+    INC LR9 1 ;;
+{{ tag }}_preload:
+    SUB LR8 LR4 {{ cr.strides }}.L ; SUB LR9 LR9 {{ cr.strides }}.H ; SUB LR10 LR1 CR1 ;;
+    SET LR11 LR10 ;;
+{% for slot in range(4) %}    {{ load_a(slot, 'ADD') }} ;;
+{% endfor %}    {{ load_b(0, 'ADD') }} ;;
+    {{ load_b(1, 'ADD') }} ;;
+    {{ sweep(tag ~ '_forward', half, [0,1,2,3], 'ADD', 'SUB', false) }}
+    {{ sweep(tag ~ '_reverse', half, [3,2,1,0], 'SUB', 'ADD', tag ~ '_forward') }}
+    B {{ tag }}_chunk ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR15 CR0 ; SET LR7 CR0 ; SET LR13 CR0 ;;
-    INC LR13 128 ; SET LR12 CR0 ;;
-row:
-    SET LR3 CR0 ;;
-chunk:
-    ADD LR4 LR1 {{ cr.rhs }} ; SET LR5 LR3 ; SET LR6 CR0 ;;
-    SET LR15 CR0 ; SET LR14 LR13 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR15 ;;
-    ADD LR4 LR4 {{ cr.stride }} ; ADD LR5 LR5 {{ cr.stride }} ;;
-    BEQ {{ cr.k }} CR1 single ;;
-    MULT.RC.VE LR15 LR2 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; INC LR6 1 ;;
-key:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC.MODP2 LR15 LR13 8 ; INC.MODP2 LR14 LR13 8 ; ADD LR5 LR5 {{ cr.stride }} ;;
-    MULT.RC.VE LR15 LR2 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR4 LR4 {{ cr.stride }} ; INC LR6 1 ; BLT.S LR6 {{ cr.klast }} key ;;
-    B finish ;;
-single:
-    MULT.RC.VE LR15 LR2 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-finish:
-    INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} store_full ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-    INC LR0 1 ; B row_end ;;
-store_full:
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-    INC LR0 1 ; B chunk ;;
-row_end:
-    INC LR2 1 ; INC LR7 1 ;;
-    INC.MODP2 LR2 CR0 7 ;;
-    BNE LR2 CR0 row_next ;;
-    INC LR1 1 ;;
-row_next:
-    BLT.S LR7 {{ cr.n }} row ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR14 {{ cr.heads }}.H ;;
+    INC LR1 128 ; SUB LR6 LR6 {{ cr.sizes }}.L ;;
+    ADD LR2 LR1 LR1 ;;
+    ADD LR3 LR2 LR1 ;;
+group:
+    SET LR15 {{ cr.heads }}.L ;;
+head:
+    SET LR7 {{ cr.sizes }}.L ;;
+select_tile:
+    BEQ LR7 CR1 tail_tile ;;
+    {{ tile('full', 'L') }}
+next_tile:
+    INC LR4 1 ; DEC LR7 1 ; ADD LR6 LR6 {{ cr.rewind }} ; B select_tile ;;
+    {{ tile('tail', 'H') }}
+next_head:
+    INC LR6 1 ;;
+    SUB LR6 LR6 {{ cr.sizes }}.L ; SUB LR4 LR4 {{ cr.sizes }}.L ;;
+    INC LR4 1 ;;
+    ADD LR4 LR4 {{ cr.headsteps }}.L ; ADD LR5 LR5 {{ cr.headsteps }}.H ; DEC LR15 1 ; BGT.S LR15 CR1 head ;;
+    ADD LR4 LR4 {{ cr.agap }} ; ADD LR5 LR5 {{ cr.bgap }} ; DEC LR14 1 ; BGT.S LR14 CR1 group ;;
     HALT ;;
