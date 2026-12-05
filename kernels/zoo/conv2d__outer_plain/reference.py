@@ -49,44 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 28, 28])}
+    return {"out0": _out(op0, [1, 384, 8, 8])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", None)
-    bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
-        bias_value = module.op1_bias.to(torch.float64) + (bias_value - module.op1_running_mean.to(torch.float64)) * scale
-        weight = weight * scale[:, None, None, None]
+    weight = module.weight.detach().double()
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = bias_value
-    rows[:, 0] = bias.reshape(blocks, 128)
-    import numpy as np
-    values = rows.numpy()
-    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
-    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    parts = np.stack((hi, values - hi), axis=-2)
-    if cin == 128 and cout == 128 and params['in0_d2'] == 28 and params['in0_d3'] == 28 and kh == 3 and kw == 3 and params['stride'] == 1 and params['padding'] == 1:
-        parts = parts.reshape(blocks, 1 + kh * kw * cin, 2, 128)
-        values = values.reshape(blocks, 1 + kh * kw * cin, 128)
-        parts[:, 4::4, 0] = values[:, 4::4]
-        packed = np.concatenate((parts[:, :1].reshape(blocks, 2, 128), parts[:, 1:].reshape(blocks, kh * kw, cin // 4, 4, 2, 128)[:, :, :, (0, 0, 1, 1, 2, 2, 3), (0, 1, 0, 1, 0, 1, 0), :].reshape(blocks, -1, 128)), axis=1)
-        result = np.zeros((blocks, 2 * (1 + kh * kw * cin), 128))
-        result[:, :packed.shape[1]] = packed
-        return {"weights": result}
-    return {"weights": parts.reshape(blocks, -1, 128)}
+    chunks = (cin + 127) // 128
+    raw = weight.new_zeros((cout, kh, kw, chunks * 128))
+    raw[..., :cin] = weight.permute(0, 2, 3, 1)
+    raw = raw.reshape(cout, kh * kw * chunks, 128)
+    rows = weight.new_zeros((cout, 1 + kh * kw * chunks, 128))
+    rows[:, 1:] = raw
+    if params.get('bias', True) and module.bias is not None:
+        rows[:, 0, 0] = module.bias
+    return {'weights': rows.reshape(-1, 128)}
