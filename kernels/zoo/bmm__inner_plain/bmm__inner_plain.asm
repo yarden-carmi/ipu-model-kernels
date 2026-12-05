@@ -1,23 +1,49 @@
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 {{ cr.b }} ; SET LR10 CR0 ;;
-    DEC LR10 1 ;;
+{# Accumulate an output row across N. Cyclic loads align the head's
+   columns and merge a second physical row when the head straddles two. #}
+{% macro product(first=false) %}
+    MULT.RC.VE LR3 LR12 0 LR6 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
+{%- endmacro %}
+{% macro load_next() %}
+    LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR6 ; ADD LR11 LR11 {{ cr.rhs_row_stride }}
+{%- endmacro %}
+{% macro split_product(first=false) %}
+    {{ load_next() }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.rhs_next }} LR9 ;;
+    {{ product(first) }} ; INC LR12 1 ; BLT.S LR12 LR8 reduce_split ;;
+{% endmacro %}
+    INC LR9 128 ; SET LR7 {{ cr.k }} ; SET LR8 {{ cr.k }} ;;
+    DEC LR7 3 ; DEC LR8 2 ;;
+group:
+    SET LR2 LR10 ; SET LR3 CR0 ; SET LR4 {{ cr.in0_d1 }} ;;
+normalize:
+    BLT.S LR3 LR9 head ;;
+    DEC LR3 128 ; INC LR2 1 ;;
+    B normalize ;;
 head:
-    SET LR5 {{ cr.m }} ;;
+    ADD LR14 LR3 {{ cr.n }} ; SET LR5 {{ cr.m }} ;;
 row:
-    SET LR6 LR1 ; SET LR7 LR2 ; SET LR8 CR0 ;;
-    SET LR9 {{ cr.k }} ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR3 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR9 1 ; BEQ LR9 CR1 store ;;
-reduce:
-    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ; ADD LR7 LR7 {{ cr.rhs_stride }} ; INC LR8 1 ; BLT.S LR8 {{ cr.chunk_last }} compute ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ; SET LR8 CR0 ;;
-compute:
-    MULT.RC.VE LR3 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR9 1 ; BNE LR9 CR1 reduce ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ; SUB LR11 LR2 {{ cr.rhs_row_stride }} ; SET LR12 CR0 ;;
+    DEC LR12 1 ; BGT.S LR14 LR9 split_first ;;
+    # The first load primes the pipeline; the final multiply does not load.
+    {{ load_next() }} ; BEQ {{ cr.k }} CR1 single_first ;;
+    {{ product(true) }} ; {{ load_next() }} ; INC LR12 1 ; BEQ LR8 CR0 single_last ;;
+reduce_single:
+    {{ product() }} ; {{ load_next() }} ; INC LR12 1 ; BLT.S LR12 LR7 reduce_single ;;
+single_last:
+    {{ product() }} ; INC LR12 1 ; B store ;;
+single_first:
+    {{ product(true) }} ; INC LR12 1 ; B store ;;
+split_first:
+    {{ split_product(true) }}
+    B store ;;
+reduce_split:
+    {{ split_product() }}
 store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; ADD LR1 LR1 {{ cr.a_stride }} ; DEC LR5 1 ; BNE LR5 CR1 row ;;
-    INC LR3 64 ; BLT.S LR3 {{ cr.lanes }} next_head ;;
-    SET LR3 CR0 ; INC LR2 1 ;;
-next_head:
-    DEC LR4 1 ; BNE LR4 CR1 head ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ; DEC LR5 1 ;;
+    BNE LR5 CR0 row ;;
+    DEC LR4 1 ; ADD LR3 LR3 {{ cr.n }} ;;
+    BNE LR4 CR0 normalize ;;
+    ADD LR10 LR10 {{ cr.rhs_group_stride }} ; DEC LR15 1 ;;
+    BNE LR15 CR0 group ;;
     HALT ;;
