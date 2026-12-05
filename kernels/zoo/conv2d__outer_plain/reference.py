@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 7, 7])}
+    return {"out0": _out(op1, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -62,26 +62,17 @@ def fold(module, **params):
     weight = module.op0_weight.double() * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
     blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
-    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
-        0, 3, 4, 2, 1
-    ).reshape(blocks, kh * kw * cin, 128)
-    bias = weight.new_zeros(blocks * 128)
-    bias[:cout] = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    rows[:, 0] = bias.reshape(blocks, 128)
+    pack = max(1, 128 // cout)
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    rows = weight.new_zeros((blocks, 1 + pack * kh * kw * cin, 128))
+    for b in range(blocks):
+        n = min(128, cout - 128 * b)
+        w = weight[128*b:128*b+n].permute(2, 3, 1, 0).reshape(-1, n)
+        for p in range(pack):
+            rows[b, 0, p*n:(p+1)*n] = bias[128*b:128*b+n]
+            rows[b, 1+p*kh*kw*cin:1+(p+1)*kh*kw*cin, p*n:(p+1)*n] = w
     import numpy as np
     values = rows.numpy()
-    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
-    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
-    result = [hi[:, :1], (values-hi)[:, :1]]
-    taps = values[:, 1:].reshape(blocks, kh * kw, cin, 128)
-    highs = hi[:, 1:].reshape(blocks, kh * kw, cin, 128)
-    for t in range(kh * kw):
-        for c in range(0, cin, 128):
-            n = min(64 if cin <= 64 else 16, cin-c)
-            a, b = taps[:, t, c:c+n], highs[:, t, c:c+n]
-            result.append(np.stack((b, a-b), axis=2).reshape(blocks, -1, 128))
-            result.append(taps[:, t, c+n:min(c+128, cin)])
-    return {"weights": np.concatenate(result, axis=1)}
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 5.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 31) * step
+    return {"weights": np.stack((hi, values - hi), axis=2).reshape(blocks, -1, 128)}
