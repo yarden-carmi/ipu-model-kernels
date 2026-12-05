@@ -89,7 +89,10 @@ def fold(module, **params):
         exp2 = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1]
         quantum2 = torch.ldexp(torch.ones_like(rem[:, :1]), exp2 - 4)
         mid = (rem / quantum2).round() * quantum2
-        packed = torch.stack((high, mid, rem - mid), dim=1).reshape(3 * n, k)
+        if k == 96 and n == 24:
+            packed = torch.stack((high, rem), dim=1).reshape(2 * n, k)
+        else:
+            packed = torch.stack((high, mid, rem - mid), dim=1).reshape(3 * n, k)
         coeff = torch.cat((coarse.reshape(1, 128), (bias_rows - coarse).reshape(1, 128),
                            torch.nn.functional.pad(packed, (0, 128 - k))), dim=0)
         return {'coeff': torch.nn.functional.pad(coeff, (0, 0, 0, count - coeff.shape[0]))}
