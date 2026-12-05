@@ -50,26 +50,22 @@ horizontal_done:
 {% macro tap(first, updates) %}
     MULT.EE LR8 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; {{ 'AGG.MAX.FIRST' if first else 'AGG.MAX' }} LR2 {{ cr.one }}.L ; {{ updates }} ;;
 {% endmacro %}
-{# Repair the four lanes at each physical end of the image. The clipped
-   windows contain 5..8 taps at the top and 8..5 at the bottom. #}
+{# Cover each clipped window with radius-one maxima whose centers are
+   strictly inside the image. The bottom uses the mirrored cover. #}
 {% macro edge(top) %}
 {% if top %}
-    SET LR2 LR0 ;;
+    SET LR2 LR0 ; SET LR8 CR1 ;;
     DEC LR2 1 ;;
 {% else %}
-    SET LR2 {{ cr.in0_d1 }} ;;
-    DEC LR2 5 ;;
+    SET LR2 {{ cr.in0_d1 }} ; SET LR8 {{ cr.in0_d1 }} ;;
+    DEC LR8 2 ;;
 {% endif %}
-{% for i in range(4) %}
-{% if top %}
-    SET LR8 LR0 ;;
-{% else %}
-    SET LR8 LR2 ;;
-    DEC LR8 3 ;;
-{% endif %}
-{{ tap(true, 'INC LR2 1') }}
-{% for j in range(4 + i if top else 7 - i) %}
-{{ tap(false, 'INC LR8 1') }}
+{% set step = 'INC' if top else 'DEC' %}
+{% for cover in [[1,3], [1,4], [1,4,5], [1,4,6]] %}
+{% for center in cover %}
+{% set next = cover[loop.index] if not loop.last else 1 %}
+{% set move = step if next > center else ('DEC' if top else 'INC') %}
+{{ tap(loop.first, (step ~ ' LR2 1 ; ' if loop.first else '') ~ move ~ ' LR8 ' ~ ((next - center) | abs)) }}
 {% endfor %}
 {% endfor %}
 {% endmacro %}
@@ -101,8 +97,8 @@ horizontal_done:
     SET LR9 CR1 ;;
     ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR9 ;;
 {{ load_pair(cr.vertical) }}
-    LD.MULT R0 LR0 {{ cr.horizontal }} ; SET LR9 CR1 ;;
-    LD.MULT R1 LR9 {{ cr.horizontal }} ;;
+    LD.MULT R0 LR0 {{ cr.vertical }} ; SET LR9 CR1 ;;
+    LD.MULT R1 LR9 {{ cr.vertical }} ;;
 {{ vector_max(256, 3) }}
 {{ edge(true) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
