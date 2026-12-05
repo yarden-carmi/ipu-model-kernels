@@ -5,7 +5,12 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "128 // d3"
+pack = "min(8, 128 // d3)"
+
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]
+pack = "min(8, 128 // d3)"
 
 [view.in0]
 kind = "whole"
@@ -13,4 +18,4 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "1 + (min(1, max(0, 65 - d3)) + 2 * min(1, max(0, 33 - d3))) * (2 - stride)"
+pack = "min(8, 128 // d3)"
