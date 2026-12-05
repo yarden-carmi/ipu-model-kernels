@@ -54,6 +54,15 @@ transpose_block:
     ADD LR15 LR15 LR15 ;;
     ADD LR15 LR15 LR15 ;;
 transpose_positions:
+{% if groups <= 8 %}
+    SET LR6 LR1 ;;
+{% for group in range(groups) %}
+    SET LR12 LR15 ; SET LR13 LR15 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    ADDBI LRD12 32 ;;
+    SET LR12 LR15 ;;
+{% for j in range(8) %}{{ transpose_feature(j) }}{% endfor %}
+{% endfor %}
+{% else %}
     SET LR6 LR1 ; SET LR3 CR0 ;;
     INC LR3 {{ groups }} ;;
 transpose_features:
@@ -62,6 +71,7 @@ transpose_features:
     SET LR12 LR15 ;;
 {% for j in range(8) %}{{ transpose_feature(j) }}{% endfor %}
     DEC LR3 1 ; BNE LR3 CR1 transpose_features ;;
+{% endif %}
     ADDBI LRD10 8 ; DEC LR9 1 ; BNE LR9 CR1 transpose_positions ;;
 choose_row:
     SET LR8 CR0 ; SET LR15 CR0 ;;
@@ -84,6 +94,21 @@ tile_index_done:
     INC LR15 56 ; DEC LR6 1 ;;
 {% for id in range(c) %}
     {{ pattern('LR12', 'LR13', 'LRD12') }}
+{% if 128 // in0_d3 <= 4 %}
+{% for group in range(128 // in0_d3) %}
+    LD.MULT R0 LR8 {{ cr.transposed }} ; SET LR10 {{ cr.byte_lanes }} ; SET LR11 {{ cr.byte_lanes }} ;;
+    ADDBI LRD10 4 ;;
+    SET LR10 {{ cr.byte_lanes }} ;;
+    ADDB LRD10 LR9 ;;
+{% for j in range(groups) %}{{ collect(j) }}{% endfor %}
+    INC LR9 8 ; BEQ LR9 LR15 collect_unroll_wrap_{{ id }}_{{ group }} ;;
+    DEC LR8 {{ groups }} ; B collect_unroll_next_{{ id }}_{{ group }} ;;
+collect_unroll_wrap_{{ id }}_{{ group }}:
+    SET LR9 CR0 ;;
+collect_unroll_next_{{ id }}_{{ group }}:
+    ADDBI LRD12 8 ;;
+{% endfor %}
+{% else %}
     SET LR3 CR0 ;;
     INC LR3 {{ 128 // in0_d3 }} ;;
 collect_group_{{ id }}:
@@ -98,6 +123,7 @@ collect_wrap_{{ id }}:
     SET LR9 CR0 ;;
 collect_next_{{ id }}:
     ADDBI LRD12 8 ; DEC LR3 1 ; BNE LR3 CR1 collect_group_{{ id }} ;;
+{% endif %}
     INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR6 ;;
 {% endfor %}
     INC LR2 {{ positions }} ; DEC LR4 {{ positions }} ; SET LR3 CR0 ;;
