@@ -49,24 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 256, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach()
+    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+    weight = module.op0_weight.double() * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    panels = (cin + 127) // 128
-    rows = weight.new_zeros((cout, 1 + 9 * panels, 128))
-    bias = getattr(module, "bias", None)
-    if bias is not None and params["bias"]:
-        rows[:, 0, :] = bias[:, None]
-    for y in range(3):
-        for x in range(3):
-            a = 1 + (y * 3 + x) * panels
-            for p in range(panels):
-                n = min(128, cin - p * 128)
-                rows[:, a+p, :n] = weight[:, p*128:p*128+n, y, x]
-    return {"weights": rows.reshape(-1, 128)}
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
+    bias = weight.new_zeros(blocks * 128)
+    bias[:cout] = module.op1_bias - module.op1_running_mean * scale
+    rows[:, 0] = bias.reshape(blocks, 128)
+    if not (cin <= 128 and kh == 3 and kw == 3):
+        return {"weights": torch.cat((rows.reshape(-1, 128), torch.zeros_like(rows).reshape(-1, 128))).reshape(blocks, -1, 128)}
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    return {"weights": torch.stack((high, rows - high), dim=-2).reshape(blocks, -1, 128)}
