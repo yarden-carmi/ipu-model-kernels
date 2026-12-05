@@ -84,7 +84,7 @@
  LD.MULT.CYCLIC LR6 {{ cr.weights }} LR11 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
  {% endif %}
- {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8, pipelined and i == 0) }}{% endfor %}
+  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8, pipelined and i == 0, paired and loop.last) }}{% endfor %}
  {% if precise %}
  {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
  {{ offset('LR7', 1 + 25 * cout) }}
@@ -96,8 +96,12 @@
  {% elif pipelined and y == 0 and x == 0 %}
   # LR2 is x+1 here; the branch sees its value before the increment.
   ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} middle_step ;;
-  B middle_right_step ;;
- {% else %}
+   B middle_right_step ;;
+  {% elif paired %}
+   # Edge dispatch already identifies the last column. Advance the pixel
+   # pointer in the store word and branch directly to the next dispatch.
+   ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR3 1 ; INC LR2 1 ; B {{ 'next_row' if x == 1 else 'col' }} ;;
+  {% else %}
   ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
  {% endif %}
 {% endmacro %}
@@ -111,7 +115,7 @@
  INC LR11 128 ; INC LR12 64 ; DEC LR15 1 ;;
  SET LR3 LR15 ;;
  {% if paired %}
- SET LR8 {{ cr.v13 }} ;;
+ SET LR8 {{ cr.v13 }}.L ;;
  LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; INC LR3 1 ; SET LR6 LR15 ; DEC LR8 1 ;;
  stage:
  MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR6 ; INC LR6 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; BLT.S LR3 LR8 stage ;;
@@ -147,8 +151,8 @@
    DEC LR6 2 ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ; MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
    common_tap:
    MULT.RC.VE LR0 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ; INC LR7 1 ; INC LR8 1 ; BLT.S LR8 LR6 common_tap ;;
-   ADD LR6 LR3 {{ cr.v13 }} ; ADD LR8 LR15 LR11 ;;
-   INC LR6 1 ; SUB LR7 LR4 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ;;
+   # The high half is the scratch plane stride; the low half is its last row.
+   ADD LR6 LR3 {{ cr.v13 }}.H ; ADD LR8 LR15 LR11 ; SUB LR7 LR4 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ;;
    ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.staged }} LR6 ; ADD LR7 LR10 LR10 ;;
    LD.MULT.CYCLIC LR6 {{ cr.staged }} LR8 ; INC LR7 1 ;;
    {% for p in range(2) %}
@@ -177,8 +181,11 @@
  {{ dispatch(-1) }}
  bottom:
  {{ dispatch(1) }}
- advance:
- INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
+  {% if not paired %}
+  advance:
+  INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
+  {% endif %}
+  next_row:
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
  HALT ;;
 {% elif depthwise and (stride == 1 or (stride == 2 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and out0_d2 * 2 == in0_d2 and out0_d3 * 2 == in0_d3)) and kh == 3 and kw == 3 and padding == 1 and ib == 1 and ob == 1 and in0_d2 > 2 and in0_d3 > 2 %}
