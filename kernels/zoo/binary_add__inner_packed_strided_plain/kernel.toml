@@ -1,39 +1,38 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
 
 [params]
 broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 15360 }
-in0_d0 = { type = "int", min = 1, max = 1024, default = 4 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 16 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 240 }
-in1_d0 = { type = "int", min = 1, max = 1024, default = 4 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 16 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 240 }
-out0_d0 = { type = "int", min = 1, max = 1024, default = 4 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 16 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 240 }
+numel = { type = "int", min = 1, max = 16777216, default = 49152 }
+in0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+in0_d1 = { type = "int", min = 8, max = 16384, multiple_of = 8, default = 64 }
+in0_d2 = { type = "int", min = 16, max = 256, multiple_of = 16, default = 192 }
+in1_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+in1_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+in1_d2 = { type = "int", min = 1, max = 256, default = 192 }
+out0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+out0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+out0_d2 = { type = "int", min = 1, max = 256, default = 192 }
 
 [derived]
-span = "in0_d2 + 65536 * in0_d1"
-dims = "out0_d0 + 65536 * out0_d1"
-plane = "ceil(in0_d1 / 256) * 2 * in0_d2"
-group = "2 * in0_d2"
-step_row = "out0_d0 * out0_d1 // in0_d2"
-step_lane = "out0_d0 * out0_d1 % in0_d2"
-masks = "ds(1) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
+width = "ceil(out0_d0 * out0_d1 / 128)"
+rows = "out0_d2 * width"
+fast_limit = "rows - 2"
+minus_one = "-1"
+valid = "(out0_d0 * out0_d1 - 1) % 128 + 1"
+tail = "ds(valid)"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / 256)", "in0_d2 * 256"]
+shape = ["in0_d0", "in0_d1 * in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["in1_d2", "ceil(in1_d0 * in1_d1 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d2", "width * 128"]
 
 [abi]
 in0 = "CR2"
@@ -42,12 +41,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-span = "CR8"
-dims = "CR9"
-plane = "CR10"
-group = "CR11"
-step_row = "CR12"
-step_lane = "CR13"
-masks = "CR14"
+rows = "CR8"
+width = "CR9"
+valid = "CR10"
+tail = "CR11"
+fast_limit = "CR12"
+minus_one = "CR13"
 
 [cases.default]
