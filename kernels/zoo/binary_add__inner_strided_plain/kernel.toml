@@ -1,98 +1,103 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e3"]
+formats = ["e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.numel]
 type = "int"
 min = 1
 max = 16777216
-default = 147456
+default = 49152
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 1024
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 64
 [params.in0_d2]
 type = "int"
-min = 32
-max = 32
-default = 32
-[params.in0_d3]
-type = "int"
-min = 32
-max = 32
-default = 32
+min = 1
+max = 16384
+default = 192
 [params.in1_d0]
 type = "int"
-min = 4
-max = 4
+min = 1
+max = 1024
 default = 4
 [params.in1_d1]
 type = "int"
-min = 256
-max = 256
-default = 256
+min = 1
+max = 16384
+default = 64
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 192
 [params.out0_d0]
 type = "int"
-min = 4
-max = 4
+min = 1
+max = 1024
 default = 4
 [params.out0_d1]
 type = "int"
-min = 256
-max = 256
-default = 256
+min = 1
+max = 16384
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 192
+
 [derived]
-rows = "out0_d2 * 8"
-limit = "rows - 1"
-idx0 = "50462976"
-idx1 = "117835012"
+width = "ceil(in0_d2 / 128)"
+span = "in0_d2 + 65536 * width"
+step_row = "(out0_d0 * out0_d1 // in0_d2) * width"
+step_lane = "out0_d0 * out0_d1 % in0_d2"
+dims = "out0_d0 + 65536 * out0_d1"
+scalar = "ds(1) + 65536 * ds(0)"
+tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1) + 65536 * (ceil(out0_d1 / 256) * 2 * out0_d2 - ceil(out0_d1 * out0_d2 / 128))"
+outdim = "out0_d2 + 65536 * 127"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d2 * ceil(in1_d1 / (128 // in1_d0))", 128]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
-[scratch.tmp]
-shape = [1, 128]
+shape = ["out0_d0", "ceil(out0_d1 / 256)", "out0_d2 * 256"]
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-tmp = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-limit = "CR9"
-idx0 = "CR10"
-idx1 = "CR11"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+span = "CR8"
+step_row = "CR9"
+step_lane = "CR10"
+dims = "CR11"
+tail = "CR12"
+outdim = "CR13"
+scalar = "CR14"
+
 [cases.default]
