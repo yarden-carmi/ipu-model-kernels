@@ -49,48 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [2, 2])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 256, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fuse inference batch norm and panelize each filter in channel/tap order."""
-    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).double()
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    bias = bias.double() if params["bias"] and bias is not None else weight.new_zeros(weight.shape[0])
-    if hasattr(module, "op1_running_var"):
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
+    cout, cin, kh, kw = weight.shape
+    bias = weight.new_zeros(cout)
+    if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None, None, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if params["in0_d3"] >= 64:
-        taps = weight[:, :, [0, 2, 1], :].reshape(weight.shape[0], -1)
-        parts = [torch.nn.functional.pad(p, (0, 128 - p.shape[1]))
-                 for p in taps.split(126, dim=1)]
-        parts[0][:, 127] = bias
-        packed = torch.stack(parts, dim=1).reshape(-1, 128)
-        packed = torch.cat((packed, weight.new_zeros((1, 128))))
-        return {"weights": packed, "masks": weight.new_zeros((20, 128))}
-    taps = weight.flatten(1)
-    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(weight.shape[0], -1, 128)
-    _, exponent = torch.frexp(panels.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent.double() - 6)
-    high = (panels / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, panels - high), dim=2).flatten(1, 2)
-    width = params["out0_d3"]
-    bias_row = weight.new_zeros((weight.shape[0], 1, 128))
-    bias_row[:, :, :2 * width] = bias[:, None, None]
-    if width <= 16 and width % 8 == 0:
-        bias_row[:, :, 32:32 + 2 * width] = bias[:, None, None]
-    rows = torch.cat((bias_row, digits), dim=1)
-    x = torch.arange(width, device=weight.device)
-    masks = weight.new_zeros((20, 128))
-    for kx in range(3):
-        valid = (x + kx - 1 >= 0) & (x + kx - 1 < params["in0_d3"])
-        masks[1 + kx, :2 * width] = valid.repeat(2)
-        masks[4 + kx, :width] = valid
-        masks[7 + kx, width:2 * width] = valid
-    if width <= 16 and width % 8 == 0:
-        masks[10:, 96:96 + 2 * width] = masks[:10, :2 * width]
-    return {"weights": rows.reshape(-1, 128), "masks": masks}
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    elif params['bias']:
+        source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+        if source_bias is not None:
+            bias = source_bias.double()
+    blocks = (cout + 127) // 128
+    w = weight.new_zeros((blocks * 128, cin, kh, kw))
+    w[:cout] = weight
+    b = weight.new_zeros(blocks * 128)
+    b[:cout] = bias
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block*128:(block+1)*128].reshape(1, 128))
+        rows.append(w[block*128:(block+1)*128].permute(2, 3, 1, 0).reshape(-1, 128))
+    rows = torch.cat(rows)
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
