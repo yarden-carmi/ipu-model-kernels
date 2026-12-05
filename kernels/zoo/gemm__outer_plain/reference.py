@@ -49,21 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 256, 288], [73728, 288, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 197, 768])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and K vectors into two signed radix-64 planes per tile."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)  # (tiles, k+1, 128)
-    # rows [0, tiles): the biases; then tile t's k rows at tiles + t*k + kk; one zero pad row
-    body = torch.cat((rows[:, 0, :], rows[:, 1:, :].reshape(-1, 128)), dim=0)
-    body = torch.cat((body, torch.zeros(1, 128, dtype=body.dtype)), dim=0)
-    return {'w': body.float()}
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
