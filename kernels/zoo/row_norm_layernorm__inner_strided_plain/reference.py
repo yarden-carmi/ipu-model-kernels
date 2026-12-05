@@ -49,27 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor, mantissa=5):
+    if channels <= 256 and params["rows"] % 8 == 0 and channels % 16 == 0 and params["in0_d0"] == 4:
+        def split_small(t, mantissa=5):
+            residual = t.reshape(-1, 128)
+            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
+            part = torch.round(residual / step) * step
+            return torch.cat((part, residual - part))
+        def affine_small(t, scale=1, mantissa=5):
+            p = torch.nn.functional.pad(t.flatten() * scale, (0, 256 - channels))
+            return split_small(p, mantissa)
+        return {"gamma": affine_small(module.weight, channels**0.5, 6),
+                "beta": affine_small(module.bias),
+                "scalars": split_small(torch.full((128,), 1 / channels)),
+                "epsilon": torch.full((1, 128), params["eps"] * channels)}
+    def split(tensor):
         residual = tensor.reshape(-1, 128)
-        peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
-        part = torch.round(residual / step) * step
-        return torch.cat((part, residual - part))
-    def affine(tensor, scale=1, mantissa=5):
-        return split(torch.nn.functional.pad(tensor.flatten() * scale, (0, 256 - channels)), mantissa)
-    bias = affine(module.bias, mantissa=5)
-    bias = torch.cat((bias[:2], split(bias[2:], 5)))
-    gain = affine(module.weight, channels**0.5, 5)
-    gain = torch.cat((gain[:2], split(gain[2:], 5)))
-    return {"gamma": torch.cat((gain,
-                               split(torch.full((1, 128), params["eps"] * channels)))),
-            "beta": bias, "scalars": torch.cat((split(torch.full((128,), 1 / channels)),
-                                                                torch.ones((1, 128)), torch.full((1, 128), 0.5)))}
+        parts = []
+        for _ in range(2):
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            part = torch.round(residual / step) * step
+            parts.append(part)
+            residual = residual - part
+        return torch.cat([*parts, residual])
+    def affine(tensor):
+        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "scalars": torch.cat((split(torch.full((128,), 1 / channels)), torch.full((1, 128), params["eps"]), torch.ones((1, 128))))}
