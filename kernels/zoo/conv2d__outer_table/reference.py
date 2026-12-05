@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,15 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv1d.default(_v(ins[0], [1, 80, 3000], [240000, 3000, 1], 0), module.weight, module.bias, [1], [1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 512, 3000], [1536000, 3000, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 3000])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
+def _old_fold(module, **params):
     import numpy as np
     w = module.weight.double().unsqueeze(2)
     cout, ni, kh, kw = w.shape
@@ -61,8 +77,10 @@ def fold(module, **params):
     rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
     area = params['in0_d2']
-    step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 6.)
-    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5), 63) * step
+    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+    element_exp = np.frexp(np.abs(rows))[1] - 1
+    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
+    hi = np.sign(rows) * np.floor(np.abs(rows) / step + 0.5) * step
     parts = [hi[:, :1], rows[:, :1] - hi[:, :1]]
     if (params['stride'] == 1 and kw == 3 and params['padding'] == 1
             and cin <= 128 and params['out0_d2'] % 2 == 0 and chunks >= 2):
@@ -105,3 +123,40 @@ def fold(module, **params):
                 parts.append(rows[:, start+n-single:start+n])
     clamp = np.full((1, 128), -3.75)
     return {'weights': np.concatenate((clamp, np.concatenate(parts, axis=1).reshape(-1, 128)))}
+
+
+def fold(module, **params):
+    import numpy as np
+    w = module.op0_weight.double()
+    cout, ni, kh, kw = w.shape
+    cin, groups = params['cin'], params['groups']
+    bias = getattr(module, 'op0_bias', None)
+    bias = w.new_zeros(cout) if bias is None else bias.double()
+    scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
+    w = w * scale[:, None, None, None]
+    bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    dw = groups == cin == cout
+    if dw:
+        taps = w[:, 0].flatten(1).T
+    else:
+        if groups != 1:
+            expanded = w.new_zeros(cout, cin, kh, kw)
+            no = cout // groups
+            for g in range(groups):
+                expanded[g*no:(g+1)*no, g*ni:(g+1)*ni] = w[g*no:(g+1)*no]
+            w = expanded
+        taps = w.permute(2, 3, 1, 0).reshape(-1, cout)
+    chunks = (cout + 127) // 128
+    rows = torch.cat((bias[None], taps)).numpy()
+    rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
+    rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
+    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+    element_exp = np.frexp(np.abs(rows))[1] - 1
+    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
+    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5) * step,
+                                     np.exp2(peak_exp) * (31. / 16.))
+    if dw:
+        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
+    else:
+        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
+    return {'weights': np.concatenate((np.full((1, 128), -3.75), values))}
