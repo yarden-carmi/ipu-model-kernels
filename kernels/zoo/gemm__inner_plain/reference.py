@@ -49,22 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 720])}
+    r0 = aten.view.default(_v(ins[0], [1, 64, 3072], [196608, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [64, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [64, 768], [768, 1], 0), [1, 64, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 64, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each feature's K chunks and optional bias as signed radix-16 digits."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias = module.bias.detach().double() if params["bias"] else weight.new_zeros(n)
-    bias = torch.nn.functional.pad(bias[:, None], (0, 127))
-    rows = torch.cat((rows, bias[:, None]), dim=1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 20 - exp).round().long().clamp(max=1048575)
-    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 20)
-              for shift in (16, 12, 8, 4, 0)]
-    return {"w": torch.stack(planes, dim=2).reshape(-1, 128).float()}
+    k, n = int(params['k']), int(params['n'])
+    w = module.weight.detach().reshape(k, n).double()
+    b = module.bias.detach().reshape(n).double() if params['bias'] else w.new_zeros(n)
+    peak = b.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    w = torch.nn.functional.pad(w, (0, (-n) % 128)).reshape(k, -1, 128).permute(1, 0, 2)
+    b = torch.nn.functional.pad(b / scale, (0, (-n) % 128)).reshape(-1, 1, 128)
+    return {'w': torch.cat((w.new_full((1, 128), scale), torch.cat((b, w), dim=1).reshape(-1, 128), w.new_zeros((1, 128)))).float()}
