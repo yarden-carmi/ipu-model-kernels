@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e6", "e2"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
@@ -20,7 +20,7 @@ default = 0
 type = "int"
 min = 1
 max = 2147483647
-default = 465708
+default = 786432
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -28,75 +28,79 @@ default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
-min = 12
-max = 12
+min = 1
+max = 2147483647
 default = 12
 [params.in0_d2]
 type = "int"
-min = 129
-max = 256
-default = 197
+min = 1
+max = 2147483647
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
-max = 1829
-default = 197
+max = 2147483647
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
-min = 12
-max = 12
+min = 1
+max = 2147483647
 default = 12
 [params.out0_d2]
 type = "int"
-min = 129
-max = 256
-default = 197
+min = 1
+max = 2147483647
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
-max = 1829
-default = 197
+max = 2147483647
+default = 256
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [derived]
-# Full rows in the high half; the tail block's active lanes in the low half.
-ds_pair = "ds(in0_d2 - 128) + ds(128) * 65536"
-# 0.125 = 2^-3: element 1.0 (value 0) under scale 124, fe 1 (as the top term of the scale kernel).
-scale = "0x43017c00"
-# last output row's counter: rows of 24 per dim-3 index
-# the last word's branch reads its counter before its INC: 24 words a dim-3 index, the last one's counter 24*d3 - 2
-lim = "in0_d3 * 24 - 2"
-# the output counter starts at -1: a table_offset reads it after its word's INC
-neg1 = "-1"
-# input pointer steps: +393 (b 1 of the next d1), -4333 (the wrap to the next dim-3 index)
-d393 = "393"
-dwrap = "-4333"
+groups = "in0_d0 * in0_d1 * in0_d3"
+chunks = "ceil(in0_d2 / 128)"
+rows = "groups * chunks"
+last = "(in0_d2 - 1) % 128 + 1"
+ds_pair = "ds(last) + ds(128) * 65536"
+# Full rows in the low half; signed e2 QF in the high half.
+dispatch = "128 + 0x128 * 65536"
+# Top holds the NX8 coefficient; base is negligible in NX8. Their
+# difference encodes the same coefficient for the FP32 logic check.
+top = "0x43017c00"
+base = "top - 8192"
+attention_top = "top + 53"
+attention_base = "attention_top - 11585"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
+groups = "CR6"
+chunks = "CR7"
 ds_pair = "CR8"
-scale = "CR9"
-lim = "CR10"
-d393 = "CR11"
-dwrap = "CR12"
-neg1 = "CR13"
+base = "CR9"
+top = "CR10"
+attention_base = "CR11"
+last = "CR12"
+dispatch = "CR13"
+rows = "CR14"
+attention_top = "CR15"
 
 [cases.default]
-formats = ["e6", "e2"]

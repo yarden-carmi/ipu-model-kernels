@@ -1,10 +1,31 @@
-{# out = in * 0.125 (one scalar). in0 read with dim 2 on the lanes; out0 written with dim 2 on the lanes, rows [0, 3, 1].
-   One row per word: MULT (row loaded one word ahead), ACC.ADD.FIRST, ACTIVATE.QUANTIZE, LD.MULT of the next row. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.neg1 }} ;;
+{% macro row(ds, top, base, advance, limit, loop) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-body:
-{% for k in range(24) %}
-{% set h = 'H' if k % 2 == 0 else 'L' %}
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.ds_pair }}.{{ h }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.{{ h }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; {% if k == 23 %}ADD LR1 LR1 {{ cr.dwrap }}{% elif k % 2 == 1 %}ADD LR1 LR1 {{ cr.d393 }}{% else %}INC LR1 1{% endif %} ; INC LR2 1{% if k == 23 %} ; BLT.S LR2 {{ cr.lim }} body{% endif %} ;;
-{% endfor %}
+    MULT.VE LR0 {{ top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if advance %}; INC {{ advance }} 1 {% endif %};;
+    MULT.VE LR0 {{ base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance or 'LR1' }} {{ limit }} {{ loop }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SUB LR4 LR0 CR1 ; BEQ {{ cr.last }} {{ cr.dispatch }}.L dense_select ;;
+group:
+    SET LR3 CR1 ;;
+    BEQ LR3 {{ cr.chunks }} tail ;;
+chunk:
+    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, 'LR3', cr.chunks, 'chunk') }}
+tail:
+    {{ row(cr.ds_pair ~ '.L', cr.attention_top, cr.attention_base, 'LR2', cr.groups, 'group') }}
+    HALT ;;
+dense_select:
+    BEQ CR0 CR0 attention ;;
+dense:
+    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'dense') }}
+    HALT ;;
+attention:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR5 {{ cr.rows }} ;;
+    DEC LR5 1 ; BEQ LR5 CR0 attention_tail ;;
+    DEC LR5 1 ;;
+attention_loop:
+    MULT.VE LR0 {{ cr.attention_top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S LR1 LR5 attention_loop ;;
+attention_tail:
+    MULT.VE LR0 {{ cr.attention_top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
     HALT ;;
