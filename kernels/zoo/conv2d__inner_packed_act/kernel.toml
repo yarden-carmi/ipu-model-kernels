@@ -94,27 +94,31 @@ candidate = "max(1, 128 // in0_d3)"
 pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
 chunks = "ceil(in0_d3 / 128)"
 tiles = "in0_d2 // pack * chunks"
-input_rows = "cin * tiles"
-dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1)"
-partitioned = "dense * min(1, in0_d3 // 16)"
-taps = "(9 + 6 * min(1, pack - 1 + chunks - 1) * (1 - dense)) * cin"
-parts = "2 - dense"
-weight_rows = "cout * (2 + parts * ceil(taps / 128))"
-full = "ds(128)"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1 - partitioned * (128 - in0_d3), 1 + (pack - 1) * partitioned, 1 + (pack - 1) * partitioned, 0)"
-panels = "taps // 128"
+input_size = "cin * tiles"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
+taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
+direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
+weight_parts = "2 - dense"
+weight_base = "cout * (2 + (1 - direct) * weight_parts * ceil(taps / 128) + direct * 2 * ceil(cin / 14))"
+weight_size = "weight_base * (1 + direct)"
+full = "ds(128) + 65536 * ds((pack * in0_d3 - 1) % 128 + 1)"
+scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
+input_rows = "input_size - direct * (tiles + 1)"
+weight_rows = "weight_base - direct"
+parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
+panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["input_size", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weight_size", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["1 + chunks * (taps // cin)", 128]
+shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense))", 128]
 range = [0, 1]
 [scratch.patches]
-shape = ["taps", 128]
+shape = ["scratch_rows", 128]
 [outputs.out0]
 shape = ["cout * tiles", 128]
 
@@ -127,7 +131,6 @@ patches = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
-tail = "CR10"
 tiles = "CR11"
 input_rows = "CR12"
 weight_rows = "CR13"
