@@ -52,13 +52,12 @@ type = "int"
 choices = [1]
 default = 1
 [derived]
+spatialds = "ds(in0_d3)"
 spatialm1 = "in0_d2 - 1"
 spatialm2 = "max(0, in0_d2 - 2)"
-spatialds = "ds(in0_d3)"
 total = "in0_d1"
 totalm1 = "in0_d1 - 1"
-lanes = "128"
-six = "6"
+one = "ds(1)"
 cb = "ceil(in0_d1 / 128)"
 cbm1 = "ceil(in0_d1 / 128) - 1"
 nm1 = "n - 1"
@@ -73,22 +72,22 @@ lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
 [inputs.in0]
 shape = ["in0_d1 * in0_d2", 128]
 [outputs.out0]
-shape = ["cb", 128]
+shape = ["in0_d1", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-total = "CR7"
-spatialds = "CR8"
-spatialm1 = "CR9"
+totalm1 = "CR7"
+total = "CR8"
+one = "CR9"
+spatialds = "CR10"
+spatialm1 = "CR13"
 valid = "CR15"
 lastv = "CR14"
+nm1 = "CR11"
 spatialm2 = "CR12"
-lanes = "CR11"
-totalm1 = "CR13"
-six = "CR10"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
