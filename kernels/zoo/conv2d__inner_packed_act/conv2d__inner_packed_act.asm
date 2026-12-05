@@ -7,66 +7,7 @@
 {% set ntaps = (15 if not dense and chunks == 2 else 9) * cin %}
 {% set direct = pack == 1 and chunks == 1 and cin <= 126 %}
 
-{% if dense and pack == 2 and in0_d2 > pack and cin % 4 == 0 %}
-{# Stream three packed rows per input channel. A ±64 vertical shift
-   reads across two adjacent slots, and the DS cuts each 64-pixel edge.
-   Retire slots in tap order so the next channel is ready without stalls. #}
-{% set slot = ['LR0', 'LR3', 'LR4', 'LR5'] %}
-{% macro stream_taps(tag, phase, end_panel, final) %}
-{% set curr = (1 - phase) % 4 %}
-{% for k in range(9) %}
-MULT.RC.VE LR6 LR7 0 {{ ['LR1','LR0','LR2'][k % 3] }} {{ cr.tail }}.L {{ qi }} ; ACC.ADD
-; {% if k == 0 %}INC.MODP2 LR6 LR14 9{% else %}INC LR6 {{ 62 if k % 3 == 0 else 1 }}{% endif %} ; INC LR7 1
-{% if k == 1 %}; LD.MULT.CYCLIC {{ 'LR0' if tag == 'bottom' else 'LR8' }} {{ cr.masks if tag == 'bottom' else cr.in0 }} {{ slot[(curr+1)%4] }}{% endif %}
-{% if not final %}
-{% if k == 0 %}; DEC LR13 1{% endif %}
-{% if k == 2 %}
-{% if tag == 'top' %}; LD.MULT.CYCLIC LR0 {{ cr.masks }} {{ slot[(curr+2)%4] }}
-{% else %}; ADD LR8 LR8 {{ cr.panels if tag == 'bottom' else cr.input_rows }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} {{ slot[(curr+2)%4] }}{% endif %}
-{% elif k == 4 %}
-{% if tag == 'top' %}; ADD LR8 LR8 {{ cr.panels }}{% else %}; INC LR8 1{% endif %}
-; LD.MULT.CYCLIC LR8 {{ cr.in0 }} {{ slot[(curr-1)%4] }}
-{% elif k == 8 %}
-{% if tag != 'bottom' %}; INC LR8 1{% endif %}
-{% if phase == 2 %}; BEQ LR13 CR0 stream_last_{{ tag }}{% elif end_panel %}; B stream_panel_{{ tag }}{% endif %}
-{% endif %}
-{% elif k == 8 %}
-; ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; BLT.S LR9 {{ cr.weight_rows }} stream_channel_{{ tag }}
-{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-
-{% macro stream_tile(tag) %}
-stream_{{ tag }}:
-SET LR9 LR2 ; SUB LR10 LR11 {{ cr.tiles }} ;;
-stream_channel_{{ tag }}:
-INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.weights }} LR5 ; SET LR8 LR11 ; SET LR13 {{ cr.parts }} ;;
-MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.weights }} LR5 {% if tag != 'top' %}; DEC LR8 1{% endif %} ;;
-MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC {{ 'LR0' if tag == 'top' else 'LR8' }} {{ cr.masks if tag == 'top' else cr.in0 }} LR0 ; SET LR6 LR15 ; ADD LR10 LR10 {{ cr.tiles }} ;;
-{% if tag != 'top' %}INC LR8 1 ;{% endif %} LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
-{% if tag == 'bottom' %}LD.MULT.CYCLIC LR0 {{ cr.masks }} LR4{% else %}INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4{% endif %} ;;
-stream_panel_{{ tag }}:
-INC LR9 1 ; LD.MULT R0 LR9 {{ cr.weights }} ; SET LR7 LR2 ;;
-{% for p in range(12) %}{{ stream_taps(tag, p % 4, p == 11, false) }}{% endfor %}
-stream_last_{{ tag }}:
-{{ stream_taps(tag, 3, false, true) }}
-{% if tag != 'bottom' %}INC LR11 1 ; B stream_dispatch ;;{% else %}HALT ;;{% endif %}
-{% endmacro %}
-
-SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-DEC LR2 1 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-INC LR3 128 ; INC LR4 255 ; SET LR5 CR0 ;;
-INC LR4 1 ; INC LR5 192 ; SET LR11 CR0 ;;
-INC LR5 192 ; INC LR1 1 ; SET LR14 CR0 ;;
-INC LR14 254 ; SET LR15 LR4 ;;
-INC LR15 65 ; B stream_top ;;
-stream_dispatch:
-BEQ LR11 {{ cr.panels }} stream_bottom ;;
-{{ stream_tile('middle') }}
-{{ stream_tile('top') }}
-{{ stream_tile('bottom') }}
-
-{% elif direct %}
+{% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
    with both coefficient components resident in R0/R1. #}
  {% macro direct_taps(p, repeat, more, fast) %}
@@ -74,13 +15,14 @@ BEQ LR11 {{ cr.panels }} stream_bottom ;;
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
- MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in [0,6] %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
- {% if not fast or k not in [0,6] %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
+ {% set skip = fast and k in [0,6] %}
+ MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if skip %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
+ {% if not skip %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
  {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}{% endif %}
  {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
- {% endif %} {% if not fast or k not in [0,6] %};;{% endif %}
+ {% endif %} {% if not skip %};;{% endif %}
  {% endfor %}
 {% endmacro %}
  {% macro direct_panel(p, count, more, fast) %}
@@ -168,11 +110,15 @@ BEQ LR11 {{ cr.panels }} stream_bottom ;;
  no_next_{{ tag }}:
 {% endmacro %}
 
-{% macro sample(delta) %}
- SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
+{% macro sample(delta, advance=false, column=0, last=false) %}
+ {% if dense %}
+ MULT.RC.VV {{ ['LR6','LR7','LR8'][column + 1] }} R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR1 1 {% if not last %}; LD.MULT R0 LR10 {{ cr.masks }} ; INC LR10 1{% endif %} ;;
+ {% else %}
+ SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} {% if advance %}; INC LR1 1{% endif %} ;;
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
  INC LR1 1 ;;
+ {% endif %}
 {% endmacro %}
 
 {% macro packed_group(ky, spill) %}
@@ -237,11 +183,12 @@ BEQ LR11 {{ cr.panels }} stream_bottom ;;
  {% endif %}
  {% for kx in [-1,0,1] %}
  {% set delta = kx + (ky * in0_d3 if pack > 1 else 0) %}
- {{ sample(delta) }}
+ {{ sample(delta, dense and not (ky == -1 and kx == -1), kx, ky == 1 and kx == 1) }}
  {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and kx != 0)) %}
  {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0)) }}
  {% endif %}
  {% endfor %}
+ {% if dense and ky != 1 %}INC LR6 {{ in0_d3 }} ; INC LR7 {{ in0_d3 }} ; INC LR8 {{ in0_d3 }} ;;{% endif %}
  {% endif %}
 {% endmacro %}
 
@@ -282,15 +229,20 @@ BEQ LR11 {{ cr.panels }} stream_bottom ;;
  INC LR12 1 ;;
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
+ {% if dense %}DEC LR1 1 ;;{% endif %}
  gather:
  SET LR10 CR0 ;;
- INC LR10 1 ;;
+ {% if not dense %}INC LR10 1 ;;{% endif %}
  {% if chunks == 2 %}
  BEQ LR13 CR0 mask_start ;;
  INC LR10 15 ;;
  mask_start:
  {% endif %}
- {% if dense %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
+ {% if dense %}SET LR9 LR4 ;;{{ neighbors('narrow') }}
+ SET LR6 LR11 ; SET LR7 LR11 ; SET LR8 LR11 ;;
+ DEC LR6 {{ in0_d3 + 1 }} ; DEC LR7 {{ in0_d3 }} ; DEC LR8 {{ in0_d3 - 1 }} ;;
+ LD.MULT R0 LR10 {{ cr.masks }} ; INC LR10 1 ;;
+ {% endif %}
  {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
  ADD LR4 LR4 {{ cr.tiles }} ;;
  BLT.S LR4 LR14 gather ;;
@@ -329,12 +281,18 @@ BEQ LR11 {{ cr.panels }} stream_bottom ;;
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
- {% if ntaps >= 128 %}
- panels:
- {{ panel(128, 'full') }}
- INC LR1 1 ;;
- BLT.S LR1 {{ cr.panels }} panels ;;
- {% endif %}
+  {% if ntaps >= 128 %}
+  {% if dense and ntaps // 128 <= 32 %}
+  {% for p in range(ntaps // 128) %}
+  {{ panel(128, 'full_' ~ p) }}
+  {% endfor %}
+  {% else %}
+  panels:
+  {{ panel(128, 'full') }}
+  INC LR1 1 ;;
+  BLT.S LR1 {{ cr.panels }} panels ;;
+  {% endif %}
+  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
  {% if chunks == 2 %}
  BEQ LR13 CR0 store_full ;;

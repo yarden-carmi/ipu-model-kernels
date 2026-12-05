@@ -97,10 +97,7 @@ def fold(module, **params):
         masks = [masks[0], *(masks[i + 1] for i in order)]
         indices = [indices[i] for i in (0, 1, 2, 6, 7, 8, 9, 10, 11)]
     taps = w.flatten(2)[:, :, indices].flatten(1)
-    if dense and pack == 2 and height > pack and w.shape[1] % 4 == 0:
-        panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 108))
-        panels = torch.nn.functional.pad(panels.reshape(w.shape[0], -1, 108), (0, 20))
-    elif pack == chunks == 1 and w.shape[1] <= 126:
+    if pack == chunks == 1 and w.shape[1] <= 126:
         # Each panel spans whole input channels: 14 channels × 9 taps.
         panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 126))
         panels = torch.nn.functional.pad(panels.reshape(w.shape[0], -1, 126), (0, 2))
