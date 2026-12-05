@@ -7,13 +7,13 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 0
+min = 1
 max = 1
 default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 16777216
+max = 0
 default = 0
 [params.numel]
 type = "int"
@@ -67,31 +67,24 @@ default = 2
 [derived]
 rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 limit = "rows - 1"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-half = "1146368"
-chunks = "ceil(out0_d2 / 128)"
 fast_limit = "rows - 2"
-minus_one = "-1"
+tail = "ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
-range = [-1, 1]
+range = [-2, 2]
+[inputs.scalar]
+shape = [1, 128]
+range = [0.5, 0.5]
 [outputs.out0]
 shape = ["rows", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-[scratch.one]
-shape = [1, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-limit = "CR6"
-tail = "CR7"
-half = "CR8"
-lut_exp2 = "CR9"
-one = "CR10"
-chunks = "CR11"
-fast_limit = "CR12"
-minus_one = "CR13"
+scalar = "CR4"
+qf_in0 = "CR5"
+qf_scalar = "CR6"
+qf_out0 = "CR7"
+limit = "CR8"
+tail = "CR9"
+fast_limit = "CR10"
 [cases.default]
