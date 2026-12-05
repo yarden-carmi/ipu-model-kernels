@@ -68,22 +68,21 @@ default = 28
 plane = "out0_d1"
 chunks = "ceil(plane / 128)"
 full = "ds(128) + ds((plane - 1) % 128 + 1) * 65536"
-limit = "out0_d0 * out0_d2 * out0_d3 - 1"
+limit = "out0_d0 * out0_d2 * out0_d3"
 two = "0x40118000"
 factor = "0x43118700"
 neg_cap = "0xfb11f6bf"
 neg_inv = "0xc21185be"
 base_cap = "0x6211c500"
 zero_threshold = "0x7c11f700"
-lut_exp2_offset = "base(lut_exp2) - base(lut_reciprocal)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 [inputs.in1]
 shape = ["in1_d0", "in1_d2", "in1_d3", "ceil(in1_d1 / 128)", 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
 [inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "out0_d3", "chunks", 128]
@@ -96,16 +95,16 @@ in1 = "CR3"
 out0 = "CR4"
 s0 = "CR5"
 qf_in0 = "CR6"
+lut_exp2 = "CR7"
+lut_reciprocal = "LR2"
 qf_out0 = "CR8"
 full = "CR9"
 limit = "LR14"
-zero_threshold = "CR7"
+zero_threshold = "CR10"
 two = "CR11"
 factor = "CR12"
 neg_cap = "CR13"
 neg_inv = "CR14"
 base_cap = "CR15"
-lut_reciprocal = "CR10"
-lut_exp2_offset = "LR2"
 
 [cases.default]

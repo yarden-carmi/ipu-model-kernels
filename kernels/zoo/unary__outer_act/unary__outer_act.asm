@@ -16,21 +16,23 @@
     {{ product('CR1', acc, cr.qf_out0, 'LR0') }} ; LD.MULT.CYCLIC {{ slot }} {{ cr.s0 }} LR10 ;;
     {{ product(cr.neg_inv, 'MAX', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} ;;
 {% endmacro %}
-    DEC LR2 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR2 ; INC LR2 1 ;;
-{% endfor %}
     INC LR3 128 ; INC LR4 1 ; INC LR8 5 ;;
-    INC LR5 2 ; INC LR6 3 ; INC LR7 4 ; MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
+    INC LR5 2 ; INC LR6 3 ; INC LR7 4 ;;
+    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    LD.LUT 1 {{ cr.lut_exp2 }} LR4 ;;
+    LD.LUT 2 {{ cr.lut_exp2 }} LR5 ;;
+    LD.LUT 3 {{ cr.lut_exp2 }} LR6 ;;
+    LD.LUT 4 {{ cr.lut_exp2 }} LR7 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
+    LD.LUT 0 CR0 LR2 ;; INC LR2 1 ;;
+    LD.LUT 1 CR0 LR2 ;; INC LR2 1 ;;
+    LD.LUT 2 CR0 LR2 ;; INC LR2 1 ;;
+    LD.LUT 3 CR0 LR2 ;; INC LR2 1 ;;
+    LD.LUT 4 CR0 LR2 ;;
     ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
     ADD LR15 LR10 LR3 ; INC LR12 6 ; INC LR13 7 ;;
-    DEC LR0 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
-{% endfor %}
-    SET LR0 CR0 ;;
 
-{% macro row(ds) %}
+{% macro row(ds, last=false) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
     {{ product('LR0', 'ADD.FIRST') }} {{ save('identity', 'LR7') }} ; LD.MULT R0 LR0 {{ cr.s0 }} ;;
     {{ boost('ADD.FIRST', 'LR6') }}
@@ -42,8 +44,8 @@
     LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
     {{ product(cr.two, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; LD.MULT R0 LR12 {{ cr.s0 }} ;;
     {{ product(cr.two, 'SUB', cr.qf_out0, 'LR10') }} ;;
-    {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
+    {{ product('LR0', 'ADD') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR4 {{ cr.s0 }} ;;
+    INC LR1 1 {% if last %}; INC LR9 1 {% endif %};;
 {% endmacro %}
 
 pixel:
@@ -63,7 +65,7 @@ pixel:
 {% set chunks = (out0_d1 + 127) // 128 %}
 {% if chunks <= 8 %}
 {% for i in range(chunks) %}
-    {{ row(cr.full ~ ('.H' if i + 1 == chunks else '.L')) }}
+    {{ row(cr.full ~ ('.H' if i + 1 == chunks else '.L'), i + 1 == chunks) }}
 {% endfor %}
 {% else %}
     SET LR11 LR1 ;;
@@ -72,6 +74,7 @@ channel:
     {{ row(cr.full ~ '.L') }}
     BLT.S LR1 LR11 channel ;;
     {{ row(cr.full ~ '.H') }}
+    INC LR9 1 ;;
 {% endif %}
-    INC LR9 1 ; BLT.S LR9 LR14 pixel ;;
+    BLT.S LR9 LR14 pixel ;;
     HALT ;;
