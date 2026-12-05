@@ -1,37 +1,117 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e3"]
-[params]
-act_out0 = {type = "str", choices = ["relu"], default = "relu"}
-bias = {type = "bool", default = true}
-cin = {type = "int", min = 1, max = 128, default = 88}
-cout = {type = "int", min = 1, max = 128, default = 88}
-groups = {type = "int", choices = [16, 72, 88], default = 88}
-h = {type = "int", min = 1, max = 224, default = 28}
-w = {type = "int", min = 1, max = 224, default = 28}
-kh = {type = "int", choices = [3], default = 3}
-kw = {type = "int", choices = [3], default = 3}
-padding = {type = "int", choices = [1], default = 1}
-stride = {type = "int", choices = [1, 2], default = 1}
-in0_d0 = {type = "int", min = 1, max = 1, default = 1}
-in0_d1 = {type = "int", min = 1, max = 128, default = 88}
-in0_d2 = {type = "int", min = 1, max = 224, default = 28}
-in0_d3 = {type = "int", min = 1, max = 224, default = 28}
-out0_d0 = {type = "int", min = 1, max = 1, default = 1}
-out0_d1 = {type = "int", min = 1, max = 128, default = 88}
-out0_d2 = {type = "int", min = 1, max = 224, default = 28}
-out0_d3 = {type = "int", min = 1, max = 224, default = 28}
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.bias]
+type = "bool"
+default = true
+[params.cin]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.cout]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.w]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.kh]
+type = "int"
+min = 1
+max = 7
+default = 3
+[params.kw]
+type = "int"
+min = 1
+max = 7
+default = 3
+[params.padding]
+type = "int"
+min = 0
+max = 3
+default = 1
+[params.stride]
+type = "int"
+min = 1
+max = 2
+default = 1
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.in0_d2]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.out0_d2]
+type = "int"
+min = 1
+max = 224
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 224
+default = 28
+
 [derived]
+ih = "in0_d2"
+iw = "in0_d3"
+ib = "ceil(cin / 128)"
+wrows = "cout * (2 + 2 * kh * kw * ib)"
 full = "ds(128)"
-out_ds = "ds(out0_d1)"
+tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
+zero = "ds(0)"
+endx = "out0_d3 * stride - padding"
+endy = "out0_d2 * stride - padding"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = [30, 128]
+shape = ["wrows + 1", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128) + 1", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -39,9 +119,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-out_ds = "CR8"
-in0_d2 = "CR9"
-in0_d3 = "CR10"
-out0_d2 = "CR11"
-out0_d3 = "CR12"
+tail = "CR8"
+zero = "CR9"
+iw = "CR10"
+kh = "CR11"
+kw = "CR12"
+endx = "CR13"
+endy = "CR14"
+wrows = "CR15"
+
 [cases.default]
