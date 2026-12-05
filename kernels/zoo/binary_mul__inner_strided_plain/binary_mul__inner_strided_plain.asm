@@ -1,11 +1,29 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; DEC LR1 1 ;;
-group:
-    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR5 LR0 ; SET LR3 CR1 ;;
-    BEQ CR0 {{ cr.full_chunks }} last ;;
-chunk:
-    MULT.VE LR2 {{ cr.nx_scale }} 0 LR2 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR1 1 ; INC LR5 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.full_chunks }} chunk ;;
-last:
-    MULT.VE LR2 {{ cr.nx_scale }} 0 LR2 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADD LR0 LR0 {{ cr.in_chunks }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.groups }} group ;;
+{% macro group(head, group) %}
+{% set off = head * out0_d3 + group * 4 %}
+{% if group == 0 or off % 128 == 0 %}
+    SET LR0 {{ cr.indices }} ; SET LR1 {{ cr.indices }} ;;
+    {% if off % 128 %}ADDBI LRD0 {{ off % 128 }} ;;{% endif %}
+    {% if off // 128 %}SET LR5 LR6 ;;
+    INC LR5 {{ off // 128 }} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {% else %}LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    {% endif %}
+{% endif %}
+    MULT.VE LR4 {{ cr.scalar36 if out0_d3 == 36 else cr.scalar }} 0 LR4 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 4 {% if group > 0 %}; ADDBI LRD2 4{% if off % 128 != 0 %} ; ADDBI LRD0 4{% endif %}{% endif %} ;;
+{% endmacro %}
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
+    SET LR4 CR0 ;;
+batch:
+{% for head in range(out0_d1) %}
+    SET LR6 LR9 ; SET LR7 CR0 ;;
+pixel_{{ head }}:
+    SET LR2 {{ cr.indices }} ; SET LR3 {{ cr.indices }} ;;
+{% for g in range(out0_d3 // 4) %}
+    {{ group(head, g) }}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.tailwidth }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; ADD LR6 LR6 {{ cr.chunks }} ; INC LR7 1 ;;
+    INC LR11 1 ; BLT.S LR7 {{ cr.out0_d2 }} pixel_{{ head }} ;;
+{% endfor %}
+    ADD LR9 LR9 {{ cr.batchstride }} ; INC LR8 1 ;;
+    BLT.S LR8 {{ cr.out0_d0 }} batch ;;
     HALT ;;
