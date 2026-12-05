@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 1, 1], [96, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 1, 1], [576, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 24, 1, 1], [24, 1, 1, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 144, 1, 1], [144, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 1, 1])}
+    return {"out0": _out(op1, [1, 144, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -89,10 +89,7 @@ def fold(module, **params):
         exp2 = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))[1]
         quantum2 = torch.ldexp(torch.ones_like(rem[:, :1]), exp2 - 4)
         mid = (rem / quantum2).round() * quantum2
-        if k == 96 and n == 24:
-            packed = torch.stack((high, rem), dim=1).reshape(2 * n, k)
-        else:
-            packed = torch.stack((high, mid, rem - mid), dim=1).reshape(3 * n, k)
+        packed = torch.stack((high, mid, rem - mid), dim=1).reshape(3 * n, k)
         coeff = torch.cat((coarse.reshape(1, 128), (bias_rows - coarse).reshape(1, 128),
                            torch.nn.functional.pad(packed, (0, 128 - k))), dim=0)
         return {'coeff': torch.nn.functional.pad(coeff, (0, 0, 0, count - coeff.shape[0]))}
@@ -108,5 +105,9 @@ def fold(module, **params):
         weights = torch.stack((high, mid, remainder - mid), dim=2).reshape(-1, 3 * k, 128)
     else:
         weights = rows[:, 1:]
+    if params['m'] == 1 and k == 576 and n == 144:
+        last = torch.nn.functional.pad(weight[128:], (0, 64)).reshape(16, 5, 128).transpose(0, 1).reshape(80, 128)
+        weights = weights.clone()
+        weights[1, :80] = last
     coeff = torch.cat((coarse, bias_rows - coarse, weights), dim=1).reshape(-1, 128)
     return {'coeff': torch.nn.functional.pad(coeff, (0, 0, 0, count - coeff.shape[0]))}
