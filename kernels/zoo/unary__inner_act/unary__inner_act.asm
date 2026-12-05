@@ -7,42 +7,54 @@
 {% macro save(act, slot) %}
     ; ACTIVATE.QUANTIZE {{ act }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.s0 }} {{ slot }}
 {% endmacro %}
-    INC LR8 5 ; INC LR3 128 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
-{% for i in range(5) %}
-    {% if i %} INC LR14 1 ;; {% endif %}
-    LD.LUT {{ i }} CR10 LR14 ;;
-{% endfor %}
-    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.s0 }} LR8 ;;
-    LD.MULT R1 LR8 {{ cr.s0 }} ;;
-{% for i in range(5) %}
-    {% if i %} INC LR13 1 ;; {% endif %}
-    LD.LUT {{ i }} CR10 LR13 ;;
-{% endfor %}
-    {{ reciprocal(cr.scale_up, 'LR0') }}
-    LD.MULT R0 LR0 {{ cr.s0 }} ; INC LR4 1 ; INC LR5 2 ;;
-    ADD LR10 LR3 LR3 ;;
+{% macro clip(acc, slot, preload='') %}
+    {{ product('LR0', acc) }} ;;
+    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX {{ save('identity', slot) }} {{ preload }} ;;
+{% endmacro %}
+{% macro magnitude(slot, preload) %}
+    {{ product('CR1', 'SUB.FIRST', cr.qf_out0, 'LR10') }} {{ save('relu', slot) }} ; LD.MULT.CYCLIC {{ preload }} {{ cr.s0 }} LR10 ;;
+{% endmacro %}
+    INC LR4 1 ; INC LR5 2 ; INC LR6 3 ;;
+    LD.LUT 0 CR10 LR0 ; INC LR7 4 ;;
+    LD.LUT 1 CR10 LR4 ;;
+    LD.LUT 2 CR10 LR5 ;;
+    LD.LUT 3 CR10 LR6 ;;
+    LD.LUT 4 CR10 LR7 ;;
+    INC LR3 128 ; INC LR8 5 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.s0 }} LR8 ;;
+    LD.LUT 0 CR10 LR13 ;;
+    INC LR13 1 ;;
+    LD.LUT 1 CR10 LR13 ;;
+    INC LR13 1 ;;
+    LD.LUT 2 CR10 LR13 ;;
+    INC LR13 1 ;;
+    LD.LUT 3 CR10 LR13 ;;
+    INC LR13 1 ;;
+    LD.LUT 4 CR10 LR13 ;;
+    {{ reciprocal(cr.factor, 'LR0') }}
+    ADD LR10 LR3 LR3 ; LD.MULT R1 LR8 {{ cr.s0 }} ;;
     ADD LR15 LR10 LR3 ;;
-{% macro row(ds, prefetch) %}
-    {# Clip at the largest finite e3 magnitude before undoing the reciprocal scale. #}
-    {{ product('LR0', 'ADD.FIRST') }} ;;
-    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.wide }}.L {{ cr.s0 }} LR4 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.s0 }} LR0 ;;
-    {# A wide exponent preserves the clamp in mixed-magnitude rows; its residual restores precision. #}
-    {{ product('CR1', 'SUB', cr.wide, 'LR0') }} ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.wide }}.L {{ cr.s0 }} LR5 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR3 ;;
-    {{ product(cr.neg_one, 'ADD.FIRST', cr.wide, 'LR0') }} ;;
-    {{ product('CR1', 'SUB', cr.wide, 'LR3') }} {% if prefetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR15 {% endif %} ;;
-    MULT.EE LR3 {{ cr.neg_cap }} 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.MAX {{ save('identity', 'LR5') }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.s0 }} LR0 ;;
-    {{ product(cr.neg_scale_up, 'ADD.FIRST', cr.qf_out0, 'LR0') }} ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR2 1 ;;
+    LD.MULT R0 LR0 {{ cr.s0 }} ;;
+
+{% macro row(ds) %}
+    {# Scale both operands before taking the reciprocal, then clip the two
+       signs independently so overflowing lanes retain their sign and scale. #}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
+    {{ product(cr.factor, 'ADD.FIRST') }} ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.s0 }} LR7 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.s0 }} LR15 ;;
+    {{ clip('ADD.FIRST', 'LR6') }}
+    {{ clip('SUB.FIRST', 'LR5', '; LD.MULT.CYCLIC LR6 ' ~ cr.s0 ~ ' LR10') }}
+    {{ magnitude('LR7', 'LR5') }}
+    {{ magnitude('LR6', 'LR7') }}
+    {{ product('CR1', 'SUB.FIRST', cr.qf_out0, 'LR10') }} ; LD.MULT.CYCLIC LR6 {{ cr.s0 }} LR10 ;;
+    {{ product('CR1', 'ADD', cr.qf_out0, 'LR10') }} ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endmacro %}
 {% set chunks = (out0_d1 + 127) // 128 %}
 {% set rows = out0_d0 * chunks %}
 {% if rows <= 8 %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ; INC LR2 1 ;;
 {% for i in range(rows) %}
-    {{ row(cr.tail if out0_d1 % 128 and (i + 1) % chunks == 0 else cr.full, i + 1 < rows) }}
+    {{ row(cr.tail if out0_d1 % 128 and (i + 1) % chunks == 0 else cr.full) }}
 {% endfor %}
 {% else %}
     SET LR12 {{ cr.tail }}.H ;;
@@ -50,17 +62,16 @@
     INC LR11 {{ chunks }} ;;
 {% endif %}
 next_row:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
 {% if out0_d1 % 128 %}
-    INC LR6 1 ;;
-    BEQ LR6 LR11 tail_row ;;
+    INC LR2 1 ;;
+    BEQ LR2 LR11 tail_row ;;
 {% endif %}
-    {{ row(cr.full, false) }}
+    {{ row(cr.full) }}
 {% if out0_d1 % 128 %}
     B next_row ;;
 tail_row:
-    {{ row(cr.tail, false) }}
-    SET LR6 CR0 ;;
+    {{ row(cr.tail) }}
+    SET LR2 CR0 ;;
 {% endif %}
     BLT.S LR1 LR12 next_row ;;
 {% endif %}
