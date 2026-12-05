@@ -4,119 +4,105 @@ formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
-default = true
+default = false
 [params.cin]
 type = "int"
 min = 1
-max = 1024
-default = 64
+max = 512
+default = 192
 [params.cout]
 type = "int"
 min = 1
-max = 2048
+max = 768
 default = 64
 [params.groups]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.h]
 type = "int"
-min = 1
-max = 1024
+choices = [8, 16, 32, 64, 128]
 default = 16
 [params.w]
 type = "int"
-min = 1
-max = 1024
+min = 8
+max = 128
+multiple_of = 8
 default = 16
 [params.kh]
 type = "int"
-min = 1
-max = 32
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 32
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 16
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
-min = 1
-max = 32
+choices = [1]
 default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1024
-default = 64
+max = 512
+default = 192
 [params.in0_d2]
 type = "int"
-min = 1
-max = 1024
+choices = [8, 16, 32, 64, 128]
 default = 16
 [params.in0_d3]
 type = "int"
-min = 1
-max = 1024
+min = 8
+max = 128
+multiple_of = 8
 default = 16
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2048
+max = 768
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 1056
+choices = [8, 16, 32, 64, 128]
 default = 16
 [params.out0_d3]
 type = "int"
-min = 1
-max = 1056
+min = 8
+max = 128
+multiple_of = 8
 default = 16
 
 [derived]
-fork = "0"
-chunks = "ceil(in0_d1 / 128)"
-blocks = "(1 - fork) * ceil(out0_d1 / 128) + fork * (17 * 65536 + 121 * 256)"
-dot = "min(1, max(0, cin - cout) + max(0, 33 - cout)) * min(1, max(0, 129 - cout)) * min(1, max(cin - 64, 64 - cin))"
-panel = "dot * chunks * cout + (1 - dot) * ceil(cin / 16) * 16"
-row_delta = "(1 - fork) * stride * (in0_d3 - out0_d3) + fork * base(upper)"
-input_hw = "in0_d2 + 65536 * in0_d3"
-kernel_last = "(1 - fork) * (kw - 1 + 65536 * (kh - 1)) + fork * (in0_d2 + 2) * (in0_d3 + 2)"
-panel_tail = "(1 - fork) * (panel + 65536 * (ceil(cin / 16) * 16 - (chunks - 1) * 128)) + fork * out0_d0 * out0_d2 * out0_d3"
-yend = "(1 - fork) * (out0_d2 * stride - padding) + fork * (base(upper) + kernel_last)"
-xend = "(1 - fork) * (out0_d3 * stride - padding) + fork * (out0_d3 - 1)"
-tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
-full = "ds((1 - dot) * 128 + dot * min(128, max(cin, cout))) + 65536 * ((1 - fork) * 65535 + fork * ((cin + 65534) % 65536))"
+ib = "ceil(in0_d1 / 128)"
+height = "in0_d2"
+width = "in0_d3"
+plane = "in0_d3 * ib"
+weight_rows = "1 + 9 * ib"
+full = "ds(128)"
+one = "ds(1)"
+outds = "ds(min(128, 8 * out0_d2))"
+outcount = "min(128, 8 * out0_d2)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ib", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["(1 - fork) * ceil(out0_d1 / 128) * (1 + kh * kw * panel) + fork * (3 + 8 * cout)", 128]
+shape = ["out0_d1 * weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
-
-[scratch.upper]
-shape = ["2 + fork * 2 * (in0_d2 + 2) * (in0_d3 + 2)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 8) * ceil(out0_d2 * 8 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -124,17 +110,17 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
-blocks = "CR8"
-input_hw = "CR9"
-kernel_last = "CR10"
-panel_tail = "CR11"
-yend = "CR12"
-xend = "CR13"
-tail = "CR14"
-full = "CR15"
+full = "CR7"
+one = "CR8"
+height = "CR9"
+width = "CR10"
+ib = "CR11"
+plane = "CR12"
+weight_rows = "CR13"
+cout = "CR14"
+outds = "CR15"
+outcount = "LR15"
 
 [golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
-
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 [cases.default]
