@@ -12,7 +12,7 @@ default = true
 type = "int"
 min = 1
 max = 128
-default = 128
+default = 64
 [params.cout]
 type = "int"
 min = 1
@@ -24,14 +24,14 @@ choices = [1]
 default = 1
 [params.h]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [params.w]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [params.kh]
 type = "int"
 choices = [3]
@@ -56,17 +56,17 @@ default = 1
 type = "int"
 min = 1
 max = 128
-default = 128
+default = 64
 [params.in0_d2]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [params.in0_d3]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -78,32 +78,31 @@ max = 512
 default = 128
 [params.out0_d2]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [params.out0_d3]
 type = "int"
-min = 2
+min = 1
 max = 224
-default = 28
+default = 56
 [derived]
-full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-cmask = "ds(in0_d1)"
-ymax = "in0_d2 - 1"
-xmax = "in0_d3 - 1"
-width = "out0_d3"
-height = "out0_d2"
-block = "19"
-wend = "19 * out0_d1"
-n128 = "128"
+full = "ds(128)"
+one = "ds(1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+height = "in0_d2"
+width = "in0_d3"
+ylast = "in0_d2 - 1"
+xlast = "in0_d3 - 1"
+wend = "20 * out0_d1"
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", 128]
+shape = ["in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["19 * out0_d1", 128]
+shape = ["20 * out0_d1", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -111,12 +110,21 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-cmask = "CR8"
-ymax = "CR9"
-xmax = "CR10"
+one = "CR8"
+tail = "CR9"
+height = "CR10"
 width = "CR11"
-height = "CR12"
-block = "CR13"
+ylast = "CR12"
+xlast = "CR13"
 wend = "CR14"
-n128 = "CR15"
 [cases.default]
+cin = 1
+cout = 1
+h = 3
+w = 3
+in0_d1 = 1
+in0_d2 = 3
+in0_d3 = 3
+out0_d1 = 1
+out0_d2 = 3
+out0_d3 = 3
