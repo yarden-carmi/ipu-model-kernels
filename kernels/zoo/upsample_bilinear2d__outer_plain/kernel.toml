@@ -1,25 +1,29 @@
 [kernel]
-op = "reflected_corner_contract"
+op = "half_grid_box_cascade"
 formats = ["e2"]
 
 [params]
-oh = { type = "int", min = 2, max = 8192, default = 16 }
-ow = { type = "int", min = 2, max = 8192, default = 16 }
-in0_d0 = { type = "int", min = 1, max = 65536, default = 1 }
+channels = { type = "int", min = 1, max = 128, default = 64 }
+oh = { type = "int", min = 1, max = 128, default = 64 }
+ow = { type = "int", min = 1, max = 8192, default = 64 }
+in0_d0 = { type = "int", min = 1, max = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, max = 128, default = 64 }
-in0_d2 = { type = "int", min = 1, max = 4096, default = 8 }
-in0_d3 = { type = "int", min = 1, max = 4096, default = 8 }
-out0_d0 = { type = "int", min = 1, max = 65536, default = 1 }
+in0_d2 = { type = "int", min = 1, max = 64, default = 32 }
+in0_d3 = { type = "int", min = 1, max = 4096, default = 32 }
+out0_d0 = { type = "int", min = 1, max = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 128, default = 64 }
-out0_d2 = { type = "int", min = 2, max = 8192, default = 16 }
-out0_d3 = { type = "int", min = 2, max = 8192, default = 16 }
+out0_d2 = { type = "int", min = 1, max = 128, default = 64 }
+out0_d3 = { type = "int", min = 1, max = 8192, default = 64 }
 
 [derived]
 one = "ds(1)"
-full = "ds(128)"
-channels = "in0_d0 * in0_d1"
-ylim = "(in0_d2 - 1) * in0_d3"
-outrows = "out0_d2"
+tail = "ds(out0_d2)"
+channels_n = "in0_d1"
+width = "in0_d3"
+last_y = "(in0_d2 - 1) * in0_d3"
+last_x = "in0_d3 - 1"
+out_h = "out0_d2"
+out_w = "out0_d3 * out0_d1"
 k9 = "0x137e02"
 k3 = "0x137c08"
 k1 = "0x137b00"
@@ -29,7 +33,7 @@ shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-2, 2]
 
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 8)", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", 128]
 
 [abi]
 in0 = "CR2"
@@ -37,12 +41,15 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 one = "CR6"
-full = "CR7"
-channels = "CR8"
-ylim = "CR9"
-outrows = "CR10"
-k9 = "CR11"
-k3 = "CR12"
+tail = "CR7"
+channels_n = "CR8"
+width = "CR9"
+last_y = "CR10"
+last_x = "CR11"
+out_h = "CR12"
+out_w = "LR14"
+k9 = "CR14"
+k3 = "CR15"
 k1 = "CR13"
 
 [cases.default]
