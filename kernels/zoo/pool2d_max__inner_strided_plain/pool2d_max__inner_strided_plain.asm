@@ -1,4 +1,5 @@
 {% set segments = w // in0_d3 %}
+{% set five_tap_prefix = k == 9 and padding == 4 and h >= 5 %}
 {# Shifted rows at 0, 3, 6, 9 cover all 28 starts using the two legal
    cyclic offset bands 0..3 and 13..19. #}
 {% set anchors = 4 %}
@@ -54,7 +55,21 @@ row:
     SET LR2 LR7 ; SET LR3 CR0 ;;
     SET LR11 LR7 ;;
     INC LR11 {{ segments - 1 }} ;;
-    {# Reduce vertically in the original physical segments before shifting. #}
+    {# The first five taps exist even on the clipped top and bottom rows. #}
+{% if five_tap_prefix %}
+    {# LR15 names the penultimate source row. The cyclic load uses the
+       updated LR9, while the loop condition compares its previous value. #}
+    SET LR15 LR8 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR9 LR2 ;;
+    DEC LR15 {{ segments }} ;;
+stage_segment:
+{% for tap in range(4) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ '.FIRST' if tap == 0 else '' }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} {% if tap == 3 %}; BGE.S LR9 LR15 stage_vertical_last {% endif %};;
+{% endfor %}
+stage_vertical_next:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 {{ segments }} ; BLT.S LR9 LR15 stage_vertical_next ;;
+stage_vertical_last:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ;;
+{% else %}
 stage_segment:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR15 LR8 LR2 ;;
     SUB LR15 LR15 LR7 ; SET LR9 LR2 ;;
@@ -69,12 +84,19 @@ stage_vertical_last:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 stage_reduced:
     ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ;;
+{% endif %}
     {# Generate the three additional anchors by shifting three lanes each time. #}
 {% for anchor in range(1, anchors) %}
     LD.MULT.CYCLIC LR3 {{ cr.shifted }} LR0 ;;
-    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 ;;
+     MULT.RC.VE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_in0 }}.L {{ cr.shifted }} LR3 ; INC LR3 1 {% if anchor == anchors - 1 and five_tap_prefix %}; INC LR2 1 ; INC LR15 1 {% endif %};;
 {% endfor %}
+{% if five_tap_prefix %}
+    {# On loop exit this prefetch reaches the next source image row, which
+       is in bounds because the current vertical window has at least five taps. #}
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR9 LR2 ; INC LR3 1 ; BGE.S LR11 LR2 stage_segment ;;
+{% else %}
     INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR11 stage_segment ;;
+{% endif %}
     SET LR3 CR0 ; SET LR5 CR0 ; SET LR12 {{ cr.block }} ;;
     DEC LR5 1 ;;
 {% for seg in range(segments) %}
