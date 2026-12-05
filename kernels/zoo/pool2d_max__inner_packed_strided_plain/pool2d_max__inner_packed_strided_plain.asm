@@ -156,14 +156,17 @@ vertical_init:
     {{ set_index('LR10', 6) }}
     {{ set_index('LR13', 5) }}
     {{ set_index('LR11', 128) }}
+    {{ set_index('LR6', w - 2) }}
 output_row:
     {% for tile in range(2) %}
     SET LR5 LR3 ; SET LR7 LR10 ; SET LR12 {{ 'CR0' if tile == 0 else 'CR1' }} ;;
     {% if tile %}INC LR5 1 ; INC LR7 1 ;;{% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ;;
     {{ rc('LR0', true) }} ; LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ; INC LR5 2 ;;
-vertical_{{ tile }}:
-    {{ rc('LR0') }} ; LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ; INC LR5 2 ; BLT.S LR5 LR7 vertical_{{ tile }} ;;
+    {% for v in range(7) %}
+    {{ rc('LR0') }} ; LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ; INC LR5 2 {% if not loop.last %}; BGE.S LR5 LR7 vertical_end_{{ tile }}{% endif %} ;;
+    {% endfor %}
+vertical_end_{{ tile }}:
     {{ rc('LR0') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.vertical }} LR12 ;;
     {% endfor %}
     LD.MULT.CYCLIC LR0 {{ cr.vertical }} LR0 ;;
@@ -171,9 +174,8 @@ vertical_{{ tile }}:
     LD.MULT R0 LR0 {{ cr.vertical }} ;;
     LD.MULT R1 LR12 {{ cr.vertical }} ;;
     {% for tile in range(2) %}
-    SET LR8 {{ 'LR0' if tile == 0 else 'LR11' }} ;;
-    DEC LR8 3 ;;
-    {{ rc('LR8', true) }} ;;
+    SET LR8 {{ 'LR0' if tile == 0 else 'LR11' }} {% if tile != 0 %}; INC LR14 1{% endif %} ;;
+    {{ rc('LR8', true) }} ; DEC LR8 3 ;;
     {{ rc('LR8') }} ; INC LR8 3 ;;
     {{ rc('LR8') }} ; INC LR8 3 ;;
     {% if tile != 0 %}{{ set_index('LR9', (w - 1) % 128) }}{% endif %}
@@ -181,19 +183,12 @@ vertical_{{ tile }}:
       {% set x = distance if tile == 0 else w - 1 - distance %}
       {% set centers = [1, 3] if distance == 0 else ([1, 4] if distance == 1 else [1, 4, distance + 3]) %}
       {% for c in centers %}
-        {% if loop.first %}
-        {% if tile == 0 %}SET LR8 CR1 {% if distance == 0 %}; SET LR9 CR0 {% endif %};;
-        {% else %}{{ set_index('LR8', w - 1 - c) }}{% endif %}
-        {% else %}
-        {{ 'INC' if tile == 0 else 'DEC' }} LR8 {{ c - centers[loop.index0 - 1] }} ;;
-        {% endif %}
-        {{ scalar(loop.first) }} {% if loop.first and distance > 0 %}; {{ 'INC' if tile == 0 else 'DEC' }} LR9 1 {% endif %};;
+        {{ scalar(loop.first) }} {% if loop.first %}; SET LR8 {{ 'CR1' if tile == 0 else 'LR6' }}{% if distance == 0 and tile == 0 %}; SET LR9 CR0{% elif distance > 0 %}; {{ 'INC' if tile == 0 else 'DEC' }} LR9 1{% endif %}{% else %}; {{ 'INC' if tile == 0 else 'DEC' }} LR8 {{ c - centers[loop.index0 - 1] }}{% endif %} ;;
       {% endfor %}
     {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds if tile == 0 else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
-    INC LR14 1 ;;
     {% endfor %}
-    INC LR1 1 ;;
+    INC LR1 1 ; INC LR14 1 ;;
     BLT.S LR1 LR13 no_start ;;
     INC LR3 2 ;;
 no_start:
