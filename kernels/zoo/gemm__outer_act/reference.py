@@ -49,33 +49,43 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 1, 1], [576, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 224, 224], [50176, 50176, 224, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 144, 1, 1], [144, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 224, 224])}
+    return {"out0": _out(op1, [1, 144, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params['n'], params['k']
-    weights = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double().reshape(n, k)
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weights.new_zeros(n) if not params['bias'] or source_bias is None else source_bias.detach().double().reshape(n)
+    weights = getattr(module, 'weight', getattr(module, 'op0_weight', None)).detach().double().reshape(n, k)
+    source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
+    bias = source_bias.detach().double().reshape(n) if source_bias is not None and params['bias'] else weights.new_zeros(n)
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
+        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if n == 1 and k == 32:
-        rows = torch.nn.functional.pad(torch.cat((weights, bias[:, None]), dim=1), (0, 95))
+        weights = weights * scale[:, None]
+    if params['m'] == 1 and k == 576 and n == 144:
+        padded = torch.nn.functional.pad(weights, (0, (-k) % 128)).reshape(n, -1, 128)
+        rows = padded
         exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
+        step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 4)
         high = torch.round(rows / step) * step
-        biasrows = torch.stack((high[:, 32:33].expand(-1, 128), (rows - high)[:, 32:33].expand(-1, 128)), dim=1).reshape(-1, 128)
-        packed = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-        return {'coeff': torch.cat((biasrows, packed, rows.new_zeros((62, 128))), dim=0)}
-    rows = torch.cat((bias[:, None], weights), dim=1).reshape(-1, 1).expand(-1, 128)
+        packed = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
+        biases = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+        exp = torch.frexp(biases.abs().amax(dim=-1, keepdim=True))[1]
+        step_b = torch.ldexp(torch.ones_like(exp, dtype=biases.dtype), exp - 4)
+        hi_b = torch.round(biases / step_b) * step_b
+        packed = torch.cat((torch.stack((hi_b, biases - hi_b), dim=1).reshape(-1, 128), packed))
+        return {'coeff': torch.nn.functional.pad(packed, (0, 0, 0, ((n + 127) // 128) * (k + 1) * 2 - packed.shape[0]))}
+    rows = torch.cat((bias[:, None], weights), dim=1).T
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
     step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
     high = torch.round(rows / step) * step
-    return {'coeff': torch.stack((high, rows - high), dim=1).reshape(-1, 128)}
+    return {'coeff': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
