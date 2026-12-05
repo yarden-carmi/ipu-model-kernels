@@ -78,7 +78,7 @@ range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
 [scratch.vertical]
-shape = ["block", 128]
+shape = ["2 * block", 128]
 [derived]
 block = "in0_d2 * in0_d3"
 wide = "ds(128)"

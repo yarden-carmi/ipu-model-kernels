@@ -40,6 +40,18 @@ vertical_store:
     ACTIVATE.QUANTIZE identity {{ cr.wide }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR6 ;;
     INC LR6 1 ;;
     BLT.S LR6 {{ cr.block }} vertical_row ;;
+    # Cache the nine-column maxima in the second half of scratch. The
+    # vertical plane is reused across image rows, so these maxima are too.
+    SET LR6 CR0 ; SET LR5 {{ cr.block }} ; SET LR8 {{ cr.block }} ;;
+    DEC LR8 8 ;;
+horizontal_plane:
+    SET LR12 LR6 ; LD.MULT R0 LR6 {{ cr.vertical }} ;;
+{% for tap in range(9) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.wide }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ '.FIRST' if tap == 0 else '' }}{% if tap < 8 %} ; LD.MULT R0 LR12 {{ cr.vertical }} ; INC LR12 1{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.wide }}.L {{ cr.qf_in0 }}.L {{ cr.vertical }} LR5 ;;
+    INC LR6 1 ; INC LR5 1 ;;
+    BLT.S LR6 LR8 horizontal_plane ;;
 horizontal_setup:
     SET LR6 LR2 ; SET LR8 LR3 ; SET LR10 CR0 ;;
     SET LR7 {{ cr.w }} ;;
@@ -51,12 +63,11 @@ horizontal_setup:
     SET LR11 CR0 ;;
 pixel_{{ suffix }}:
     # Interior windows that stay in one lane need no per-tap bounds checks.
-    SET LR9 LR6 ; SET LR12 LR6 ; SET LR13 LR8 ; BLT.S LR10 {{ cr.reuse }} clipped_{{ suffix }} ;;
+    SET LR9 LR6 ; BLT.S LR10 {{ cr.reuse }} clipped_{{ suffix }} ;;
     INC LR9 8 ; BGE.S LR10 LR7 clipped_{{ suffix }} ;;
-    LD.MULT R0 LR12 {{ cr.vertical }} ; BGE.S LR9 {{ cr.block }} clipped_{{ suffix }} ;;
-{% for tap in range(9) %}
-    {{ gather(tap == 0) }}{% if tap < 8 %} ; LD.MULT R0 LR12 {{ cr.vertical }} ; INC LR12 1{% else %} ; B pixel_done_{{ suffix }}{% endif %} ;;
-{% endfor %}
+    ADD LR12 LR6 {{ cr.block }} ; SET LR13 LR8 ; BGE.S LR9 {{ cr.block }} clipped_{{ suffix }} ;;
+    LD.MULT R0 LR12 {{ cr.vertical }} ;;
+    {{ gather(true) }} ; B pixel_done_{{ suffix }} ;;
 clipped_{{ suffix }}:
     SET LR12 LR6 ; SET LR13 LR8 ; SET LR14 LR10 ;;
     INC LR14 5 ;;
