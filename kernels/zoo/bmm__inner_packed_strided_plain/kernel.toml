@@ -2,58 +2,54 @@
 op = "bmm"
 formats = ["e2"]
 [params]
-b = {type="int", min=1, max=512, default=16}
-k = {type="int", min=1, max=63, default=36}
-m = {type="int", min=2, max=2048, multiple_of=2, default=256}
+b = {type="int", min=4, max=512, default=16}
+k = {type="int", min=33, max=64, default=36}
+m = {type="int", min=1, max=2048, default=256}
 n = {type="int", min=1, max=2048, default=256}
-in0_d0 = {type="int", min=1, max=512, default=4}
-in0_d1 = {type="int", min=1, max=512, default=4}
-in0_d2 = {type="int", min=2, max=2048, multiple_of=2, default=256}
-in0_d3 = {type="int", min=1, max=63, default=36}
-in1_d0 = {type="int", min=1, max=512, default=4}
+in0_d0 = {type="int", min=1, max=128, default=4}
+in0_d1 = {type="int", min=4, max=4, default=4}
+in0_d2 = {type="int", min=4, max=2048, multiple_of=4, default=256}
+in0_d3 = {type="int", min=33, max=64, default=36}
+in1_d0 = {type="int", min=1, max=128, default=4}
 in1_d1 = {type="int", min=1, max=2048, default=256}
-in1_d2 = {type="int", min=1, max=65536, default=432}
-out0_d0 = {type="int", min=1, max=512, default=4}
-out0_d1 = {type="int", min=2, max=4, multiple_of=2, default=4}
+in1_d2 = {type="int", min=1, max=65535, default=432}
+out0_d0 = {type="int", min=1, max=128, default=4}
+out0_d1 = {type="int", min=4, max=512, default=4}
 out0_d2 = {type="int", min=1, max=2048, default=256}
 out0_d3 = {type="int", min=1, max=2048, default=256}
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2//2", "ceil(2*in0_d3/128)*128"]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1/4)", "ceil(4*in0_d3/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
-range = [-2, 2]
+shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-[scratch.packed]
-shape = ["(out0_d1+crosscount)*n", 128]
 [derived]
-groupsheads = "out0_d0+65536*out0_d1"
-bstride = "ceil(in1_d2/128)"
-groupstride = "in1_d1*bstride"
-offset = "in1_d2-8*k"
-crosscount = "min(1,max(0,(offset%128)+k-128))+min(1,max(0,((offset+k)%128)+k-128))+min(1,max(0,out0_d1-2))*min(1,max(0,((offset+2*k)%128)+k-128))+min(1,max(0,out0_d1-3))*min(1,max(0,((offset+3*k)%128)+k-128))"
-astep = "out0_d1*(m-1)"
-strides = "bstride+65536*groupstride"
-offsetstep = "offset+65536*(out0_d1*m*ceil(n/128))"
-km = "k+65536*m"
-widths = "ds(128)+65536*ds(2*k)"
-outwidth = "ds(128)+65536*ds((n-1)%128+1)"
-scale_zero = "1149696"
+ds = "ds(128) + ds((n-1)%128+1)*65536"
+km = "k + m*65536"
+steps = "4*ceil(4*in0_d3/128) + ceil(in1_d1/128)*65536"
+counts = "ceil(n/128) + in0_d1*65536"
+offset = "(in1_d2//3)*ceil(in1_d1/128)"
+gap = "(in1_d2-in0_d1*k)*ceil(in1_d1/128)"
+groupstride = "in0_d2*ceil(in0_d1/4)*ceil(4*in0_d3/128)"
+groupk = "4*k"
+headstep = "k*ceil(in1_d1/128)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-packed = "CR5"
-groupsheads = "CR6"
-strides = "CR7"
-offsetstep = "CR8"
-km = "CR9"
-scale_zero = "CR10"
-widths = "CR11"
-outwidth = "CR12"
-qf_in0 = "CR13"
-qf_in1 = "CR14"
-qf_out0 = "CR15"
-n = "LR13"
+km = "CR5"
+steps = "CR6"
+counts = "CR7"
+ds = "CR8"
+qf_in0 = "CR9"
+qf_in1 = "CR10"
+qf_out0 = "CR11"
+offset = "LR1"
+gap = "LR14"
+groupstride = "LR13"
+in0_d0 = "CR12"
+groupk = "CR13"
+headstep = "CR14"
 [cases.default]
