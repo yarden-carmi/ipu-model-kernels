@@ -118,16 +118,16 @@ generic_row:
 {% endmacro %}
 pair_start:
     SET LR9 {{ cr.M }} ; SUB LR4 LR2 CR1 ;;
-    DEC LR9 6 ; BLT.S CR0 LR9 pair_batch ;;
+    DEC LR9 16 ; BLT.S CR0 LR9 pair_batch ;;
     B pair_remainder ;;
-{% macro batch_exp() %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ;;
+{% macro batch_exp(first=false, last=false) %}
+    {% if first %}LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ;;{% endif %}
 {{ pair_max() }}
 {% for i in range(2) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST {% if loop.first %}; LD.MULT R1 LR1 {{ cr.tmp }}{% endif %} ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
-    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.roots }} LR3 ; INC LR3 1 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% else %}; INC LR2 2{% endif %} ;;
+    MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD {% if loop.last %}; INC LR2 2{% endif %} ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.roots }} LR3 ; INC LR3 1 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% elif not last %}; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {% macro batch_normalize(extra='') %}
@@ -144,11 +144,11 @@ pair_start:
 pair_batch:
     SUB LR3 LR0 CR1 ; SET LR1 CR1 ; SUB LR5 LR0 CR1 ;;
 {{ lut(cr.lut_exp2) }}
-{% for i in range(4) %}
-{{ batch_exp() }}
+{% for i in range(9) %}
+{{ batch_exp(loop.first, loop.last) }}
 {% endfor %}
 {{ lut(cr.lut_reciprocal) }}
-{% for i in range(4) %}
+{% for i in range(9) %}
 {{ batch_normalize('; BLT.S LR2 LR9 pair_batch' if loop.last else '') }}
 {% endfor %}
     BEQ LR2 {{ cr.M }} pair_done ;;
