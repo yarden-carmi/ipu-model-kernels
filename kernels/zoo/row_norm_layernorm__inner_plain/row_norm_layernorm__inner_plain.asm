@@ -242,10 +242,10 @@ sum_done:
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
    {% endif %}
  {% endfor %}
- INC LR5 1 ; INC LR11 1 ; BLT.S LR5 LR6 output_loop ;;
+  INC LR5 1 ; INC LR11 1{% if not (channels == 768 and blocked) %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
  {% endmacro %}
   output_loop:
- {{ output_body() }}
+  {% if channels == 768 and blocked %}{% for chunk in range(6) %}{{ output_body(chunk) }}{% endfor %}{% else %}{{ output_body() }}{% endif %}
  row_next:
  ADD LR2 LR6 CR1 ;;
  B tile_check ;;
@@ -302,12 +302,11 @@ blocked_pack:
   SET LR8 CR0 ; SET LR15 LR13 ;;
   INC LR15 7 ;;
 blocked_channel:
-  SET LR1 LR6 ; SET LR14 LR8 ; SET LR9 CR1 ;;
+  SET LR1 LR6 ; SET LR14 LR8 ; SET LR9 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ;;
 blocked_unpack:
   {# Align this channel's 16 values with the destination row block. The
      mask discards other lanes and restores the affine scale (x128). #}
-  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
   {% for piece in range(4) %}
   MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; BLT.S LR1 LR12 blocked_next_rows{% endif %} ;;
   {% endfor %}
@@ -318,7 +317,7 @@ blocked_unpack:
   INC LR5 2 ; BLT.S LR13 {{ cr.channels }} blocked_chunk ;;
   HALT ;;
 blocked_next_rows:
-  DEC LR14 16 ; B blocked_unpack ;;
+  DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; B blocked_unpack ;;
 {% else %}
  {# Count output row blocks and the current block index. #}
  SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
