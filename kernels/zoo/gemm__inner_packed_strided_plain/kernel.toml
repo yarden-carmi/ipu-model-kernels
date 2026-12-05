@@ -1,103 +1,80 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
+min = 1
+max = 4096
 default = 384
 [params.m]
 type = "int"
 min = 1
-max = 65536
 default = 32
 [params.n]
 type = "int"
 min = 1
-max = 131072
+max = 4096
 default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 32
+default = 6
 [params.in0_d2]
 type = "int"
-min = 128
-max = 65536
-default = 384
+min = 1
+default = 32
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
 default = 64
-[params.in1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 2
-[params.in1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 512
-[params.in1_d2]
-type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
 default = 32
 [params.out0_d2]
 type = "int"
 min = 1
-max = 131072
 default = 384
 [derived]
-tiles = "ceil(n / 128)"
-chunks = "k / 128"
+chunks = "ceil(k / 128)"
+blocks = "ceil(n / 128)"
+weight_start = "2 * blocks"
 rows = "out0_d0 * out0_d1"
+last_row = "rows - 1"
+last_n = "n - 1"
 full = "ds(128)"
-tail = "ds(128)"
+tail = "ds((n - 1) % 128 + 1)"
 [inputs.in0]
 shape = ["rows * chunks", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["rows * tiles", 128]
-range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["2 * blocks + 2 * n * chunks", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["rows * tiles * 2", 128]
+shape = ["rows * blocks", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
-chunks = "CR8"
+chunks = "CR7"
+blocks = "CR8"
 rows = "CR9"
 full = "CR10"
 tail = "CR11"
-in1 = "CR12"
-qf_in1 = "CR13"
+last_n = "CR12"
+weight_start = "CR13"
+last_row = "CR14"
 [cases.default]
