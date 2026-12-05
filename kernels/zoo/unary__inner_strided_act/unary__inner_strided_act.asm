@@ -1,7 +1,7 @@
 {# Stage eight channels by eight pixels per scratch row. Each reshape
    scatters a contiguous pixel slice directly from the input row. #}
 {% macro transpose_chunk(tag, channels, ds_half) %}
-{% if out0_d2 > 256 and tag not in ['full0', 'full1', 'full2'] %}
+{% if out0_d2 > 256 and tag == 'last' %}
     SET LR7 LR6 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     ADDB LRD2 LR11 ; SET LR10 LR12 ; SET LR15 LR6 ;;
 {% set span = (channels - 2) * (in0_d2 // 128) %}
@@ -52,12 +52,7 @@ stage_{{ tag }}:
     SET LR11 CR0 ; SET LR13 CR0 ;;
 tile:
     SET LR6 LR1 ; SET LR8 CR0 ;;
-{% if out0_d2 > 256 and out0_d2 <= 512 %}
-{% for chunk in range((out0_d2 - 1) // 128) %}
-    {{ transpose_chunk('full' ~ chunk, 128, 'L') }}
-    INC LR12 1 ; INC LR8 1 ;;
-{% endfor %}
-{% elif out0_d2 > 128 %}
+{% if out0_d2 > 128 %}
 full_chunk:
     {{ transpose_chunk('full', 128, 'L') }}
     SET LR15 CR0 ; INC LR12 1 ; INC LR8 1 ;;
