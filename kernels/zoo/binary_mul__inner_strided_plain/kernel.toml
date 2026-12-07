@@ -79,26 +79,25 @@ max = 65535
 default = 512
 [derived]
 blocks = "ceil(in0_d2 / 128)"
+pack = "max(1, 128 // in0_d2)"
 active = "ds(128)"
-pack = "max(1, 128 // out0_d1)"
-constant_rows = "max(pack, blocks)"
-total_rows = "in0_d0 * in0_d1 * blocks"
-end_rows = "total_rows"
-width = "min(in0_d2, 128)"
+channels = "in0_d2"
+batches = "in0_d0"
+total_rows = "ceil(batches * in0_d1 * channels / 128)"
 [inputs.in0]
-shape = ["total_rows", 128]
+shape = ["batches * in0_d1 * blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
-shape = ["constant_rows", 128]
+shape = ["blocks * pack", 128]
 range = [-2.0, 2.0]
 [inputs.c1]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["constant_rows", 128]
+shape = ["blocks * pack", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / pack) * blocks", 128]
+shape = ["ceil(out0_d0 * out0_d1 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -109,9 +108,8 @@ qf_c1 = "CR8"
 qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
-end_rows = "CR12"
-pack = "CR13"
+channels = "CR12"
+total_rows = "CR13"
 c2 = "CR14"
-width = "CR15"
 [cases.default]
 formats = ["e1", "e2"]

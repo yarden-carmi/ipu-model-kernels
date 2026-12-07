@@ -58,14 +58,16 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
     bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        value = value[:params['in0_d2']]
+        return value.repeat(max(1, 128 // value.numel())).reshape(-1, 128)
+
+    def scales(value):
+        width = params['in0_d2']
+        if width >= 128:
+            return pack(value)
+        return torch.block_diag(*([value[:width].reshape(1, width)] * (128 // width)))
+
     # Keep the leading power of two exact and encode the remainder separately.
     high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    width = params['in0_d2']
-    def weights(value):
-        value = value[:width]
-        if width < 128:
-            return torch.block_diag(*([value.reshape(1, -1)] * (128 // width)))
-        return value.reshape(-1, 128)
-
-    return {'c0': weights(high), 'c1': bias[:width].repeat(max(1, 128 // width)).reshape(-1, 128),
-            'c2': weights(scale - high)}
+    return {'c0': scales(high), 'c1': pack(bias), 'c2': scales(scale - high)}
