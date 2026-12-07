@@ -1,85 +1,95 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
-
+formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-choices = [32, 64, 128, 256, 512]
-default = 128
+min = 1
+max = 65536
+default = 384
 [params.m]
 type = "int"
-min = 512
-max = 8192
-default = 1024
+min = 1
+max = 16384
+default = 257
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16
-default = 2
+max = 16384
+default = 1
 [params.in0_d1]
 type = "int"
-min = 512
-max = 512
-default = 512
+min = 1
+max = 16384
+default = 6
 [params.in0_d2]
 type = "int"
-choices = [32, 64, 128, 256, 512]
-default = 128
+min = 1
+max = 16384
+default = 257
+[params.in0_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16
-default = 2
+max = 16384
+default = 1
 [params.out0_d1]
 type = "int"
-min = 512
-max = 512
-default = 512
+min = 1
+max = 16384
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 256
-
+default = 384
 [derived]
+pitch = "ceil(in0_d2 / 128)"
+headstep = "in0_d3 * pitch - in0_d2 // 128"
+groups = "k / in0_d3"
+tiles = "ceil(n / 128)"
+lasttile = "tiles - 1"
+wstride = "2 * (k + 1)"
 full = "ds(128)"
-batches = "in0_d0 - 1"
-nm1 = "n - 1"
-qm1 = "512 // k - 1"
-km1 = "k - 1"
-lastlane = "127"
-prevlane = "126"
-batchstride = "4 * k"
-
+tail = "ds((n - 1) % 128 + 1)"
+lanes = "128"
+features = "in0_d3"
+rows = "in0_d2"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * 4", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["1 + n * (512 // k) * 5", 128]
+shape = ["tiles * wstride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * 4", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-batches = "CR8"
-nm1 = "CR9"
-qm1 = "CR10"
-km1 = "CR11"
-lastlane = "CR12"
-batchstride = "CR13"
-
+pitch = "CR7"
+headstep = "CR8"
+groups = "CR9"
+tiles = "CR10"
+lasttile = "CR11"
+wstride = "CR12"
+full = "CR13"
+tail = "CR14"
+lanes = "LR1"
+features = "LR2"
+rows = "LR3"
+m = "CR15"
 [cases.default]
