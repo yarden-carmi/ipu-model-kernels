@@ -1,59 +1,73 @@
 [kernel]
-op = "unary_builtin__binary_mul_row"
-formats = ["e1"]
-[params]
-act_s0 = { type = "str", choices = ["reciprocal"], default = "reciprocal" }
-s0_numel = { type = "int", min = 1, max = 128, default = 2 }
-s0_operand = { type = "int", min = 1, max = 1, default = 1 }
-s1_broadcast = { type = "str", choices = ["row"], default = "row" }
-s1_inner = { type = "int", min = 1, max = 128, default = 2 }
-s1_numel = { type = "int", min = 1, default = 1024 }
-s1_op = { type = "str", choices = ["mul"], default = "mul" }
-in0_d0 = { type = "int", min = 1, default = 1 }
-in0_d1 = { type = "int", min = 1, default = 1 }
-in0_d2 = { type = "int", min = 1, default = 512 }
-in0_d3 = { type = "int", min = 1, max = 128, default = 2 }
-in1_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in1_d1 = { type = "int", min = 1, max = 128, default = 2 }
-out0_d0 = { type = "int", min = 1, default = 1 }
-out0_d1 = { type = "int", min = 1, default = 1 }
-out0_d2 = { type = "int", min = 1, default = 512 }
-out0_d3 = { type = "int", min = 1, max = 128, default = 2 }
+op = "unary_builtin"
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.numel]
+type = "int"
+min = 1
+default = 262144
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 64
+[params.in0_d2]
+type = "int"
+min = 8
+max = 512
+multiple_of = 8
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 64
+[params.out0_d2]
+type = "int"
+min = 8
+max = 512
+multiple_of = 8
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
+
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-chunks = "ceil(out0_d2 / 128)"
-loop_bound = "ceil(out0_d2 / 128) - 2"
-channels = "out0_d3"
-planes = "out0_d0 * out0_d1"
-mask = "ds(128)"
-recip_mask = "ds(in1_d1)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+in_rows = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+active = "ds(128) + 65536 * ds(128)"
+out_ds = "ds(128) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
+plane_limit = "out0_d0 * out0_d1 * out0_d3 - 1"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
-range = [-1, 1]
-[inputs.in1]
-shape = [1, 128]
-range = [0.5, 2]
-[inputs.lut_reciprocal]
-shape = [5, 128]
-[scratch.tmp]
-shape = [1, 128]
+shape = ["in_rows", 128]
+range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-tmp = "CR5"
-lut_reciprocal = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-mask = "CR10"
-recip_mask = "CR11"
-tail = "CR12"
-chunks = "CR13"
-channels = "CR14"
-planes = "CR15"
-loop_bound = "LR6"
+out0 = "CR3"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+active = "CR7"
+out_ds = "CR8"
+plane_limit = "CR9"
+out_rows = "LR9"
 [cases.default]
