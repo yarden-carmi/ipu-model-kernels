@@ -157,12 +157,11 @@ sum_done:
  {# Halve the relative correction, then add the seed. #}
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar(first=true,imm=cr.half) }} ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ; SET LR5 LR2 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
- {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; SET LR5 LR2 ; SET LR9 LR15 ;;
- SET LR1 CR0 ; SET LR11 CR0 ;;
- LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
- LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ; INC LR1 1 ;;
+ {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; SET LR9 LR15 ; SET LR11 CR0 ;;
+ LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR0 ;;
+ LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
  {% macro output_body(chunk=0) %}
  {% if channels != 384 or chunk == 0 %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
   {% for i in range(2) %}
