@@ -1,10 +1,10 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e6"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
+choices = ["scalar", "none"]
+default = "none"
 [params.const]
 type = "int"
 min = 1
@@ -23,7 +23,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,17 +33,7 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -53,40 +43,31 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 1
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0", "(in0_d1 + 127) // 128", 128]
+range = [-2.0, 2.0]
+[inputs.coefficient]
+shape = [128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0", "(out0_d1 + 127) // 128", 128]
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-scale = "0x00017c35"
+ds_full = "ds(128)"
+ds_tail = "ds((in0_d1 - 1) % 128 + 1)"
+chunks = "(in0_d1 + 127) // 128"
+full = "chunks - 1"
+full_last = "chunks - 2"
+row_last = "in0_d0 - 1"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-scale = "CR9"
-last_row = "CR10"
-penultimate = "CR11"
+coefficient = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+ds_full = "CR7"
+ds_tail = "CR8"
+full = "CR9"
+row_last = "CR10"
+full_last = "CR11"
 [cases.default]
