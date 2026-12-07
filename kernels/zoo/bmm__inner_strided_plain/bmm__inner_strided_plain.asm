@@ -11,14 +11,7 @@ pack_row:
 {% macro next_head(target) %}
     ADD LR2 LR2 {{ cr.dotds }}.H ; DEC LR3 1 ; BEQ LR3 CR1 {{ target }}_done ;;
     BLT.S LR2 LR14 {{ target }} ;;
-    DEC LR2 128 ; INC LR1 1 ;;
-{% if in0_d0 > 1 %}
-    BNE LR1 {{ cr.rowsteps }}.H {{ target }} ;;
-{% for i in range(((in0_d1-1)*((in0_d2+127)//128)+254)//255) %}
-    INC LR1 {{ [255, (in0_d1-1)*((in0_d2+127)//128)-255*i] | min }} ;;
-{% endfor %}
-{% endif %}
-    B {{ target }} ;;
+    DEC LR2 128 ; INC LR1 1 ; B {{ target }} ;;
 {% endmacro %}
     {{ next_head('pack_head') }}
 pack_head_done:
