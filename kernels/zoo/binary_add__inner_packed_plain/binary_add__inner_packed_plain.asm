@@ -12,9 +12,9 @@
 plane:
     SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.last_row }} CR0 plane_tail ;;
 row:
-    {% for i in range(2) %}
+    {% for i in range(32) %}
     {{ add_input() }}
-    {{ finish_sum() }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR3 1 ; {{ 'BGE.S' if i == 0 else 'BLT.S' }} LR3 {{ cr.penultimate_row }} {{ 'plane_tail' if i == 0 else 'row' }} ;;
+    {{ finish_sum() }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR3 1 ; {{ 'BLT.S' if i == 31 else 'BGE.S' }} LR3 {{ cr.penultimate_row }} {{ 'row' if i == 31 else 'plane_tail' }} ;;
     {% endfor %}
 plane_tail:
     {# The last row does not prefetch beyond the plane. #}
