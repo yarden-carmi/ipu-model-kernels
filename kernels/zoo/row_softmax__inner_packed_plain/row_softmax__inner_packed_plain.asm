@@ -51,11 +51,11 @@
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
     B batch_init ;;
-{% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true, first_extra='') %}
+{% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_exp2) }}{% endif %}
 {# Two dyadic terms approximate log2(e)/2 with relative error below 5e-5. #}
 {% for index in ['LR0','LR13'] %}
-    MULT.RC.VV {{ index }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST {{ first_load }} {{ first_extra }}{% endif %} ;;
+    MULT.RC.VV {{ index }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST {{ first_load }}{% endif %} ;;
     MULT.RC.VE {{ index }} LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }}{% else %} {{ second_load }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -313,42 +313,70 @@ pair_cube_coeff:
 single_start:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 {{ cr.M }} ;;
     INC LR3 11 ; DEC LR9 12 ; SET LR5 CR0 ;;
-    DEC LR9 4 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 LR15 ;;
 unpack_loop:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 CR0 ;;
-    DEC LR6 32 ;;
-{% for i in range(4) %}
-    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; INC LR6 32 ;{% if loop.last %} INC LR5 4 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
+{% for i in range(2) %}
+    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; {% if loop.first %}SUB LR6 LR6 LR15 ; INC LR5 2{% else %}ADD LR6 LR6 LR15 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
+{% endfor %}
+{% for i in range(2) %}
+    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; {% if loop.first %}SUB LR6 LR6 LR15{% else %}ADD LR6 LR6 LR15{% endif %} ;;
 {% endfor %}
     SET LR2 CR0 ;;
     INC LR2 12 ; SET LR6 CR0 ;;
     INC LR6 5 ;;
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     SET LR9 {{ cr.M }} ; SET LR1 CR1 ; DEC LR4 1 ;;
-    DEC LR9 1 ; SET LR5 CR0 ; DEC LR6 1 ; BEQ LR9 CR1 single_last ;;
+    DEC LR9 1 ; B single_batch ;;
 {% macro single_max(extra='') %}
-    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
 {% endmacro %}
 {% macro single_exp(extra='', prefetch='') %}
-{{ single_max('; DEC LR5 1') }}
-{% for i in range(4) %}
-    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-{% endfor %}
-    LD.LUT 4 {{ cr.lut_exp2 }} LR6 ; SET LR5 CR0 ;;
-{{ exp_store(tail, extra, '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', prefetch, with_lut=false) }}
+{{ single_max() }}
+{{ exp_store(tail, extra, '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', prefetch) }}
 {% endmacro %}
+single_batch:
+    SET LR12 LR2 ; SET LR5 LR2 ; SET LR3 CR0 ;;
+    INC LR5 64 ; SET LR14 {{ cr.M }} ;;
+    BLT.S LR5 LR14 single_batch_exp_setup ;;
+    SET LR5 LR14 ;;
+single_batch_exp_setup:
+    DEC LR3 1 ; SUB LR15 LR5 CR1 ;;
+{{ lut(cr.lut_exp2, '; LD.MULT R0 LR2 ' ~ cr.tmp) }}
+single_batch_exp:
+{{ single_max() }}
+{{ exp_store(tail, '; INC LR3 1 ; LD.MULT R0 LR2 ' ~ cr.tmp ~ ' ; BLT.S LR2 LR5 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', with_lut=false) }}
+    SET LR2 LR12 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+{{ lut(cr.lut_reciprocal) }}
+single_batch_norm:
+    BEQ LR2 LR15 single_batch_norm_last ;;
+    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ;;
+{{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR11 ; INC LR3 1', with_lut=false) }}
+{{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1', with_lut=false) }}
+{{ scale(tail, 'LR10', 'LR0', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
+{{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.tmp) }}
+{{ store(tail, 'LR10', '; LD.MULT R0 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1') }}
+{{ store(tail, 'LR11', '; INC LR2 1 ; BLT.S LR2 LR15 single_batch_norm') }}
+    BLT.S LR2 LR14 single_batch ;;
+    HALT ;;
+single_batch_norm_last:
+    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ;;
+{{ sum_recip(tail, 'LR10', true, with_lut=false) }}
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+{{ scale(tail, 'LR10', 'LR0') }}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+{{ store(tail, 'LR10', '; INC LR2 1') }}
+    BLT.S LR2 LR14 single_batch ;;
+    HALT ;;
 single_row:
 {# Interleave two short rows so their root, reciprocal and scaled-root loads
    can issue alongside arithmetic for the other row. #}
     LD.MULT R0 LR2 {{ cr.tmp }} ; SET LR3 CR0 ;;
 {{ single_exp('; LD.MULT R0 LR2 ' ~ cr.tmp) }}
 {{ single_max('; SET LR3 CR1') }}
-{{ exp_store(tail, '; DEC LR5 1', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', '; LD.MULT.CYCLIC LR0 ' ~ cr.roots ~ ' LR10', with_lut=false) }}
-{% for i in range(4) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR5 ; INC LR5 1 ;;
-{% endfor %}
-    LD.LUT 4 {{ cr.lut_reciprocal }} LR6 ; SET LR5 CR0 ;;
-{{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR1 ' ~ cr.roots ~ ' LR11', with_lut=false) }}
+{{ exp_store(tail, '', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', '; LD.MULT.CYCLIC LR0 ' ~ cr.roots ~ ' LR10', with_lut=false) }}
+{{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR1 ' ~ cr.roots ~ ' LR11') }}
 {{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1', with_lut=false) }}
 {{ scale(tail, 'LR10', 'LR0', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
 {{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.tmp) }}
