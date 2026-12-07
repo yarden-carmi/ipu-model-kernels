@@ -53,58 +53,38 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 56, 56])}
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold normalization and split weights for the unrolled spatial path."""
-    n, k = int(params["n"]), int(params["k"])
-    tiles = (n + 127) // 128
-    if hasattr(module, "op1_weight"):
+    """Fuse batch normalization and pack each coefficient as high plus residual."""
+    n, k = params['n'], params['k']
+    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weights = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
+    if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = getattr(module, "bias", None)
+        weights = weights * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    if not params['bias']:
+        bias = weights.new_zeros(n)
 
-    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
-    for tile in range(tiles):
-        lo, hi = tile * 128, min(n, (tile + 1) * 128)
-        if params.get("bias") and bias is not None:
-            rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
-        rows[tile, 1:, :hi - lo] = weight[lo:hi].T
-    h, w = int(params["in0_d2"]), int(params["in0_d3"])
-    capacity = 128 // w
-    pack = 1 + (capacity - 1) * int(h % capacity == 0 or (h * w == 64 and 128 % w == 0))
-    pack -= int(w == 32 and h % 4 == 0 and k <= 96)
-    if int(params["m"]) > 1 and k <= 32 and n <= 128 and h % pack == 0:
-        weights = rows[0, 1:]
-        _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
-        coarse = torch.round(weights / step) * step
-        parts = []
-        compact = pack * w > 64 and n <= 80 and k >= 8
-        resident = rows.new_zeros(256) if compact else None
-        for i in range(k):
-            if compact and i in (0, 4, 6):
-                start = (0, 4, 6).index(i) * 80
-                resident[start:start + n] = coarse[i, :n]
-                parts.append(weights[i] - coarse[i])
-            elif (i % 2 == 0 and i != 2) or i == k - 1:
-                parts.extend((coarse[i], weights[i] - coarse[i]))
-            else:
-                parts.append(weights[i])
-        paired = torch.stack(parts)
-        prefix = torch.cat((rows[0, :1], resident.view(2, 128))) if compact else rows[0, :1]
-        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
-        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
-    rows = rows.reshape(-1, 128)
-    return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
+    blocks = (n + 127) // 128
+    rows = weights.new_zeros((k + 1, blocks * 128))
+    rows[0, :n] = bias
+    rows[1:, :n] = weights.T
+    rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
+    high = torch.round(rows / step) * step
+    if params['m'] > 1 and k <= 32 and params['in0_d3'] <= 32 and n <= 128:
+        return {'coeff': rows.reshape(-1, 128)}
+    return {'coeff': torch.stack((high, rows - high), dim=-2).reshape(-1, 128)}
