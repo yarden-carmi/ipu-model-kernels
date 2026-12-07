@@ -11,8 +11,8 @@
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = false %}
-{% set short = 64 if groups == 1 and in0_d1 == 256 and out0_d1 == 128 else 0 %}
 {% set single = groups == 1 and cin == 192 and in0_d3 == 32 %}
+{% set single_full = groups == 1 and in0_d1 == 128 and out0_d1 == 128 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -229,6 +229,7 @@ dw_next_row:
     {% endif %}
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+{% if single_full %}SET LR13 CR0 ;; INC LR13 99 ;;{% endif %}
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
     {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
@@ -266,13 +267,6 @@ out_x:
     SET LR15 CR0 ;; {{ offset('LR15', 15 if single and c == 1 else in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-{% if short and c == 0 %}
-    {# This prefix has one weight row per channel; continue from the
-       same counters and prefetched weight into the split-row loop. #}
-    SET LR15 CR0 ;; INC LR15 {{ short - 1 }} ;;
-ic_short_{{b}}_{{ky}}_{{kx}}:
-    {{ advance_channel('LR15', 'ic_short_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
-{% endif %}
 ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
 {% if not compact and not (single and c == 1) %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
@@ -285,6 +279,10 @@ ic_double_{{b}}_{{ky}}_{{kx}}:
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
 {% endif %}
+{% elif single_full %}
+    {{ advance_channel('LR13', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+ic_single_{{b}}_{{ky}}_{{kx}}:
+    {{ advance_channel(cr.v13, 'ic_single_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
 {% else %}
     {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
 {% endif %}
@@ -296,7 +294,7 @@ ic_double_{{b}}_{{ky}}_{{kx}}:
 {% endif %}
     B tap_end_{{b}}_{{ky}}_{{kx}} ;;
 skip_{{b}}_{{ky}}_{{kx}}:
-    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (16 if single else 0) - short) }}
+    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (16 if single else 0) - (28 if single_full else 0)) }}
 tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib) }}
 {% endfor %}
