@@ -57,40 +57,35 @@ default = 32
 shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [derived]
 one = "ds(1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 full = "ds(128)"
-partial = "ds((9 * out0_d3 - 1) % 128 + 1)"
-groups = "ceil(out0_d2 / 9)"
-image = "in0_d2 * in0_d3"
 step = "2 * w"
-nine = "9"
-count128 = "128"
-last_valid = "ds(((out0_d2 - 1) % 9 * out0_d3 + out0_d3 - 1) % 128 + 1)"
-empty = "ds(0)"
+image = "in0_d2 * in0_d3"
 weight = "19 * 65536 + 123 * 256"
 weight_fp32 = "123 * 8388608"
+count128 = "128"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 w = "CR4"
-last_valid = "CR5"
+out0_d0 = "CR5"
 out0_d1 = "CR6"
 out0_d2 = "CR7"
 out0_d3 = "CR8"
 one = "CR9"
-full = "CR10"
-partial = "CR11"
+tail = "CR10"
+full = "CR11"
 qf_in0 = "CR12"
 qf_out0 = "CR13"
 weight = "CR14"
 weight_fp32 = "CR15"
-groups = "LR12"
 step = "LR14"
-nine = "LR0"
-count128 = "LR13"
+image = "LR13"
+count128 = "LR12"
 
 [cases.default]

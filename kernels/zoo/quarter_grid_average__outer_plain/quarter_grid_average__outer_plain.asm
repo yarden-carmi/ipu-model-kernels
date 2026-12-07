@@ -2,18 +2,16 @@
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.EE LR1 {{ cr.weight_fp32 if format == 'fp32' else cr.weight }} 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR5 {{ cr.one }}.L ;;
 {% endmacro %}
-    SET LR2 CR0 ; SET LR15 CR0 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR11 CR0 ;;
+    SET LR15 CR0 ;;
 batch:
+    SET LR3 CR0 ; SET LR10 LR11 ;;
+col:
     SET LR1 CR0 ;;
 channel:
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
-group:
-    SET LR9 CR0 ; SET LR5 CR0 ;;
+    SET LR4 CR0 ; SET LR8 LR10 ; SET LR5 CR0 ;;
 row:
-    SET LR10 CR0 ; SET LR11 LR8 ;;
-col:
-    BGE.S LR4 {{ cr.out0_d2 }} zero ;;
-    SET LR7 LR11 ;;
+    SET LR7 LR8 ;;
 {% for y in range(4) %}
     SET LR6 LR7 ;;
 {% for x in range(4) %}
@@ -26,34 +24,20 @@ col:
     ADD LR7 LR7 {{ cr.w }} ;;
 {% endif %}
 {% endfor %}
-    BEQ CR0 CR0 next ;;
-zero:
-    MULT.EE LR1 CR0 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ;;
-next:
-    INC LR5 1 ; INC LR10 1 ; INC LR11 2 ;;
-    BLT.S LR5 LR13 not_full ;;
-    BLT.S LR4 {{ cr.out0_d2 }} normal_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.last_valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    BEQ CR0 CR0 stored_full ;;
-normal_full:
+    INC LR5 1 ; INC LR4 1 ; ADD LR8 LR8 LR14 ;;
+    BLT.S LR5 LR12 not_full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-stored_full:
     INC LR2 1 ; SET LR5 CR0 ;;
 not_full:
-    BLT.S LR10 {{ cr.out0_d3 }} col ;;
-    ADD LR8 LR8 LR14 ; INC LR4 1 ; INC LR9 1 ;;
-    BLT.S LR9 LR0 row ;;
-    BEQ LR5 CR0 group_done ;;
-    BLT.S LR4 {{ cr.out0_d2 }} normal_partial ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    BEQ CR0 CR0 stored_partial ;;
-normal_partial:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.partial }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-stored_partial:
+    BLT.S LR4 {{ cr.out0_d2 }} row ;;
+    BEQ LR5 CR0 row_done ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
-group_done:
-    INC LR3 1 ;;
-    BLT.S LR3 LR12 group ;;
+row_done:
     INC LR1 1 ;;
     BLT.S LR1 {{ cr.out0_d1 }} channel ;;
+    INC LR3 1 ; INC LR10 2 ;;
+    BLT.S LR3 {{ cr.out0_d3 }} col ;;
+    INC LR0 1 ; ADD LR11 LR11 LR13 ;;
+    BLT.S LR0 {{ cr.out0_d0 }} batch ;;
     HALT ;;
