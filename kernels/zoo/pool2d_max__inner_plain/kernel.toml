@@ -1,136 +1,103 @@
 [kernel]
 op = "pool2d"
-formats = ["e1"]
-
+formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
 max = 128
-default = 64
-
+default = 128
 [params.h]
 type = "int"
-min = 1
+min = 2
 max = 4096
-default = 112
-
+multiple_of = 2
+default = 56
 [params.w]
 type = "int"
-min = 1
-max = 4096
-default = 112
-
+min = 2
+max = 256
+multiple_of = 2
+default = 56
 [params.k]
 type = "int"
-min = 3
-max = 3
-default = 3
-
+min = 2
+max = 2
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
-
 [params.padding]
 type = "int"
-min = 1
-max = 1
-default = 1
-
+min = 0
+max = 0
+default = 0
 [params.stride]
 type = "int"
 min = 2
 max = 2
 default = 2
-
 [params.in0_d0]
 type = "int"
 min = 1
-max = 64
+max = 1
 default = 1
-
 [params.in0_d1]
 type = "int"
 min = 1
 max = 128
-default = 64
-
+default = 128
 [params.in0_d2]
 type = "int"
-min = 4
+min = 2
 max = 4096
 multiple_of = 2
-default = 112
-
+default = 56
 [params.in0_d3]
 type = "int"
 min = 2
-max = 128
+max = 256
 multiple_of = 2
-default = 112
-
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 64
+max = 1
 default = 1
-
 [params.out0_d1]
 type = "int"
 min = 1
 max = 128
-default = 64
-
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 56
-
+max = 2048
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 56
-
+max = 128
+default = 28
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", 128]
-range = [-1.0, 1.0]
-
+shape = ["in0_d1", "in0_d0", "in0_d2", "tiles", 128]
+range = [0.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", 128]
-
-[scratch.pooled]
-shape = ["in0_d0", "in0_d1", "out0_d2", 128]
-
+shape = ["out0_d1", "out0_d0", "out0_d2", 128]
+[scratch.window]
+shape = ["tiles", 128]
 [derived]
-input_image = "in0_d2 * in0_d3"
-vertical_step = "stride * in0_d3"
-initial_row = "-padding * in0_d3"
-valid = "ds(out0_d1)"
-one = "ds(1)"
-full = "ds(128, 1, 1, 2)"
-plane = "in0_d1 * out0_d2"
-planes = "in0_d0 * in0_d1"
-last_channel = "in0_d1 - 1"
-gather_end = "in0_d1 - 3"
-
+tiles = "ceil(in0_d3 / 128)"
+full = "ds(128)"
+valid = "ds(out0_d3)"
+last = "out0_d0 * out0_d1 * out0_d2 - 1"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-planes = "CR4"
-last_channel = "CR5"
-gather_end = "LR15"
-out0_d3 = "CR6"
-out0_d2 = "CR7"
-out0_d0 = "CR8"
-pooled = "CR9"
-plane = "CR10"
-one = "CR11"
-full = "CR12"
+window = "CR4"
+last = "CR5"
+full = "CR6"
 valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-initial_row = "LR1"
-
 [cases.default]
