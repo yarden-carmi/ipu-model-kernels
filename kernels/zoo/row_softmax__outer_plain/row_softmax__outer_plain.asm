@@ -87,10 +87,10 @@ floor_loop:
     MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if not loop.last %} ; INC LR7 1 ; LD.MULT R1 LR7 {{ cr.tmp }}{% else %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
 {% endfor %}
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ADD LR6 LR5 LR15 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5{% if not last %} ; LD.MULT R1 LR14 {{ cr.tmp }} ; SET LR7 LR14{% endif %} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }}{% endif %} ;;
 {% if not last %}
-    LD.MULT R1 LR14 {{ cr.tmp }} ; SET LR7 LR14 ; BLT.S LR5 LR10 {{ tag }}_exp ;;
+    BLT.S LR5 LR10 {{ tag }}_exp ;;
 {% endif %}
 {% endfor %}
     SET LR5 CR0 ; SET LR6 LR10 ;;
