@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e3"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
@@ -67,10 +67,13 @@ max = 65536
 default = 64
 
 [derived]
+channels = "in0_d1"
 rows = "in0_d0 * in0_d1 * in0_d3"
 period = "in0_d3"
-last_row = "period - 1"
-penultimate_row = "period - 2"
+plane = "in0_d1 * in0_d3"
+last_column = "in0_d3 - 1"
+penultimate_column = "max(0, in0_d3 - 2)"
+last_channel = "in0_d1 - 1"
 tail = "ds(out0_d2)"
 
 [inputs.in0]
@@ -90,8 +93,11 @@ qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
-last_row = "CR9"
+penultimate_column = "CR9"
 tail = "CR10"
-penultimate_row = "CR11"
+channels = "CR11"
+plane = "CR12"
+last_column = "CR13"
+last_channel = "CR14"
 
 [cases.default]
