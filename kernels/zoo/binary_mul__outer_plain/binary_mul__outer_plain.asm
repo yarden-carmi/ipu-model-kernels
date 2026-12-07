@@ -1,3 +1,15 @@
+{% if in0_d2 == 512 and in0_d3 == 2 and in0_d1 == 1 and in0_d0 == 1 %}
+{% macro double_row() %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SUB LR2 LR0 CR1 ;;
+{% for i in range(in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128)) %}
+    {{ double_row() }}
+{% endfor %}
+    HALT ;;
+{% else %}
 {% macro row(ds, last=false) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.VE LR0 {{ cr.top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if last %}; ADD LR15 LR4 CR1{% endif %} ;;
@@ -31,3 +43,4 @@ channel_end:
     ADD LR5 LR5 {{ cr.chunks }} ; INC LR8 1 ; BLT.S LR8 LR13 channel ;;
     ADD LR10 LR10 {{ cr.batch_stride }} ; INC LR9 1 ; BLT.S LR9 LR14 batch ;;
     HALT ;;
+{% endif %}
