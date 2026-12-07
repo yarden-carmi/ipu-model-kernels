@@ -1,101 +1,48 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e1", "e2"]
+op = "binary_add_scalar"
+formats = ["e1"]
 
-[params.broadcast]
-type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 32768
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 8
-[params.in0_d2]
-type = "int"
-min = 1
-max = 128
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 8
-[params.out0_d2]
-type = "int"
-min = 1
-max = 128
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+[params]
+broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
+const = { type = "int", min = 1, max = 1, default = 1 }
+inner = { type = "int", min = 0, max = 0, default = 0 }
+op = { type = "str", choices = ["add"], default = "add" }
+numel = { type = "int", min = 1, max = 2147483647, default = 1024 }
+in0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 2147483647, default = 1 }
+in0_d2 = { type = "int", min = 1, max = 2147483647, default = 512 }
+in0_d3 = { type = "int", min = 1, max = 2147483647, default = 2 }
+out0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 2147483647, default = 1 }
+out0_d2 = { type = "int", min = 1, max = 2147483647, default = 512 }
+out0_d3 = { type = "int", min = 1, max = 2147483647, default = 2 }
 
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d3"
-period = "in0_d3"
-last_row = "period - 1"
-penultimate_row = "period - 2"
-planes = "in0_d0 * in0_d1"
-last_plane = "planes - 1"
-tail = "ds(out0_d2)"
+rows = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
+mask = "ds(128)"
+loop_bound = "rows - 2"
+store_start = "-1"
 
 [inputs.in0]
 shape = ["rows", 128]
-range = [-2, 2]
-[inputs.operand]
-shape = ["period", 128]
-range = [-2, 2]
+range = [-2.0, 2.0]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3", 128]
+shape = ["rows", 128]
+[scratch.unit]
+shape = [1, 128]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_operand = "CR6"
-qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
-tail = "CR10"
-penultimate_row = "CR11"
-period = "CR12"
-planes = "CR13"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+rows = "CR6"
+mask = "CR7"
+unit = "CR8"
+lut_exp2 = "CR9"
+loop_bound = "CR10"
+store_start = "CR11"
 
 [cases.default]
