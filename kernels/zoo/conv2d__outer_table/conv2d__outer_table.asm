@@ -7,6 +7,7 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; {{ acc }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
 {% endmacro %}
 {% macro mac(k, b) %}
+    {# Each loaded input channel block is reused for all its channels. #}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ; SET LR10 CR0 ;;
     INC LR10 {{ [128, cin - 128 * b]|min - 1 }} ;;
 channel_{{k}}_{{b}}:
