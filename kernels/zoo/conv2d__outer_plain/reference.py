@@ -63,31 +63,6 @@ def fold(module, **params):
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    if cin <= 64 and cout <= 128 and params['groups'] == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1:
-        padded_bias = weight.new_zeros((1, 128))
-        padded_bias[0, :cout] = bias
-        rows = [padded_bias]
-        for y in (-1, 0, 1):
-            for x in (-1, 0, 1):
-                taps = [(dy + 1, dx + 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (not y or dy != y) and (not x or dx != x)]
-                for i in range(0, len(taps), 2):
-                    block = weight.new_zeros((cout, 128))
-                    for half, (dy, dx) in enumerate(taps[i:i + 2]):
-                        block[:, 64 * half:64 * half + cin] = weight[:, :, dy, dx]
-                    rows.append(block)
-        rows = torch.cat(rows)
-        interleaved = params['h'] > 32 and (cout <= 8 or cin == 64)
-        if interleaved or params['h'] > 32:
-            _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(exp.double() - 6)
-            high = (rows / step).round().clamp(-63, 63) * step
-            low = rows - high
-            if interleaved:
-                first = 1 + 10 * cout
-                last = first + 5 * cout
-                high[first + 4 * cout:last, 64:] = low[first + 4 * cout:last, :64]
-            rows = torch.stack((high, low), dim=1).reshape(-1, 128) if interleaved else torch.cat((high, low))
-        return {'weights': torch.cat((rows, rows.new_zeros((1, 128))))}
     blocks = (cout + 127) // 128
     padded = weight.new_zeros((blocks * 128, cin, kh, kw))
     padded[:cout] = weight
@@ -99,7 +74,7 @@ def fold(module, **params):
         rows.append(padded[block * 128:(block + 1) * 128].permute(2, 3, 1, 0).reshape(-1, 128))
     rows = torch.cat(rows)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
+    step = torch.exp2(exp - 6)
     high = (rows / step).round().clamp(-63, 63) * step
     if False:
         block_rows = 1 + kh * kw * cin
