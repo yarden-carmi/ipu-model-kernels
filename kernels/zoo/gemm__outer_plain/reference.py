@@ -49,22 +49,48 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 3], [1536, 3, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 32])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
+import numpy as np
+import torch
+
+
+def _e1_rows(rows):
+    """Each row of 128 rounded to the signed e1m6 grid at its own row scale, as the host writes a constant row."""
+    out = np.zeros_like(rows)
+    for r in range(rows.shape[0]):
+        v32 = rows[r].astype(np.float32)
+        top = float(np.max(np.abs(v32)))
+        if top == 0.0 or not np.isfinite(top):
+            continue
+        e = int(np.frexp(np.float32(top))[1]) - 1
+        step = 2.0 ** (e - 6)
+        mag = np.minimum(np.floor(np.abs(v32.astype(np.float64)) / step + 0.5) * step, (2.0 - 2.0 ** -6) * 2.0 ** e)
+        out[r] = np.sign(v32) * mag
+    return out
+
+
 def fold(module, **params):
+    """Rows of 128 lanes (output channel in lane): bias hi, bias lo, then for each input channel its hi row and lo row
+    (BN folded in; lo = the e1 rounding of what hi left over), and one zero row that the streaming reads last."""
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    peak = bias.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    # A guard row permits the pipelined last store to preload its successor.
-    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
+    w = module.op0_weight.to(torch.float64).reshape(n, k)
+    scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
+    b = module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale
+    wf = (w * scale.reshape(-1, 1)).numpy()
+    vec = np.zeros((k + 1, 128), dtype=np.float64)
+    vec[0, :n] = b.numpy()
+    vec[1:, :n] = wf.T
+    hi = _e1_rows(vec)
+    lo = _e1_rows(vec - hi)
+    out = np.zeros((2 * k + 3, 128), dtype=np.float64)
+    out[0], out[1] = hi[0], lo[0]
+    out[2:2 * k + 2:2] = hi[1:]
+    out[3:2 * k + 2:2] = lo[1:]
+    return {"w": out}
