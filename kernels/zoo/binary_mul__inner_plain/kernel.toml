@@ -1,11 +1,15 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul"
+formats = ["e1"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
+choices = ["none"]
+default = "none"
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.const]
 type = "int"
 min = 1
@@ -14,92 +18,55 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 786432
+max = 16777216
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+max = 16384
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+max = 16384
+default = 1
 
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-ds_full = "ds(128)"
-ds_tail = "ds((in0_d3 - 1) % 128 + 1)"
-chunk_last = "chunks - 1"
-chunk_penultimate = "chunks - 2"
-group_last = "groups - 1"
-fast = "(1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500))) * min(1, groups // 2)"
-fast_limit = "groups - 2"
+width = "ds(min(128, out0_d1))"
+rows = "out0_d0 * ((out0_d1 + 127) // 128) - 1"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d1"]
+range = [-2, 2]
+[inputs.scalar]
+shape = [1]
+range = [-2, 2]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1"]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ds_full = "CR8"
-ds_tail = "CR9"
-groups = "CR6"
-chunk_last = "CR7"
-chunk_penultimate = "CR10"
-group_last = "CR11"
-fast = "CR12"
-fast_limit = "CR13"
-last_row = "CR14"
-penultimate = "CR15"
+scalar = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_scalar = "CR6"
+qf_out0 = "CR7"
+width = "CR8"
+rows = "CR9"
 
 [cases.default]
