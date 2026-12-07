@@ -1,77 +1,107 @@
 [kernel]
-op = "conv2d_builtin"
+op = "conv2d__binary_add_none_builtin"
 formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.cin]
+[params.s0_cin]
+type = "int"
+choices = [64, 128, 256]
+default = 64
+[params.s0_cout]
 type = "int"
 min = 1
 max = 512
-default = 128
-[params.cout]
+default = 64
+[params.s0_groups]
 type = "int"
-min = 1
-max = 512
-default = 128
-[params.groups]
-type = "int"
-min = 1
-max = 512
+choices = [1]
 default = 1
-[params.h]
+[params.s0_h]
 type = "int"
 min = 1
-max = 224
-default = 28
-[params.w]
+max = 127
+default = 56
+[params.s0_w]
 type = "int"
 min = 1
-max = 224
-default = 28
-[params.kh]
+max = 127
+default = 56
+[params.s0_kh]
 type = "int"
-min = 1
-max = 7
+choices = [1, 3]
 default = 3
-[params.kw]
+[params.s0_kw]
 type = "int"
-min = 1
-max = 7
+choices = [1, 3]
 default = 3
-[params.padding]
+[params.s0_padding]
 type = "int"
-min = 0
-max = 3
+choices = [0, 1]
 default = 1
-[params.stride]
+[params.s0_stride]
 type = "int"
 choices = [1, 2]
-default = 2
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+choices = [0]
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 8388608
+default = 200704
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 512
-default = 128
+choices = [64, 128, 256]
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 127
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 127
+default = 56
+[params.in1_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 127
+default = 56
+[params.in1_d3]
+type = "int"
+min = 1
+max = 127
+default = 56
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -80,60 +110,55 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 127
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 127
+default = 56
 
 [derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d3 / 128)"
-stepc = "in0_d2 * ic"
-panel = "128 // kw"
-kyrows = "(1 + stride) * ceil(in0_d1 / panel)"
-channelrows = "2 + kh * kyrows"
-weights_end = "1 + out0_d1 * channelrows"
-ds_pair = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-input_dims = "stepc + 65536 * in0_d2"
-panel_dims = "in0_d1 + 65536 * (panel * kw - 1)"
-weight_dims = "kyrows + 65536 * channelrows"
-limits = "out0_d2 * stride - padding + 65536 * ds((in0_d3 - 1) % 128 + 1)"
-stage_step = "in0_d1 * ic"
-stage_size = "1 + kh * stage_step"
+panel = "min(in0_d1, 128 // (1 + 3 * (s0_kw - 1) // 2))"
+panels = "in0_d1 // panel"
+kyrows = "(1 + s0_stride) * panels"
+weight_rows = "out0_d1 * (2 + s0_kh * kyrows)"
+input_rows = "in0_d1 * in0_d2"
+dims = "in0_d2 + 65536 * (out0_d2 - 1)"
+ds_pair = "ds(128) + 65536 * ds(out0_d3)"
+panel_step = "panel"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "in0_d2", 128]
+range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d1", "in1_d2", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weights_end", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "oc", 128]
-
-[scratch.tmp]
-shape = ["stage_size + 2 + (stride - 1) * kh * kw * stage_step", 128]
+shape = ["out0_d1", "out0_d2", 128]
+[scratch.sampled]
+shape = ["in0_d1 * s0_kh", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-ds_pair = "CR7"
-input_dims = "CR8"
-panel_dims = "CR9"
-weight_dims = "CR10"
-weights_end = "CR11"
-limits = "CR12"
-tmp = "CR13"
-stage_step = "CR14"
-stage_size = "CR15"
+in1 = "CR3"
+weights = "CR4"
+out0 = "CR5"
+sampled = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+ds_pair = "CR10"
+dims = "CR11"
+input_rows = "CR12"
+panel_step = "CR13"
+weight_rows = "CR14"
 
 [cases.default]
