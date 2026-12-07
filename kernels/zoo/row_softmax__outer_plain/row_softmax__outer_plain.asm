@@ -42,9 +42,7 @@ count_{{ slot }}:
 {{ imm('LR1',7) }}
 {{ clear() }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ seed }} {{ cr.tmp }} LR1 ;;
-{# log2(e)/2 is approximated by 23/32 + 85/32768. The two
-   remaining coefficients stagger the root quantizations and refine the reciprocal. #}
-{% for p,c,s in [(5,23,5),(15,85,6),(2,1,12),(10,1,13)] %}
+{% for p,c,s in [(5,23,5),(15,85,6),(2,1,12),(8,1,13)] %}
 {{ coefficient(p,c,s) }}
 {% endfor %}
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
@@ -58,8 +56,6 @@ floor_loop:
     INC LR11 128 ;;
     SUB LR10 LR15 CR1 ; SET LR8 {{ cr.K }} ;;
     DEC LR8 1 ;;
-
-{# Keep both parts of the maximum resident across the column stream. #}
 {% macro tile(tag,ds) %}
 {{ lut(cr.lut_exp2) }}
     SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ;;
@@ -129,8 +125,7 @@ floor_loop:
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
     MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ADD LR4 LR4 {{ cr.K }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
+    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.K }} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
 {% endmacro %}
 {% macro weights(ds,tag,output=false) %}
     MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD{% if output %}.FIRST{% endif %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; INC LR6 1 ; INC LR5 1 ;;
