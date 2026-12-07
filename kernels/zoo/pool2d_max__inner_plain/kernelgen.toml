@@ -8,4 +8,4 @@ rows = [0, 1, 2]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 2, 1]
+rows = [1, 0, 2]
