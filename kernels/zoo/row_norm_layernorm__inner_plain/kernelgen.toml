@@ -4,7 +4,7 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 2
-rows = [1, 0]
+rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
@@ -13,4 +13,8 @@ rows = [0, 1]
 [format.crow]
 format = "e3"
 [format.epsilon]
+format = "e3"
+[format.gamma]
+format = "e3"
+[format.beta]
 format = "e3"
