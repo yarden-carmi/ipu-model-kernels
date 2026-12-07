@@ -1,19 +1,20 @@
-{% macro affine(prefetch, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {% if prefetch %}ADD LR10 LR10 {{ cr.blocks }} ; LD.MULT R0 LR10 {{ cr.in0 }} ; {% endif %}{{ branch }} ;;
+{% macro row(idx, last=false) %}
+    MULT.RC.VE {{ idx }} {{ cr.top }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE {{ idx }} {{ cr.base }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if last %}; ADD LR1 LR1 {{ cr.stride }} ; INC LR2 1 ; BLT.S LR2 {{ cr.groups }} group {% endif %};;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
-    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
-    INC LR2 128 ;;
-tile:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine(true, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
-tail:
-    {{ affine(false, 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' tile') }}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR1 ;;
+    SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR5 128 ; INC LR6 48 ; INC LR7 96 ;;
+    SET LR8 CR0 ;;
+    INC LR8 144 ;;
+group:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR9 LR1 ;;
+    INC LR9 1 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR5 ;;
+    {{ row('LR0') }}
+    {{ row('LR6') }}
+    {{ row('LR7') }}
+    {{ row('LR8', true) }}
     HALT ;;
