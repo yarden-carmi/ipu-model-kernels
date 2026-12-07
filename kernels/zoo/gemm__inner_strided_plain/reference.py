@@ -49,20 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 256])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    scale = 2.0 ** -32
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    # A guard row permits the pipelined last store to preload its successor.
-    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
+    n = int(params["n"])
+    heads, width = int(params["in0_d1"]), int(params["in0_d3"])
+    weight = module.weight.detach().reshape(n, heads, width)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    weights = torch.nn.functional.pad(weight, (0, 128 - width))
+    biases = bias[:, None, None].expand(n, 1, 128)
+    return {"w": torch.cat((biases, weights), dim=1).reshape(-1, 128)}
