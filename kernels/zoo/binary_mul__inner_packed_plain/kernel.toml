@@ -1,58 +1,92 @@
 [kernel]
-op = "binary_mul_col"
-formats = ["e1", "e3"]
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
-choices = ["col"]
-default = "col"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-default = 120
 [params.numel]
 type = "int"
-default = 23520
+min = 1
+max = 2147483647
+default = 8192
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 8
 [params.in0_d2]
 type = "int"
-default = 14
+min = 1
+default = 32
 [params.in0_d3]
 type = "int"
-default = 14
-max = 128
-[derived]
-inner_end = "inner - 1"
-wrap = "127"
-two = "2"
-twentyeight = "28"
-pack = "min(in0_d2, 128 // in0_d3)"
-plane = "(in0_d2 + pack - 1) // pack"
-last_prefetch = "plane - 1"
-valid = "ds(pack * in0_d3)"
-last_valid = "ds(((in0_d2 - 1) % pack + 1) * in0_d3)"
+min = 1
+default = 32
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 8
+[params.out0_d2]
+type = "int"
+min = 1
+default = 32
+[params.out0_d3]
+type = "int"
+min = 1
+default = 32
+
 [inputs.in0]
-shape = ["plane * inner", 128]
-range = [-2, 2]
-[inputs.in1]
-shape = ["(inner + 127) // 128", 128]
-range = [-2, 2]
+shape = ["rows_in", 128]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["plane * inner", 128]
+shape = ["rows_out", 128]
+
+[derived]
+pack_in = "1 + 3 * (1 // (1 + max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4))"
+pack_out = "1 + 3 * (1 // (1 + max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4))"
+rows_in = "in0_d0 * in0_d1 * (in0_d2 // pack_in) * ((in0_d3 * pack_in + 127) // 128)"
+rows_out = "out0_d0 * out0_d1 * (out0_d2 // pack_out) * ((out0_d3 * pack_out + 127) // 128)"
+ds_full = "ds(128)"
+width = "in0_d3 * pack_in"
+chunks = "(width + 127) // 128"
+ds_tail = "ds(width - 128 * (chunks - 1))"
+full_end = "chunks - 2"
+last = "rows_in - 1"
+penultimate = "rows_in - 2"
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-inner_end = "CR8"
-plane = "CR9"
-last_valid = "CR11"
-last_prefetch = "CR10"
-wrap = "CR12"
-valid = "CR15"
-two = "CR14"
-twentyeight = "CR13"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+ds_full = "CR6"
+last = "CR7"
+penultimate = "CR8"
+ds_tail = "CR9"
+chunks = "CR10"
+full_end = "CR11"
+
 [cases.default]
