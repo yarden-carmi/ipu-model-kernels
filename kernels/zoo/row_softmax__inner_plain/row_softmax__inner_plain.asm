@@ -244,7 +244,6 @@ fast_last:
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
 {{ fast_normalize() }}
     HALT ;;
-
 pair_cube_coeff:
 {{ lut(cr.lut_exp2) }}
 {# log2(e)/3, approximated by dyadic terms before rounding to the input QF. #}
