@@ -1,29 +1,28 @@
 [kernel]
 op = "gemm_table"
-formats = ["e3", "e2", "e1"]
+formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
+choices = ["hardsigmoid", "hardswish"]
+default = "hardsigmoid"
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 32
 [params.m]
 type = "int"
 min = 1
 max = 65535
 default = 1
-[params.k]
-type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 384
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 120
 [params.in0_d0]
 type = "int"
 min = 1
@@ -32,14 +31,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 256
+max = 4096
+default = 32
 [params.in0_d2]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 384
+min = 1
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -48,57 +51,61 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 257
+max = 4096
+default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 1536
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [derived]
-chunks = "ceil(k / 128)"
 tiles = "ceil(n / 128)"
-rows = "m"
-tail_ds = "ds((n - 1) % 128 + 1)"
-full_ds = "ds(128)"
-full_bound = "125"
-reg1 = "128"
-tmp1 = "base(tmp) + 1"
-tail_bound = "(k - 1) % 128 - 2"
+bt = "tiles * 2"
+pitch = "ceil(in0_d3 / 128)"
+planes = "in0_d0 * in0_d2"
+plane_stride = "k * pitch"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k", 128]
+shape = ["tiles * k * 2", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["tiles", 128]
+shape = ["tiles * 2", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
 shape = [1, 128]
-range = [-3, -3]
+range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
-shape = [4, 128]
+shape = [1, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 b = "CR5"
-qf_tmp = "CR6"
-neg = "CR7"
-tiles = "LR15"
-chunks = "CR9"
-qf_in0 = "CR10"
-qf_out0 = "CR11"
-tail_bound = "CR12"
-tail_ds = "CR13"
-lut = "CR14"
-full_ds = "CR15"
-rows = "LR12"
-tmp = "CR8"
+lut = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+k = "LR9"
+pitch = "CR10"
+plane_stride = "LR10"
+tail = "CR12"
+full = "CR13"
+bt = "CR14"
+in0_d3 = "CR15"
+planes = "LR15"
+neg = "CR9"
+tmp = "CR11"
 [cases.default]
