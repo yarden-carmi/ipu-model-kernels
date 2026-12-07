@@ -98,20 +98,7 @@ gather:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 {% endif %}
 {{ tag }}_loaded:
-    SET LR7 LR2 ;;
-    INC.MODP2 LR7 CR0 4 ;;
-    BLT.S LR7 CR1 {{ tag }}_direct ; SUB LR6 LR2 LR7 ;;
-    SET LR8 {{ cr.byte_lo }} ; SET LR9 {{ cr.byte_hi }} ;;
-    SET LR10 {{ cr.byte_lo }} ; SET LR11 {{ cr.byte_hi }} ; ADDB LRD8 LR7 ;;
-{% for i in range(14) %}
-    MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD8 LRD10 0 {% if not loop.first %}; ADDBI LRD8 8 ; ADDBI LRD10 8{% endif %} ;;
-{% endfor %}
-    INC LR6 112 ; SET LR8 {{ cr.byte_lo }} ; SET LR9 {{ cr.byte_hi }} ;;
-    ADDB LRD8 LR7 ; ADDBI LRD10 8 ; MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD8 LRD10 0 ;;
-    ADDBI LRD8 8 ; ADDBI LRD10 8 ; MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD8 LRD10 0 ; B {{ tag }}_store ;;
-{{ tag }}_direct:
     MULT.RC.VE LR2 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
-{{ tag }}_store:
     {% if second %}ADD LR12 LR5 {{ K }} ;{% else %}SET LR12 LR5 ;{% endif %} BEQ LR14 CR1 {{ tag }}_tail ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR12 ; B {{ tag }}_done ;;
 {{ tag }}_tail:
