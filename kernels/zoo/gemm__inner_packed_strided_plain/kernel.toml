@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2", "e3"]
 [params.bias]
 type = "bool"
 default = true

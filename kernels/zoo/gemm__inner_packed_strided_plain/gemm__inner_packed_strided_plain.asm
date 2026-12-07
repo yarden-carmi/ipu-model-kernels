@@ -47,12 +47,13 @@ tail_channels:
     {{ scalar() }} ; {{ weight() }} ; INC LR4 1 ; BLT.S LR4 {{ limit }} {{ label }} ;;
 {% endif %}
 {% if more %}
-    {{ scalar() }} ; INC LR4 1 ; DEC LR8 1 ;;
+    {# Branch sees the pre-decrement count: two means the tail is next. #}
+    {{ scalar() }} ; {{ weight() }} ; INC LR4 1 ; DEC LR8 1 ; BNE LR8 LR13 panel ;;
 {% else %}
     {{ scalar() }} ; INC LR4 1 ;;
 {% endif %}
 {% endmacro %}
-    DEC LR9 1 ; DEC LR7 1 ;;
+    DEC LR9 1 ; DEC LR7 1 ; INC LR13 2 ;;
 tile:
     SET LR1 LR9 ; SET LR2 LR5 ; SET LR6 LR11 ;;
     SET LR3 LR7 ;;
@@ -62,7 +63,6 @@ row:
 {% if blocks > 1 %}
 panel:
     {{ panel('reduction', width, cr.last_scalar, true) }}
-    {{ weight() }} ; BNE LR8 CR1 panel ;;
 {% endif %}
     {{ panel('reduction_tail', last, cr.last_short) }}
 {% if separate_tail %}
