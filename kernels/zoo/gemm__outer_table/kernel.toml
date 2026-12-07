@@ -1,104 +1,97 @@
 [kernel]
 op = "gemm_table"
-formats = ["e3"]
+formats = ["e1", "e2"]
+[params.act_out0]
+type = "str"
+choices = ["gelu"]
+default = "gelu"
+[params.bias]
+type = "bool"
+default = true
+[params.m]
+type = "int"
+min = 1
+max = 16384
+default = 257
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 384
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 96
-[params.m]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.bias]
-type = "bool"
-default = true
-[params.act_out0]
-type = "str"
-choices = ["hardsigmoid", "hardswish"]
-default = "hardsigmoid"
+max = 16384
+default = 1536
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65535
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 24
+max = 16384
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
+max = 4096
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65535
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 96
+max = 16384
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
+max = 16384
+default = 1536
 [derived]
+pitch = "ceil(in0_d1 / 128)"
 tiles = "ceil(n / 128)"
-blocks = "ceil(k / 128)"
+batch_step = "in0_d2 * pitch - pitch + 1"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
+d0 = "in0_d0"
+lane_last = "127"
+tiles_offset = "tiles"
 [inputs.in0]
-shape = ["m * blocks", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 2", 128]
+shape = ["tiles * k", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["tiles * 2", 128]
+shape = ["tiles + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.neg]
-shape = [1, 128]
-range = [-3, -3]
 [outputs.out0]
-shape = ["m * tiles", 128]
-[scratch.tmp]
-shape = [1, 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
-b = "CR4"
+out0 = "CR4"
 lut = "CR5"
-out0 = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-m = "CR10"
-tiles = "CR11"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+pitch = "CR8"
+tiles = "CR9"
+batch_step = "CR10"
+k = "CR11"
 full = "CR12"
 tail = "CR13"
-neg = "CR14"
-tmp = "CR15"
+m = "CR14"
+b = "CR15"
+tiles_offset = "LR13"
+d0 = "LR8"
+lane_last = "LR9"
 [cases.default]
