@@ -1,7 +1,3 @@
-{% set in0_d3 = in0_d2 %}
-{% set in0_d2 = 1 %}
-{% set out0_d3 = out0_d2 %}
-{% set out0_d2 = 1 %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set ib = (in0_d1 + 127) // 128 %}
@@ -15,6 +11,7 @@
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = false %}
+{% set short = 128 if groups == 1 and in0_d1 == 256 and out0_d1 == 128 else 0 %}
 {% set single = groups == 1 and cin == 192 and in0_d3 == 32 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
@@ -233,7 +230,8 @@ dw_next_row:
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
-    {{ offset('LR12', -padding * ib) }}
+    {{ offset('LR2', -padding) }}
+    {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
 out_y:
     SET LR3 CR0 ; SET LR10 CR0 ;;
     {{ offset('LR3', -padding) }}
@@ -264,24 +262,33 @@ out_x:
 {% else %}
 {% for c in range(ib) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if single or (c > 0 and in0_d1 - c * 128 < 128) %}
-     SET LR15 CR0 ;; {{ offset('LR15', (89 if c == 0 else 11) if single else in0_d1 - c * 128 - 1) }}
+{% if c > 0 and in0_d1 - c * 128 < 128 %}
+    SET LR15 CR0 ;; {{ offset('LR15', 15 if single and c == 1 else in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% if short and c == 0 %}
+    {# This prefix has one weight row per channel; continue from the
+       same counters and prefetched weight into the split-row loop. #}
+    SET LR15 CR0 ;; INC LR15 {{ short - 1 }} ;;
+ic_short_{{b}}_{{ky}}_{{kx}}:
+    {{ advance_channel('LR15', 'ic_short_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
+{% endif %}
+{% if not (short == 128 and c == 0) %}
 ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
-{% if not compact and not single %}
+{% if not compact and not (single and c == 1) %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% endif %}
-{% if single or (c > 0 and in0_d1 - c * 128 < 128) %}
-     {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-{% if single %}
-     INC LR15 {{ 38 if c == 0 else 52 }} ;;
-ic_double_{{b}}_{{ky}}_{{kx}}_{{c}}:
-     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
-     {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+{% if c > 0 and in0_d1 - c * 128 < 128 %}
+    {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+{% if single and c == 1 %}
+    INC LR15 48 ;;
+ic_double_{{b}}_{{ky}}_{{kx}}:
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
 {% endif %}
 {% else %}
     {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+{% endif %}
 {% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
@@ -291,11 +298,11 @@ ic_double_{{b}}_{{ky}}_{{kx}}_{{c}}:
 {% endif %}
     B tap_end_{{b}}_{{ky}}_{{kx}} ;;
 skip_{{b}}_{{ky}}_{{kx}}:
-     {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (102 if single else 0)) }}
+    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (16 if single else 0) - short) }}
 tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib) }}
 {% endfor %}
-    {% if not loop.last %}INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}{% endif %}
+    INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
 {% endfor %}
     SET LR15 {{ cr.offsets }} ;;
     LD.MULT R1 LR15 {{ cr.weights }} ;;
@@ -308,5 +315,9 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
+    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    {{ offset('LR2', stride) }}
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
+    BLT.S LR2 LR15 out_y ;;
     HALT ;;
 {% endif %}
