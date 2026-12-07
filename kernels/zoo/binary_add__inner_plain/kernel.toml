@@ -23,76 +23,64 @@ default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
-default = 256
+default = 512
 [params.in0_d2]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
+multiple_of = 128
 default = 256
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
-default = 4
+max = 1
+default = 1
 [params.in1_d1]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
-default = 256
+default = 512
 [params.in1_d2]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
+multiple_of = 128
 default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
-default = 4
+max = 1
+default = 1
 [params.out0_d1]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
-default = 256
+default = 512
 [params.out0_d2]
 type = "int"
-min = 128
-multiple_of = 128
+min = 1
 max = 16384
+multiple_of = 128
 default = 256
 
 [derived]
-rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
-chunks = "out0_d2 // 128"
-blocks = "in1_d1 // 128"
-map_lo = "50462976"
-# NX8 scalar encodings of 2^8 and 2^-8. Keep FP32 subnormals
-# in the normal range while the transpose tile is quantized.
-pack_scale = "18 * 65536 + 135 * 256"
-unpack_scale = "18 * 65536 + 119 * 256"
-transpose_ds = "ds(128) + 65536 * ds(64)"
+penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
+tail = "ds(128)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["rows", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
-[scratch.tile]
-shape = [256, 128]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 
 [abi]
 in0 = "CR2"
@@ -101,13 +89,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-tile = "CR9"
-chunks = "CR11"
-map_lo = "CR12"
-pack_scale = "CR13"
-blocks = "CR14"
-unpack_scale = "CR10"
-transpose_ds = "CR15"
+penultimate = "CR8"
+tail = "CR10"
 
 [cases.default]
