@@ -49,7 +49,7 @@
     BEQ {{ tail }} {{ full }} batch_init ;;
     B generic_row ;;
 dispatch_single:
-    BEQ LR8 CR0 single_start ;;
+    BEQ LR8 CR0 generic_row ;;
     B generic_row ;;
 {% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_exp2) }}{% endif %}
