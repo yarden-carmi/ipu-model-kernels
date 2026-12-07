@@ -5,7 +5,7 @@
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = false %}
+{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
