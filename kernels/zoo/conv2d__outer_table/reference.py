@@ -49,105 +49,75 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv1d.default(_v(ins[0], [1, 384, 3000], [1152000, 3000, 1], 0), module.weight, module.bias, [2], [1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 32, 32], [196608, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 384, 1500], [576000, 1500, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 384, 1500])}
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
-def _old_fold(module, **params):
-    import numpy as np
-    w = module.weight.double().unsqueeze(2)
-    cout, ni, kh, kw = w.shape
-    cin, groups = params['cin'], params['groups']
-    bias = getattr(module, 'bias', None)
-    bias = w.new_zeros(cout) if bias is None else bias.double()
-    assert groups == 1 and kh == 1, 'this program handles groups=1, kh=1'
-    taps = w.permute(2, 3, 1, 0).reshape(-1, cout)
-    chunks = (cout + 127) // 128
-    rows = torch.cat((bias[None], taps)).numpy()
-    rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
-    rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
-    area = params['in0_d2']
-    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-    element_exp = np.frexp(np.abs(rows))[1] - 1
-    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
-    hi = np.sign(rows) * np.floor(np.abs(rows) / step + 0.5) * step
-    parts = [hi[:, :1], rows[:, :1] - hi[:, :1]]
-    if (params['stride'] == 1 and kw == 3 and params['padding'] == 1
-            and cin <= 128 and params['out0_d2'] % 2 == 0 and chunks >= 2):
-        from itertools import product
-        a, b, c = np.split(rows[:, 1:], 3, axis=1)
-        def grid(t):
-            return np.exp2(np.frexp(np.max(abs(t), axis=-1, keepdims=True))[1] - 7.)
-
-        def rnd(t, g):
-            return np.sign(t) * np.minimum(np.floor(abs(t)/g + 0.5), 127) * g
-
-        orig = (a,b,c)
-        ga,gb,gc = map(grid, orig)
-        gd,ge = grid(rnd(a,ga)-rnd(b,gb)), grid(rnd(c,gc)-rnd(b,gb))
-        best = np.full_like(a, np.inf)
-        pick = [np.empty_like(a) for _ in orig]
-        for offsets in product((0,1), repeat=3):
-            x,y,z = [np.clip(np.floor(t/g)+d,-127,127)*g
-                     for t,g,d in zip(orig,(ga,gb,gc),offsets)]
-            loss = (x-a)**2 + (z-c)**2 + 2*(y-b)**2 + (rnd(x-y,gd)+y-a)**2 + (rnd(z-y,ge)+y-c)**2
-            take = loss < best
-            best = np.where(take, loss, best)
-            pick = [np.where(take, t, old) for t,old in zip((x,y,z),pick)]
-        direct = min(cin//3, 30)
-        for t, q in zip(orig, pick):
-            q[:, :direct] = t[:, :direct]
-        rows[:, 1:] = np.concatenate(pick, axis=1)
-    for t in range(kh * kw):
-        for c in range((cin + 127)//128):
-            n = min(128, cin - 128*c)
-            single = n
-            start = 1 + t*cin + 128*c
-            if t % kw == 0 or area >= 512:
-                parts.append(rows[:, start:start+single])
-                sl = slice(start+single, start+n)
-                parts.append(np.stack((hi[:, sl], rows[:, sl] - hi[:, sl]), axis=2).reshape(chunks, -1, 128))
-            else:
-                sl = slice(start, start+n-single)
-                parts.append(np.stack((hi[:, sl], rows[:, sl] - hi[:, sl]), axis=2).reshape(chunks, -1, 128))
-                parts.append(rows[:, start+n-single:start+n])
-    clamp = np.full((1, 128), -3.75)
-    return {'weights': np.concatenate((clamp, np.concatenate(parts, axis=1).reshape(-1, 128)))}
-
-
 def fold(module, **params):
-    import numpy as np
-    w = module.weight.double().unsqueeze(2)
-    cout, ni, kh, kw = w.shape
-    cin, groups = params['cin'], params['groups']
-    bias = getattr(module, 'bias', None)
-    bias = w.new_zeros(cout) if bias is None else bias.double()
-    dw = groups == cin == cout
-    if dw:
-        taps = w[:, 0].flatten(1).T
+    if hasattr(module, 'weight'):
+        weight = module.weight.double()
+        bias = getattr(module, 'bias', None)
+        bias = bias.double() if bias is not None and params['bias'] else weight.new_zeros(weight.shape[0])
     else:
-        if groups != 1:
-            expanded = w.new_zeros(cout, cin, kh, kw)
-            no = cout // groups
-            for g in range(groups):
-                expanded[g*no:(g+1)*no, g*ni:(g+1)*ni] = w[g*no:(g+1)*no]
-            w = expanded
-        taps = w.permute(2, 3, 1, 0).reshape(-1, cout)
-    chunks = (cout + 127) // 128
-    rows = torch.cat((bias[None], taps)).numpy()
-    rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
-    rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
-    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-    element_exp = np.frexp(np.abs(rows))[1] - 1
-    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
-    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5) * step,
-                                     np.exp2(peak_exp) * (31. / 16.))
-    if dw:
-        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    else:
-        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    return {'weights': np.concatenate([np.full((1, 128), -3.75), values])}
+        weight = module.op0_weight.double()
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        conv_bias = getattr(module, 'op0_bias', None)
+        if conv_bias is not None and params['bias']:
+            bias += conv_bias.double() * scale
+        weight = weight * scale[:, None, None, None]
+    cout, cin, kh, kw = weight.shape
+    groups = params['groups']
+    depthwise = groups == params['cin'] == cout
+    if not depthwise and groups != 1:
+        expanded = weight.new_zeros((cout, params['cin'], kh, kw))
+        outputs = cout // groups
+        for group in range(groups):
+            expanded[group*outputs:(group+1)*outputs, group*cin:(group+1)*cin] = weight[group*outputs:(group+1)*outputs]
+        weight = expanded
+        cin = params['cin']
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks*128, cin, kh, kw))
+    padded[:cout] = weight
+    b = weight.new_zeros(blocks*128)
+    b[:cout] = bias
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block*128:(block+1)*128].reshape(1, 128))
+        rows.append(padded[block*128:(block+1)*128].permute(2, 3, 1, 0).reshape(-1, 128))
+    rows = torch.cat(rows)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    compact = False
+    if compact:
+        count = 1 + kh*kw*cin
+        parts = []
+        for start in range(0, len(rows), count):
+            parts.extend((high[start:start+1], rows[start:start+1]-high[start:start+1], rows[start+1:start+count]))
+        return {'weights': torch.cat((*parts, rows.new_zeros((1,128)), rows.new_full((1,128), -3.96875)))}
+    result = torch.stack((high, rows-high), dim=1).reshape(-1,128)
+    if not depthwise and cin == 192 and params['in0_d3'] == 32:
+        parts = []
+        for block in range(blocks):
+            start = block * (1 + kh * kw * cin)
+            parts.append(result[2*start:2*start+2])
+            for tap in range(kh * kw):
+                pos = start + 1 + tap * cin
+                parts.append(result[2*pos:2*(pos+128)])
+                parts.append(rows[pos+128:pos+144])
+                parts.append(result[2*(pos+144):2*(pos+cin)])
+        result = torch.cat(parts)
+    if not depthwise:
+        result = torch.cat((result, result.new_zeros((1,128))))
+    return {'weights': torch.cat((result, rows.new_full((1,128), -3.96875)))}
