@@ -1,13 +1,15 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
+notes = "Channel lanes match through the transposed view. Narrow rows are packed in the accumulator."
 [layout.in0]
 lanes = 2
-rows = [1, 0]
+rows = [0, 1]
 [view.in0]
-kind = "heads"
+kind = "other"
 [layout.out0]
-lanes = 3
-rows = [2, 0, 1]
-pack = "d1"
+lanes = 1
+rows = [0, 2]
+pack = "max(1, 128 // d1)"
+[format.c1]
+format = "e1"
