@@ -15,8 +15,8 @@
     SET LR8 CR0 ; SET LR9 CR1 ; INC LR1 {{ tiles }} ;;
     INC LR7 128 ; INC LR8 129 ; INC LR9 1 ;;
     DEC LR0 1 ; DEC LR1 1 ; DEC LR2 1 ;;
-row:
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ;;
+row:
 {% for tile in range(tiles) %}
     {{ pool(tile) }}
 {% endfor %}
@@ -24,6 +24,8 @@ row:
 {% if tiles == 2 %}
     MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off LR5 ; LD.MULT R0 LR6 {{ cr.window }} ;;
 {% endif %}
-    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BLT.S LR2 {{ cr.last }} row ;;
+    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; BGE.S LR2 {{ cr.last }} final ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ; BLT.S LR2 {{ cr.last }} row ;;
+final:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     HALT ;;
