@@ -74,6 +74,7 @@ default = 256
 
 [derived]
 rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+last_row = "rows - 1"
 one = "ds(1)"
 width = "out0_d2"
 chunks = "out0_d2 // 128"
@@ -100,7 +101,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
+last_row = "CR8"
 one = "CR9"
 chunks = "CR11"
 lane_limit = "CR12"

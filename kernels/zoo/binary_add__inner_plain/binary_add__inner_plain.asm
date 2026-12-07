@@ -35,9 +35,7 @@ chunk:
     BLT.S LR6 {{ cr.chunks }} chunk ;;
     INC LR1 1 ; BLT.S LR1 {{ cr.lane_limit }} lane ;;
 {% endif %}
-    SET LR8 LR5 ; INC LR7 1 ; INC LR9 1 ;;
-    INC LR8 1 ;;
-    BEQ LR8 {{ cr.rows }} finished ;;
+    INC LR7 1 ; INC LR9 1 ; BEQ LR5 {{ cr.last_row }} finished ;;
     BLT.S LR9 {{ cr.blocks }} block ;;
     SET LR9 CR0 ; ADD LR7 LR7 {{ cr.batchjump }} ; B block ;;
 finished:
