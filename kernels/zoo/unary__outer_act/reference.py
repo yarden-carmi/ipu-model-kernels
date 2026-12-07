@@ -49,14 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.div_.Tensor(_v(ins[0], [1, 1, 512, 2], [1024, 1024, 2, 1], 0), _v(ins[1], [1, 2], [2, 1], 0))
-    op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [1, 1, 512, 2])}
+    r0 = aten.relu.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     return {}
