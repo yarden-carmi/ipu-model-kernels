@@ -22,8 +22,8 @@ type = "bool"
 default = true
 [params.act_out0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
+choices = ["quick_gelu"]
+default = "quick_gelu"
 [params.in0_d0]
 type = "int"
 min = 1
