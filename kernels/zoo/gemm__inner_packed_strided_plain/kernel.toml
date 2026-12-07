@@ -58,7 +58,7 @@ default = 768
 full = "ds(128)"
 rows = "out0_d0 * out0_d1"
 tiles = "ceil(n / 128)"
-paired = "1 - min(1, in0_d2 % 2 + in0_d1 % 2)"
+paired = "0"
 width = "in0_d3 * (1 + paired)"
 blocks = "ceil(k / width)"
 fast = "paired * (1 - min(1, max(k - 2 * width, 2 * width - k) + max(0, 129 - n) + max(0, n - 255)))"
@@ -74,7 +74,7 @@ next_panel = "128 + width - 3"
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["fast * (k + 2 + 2 * (n - 128)) + (1 - fast) * (tiles * (k + 1) + 1)", 128]
+shape = ["fast * (k + 2 + 2 * (n - 128)) + (1 - fast) * (2 * tiles * (k + 1) + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["rows * tiles", 128]

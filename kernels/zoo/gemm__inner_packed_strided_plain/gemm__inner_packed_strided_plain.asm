@@ -3,7 +3,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set qf = cr.qf_in0 ~ '.L' %}
 {% macro store(ds, dst) %}ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ dst }}{% endmacro %}
-{% if in0_d1 % 2 == 0 and in0_d2 % 2 == 0 %}
+{% if false %}
 {% set width = 2 * in0_d3 %}
 {% macro weight() %}LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1{% endmacro %}
 {% macro scalar() %}MULT.RC.VE LR0 LR4 0 LR0 {{ full }} {{ qf }} ; ACC.ADD{% endmacro %}
@@ -86,6 +86,11 @@ tile:
     SET LR5 LR2 ; SET LR6 LR3 ; SET LR7 LR4 ;;
     LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ; SET LR11 {{ cr.blocks }} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    SET LR14 CR0 ; B block ;;
+second_pass:
+    SET LR5 LR2 ; SET LR6 LR3 ; SET LR7 LR4 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ; SET LR11 {{ cr.blocks }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR14 1 ;;
 block:
     LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR12 LR6 ; ADD LR13 LR6 {{ cr.last_short }} ;;
     DEC LR12 1 ; DEC LR13 2 ;;
@@ -102,6 +107,7 @@ head_end:
     SET LR7 CR0 ; SET LR6 CR0 ; INC LR5 1 ;;
 next_block:
     BNE LR11 CR0 block ;;
+    BEQ LR14 CR0 second_pass ;;
 {% if n > 128 and n % 128 != 0 %}
     BEQ LR9 CR0 odd_tail ;;
 {% endif %}
