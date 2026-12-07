@@ -49,19 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 64, 768], [49152, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [64, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [64, 2304], [2304, 1], 0), [1, 64, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 2304])}
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(k, n).transpose(0, 1).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
-    rows = torch.cat((b, w), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((rows, weight.new_zeros(1, 128))).float()}
+    weight = module.op0_weight.detach().reshape(n, k).double()
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    weights = torch.nn.functional.pad((weight * scale[:, None]).reshape(n, k, 1), (0, 127))
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias * 2.0**32
+    rows = torch.cat((bias_rows, weights), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((weight.new_full((1, 128), 2.0**-32), rows)).float()}
