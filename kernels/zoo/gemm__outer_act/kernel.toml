@@ -1,28 +1,31 @@
 [kernel]
 op = "gemm"
-formats = ["e3"]
+formats = ["e2", "e3"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
 min = 1
-max = 4096
-default = 16
+max = 65536
+multiple_of = 128
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 3136
+default = 256
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 72
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -31,18 +34,13 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 16
+max = 65536
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 56
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -51,45 +49,51 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 72
+max = 65536
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 56
+default = 384
+
 [derived]
-pack = "1"
 pitch = "ceil(in0_d1 / 128)"
-batch_pitch = "in0_d2 * in0_d3 * pitch"
-chunks = "ceil(k / 128)"
-limit = "min(k, 128) - 2"
 full = "ds(128)"
-outmask = "ds(min(out0_d3, 128))"
-batches = "out0_d0"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "k / 128 - 1"
+wrows = "k / 128 + 1"
+batch = "in0_d2 * pitch"
+
 [inputs.in0]
-shape = ["in0_d0 * batch_pitch", 128]
-[inputs.coeff]
-shape = ["n * (2 + 2 * chunks)", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
+range = [-2, 2]
+[inputs.w]
+shape = ["1 + n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * pitch", 128]
+
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-pitch = "CR8"
-batch_pitch = "CR9"
-n = "CR10"
-batches = "CR11"
-chunks = "CR12"
-limit = "CR13"
-outmask = "CR14"
+pitch = "CR7"
+full = "CR8"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "CR13"
+wrows = "CR14"
+d0m1 = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
