@@ -83,7 +83,7 @@ default = 28
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", 128]
+shape = ["out0_d0", "out0_d2", "out0_d1", 128]
 [derived]
 valid = "ds(out0_d3)"
 width = "ceil(in0_d3 / 128)"
@@ -92,6 +92,8 @@ ow_last = "out0_d3 - 1"
 end0 = "min(out0_d3, 64) - 1"
 oh = "out0_d1 * out0_d0 * out0_d2"
 one = "ds(1)"
+channels_count = "out0_d1"
+rows_count = "out0_d2"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -101,6 +103,8 @@ oh = "CR6"
 one = "CR7"
 ow_last = "CR8"
 end0 = "CR9"
+channels_count = "CR10"
+rows_count = "CR11"
 valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"

@@ -1,6 +1,8 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
-    SET LR12 CR0 ;;
+    SET LR12 CR0 ; SET LR13 CR0 ;;
     INC LR12 128 ;;
+channel:
+    SET LR14 CR0 ; SET LR1 LR13 ;;
 row:
     SET LR10 CR0 ; SET LR11 {{ cr.end0 }} ;;
     DEC LR10 1 ;;
@@ -26,6 +28,8 @@ pixel:
     INC LR0 1 ; SET LR11 {{ cr.ow_last }} ; BEQ LR15 LR15 segment ;;
 row_done:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    SET LR0 LR2 ; INC LR1 1 ;;
-    INC LR0 1 ; BLT.S LR1 {{ cr.oh }} row ;;
+    SET LR0 LR2 ; ADD LR1 LR1 {{ cr.channels_count }} ; INC LR14 1 ;;
+    INC LR0 1 ; BLT.S LR14 {{ cr.rows_count }} row ;;
+    INC LR13 1 ;;
+    BLT.S LR13 {{ cr.channels_count }} channel ;;
     HALT ;;
