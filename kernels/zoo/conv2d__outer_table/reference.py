@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv1d.default(_v(ins[0], [1, 80, 3000], [240000, 3000, 1], 0), module.weight, module.bias, [1], [1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.gelu.default(_v(op0, [1, 384, 3000], [1152000, 3000, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op1, [1, 384, 3000])}
 # ---- end of the frozen reference ----
 
 
@@ -127,14 +121,11 @@ def _old_fold(module, **params):
 
 def fold(module, **params):
     import numpy as np
-    w = module.op0_weight.double()
+    w = module.weight.double().unsqueeze(2)
     cout, ni, kh, kw = w.shape
     cin, groups = params['cin'], params['groups']
-    bias = getattr(module, 'op0_bias', None)
+    bias = getattr(module, 'bias', None)
     bias = w.new_zeros(cout) if bias is None else bias.double()
-    scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
-    w = w * scale[:, None, None, None]
-    bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     dw = groups == cin == cout
     if dw:
         taps = w[:, 0].flatten(1).T
@@ -159,12 +150,4 @@ def fold(module, **params):
         values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
     else:
         values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    extra = []
-    if (not dw and kh == kw == 3 and params['stride'] == 1
-            and params['padding'] == 1 and params['in0_d3'] >= 3 and 0 < cout % 128 <= 32):
-        tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
-        tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
-        extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
-    else:
-        extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
-    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
+    return {'weights': np.concatenate([np.full((1, 128), -3.75), values])}
