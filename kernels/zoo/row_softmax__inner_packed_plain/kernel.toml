@@ -38,48 +38,42 @@ default = 50
 
 [derived]
 K = "ceil(n / 128)"
-M = "rows * K"
-full = "ds(128)"
+M = "rows * K + 12 * min(1, 128 // n)"
+full = "ds(128) + ds(1) * 65536"
 tail = "ds(n - (K - 1) * 128)"
-scratch_qf = "40"
-single = "ds(1) * 65536"
-stage_plane = "ceil(in0_d2 * in0_d3 / 128)"
-stage_height = "in0_d2"
-stage_rem = "n % 128"
-stage_total = "in0_d0 * in0_d1 * stage_plane"
+# Unsigned e2 scratch format.
+scratch_qf = "40 + 56 * 65536"
+# Unsigned e1 constant: 185/128.
+log2e = "57 + 127 * 256 + 65536"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "ceil(in0_d2 * in0_d3 / 128)", 128]
+shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
 range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = [12, 128]
+shape = ["12 + rows", 128]
 [scratch.roots]
-shape = ["max(K, 2)", 128]
-[scratch.exps]
-shape = ["max(K, 2)", 128]
-[scratch.aligned]
-shape = ["M", 128]
+shape = ["32 * K + 1", 128]
 
 [abi]
-aligned = "CR2"
+in0 = "CR2"
 out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
 M = "CR8"
-exps = "CR9"
+log2e = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
-in0 = "CR12"
-single = "CR13"
+lut_exp2 = "CR12"
+lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-stage_plane = "LR15"
-stage_height = "LR14"
-stage_rem = "LR13"
-stage_total = "LR12"
 
 [cases.default]
