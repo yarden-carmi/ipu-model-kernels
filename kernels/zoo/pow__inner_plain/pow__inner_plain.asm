@@ -1,9 +1,18 @@
-    SET LR0 CR0 ; SET LR1 CR0 ;;
-row_loop:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+outer:
+    SET LR3 CR0 ;;
+inner:
+    LD.MULT.CYCLIC LR0 CR2 LR2 ;;
+    MULT.RC.VS LR2 0 LR2 CR6.L CR4.L ; ACC.ADD.FIRST ;;
+    INC LR3 1 ;;
+    BLT.S LR3 CR8 notlast ;;
+    ACTIVATE.QUANTIZE identity CR7.L CR5.L CR3 LR0 ;;
+    BEQ LR2 CR0 next ;;
+notlast:
+    ACTIVATE.QUANTIZE identity CR6.L CR5.L CR3 LR0 ;;
+next:
+    INC LR0 1 ;;
+    BLT.S LR3 CR8 inner ;;
     INC LR1 1 ;;
-    BLT.S LR1 {{ cr.rows }} row_loop ;;
+    BLT.S LR0 CR9 outer ;;
     HALT ;;
