@@ -64,6 +64,16 @@ def fold(module, **params):
 
     # Keep the leading power of two exact and encode the remainder separately.
     high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    bias_high = torch.sign(bias) * torch.exp2(torch.floor(torch.log2(bias.abs())))
-    bias_high = torch.where(bias == 0, torch.zeros_like(bias), bias_high)
-    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(scale - high), 'c3': pack(bias - bias_high)}
+    # Products of two e2 mantissas give a finer bias grid. The factor
+    # mantissas are also exactly representable in e1.
+    grid = torch.arange(32, 64, device=bias.device, dtype=bias.dtype) / 32
+    mantissa, exponent = torch.frexp(bias.abs())
+    products = (grid[:, None] * grid).flatten()
+    lower = (mantissa[:, None] - products / 4).abs()
+    upper = (mantissa[:, None] - products / 2).abs()
+    choice = torch.cat((upper, lower), dim=1).argmin(dim=1)
+    pair = choice % products.numel()
+    first = torch.ldexp(grid[pair // 32], exponent - 1 - (choice >= products.numel()).int())
+    c0 = pack(high)
+    return {'c0': torch.cat((c0, c0[:1])), 'c1': pack(first * bias.sign()),
+            'c2': pack(scale - high), 'c3': pack(grid[pair % 32])}
