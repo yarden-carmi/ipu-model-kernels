@@ -13,9 +13,8 @@ pixel:
     MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR10 {{ cr.one }}.L ;;
     MULT.EE LR6 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR8 2 ;;
     MULT.EE LR9 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR6 2 ;;
-    MULT.EE LR7 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR9 2 ;;
-    INC LR7 2 ; INC LR10 1 ; BGE.S LR10 {{ cr.ow }} row_done ;;
-    BLT.S LR8 LR12 pixel ;;
+    MULT.EE LR7 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR9 2 ; BGE.S LR10 {{ cr.ow_last }} row_done ;;
+    INC LR7 2 ; INC LR10 1 ; BLT.S LR8 LR12 pixel ;;
     INC LR0 1 ; BEQ LR15 LR15 segment ;;
 row_done:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
