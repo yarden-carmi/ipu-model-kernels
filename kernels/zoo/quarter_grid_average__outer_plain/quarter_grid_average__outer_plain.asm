@@ -1,4 +1,3 @@
-{# Scale each of the sixteen terms exactly by 2^-4 before summation. #}
 {% macro pixel(first, advance) %}
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.VE LR9 {{ cr.weight_fp32 if format == 'fp32' else cr.weight }} 0 LR9 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} {% if advance %}; INC LR6 1 {% endif %};;
