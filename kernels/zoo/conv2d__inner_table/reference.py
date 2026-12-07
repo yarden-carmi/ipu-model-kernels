@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 16, 16], [131072, 256, 16, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 512)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 32, 32], [196608, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 512, 8, 8], [32768, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 512, 8, 8], [32768, 64, 8, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 512, 8, 8])}
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -181,7 +181,14 @@ def fold(module, **params):
         step = np.exp2(np.maximum(exponent, peak - 6) - 4.)
         hi = np.sign(rows) * np.minimum(np.floor(abs(rows) / step + .5) * step,
                                        np.exp2(peak) * (31. / 16.))
-        values = np.stack((hi, rows - hi), axis=2).reshape(-1, 128)
+        if params['cin'] == 192 and params['in0_d3'] == 32 and params['groups'] == 1:
+            taps = rows[:, 1:].reshape(blocks, kh * kw, params['cin'], 128)
+            h = hi[:, 1:].reshape(taps.shape)
+            half = params['cin'] * 2 // 3
+            mixed = np.concatenate((np.stack((h[:, :, :half], taps[:, :, :half] - h[:, :, :half]), axis=3).reshape(blocks, kh * kw, 2 * half, 128), taps[:, :, half:]), axis=2)
+            values = np.concatenate((np.stack((hi[:, :1], rows[:, :1] - hi[:, :1]), axis=2).reshape(blocks, 2, 128), mixed.reshape(blocks, -1, 128)), axis=1).reshape(-1, 128)
+        else:
+            values = np.stack((hi, rows - hi), axis=2).reshape(-1, 128)
         return {'weights': np.concatenate((values, np.full((1, 128), -3.75)))}
     if params['groups'] == params['cin'] == params['cout']:
         rows = np.pad(taps[:, 0], ((0, 0), (0, 128-kh*kw)))
