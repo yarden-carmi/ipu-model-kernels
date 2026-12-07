@@ -15,7 +15,7 @@
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
- {% set single = fast and k in [0,6] %}
+  {% set single = fast and k in [0,1,6,7] %}
  MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if single %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
  {% if not single %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}

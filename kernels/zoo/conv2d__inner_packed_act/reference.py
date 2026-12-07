@@ -216,7 +216,7 @@ def fold(module, **params):
         if high_precision:
             pos = torch.arange(128, device=rows.device) % 9
             # These taps use a single native E1 coefficient in the fast loop.
-            skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
+            skip = ((pos == 0) | (pos == 1) | (pos == 6) | (pos == 7)).reshape(1, 1, 128)
             scale = e - 1
             quantum = torch.exp2(scale.double() - 6)
             high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
