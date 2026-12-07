@@ -58,8 +58,8 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = module.op0_weight.to(torch.float64)
-    conv_bias = getattr(module, "op0_bias", None)
+    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).to(torch.float64)
+    conv_bias = getattr(module, "op0_bias", getattr(module, "bias_vec", getattr(module, "bias", None)))
     bias_value = weight.new_zeros(weight.shape[0]) if conv_bias is None else conv_bias.to(torch.float64)
     if hasattr(module, "op1_running_var"):
         scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)

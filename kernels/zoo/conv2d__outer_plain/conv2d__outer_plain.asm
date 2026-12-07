@@ -2,7 +2,7 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set compact = 2 <= in0_d1 <= 64 and out0_d1 <= 64 %}
-{% set paired = in0_d1 == 64 and out0_d1 == 64 and kh == 3 and kw == 3 %}
+{% set paired = in0_d1 == 64 and out0_d1 == 64 and kh == 3 and kw == 3 and stride == 1 and padding == 1 %}
 {% if paired %}
 # The final channel also primes the next weight block. The final fetch
 # stays in bounds and is discarded when the next pixel loads its bias.
