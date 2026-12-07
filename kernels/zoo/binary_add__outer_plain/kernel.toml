@@ -21,6 +21,7 @@ last = "rows - 1"
 ds_full = "ds(128)"
 ds_tail = "ds((out0_d2 - 1) % 128 + 1)"
 chunks = "ceil(out0_d2 / 128)"
+half = "1146368"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1, 1]
@@ -41,4 +42,5 @@ ds_full = "CR8"
 ds_tail = "CR9"
 last = "CR10"
 chunks = "CR11"
+half = "CR12"
 [cases.default]
