@@ -1,25 +1,16 @@
-    SET LR0 CR0 ; SET LR1 CR0 ;;
-outer:
-    SET LR2 CR0 ;;
-inner:
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR1 ;;
-    MULT.RC.VS LR1 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% if in0_d1 % 128 == 0 %}
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-{% else %}
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.chunks }} not_last ;;
-    ACTIVATE.QUANTIZE identity {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-    INC LR0 1 ;;
-    BLT.S LR0 {{ cr.rows }} outer ;;
-    HALT ;;
-not_last:
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
-{% endif %}
-    INC LR0 1 ;;
-{% if in0_d1 % 128 == 0 %}
-    BLT.S LR0 {{ cr.rows }} inner ;;
-{% else %}
-    BLT.S LR2 {{ cr.chunks }} inner ;;
-{% endif %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+outer_loop:
+    SET LR3 CR0 ;;
+row_loop:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    INC LR3 1 ;;
+    BEQ LR3 {{ cr.rows_per }} last_row ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    BLT.S LR3 {{ cr.rows_per }} row_loop ;;
+last_row:
+    ACTIVATE.QUANTIZE identity {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR2 1 ;;
+    BLT.S LR2 {{ cr.outer }} outer_loop ;;
     HALT ;;
