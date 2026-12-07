@@ -24,6 +24,9 @@ head:
     SET LR4 {{ cr.rows_heads }}.L ;;
 pair:
     SET LR12 LR2 ; ADD LR13 LR5 {{ cr.strides }}.L ; SET LR11 LR14 ;;
+    BNE LR4 CR1 pair_ready ;;
+    SET LR13 LR5 ;;
+pair_ready:
     BEQ LR11 CR1 first_tail ;;
     {{ columns('first_full', 'L', true) }}
     {{ columns('first_tail', 'H', true) }}
@@ -32,8 +35,14 @@ more_dispatch:
     {{ columns('more_full', 'L', false) }}
     {{ columns('more_tail', 'H', false) }}
 store:
+    BEQ LR4 CR1 store_last ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR5 LR13 ; DEC LR4 2 ;;
     BNE LR4 CR0 pair ; INC LR6 1 ;;
+    B next_head ;;
+store_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; SET LR5 LR13 ;;
+next_head:
     ADD LR2 LR2 {{ cr.head_stride }} ; DEC LR3 1 ;;
     BNE LR3 CR0 head ;;
     ADD LR1 LR1 {{ cr.group_stride }} ;;
