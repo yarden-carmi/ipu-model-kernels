@@ -70,7 +70,34 @@ spatial_mac_{{ c }}:
     {{ spatial_coarse() }}
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.outmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.two }} LR8 ; INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
     SET LR7 LR2 ; BNE LR2 {{ cr.lastrow }} spatial_row ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR14 {{ cr.n }} ;;
+    DEC LR8 1 ; DEC LR14 1 ;;
+transpose_channel:
+    SET LR10 CR0 ; SET LR11 CR0 ;;
+    INC LR11 {{ (out0_d3 + 3) // 4 }} ;;
+transpose_group:
+{% for row in range((4 * out0_d2 + 127) // 128) %}
+{% for slot in range(4) %}
+{% set start = [0, row * 128 - slot * out0_d2] | max %}
+{% set end = [out0_d2, (row + 1) * 128 - slot * out0_d2] | min %}
+{% if end > start %}
+    SET LR1 LR9 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR2 1 ;;
+    SUB LR1 LR1 {{ cr.n }} ;;
+{% for i in range((start * n) // 127) %}    INC LR1 127 ;; {% endfor %}
+    INC LR1 {{ (start * n) % 127 }} ; INC LR2 {{ slot * out0_d2 + start - row * 128 }} ; INC LR3 {{ end - start }} ;;
+    SET LR4 LR10 ;;
+    INC LR4 {{ slot }} ;;
+transpose_{{ row }}_{{ slot }}:
+    LD.MULT R0 LR1 {{ cr.two }} ; ADD LR1 LR1 {{ cr.n }} ;;
+    MULT.EE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.tail }}.L ; INC LR2 1 ; DEC LR3 1 ; BNE LR3 CR1 transpose_{{ row }}_{{ slot }} ;;
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.outmask if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ;;
+{% endfor %}
+    INC LR10 4 ; DEC LR11 1 ; BNE LR11 CR1 transpose_group ;;
+    INC LR9 1 ; BLT.S LR9 LR14 transpose_channel ;;
 {% endif %}
     HALT ;;
