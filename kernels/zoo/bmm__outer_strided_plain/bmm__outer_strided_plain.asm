@@ -21,10 +21,10 @@ short_store:
 short_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
 short_stored:
-    ADD LR6 LR6 {{ cr.sizes }}.L ; INC.MODP2 LR2 CR1 7 ; DEC LR13 1 ; BEQ LR13 CR0 short_columns_done ;;
+    ADD LR6 LR6 {{ cr.rewind }}.H ; INC.MODP2 LR2 CR1 7 ; DEC LR13 1 ; BEQ LR13 CR0 short_columns_done ;;
     BNE LR2 CR0 short_column ; INC LR9 1 ; B short_column ;;
 short_columns_done:
-    ADD LR6 LR6 {{ cr.rewind }} ; INC LR4 1 ; DEC LR7 1 ; BNE LR7 CR0 short_tile ;;
+    ADD LR6 LR6 {{ cr.rewind }}.L ; INC LR4 1 ; DEC LR7 1 ; BNE LR7 CR0 short_tile ;;
     SUB LR4 LR4 {{ cr.sizes }}.L ; ADD LR4 LR4 {{ cr.headsteps }}.L ; ADD LR5 LR5 {{ cr.headsteps }}.H ; DEC LR15 1 ; BNE LR15 CR0 short_head ;;
     ADD LR4 LR4 {{ cr.agap }} ; ADD LR5 LR5 {{ cr.bgap }} ; DEC LR14 1 ; BNE LR14 CR0 short_group ;;
     HALT ;;
@@ -60,7 +60,7 @@ short_columns_done:
     {{ product(slots[0]) }} ; {{ load_b(slots[2], step) }} ; {{ back }} LR8 LR8 {{ cr.strides }}.L ;;
     {{ product(slots[1]) }} ; {{ load_b(slots[3], step) }} ; SET LR12 LR1 ;;
     {{ product(slots[2]) }} ; {{ back }} LR9 LR9 {{ cr.strides }}.H ; DEC LR13 1 ; DEC LR12 1 ;;
-    {{ product(slots[3]) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.sizes }}.L ; BEQ LR13 CR0 {{ 'next_head' if half == 'H' else 'next_tile' }} ;;
+    {{ product(slots[3]) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.rewind }}.H ; BEQ LR13 CR0 {{ 'next_head' if half == 'H' else 'next_tile' }} ;;
 {% if reverse %}
     BNE LR10 LR12 {{ reverse }} ;;
 {% endif %}
@@ -89,7 +89,7 @@ short_columns_done:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR6 CR0 ; SET LR14 {{ cr.heads }}.H ;;
-    INC LR1 128 ; SUB LR6 LR6 {{ cr.sizes }}.L ;;
+    INC LR1 128 ; SUB LR6 LR6 {{ cr.rewind }}.H ;;
     ADD LR2 LR1 LR1 ;;
     ADD LR3 LR2 LR1 ;;
 group:
@@ -100,11 +100,11 @@ select_tile:
     BEQ LR7 CR1 tail_tile ;;
     {{ tile('full', 'L') }}
 next_tile:
-    INC LR4 1 ; DEC LR7 1 ; ADD LR6 LR6 {{ cr.rewind }} ; B select_tile ;;
+    INC LR4 1 ; DEC LR7 1 ; ADD LR6 LR6 {{ cr.rewind }}.L ; B select_tile ;;
     {{ tile('tail', 'H') }}
 next_head:
-    INC LR6 1 ;;
-    SUB LR6 LR6 {{ cr.sizes }}.L ; SUB LR4 LR4 {{ cr.sizes }}.L ;;
+    ADD LR6 LR6 {{ cr.rewind }}.L ;;
+    SUB LR4 LR4 {{ cr.sizes }}.L ;;
     INC LR4 1 ;;
     ADD LR4 LR4 {{ cr.headsteps }}.L ; ADD LR5 LR5 {{ cr.headsteps }}.H ; DEC LR15 1 ; BGT.S LR15 CR1 head ;;
     ADD LR4 LR4 {{ cr.agap }} ; ADD LR5 LR5 {{ cr.bgap }} ; DEC LR14 1 ; BGT.S LR14 CR1 group ;;
