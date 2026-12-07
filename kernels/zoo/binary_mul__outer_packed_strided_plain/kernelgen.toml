@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Keep spatial lanes and channel-major rows to match the packed input, avoiding row reordering."
+notes = "Keep the packed input layout after the view transpose to avoid lane shuffles and intermediate stores."
 [layout.in0]
 lanes = 0
 rows = [2, 1]
