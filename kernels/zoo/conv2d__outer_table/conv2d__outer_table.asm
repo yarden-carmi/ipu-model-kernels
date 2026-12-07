@@ -51,7 +51,8 @@ block:
     MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR7 LR3 ; SET LR9 LR12 ; INC LR5 1 ;;
 {% for k in range(kw) %}{{ tap(k) }}{% endfor %}
     SET LR15 {{ cr.clamp }} ;;
-    LD.MULT R1 LR15 {{ cr.weights }} ; SET LR15 CR0 ;;
+    LD.MULT R1 LR15 {{ cr.weights }} ;;
+    SET LR15 CR0 ;;
     INC LR15 128 ;;
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
 {% if cout % 128 and ob > 1 %}

@@ -75,5 +75,5 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         high = (v / step).round().clamp(-63, 63) * step
         rows.extend((high, v-high, padded[sl].permute(2, 1, 0).reshape(-1, 128)))
-    rows.append(weight.new_full((1,128), -3.96875))
+    rows.append(weight.new_full((1,128), -3.9375))
     return {'weights': torch.cat(rows)}
