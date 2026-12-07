@@ -1,35 +1,28 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
-    SET LR12 CR0 ; SET LR13 CR0 ;;
-    INC LR12 128 ;;
-channel:
-    SET LR14 CR0 ;;
+{% set tiles = (in0_d3 + 127) // 128 %}
+{% set ds = cr.full ~ '.L' %}
+{% set q = cr.qf_in0 ~ '.L' %}
+{% macro tap(idx, first=false) %}
+    MULT.RC.VE {{ idx }} CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX{% if first %}.FIRST{% endif %}
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    INC LR2 {{ tiles }} ; INC LR3 128 ; INC LR4 129 ;;
+    SET LR6 CR1 ; SET LR7 CR1 ; SET LR8 CR0 ;;
+    INC LR7 1 ;;
 row:
-    SET LR10 CR0 ; SET LR11 {{ cr.end0 }} ;;
-    DEC LR10 1 ;;
-segment:
-    ADD LR2 LR0 {{ cr.width }} ; SET LR8 CR0 ; SET LR9 LR12 ;;
-    SET LR6 CR1 ; SET LR7 LR12 ;;
-    DEC LR7 1 ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    LD.MULT R1 LR2 {{ cr.in0 }} ;;
-{% macro pixel(branch) %}
-    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR10 {{ cr.one }}.L ; INC LR10 1 ; INC LR7 2 ;;
-    MULT.EE LR6 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR8 2 ;;
-    MULT.EE LR9 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR6 2 ;;
-    MULT.EE LR7 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR9 2 {% if branch %}; BLT.S LR10 LR11 pixel{% endif %} ;;
-{% endmacro %}
-{% if out0_d3 <= 32 %}
-{% for i in range(out0_d3) %}{{ pixel(false) }}{% endfor %}
-{% else %}
-pixel:
-{{ pixel(true) }}
-{% endif %}
-    BGE.S LR10 {{ cr.ow_last }} row_done ;;
-    INC LR0 1 ; SET LR11 {{ cr.ow_last }} ; BEQ LR15 LR15 segment ;;
-row_done:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    SET LR0 LR2 ; INC LR1 1 ; INC LR14 1 ;;
-    INC LR0 1 ; BLT.S LR14 {{ cr.rows_count }} row ;;
-    INC LR13 1 ;;
-    BLT.S LR13 {{ cr.channels_count }} channel ;;
+{% for tile in range(tiles) %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    {{ tap('LR0', true) }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ;;
+    {{ tap('LR6') }} ; INC LR1 1 ; INC LR2 1 ;;
+    {{ tap('LR3') }} ;;
+    {{ tap('LR4') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.pooled }} {{ 'LR0' if tile == 0 else 'LR6' }} ;;
+{% endfor %}
+    {# ACC.STRIDE reads MULT_RES, not the accumulated maximum. Re-read only
+       the current output row's maxima, in the original input format. #}
+    LD.MULT.CYCLIC LR0 {{ cr.pooled }} LR0 ;;
+{% for tile in range(tiles) %}
+    MULT.RC.VE {{ 'LR0' if tile == 0 else 'LR3' }} CR1 0 LR0 {{ ds }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR0' if tile == 0 else 'LR7' }}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.pooled }} LR3{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR1 {{ tiles }} ; INC LR2 {{ tiles }}{% endif %} ;;
+{% endfor %}
+    INC LR8 1 ; BLT.S LR8 {{ cr.last_row }} row ;;
     HALT ;;
