@@ -35,54 +35,47 @@ row:
 {% set act = act_out0 | default('identity') %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 repack:
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
-    INC LR9 128 ; SET LR15 CR0 ; SET LR13 {{ cr.pack_info }}.L ;;
-    SET LR14 CR0 ;;
-    INC LR14 16 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ;;
+    INC LR13 128 ; INC LR14 2 ;;
 plane:
-    SET LR3 CR0 ; SET LR8 CR0 ;;
-source:
-    SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.compact }} ;;
-span:
-    SUB LR10 LR13 LR2 ; SUB LR12 LR9 LR3 ;;
-    BLT.S LR10 LR12 span_ready ;;
-    SET LR10 LR12 ;;
-span_ready:
-    SET LR4 {{ cr.index_lo }} ; SET LR5 {{ cr.index_hi }} ; SET LR6 {{ cr.index_lo }} ;;
-    SET LR7 {{ cr.index_hi }} ; SET LR11 CR0 ;;
-    ADDB LRD4 LR2 ; ADDB LRD6 LR3 ; INC LR11 8 ;;
-    ADD LR2 LR2 LR10 ; ADD LR3 LR3 LR10 ;;
-{% if out0_d3 >= 8 %}
-    BLT.S LR10 LR11 short_span ;;
-{% for group in range(out0_d3 // 8) %}
-    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 0 {% if not loop.first %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ; DEC LR10 8 {% if not loop.last %}; BLT.S LR10 LR14 groups_done{% endif %} ;;
-{% endfor %}
-groups_done:
-    BEQ LR10 LR15 span_done ;;
-    ADDBI LRD4 8 ; ADDBI LRD6 8 ;;
-{% endif %}
-short_span:
-    SUB LR11 LR11 LR10 ;;
-    SUB LR12 LR15 LR11 ;;
-    ADDB LRD4 LR12 ; ADDB LRD6 LR12 ;;
-    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 LR11 ;;
-span_done:
-    BLT.S LR3 LR9 not_full ;;
-    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR1 ; SET LR3 CR0 ;;
-    INC LR1 1 ;;
+    SET LR3 CR0 ;;
+pair:
+    SET LR6 CR0 ; SET LR5 CR0 ;;
+column:
+    SET LR1 LR0 ; SET LR4 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ; LD.MULT R0 LR1 {{ cr.compact }} ;;
+    SET LR11 CR0 ;;
+    ADDB LRD8 LR3 ; ADDB LRD10 LR5 ;;
+element:
+    MULT.VE LR12 CR1 0 LR12 {{ full }} {{ q }} ; ACC.RESHAPE LRD8 LRD10 7 ; LD.MULT R0 LR1 {{ cr.compact }} ; INC LR1 1 ; INC LR4 1 ; INC LR5 1 ;;
+    BLT.S LR5 LR13 not_full ;;
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR2 ; SET LR5 CR0 ;;
+    INC LR2 1 ;;
+    SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR10 1 ; DEC LR11 1 ;;
 not_full:
-    BLT.S LR2 LR13 span ;;
-    INC LR0 1 ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.out0_d2 }} source ;;
-{% if plane % 128 %}
-    ACTIVATE.QUANTIZE {{ act }} {{ cr.valid }}.H {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-{% endif %}
-{% if (plane + 127) // 128 % 2 %}
-    ACTIVATE.QUANTIZE identity {{ cr.pack_info }}.H {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-{% endif %}
-    BLT.S {{ cr.last }} LR0 finished ;;
-    BEQ LR15 LR15 plane ;;
+    ADDBI LRD10 1 ;;
+    BLT.S LR4 {{ cr.out0_d2 }} element ;;
+    INC LR3 1 ; INC LR6 1 ;;
+    BGE.S LR3 {{ cr.index_lo }} odd_end ;;
+    BLT.S LR6 LR14 column ;;
+    BEQ LR5 LR12 next_pair ;;
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.valid }}.H {{ qo }} {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+next_pair:
+    BEQ LR12 LR12 pair ;;
+odd_end:
+    BEQ LR5 LR12 next_plane ;;
+    {% if out0_d3 % 2 %}
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.pack_info }}.H {{ qo }} {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    {% else %}
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.valid }}.H {{ qo }} {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    {% endif %}
+next_plane:
+    ADD LR0 LR0 {{ cr.out0_d2 }} ;;
+    BGE.S {{ cr.last }} LR0 plane ;;
 finished:
     HALT ;;
