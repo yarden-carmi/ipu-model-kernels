@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 7, 7], [4704, 49, 7, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 576, 7, 7], [28224, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 576, 7, 7], [28224, 49, 7, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 576, 7, 7])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -80,4 +80,13 @@ def fold(module, **params):
         step = torch.ldexp(torch.ones_like(x), e - 5)
         h = (x / step).round() * step
         return torch.stack((h, x - h), dim=1).reshape(-1, 128)
-    return {"w": split(w), "b": split(b), "neg": torch.full((1, 128), -3.0 if params["act_out0"] == "hardswish" else 3.0)}
+    rows = split(w)
+    tail = n % 128
+    if params["act_out0"] == "hardswish" and params["in0_d3"] <= 128 and 0 < tail <= 16 and k % 8 == 0 and k >= 16:
+        # Pack eight taps per row, keeping high and residual rows separate
+        # so that NX8 gives the residuals their own quantization scale.
+        narrow = torch.nn.functional.pad(w[-k:, :tail], (0, 16 - tail))
+        packed = split(narrow.reshape(-1, 128))
+        rows[-2*k:] = 0
+        rows[-2*k:-2*k + k//4] = packed
+    return {"w": rows, "b": split(b), "neg": torch.full((1, 128), -3.0 if params["act_out0"] == "hardswish" else 3.0)}
