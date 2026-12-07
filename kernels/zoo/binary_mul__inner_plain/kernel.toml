@@ -1,88 +1,54 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 96
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 20071446
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 6
+default = 18816
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
+default = 14
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 1829
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 6
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1829
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 1829
-[inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+default = 14
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-ds_pair = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
+inner_end = "inner - 1"
+valid = "ds((9 * in0_d3 - 1) % 128 + 1)"
+tailvalid = "ds(((in0_d2 % 9) * in0_d3 - 1) % 128 + 1)"
+groups = "in0_d2 // 9 - 1"
+bytes0 = "185207048"
+bytes1 = "252579084"
+empty = "ds(0)"
+[inputs.in0]
+shape = ["inner * in0_d2", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["inner * ((in0_d2 + 8) // 9) * ((9 * in0_d3 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-fp_base = "CR9"
-fp_top = "CR10"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+empty = "CR6"
+qf_out0 = "CR7"
+inner_end = "CR8"
+qf_in1 = "CR9"
+valid = "CR10"
+groups = "CR13"
+bytes0 = "CR14"
+bytes1 = "CR11"
+tailvalid = "CR12"
 [cases.default]
