@@ -233,6 +233,8 @@ dw_next_row:
     {% endif %}
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR15 {{ cr.offsets }} ;;
+    LD.MULT R1 LR15 {{ cr.weights }} ;;
     SET LR12 CR0 ;;
     {{ offset('LR12', -padding * ib) }}
 out_y:
@@ -307,8 +309,6 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
 {% endfor %}
     INC LR6 1 ;;
 {% endfor %}
-    SET LR15 {{ cr.offsets }} ;;
-    LD.MULT R1 LR15 {{ cr.weights }} ;;
     SET LR15 CR0 ;;
     INC LR15 128 ;;
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
