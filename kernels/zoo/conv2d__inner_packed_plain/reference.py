@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    return {"out0": _out(op0, [1, 32, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -64,7 +64,7 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if params["in0_d3"] == 64:
+    if params["in0_d3"] in (64, 128):
         taps = weight.flatten(1)
         parts = [torch.nn.functional.pad(p, (0, 128 - p.shape[1]))
                  for p in taps.split(126, dim=1)]
@@ -73,12 +73,14 @@ def fold(module, **params):
         packed = torch.cat((packed, weight.new_zeros((1, 128))))
         masks = weight.new_zeros((20, 128))
         masks[0] = 1
-        x = torch.arange(64, device=weight.device)
+        width = params["in0_d3"]
+        x = torch.arange(width, device=weight.device)
         for kx in range(3):
-            valid = (x + kx - 1 >= 0) & (x + kx - 1 < 64)
-            masks[1 + kx] = valid.repeat(2)
-            masks[4 + kx, :64] = valid
-            masks[7 + kx, 64:] = valid
+            valid = (x + kx - 1 >= 0) & (x + kx - 1 < width)
+            masks[1 + kx] = valid.repeat(128 // width)
+            if width == 64:
+                masks[4 + kx, :64] = valid
+                masks[7 + kx, 64:] = valid
         return {"weights": packed, "masks": masks}
     taps = weight.flatten(1)
     panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128)).reshape(weight.shape[0], -1, 128)

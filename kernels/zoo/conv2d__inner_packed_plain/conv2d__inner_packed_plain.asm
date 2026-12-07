@@ -195,7 +195,7 @@ bottom:
     {{ set_index('LR15', 'LR14', 96) }}
 {% endif %}
 output_channel:
-{% if w == 64 %}
+{% if w in [64, 128] %}
     LD.MULT R0 LR5 {{ cr.weights }} ; SET LR4 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ;;
     INC LR7 127 ;;
