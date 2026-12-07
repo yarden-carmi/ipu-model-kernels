@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 8, 224, 224], [401408, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 8, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -192,7 +192,7 @@ def fold(module, **params):
                     spill = False
                 masks.append((horizontal & local).to(w.dtype))
                 if chunk == 0:
-                    indices.append  (3 * (ky + 1) + kx + 1)
+                    indices.append(3 * (ky + 1) + kx + 1)
                 if spill:
                     masks.append((horizontal & ~local).to(w.dtype))
                     if chunk == 0:
@@ -218,7 +218,6 @@ def fold(module, **params):
             quantum = torch.exp2(scale.double() - 6)
             high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
             high = high.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
-            part = part.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
             part = high
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
