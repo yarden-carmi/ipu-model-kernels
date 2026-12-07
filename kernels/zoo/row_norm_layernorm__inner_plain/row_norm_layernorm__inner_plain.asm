@@ -54,7 +54,7 @@
  INC LR8 128 ;;
  SET LR13 {{ cr.K }} ;;
  DEC LR13 1 ; SET LR15 CR0 ; SET LR14 CR0 ;;
- INC LR15 32 ; INC LR14 9{% if channels == 384 %} ; DEC LR12 3{% endif %} ;;
+ INC LR15 32 ; INC LR14 9 ;;
 row_loop:
  ADD LR6 LR2 LR13 ; SET LR5 LR2 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
  {% if channels % 128 %}
@@ -165,8 +165,8 @@ sum_done:
   {{ encode('LR1',2) }}
  SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ;;
  {{ load_parts(0,2) }}
- {% macro output_body(last_chunk=false) %}
- SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
+  {% macro output_body(last_chunk=false,first_chunk=false) %}
+ SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }}{% if channels == 384 and not first_chunk %} ; INC LR5 1{% endif %} ;;
   {% for i in range(2) %}
   {{ mac('LR0',loop.first) }}{% if loop.first %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% elif channels == 384 %} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
   {% if not loop.last %}{{ mac('LR3') }} ; LD.MULT R0 LR10 {{ cr.gamma }} ; ADD LR10 LR10 {{ cr.K }} ;;{% endif %}
@@ -181,7 +181,7 @@ sum_done:
  {% endfor %}
  {% endfor %}
   {% for i in range(2) %}
-  {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if last_chunk %} ; ADD LR2 LR6 CR1 ; BLT.S LR2 LR12 row_loop{% endif %}{% endif %} ;;
+  {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if last_chunk %} ; ADD LR2 LR6 CR1{% elif channels == 384 %} ; INC LR11 1{% endif %}{% endif %} ;;
  {% endfor %}
  {% if channels % 128 %}
  BNE LR5 LR6 output_full ;;
@@ -191,16 +191,16 @@ sum_done:
  {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; B output_loop ;;
  {% else %}
- {% if not last_chunk %}INC LR5 1 ; INC LR11 1{% if channels != 384 %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;{% endif %}
+  {% if not last_chunk and channels != 384 %}INC LR5 1 ; INC LR11 1 ; BLT.S LR5 LR6 output_loop ;;{% endif %}
  {% endif %}
  {% endmacro %}
  {% if channels == 384 %}
- {% for chunk in range(3) %}{{ output_body(loop.last) }}{% endfor %}
+  {% for chunk in range(3) %}{{ output_body(loop.last,loop.first) }}{% endfor %}
  {% else %}
  output_loop:
  {{ output_body() }}
  {% endif %}
 row_next:
  {% if channels != 384 %}ADD LR2 LR6 CR1 ;;{% endif %}
- {% if channels != 384 %}BLT.S LR2 LR12 row_loop ;;{% endif %}
+ BLT.S LR2 LR12 row_loop ;;
  HALT ;;
