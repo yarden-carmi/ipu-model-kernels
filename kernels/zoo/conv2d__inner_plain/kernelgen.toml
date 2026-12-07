@@ -11,5 +11,4 @@ kind = "whole"
 
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "min(2, d3 // 8, 128 // d3)"
+rows = [0, 2, 1]

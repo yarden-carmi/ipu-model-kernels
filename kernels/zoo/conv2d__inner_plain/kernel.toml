@@ -92,7 +92,7 @@ choices = [8, 16, 32, 64, 128]
 default = 16
 
 [derived]
-pack = "min(2, out0_d3 // 8, 128 // out0_d3)"
+pack = "1"
 tiles = "out0_d2 // pack"
 weight_rows = "out0_d1 * (1 + ceil(9 * in0_d1 / 128))"
 input_rows = "in0_d2 * in0_d1"
@@ -129,7 +129,7 @@ in0_d1 = "CR12"
 in0_d2 = "CR13"
 weight_rows = "CR14"
 y_end = "CR15"
-tiles = "LR15"
+out0_d1 = "LR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}

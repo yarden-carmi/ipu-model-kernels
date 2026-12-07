@@ -72,9 +72,9 @@
  {% endif %}
  {% if tail %}{{ reduce_panel(tail, 'tail', 'LR9') }}{% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ width }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
- ADD LR10 LR10 LR15 ;;
+ INC LR10 1 ;;
  BLT.S LR5 {{ cr.weight_rows }} output_channel ;;
- INC LR3 1 ;;
+ ADD LR3 LR3 LR15 ;;
  {{ offset('LR2', pack) }}
  BLT.S LR2 {{ cr.y_end }} tile ;;
  HALT ;;
