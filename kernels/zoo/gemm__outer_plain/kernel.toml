@@ -1,25 +1,26 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 128
+min = 32
 max = 65536
-multiple_of = 128
-default = 256
+multiple_of = 32
+default = 128
 [params.m]
-type = "int"
-min = 4
-max = 16384
-default = 784
-[params.n]
 type = "int"
 min = 1
 max = 16384
 default = 256
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
@@ -27,21 +28,14 @@ max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
+min = 1
+max = 16384
 default = 256
 [params.in0_d2]
 type = "int"
-min = 4
+min = 1
 max = 16384
-multiple_of = 4
-default = 28
-[params.in0_d3]
-type = "int"
-min = 17
-max = 32
-default = 28
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,34 +48,35 @@ max = 16384
 default = 256
 [params.out0_d2]
 type = "int"
-min = 4
+min = 1
 max = 16384
-multiple_of = 4
-default = 28
-[params.out0_d3]
-type = "int"
-min = 17
-max = 32
-default = 28
+default = 768
+
 [derived]
 pitch = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-outds = "ds(out0_d3 * 4)"
-wrows = "pitch + 1"
-tilepitch = "4 * in0_d3 * pitch"
-batchpitch = "in0_d2 * in0_d3 * pitch"
-tiles = "out0_d2 / 4"
-nc = "n - 1"
-batches = "in0_d0 - 1"
-lastblock = "pitch - 1"
+tail_lanes = "(out0_d1 - 1) % 128 + 1"
+tail = "ds(tail_lanes)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * pitch"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["2 + n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 / 4", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+
+[scratch.transpose]
+shape = ["128 + ceil(k / 128) * tail_lanes", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -90,12 +85,16 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 pitch = "CR7"
 full = "CR8"
-outds = "CR9"
-wrows = "CR10"
-tilepitch = "CR11"
-batchpitch = "CR12"
-tiles = "CR13"
-nc = "CR14"
-batches = "CR15"
-lastblock = "LR15"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "LR14"
+transpose = "CR13"
+kend = "CR14"
+d0m1 = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
