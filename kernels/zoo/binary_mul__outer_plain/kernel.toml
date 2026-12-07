@@ -79,7 +79,7 @@ rows = "groups * chunks"
 last = "(in0_d2 - 1) % 128 + 1"
 ds_pair = "ds(last) + ds(128) * 65536"
 # Full rows in the low half; signed e2 QF in the high half.
-dispatch = "128 + 0x128 * 65536"
+dispatch = "128 + 0x168 * 65536"
 # Top holds the NX8 coefficient; base is negligible in NX8. Their
 # difference encodes the same coefficient for the FP32 logic check.
 attention = "max(0, 1 - max(in0_d2 - 256, 256 - in0_d2))"
@@ -107,6 +107,7 @@ gap_step = "CR14"
 batch_stride = "CR6"
 channels = "CR11"
 width = "CR12"
-batches = "CR13"
+batches = "LR14"
+dispatch = "CR13"
 
 [cases.default]
