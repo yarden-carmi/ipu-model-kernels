@@ -1,108 +1,56 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
-
+op = "binary_mul_col"
+formats = ["e1"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.in0_d0]
+[params.inner]
 type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
+default = 576
+[params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 28224
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 7
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["rows", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
-
+default = 7
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-group_end = "groups - 1"
-chunks = "ceil(in0_d2 / 128)"
-full_chunks = "chunks - 1"
-rows = "groups * chunks"
-loop_end = "rows - 1"
-loop_end_minus_one = "rows - 2"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-# Full rows in the low half; signed e2 QF in the high half.
-dispatch = "128 + 0x128 * 65536"
-# Packed NX8 coefficients: 1/8 and the fork's attention scale.
-top = "0x43017c00"
-attention_top = "top + 53"
-unsigned_qf = "0x18"
-
+blocks = "(inner + 127) // 128"
+rows = "in0_d2 * in0_d3"
+total = "blocks * rows"
+active = "ds(128)"
+tail = "ds((inner - 1) % 128 + 1)"
+lastblock = "blocks - 1"
+lastrow = "rows - 1"
+penultimate = "rows - 2"
+[inputs.in0]
+shape = ["total", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["total", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-group_end = "CR6"
-full_chunks = "CR7"
-ds_pair = "CR8"
-loop_end_minus_one = "CR9"
-top = "CR10"
-unsigned_qf = "CR11"
-last = "CR12"
-dispatch = "CR13"
-attention_top = "CR14"
-loop_end = "CR15"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+blocks = "CR8"
+rows = "CR9"
+total = "CR10"
+active = "CR15"
+tail = "CR14"
+lastblock = "CR13"
+lastrow = "CR12"
+penultimate = "CR11"
 [cases.default]
