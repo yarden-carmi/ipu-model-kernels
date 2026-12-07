@@ -1,5 +1,5 @@
-{% set qi = cr.qf_in0 ~ '.L' %}
 {% set act_out0 = 'identity' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set ib = (in0_d1 + 127) // 128 %}
 {% set ob = (out0_d1 + 127) // 128 %}
