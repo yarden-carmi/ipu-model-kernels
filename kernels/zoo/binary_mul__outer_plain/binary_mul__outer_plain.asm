@@ -1,32 +1,41 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-batch:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-channel:
-    LD.MULT R0 LR5 {{ cr.in1 }} ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    BEQ {{ cr.chunks }} CR1 fast_loop ;;
-row:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    INC LR8 1 ;;
-    BEQ LR8 {{ cr.chunks }} last_chunk ;;
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B next_row ;;
-last_chunk:
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR8 CR0 ;;
-next_row:
-    INC LR1 1 ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.spatial_rows }} row ;;
-    B channel_done ;;
-fast_loop:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.spatial_rows }} fast_loop ;;
-channel_done:
-    INC.MODP2 LR4 CR1 7 ; INC LR6 1 ;;
-    BNZ LR4 no_wrap ;;
-    INC LR5 1 ;;
-no_wrap:
-    BLT.S LR6 {{ cr.channels }} channel ;;
-    INC LR3 1 ;;
-    BLT.S LR3 {{ cr.batches }} batch ;;
+{% macro stream(tag, scale) %}
+    {% macro row(ds) %}
+        MULT.RC.VE LR0 {{ scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    {% endmacro %}
+    {% macro ahead(ds) %}
+        {{ row(ds) }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1
+    {% endmacro %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+    DEC LR1 1 ; BNE {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H {{ tag }}_group ;;
+    BEQ LR2 {{ cr.last_row }} {{ tag }}_final ;;
+{{ tag }}_dense:
+    {{ ahead(cr.ds_pair ~ '.H') }} ; BLT.S LR2 {{ cr.penultimate }} {{ tag }}_dense ;;
+{{ tag }}_final:
+    {{ row(cr.ds_pair ~ '.L') }} ; INC LR1 1 ;;
     HALT ;;
+{{ tag }}_group:
+    BNE {{ cr.full_chunks }} {{ cr.two }} {{ tag }}_generic ;;
+    BEQ LR2 {{ cr.final_group }} {{ tag }}_last_group ;;
+{{ tag }}_triple:
+    {% for i in range(2) %}
+    {{ ahead(cr.ds_pair ~ '.H') }} ;;
+    {% endfor %}
+    {{ ahead(cr.ds_pair ~ '.L') }} ; BLT.S LR2 LR4 {{ tag }}_triple ;;
+{{ tag }}_last_group:
+    {% for i in range(2) %}
+    {{ ahead(cr.ds_pair ~ '.H') }} ;;
+    {% endfor %}
+    {{ row(cr.ds_pair ~ '.L') }} ; INC LR1 1 ;;
+    HALT ;;
+{{ tag }}_generic:
+    BEQ LR3 {{ cr.full_chunks }} {{ tag }}_tail ;;
+{{ tag }}_body:
+    {{ ahead(cr.ds_pair ~ '.H') }} ; INC LR3 1 ; BLT.S LR3 {{ cr.full_chunks_minus_one }} {{ tag }}_body ;;
+{{ tag }}_tail:
+    BEQ LR2 {{ cr.last_row }} {{ tag }}_final ;;
+    {{ ahead(cr.ds_pair ~ '.L') }} ; SET LR3 CR0 ; BEQ CR0 CR0 {{ tag }}_generic ;;
+{% endmacro %}
+    SET LR0 CR0 ; BEQ {{ cr.qf_in0 }}.L {{ cr.attention_qf }}.L attention ;;
+    {{ stream('scalar', cr.eighth) }}
+attention:
+    {{ stream('attn', cr.scale) }}
