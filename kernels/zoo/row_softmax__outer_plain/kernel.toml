@@ -37,12 +37,13 @@ type = "int"
 default = 50
 
 [derived]
+# Each head is stored as [softmax column, query tile, lane].
 K = "ceil(in0_d2 / 128)"
-M = "in0_d0 * in0_d1 * n * K"
+M = "in0_d0 * in0_d1 * in0_d3 * K"
 full = "ds(128) + 344 * 65536"
 tail = "ds(in0_d2 - (K - 1) * 128)"
 scratch_qf = "56 + 328 * 65536"
-gap = "(n - 1) * K"
+gap = "(in0_d3 - 1) * K"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
