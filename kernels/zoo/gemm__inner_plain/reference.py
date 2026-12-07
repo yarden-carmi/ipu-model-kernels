@@ -49,20 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 432])}
+    r0 = aten.view.default(_v(ins[0], [1, 64, 3072], [196608, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [64, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [64, 768], [768, 1], 0), [1, 64, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 64, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).T.double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-n) % 128)).reshape(k, -1, 128).permute(1, 0, 2)
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
-    rows = torch.cat((bias, weight), dim=1).reshape(-1, 128)
-    extra = weight.new_zeros((1, 128))
-    if 128 < k <= 256 and n % 128:
-        extra = torch.cat((extra, weight[-1, :128, :n % 128].T))
-    return {"w": torch.cat((rows, extra)).float()}
+    weight = module.weight.detach().reshape(k, n).T
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    padded = torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1), (0, 0, 0, (-n) % 128))
+    rows = padded.reshape(-1, 128, k + 1).permute(0, 2, 1).reshape(-1, 128)
+    return {"w": torch.cat((rows, weight.new_zeros(1, 128)))}
