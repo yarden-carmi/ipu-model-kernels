@@ -5,8 +5,8 @@ pack_head:
     SET LR4 LR1 ; SET LR5 {{ cr.cols }}.L ;;
 pack_row:
     LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in1 }}.L {{ cr.packed }} LR6 ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;
+    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR6 ;;
     INC LR6 1 ; ADD LR4 LR4 LR15 ; DEC LR5 1 ; BNE LR5 CR1 pack_row ;;
 {% macro next_head(target) %}
     ADD LR2 LR2 {{ cr.dotds }}.H ; DEC LR3 1 ; BEQ LR3 CR1 {{ target }}_done ;;
@@ -51,9 +51,9 @@ full_tile:
 {% if delta > 0 %} INC {{ reg }} {{ delta }} ; {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ; {% endif %}
 {%- endmacro %}
 {% macro stride(src, dst, h, v, update, store='', load=true) %}
-    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ;
+    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ;
     ACC.STRIDE {{ 64 if src == cr.in1 else 16 }} {{ h }} {{ v }} LR8 ; {{ update }}
-    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in1 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
+    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in0 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
 {% endmacro %}
 transpose:
     SET LR1 {{ cr.rows }}.H ; SET LR4 CR0 ;;
@@ -118,7 +118,7 @@ stride_final:
     BLT.S LR4 LR1 transpose_tile ;;
     SUB LR4 LR4 {{ cr.rows }}.H ;;
     INC LR4 1 ;;
-    BLT.S LR4 {{ cr.rowsteps }}.H transpose_more ;;
+    BLT.S LR4 {{ cr.keyrows }} transpose_more ;;
     B outer_start ;;
 transpose_more:
     INC LR1 1 ; B transpose_tile ;;
