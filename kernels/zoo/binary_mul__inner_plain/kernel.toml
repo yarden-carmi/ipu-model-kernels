@@ -1,54 +1,68 @@
 [kernel]
-op = "binary_mul_col"
-formats = ["e1", "e2"]
+op = "binary_mul"
+formats = ["e1"]
+
 [params.broadcast]
 type = "str"
-choices = ["col"]
-default = "col"
+choices = ["none"]
+default = "none"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 1
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
+[params.in0_d0]
 type = "int"
-default = 96
-[params.numel]
+min = 1
+max = 16384
+default = 1
+[params.in0_d1]
 type = "int"
-default = 18816
-[params.in0_d2]
+min = 1
+max = 16384
+default = 1
+[params.out0_d0]
 type = "int"
-default = 14
-[params.in0_d3]
+min = 1
+max = 16384
+default = 1
+[params.out0_d1]
 type = "int"
-default = 14
+min = 1
+max = 16384
+default = 1
 [derived]
-inner_end = "inner - 1"
-valid = "ds((9 * in0_d3 - 1) % 128 + 1)"
-tailvalid = "ds(((in0_d2 % 9) * in0_d3 - 1) % 128 + 1)"
-groups = "in0_d2 // 9 - 1"
-bytes0 = "185207048"
-bytes1 = "252579084"
-empty = "ds(0)"
+rows = "out0_d0 * ceil(out0_d1 / 128)"
+bound = "rows - 1"
+mask = "ds(min(128, out0_d1))"
 [inputs.in0]
-shape = ["inner * in0_d2", 128]
+shape = ["in0_d0", "in0_d1"]
 range = [-2, 2]
-[inputs.in1]
-shape = ["(inner + 127) // 128", 128]
-range = [-2, 2]
+[inputs.const0]
+shape = [128]
+range = [1, 1]
 [outputs.out0]
-shape = ["inner * ((in0_d2 + 8) // 9) * ((9 * in0_d3 + 127) // 128)", 128]
+shape = ["out0_d0", "out0_d1"]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+const0 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-empty = "CR6"
-qf_out0 = "CR7"
-inner_end = "CR8"
-qf_in1 = "CR9"
-valid = "CR10"
-groups = "CR13"
-bytes0 = "CR14"
-bytes1 = "CR11"
-tailvalid = "CR12"
+qf_out0 = "CR6"
+bound = "CR7"
+mask = "CR8"
 [cases.default]
