@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e3"]
 [params.act_out0]
 type = "str"
 choices = ["relu"]
@@ -11,18 +11,18 @@ default = true
 [params.k]
 type = "int"
 min = 1
-max = 128
-default = 32
+max = 4096
+default = 16
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 50176
+default = 3136
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 4096
+default = 72
 [params.in0_d0]
 type = "int"
 min = 1
@@ -31,18 +31,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 32
+max = 4096
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 224
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 224
+max = 128
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
@@ -51,33 +51,36 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 4096
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 224
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 224
+max = 128
+default = 56
 [derived]
-widthrows = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * widthrows"
-batch = "in0_d1 * plane"
-full = "ds(128)"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-height = "out0_d2"
-batches = "out0_d0"
+tiles = "ceil(n / 128)"
 chunks = "ceil(k / 128)"
+coeff_rows = "max(0, 1 - (m - 1)) * (tiles * (k + 1)) + min(1, m - 1) * (n * (chunks + 1))"
+full = "ds(128)"
+outmask = "ds(out0_d3)"
+lastrow = "in0_d0 * in0_d2 * in0_d1 - 1"
+reduction = "k"
+two = "2"
+tail = "ds(n - (tiles - 1) * 128)"
 [inputs.in0]
-shape = ["in0_d0 * batch", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1", 128]
 [inputs.coeff]
-shape = ["n * (2 + chunks)", 128]
+shape = ["2 * coeff_rows", 128]
+[scratch.packed]
+shape = [3, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
@@ -85,12 +88,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
-plane = "CR9"
-batch = "CR10"
-widthrows = "CR11"
-height = "CR12"
-n = "CR13"
-k = "CR14"
-batches = "CR15"
+packed = "CR8"
+reduction = "CR9"
+n = "CR10"
+lastrow = "CR12"
+tail = "CR13"
+outmask = "CR14"
+two = "CR15"
 [cases.default]
