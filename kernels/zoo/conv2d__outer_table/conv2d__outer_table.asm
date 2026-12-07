@@ -1,3 +1,7 @@
+{% set in0_d3 = in0_d2 %}
+{% set in0_d2 = 1 %}
+{% set out0_d3 = out0_d2 %}
+{% set out0_d2 = 1 %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set ib = (in0_d1 + 127) // 128 %}
@@ -230,8 +234,7 @@ dw_next_row:
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
-    {{ offset('LR2', -padding) }}
-    {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+    {{ offset('LR12', -padding * ib) }}
 out_y:
     SET LR3 CR0 ; SET LR10 CR0 ;;
     {{ offset('LR3', -padding) }}
@@ -302,7 +305,7 @@ skip_{{b}}_{{ky}}_{{kx}}:
 tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib) }}
 {% endfor %}
-    INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
+    INC LR6 1 ;;
 {% endfor %}
     SET LR15 {{ cr.offsets }} ;;
     LD.MULT R1 LR15 {{ cr.weights }} ;;
@@ -315,9 +318,5 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
-    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
-    {{ offset('LR2', stride) }}
-    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
-    BLT.S LR2 LR15 out_y ;;
     HALT ;;
 {% endif %}

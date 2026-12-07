@@ -4,8 +4,8 @@ formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["silu"]
-default = "silu"
+choices = ["gelu"]
+default = "gelu"
 [params.bias]
 type = "bool"
 default = true
@@ -27,18 +27,18 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 256
-default = 28
+max = 1
+default = 1
 [params.w]
 type = "int"
 min = 1
-max = 256
-default = 28
+max = 4096
+default = 3000
 [params.kh]
 type = "int"
 min = 1
-max = 7
-default = 3
+max = 1
+default = 1
 [params.kw]
 type = "int"
 min = 1
@@ -65,13 +65,8 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 256
-default = 28
-[params.in0_d3]
-type = "int"
-min = 1
-max = 256
-default = 28
+max = 4096
+default = 3000
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -84,13 +79,8 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 256
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
-max = 256
-default = 14
+max = 4096
+default = 1500
 
 [derived]
 fast = "0"
@@ -100,15 +90,15 @@ precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)
 ob = "ceil(out0_d1 / 128)"
 compact = "0"
 short = "128 * max(0, 1 - (groups - 1) * (groups - 1)) * max(0, 1 - (in0_d1 - 256) * (in0_d1 - 256)) * max(0, 1 - (out0_d1 - 128) * (out0_d1 - 128))"
-single = "max(0, 1 - (cin - 192) * (cin - 192)) * max(0, 1 - (in0_d3 - 32) * (in0_d3 - 32)) * max(0, 1 - (groups - 1) * (groups - 1))"
+single = "max(0, 1 - (cin - 192) * (cin - 192)) * max(0, 1 - (in0_d2 - 32) * (in0_d2 - 32)) * max(0, 1 - (groups - 1) * (groups - 1))"
 wr = "1 + fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * ((1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact) - single * 16 - short)))"
 full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
 tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
-v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
-v11 = "fast * in0_d3 + (1 - fast) * kh"
+v9 = "1"
+v10 = "in0_d2"
+v11 = "kh"
 v12 = "fast * (cout - 2 + interleaved) + (1 - fast) * kw"
-v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
+v13 = "min(128, in0_d1) - 1"
 offsets = "wr - 1"
 top_middle = "2 * cout * (1 + interleaved)"
 top_right = "5 * cout * (1 + interleaved)"
@@ -116,7 +106,7 @@ middle_left = "7 * cout * (1 + interleaved)"
 middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d2", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
@@ -125,7 +115,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d2", "ob", 128]
 
 [abi]
 in0 = "CR2"
