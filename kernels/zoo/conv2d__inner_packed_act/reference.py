@@ -214,15 +214,12 @@ def fold(module, **params):
         step = torch.exp2(e.double() - 5)
         part = (rows / step).round().clamp(-32, 32) * step
         if high_precision:
-            pos = torch.arange(128, device=rows.device) % 9
-            # These taps use a single native E1 coefficient in the fast loop.
-            skip = (pos % 3 != 2).reshape(1, 1, 128)
             scale = e - 1
             quantum = torch.exp2(scale.double() - 6)
             high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
             high = high.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
             part = part.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
-            part = torch.where(skip, high, part)
+            part = high
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
