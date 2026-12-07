@@ -1,6 +1,6 @@
 [kernel]
-op = "self_product"
-formats = ["e2", "e3"]
+op = "magnitude_square"
+formats = ["e3"]
 
 [params.numel]
 type = "int"
@@ -22,22 +22,23 @@ default = 1
 type = "int"
 min = 1
 default = 512
-[inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
-range = [-1, 1]
-[outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
-
 [derived]
-rows = "in0_d0 * ceil(in0_d1 / 128)"
-full = "ds(128)"
+chunks = "ceil(out0_d1 / 128)"
+rows = "out0_d0 * chunks"
+active = "ds(128) + 65536 * ds((out0_d1 - 1) % 128 + 1)"
+in_rows = "in0_d0 * ceil(in0_d1 / 128)"
 
+[inputs.in0]
+shape = ["in_rows", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-rows = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR15"
-
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+active = "CR6"
+chunks = "CR7"
+rows = "CR8"
 [cases.default]
