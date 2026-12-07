@@ -1,52 +1,26 @@
 {% macro product(coefficient, acc, ds) %}
     MULT.VE LR0 {{ coefficient }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.{{ acc }} ;;
 {% endmacro %}
-{% macro streamrow(ds, prefetch, control) %}
-    {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
-    {{ product(cr.fp_base, 'SUB', ds) }}
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    {% if prefetch %}; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1{% endif %}
-    ; {{ control }} ;;
-{% endmacro %}
-{% macro row(ds) %}
+{% macro row(ds, control) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     {{ product(cr.fp_top, 'ADD.FIRST', ds) }}
     {{ product(cr.fp_base, 'SUB', ds) }}
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; {{ control }} ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 {{ cr.chunks }} ; SET LR5 {{ cr.groups }} ;;
+    SET LR6 CR0 ; DEC LR4 1 ; DEC LR5 1 ;;
+    DEC LR6 1 ;;
     BEQ {{ cr.last }} {{ cr.full_lanes }} dense ;;
-    SET LR3 CR1 ;;
-    INC LR3 2 ;;
-    BEQ LR3 {{ cr.chunks }} triple_setup ;;
 group:
     SET LR3 CR1 ;;
     BEQ LR3 {{ cr.chunks }} tail ;;
 chunk:
-    {{ row(cr.ds_pair ~ '.H') }}
-    INC LR1 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} chunk ;;
+    {{ row(cr.ds_pair ~ '.H', 'INC LR1 1 ; INC LR3 1 ; BLT.S LR3 LR4 chunk') }}
 tail:
-    {{ row(cr.ds_pair ~ '.L') }}
-    INC LR1 1 ; INC LR2 1 ;;
-    BLT.S LR2 {{ cr.groups }} group ;;
-    HALT ;;
-triple_setup:
-    SET LR3 CR0 ; SET LR2 CR0 ; DEC LR1 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ {{ cr.groups }} CR1 triple_last ;;
-    SET LR4 {{ cr.groups }} ;;
-    DEC LR4 2 ;;
-triple_loop:
-    {{ streamrow(cr.ds_pair ~ '.H', true, 'INC LR1 1') }}
-    {{ streamrow(cr.ds_pair ~ '.H', true, 'INC LR1 1') }}
-    {{ streamrow(cr.ds_pair ~ '.L', true, 'INC LR1 1 ; INC LR3 1 ; BLT.S LR3 LR4 triple_loop') }}
-triple_last:
-    {{ streamrow(cr.ds_pair ~ '.H', true, 'INC LR1 1') }}
-    {{ streamrow(cr.ds_pair ~ '.H', true, 'INC LR1 1') }}
-    {{ streamrow(cr.ds_pair ~ '.L', false, 'INC LR1 1') }}
+    {{ row(cr.ds_pair ~ '.L', 'INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR5 group') }}
     HALT ;;
 dense:
     LD.MULT R0 LR0 {{ cr.in0 }} ;;
