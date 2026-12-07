@@ -39,12 +39,7 @@ default = 4
 type = "int"
 min = 1
 max = 65536
-default = 512
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 512
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -60,17 +55,13 @@ type = "int"
 min = 1
 max = 65536
 default = 512
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 512
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+chunks = "ceil(in0_d2 / 128)"
+rows = "numel / in0_d2 * chunks"
 last = "rows - 1"
-tail = "ds(min(in0_d3, 128))"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+fullchunks = "chunks - 2"
 half = "constant(0, 126, 1, 0)"
 
 [inputs.in0]
@@ -98,5 +89,6 @@ tail = "CR10"
 half = "CR12"
 operand = "CR9"
 qf_operand = "CR11"
+fullchunks = "CR13"
 
 [cases.default]
