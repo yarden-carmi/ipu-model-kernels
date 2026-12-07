@@ -23,7 +23,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 6144
+default = 8192
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,7 +33,7 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 6
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
@@ -53,7 +53,7 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 6
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
@@ -72,14 +72,13 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
+last = "(in0_d3 - 1) % 128 + 1"
+ds_pair = "ds(last) + ds(128) * 65536"
+group_limit = "groups - 1"
+chunk_limit = "chunks - 1"
 rows = "groups * chunks"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * (1 - min(1, groups % 16)) * min(1, groups // 32) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500))) * min(1, groups // 2)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -88,9 +87,8 @@ qf_out0 = "CR5"
 groups = "CR6"
 chunks = "CR7"
 ds_pair = "CR8"
-fp_base = "CR9"
-fp_top = "CR10"
-full_lanes = "CR13"
-last_row = "CR14"
-penultimate = "CR15"
+group_limit = "CR9"
+chunk_limit = "CR10"
+last_row = "CR11"
+penultimate = "CR12"
 [cases.default]
