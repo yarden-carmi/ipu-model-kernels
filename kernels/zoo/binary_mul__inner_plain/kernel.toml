@@ -23,67 +23,76 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 465708
+default = 396294
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 65536
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 197
+max = 65536
+default = 257
 [params.in0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 197
+max = 65536
+default = 257
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 65536
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 197
+max = 65536
+default = 257
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 197
+max = 65536
+default = 257
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
-last = "(in0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
+rows = "groups * chunks"
+last_group = "groups - 1"
+three_limit = "groups - 2"
+last_chunk = "chunks - 1"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+remainder = "in0_d3 % 128"
+ds_pair = "ds((out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+scale = "0x00017c00"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
+last_group = "CR6"
 chunks = "CR7"
-ds_pair = "CR8"
-fp_base = "CR9"
-fp_top = "CR10"
+last_chunk = "CR8"
+last_row = "CR9"
+penultimate_row = "CR10"
+ds_pair = "CR11"
+scale = "CR12"
+three_limit = "CR13"
+remainder = "LR15"
 [cases.default]
