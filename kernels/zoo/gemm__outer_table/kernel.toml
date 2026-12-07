@@ -1,98 +1,104 @@
 [kernel]
 op = "gemm_table"
-formats = ["e2", "e3"]
-
+formats = ["e3"]
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 192
+default = 24
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 96
 [params.m]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 1
 [params.bias]
 type = "bool"
 default = true
 [params.act_out0]
 type = "str"
-choices = ["gelu_tanh", "silu"]
-default = "gelu_tanh"
+choices = ["hardsigmoid", "hardswish"]
+default = "hardsigmoid"
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 64
+max = 4096
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 192
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 64
+max = 4096
+default = 96
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
-
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [derived]
-blocks = "ceil(in0_d1 / 128)"
-batch_rows = "in0_d2 * blocks"
-ir = "in0_d0 * batch_rows"
-out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
-chunks = "ceil(k / 128)"
-groups = "chunks - 1"
-coeff_rows = "n * (chunks + 1) + 1"
-last_tap = "k - 128 * groups - 1"
+tiles = "ceil(n / 128)"
+blocks = "ceil(k / 128)"
 full = "ds(128)"
-tail = "ds(out0_d1 - 128 * (ceil(out0_d1 / 128) - 1))"
-
+tail = "ds((n - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["ir", 128]
+shape = ["m * blocks", 128]
 range = [-2, 2]
-[inputs.coeff]
-shape = ["coeff_rows", 128]
+[inputs.w]
+shape = ["tiles * k * 2", 128]
+range = [-1, 1]
+[inputs.b]
+shape = ["tiles * 2", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
+[inputs.neg]
+shape = [1, 128]
+range = [-3, -3]
 [outputs.out0]
-shape = ["out_rows", 128]
-
+shape = ["m * tiles", 128]
+[scratch.tmp]
+shape = [1, 128]
 [abi]
 in0 = "CR2"
-coeff = "CR3"
-lut = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-batch_rows = "CR8"
-blocks = "CR9"
-n = "CR10"
-full = "CR11"
-tail = "CR12"
-in0_d0 = "CR13"
-last_tap = "CR14"
-groups = "CR15"
-
+w = "CR3"
+b = "CR4"
+lut = "CR5"
+out0 = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+m = "CR10"
+tiles = "CR11"
+full = "CR12"
+tail = "CR13"
+neg = "CR14"
+tmp = "CR15"
 [cases.default]
