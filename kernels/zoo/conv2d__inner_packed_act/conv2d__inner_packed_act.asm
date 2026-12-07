@@ -15,13 +15,14 @@
  {% set x = k % 3 %}
  {% set ix = ['LR3','LR4','LR5'][x] %}
  {% set shift = ['LR2','LR0','LR1'][x] %}
- MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in [0,6] %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
- {% if not fast or k not in [0,6] %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
+ {% set single = fast and k in [0,6] %}
+ MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if single %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
+ {% if not single %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
  {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}{% endif %}
  {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
- {% endif %} {% if not fast or k not in [0,6] %};;{% endif %}
+ {% endif %} {% if not single %};;{% endif %}
  {% endfor %}
 {% endmacro %}
  {% macro direct_panel(p, count, more, fast) %}
@@ -149,10 +150,10 @@
  {% set side = 'LR0' if d < 0 else 'LR12' %}
  SET LR15 LR11 ;;
  {{ 'DEC' if d < 0 else 'INC' }} LR15 {{ d|abs }} ;;
- MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ;;
- LD.MULT.CYCLIC LR1 {{ cr.patches }} LR11 ;;
- LD.MULT.CYCLIC LR1 {{ cr.patches }} {{ side }} ;;
- {% if loop.last and (d < 0) != (delta < 0) %}LD.MULT.CYCLIC LR1 {{ cr.patches }} {{ 'LR0' if delta < 0 else 'LR12' }} ;;{% endif %}
+ MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR13 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.patches }} LR11 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.patches }} {{ side }} ;;
+ {% if loop.last and (d < 0) != (delta < 0) %}LD.MULT.CYCLIC LR13 {{ cr.patches }} {{ 'LR0' if delta < 0 else 'LR12' }} ;;{% endif %}
  {% endfor %}
  {% for x in [-1,0,1] %}{{ sample(delta-prep+x) }}{% endfor %}
 {% endmacro %}
@@ -220,6 +221,12 @@
  SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
  INC LR11 128 ; INC LR12 255 ;;
  INC LR12 1 ;;
+ {% if pack > 1 and not dense %}
+ SET LR13 CR0 ;;
+ {% for offset in range(0, 15 * cin, 255) %}
+ INC LR13 {{ [255,15 * cin - offset]|min }} ;;
+ {% endfor %}
+ {% endif %}
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
  DEC LR1 1 ;;
@@ -240,6 +247,7 @@
  {# Local and spill masks select disjoint lanes. Compact the gathered
     fifteen tap rows into nine before reusing them for each channel. #}
  SET LR4 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
+ DEC LR14 1 ;;
  compact:
  {% for ky in range(3) %}
  {% for x in range(3) %}

@@ -49,11 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 16, 16], [16384, 256, 16, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 16, 16])}
+    return {"out0": _out(op1, [1, 64, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -211,13 +215,13 @@ def fold(module, **params):
         part = (rows / step).round().clamp(-32, 32) * step
         if high_precision:
             pos = torch.arange(128, device=rows.device) % 9
+            # These taps use a single native E1 coefficient in the fast loop.
             skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
-            _, re = torch.frexp(rows.abs())
             scale = e - 1
-            exponent = torch.maximum(re - 1, scale - 2)
-            quantum = torch.exp2(exponent.double() - 5)
+            quantum = torch.exp2(scale.double() - 6)
             high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
-            high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
+            high = high.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
+            part = part.clamp(-1.984375 * torch.exp2(scale.double()), 1.984375 * torch.exp2(scale.double()))
             part = torch.where(skip, high, part)
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
     weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)

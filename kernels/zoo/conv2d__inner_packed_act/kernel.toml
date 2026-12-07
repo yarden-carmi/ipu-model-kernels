@@ -106,7 +106,7 @@ tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
 scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
 input_rows = "input_size - direct * (tiles + 1)"
 weight_rows = "weight_base - direct"
-parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
+parts = "direct * (256 + 16 + 8) + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
 panels = "(1 - direct) * (taps // 128) + direct * (tiles - 1)"
 
 [inputs.in0]
