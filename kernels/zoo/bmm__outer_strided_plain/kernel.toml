@@ -1,29 +1,21 @@
 [kernel]
 op = "bmm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 [params]
-b = {type="int", min=1, max=65535, default=6}
+b = {type="int", min=1, default=12}
 k = {type="int", min=16, max=128, multiple_of=8, default=64}
-m = {type="int", min=1, max=65535, default=257}
-n = {type="int", min=1, max=65535, default=257}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=257}
-in0_d2 = {type="int", min=1, max=65535, default=384}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=257}
-in1_d2 = {type="int", min=1, max=65535, default=384}
+m = {type="int", min=1, max=65535, default=197}
+n = {type="int", min=1, max=65535, default=197}
+in0_d0 = {type="int", min=1, default=1}
+in0_d1 = {type="int", min=1, default=197}
+in0_d2 = {type="int", min=1, default=768}
+in1_d0 = {type="int", min=1, default=1}
+in1_d1 = {type="int", min=1, default=197}
+in1_d2 = {type="int", min=1, default=768}
 out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=257}
-out0_d3 = {type="int", min=1, max=65535, default=257}
-[inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
-range = [0, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
-range = [-1, 1]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
+out0_d1 = {type="int", min=1, default=12}
+out0_d2 = {type="int", min=1, default=197}
+out0_d3 = {type="int", min=1, default=197}
 [derived]
 strides = "ceil(in0_d1/128)+65536*ceil(in1_d1/128)"
 widths = "ds(128)+65536*ds((m-1)%128+1)"
@@ -34,6 +26,14 @@ agap = "(min(1,in0_d0-1)*in0_d2-out0_d1*k)*ceil(in0_d1/128)"
 bgap = "(min(1,in1_d0-1)*in1_d2-out0_d1*k)*ceil(in1_d1/128)"
 headsteps = "k*ceil(in0_d1/128)+65536*k*ceil(in1_d1/128)"
 blocks = "k / 4 - 2"
+[inputs.in0]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
+range = [0, 1]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
