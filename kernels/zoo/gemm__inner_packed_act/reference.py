@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -77,14 +77,12 @@ def fold(module, **params):
     if not params['bias']:
         bias = weights.new_zeros(n)
 
-    blocks = (n + 127) // 128
-    rows = weights.new_zeros((k + 1, blocks * 128))
-    rows[0, :n] = bias
-    rows[1:, :n] = weights.T
-    rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
-    high = torch.round(rows / step) * step
-    if params['m'] > 1 and k <= 32 and params['in0_d3'] <= 32 and n <= 128:
-        return {'coeff': rows.reshape(-1, 128)}
-    return {'coeff': torch.stack((high, rows - high), dim=-2).reshape(-1, 128)}
+    b = bias[:, None, None].expand(n, 1, 128)
+    exponent = torch.frexp(b.abs())[1]
+    step = torch.ldexp(torch.ones_like(b), exponent - 5)
+    coarse = torch.round(b / step) * step
+    _, exp = torch.frexp(weights.abs())
+    step_w = torch.ldexp(torch.ones_like(weights), exp - 4)
+    hi = torch.round(weights / step_w) * step_w
+    w = torch.stack((hi, weights - hi), dim=-1).reshape(n, 2 * k, 1).expand(n, 2 * k, 128)
+    return {'coeff': torch.cat((coarse, b - coarse, w), dim=1).reshape(-1, 128)}

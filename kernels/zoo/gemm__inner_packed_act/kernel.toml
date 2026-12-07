@@ -66,23 +66,19 @@ max = 65536
 default = 28
 
 [derived]
-blocks = "ceil(n / 128)"
-last = "blocks - 1"
-full_ds = "ds(128)"
-tail_ds = "ds(n - 128 * last)"
-pack = "1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3)))) - (1 - min(1, max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4 + max(0, k - 96)))"
-pitch = "ceil(in0_d2 / pack)"
-group = "pack * in0_d3"
-group_last = "group - 1"
-batch_skip = "(in0_d1 - 1) * pitch"
-single_coeff = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, in0_d3 - 32) + max(0, n - 128)))"
+plane = "ceil(in0_d2 * in0_d3 / 128)"
+batch = "in0_d1 * plane"
+full = "ds(128)"
+tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
+chunks = "ceil(k / 128)"
+coeff_stride = "2 + 2 * k"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * batch", 128]
 [inputs.coeff]
-shape = ["blocks * (k + 1) * (2 - single_coeff)", 128]
+shape = ["n * coeff_stride", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -90,14 +86,13 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-k = "CR7"
-group_last = "CR8"
-pitch = "CR9"
-group = "CR10"
-last = "CR11"
-full_ds = "CR12"
-tail_ds = "CR13"
-batch_skip = "CR14"
+full = "CR7"
+tail = "CR8"
+plane = "CR9"
+batch = "CR10"
+n = "CR13"
+k = "CR14"
 in0_d0 = "CR15"
+coeff_stride = "CR12"
 
 [cases.default]
