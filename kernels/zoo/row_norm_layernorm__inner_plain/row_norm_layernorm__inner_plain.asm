@@ -129,7 +129,7 @@ sum_done:
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
   {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7{% if not loop.last %} ; INC LR9 2 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% else %} ; SET LR9 LR15 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
  {% endfor %}{% else %}
-   {% if channels == 768 %}{% for chunk in range(6) %}
+   {% if channels in [512, 768] %}{% for chunk in range(channels // 128) %}
    {% if loop.first %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
    {{ scalar(first=true,fmt=iq) }} ; INC LR7 2 ;;
   {% for slot in slots %}
@@ -167,8 +167,8 @@ sum_done:
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
    MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0 ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
  {% endfor %}{% else %}
-  {% if channels == 768 %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
-  {% for chunk in range(6) %}
+  {% if channels in [512, 768] %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+  {% for chunk in range(channels // 128) %}
    {# Retain the leading piece for both cross terms, and square the residual in place. #}
    MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
@@ -295,57 +295,53 @@ blocked_tile_selected:
   INC LR5 32 ; ADD LR6 LR12 LR12 ;;
   ADD LR6 LR6 LR5 ;;
   ADD LR12 LR6 CR0 ;;
-  INC LR12 {{ 3 * ([rows,128] | min // 16) - 1 }} ;;
+  INC LR12 {{ [rows,128] | min // 4 - 1 }} ;;
   {{ pattern('LR10', [3,2,1,0]) }}
   {{ pattern('LR11', [7,6,5,4]) }}
   {% for i in range(4) %}ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;{% endfor %}
 blocked_chunk:
-  SET LR2 CR0 ; SET LR3 CR0 ;;
-  {% for byte in range(4) %}
-  {% if not loop.first %}
-  {% for i in range(8) %}ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;{% endfor %}
-  {% endif %}
-  {% if 3 - byte %}INC LR2 {{ 3 - byte }} ; {% endif %}INC LR3 {{ 7 - byte }} ;;
-  {% endfor %}
+  {{ pattern('LR2', [3,2,1,0]) }}
+  {{ pattern('LR3', [7,6,5,4]) }}
 blocked_group:
   SET LR14 LR5 ; SET LR4 LR6 ;;
   DEC LR4 1 ;;
 blocked_pack:
   {% for piece in range(2) %}
-  {% if not piece %}
-  SET LR1 LR14 ; SET LR8 LR10 ; SET LR9 LR11 ; LD.MULT R0 LR14 {{ cr.tmp }} ;;
-  {% else %}
-  SET LR8 LR10 ; SET LR9 LR11 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
-  {% endif %}
+  {% if not piece %}SET LR1 LR14 ; SET LR8 LR10 ; SET LR9 LR11 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;{% endif %}
   {% for lane in range(16) %}
-  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD8 0 ; ADD LR1 LR1 LR7{% if not loop.first %} ; ADDBI LRD8 1{% endif %} ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD8 0 ; ADD LR1 LR1 LR7{% if not loop.first %} ; ADDBI LRD8 1{% endif %}{% if loop.last %} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4{% else %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
   {% endfor %}
-  INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
-  {% if not piece %}
-  LD.MULT R0 LR4 {{ cr.tmp }} ; SET LR1 LR14 ;;
-  {{ scalar('SUB') }} ; INC LR4 1 ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
-  {% endif %}
+  LD.MULT R0 LR4 {{ cr.tmp }}{% if not loop.last %} ; ADD LR1 LR14 CR1 ; SET LR8 LR10 ; SET LR9 LR11{% endif %} ;;
+  {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4{% if loop.last %} ; SUB LR14 LR1 CR1{% else %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
   {% endfor %}
-  ADD LR14 LR1 CR0 ;;
-  DEC LR14 1 ; BLT.S LR4 LR12 blocked_pack ;;
+  BLT.S LR4 LR12 blocked_pack ;;
 
   SET LR8 CR0 ; SET LR15 LR13 ;;
   INC LR15 {{ 14 if rows > 128 else 7 }} ;;
 blocked_channel:
   SET LR1 LR6 ; SET LR14 LR8 ; SET LR9 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; B blocked_unpack ;;
-blocked_next_rows:
-  DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ;;
 blocked_unpack:
   {# Align this channel's 16 values with the destination row block. The
-     mask discards other lanes and restores the affine scale (x128). #}
-  {% for piece in range(3) %}
+      mask discards other lanes and restores the affine scale (x128). #}
+  {% if rows == 64 %}
+  {% for block in range(4) %}
+  {% for piece in range(4) %}
+  MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% elif block < 3 %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }}{% endif %} ;;
+  {% endfor %}
+  {% if not loop.last %}DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;{% endif %}
+  {% endfor %}
+  {% else %}
+  {% for piece in range(4) %}
   MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; BLT.S LR1 LR12 blocked_next_rows{% endif %} ;;
   {% endfor %}
+  {% endif %}
   ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
   INC LR13 {{ 2 if rows > 128 else 1 }} ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
   ADDBI LRD2 8 ;;
-  BGE.S LR3 CR0 blocked_group ;;
+  BLT.S LR3 CR0 blocked_groups_done ;;
+  B blocked_group ;;
+blocked_groups_done:
   {% if rows > 128 %}SET LR14 {{ cr.channels }} ;; ADD LR14 LR14 LR14 ;;{% endif %}
   INC LR5 2 ; {% if rows > 128 %}BLT.S LR13 LR14 blocked_chunk{% else %}BLT.S LR13 {{ cr.channels }} blocked_chunk{% endif %} ;;
   {% if rows > 128 %}
@@ -357,6 +353,8 @@ blocked_unpack:
 blocked_done:
   {% endif %}
   HALT ;;
+blocked_next_rows:
+  DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; B blocked_unpack ;;
 {% else %}
  {# Count output row blocks and the current block index. #}
  SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
