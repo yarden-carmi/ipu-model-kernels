@@ -12,7 +12,6 @@
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = false %}
 {% set single = groups == 1 and cin == 192 and in0_d3 == 32 %}
-{% set single_full = groups == 1 and in0_d1 == 128 and out0_d1 == 128 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -229,7 +228,6 @@ dw_next_row:
     {% endif %}
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-{% if single_full %}SET LR13 CR0 ;; INC LR13 99 ;;{% endif %}
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
     {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
@@ -263,26 +261,22 @@ out_x:
 {% else %}
 {% for c in range(ib) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if c > 0 and in0_d1 - c * 128 < 128 %}
-    SET LR15 CR0 ;; {{ offset('LR15', 15 if single and c == 1 else in0_d1 - c * 128 - 1) }}
+{% if single or (c > 0 and in0_d1 - c * 128 < 128) %}
+     SET LR15 CR0 ;; {{ offset('LR15', (47 if c == 0 else 19) if single else in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
-{% if not compact and not (single and c == 1) %}
+{% if not compact and not single %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% endif %}
-{% if c > 0 and in0_d1 - c * 128 < 128 %}
-    {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-{% if single and c == 1 %}
-    INC LR15 48 ;;
-ic_double_{{b}}_{{ky}}_{{kx}}:
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
-    {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
+{% if single or (c > 0 and in0_d1 - c * 128 < 128) %}
+     {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+{% if single %}
+     INC LR15 {{ 80 if c == 0 else 44 }} ;;
+ic_double_{{b}}_{{ky}}_{{kx}}_{{c}}:
+     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+     {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
 {% endif %}
-{% elif single_full %}
-    {{ advance_channel('LR13', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-ic_single_{{b}}_{{ky}}_{{kx}}:
-    {{ advance_channel(cr.v13, 'ic_single_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
 {% else %}
     {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
 {% endif %}
@@ -294,7 +288,7 @@ ic_single_{{b}}_{{ky}}_{{kx}}:
 {% endif %}
     B tap_end_{{b}}_{{ky}}_{{kx}} ;;
 skip_{{b}}_{{ky}}_{{kx}}:
-    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (16 if single else 0) - (28 if single_full else 0)) }}
+     {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (68 if single else 0)) }}
 tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib) }}
 {% endfor %}
