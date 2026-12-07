@@ -27,9 +27,10 @@ choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
+min = 128
 max = 4096
-default = 64
+multiple_of = 128
+default = 256
 [params.in0_d2]
 type = "int"
 min = 128
@@ -42,9 +43,10 @@ choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
 max = 4096
-default = 64
+multiple_of = 128
+default = 256
 [params.out0_d2]
 type = "int"
 min = 128
@@ -61,7 +63,7 @@ transpose_dst = "2 * 256 + 64 * 65536 + 66 * 16777216"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 + 127) // 128) * in0_d2", 128]
+shape = ["in0_d0 * in0_d2 * ((in0_d1 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["2 * K", 128]
 [inputs.beta]
