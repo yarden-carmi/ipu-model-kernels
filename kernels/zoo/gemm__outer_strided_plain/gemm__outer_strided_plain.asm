@@ -1,39 +1,30 @@
-    SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
-tile:
-    SET LR9 CR0 ; SET LR10 CR0 ; SET LR7 CR0 ;;
-    SET LR12 LR8 ;;
-row:
-    SET LR3 LR11 ; SET LR5 CR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR3 1 ;;
-panel:
-    SET LR2 LR9 ; SET LR1 LR10 ; SET LR4 CR0 ;;
-{% if in0_d2 > 128 %}
-    BLT.S LR1 {{ cr.mid }} lane_ready ;;
-    DEC LR1 128 ;;
-lane_ready:
-    SET LR4 CR0 ;;
-{% endif %}
+{# Dot products in stored order: each input column is a row, and the
+   folded weights select the stored lanes belonging to one viewed row. #}
+    SET LR0 CR0 ; SET LR1 {{ cr.batches }} ; SET LR2 CR0 ;;
+    SET LR10 CR0 ;;
+    DEC LR10 1 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+batch:
+    SET LR3 {{ cr.nm1 }} ; SET LR4 CR1 ;;
+channel:
+    SET LR5 {{ cr.qm1 }} ; SET LR6 LR4 ; SET LR11 CR0 ;;
+    DEC LR11 1 ;;
+group:
+    SET LR7 {{ cr.km1 }} ; ADD LR8 LR2 LR9 ;;
 column:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; ADD LR2 LR2 {{ cr.pitch }} ;;
-{% if in0_d3 > 1 %}
-column_loop:
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR3 1 ; INC LR4 1 ; INC LR5 1 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; ADD LR2 LR2 {{ cr.pitch }} ; BLT.S LR4 {{ cr.colend }} column_loop ;;
-{% endif %}
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR5 1 ;;
-    INC LR10 1 ;;
-{% if in0_d2 > 128 %}
-    BNE LR10 {{ cr.mid }} not_mid ;;
-    INC LR9 1 ;;
-not_mid:
-{% endif %}
-    BNE LR10 {{ cr.dim }} not_wrap ;;
-    SET LR10 CR0 ; ADD LR9 LR9 {{ cr.wrap }} ;;
-not_wrap:
-    BLT.S LR5 LR15 panel ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ;;
-    ADD LR12 LR12 {{ cr.tiles }} ; INC LR7 1 ; BLT.S LR7 LR13 row ;;
-    SET LR11 LR3 ; INC LR8 1 ; BLT.S LR8 LR14 tile ;;
+    SET LR12 LR6 ; LD.MULT R0 LR6 {{ cr.w }} ;;
+{% for i in range(4) %}
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ; INC LR12 1{% if i == 0 %} ; INC LR11 1{% endif %} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if i == 0 else '' }} LR11 {{ cr.full }}.L ; LD.MULT R0 LR12 {{ cr.w }} ;;
+{% endfor %}
+    LD.MULT.CYCLIC LR0 {{ cr.w }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; BNE LR11 {{ cr.lastlane }} next_column ;;
+store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR11 CR0 ;;
+    DEC LR11 1 ;;
+next_column:
+    DEC LR7 1 ; BNE LR7 CR0 column ;;
+    INC LR6 5 ; DEC LR5 1 ; BNE LR5 CR0 group ;;
+    SET LR4 LR6 ; DEC LR3 1 ; BNE LR3 CR0 channel ;;
+    ADD LR2 LR2 {{ cr.batchstride }} ; DEC LR1 1 ; BNE LR1 CR0 batch ;;
     HALT ;;

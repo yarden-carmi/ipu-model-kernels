@@ -1,96 +1,85 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
-max = 65536
-default = 768
+choices = [32, 64, 128, 256, 512]
+default = 128
 [params.m]
 type = "int"
-min = 1
-max = 16384
-default = 197
+min = 512
+max = 8192
+default = 1024
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 256
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 16
+default = 2
 [params.in0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 12
+min = 512
+max = 512
+default = 512
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 197
-[params.in0_d3]
-type = "int"
-min = 1
-max = 16384
-default = 64
+choices = [32, 64, 128, 256, 512]
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 16
+default = 2
 [params.out0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 197
+min = 512
+max = 512
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 256
+
 [derived]
-pitch = "ceil(in0_d2 / 128)"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-rows = "out0_d0 * out0_d1"
-tiles = "ceil(n / 128)"
-rowsend = "rows - 1"
-tilesend = "tiles - 1"
-wrap = "(in0_d3 - 1) * pitch + 1"
-mid = "128"
-dim = "in0_d2"
-colend = "in0_d3 - 1"
-kend = "k"
+batches = "in0_d0 - 1"
+nm1 = "n - 1"
+qm1 = "512 // k - 1"
+km1 = "k - 1"
+lastlane = "127"
+prevlane = "126"
+batchstride = "4 * k"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * 4", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["1 + n * (512 // k) * 5", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["out0_d0 * out0_d2 * 4", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-full = "CR8"
-tail = "CR9"
-rows = "CR10"
-tiles = "CR11"
-wrap = "CR12"
-mid = "CR13"
-dim = "CR14"
-colend = "CR15"
-kend = "LR15"
-rowsend = "LR13"
-tilesend = "LR14"
+full = "CR7"
+batches = "CR8"
+nm1 = "CR9"
+qm1 = "CR10"
+km1 = "CR11"
+lastlane = "CR12"
+batchstride = "CR13"
+
 [cases.default]
