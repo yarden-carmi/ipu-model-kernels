@@ -12,6 +12,20 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR5 1 {{ advance }} ;;
 {% endmacro %}
+{% macro edge_tap(y, x) %}
+    BLT.S LR7 CR0 skip_x_{{y}}_{{x}} ;;
+    BGE.S LR7 {{ cr.input_hw }}.L skip_x_{{y}}_{{x}} ;;
+{% for c in range(ib) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    {{ dot_pair('; INC LR9 1') }}
+{% endfor %}
+    B next_x_{{y}}_{{x}} ;;
+skip_x_{{y}}_{{x}}:
+    INC LR5 {{ 2 * ib }} ; INC LR9 {{ ib }} ;;
+next_x_{{y}}_{{x}}:
+    INC LR7 1 ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
 channel:
     SET LR12 CR0 ; SET LR3 CR0 ;;
@@ -59,6 +73,22 @@ pixel:
 edge:
 {% endif %}
     SET LR5 LR14 ; SET LR6 LR2 ; SET LR10 LR4 ;;
+{% if pipeline %}
+    INC LR5 2 ;;
+{% for y in range(kh) %}
+    BLT.S LR6 CR0 skip_y_{{y}} ;;
+    BGE.S LR6 {{ cr.input_hw }}.H skip_y_{{y}} ;;
+    SET LR7 LR3 ; SET LR9 LR10 ;;
+{% for x in range(kw) %}
+    {{ edge_tap(y, x) }}
+{% endfor %}
+    B next_y_{{y}} ;;
+skip_y_{{y}}:
+    INC LR5 {{ 2 * ib * kw }} ;;
+next_y_{{y}}:
+    INC LR6 1 ; ADD LR10 LR10 {{ cr.input_steps }}.L ;;
+{% endfor %}
+{% else %}
     INC LR5 2 ; SET LR11 CR0 ;;
 ky:
     BLT.S LR6 CR0 skip_y ;;
@@ -84,6 +114,7 @@ skip_y:
 next_y:
     INC LR6 1 ; INC LR11 1 ; ADD LR10 LR10 {{ cr.input_steps }}.L ;;
     BLT.S LR11 {{ cr.kernel_hw }}.H ky ;;
+{% endif %}
 {% if pipeline %}
     SET LR11 {{ cr.input_steps }}.L ;;
     {{ offset('LR11', 1 - kw * ib) }}
