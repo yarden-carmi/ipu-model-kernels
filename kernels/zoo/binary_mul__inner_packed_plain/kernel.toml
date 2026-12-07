@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_col"
-formats = ["e1"]
+formats = ["e3"]
 [params.broadcast]
 type = "str"
 choices = ["col"]
