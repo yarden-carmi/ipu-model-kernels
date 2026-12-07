@@ -26,7 +26,7 @@ default = 72
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
@@ -46,7 +46,7 @@ default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
@@ -76,7 +76,7 @@ shape = ["in0_d0 * batch_pitch", 128]
 [inputs.coeff]
 shape = ["n * (2 + 2 * chunks)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / pack)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"

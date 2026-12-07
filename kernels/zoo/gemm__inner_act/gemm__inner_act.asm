@@ -1,5 +1,5 @@
 {% macro mac(s, a='ADD') %}MULT.RC.VE LR0 {{ s }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ a }}{% endmacro %}
-{% if k <= 32 and in0_d2 > 128 // in0_d3 %}
+{% if false %}
 {% macro coeff(reg) %}LD.MULT {{ reg }} LR11 {{ cr.coeff }} ; INC LR11 1{% endmacro %}
 {% macro bias(slot, mode) %}MULT.RC.VE {{ slot }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ mode }}{% endmacro %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR15 {{ cr.batches }} ;;
@@ -28,11 +28,11 @@ strip:
 {% else %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR15 {{ cr.batches }} ;;
     SET LR5 CR0 ;;
-    DEC LR5 1 ;;
 batch:
-    SET LR9 CR0 ; SET LR6 {{ cr.n }} ;;
+    SET LR9 CR0 ; SET LR6 {{ cr.n }} ; SET LR8 LR5 ;;
 channel:
-    SET LR12 LR3 ; SET LR13 {{ cr.pitch }} ;;
+    SET LR12 LR3 ; SET LR13 {{ cr.pitch }} ; SET LR5 LR8 ;;
+    SUB LR5 LR5 {{ cr.n }} ;;
 strip:
     SET LR11 LR9 ; SET LR4 LR12 ; SET LR14 {{ cr.chunks }} ;;
     DEC LR11 1 ; SUB LR4 LR4 {{ cr.pitch }} ;;
@@ -60,8 +60,9 @@ reduce:
     LD.MULT R0 LR11 {{ cr.coeff }} ; INC LR11 1 ; B chunk ;;
 finish:
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR12 1 ; DEC LR13 1 ; BNE LR13 CR1 strip ;;
-    ADD LR9 LR11 CR1 ; DEC LR6 1 ; BNE LR6 CR1 channel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; ADD LR5 LR5 {{ cr.n }} ; INC LR12 1 ; DEC LR13 1 ; BNE LR13 CR1 strip ;;
+    ADD LR9 LR11 CR1 ; INC LR8 1 ; DEC LR6 1 ; BNE LR6 CR1 channel ;;
+    SET LR5 LR8 ;;
     ADD LR3 LR3 {{ cr.batch_pitch }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
     HALT ;;
 {% endif %}
