@@ -80,9 +80,8 @@ default = 512
 [derived]
 blocks = "ceil(in0_d2 / 128)"
 active = "ds(min(in0_d2, 128))"
-channels = "in0_d1"
-batches = "in0_d0"
-total_rows = "batches * channels * blocks"
+pixels = "in0_d0 * in0_d1"
+total_rows = "pixels * blocks"
 [inputs.in0]
 shape = ["total_rows", 128]
 range = [-2.0, 2.0]
@@ -93,9 +92,6 @@ range = [-2.0, 2.0]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["blocks", 128]
-range = [-2.0, 2.0]
-[inputs.c3]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
@@ -110,9 +106,7 @@ qf_c1 = "CR8"
 qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
-channels = "CR12"
-batches = "CR13"
+pixels = "CR12"
 c2 = "CR14"
-c3 = "CR15"
 [cases.default]
 formats = ["e1", "e2"]
