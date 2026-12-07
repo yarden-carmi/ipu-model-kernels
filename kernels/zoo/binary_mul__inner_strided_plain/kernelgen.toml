@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Input channel lanes match output lanes through the view."
+notes = "Channel lanes match across the input view; reuse one coefficient tile across all pixels."
 [layout.in0]
 lanes = 2
 rows = [0, 1]

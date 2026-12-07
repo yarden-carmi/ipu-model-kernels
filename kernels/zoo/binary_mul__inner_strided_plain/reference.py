@@ -60,7 +60,7 @@ def fold(module, **params):
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
         value = value[:params['in0_d2']]
-        return torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 128)).reshape(-1, 128)
+        return torch.nn.functional.pad(value, (0, (-value.numel()) % 128)).reshape(-1, 128)
 
     # Keep the leading power of two exact and encode the remainder separately.
     high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
