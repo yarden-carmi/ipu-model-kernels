@@ -1,30 +1,29 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1"]
-
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar"]
+default = "scalar"
 [params.const]
 type = "int"
 min = 1
 max = 1
 default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,7 +33,18 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 12
+[params.in0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.in0_d3]
+type = "int"
+min = 128
+max = 2147483647
+multiple_of = 128
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,28 +54,45 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
-
+default = 12
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.out0_d3]
+type = "int"
+min = 128
+max = 2147483647
+multiple_of = 128
+default = 256
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 + 127) // 128)", 128]
-range = [-2, 2]
-[inputs.scalar]
-shape = [1, 128]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
 [derived]
-rows = "out0_d0 * ((out0_d1 + 127) // 128)"
-last = "rows - 1"
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+rows = "groups * chunks"
+last_row = "rows - 1"
 penultimate = "rows - 2"
-width = "ds(out0_d1)"
+last = "(in0_d3 - 1) % 128 + 1"
+full = "ds(128)"
+tail = "ds(last)"
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
 [abi]
 in0 = "CR2"
-scalar = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-width = "CR7"
-last = "CR8"
-penultimate = "CR9"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+groups = "CR6"
+chunks = "CR7"
+full = "CR8"
+tail = "CR9"
+fp_base = "CR10"
+fp_top = "CR11"
+last_row = "CR12"
+penultimate = "CR13"
 [cases.default]
