@@ -58,26 +58,63 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    if hasattr(module, "weight"):
-        weight = module.weight.double()
-        bias = getattr(module, "bias", None) if params["bias"] else None
-    else:
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double() * scale[:, None, None, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-        conv_bias = getattr(module, "op0_bias", None)
-        if conv_bias is not None:
-            bias = bias + conv_bias.double() * scale
+    weight = module.op0_weight.double()
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    conv_bias = getattr(module, 'op0_bias', None)
+    if params['bias'] and conv_bias is not None:
+        bias = bias + conv_bias.double() * scale
+    weight = weight * scale[:, None, None, None]
     co, ci, kh, kw = weight.shape
-    if bias is None:
-        bias = weight.new_zeros(co)
-    pad = (-co) % 128
-    panels = torch.nn.functional.pad(weight, (0, 0, 0, 0, 0, 0, 0, pad))
-    panels = panels.reshape(-1, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
-    bias = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
-    rows = torch.cat((bias, panels.reshape(-1, kh * kw * ci, 128)), dim=1).reshape(-1, 128)
+    if ci <= 64 and co <= 128 and params['groups'] == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1:
+        padded_bias = weight.new_zeros((1, 128))
+        padded_bias[0, :co] = bias
+        rows = [padded_bias]
+        for y in (-1, 0, 1):
+            for x in (-1, 0, 1):
+                taps = [(dy + 1, dx + 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (not y or dy != y) and (not x or dx != x)]
+                for i in range(0, len(taps), 2):
+                    block = weight.new_zeros((co, 128))
+                    for half, (dy, dx) in enumerate(taps[i:i + 2]):
+                        block[:, 64 * half:64 * half + ci] = weight[:, :, dy, dx]
+                    rows.append(block)
+        rows = torch.cat(rows)
+        interleaved = params['h'] > 32 and (co <= 8 or ci == 64)
+        if params['h'] > 32:
+            _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+            step = torch.exp2(exp.double() - 6)
+            high = (rows / step).round().clamp(-63, 63) * step
+            low = rows - high
+            if interleaved:
+                first = 1 + 10 * co
+                last = first + 5 * co
+                high[first + 4 * co:last, 64:] = low[first + 4 * co:last, :64]
+                rows = torch.stack((high, low), dim=1).reshape(-1, 128)
+            else:
+                rows = torch.cat((high, low))
+        return {'weights': torch.cat((rows, rows.new_zeros((1, 128))))}
+    groups = params['groups']
+    total_ci = params['cin']
+    dw = groups == total_ci == co
+    if groups != 1 and not dw:
+        expanded = weight.new_zeros((co, total_ci, kh, kw))
+        outputs = co // groups
+        for group in range(groups):
+            expanded[group * outputs:(group + 1) * outputs, group * ci:(group + 1) * ci] = weight[group * outputs:(group + 1) * outputs]
+        weight = expanded
+        ci = total_ci
+    blocks = (co + 127) // 128
+    padded = weight.new_zeros((blocks * 128, ci, kh, kw))
+    padded[:co] = weight
+    b = weight.new_zeros(blocks * 128)
+    b[:co] = bias
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
+        rows.append(padded[block * 128:(block + 1) * 128].permute(2, 3, 1, 0).reshape(-1, 128))
+    rows = torch.cat(rows)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    return {"weights": torch.cat((digits, rows.new_zeros(1, 128)))}
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    return {'weights': result if dw else torch.cat((result, result.new_zeros((1, 128))))}
