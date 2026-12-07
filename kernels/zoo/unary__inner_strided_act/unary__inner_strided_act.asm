@@ -51,13 +51,12 @@ first_end_{{tag}}:
 {% endif %}
 groups_{{tag}}_{{bit}}:
     SET LR3 LR2 ; SET LR6 CR0 ;;
-    INC LR3 {{step-1}} ; INC LR6 {{step-1}} ;;
+    INC LR3 {{step-1}} ; INC LR6 {{step-1}} ; LD.MULT R0 LR2 {{src}} ;;
 pair_{{tag}}_{{bit}}:
-    INC LR3 1 {% if last %}; INC LR5 {{nc}}{% endif %} ; LD.MULT R0 LR2 {{src}} ;;
-    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on off LR0 ; LD.MULT R1 LR3 {{src}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on off LR0 ; INC LR3 1 {% if last %}; INC LR5 {{nc}}{% endif %} ; LD.MULT R1 LR3 {{src}} ;;
     {{ mult(1,last=last) }} ; ACC.STRIDE 16 on off LR8 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.active ~ '.L'}} {{qf}} {{dest}} LR{{4 if last else 2}} ;;
     {{ mult(0,last=last) }} ; ACC.STRIDE 16 on_inv off LR0 ; INC LR2 1 {% if last %}; INC LR4 {{nc}}{% endif %} ;;
-    {{ mult(1,last=last) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.active ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} ; DEC LR6 1 ; BLT.S LR0 LR6 pair_{{tag}}_{{bit}} ;;
+    {{ mult(1,last=last) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.active ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} ; DEC LR6 1 ; LD.MULT R0 LR2 {{src}} ; BLT.S LR0 LR6 pair_{{tag}}_{{bit}} ;;
 {% if full_groups > 1 %}
     INC LR2 {{step}} ; DEC LR7 1 ; BLT.S LR0 LR7 groups_{{tag}}_{{bit}} ;;
 {% endif %}
