@@ -6,11 +6,17 @@
     SET LR1 CR0 ; SET LR2 CR0 ;;
 pair:
 {% if (2 * out0_d1) // 128 %}
+{% if (2 * out0_d1) // 128 <= 32 %}
+{% for i in range((2 * out0_d1) // 128) %}
+    {{ row(cr.tail) }}
+{% endfor %}
+{% else %}
     SET LR3 CR0 ;;
 full:
     {{ row(cr.tail) }}
     INC LR3 1 ;;
     BLT.S LR3 {{ cr.fullrows }} full ;;
+{% endif %}
 {% endif %}
 {% if (2 * out0_d1) % 128 %}
     {{ row(cr.partial) }}
