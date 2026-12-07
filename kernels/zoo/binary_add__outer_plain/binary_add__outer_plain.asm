@@ -2,10 +2,9 @@
 {% for i in range(1,5) %}
     INC LR0 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
 {% endfor %}
-    MULT.VE LR3 CR0 0 LR3 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR3 CR0 0 LR3 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR3 ;;
     ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.unit }} LR1 ;;
     LD.MULT R1 LR1 {{ cr.unit }} ; INC LR2 128 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR3 ;;
 {% if rows <= 32 %}
     SET LR5 {{ cr.minus_one }} ;;
 {% for row in range(rows) %}
