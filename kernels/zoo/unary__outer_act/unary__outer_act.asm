@@ -1,8 +1,7 @@
+    DEC LR8 1 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR0 ;;
-    INC LR0 1 ;;
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR8 ; INC LR8 1 ;;
 {% endfor %}
-    SET LR0 CR0 ;;
     LD.MULT R0 LR0 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.recip_mask }}.L {{ cr.qf_in1 }}.L {{ cr.tmp }} LR0 ;;
