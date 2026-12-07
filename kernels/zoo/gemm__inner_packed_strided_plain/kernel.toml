@@ -1,19 +1,21 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2", "e3"]
+formats = ["e2"]
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
+min = 64
 max = 65536
+multiple_of = 64
 default = 768
 [params.m]
 type = "int"
-min = 1
+min = 128
 max = 16384
-default = 197
+multiple_of = 128
+default = 256
 [params.n]
 type = "int"
 min = 1
@@ -22,7 +24,7 @@ default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -33,67 +35,58 @@ default = 12
 type = "int"
 min = 1
 max = 16384
-default = 197
+default = 256
 [params.in0_d3]
 type = "int"
-min = 1
+min = 64
 max = 64
 default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
 max = 16384
-default = 197
+multiple_of = 128
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
 default = 768
 [derived]
+chunks = "k / 64"
+tiles = "m / 128"
+wstride = "chunks + 1"
+tile_stride = "chunks * 64"
+head_stride = "ceil(chunks / 2)"
+floor_stride = "chunks // 2"
 full = "ds(128)"
-rows = "out0_d0 * out0_d1"
-tiles = "ceil(n / 128)"
-paired = "0"
-width = "in0_d3 * (1 + paired)"
-blocks = "ceil(k / width)"
-fast = "paired * (1 - min(1, max(k - 2 * width, 2 * width - k) + max(0, 129 - n) + max(0, n - 255)))"
-finish_out = "fast * (rows * tiles - 3) + (1 - fast) * rows"
-tail = "ds((n - 1) % 128 + 1)"
-width_ds = "ds(width)"
-last_scalar = "paired * (width - 3) + (1 - paired) * in0_d2"
-last_short = "paired * ((k - 1) % width - 2) + (1 - paired) * in0_d3"
-tail_loop = "(n - 1) % 128 - 1"
-last_tile = "tiles - 1"
-next_panel = "128 + width - 3"
+half = "ds(64)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["fast * (k + 2 + 2 * (n - 128)) + (1 - fast) * (2 * tiles * (k + 1) + 1)", 128]
+shape = ["2 + n * wstride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tail_loop = "CR7"
-full = "CR8"
-tail = "CR9"
-width_ds = "CR10"
-last_scalar = "CR11"
-last_short = "CR12"
-finish_out = "CR13"
-blocks = "CR14"
-tiles = "CR15"
-last_tile = "LR10"
-rows = "LR11"
-next_panel = "LR15"
+full = "CR7"
+half = "CR8"
+chunks = "CR9"
+tiles = "CR10"
+wstride = "CR11"
+n = "CR12"
+tile_stride = "CR13"
+head_stride = "CR14"
+floor_stride = "CR15"
 [cases.default]

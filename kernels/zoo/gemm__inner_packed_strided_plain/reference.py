@@ -49,31 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 257, 384], [98688, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 257, 384])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    scale = module.op1_lambda1.detach().reshape(n)
-    weight = module.op0_weight.detach().reshape(n, k) * scale[:, None]
-    bias = module.op0_bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
-    width = 2 * params["in0_d3"]
-    if False:
-        # Full tile streams output-channel vectors; tail channels use two packed dots.
-        tail_bias = torch.nn.functional.pad(bias[128:], (0, 256 - n))
-        dots = torch.nn.functional.pad(weight[128:].reshape(-1, width), (0, 128 - width))
-        return {"w": torch.cat((bias[None, :128], weight[:128].T, tail_bias[None, :], dots))}
-    padded = torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1), (0, 0, 0, (-n) % 128))
-    rows = padded.reshape(-1, 128, k + 1).permute(0, 2, 1).reshape(-1, 128)
-    mx = torch.frexp(rows.abs().amax(-1, keepdim=True))[1]
-    exp = torch.frexp(rows.abs())[1]
-    grid = torch.ldexp(torch.ones_like(rows), torch.maximum(exp, mx - 2) - 6)
-    high = rows.sign() * torch.minimum(torch.floor(rows.abs() / grid + 0.5) * grid, torch.ldexp(torch.full_like(mx, 63 / 64, dtype=rows.dtype), mx))
-    low = rows - high
-    both = torch.stack((high.reshape(-1, k + 1, 128), low.reshape(-1, k + 1, 128)), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((both, weight.new_zeros(1, 128)))}
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    blocks = torch.nn.functional.pad(weight.reshape(n, -1, 64), (0, 64))
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
+    # A guard row permits the pipelined last store to preload its successor.
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
