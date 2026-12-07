@@ -60,12 +60,10 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     weight = module.op0_weight.detach().double()
     cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
-    bias = getattr(module, 'op0_bias', None)
-    bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None, None, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    bias = weight.new_zeros(cout)
+    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+    weight = weight * scale[:, None, None, None]
+    bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     co, ci, kh, kw = weight.shape
     blocks = (co + 127) // 128
     panel = (ci + 15) // 16 * 16
