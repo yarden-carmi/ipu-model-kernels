@@ -1,93 +1,82 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 120
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 786432
+default = 23520
 [params.in0_d0]
 type = "int"
-min = 1
-max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 120
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 14
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 14
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 120
+[params.in1_d2]
+type = "int"
+default = 1
+[params.in1_d3]
+type = "int"
+default = 1
 [params.out0_d0]
 type = "int"
-min = 1
-max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 120
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 14
 [params.out0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[inputs.in0]
-shape = ["rows", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+default = 14
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-rows = "groups * chunks"
-limit = "rows - 1"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-top = "0x43017c00"
-base = "top - 8192"
+blocks = "ceil(in0_d1 / 128)"
+rows = "in0_d0 * in0_d2 * in0_d3"
+rows_end = "rows - 1"
+loop_end = "rows - 2"
+last = "ds((in0_d1 - 1) % 128 + 1)"
+full = "ds(128)"
+[inputs.in0]
+shape = ["rows * blocks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["rows * blocks", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-base = "CR9"
-top = "CR10"
-rows = "CR11"
-limit = "CR12"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+blocks = "CR8"
+rows = "CR9"
+last = "CR10"
+full = "CR11"
+rows_end = "CR12"
+loop_end = "CR13"
 [cases.default]
