@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 768], [768, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -62,15 +62,6 @@ def fold(module, **params):
         weight = weight.T
     weight = weight.reshape(n, k)
     bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    if int(params["in0_d1"]) < k:
-        blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-        peak = bias.abs().max()
-        exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-        scale = 2.0 ** ((exponent * 3) // 4)
-        bias_rows = weight.new_zeros(n, 1, 128)
-        bias_rows[:, 0, 0] = bias / scale
-        rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-        return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
     tiles = (n + 127) // 128
     packed = weight.new_zeros((tiles * (k + 1) + 1, 128))
     for tile in range(tiles):
