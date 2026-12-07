@@ -1,38 +1,44 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    DEC LR5 1 ; SET LR10 {{ cr.lane_limit }} ;;
-    DEC LR10 2 ;;
-{% macro gather_chunk(caller_id) %}
-    SET LR3 LR2 ; SET LR4 CR0 ;;
-    DEC LR4 1 ; LD.MULT R0 LR3 {{ cr.in1 }} ;;
-gather_{{ caller_id }}:
-    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR3 LR3 {{ cr.blocks }} ; LD.MULT R0 LR3 {{ cr.in1 }} ; BLT.S LR4 LR10 gather_{{ caller_id }} ;;
-    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR5 1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR8 1 ; ADD LR2 LR2 {{ cr.chunkstep }} ;;
+# LR7: base of the current 128-lane in1 block; LR1: lane within it.
+# LR2: chunk base, LR3: current gather row, LR4: gather destination - 1.
+# LR5: last output row, LR9: block within batch.
+{% macro seed() %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR3 LR2 ; SET LR4 LR11 ;;
 {% endmacro %}
-outer:
-    SET LR2 LR7 ; SET LR6 CR0 ;;
-{% if out0_d2 // 128 <= 32 %}
-{% for i in range(out0_d2 // 128) %}
-    {{ gather_chunk(i) }}
+{% macro gather_add(id, advance, prefetch, control='') %}
+gather_{{ id }}:
+    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR3 LR3 {{ cr.blocks }} ; LD.MULT R0 LR3 {{ cr.in1 }} ; BLT.S LR4 LR10 gather_{{ id }} ;;
+    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} {% if advance %}; {{ advance }}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 {% if prefetch %}; LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR3 LR2 ; SET LR4 LR11{% endif %} {% if control %}; {{ control }}{% endif %} ;;
+{% endmacro %}
+
+    DEC LR11 1 ; SET LR10 {{ cr.lane_limit }} ;;
+    SET LR5 LR11 ; DEC LR10 2 ;;
+block:
+    SET LR2 LR7 ; SET LR1 CR0 ;;
+{% set chunks = out0_d2 // 128 %}
+{% set next_chunk = 'ADD LR2 LR2 ' ~ cr.chunkstep %}
+{% if chunks <= 32 %}
+    {{ seed() }}
+{% for i in range(chunks) %}
+    {% if i == chunks - 1 %}
+{{ gather_add(i, 'SET LR2 LR7', true, 'INC LR1 1 ; BLT.S LR1 ' ~ cr.lane_limit ~ ' gather_0') }}
+    {% else %}
+{{ gather_add(i, next_chunk, true) }}
+    {% endif %}
 {% endfor %}
 {% else %}
+lane:
+    SET LR2 LR7 ; SET LR6 CR0 ;;
 chunk:
-    SET LR3 LR2 ; SET LR4 CR0 ;;
-    DEC LR4 1 ; LD.MULT R0 LR3 {{ cr.in1 }} ;;
-gather:
-    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR3 LR3 {{ cr.blocks }} ; LD.MULT R0 LR3 {{ cr.in1 }} ; BLT.S LR4 LR10 gather ;;
-    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR5 1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR8 1 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.chunkstep }} ;;
+    {{ seed() }}
+{{ gather_add('runtime', next_chunk, false, 'INC LR6 1') }}
     BLT.S LR6 {{ cr.chunks }} chunk ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.lane_limit }} lane ;;
 {% endif %}
-    BEQ LR1 {{ cr.lane_limit }} nextblock ;;
-    INC LR1 1 ; B check ;;
-nextblock:
-    SET LR1 CR0 ; INC LR7 1 ; INC LR9 1 ;;
-    BLT.S LR9 {{ cr.blocks }} check ;;
-    SET LR9 CR0 ; ADD LR7 LR7 {{ cr.batchjump }} ;;
-check:
-    BLT.S LR8 {{ cr.rows }} outer ;;
+    SET LR8 LR5 ; INC LR7 1 ; INC LR9 1 ;;
+    INC LR8 1 ;;
+    BEQ LR8 {{ cr.rows }} finished ;;
+    BLT.S LR9 {{ cr.blocks }} block ;;
+    SET LR9 CR0 ; ADD LR7 LR7 {{ cr.batchjump }} ; B block ;;
+finished:
     HALT ;;
