@@ -53,53 +53,34 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1, 1])}
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and weights in the order consumed by the MAC stream."""
+    """Pack split bias and one coefficient row per reduction element."""
     n, k = params['n'], params['k']
-    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weights = source.detach().double().reshape(n, k)
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weight = weight.detach().double().reshape(n, k)
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = bias.detach().double().reshape(n) if params['bias'] and bias is not None else weight.new_zeros(n)
     if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
+        weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if not params['bias']:
-        bias = weights.new_zeros(n)
 
-    blocks = (n + 127) // 128
-    if (params['m'] == 1 and params['in0_d0'] * params['in0_d2'] * params['in0_d3'] == 1
-            and k == params['in0_d1']):
-        chunks = (k + 127) // 128
-        panels = torch.nn.functional.pad(weights, (0, chunks * 128 - k)).reshape(n, chunks, 128)
-        packed = []
-        for start in range(0, n, 128):
-            end = min(start + 128, n)
-            b = torch.nn.functional.pad(bias[start:end], (0, 128 - end + start))
-            p = panels[start:end]
-            if chunks == 5:
-                p = p.transpose(0, 1).contiguous()
-            packed.extend((b.reshape(1, 128), p.reshape(-1, 128)))
-        rows = torch.cat(packed)
-    else:
-        rows = weights.new_zeros((k + 1, blocks * 128))
-        rows[0, :n] = bias
-        rows[1:, :n] = weights.T
-        rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
-        if k <= 16 and n <= 128 and params['in0_d1'] <= 128:
-            split = min(k, 10)
-            panel = rows[:, 1:split + 1]
-            _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
-            high = torch.round(panel / step) * step
-            pairs = torch.stack((high, panel - high), dim=-2).flatten(1, 2)
-            rows = torch.cat((rows[:, :1], pairs, rows[:, split + 1:]), dim=1)
-    return {'coeff': rows.reshape(-1, 128)}
+    chunks = (k + 127) // 128
+    padded = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    b = bias[:, None, None].expand(n, 1, 128)
+    rows = torch.cat((b, padded), dim=1)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    local = torch.frexp(rows.abs())[1]
+    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
+    coarse = torch.round(rows / step) * step
+    return {'coeff': torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)}
