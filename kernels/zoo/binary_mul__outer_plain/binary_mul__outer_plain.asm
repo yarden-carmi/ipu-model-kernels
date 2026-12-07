@@ -1,7 +1,7 @@
-{% macro row(ds) %}
+{% macro row(ds, last=false) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if last %}; ADD LR15 LR4 CR1{% endif %} ;;
+    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ 'LR15' if last else 'LR4' }} ; {% if last %}ADD LR4 LR4 {{ cr.gap_step }} ; INC LR6 1 ; BLT.S LR6 LR12 two_chunks{% else %}INC LR4 1{% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
     SUB LR10 LR0 CR1 ; SET LR11 {{ cr.chunks }} ; SET LR12 {{ cr.width }} ;;
@@ -26,8 +26,7 @@ tail:
     BEQ CR0 CR0 channel_end ;;
 two_chunks:
     {{ row(cr.ds_pair ~ '.H') }}
-    {{ row(cr.ds_pair ~ '.L') }}
-    ADD LR4 LR4 {{ cr.gap }} ; INC LR6 1 ; BLT.S LR6 LR12 two_chunks ;;
+    {{ row(cr.ds_pair ~ '.L', true) }}
 channel_end:
     ADD LR5 LR5 {{ cr.chunks }} ; INC LR8 1 ; BLT.S LR8 LR13 channel ;;
     ADD LR10 LR10 {{ cr.batch_stride }} ; INC LR9 1 ; BLT.S LR9 LR14 batch ;;
