@@ -1,6 +1,7 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
@@ -12,84 +13,84 @@ default = 384
 [params.m]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 257
 [params.n]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 257
 [params.in0_d3]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
+
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-headstep = "in0_d3 * pitch - in0_d2 // 128"
-groups = "k / in0_d3"
+trips = "k // in0_d3"
 tiles = "ceil(n / 128)"
-lasttile = "tiles - 1"
-wstride = "2 * (k + 1)"
+chunks = "ceil(in0_d2 / 128)"
+chunk_pad = "chunks - 1"
+rewind = "in0_d3 * chunks"
+rows = "out0_d0 * m"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
-lanes = "128"
-features = "in0_d3"
-rows = "in0_d2"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * wstride", 128]
+shape = ["3 * tiles * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
-pitch = "CR7"
-headstep = "CR8"
-groups = "CR9"
-tiles = "CR10"
-lasttile = "CR11"
-wstride = "CR12"
-full = "CR13"
-tail = "CR14"
-lanes = "LR1"
-features = "LR2"
-rows = "LR3"
-m = "CR15"
+qf_w = "CR6"
+qf_out0 = "CR7"
+trips = "CR8"
+tiles = "CR9"
+full = "CR10"
+tail = "CR11"
+in0_d2 = "CR12"
+in0_d3 = "CR13"
+chunks = "CR14"
+chunk_pad = "CR15"
+rows = "LR10"
+rewind = "LR14"
+
 [cases.default]

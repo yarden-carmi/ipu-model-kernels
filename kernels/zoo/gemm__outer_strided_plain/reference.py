@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -58,15 +48,20 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    scale = module.op1_lambda1.detach().reshape(n).double()
-    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-    bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    matrix = torch.cat((bias[:, None], weight), dim=1).T
-    matrix = torch.nn.functional.pad(matrix, (0, (-n) % 128))
-    matrix = matrix.reshape(k + 1, -1, 128).permute(1, 0, 2).contiguous()
-    peak = matrix.abs().amax(dim=-1, keepdim=True)
-    step = torch.pow(2.0, torch.floor(torch.log2(peak.clamp_min(1e-30))) - 5)
-    high = torch.round(matrix / step) * step
-    low = matrix - high
-    return {"w": torch.stack((high, low), dim=2).reshape(-1, 128).float()}
+    """Absorb the output scale, then split each coefficient row into digits."""
+    n, k = params['n'], params['k']
+    scale = module.op1_lambda1.detach().double().reshape(n)
+    weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
+    bias = module.op0_bias.detach().double().reshape(n) * scale if params['bias'] else weight.new_zeros(n)
+    rows = torch.cat((bias[None], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 3)
+    parts = []
+    for _ in range(3):
+        digit = (rows / step).round() * step
+        parts.append(digit)
+        rows = rows - digit
+        step = step / 16
+    return {'w': torch.stack(parts, dim=2).reshape(-1, 128).float()}
