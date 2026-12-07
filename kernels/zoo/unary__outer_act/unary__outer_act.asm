@@ -1,18 +1,37 @@
-{% if out0_d2 <= 128 or out0_d2 % 128 == 0 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; DEC LR9 2 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-row:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 LR9 row ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    HALT ;;
-{% else %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-plane:
-{% for chunk in range((out0_d2 + 127) // 128) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{# Each column has a scalar reciprocal shared by all its numerator rows.
+   Doubling the denominator normalizes the smallest NX8 magnitude before
+   the LUT. Double the product in the accumulator before its final store. #}
+{% macro row(ds, prefetch, extra='') %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; SET LR4 LR1 ; INC LR1 1{% if prefetch %} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} {{ extra }} ;;
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+{% for segment in range(5) %}
+    LD.LUT {{ segment }} {{ cr.lut_reciprocal }} LR3 ; INC LR3 1 ;;
 {% endfor %}
-    INC LR3 1 ; BLT.S LR3 {{ cr.plane_limit }} plane ;;
-    HALT ;;
+    SET LR6 CR0 ;;
+batch:
+    SET LR2 CR0 ;;
+column:
+    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR5 CR0 ;;
+    MULT.EE LR0 {{ cr.two }} 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% set full_rows = out0_d1 // 128 %}
+{% if full_rows <= 32 %}
+{% for chunk in range(full_rows) %}
+    {{ row(cr.full, not loop.last or out0_d1 % 128 != 0) }}
+{% endfor %}
+{% else %}
+full_row:
+    {{ row(cr.full, true, '; INC LR5 1 ; BLT.S LR5 LR8 full_row') }}
+    {{ row(cr.full, out0_d1 % 128 != 0) }}
 {% endif %}
+{% if out0_d1 % 128 %}
+    {{ row(cr.tail, false) }}
+{% endif %}
+    INC LR2 1 ; BLT.S LR2 {{ cr.last_column }} column ;;
+    INC LR6 1 ; BLT.S LR6 {{ cr.last_batch }} batch ;;
+    HALT ;;
