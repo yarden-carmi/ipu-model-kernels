@@ -56,4 +56,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {"operand": module.op0_const0.contiguous().reshape(-1, 128)}
+    operand = module.op0_const0
+    width = operand.shape[-1]
+    capacity = 128 // width
+    pack = capacity if operand.shape[-2] % capacity == 0 else 1
+    active = width * pack
+    rows = operand.reshape(-1, active)
+    return {"operand": torch.nn.functional.pad(rows, (0, 128 - active)).contiguous()}
