@@ -58,17 +58,26 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     channels = params["channels"]
     def split(tensor, rounds=2):
-        residual = tensor.reshape(-1)
+        residual = tensor.reshape(-1, 128)
         parts = []
         for _ in range(rounds):
-            peak = residual.abs().clamp_min(1e-30)
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
             step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
-        return torch.stack([*parts, residual], dim=1).reshape(-1, 1).expand(-1, 128).contiguous()
-    return {"gamma": split(module.weight, 1), "beta": split(module.bias, 1),
-            "crow": torch.cat((split(torch.tensor([1 / channels]), 2),
-                                torch.full((1, 128), params["eps"]),
-                                torch.full((1, 128), 1.5),
-                                torch.full((1, 128), 0.5)))}
+        return torch.cat([*parts, residual])
+    def affine(tensor):
+        padded = torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128))
+        if params.get("in0_d0") != 1:
+            return split(padded, 1)
+        # Match the two affine planes consumed by the single-batch path.
+        rows = padded.reshape(-1, 128)
+        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
+        leading = torch.round(rows / step) * step
+        return torch.cat((leading, rows - leading))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "crow": split(torch.full((128,), 1 / channels)),
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128),
+                                    torch.full((128,), 0.5)))}
