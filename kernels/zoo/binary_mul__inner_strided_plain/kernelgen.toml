@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Input uses the producer layout; output uses the consumer layout."
+notes = "Spatial lanes match output lanes through the view, avoiding an in-kernel transpose and enabling full lane utilization."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
@@ -10,5 +10,3 @@ kind = "other"
 [layout.out0]
 lanes = 1
 rows = [0, 2]
-[format.c1]
-format = "e1"
