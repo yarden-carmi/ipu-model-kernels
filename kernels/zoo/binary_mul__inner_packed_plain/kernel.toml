@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e6"]
 
 [params.broadcast]
 type = "str"
