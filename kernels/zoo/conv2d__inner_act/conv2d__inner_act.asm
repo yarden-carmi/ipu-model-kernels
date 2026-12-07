@@ -91,7 +91,7 @@ sp_conv_next:
        a temporary row scale. Subtract each encoded digit before storing
        the next; reconstruct before the final activation and quantizer. #}
     SET LR8 {{ cr.offsets }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ sq }} {{ cr.staged }} LR8 ;;
-{% for digit in range(2) %}
+{% for digit in range(5) %}
     LD.MULT.CYCLIC LR8 {{ cr.staged }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ sq }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ sq }} {{ cr.staged }} LR8 ;;
 {% endfor %}
@@ -108,9 +108,9 @@ sp_conv_next:
 {% set vc = 1 if dw else cin %}
 {% set p = 16 if cout <= 16 else 32 %}
 {% set tile = 128 // p %}
-{% set scratchq = cr.qf_in0 ~ '.L' %}
+{% set scratchq = cr.full ~ '.H' %}
 {% set nt = chunks if out0_d3 * stride > 128 else 1 %}
-{% set fast_dw = false %}
+{% set fast_dw = chunks == 1 and stride == 2 and kh == 3 and padding == 1 and in0_d2 % 2 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     SET LR15 CR0 ; DEC LR3 1 ;;
     {{ offset('LR1', -padding) }}
@@ -121,7 +121,7 @@ vec_chunk:
     SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     INC LR9 128 ; INC LR10 128 ; INC LR11 128 ;;
     INC LR10 128 ; INC LR11 128 ; SET LR5 CR0 ;;
-    {{ offset('LR5', cout * vc * 2 * (1 + kh * kw)) }}
+    {{ offset('LR5', cout * vc * 2) }}
     INC LR11 128 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} {{ 'LR10' if chunks == 1 else 'LR11' }} ; SET LR4 CR0 ; SET LR6 LR15 ;;
     SET LR5 CR0 ;;
@@ -131,11 +131,8 @@ vec_chunk:
     DEC LR14 2 ;;
 {% endif %}
 vec_channel:
-    SET LR7 CR0 ;;
-    {{ offset('LR7', cout * vc * 2 * (1 + kh * kw)) }}
-    LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ;;
     LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 {% if not fast_dw %}; SET LR14 CR1 {% endif %};;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 {% if not fast_dw %}; SET LR14 CR0 {% endif %};;
 {% if fast_dw %}
     MULT.EE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR8 LR1 ; SET LR7 LR6 ;;
 {% else %}
@@ -153,20 +150,15 @@ vec_ic:
 {% if not fast_dw %}
     BGE.S LR8 {{ cr.v9 }}.L vec_dw_skip{{ky}} ;;
 {% endif %}
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 ; SET LR12 LR9 ; SET LR13 CR0 ;;
 {% if padding != 1 %}
     {{ offset('LR12', 1-padding) }}
 {% endif %}
 {% for dx in range(kw) %}
-    INC LR5 1 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
-    MULT.RC.VE LR12 LR13 0 {{ 'LR14' if dx == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT R1 LR5 {{ cr.weights }} ; {% if dx %}DEC LR13 128 ; INC LR12 1 {% else %}DEC LR12 1 {% endif %};;
-    MULT.RC.VE LR12 LR13 0 {{ 'LR14' if dx == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR13 128 ;;
+    MULT.RC.VE LR12 LR13 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; {% if dx %}DEC LR13 127 ; INC LR12 1 {% else %}INC LR13 {{ 1 + ky*kw }} ; DEC LR12 1 {% endif %};;
+    MULT.RC.VE LR12 LR13 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR13 128 {% if fast_dw and ky == kh - 1 and loop.last %}; ADD LR6 LR6 {{ cr.offsets }}.L ; INC LR4 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.H {{ scratchq }} {{ cr.staged }} LR4 ; BLT.S LR4 LR14 vec_channel {% endif %};;
 {% endfor %}
-    B vec_dw_next{{ky}} ;;
 vec_dw_skip{{ky}}:
-    INC LR5 {{ 2 * kw }} ;;
-vec_dw_next{{ky}}:
 {% if not loop.last %}
     INC LR8 1 ; INC LR7 1 ;;
 {% endif %}
@@ -208,42 +200,17 @@ vec_ic_done:
     SET LR6 LR15 ;;
 {% endif %}
 {% endif %}
-{% endif %}
 {% if nt == 2 %}
     BNE LR2 CR0 vec_last_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ scratchq }} {{ cr.staged }} LR4 ; B vec_stored ;;
 vec_last_store:
 {% endif %}
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ scratchq }} {{ cr.staged }} LR4 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.H {{ scratchq }} {{ cr.staged }} LR4 ;;
 vec_stored:
-    SET LR7 LR4 ; SET LR8 {{ cr.v10 }}.L ;;
-{% for digit in range(5) %}
-    LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ scratchq }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ scratchq }} {{ cr.staged }} LR8 ;;
-    SET LR7 LR8 ; INC LR8 1 ;;
-{% endfor %}
-    SET LR7 LR4 ; SET LR8 {{ cr.v10 }}.L ;;
-    {{ offset('LR8', 5) }}
-{% for digit in range(3) %}
-    LD.MULT.CYCLIC LR7 {{ cr.staged }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ scratchq }} ; ACC.STRIDE 16 on off LR0 ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ scratchq }} {{ cr.staged }} LR8 ;;
-    INC LR8 1 ;;
-    {% if loop.first %}SET LR7 {{ cr.v10 }}.L ;;{% else %}INC LR7 1 ;;{% endif %}
-{% endfor %}
-    SET LR8 {{ cr.v10 }}.L ;;
-    {{ offset('LR8', 5) }}
-{% for digit in range(3) %}
-    LD.MULT.CYCLIC LR8 {{ cr.staged }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ scratchq }} ; ACC.ADD{{ '.FIRST' if loop.first else '' }} {% if not loop.last %}; INC LR8 1 {% endif %};;
-{% endfor %}
-    SET LR8 CR0 ;;
-    {{ offset('LR8', cout * vc * 2 * (1 + kh * kw)) }}
-    LD.MULT R0 LR8 {{ cr.weights }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR3 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR4 1 ;;
     BLT.S LR4 {{ cr.v10 }}.L vec_channel ;;
+{% endif %}
 
-    {% if false %}
     {# Transpose a tile: one gather per channel, then one aligned store per pixel. #}
     SET LR6 CR0 ; SET LR7 {{ cr.v10 }}.L ; SET LR14 CR0 ;;
     {{ offset('LR14', [128 // stride, out0_d3] | min) }}
@@ -288,7 +255,6 @@ vec_pixel:
 {% endif %}
     ADDBI LRD10 {{ stride * tile }} ; B vec_tile ;;
 vec_chunk_end:
-    {% endif %}
 {% if nt == 2 %}
     INC LR2 1 ; BLT.S LR2 CR1 vec_chunk ;;
 {% endif %}

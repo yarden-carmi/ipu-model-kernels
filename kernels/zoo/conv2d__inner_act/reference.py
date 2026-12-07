@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 32, 224, 224], [1605632, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op1, [1, 32, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -114,15 +112,6 @@ def fold(module, **params):
             padded[:-1, slot * 32:slot * 32 + cout] = digits
         return {"weights": padded}
     if cout <= 32 and kw - params["padding"] <= 4 and dw:
-        vals = torch.cat((bias.reshape(cout, 1), weight.reshape(cout, -1)), dim=1)
-        rows = vals.new_zeros((cout, 1 + kh * kw, 2, 128))
-        _, exp = torch.frexp(vals.abs())
-        step = torch.exp2(exp.double() - 6)
-        high = (vals / step).round() * step
-        rows[:, :, 0, 0] = high
-        rows[:, :, 1, 0] = vals - high
-        tiny = rows.new_full((1, 128), -(2.0 ** -120))
-        return {"weights": torch.cat((rows.reshape(-1, 128), tiny))}
         packed = weight.new_zeros((cout, cin, 128))
         packed[:, 0, 0] = bias
         packed[:, :, 1:1 + kh * kw] = weight.flatten(2)
