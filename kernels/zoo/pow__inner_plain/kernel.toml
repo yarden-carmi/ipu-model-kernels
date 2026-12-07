@@ -6,7 +6,6 @@ formats = ["e2", "e3"]
 type = "int"
 default = 512
 min = 1
-
 [params.in0_d0]
 type = "int"
 default = 1
