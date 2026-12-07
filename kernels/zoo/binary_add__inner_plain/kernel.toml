@@ -24,63 +24,74 @@ default = 147456
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.in0_d1]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 512
+default = 256
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
+min = 128
 multiple_of = 128
+max = 16384
 default = 256
 [params.in1_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 4
 [params.in1_d1]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 512
+default = 256
 [params.in1_d2]
 type = "int"
-min = 1
-max = 16384
+min = 128
 multiple_of = 128
+max = 16384
 default = 256
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 4
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 512
+default = 256
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
+min = 128
 multiple_of = 128
+max = 16384
 default = 256
 
 [derived]
-penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
-tail = "ds(128)"
+rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+one = "ds(1)"
+width = "out0_d2"
+chunks = "out0_d2 // 128"
+lane_limit = "127"
+gather_limit = "126"
+minusone = "-1"
+blocks = "in1_d1 // 128"
+chunkstep = "128 * blocks"
+batchjump = "(in1_d2 - 1) * blocks"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2"]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2"]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,7 +100,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
-tail = "CR10"
+rows = "CR8"
+one = "CR9"
+chunks = "CR11"
+lane_limit = "CR12"
+blocks = "CR14"
+chunkstep = "CR10"
+batchjump = "CR13"
 
 [cases.default]
