@@ -37,12 +37,17 @@ kx_{{b}}:
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 ic_{{b}}_{{c}}:
+{% if in0_d1 - c * 128 == 1 %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+{% else %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
 {% else %}
     SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
+{% endif %}
 {% endif %}
 {% if not loop.last %}INC LR9 1 ;;{% endif %}
 {% endfor %}
