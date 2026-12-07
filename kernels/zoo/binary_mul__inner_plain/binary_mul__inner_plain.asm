@@ -1,13 +1,6 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ LR1 {{ cr.last_row }} single ;;
-    DEC LR1 1 ;;
+    LD.MULT R0 LR0 {{ cr.operand }} ; SET LR2 {{ cr.minus_one }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
 loop:
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} loop ;;
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
-    HALT ;;
-single:
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if out0_d0 * ((out0_d1 + 127) // 128) > 1 %}; INC LR1 1 ; BLT.S LR1 {{ cr.last }} loop ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
     HALT ;;
