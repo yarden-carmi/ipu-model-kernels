@@ -1,43 +1,54 @@
-{% set full = cr.full ~ '.L' %}
-{% set tail = cr.tail ~ '.L' %}
-{% set qf = cr.qf_in0 ~ '.L' %}
-{% set width = 128 %}
-{% set blocks = (k + 127) // 128 %}
-{% set last = (k - 1) % 128 + 1 %}
-{% macro weight() %}LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1{% endmacro %}
-{% macro scalar() %}MULT.RC.VE LR0 LR4 0 LR0 {{ full }} {{ qf }} ; ACC.ADD{% endmacro %}
-{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endmacro %}
-{% macro panel(label, size, limit, more=false) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR4 LR9 ;;
-{% if size > 1 %}
-{{ label }}:
-    {{ scalar() }} ; {{ weight() }} ; INC LR4 1 ; BLT.S LR4 {{ limit }} {{ label }} ;;
-{% endif %}
-{% if more %}
-    {{ scalar() }} ; {{ weight() }} ; INC LR4 1 ; DEC LR8 1 ; BNE LR8 LR13 panel ;;
-{% else %}
-    {{ scalar() }} ; INC LR4 1 ;;
-{% endif %}
+{% macro product(slot, ra) %}
+    MULT.RC.VV {{ slot }} {{ ra }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L
+{%- endmacro %}
+{% macro load_input(ra) %}
+    LD.MULT {{ ra }} LR3 {{ cr.in0 }} ; INC LR3 1 ; DEC LR8 1
+{%- endmacro %}
+{% macro load_weight(slot) %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1
+{%- endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
 {% endmacro %}
-    DEC LR9 1 ; DEC LR7 1 ; INC LR13 2 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    INC LR1 128 ; SET LR7 CR0 ; SET LR9 {{ cr.out0_d0 }} ;;
+    DEC LR7 1 ;;
+batch:
+    SET LR10 CR0 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 CR0 ;;
+    DEC LR10 1 ;;
+feature:
+    SET LR12 LR5 ; SET LR13 {{ cr.out0_d1 }} ;;
 tile:
-    SET LR1 LR9 ; SET LR2 LR5 ; SET LR6 LR11 ;;
-    SET LR3 LR7 ;;
-row:
-    {{ weight() }} ; SET LR8 {{ cr.blocks }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qf }} ; ACC.ADD.FIRST ; {{ weight() }} ;;
-{% if blocks > 1 %}
-panel:
-    {{ panel('reduction', width, cr.last_scalar, true) }}
+{% if bias %}
+    SET LR6 LR14 ; SET LR2 CR0 ; LD.MULT R1 LR14 {{ cr.b }} ;;
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{ cr.b }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% else %}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ;;
 {% endif %}
-    {{ panel('reduction_tail', last, cr.last_short) }}
-{% if n > 128 and n % 128 != 0 %}
-    BEQ LR5 LR10 store_tail ;;
-    {{ store(full) }} ; DEC LR6 1 ; SET LR12 LR3 ; B advance ;;
-store_tail:
-{% endif %}
-    {{ store(tail) }} ; DEC LR6 1 ; SET LR12 LR3 ;;
-advance:
-    ADD LR2 LR2 {{ cr.tiles }} ; SET LR3 LR7 ; BNE LR6 CR0 row ;;
-    SET LR7 LR12 ; INC LR5 1 ; BLT.S LR5 LR10 tile ;;
+position:
+    SUB LR3 LR12 CR1 ; SET LR4 LR10 ; SET LR8 {{ cr.chunks }} ;;
+    {{ load_input('R0') }} ;;
+{% for i in range(2) %}
+chunk{{ i }}:
+    {{ load_weight('LR0') }} ;;
+    {{ product('LR0', 'R' ~ i) }} ; {{ load_weight('LR1') }} ; BEQ LR8 CR0 last_chunk{{ i }} ;;
+    {{ product('LR1', 'R' ~ i) }} ; {{ load_input('R' ~ (1-i)) }}{% if i %} ; B chunk0{% endif %} ;;
+{% endfor %}
+{% for i in range(2) %}
+last_chunk{{ i }}:
+    {{ product('LR1', 'R' ~ i) }}{% if not i %} ; B finish_position{% endif %} ;;
+{% endfor %}
+finish_position:
+    ADD LR12 LR12 {{ cr.chunks }} ; DEC LR13 1 ; INC LR2 1 ;;
+    BEQ LR13 CR0 last_tile ;;
+    BLT.S LR2 LR1 position ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    ADD LR10 LR10 {{ cr.wstep }} ; DEC LR11 1 ; INC LR14 2 ;;
+    BNE LR11 CR0 feature ;;
+    SET LR5 LR12 ; DEC LR9 1 ;;
+    BNE LR9 CR0 batch ;;
     HALT ;;
