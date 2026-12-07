@@ -2,63 +2,89 @@
 op = "row_softmax"
 formats = ["e2"]
 
-[params]
-n = {type="int", min=1, max=256, default=50}
-rows = {type="int", min=1, default=600}
-in0_d0 = {type="int", min=1, default=1}
-in0_d1 = {type="int", min=1, default=12}
-in0_d2 = {type="int", min=1, default=50}
-in0_d3 = {type="int", min=1, max=256, default=50}
-out0_d0 = {type="int", min=1, default=1}
-out0_d1 = {type="int", min=1, default=12}
-out0_d2 = {type="int", min=1, default=50}
-out0_d3 = {type="int", min=1, max=256, default=50}
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 197
+[params.rows]
+type = "int"
+min = 1
+default = 2364
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 12
+[params.in0_d2]
+type = "int"
+min = 1
+default = 197
+[params.in0_d3]
+type = "int"
+min = 1
+default = 197
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 12
+[params.out0_d2]
+type = "int"
+min = 1
+default = 197
+[params.out0_d3]
+type = "int"
+min = 1
+default = 197
 
 [derived]
-K = "ceil(n / 128)"
-M = "rows * K"
-full = "ds(128)"
-tail = "ds(n - (K - 1) * 128)"
-scratch_qf = "40 + 65536 * 328"
-single = "ds(1) * 65536"
-groups = "in0_d0 * in0_d1"
-tiles = "ceil(in0_d2 / 128)"
-span = "in0_d3 * tiles"
+K = "ceil(in0_d2 / 128)"
+# Chunk count in the low half, row stride HK = d1 * K in the high half.
+KP = "K + K * 65536"
+# Step from one batch block's first column to the next: (n - 1) * d1 * K rows.
+rg = "(n - 1) * K"
+M = "in0_d0 * in0_d1 * n * K"
+full = "344 * 65536 + ds(128)"
+tail = "ds(in0_d2 - (K - 1) * 128)"
+# Unsigned e2 scratch format.
+scratch_qf = "312 * 65536 + 56"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d3 * in0_d1", "K", 128]
 range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
-
+shape = ["out0_d0 * out0_d3 * out0_d1", "ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
-shape = [12, 128]
-[scratch.trans]
-shape = ["2 * M", 128]
+shape = [14, 128]
 [scratch.roots]
-shape = [8, 128]
-[scratch.exps]
-shape = ["max(K, 2)", 128]
+shape = [4, "n", 128]
 
 [abi]
-trans = "CR2"
+in0 = "CR2"
 out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-K = "CR7"
+KP = "CR7"
 M = "CR8"
-exps = "CR9"
+lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
-single = "CR13"
+rg = "CR12"
+lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-in0 = "LR12"
-in0_d2 = "LR14"
-in0_d3 = "LR15"
-groups = "LR13"
-tiles = "LR10"
-span = "LR11"
+n = "LR15"
 
 [cases.default]
