@@ -2,20 +2,21 @@
     SET LR12 CR0 ;;
     INC LR12 128 ;;
 row:
-    SET LR10 CR0 ;;
+    SET LR10 CR0 ; SET LR11 {{ cr.end0 }} ;;
+    DEC LR10 1 ;;
 segment:
     ADD LR2 LR0 {{ cr.width }} ; SET LR8 CR0 ; SET LR9 LR12 ;;
     SET LR6 CR1 ; SET LR7 LR12 ;;
-    INC LR7 1 ;;
+    DEC LR7 1 ;;
     LD.MULT R0 LR0 {{ cr.in0 }} ;;
     LD.MULT R1 LR2 {{ cr.in0 }} ;;
 pixel:
-    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR10 {{ cr.one }}.L ;;
+    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR10 {{ cr.one }}.L ; INC LR10 1 ; INC LR7 2 ;;
     MULT.EE LR6 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR8 2 ;;
     MULT.EE LR9 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR6 2 ;;
-    MULT.EE LR7 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR9 2 ; BGE.S LR10 {{ cr.ow_last }} row_done ;;
-    INC LR7 2 ; INC LR10 1 ; BLT.S LR8 LR12 pixel ;;
-    INC LR0 1 ; BEQ LR15 LR15 segment ;;
+    MULT.EE LR7 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR10 {{ cr.one }}.L ; INC LR9 2 ; BLT.S LR10 LR11 pixel ;;
+    BGE.S LR10 {{ cr.ow_last }} row_done ;;
+    INC LR0 1 ; SET LR11 {{ cr.ow_last }} ; BEQ LR15 LR15 segment ;;
 row_done:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     SET LR0 LR2 ; INC LR1 1 ;;
