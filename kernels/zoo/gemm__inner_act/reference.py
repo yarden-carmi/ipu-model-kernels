@@ -49,7 +49,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [702336, 384, 1], 663936), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 0
@@ -58,7 +58,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack split bias and one coefficient row per reduction element."""
+    """Pack two bias rows and one weight row per 128-element chunk."""
     n, k = params['n'], params['k']
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None))
     weight = weight.detach().double().reshape(n, k)
@@ -72,9 +72,7 @@ def fold(module, **params):
     chunks = (k + 127) // 128
     padded = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
     b = bias[:, None, None].expand(n, 1, 128)
-    rows = torch.cat((b, padded), dim=1)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    local = torch.frexp(rows.abs())[1]
-    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
-    coarse = torch.round(rows / step) * step
-    return {'coeff': torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)}
+    exponent = torch.frexp(b.abs())[1]
+    step = torch.ldexp(torch.ones_like(b), exponent - 5)
+    coarse = torch.round(b / step) * step
+    return {'coeff': torch.cat((coarse, b - coarse, padded), dim=1).reshape(-1, 128)}

@@ -63,7 +63,7 @@ outmask = "ds(out0_d1)"
 [inputs.in0]
 shape = ["in0_d0 * batch_pitch", 128]
 [inputs.coeff]
-shape = ["n * (2 + 2 * chunks)", 128]
+shape = ["n * (2 + chunks)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2", 128]
 [abi]
