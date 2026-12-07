@@ -53,15 +53,18 @@ multiple_of = 16
 default = 384
 [derived]
 K = "(channels + 127) // 128"
-phase_limit = "2130706432"
+phase_limit = "channels // 32 - 1 + 65536 * 280"
 M = "rows * K"
 tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
 half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
-transpose_dst = "1614815232"
+transpose_dst = "2138988382 - 524173150 * (1 - min(1, rows % 8))"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
+phase_step = "16843009 * (128 - rows % 128)"
+phase_threshold = "50462976 + 16843009 * (2 * (rows % 128) - 128)"
+phase_wrap = "2155905152"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 + 15) // 16) * ((16 * in0_d2 + 127) // 128)", 128]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["2 * K", 128]
 [inputs.beta]
@@ -73,7 +76,7 @@ shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, 4 * K)", 128]
+shape = ["48 + 2 * K", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
@@ -95,4 +98,7 @@ lut_rsqrt = "CR11"
 transpose_dst = "LR13"
 lanes_lo = "LR14"
 lanes_hi = "LR15"
+phase_step = "LR4"
+phase_threshold = "LR6"
+phase_wrap = "LR0"
 [cases.default]
