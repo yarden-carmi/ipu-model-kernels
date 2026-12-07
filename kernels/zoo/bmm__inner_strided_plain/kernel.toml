@@ -23,20 +23,20 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [scratch.packed]
-shape = ["max(b,brows)*n", 128]
+shape = ["max(b,brows)*m", 128]
 [scratch.blocks]
 shape = [256, 128]
 [derived]
-outds = "ds(128) + ds((n-1)%128+1)*65536"
+outds = "ds(128) + ds((m-1)%128+1)*65536"
 dotds = "ds(k) + 65536*k"
-brows = "ceil(in1_d2/128)"
-rowsteps = "ceil(in0_d2/128) + 65536*brows"
-heads = "b + 65536*ceil(n/128)"
-fast = "(1-min(1,min(max(k-32,32-k),max(k-64,64-k))))*(1-min(1,n%128))*(1-min(1,(n*brows)//32768))"
-cols = "n + 65536*(k-4)*fast"
-rows = "m + 65536*n*brows*fast"
+brows = "ceil(in0_d2/128)"
+rowsteps = "ceil(in1_d2/128) + 65536*brows"
+heads = "b + 65536*ceil(m/128)"
+fast = "(1-min(1,min(max(k-32,32-k),max(k-64,64-k))))*(1-min(1,m%128))*(1-min(1,(m*brows)//32768))"
+cols = "m + 65536*(k-4)*fast"
+rows = "n + 65536*m*brows*fast"
 [abi]
 in0 = "CR2"
 in1 = "CR3"

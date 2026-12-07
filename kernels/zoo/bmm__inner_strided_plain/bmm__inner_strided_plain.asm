@@ -4,9 +4,9 @@
 pack_head:
     SET LR4 LR1 ; SET LR5 {{ cr.cols }}.L ;;
 pack_row:
-    LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in1 }}.L {{ cr.packed }} LR6 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;
+    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR6 ;;
     INC LR6 1 ; ADD LR4 LR4 LR15 ; DEC LR5 1 ; BNE LR5 CR1 pack_row ;;
 {% macro next_head(target) %}
     ADD LR2 LR2 {{ cr.dotds }}.H ; DEC LR3 1 ; BEQ LR3 CR1 {{ target }}_done ;;
@@ -21,7 +21,7 @@ pack_head_done:
 compute_head:
     SET LR7 LR1 ; SET LR8 {{ cr.rows }}.L ;;
 compute_row:
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; SET LR10 LR6 ; SET LR11 {{ cr.cols }}.L ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ; SET LR10 LR6 ; SET LR11 {{ cr.cols }}.L ;;
 tile:
     SET LR12 LR11 ; SET LR13 CR0 ;;
     BLT.S LR11 LR14 tile_ready ;;
@@ -51,9 +51,9 @@ full_tile:
 {% if delta > 0 %} INC {{ reg }} {{ delta }} ; {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ; {% endif %}
 {%- endmacro %}
 {% macro stride(src, dst, h, v, update, store='', load=true) %}
-    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in1 }}.L ;
-    ACC.STRIDE {{ 64 if src == cr.in1 else 16 }} {{ h }} {{ v }} LR8 ; {{ update }}
-    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in1 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
+    {% if load %} LD.MULT R0 LR6 {{ src }} ; {% endif %} MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ;
+    ACC.STRIDE {{ 64 if src == cr.in0 else 16 }} {{ h }} {{ v }} LR8 ; {{ update }}
+    {% if store %} ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in0 }}.L {{ dst }} {{ store }} ; {% endif %} ;;
 {% endmacro %}
 transpose:
     SET LR1 {{ cr.rows }}.H ; SET LR4 CR0 ;;
@@ -65,10 +65,10 @@ transpose_tile:
     SUB LR6 LR4 {{ cr.rowsteps }}.H ; SET LR7 CR0 ; SET LR9 CR0 ;;
     DEC LR7 1 ; INC LR9 31 ;;
 stride_first:
-    LD.MULT R0 LR6 {{ cr.in1 }} ; ADD LR6 LR6 {{ cr.rowsteps }}.H ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ; ADD LR6 LR6 {{ cr.rowsteps }}.H ;;
 {% for variant in range(4) %}
 {% for token in range(4) %}
-    {{ stride(cr.in1, cr.blocks, 'on_inv' if variant % 2 else 'on', 'on_inv' if variant >= 2 else 'on',
+    {{ stride(cr.in0, cr.blocks, 'on_inv' if variant % 2 else 'on', 'on_inv' if variant >= 2 else 'on',
         ('' if token == 3 and variant == 3 else ('ADD LR6 LR6 ' ~ ('LR2' if token == 3 else cr.rowsteps ~ '.H') ~ ' ;')) ~
         ('SET LR8 CR0 ;' if token == 0 else 'INC LR8 1 ;') ~ ('INC LR7 1 ;' if token == 3 else ''),
         'LR7' if token == 3 else '', token != 3 or variant != 3) }}
@@ -140,7 +140,7 @@ outer_head:
 outer_tile:
     LD.MULT.CYCLIC LR6 {{ cr.packed }} LR11 ; SET LR8 {{ cr.rows }}.L ; SET LR7 LR1 ; SUB LR9 LR5 {{ cr.heads }}.H ;;
     LD.MULT.CYCLIC LR6 {{ cr.packed }} LR14 ; INC LR6 1 ;;
-    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    LD.MULT R0 LR7 {{ cr.in1 }} ;;
 outer_row:
     {{ mac('LR11','LR2',true) }} SET LR10 LR6 ; SET LR13 LR2 ;;
     {{ mac('LR14','LR13') }} LD.MULT.CYCLIC LR10 {{ cr.packed }} LR0 ; INC LR10 1 ; INC LR13 1 ; SET LR12 {{ cr.cols }}.H ;;
@@ -150,7 +150,7 @@ outer_reduce:
 {% macro store_outer() -%}
     {{ mac('LR0','LR15') }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; ADD LR9 LR9 {{ cr.heads }}.H ;
 {%- endmacro %}
-    {{ store_outer() }} LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR7 LR7 {{ cr.rowsteps }}.L ; DEC LR8 1 ; B outer_row ;;
+    {{ store_outer() }} LD.MULT R0 LR7 {{ cr.in1 }} ; ADD LR7 LR7 {{ cr.rowsteps }}.L ; DEC LR8 1 ; B outer_row ;;
 outer_last:
     {{ store_outer() }} ;;
     {# LR5 is the current tile's first output row. #}
