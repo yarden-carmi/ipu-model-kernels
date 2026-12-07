@@ -8,47 +8,47 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 144
+default = 768
 [params.m]
 type = "int"
 min = 1
-max = 16384
-default = 1024
+max = 65536
+default = 64
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 432
+max = 65536
+default = 2304
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 4
+max = 65536
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 144
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
-default = 4
+max = 65536
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 432
+max = 65536
+default = 2304
 [derived]
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
