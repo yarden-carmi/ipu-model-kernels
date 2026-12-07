@@ -86,8 +86,8 @@ width = "ceil(out0_d2 / (128 // out0_d3))"
 tail = "ds((out0_d2 - (width - 1) * (128 // out0_d3)) * out0_d3)"
 full = "ds((128 // out0_d3) * out0_d3)"
 minus_one = "-1"
-fast_limit = "rows - 2"
-pair_limit = "rows - 3"
+fast_limit = "rows - width - 1"
+pair_limit = "ds(128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / (128 // in0_d3))", 128]
 range = [-2, 2]

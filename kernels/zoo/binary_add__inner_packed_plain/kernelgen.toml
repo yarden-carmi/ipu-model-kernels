@@ -5,24 +5,16 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(d2, 128 // d3)"
+pack = "128 // d3"
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "min(d2, 128 // d3)"
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(d2, 128 // d3)"
+pack = "128 // d3"
 [view.in1]
 kind = "whole"
-[prefer.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = "min(d2, 128 // d3)"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(d2, 128 // d3)"
+pack = "128 // d3"
