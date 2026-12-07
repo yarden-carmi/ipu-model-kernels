@@ -179,11 +179,14 @@ single_batch:
     SET LR12 LR9 ;;
 single_batch_setup:
     SET LR3 CR0 ; SET LR1 CR1 ; SUB LR9 LR12 CR1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-{{ lut(cr.lut_exp2) }}
+    SUB LR5 LR9 CR1 ;;
+{{ lut(cr.lut_exp2, '; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; BEQ LR2 LR9 single_batch_exp_last') }}
 single_batch_exp:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ;;
-{{ exp_store(tail, '; INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR9 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp, with_lut=false) }}
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{{ exp_store(tail, '; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR5 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp, with_lut=false) }}
+single_batch_exp_last:
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{{ exp_store(tail, '; INC LR2 1 ; INC LR3 1', '; LD.MULT R1 LR1 ' ~ cr.tmp, with_lut=false) }}
     SET LR2 LR14 ; SET LR3 CR0 ; SUB LR4 LR14 CR1 ;;
 {{ lut(cr.lut_reciprocal, '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR10 ; INC LR3 1') }}
 single_batch_norm:
