@@ -47,7 +47,6 @@
     B batch_partial_start ;;
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
-    B generic_row ;;
 {% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_exp2) }}{% endif %}
 {# Two dyadic terms approximate log2(e)/2 with relative error below 5e-5. #}
