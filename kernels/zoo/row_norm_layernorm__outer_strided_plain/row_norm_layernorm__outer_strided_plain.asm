@@ -188,6 +188,14 @@ sum_done:
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
    MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
   {% endfor %}{% else %}
+  {% if (channels + 127) // 128 <= 32 %}{% for chunk in range((channels + 127) // 128) %}
+  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+  LD.MULT R0 LR9 {{ cr.tmp }} ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
+  {% for slot in ['LR3','LR0','LR3'] %}
+  MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT R0 LR9 {{ cr.tmp }}{% elif loop.last %} ; INC LR9 1{% endif %} ;;
+  {% endfor %}
+  {% endfor %}{% else %}
   variance_loop:
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
@@ -195,6 +203,7 @@ sum_done:
  {% for slot in ['LR3','LR0','LR3'] %}
  MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT R0 LR9 {{ cr.tmp }}{% elif loop.last %} ; INC LR9 1 ; INC LR5 1 ; BLT.S LR5 LR6 variance_loop{% endif %} ;;
   {% endfor %}
+  {% endif %}
   {% endif %}
   {% endif %}
  {% if false %}
@@ -267,7 +276,28 @@ sum_done:
  row_next:
  ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
-  SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;; SET LR0 CR0 ;;
+  SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;; SET LR0 CR0 ; SET LR5 CR0 ;;
+{% for a in range(out0_d0) %}
+  SET LR9 CR0 ;;
+  {% if a %}INC LR9 {{ a * 2 * ((channels + 127) // 128) }} ;;{% endif %}
+  INC LR9 {{ 65 + 4 * ((channels + 127) // 128) }} ;;
+  {{ at('LR10',out0_d1) }}
+copy_{{ a }}:
+  {% for chunk in range((channels + 127) // 128) %}
+  LD.MULT R0 LR9 {{ cr.tmp }} ;;
+  {{ scalar(first=true) }} ; INC LR9 1 ;;
+  LD.MULT R0 LR9 {{ cr.tmp }} ;;
+  {{ scalar() }} ;;
+  {{ store(full) }}
+  INC LR2 1 ; INC LR9 1 ;;
+  SET LR5 LR2 ;;
+  {% endfor %}
+  {% if out0_d0 > 1 %}INC LR9 {{ (out0_d0 - 1) * 2 * ((channels + 127) // 128) }} ;;{% endif %}
+  DEC LR10 1 ;;
+  BNE LR10 CR0 copy_{{ a }} ;;
+{% endfor %}
+  HALT ;;
+{% if false %}
 out_channel:
   SET LR6 CR0 ; SET LR7 CR0 ;;
 out_block:
@@ -374,6 +404,7 @@ blocked_unpack:
 blocked_done:
   {% endif %}
   HALT ;;
+{% endif %}
 blocked_next_rows:
   DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; B blocked_unpack ;;
 {% else %}
