@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["gelu", "gelu_tanh"]
+choices = ["gelu", "gelu_tanh", "quick_gelu"]
 default = "gelu"
 [params.bias]
 type = "bool"
