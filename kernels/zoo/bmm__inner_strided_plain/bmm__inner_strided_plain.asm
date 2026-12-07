@@ -1,5 +1,3 @@
-    {# For non-128-aligned token counts, pack each key head and compute
-       dot products directly; the transpose path requires complete tiles. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.cols }}.H CR0 transpose ;;
     SET LR3 {{ cr.heads }}.L ; SET LR6 CR0 ; SET LR14 CR0 ;;
     SET LR15 {{ cr.rowsteps }}.H ; INC LR14 128 ;;
