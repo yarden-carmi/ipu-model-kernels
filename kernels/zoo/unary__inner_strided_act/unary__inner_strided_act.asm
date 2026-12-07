@@ -71,7 +71,7 @@ full_chunk:
        intermediate rounding while still reusing the staged half. #}
     BNE {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L staged_last ;;
     {% set tail = (out0_d2 - 1) % 128 + 1 %}
-    {{ transpose_chunk('hybrid', tail, 'H', tail // 16 * 8) }}
+    {{ transpose_chunk('hybrid', tail, 'H', tail // 32 * 8) }}
     B last_done ;;
 staged_last:
 {% endif %}
