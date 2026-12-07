@@ -49,11 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 32, 224, 224], [1605632, 50176, 224, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 224, 224])}
+    return {"out0": _out(op1, [1, 128, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -149,8 +153,8 @@ def fold(module, **params):
     if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
-    elif reuse and cin >= 128:
-        compact = 3 if width <= 64 else 1
+    elif reuse and (cin >= 128 or (groups == 1 and blocks == 1 and 33 <= width <= 64)):
+        compact = 3 if (cin >= 128 or (cin == 64 and groups == 1 and blocks == 1 and width >= 33)) and width <= 64 else 1
         block_rows = 1 + kh * cin * kw
         pairs = result.view(blocks, block_rows, 2, 128)
         keep = torch.ones((block_rows, 2), dtype=torch.bool, device=rows.device)
@@ -158,7 +162,7 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
-        if blocks == 1 and width <= 61 and 3 <= height <= 127:
+        if compact == 3 and blocks == 1 and width <= 61 and 3 <= height <= 127:
             taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
