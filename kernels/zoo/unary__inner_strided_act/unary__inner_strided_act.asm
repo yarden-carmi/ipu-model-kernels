@@ -12,7 +12,7 @@
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADD LR6 LR6 LR14 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
 direct_{{ tag }}_{{ p }}:
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; ADD LR6 LR6 LR14 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR6 LR15 direct_{{ tag }}_{{ p }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; ADD LR6 LR6 LR14 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.{{ ds_half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; ADD LR6 LR6 LR14{% if p == 7 %} ; SET LR12 LR10{% endif %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.{{ ds_half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
 {% if p < 7 %}
     INC LR10 {{ (out0_d2 + 127) // 128 }} ;;
 {% endif %}
@@ -43,6 +43,10 @@ stage_{{ tag }}:
 {% for g in range(groups) %}
     MULT.VE LR0 {{ cr.tile_down }} 0 LR0 {{ cr.active }}.L {{ cr.tile_format }}.H ; ACC.RESHAPE LRD2 LRD4 0
     {%- if g == 0 %} ; SET LR4 {{ cr.linear_lo }} ; SET LR5 {{ cr.linear_hi }}{% if optimized and p > 0 and groups > 1 %} ; ADDBI LRD2 8{% endif %}{% else %} ; ADDBI LRD4 8{% if optimized and g == 1 and p > 0 %} ; INC LR10 {{ (out0_d2 + 127) // 128 }}{% endif %}{% endif %}
+    {%- if tag == 'full' and p == 7 and g == groups - 3 %} ; SET LR15 CR0{% endif %}
+    {%- if tag == 'full' and p == 7 and g == groups - 2 %} ; INC LR15 {{ (out0_d2 - 1) // 128 }}{% endif %}
+    {%- if tag == 'full' and p == 7 and g == groups - 1 %} ; INC LR12 1 ; INC LR8 1{% endif %}
+    {%- if tag == 'last' and p == 7 and g == groups - 1 %} ; SET LR12 LR10{% endif %}
     {%- if g == groups - 1 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.{{ ds_half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10{% endif %}
     {%- if g < groups - 1 %} {% if not optimized or g != 0 or p == 0 %}; INC LR7 1 {% endif %}; LD.MULT R0 LR7 {{ cr.tiles }}{% elif optimized and p < 7 and groups > 1 %} ; SET LR7 CR1 ; LD.MULT R0 LR0 {{ cr.tiles }}{% endif %} ;;
 {% endfor %}
@@ -59,22 +63,19 @@ tile:
 {% if out0_d2 > 128 %}
 full_chunk:
     {{ transpose_chunk('full', 128, 'L') }}
-    SET LR15 CR0 ; INC LR12 1 ; INC LR8 1 ;;
-    INC LR15 {{ (out0_d2 - 1) // 128 }} ;;
     BLT.S LR8 LR15 full_chunk ;;
 {% endif %}
 {% if out0_d2 > 256 %}
-    BNE {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L staged_last ;;
-    {{ transpose_chunk('directlast', (out0_d2 - 1) % 128 + 1, 'H') }}
-    B last_done ;;
-staged_last:
+    BEQ {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L direct_last ;;
     {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
+    B last_done ;;
+direct_last:
+    {{ transpose_chunk('directlast', (out0_d2 - 1) % 128 + 1, 'H') }}
 last_done:
 {% else %}
     {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
 {% endif %}
-    SET LR12 LR10 ; INC LR11 8 ;;
-    INC LR12 {{ (out0_d2 + 127) // 128 }} ;;
+    INC LR11 8 ; INC LR12 {{ (out0_d2 + 127) // 128 }} ;;
     SUB LR12 LR12 LR8 ;;
     BGE.S LR12 LR9 done ;;
     SET LR15 CR0 ;;
