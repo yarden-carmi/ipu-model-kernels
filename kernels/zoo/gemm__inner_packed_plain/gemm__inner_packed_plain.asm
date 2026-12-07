@@ -1,6 +1,6 @@
 {% set block_count = (k+31)//32 %}
 {% set w = cr.w if bias else cr.w_unbiased %}
-{% set residuals = 0 if not bias else (16 if k <= 16 else (20 if k <= 64 else 22)) %}
+{% set residuals = 0 if not bias else (16 if k <= 16 else (32 if k <= 64 and out0_d3 % 128 != 0 else (20 if k <= 64 else 22))) %}
 {% set linear = bias and out0_d3 % 128 == 0 %}
 {# Whole-row planes need no group-boundary tests. Their final group can
    still have allocated padding rows, cleared after the feature. #}

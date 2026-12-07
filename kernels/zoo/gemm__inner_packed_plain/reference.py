@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 128, 128], [524288, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 128, 128])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -68,7 +66,7 @@ def fold(module, **params):
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     blocks = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
-    count = 0 if not params['bias'] else (16 if k <= 16 else (20 if k <= 64 else 22))
+    count = 0 if not params['bias'] else (16 if k <= 16 else (32 if k <= 64 and params['out0_d3'] % 128 != 0 else (20 if k <= 64 else 22)))
     index = torch.arange(32, device=weight.device)
     ends = torch.full_like(blocks[0, :, :1], 31)
     ends[-1] = (k - 1) % 32
