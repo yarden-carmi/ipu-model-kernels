@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
-
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -20,89 +19,76 @@ default = 0
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
-min = 1
+min = 128
 max = 2147483647
-default = 396294
+default = 2097152
 [params.in0_d0]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 6
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 257
+default = 512
 [params.in0_d3]
 type = "int"
-min = 1
+min = 128
 max = 2147483647
-default = 257
+multiple_of = 128
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 6
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 257
+default = 512
 [params.out0_d3]
 type = "int"
-min = 1
+min = 128
 max = 2147483647
-default = 257
-
+multiple_of = 128
+default = 512
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
-
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
+rows = "in0_d0 * in0_d1 * in0_d2 * in0_d3 // 128"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-chunk_limit = "chunks - 1"
-group_limit = "groups - 1"
-last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds(last) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+ds_full = "ds(128)"
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
-
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-fp_base = "CR9"
-fp_top = "CR10"
-chunk_limit = "CR11"
-group_limit = "CR12"
-last_row = "CR14"
-penultimate = "CR15"
-full_lanes = "CR13"
-
+ds_full = "CR6"
+fp_base = "CR7"
+fp_top = "CR8"
+last_row = "CR9"
+penultimate = "CR10"
 [cases.default]
