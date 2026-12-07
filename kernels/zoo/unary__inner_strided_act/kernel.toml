@@ -1,6 +1,7 @@
 [kernel]
 op = "unary_builtin"
 formats = ["e1", "e2"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
@@ -8,7 +9,11 @@ default = "relu"
 [params.numel]
 type = "int"
 min = 256
-default = 16384
+default = 131072
+[params.in0_d0]
+type = "int"
+min = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 8
@@ -19,10 +24,6 @@ type = "int"
 min = 128
 multiple_of = 128
 default = 512
-[params.in0_d0]
-type = "int"
-min = 1
-default = 2
 [params.out0_d0]
 type = "int"
 min = 1
@@ -38,41 +39,19 @@ min = 8
 multiple_of = 8
 default = 128
 [derived]
-in_chunks = "in0_d2 // 128"
-out_chunks = "ceil(out0_d2 / 128)"
-in_rows = "in0_d0 * in0_d1 * in_chunks"
-out_rows = "out0_d0 * out0_d1 * out_chunks"
-active = "ds(128) + 65536 * ds(64)"
-out_ds = "ds(min(128, out0_d2)) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
-linear_lo = "50462976"
-linear_hi = "117835012"
-stride_lo = "403703808"
-stride_hi = "942680096"
-tile_format = "(40 + 32 * min(1, max(0, out0_d2 - 256))) * 65536 + (in0_d1 - 1) * in_chunks"
-tile_up = "1114112 + 131 * 256"
-tile_down = "1114112 + 123 * 256"
+in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
+active = "ds(128)"
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out_rows", 128]
-[scratch.tiles]
-shape = [16, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-tiles = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-out_ds = "CR8"
-tile_format = "CR9"
-linear_lo = "CR10"
-linear_hi = "CR11"
-stride_lo = "CR12"
-stride_hi = "CR13"
-tile_up = "CR14"
-tile_down = "CR15"
 out_rows = "LR9"
-in_chunks = "LR14"
 [cases.default]
