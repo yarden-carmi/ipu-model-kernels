@@ -1,51 +1,65 @@
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR14 CR0 ;;
+{% macro coeff() -%}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1
+{%- endmacro %}
+{% macro mac(more) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 {% if more %}; {{ coeff() }} ; BLT.S LR3 LR7 taps{% endif %} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    MULT.VE LR13 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endmacro %}
+{% macro lut_row(i) %}
+    LD.LUT {{ i }} {{ cr.lut }} LR10 ;;
+    INC LR10 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
+    SET LR8 CR0 ; DEC LR5 1 ; SET LR13 CR0 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
-    INC LR0 1 ;;
+    {{ lut_row(i) }}
 {% endfor %}
-    SET LR0 CR0 ;;
-plane:
-    SET LR1 CR0 ; SET LR12 CR0 ;;
-pixel:
-    SET LR5 CR0 ; SET LR6 CR0 ;;
+    LD.MULT R1 LR0 {{ cr.floor }} ; INC LR13 128 ;;
+row:
+    SET LR4 CR0 ; SET LR6 CR0 ; SET LR1 CR0 ;;
+    DEC LR4 1 ; DEC LR1 1 ; INC LR6 {{ tiles }} ;;
 tile:
-    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; SET LR4 LR2 ; SET LR7 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-tap:
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR4 LR4 {{ cr.pitch }} ; INC LR6 1 ; INC LR7 1 ;;
-    BLT.S LR7 LR9 tap ;;
-{% if act_out0 == 'hardswish' %}
-    LD.MULT R0 LR0 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
-{% else %}
-    LD.MULT R0 LR0 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    LD.MULT.CYCLIC LR0 {{ cr.neg }} LR0 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+{% if bias %}
+    LD.MULT R0 LR1 {{ cr.b }} ; INC LR1 1 ;;
 {% endif %}
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.bt }} last ;;
-    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B tile ;;
-last:
-    ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR1 1 ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.in0_d3 }} next_pixel ;;
-    ADD LR14 LR14 LR10 ; DEC LR15 1 ;;
-    SET LR2 LR14 ; BNE LR15 CR0 plane ;;
+    MULT.VE LR0 {{ 'CR1' if bias else 'CR0' }} 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR2 1 ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; SET LR7 LR14 ; BNE LR9 CR0 preload ;;
+    SET LR7 LR11 ;;
+preload:
+    {{ coeff() }} ; BLT.S LR7 LR3 last_tap ;;
+taps:
+    {{ mac(true) }}
+last_tap:
+    {{ mac(false) }}
+    BNE LR9 CR0 chunk ;;
+    {# Save x as a main row and residual, avoiding a second dot product. #}
+    ACTIVATE.QUANTIZE relu6 {{ cr.full_ds }}.L {{ cr.qf_pos }}.L {{ cr.pos }} LR0 ; SET LR10 CR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.pos }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.pos }} ;;
+    INC LR10 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.pos }} LR10 ;;
+    {# GELU(x) = x + GELU(-x) for x >= 0. Use the negative-domain
+       table for this correction, then again for the negative outputs. #}
+    LD.MULT R0 LR0 {{ cr.pos }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_pos }}.L ; ACC.SUB.FIRST ;;
+    MULT.VE LR13 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_correction }}.L CR0 LR15 ;;
+    LD.MULT R0 LR10 {{ cr.pos }} ;;
+    DEC LR10 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    LD.MULT R0 LR10 {{ cr.pos }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    LD.MULT R0 LR15 CR0 ; DEC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_correction }}.L ; ACC.ADD ;;
+    BEQ LR6 CR0 last_tile ;;
+    {{ store(cr.full_ds) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail_ds) }}
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR12 1 ;;
+    BNE LR12 CR0 row ;;
     HALT ;;
-next_pixel:
-    {% if in0_d3 > 128 %}
-    SET LR13 CR0 ; INC LR13 128 ; BNE LR1 LR13 pixel ;;
-    SET LR1 CR0 ; INC LR2 1 ;;
-    {% endif %}
-    B pixel ;;
