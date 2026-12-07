@@ -4,7 +4,7 @@
 {% endmacro %}
 
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d0 * out0_d1 * (out0_d3 // 8) > 1 %}
+{% if out0_d0 * ((out0_d2 + 1) // 2) * ((out0_d1 * 2 + 127) // 128) > 1 %}
 loop:
     {{ add_row(true) }}
 {% endif %}
