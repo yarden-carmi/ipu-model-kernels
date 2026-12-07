@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -24,67 +25,65 @@ type = "int"
 min = 1
 max = 2147483647
 default = 8192
+
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
 default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
 default = 32
 [params.in0_d3]
 type = "int"
 min = 1
-max = 2147483647
 default = 32
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
 default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
 default = 32
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
 default = 32
+
 [inputs.in0]
-shape = ["rows0", 128]
+shape = ["rows_in", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["rowsout", 128]
+shape = ["rows_out", 128]
+
 [derived]
-ds_full = "ds(128)"
-plane_rows = "ceil(in0_d2 * in0_d3 / 128)"
-rows0 = "in0_d0 * in0_d1 * plane_rows"
-rowsout = "out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)"
-full_limit = "max(0, plane_rows - 2)"
-last_row = "rows0 - 1"
-ds_tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+plane = "in0_d2 * in0_d3"
+pitch = "(plane + 127) // 128"
+rows_in = "in0_d0 * in0_d1 * pitch"
+rows_out = "out0_d0 * out0_d1 * ((out0_d2 * out0_d3 + 127) // 128)"
+last = "rows_in - 1"
+penultimate = "rows_in - 2"
+full = "ds(128)"
+tail = "ds((plane - 1) % 128 + 1)"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
-ds_tail = "CR7"
-plane_rows = "CR8"
-full_limit = "CR9"
-last_row = "CR10"
+full = "CR6"
+tail = "CR7"
+last = "CR8"
+pitch = "CR9"
+penultimate = "CR10"
+
 [cases.default]
