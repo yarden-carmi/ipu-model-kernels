@@ -55,4 +55,4 @@ def reference(module, *ins, _round=None, **params):
 # ---- end of the frozen reference ----
 
 def fold(module, **params):
-    return {"constant": module.op0_const0.reshape(1, 1).expand(1, 128).contiguous()}
+    return {"scalar": module.op0_const0.reshape(1).expand(128).clone()}

@@ -1,70 +1,41 @@
 [kernel]
-op = "binary_mul_none"
+op = "binary_mul"
 formats = ["e1"]
-[params.broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
+
+[params]
+broadcast = { type = "str", choices = ["none"], default = "none" }
+const = { type = "int", min = 1, max = 1, default = 1 }
+inner = { type = "int", min = 0, max = 0, default = 0 }
+op = { type = "str", choices = ["mul"], default = "mul" }
+numel = { type = "int", min = 1, max = 16777216, default = 1 }
+in0_d0 = { type = "int", min = 1, max = 16777216, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 16777216, default = 1 }
+out0_d0 = { type = "int", min = 1, max = 16777216, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 16777216, default = 1 }
+
+[derived]
+rows = "out0_d0 * ceil(out0_d1 / 128)"
+last = "out0_d0 * ceil(out0_d1 / 128) - 1"
+mask = "ds(min(128, out0_d1))"
+
 [inputs.in0]
 shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
-[inputs.constant]
-shape = [1, 128]
+[inputs.scalar]
+shape = [128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
-[derived]
-rows = "in0_d0 * ceil(in0_d1 / 128)"
-chunks = "ceil(in0_d1 / 128)"
-full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
+shape = ["rows", 128]
+
 [abi]
 in0 = "CR2"
-constant = "CR3"
+scalar = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
-rows = "CR7"
-chunks = "CR8"
-full = "CR9"
-tail = "CR10"
+qf_scalar = "CR6"
+qf_out0 = "CR7"
+mask = "CR8"
+rows = "CR9"
+last = "CR10"
+
 [cases.default]
