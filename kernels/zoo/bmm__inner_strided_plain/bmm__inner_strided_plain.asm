@@ -10,6 +10,14 @@ pack_row:
     INC LR6 1 ; ADD LR4 LR4 LR15 ; DEC LR5 1 ; BNE LR5 CR1 pack_row ;;
 {% macro next_head(target) %}
     ADD LR2 LR2 {{ cr.dotds }}.H ; DEC LR3 1 ; BEQ LR3 CR1 {{ target }}_done ;;
+    {% if in0_d0 == 2 %}
+    SET LR12 CR0 ; INC LR12 {{ b // 2 }} ;;
+    BNE LR3 LR12 {{ target }}_same_batch ;;
+    {% for i in range(((m - 1) * ((in0_d2 + 127) // 128) + 254) // 255) %}
+    INC LR1 {{ [255, (m - 1) * ((in0_d2 + 127) // 128) - i * 255] | min }} ;;
+    {% endfor %}
+    {{ target }}_same_batch:
+    {% endif %}
     BLT.S LR2 LR14 {{ target }} ;;
     DEC LR2 128 ; INC LR1 1 ; B {{ target }} ;;
 {% endmacro %}
@@ -159,6 +167,14 @@ outer_last:
     SET LR5 LR9 ; DEC LR3 1 ; BEQ LR3 CR1 outer_head_done ;;
     INC LR5 1 ;;
     ADD LR2 LR2 {{ cr.dotds }}.H ; ADD LR4 LR4 {{ cr.dotds }}.H ;;
+    {% if in0_d0 == 2 %}
+    SET LR12 CR0 ; INC LR12 {{ b // 2 }} ;;
+    BNE LR3 LR12 outer_same_batch ;;
+    {% for i in range(((m - 1) * ((in0_d2 + 127) // 128) + 254) // 255) %}
+    INC LR1 {{ [255, (m - 1) * ((in0_d2 + 127) // 128) - i * 255] | min }} ;;
+    {% endfor %}
+    outer_same_batch:
+    {% endif %}
     BLT.S LR2 LR11 outer_head ;;
     SUB LR4 LR6 LR2 ; INC LR1 1 ;;
     SET LR2 CR0 ; ADD LR4 LR4 {{ cr.dotds }}.H ;;
