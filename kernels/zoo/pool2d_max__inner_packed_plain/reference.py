@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.max_pool2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), [2, 2], [2, 2])
+    r0 = aten.max_pool2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), [2, 2], [2, 2])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 112, 112])}
+    return {"out0": _out(op0, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
