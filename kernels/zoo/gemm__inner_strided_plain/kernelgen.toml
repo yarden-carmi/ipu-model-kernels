@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "The strided view maps each physical input row to 128 consecutive output rows."
+notes = "The strided view maps physical input rows to consecutive output rows."
 [layout.in0]
 lanes = 2
 rows = [0, 1]

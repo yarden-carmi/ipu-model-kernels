@@ -86,12 +86,35 @@ tail_dot:
     HALT ;;
 {% else %}
 {# One activation row per K step; the input load leads the multiply pipeline. #}
-{% macro mac(i, fin=false) %}
+{% macro mac(i, fin=false, tag='') %}
 {%- if fin and i == 127 %}
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
 {%- else %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }} ; INC LR3 1{% if fin %}{% if k % 128 != 0 %} ; BEQ LR3 {{ cr.kend }} final_last{% endif %}{% else %}{% if i == 1 %} ; INC LR7 1{% elif i == 125 %} ; DEC LR5 1{% elif i == 127 %} ; BNE LR5 CR0 chunk{% endif %}{% endif %} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.pitch }} ; INC LR3 1{% if fin %}{% if k % 128 != 0 %} ; BEQ LR3 {{ cr.kend }} final_last_{{ tag }}{% endif %}{% else %}{% if i == 1 %} ; INC LR7 1{% elif i == 125 %} ; DEC LR5 1{% elif i == 127 %} ; BNE LR5 CR0 chunk_{{ tag }}{% endif %}{% endif %} ;;
 {%- endif %}
+{% endmacro %}
+{% macro tile(t) %}
+    LD.MULT R0 LR7 {{ cr.w }} ; ADD LR4 LR2 LR13 ; SET LR5 {{ cr.Cm1 }} ;;
+    MULT.RC.VE LR11 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR7 1 ; BEQ LR5 CR0 final_{{ t }} ;;
+chunk_{{ t }}:
+    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12 ;;
+{% for i in range(32) %}
+    {{ mac(i * 4, false, t) }}{{ mac(i * 4 + 1, false, t) }}{{ mac(i * 4 + 2, false, t) }}{{ mac(i * 4 + 3, false, t) }}
+{% endfor %}
+final_{{ t }}:
+    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12{% if k % 128 != 0 %} ; BLT.S {{ cr.kend }} LR12 final_last_{{ t }}{% endif %} ;;
+{% for i in range(32) %}
+    {{ mac(i * 4, true, t) }}{{ mac(i * 4 + 1, true, t) }}{{ mac(i * 4 + 2, true, t) }}{{ mac(i * 4 + 3, true, t) }}
+{% endfor %}
+{% if k % 128 != 0 %}
+    B store_{{ t }} ;;
+final_last_{{ t }}:
+{% for i in range(3) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i < 2 %} ; INC LR3 1{% endif %} ;;
+{% endfor %}
+{% endif %}
+store_{{ t }}:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR7 LR6 ; INC LR13 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
     SET LR1 {{ cr.d0m1 }} ; SET LR11 CR0 ; SET LR12 CR0 ;;
@@ -102,29 +125,11 @@ d0_start:
     SET LR9 {{ cr.nm1 }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
     INC LR6 1 ; INC LR7 1 ; SET LR13 CR0 ;;
 out_start:
-    LD.MULT R0 LR7 {{ cr.w }} ; ADD LR4 LR2 LR13 ; SET LR5 {{ cr.Cm1 }} ;;
-    MULT.RC.VE LR11 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR7 1 ; BEQ LR5 CR0 final ;;
-chunk:
-    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12 ;;
-{% for i in range(32) %}
-    {{ mac(i * 4) }}{{ mac(i * 4 + 1) }}{{ mac(i * 4 + 2) }}{{ mac(i * 4 + 3) }}
-{% endfor %}
-final:
-    LD.MULT R0 LR7 {{ cr.w }} ; SET LR3 LR12 ; BLT.S {{ cr.kend }} LR12 final_last ;;
-{% for i in range(32) %}
-    {{ mac(i * 4, true) }}{{ mac(i * 4 + 1, true) }}{{ mac(i * 4 + 2, true) }}{{ mac(i * 4 + 3, true) }}
-{% endfor %}
-    BNE LR13 {{ cr.tlast }} out_full ;;
-    B out_tail ;;
-final_last:
-{% for i in range(3) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i < 2 %} ; INC LR3 1{% else %} ; BNE LR13 {{ cr.tlast }} out_full{% endif %} ;;
-{% endfor %}
-out_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; SET LR13 CR0 ;;
+    SET LR13 CR0 ;;
+tile_loop:
+    {{ tile(0) }}
+    BLT.S LR13 {{ cr.pitch }} tile_loop ;;
     ADD LR7 LR6 LR8 ; ADD LR6 LR6 LR8 ; DEC LR9 1 ; BNE LR9 CR0 out_start ;;
     ADD LR2 LR2 LR14 ; DEC LR1 1 ; BNE LR1 CR0 d0_start ;;
     HALT ;;
-out_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR13 1 ; SET LR7 LR6 ; B out_start ;;
 {% endif %}
