@@ -16,7 +16,7 @@ col_{{ block }}:
     SUB LR11 LR11 LR7 ;;
     {% for n in range(chunk * ((in0_d2 + 127) // 128)) %}INC LR5 128 ;;{% endfor %}
     SET LR4 CR0 ;;
-    INC LR4 {{ ([128, in0_d1 - chunk * 128] | min) - 2 }} ;;
+    INC LR4 {{ ([128, in0_d1 - chunk * 128] | min) - 2 if [128, in0_d1 - chunk * 128] | min > 1 else 0 }} ;;
     MULT.EE LR0 CR0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
     {% if [128, in0_d1 - chunk * 128] | min > 1 %}
