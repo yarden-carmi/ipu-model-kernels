@@ -75,14 +75,11 @@ default = 256
 [derived]
 rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
 chunks = "out0_d2 // 128"
-tile_last = "127 + 312 * 65536"
 blocks = "in1_d1 // 128"
+tile_last = "127 + 312 * 65536"
 chunkstep = "128 * blocks"
 batchjump = "(in1_d2 - 1) * blocks"
-seq_lo = "50462976"
-seq_hi = "117835012"
-step_lo = "403703808"
-step_hi = "942680096"
+half_tile_out = "64 * chunks"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -92,7 +89,6 @@ shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-
 [scratch.tile]
 shape = [256, 128]
 
@@ -110,9 +106,6 @@ blocks = "CR10"
 chunkstep = "CR12"
 batchjump = "CR13"
 tile_last = "CR14"
-seq_lo = "LR4"
-seq_hi = "LR5"
-step_lo = "LR8"
-step_hi = "LR9"
+half_tile_out = "LR8"
 
 [cases.default]
