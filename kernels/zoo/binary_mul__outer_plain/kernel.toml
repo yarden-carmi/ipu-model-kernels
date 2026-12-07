@@ -74,34 +74,35 @@ shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d3"
+group_end = "groups - 1"
 chunks = "ceil(in0_d2 / 128)"
+full_chunks = "chunks - 1"
 rows = "groups * chunks"
 loop_end = "rows - 1"
+loop_end_minus_one = "rows - 2"
 last = "(in0_d2 - 1) % 128 + 1"
 ds_pair = "ds(last) + ds(128) * 65536"
 # Full rows in the low half; signed e2 QF in the high half.
 dispatch = "128 + 0x128 * 65536"
-# Top holds the NX8 coefficient; base is negligible in NX8. Their
-# difference encodes the same coefficient for the FP32 logic check.
+# Packed NX8 coefficients: 1/8 and the fork's attention scale.
 top = "0x43017c00"
-base = "top - 8192"
 attention_top = "top + 53"
-attention_base = "attention_top - 11585"
+unsigned_qf = "0x18"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
+group_end = "CR6"
+full_chunks = "CR7"
 ds_pair = "CR8"
-base = "CR9"
+loop_end_minus_one = "CR9"
 top = "CR10"
-attention_base = "CR11"
+unsigned_qf = "CR11"
 last = "CR12"
 dispatch = "CR13"
-rows = "CR14"
+attention_top = "CR14"
 loop_end = "CR15"
 
 [cases.default]
