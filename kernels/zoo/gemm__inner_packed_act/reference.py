@@ -91,13 +91,20 @@ def fold(module, **params):
         step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
         coarse = torch.round(weights / step) * step
         parts = []
+        compact = pack * w > 64 and n <= 80 and k >= 8
+        resident = rows.new_zeros(256) if compact else None
         for i in range(k):
-            if i % 2 == 0 or i == k - 1:
+            if compact and i in (0, 4, 6):
+                start = (0, 4, 6).index(i) * 80
+                resident[start:start + n] = coarse[i, :n]
+                parts.append(weights[i] - coarse[i])
+            elif (i % 2 == 0 and i != 2) or i == k - 1:
                 parts.extend((coarse[i], weights[i] - coarse[i]))
             else:
                 parts.append(weights[i])
         paired = torch.stack(parts)
-        padding = rows.new_zeros((2 * k - len(parts), 128))
-        return {"coeff": torch.cat((rows[0, :1], paired, padding)).numpy()}
+        prefix = torch.cat((rows[0, :1], resident.view(2, 128))) if compact else rows[0, :1]
+        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
+        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
     rows = rows.reshape(-1, 128)
     return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
