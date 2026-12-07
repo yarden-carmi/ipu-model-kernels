@@ -109,9 +109,9 @@ compact = "max(0, 1 - (stride - 1) - max(padding - 1, 1 - padding) - max(kh - 3,
 packed = "max(0, compact - 2) * max(0, 1 - max(0, out0_d1 - 128) - max(0, in0_d3 - 61) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
 pc = "ceil(in0_d1 / 3) * 3"
 dot = "packed * max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32))"
-wr = "1 + (1 - vec - spatial) * (ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 + spatial * (2 + 2 * kh * kw * cin)"
+wr = "1 + (1 - vec - spatial) * (ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 * (1 + kh * kw) + spatial * (2 + 2 * kh * kw * cin)"
 full = "ds(128) + 65536 * (spatial * 360 + vec * 72 + (1 - vec - spatial) * ((packed - dot) * ds(max(1, min(32, in0_d3 - 29)), 4, 3) + dot * ds(min(32, in0_d3), 4, 4)))"
-tail = "(1 - dot) * (ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)) + dot * 30 + vec * 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
+tail = "ds(out0_d3) + 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
 v9 = "in0_d2 + (vec + spatial) * 65536 * vyend"
 v10 = "(1 - vec) * in0_d3 + vec * (cout + 65536 * 72) + spatial * 65536 * (tiles - 1)"
 v11 = "(1 - vec - spatial) * ((1 - dot) * (kh + packed * ((in0_d1 - in0_d1 % 3) // 3 - 1 - kh)) + dot * (96 * 16777216 + 64 * 65536 + 32 * 256)) + vec * stride * (3 * 16777216 + 2 * 65536 + 256) + spatial * tiles"
@@ -131,9 +131,9 @@ range = [-1, 1]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
 [scratch.staged]
-shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 1), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
+shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 12), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
 
 [abi]
 in0 = "CR2"
