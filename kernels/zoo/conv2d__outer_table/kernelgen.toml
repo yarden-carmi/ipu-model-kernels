@@ -1,3 +1,4 @@
+formats = ["e2", "e1"]
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
@@ -5,13 +6,13 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 1
 rows = [0, 2]
-
 [view.in0]
 kind = "whole"
 
 [layout.out0]
 lanes = 1
 rows = [0, 2]
+
 [lut.out0]
 range_mode = 2
 range_exp = 2
