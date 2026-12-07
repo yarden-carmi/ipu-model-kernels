@@ -7,74 +7,77 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 129
-max = 256
+min = 384
+max = 384
 multiple_of = 16
-default = 240
+default = 384
 [params.rows]
 type = "int"
-min = 64
-max = 1024
-multiple_of = 64
-default = 64
+min = 1500
+max = 1500
+default = 1500
 [params.eps]
 type = "float"
 min = 0.0
 max = 1.0
-default = 1e-5
+default = 1e-12
 [params.in0_d0]
 type = "int"
-min = 4
-max = 4
-default = 4
+choices = [1]
+default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 256
-default = 16
+min = 1500
+max = 1500
+default = 1500
 [params.in0_d2]
 type = "int"
-min = 129
-max = 256
-default = 240
+min = 384
+max = 384
+multiple_of = 16
+default = 384
 [params.out0_d0]
 type = "int"
-min = 4
-max = 4
-default = 4
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 256
-default = 16
+min = 1500
+max = 1500
+default = 1500
 [params.out0_d2]
 type = "int"
-min = 129
-max = 256
-default = 240
-
+min = 384
+max = 384
+multiple_of = 16
+default = 384
 [derived]
-ds1 = "ds(1) + 65536 * qf(1, 1, 8, 0)"
-c128 = "channels * ((rows + 127) // 128)"
-cC = "channels + 65536 * (channels - rows % channels)"
-dsl = "ds(channels - 128)"
+K = "(channels + 127) // 128"
+M = "rows * K"
+byte_seed = "50462976"
+tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
+half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
+transpose_dst = "1614815232"
+lanes_lo = "50462976"
+lanes_hi = "117835012"
 [inputs.in0]
-shape = ["in0_d2 * ((in0_d0 * in0_d1 + 127) // 128)", 128]
-range = [-2.0, 2.0]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = [4, 128]
+shape = ["2 * K", 128]
 [inputs.beta]
-shape = [4, 128]
+shape = ["2 * K", 128]
 [inputs.crow]
-shape = [2, 128]
+shape = [3, 128]
 [inputs.epsilon]
 shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["40 + 6 * rows + (rows // 8) * (channels // 16)", 128]
+shape = ["max(32 + 2 * K, 4 * K)", 128]
+[scratch.plane]
+shape = ["channels * ((rows + 127) // 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * 2", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
@@ -84,12 +87,11 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-lut_rsqrt = "CR10"
-cC = "CR11"
+plane = "CR10"
 epsilon = "CR12"
-ds1 = "CR13"
-dsl = "CR14"
-[golden]
-tolerance = { e3 = "NX8_STEP" }
-
+half = "CR13"
+tail = "CR14"
+qf_gamma = "CR15"
+lut_rsqrt = "CR11"
+byte_seed = "LR13"
 [cases.default]
