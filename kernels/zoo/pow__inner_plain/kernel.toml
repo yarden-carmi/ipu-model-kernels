@@ -22,7 +22,6 @@ default = 1
 type = "int"
 min = 1
 default = 512
-
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
 [outputs.out0]
