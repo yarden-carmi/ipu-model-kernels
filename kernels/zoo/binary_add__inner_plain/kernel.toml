@@ -17,7 +17,7 @@ default = "add"
 [params.inner]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 513
 [params.numel]
 type = "int"
@@ -37,7 +37,7 @@ default = 513
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 513
 [params.out0_d0]
 type = "int"
@@ -52,13 +52,12 @@ default = 513
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 513
 [derived]
-width = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1 * width"
-tail = "ds(out0_d2 - (width - 1) * 128)"
-last = "width - 1"
+width = "ceil(in0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * width"
+tail = "ds(in0_d2 - (width - 1) * 128)"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
@@ -75,7 +74,5 @@ qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
-width = "CR9"
-tail = "CR10"
-last = "CR11"
+tail = "CR9"
 [cases.default]
