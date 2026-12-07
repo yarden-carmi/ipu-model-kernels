@@ -163,7 +163,7 @@ sum_done:
  LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR0 ;;
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
  {% macro output_body(chunk=0) %}
- {% if channels != 384 or chunk == 0 %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
+ {% if channels % 128 or chunk == 0 %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
   {% for i in range(2) %}
   {{ mac('LR0',loop.first) }}{% if loop.first %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% endif %}{% if loop.last %} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
    {% if not loop.last %}{{ mac('LR3') }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
@@ -178,7 +178,7 @@ sum_done:
  {% endfor %}
  {% endfor %}
   {% for i in range(2) %}
- {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if channels == 384 and chunk < 2 %} ; SET LR10 LR11{% endif %}{% endif %} ;;
+  {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if chunk < (channels // 128 - 1) %} ; SET LR10 LR11{% endif %}{% endif %} ;;
  {% endfor %}
  {% if channels % 128 %}
  BNE LR5 LR6 output_full ;;
@@ -188,11 +188,11 @@ sum_done:
  {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; B output_loop ;;
  {% else %}
- INC LR5 1 ; INC LR11 1{% if channels == 384 and chunk < 2 %} ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.gamma }}{% endif %}{% if channels != 384 %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
+ INC LR5 1 ; INC LR11 1{% if chunk < (channels // 128 - 1) %} ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.gamma }}{% endif %} ;;
  {% endif %}
  {% endmacro %}
- {% if channels == 384 %}
- {% for chunk in range(3) %}{{ output_body(chunk) }}{% endfor %}
+ {% if channels % 128 == 0 %}
+ {% for chunk in range(channels // 128) %}{{ output_body(chunk) }}{% endfor %}
  {% else %}
  output_loop:
  {{ output_body() }}
