@@ -54,8 +54,6 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op0, [1, 1, 512, 2])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    if params['broadcast'] == 'scalar':
-        return {'bias': torch.ones((params['numel'] // params['out0_d1'] * ((params['out0_d1'] + 127) // 128), 128))}
-    bias = module.op0_const0
-    return {'bias': torch.nn.functional.pad(bias, (0, -bias.shape[-1] % 128))}
+    return {}
