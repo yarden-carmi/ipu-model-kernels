@@ -94,8 +94,8 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 penultimate = "CR8"
-batch_end = "CR9"
 tail = "CR10"
+batch_end = "CR9"
 full = "CR11"
 
 [cases.default]
