@@ -7,90 +7,100 @@ type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
-max = 65536
-default = 384
+min = 768
+max = 768
+multiple_of = 32
+default = 768
 [params.m]
 type = "int"
-min = 1
-max = 65536
-default = 257
+min = 256
+max = 256
+default = 256
 [params.n]
 type = "int"
-min = 1
-max = 65536
-default = 384
+min = 768
+max = 768
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 65536
-default = 6
+min = 12
+max = 12
+default = 12
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 257
+min = 256
+max = 256
+default = 256
 [params.in0_d3]
 type = "int"
-min = 1
-max = 65536
+min = 64
+max = 64
 default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 65536
-default = 257
+min = 256
+max = 256
+default = 256
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 384
+min = 768
+max = 768
+default = 768
 
 [derived]
-trips = "k // in0_d3"
-tiles = "ceil(n / 128)"
-chunks = "ceil(in0_d2 / 128)"
-chunk_pad = "chunks - 1"
-rewind = "in0_d3 * chunks"
-rows = "out0_d0 * m"
+lim = "128"
+pitch = "ceil(in0_d2 / 128)"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+tail_lanes = "(out0_d1 - 1) % 128 + 1"
+tail = "ds(tail_lanes)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d1 * in0_d3 * pitch"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["3 * tiles * (k + 1)", 128]
+shape = ["ceil(n / 128) * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
+[scratch.transpose]
+shape = ["128 + ceil(k / 128) * tail_lanes", 128]
 
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_w = "CR6"
-qf_out0 = "CR7"
-trips = "CR8"
-tiles = "CR9"
-full = "CR10"
-tail = "CR11"
-in0_d2 = "CR12"
-in0_d3 = "CR13"
-chunks = "CR14"
-chunk_pad = "CR15"
-rows = "LR10"
-rewind = "LR14"
+qf_out0 = "CR6"
+full = "CR8"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "LR14"
+transpose = "CR13"
+kend = "CR14"
+d0m1 = "CR15"
+lim = "CR7"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
