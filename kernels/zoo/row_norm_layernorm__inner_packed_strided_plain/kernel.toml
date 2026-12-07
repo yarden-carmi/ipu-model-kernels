@@ -9,7 +9,8 @@ default = "layernorm"
 type = "int"
 min = 1
 max = 4096
-default = 384
+multiple_of = 32
+default = 512
 [params.rows]
 type = "int"
 min = 1
@@ -34,7 +35,7 @@ default = 1500
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 512
 multiple_of = 128
 [params.out0_d0]
 type = "int"
@@ -51,7 +52,7 @@ multiple_of = 4
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 512
 [derived]
 blocks = "(out0_d1 + 127) // 128"
 tail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(128)"
@@ -72,8 +73,6 @@ shape = [6, 128]
 shape = [5, 128]
 [scratch.tmp]
 shape = ["8 + 2 * channels", 128]
-[scratch.aligned]
-shape = ["out0_d0 * out0_d2 * blocks", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
 [abi]
@@ -87,11 +86,9 @@ tmp = "CR8"
 qf_in0 = "CR9"
 stride = "CR10"
 pitch = "CR12"
-aligned_end = "LR15"
 lanes4 = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
-aligned = "LR13"
 input_words = "LR14"
 [cases.default]

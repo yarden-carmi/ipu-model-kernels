@@ -31,94 +31,55 @@ ACTIVATE.QUANTIZE {{ fn }} {{ ds }} {{ fmt }} {{ base }} {{ ptr }}
 SET LR0 CR0 ; SET LR6 CR0 ;;
 {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
 SET LR0 CR0 ;;
-{# Channels separated by a complete phase period share the same lane offset. #}
+{% set oq = cr.qf_out0 ~ '.L' %}
 {% set rem = out0_d1 % 128 %}
 {% set period = 1 if rem == 0 else (2 if rem % 64 == 0 else (4 if rem % 32 == 0 else (8 if rem % 16 == 0 else (16 if rem % 8 == 0 else 32)))) %}
-{% set group_words = period * out0_d1 // 128 %}
-{% set group_out = period * blocks %}
-{% set oq = cr.qf_out0 ~ '.L' %}
-SET LR1 CR0 ; SET LR6 CR0 ; SET LR7 LR13 ;;
 DEC LR14 1 ;;
-{{ seti('LR12',[channels,period]|min) }}
-ADD LR15 LR15 LR13 ;;
-phase:
-SET LR8 LR1 ; SET LR9 LR7 ;;
-phase_channel:
-{{ seti('LR11',blocks) }}
-align_tile:
-SET LR10 CR0 ;;
-INC.MODP2 LR10 LR6 4 ;;
-BEQ LR10 CR0 aligned_cyclic ;;
-SET LR3 {{ cr.lanes4 }} ; SET LR5 {{ cr.lanes4 }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
-ADDB LRD2 LR6 ; SET LR10 LR6 ;;
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ;;
-BGE.S LR10 {{ cr.pitch }}.H align_first_done ; INC LR10 4 ;;
-align_first:
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ; ADDBI LRD2 4 ; ADDBI LRD4 4 ; BLT.S LR10 {{ cr.pitch }}.H align_first ;;
-align_first_done:
-ADDBI LRD4 4 ;;
-BEQ LR6 CR0 aligned_tile ;;
-BEQ LR8 LR14 aligned_tile ;;
-INC LR8 1 ; SET LR3 {{ cr.lanes4 }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
-DEC LR8 1 ; SET LR10 CR0 ;;
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ;;
-BGE.S LR10 LR6 aligned_tile ; INC LR10 4 ;;
-align_second:
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ; ADDBI LRD2 4 ; ADDBI LRD4 4 ; BLT.S LR10 LR6 align_second ;;
-B aligned_tile ;;
-aligned_cyclic:
-LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; SET LR10 {{ cr.pitch }}.H ;;
-BEQ LR6 CR0 aligned_cyclic_compute ;;
-BEQ LR8 LR14 aligned_cyclic_compute ;;
-INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR10 ;;
-DEC LR8 1 ;;
-aligned_cyclic_compute:
-MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
-aligned_tile:
-{% macro save_alignment(ds) %}
-SUB LR2 LR9 LR13 ; {{ store('LR2',oq,ds=ds,base=cr.out0) }} ;;
-LD.MULT R0 LR2 {{ cr.out0 }} ;;
-{{ ve('SUB',fmt=oq) }} ; {{ store('LR9',ds=ds,base='CR0') }} ;;
-{% endmacro %}
-{% if rem %}
-BEQ LR11 CR1 aligned_tail ;;
-{% endif %}
-{{ save_alignment(full) }}
-{% if rem %}
-B aligned_next ;;
-aligned_tail:
-{{ save_alignment(cr.tail ~ '.L') }}
-aligned_next:
-{% endif %}
-INC LR8 1 ; INC LR9 1 ; DEC LR11 1 ;;
-BNE LR11 CR0 align_tile ;;
-{% if group_words >= blocks %}{% for i in range(0,group_words-blocks,255) %}INC LR8 {{ [255,group_words-blocks-i]|min }} ;;{% endfor %}{% else %}DEC LR8 {{ blocks-group_words }} ;;{% endif %}
-{% for i in range(0,group_out-blocks,255) %}INC LR9 {{ [255,group_out-blocks-i]|min }} ;;{% endfor %}
-BLT.S LR9 LR15 phase_channel ;;
-ADD LR1 LR1 {{ cr.stride }}.L ; ADD LR7 LR7 {{ cr.pitch }}.L ; DEC LR12 1 ;;
-{% if rem %}
-ADD LR10 LR6 {{ cr.stride }}.H ;;
-INC.MODP2 LR6 {{ cr.stride }}.H 7 ;;
-BLT.S LR10 {{ cr.pitch }}.H phase_next ;;
-INC LR1 1 ;;
-phase_next:
-{% endif %}
-BNE LR12 CR0 phase ;;
 SET LR6 CR0 ;;
 {{ seti('LR15',8+2*channels) }}
 
 {% macro tile(tag,ds) %}
-ADD LR11 LR6 LR13 ; SET LR8 CR0 ;;
+SET LR13 LR6 ; SET LR12 CR0 ; SET LR1 CR0 ;;
+gather_phase_{{tag}}:
+SET LR11 LR13 ; ADD LR8 LR1 LR1 ;;
 INC LR8 8 ;;
-{{ seti('LR9',channels) }}
+{{ seti('LR9',channels//period) }}
 gather_channel_{{ tag }}:
-SUB LR2 LR11 LR13 ; LD.MULT R0 LR2 {{ cr.out0 }} ;;
-{{ ve(first=true,fmt=oq) }} ; LD.MULT R0 LR11 CR0 ;;
-{{ ve() }} ; {{ store('LR8',ds=ds) }} ;;
+LD.MULT R0 LR11 {{cr.in0}} ;;
+BEQ LR12 CR0 gather_aligned_{{tag}} ;;
+SET LR3 {{cr.lanes4}} ; SET LR5 {{cr.lanes4}} ; SET LR10 LR12 ;;
+ADDB LRD2 LR12 ;;
+MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ;;
+BGE.S LR10 {{cr.pitch}}.H gather_first_done_{{tag}} ; INC LR10 4 ;;
+gather_first_{{tag}}:
+MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ; ADDBI LRD2 4 ; ADDBI LRD4 4 ; BLT.S LR10 {{cr.pitch}}.H gather_first_{{tag}} ;;
+gather_first_done_{{tag}}:
+BEQ LR11 LR14 gather_save_{{tag}} ;;
+SET LR10 LR11 ;;
+INC LR10 1 ; LD.MULT R0 LR10 {{cr.in0}} ; SET LR3 {{cr.lanes4}} ; ADDBI LRD4 4 ;;
+SET LR10 CR0 ;;
+MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ;;
+BGE.S LR10 LR12 gather_save_{{tag}} ; INC LR10 4 ;;
+gather_second_{{tag}}:
+MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.RESHAPE LRD2 LRD4 4 ; INC LR10 4 ; ADDBI LRD2 4 ; ADDBI LRD4 4 ; BLT.S LR10 LR12 gather_second_{{tag}} ;;
+B gather_save_{{tag}} ;;
+gather_aligned_{{tag}}:
+{{ve(first=true,fmt=iq)}} ;;
+gather_save_{{tag}}:
+{{ store('LR8',ds=ds) }} ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 {{ ve('SUB') }} ; INC LR8 1 ; {{ store('LR8',ds=ds) }} ;;
-INC LR8 1 ; DEC LR9 1 ; ADD LR11 LR11 {{ cr.pitch }}.L ;;
+INC LR8 {{2*period-1}} ; DEC LR9 1 ;;
+{% set step = period*out0_d1//128 %}
+{% for i in range(0,step,255) %}INC LR11 {{[step-i,255]|min}} ;;{% endfor %}
 BNE LR9 CR0 gather_channel_{{ tag }} ;;
+ADD LR10 LR12 {{cr.stride}}.H ; INC.MODP2 LR12 {{cr.stride}}.H 7 ; ADD LR13 LR13 {{cr.stride}}.L ;;
+BLT.S LR10 {{cr.pitch}}.H gather_no_carry_{{tag}} ;;
+INC LR13 1 ;;
+gather_no_carry_{{tag}}:
+INC LR1 1 ;;
+{{seti('LR2',period)}}
+BLT.S LR1 LR2 gather_phase_{{tag}} ;;
 
 {# Mean across channels, independently in all 128 lanes. #}
 SET LR8 CR0 ; SET LR3 {{ cr.pitch }}.H ;;
