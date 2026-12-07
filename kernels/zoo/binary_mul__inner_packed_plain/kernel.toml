@@ -24,61 +24,70 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 8192
-
+default = 6144
 [params.in0_d0]
 type = "int"
 min = 1
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 8
+max = 2147483647
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.in0_d3]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.out0_d0]
 type = "int"
 min = 1
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 8
+max = 2147483647
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.out0_d3]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
-
 [inputs.in0]
-shape = ["rows_in", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["rows_out", 128]
+shape = ["out_rows", 128]
 
 [derived]
-rows_in = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)"
-rows_out = "out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)"
+last_row = "rows - 1"
+penultimate = "rows - 2"
 ds_full = "ds(128)"
-last = "rows_in - 1"
-penultimate = "rows_in - 2"
+# NX8 CR scalar encoding of 1/8.
+scale = "0x00017c00"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
-last = "CR7"
-penultimate = "CR8"
+last_row = "CR6"
+penultimate = "CR7"
+ds_full = "CR8"
+scale = "CR9"
 
 [cases.default]
