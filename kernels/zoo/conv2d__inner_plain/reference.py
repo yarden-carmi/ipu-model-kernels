@@ -57,20 +57,19 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     weight = module.weight.detach()
-    channels = weight.shape[0]
-    taps = weight.permute(0, 2, 1, 3).reshape(channels, -1)
-    panels = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % 128))
+    channels, cin = weight.shape[:2]
+    taps = torch.nn.functional.pad(weight.permute(0, 2, 1, 3), (0, 0, 0, (-cin) % 32))
+    panels = torch.nn.functional.pad(taps.reshape(channels, -1, 96), (0, 32))
     bias = getattr(module, "bias", None) if params["bias"] else None
     if bias is None:
         bias = weight.new_zeros(channels)
-    rows = torch.cat((bias[:, None].expand(-1, 128), panels), dim=1)
-    ow = params["out0_d3"]
-    pack = 1
-    x = torch.arange(ow, device=weight.device)
-    masks = weight.new_zeros((1 + 3 * pack, 128))
-    for kx in range(3):
-        ix = x + kx - 1
-        valid = (ix >= 0) & (ix < params["in0_d3"])
-        for item in range(pack):
-            masks[1 + kx * pack + item, item * ow:(item + 1) * ow] = valid
-    return {"weights": rows.reshape(-1, 128), "masks": masks}
+    if params["w"] == 8:
+        blocks = [bias[:, None, None].expand(-1, 1, 128)]
+        for y in range(3):
+            for p, start in enumerate(range(0, cin, 32)):
+                blocks.append(panels[:, y * ((cin + 31) // 32) + p:y * ((cin + 31) // 32) + p + 1])
+                right = weight[:, start:start + 32, y, 2, None].expand(-1, -1, 7)
+                blocks.append(torch.nn.functional.pad(right, (0, 121)))
+        return {"weights": torch.cat(blocks, dim=1).reshape(-1, 128)}
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), panels), dim=1)
+    return {"weights": rows.reshape(-1, 128)}
