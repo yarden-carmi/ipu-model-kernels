@@ -1,11 +1,10 @@
 [kernel]
-op = "binary_mul_none"
-formats = ["e1"]
-
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar"]
+default = "scalar"
 [params.const]
 type = "int"
 min = 1
@@ -14,61 +13,85 @@ default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 0
+max = 1
 default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.reciprocal]
+type = "bool"
+default = true
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 1
+max = 2147483647
+default = 2097152
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 4
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 1
-
-[derived]
-rows = "out0_d0 * ceil(out0_d1 / 128)"
-last = "rows - 1"
-mask = "ds(min(out0_d1, 128))"
-
+default = 4
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 512
 [inputs.in0]
-shape = ["in0_d0", "in0_d1"]
-range = [-2, 2]
-[inputs.operand]
-shape = [1, 128]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1"]
-
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+[derived]
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+rows = "groups * chunks"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+last = "(in0_d3 - 1) % 128 + 1"
+ds_pair = "ds(last) + ds(128) * 65536"
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
 [abi]
 in0 = "CR2"
-operand = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_operand = "CR6"
-qf_out0 = "CR7"
-rows = "CR8"
-mask = "CR9"
-last = "CR10"
-
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+groups = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+fp_base = "CR9"
+fp_top = "CR10"
+last_row = "CR14"
+penultimate = "CR15"
 [cases.default]
