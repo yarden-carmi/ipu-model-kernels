@@ -45,6 +45,15 @@ count_{{ slot }}:
 {% for p,c,s in [(5,23,5),(15,85,6),(2,1,12),(8,1,13)] %}
 {{ coefficient(p,c,s) }}
 {% endfor %}
+    LD.MULT R0 LR1 {{ cr.tmp }} ;;
+{{ imm('LR6',79) }}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ seed }} ; ACC.SUB.FIRST ;;
+floor_loop:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ seed }} ; ACC.SUB ; DEC LR6 1 ; BNE LR6 CR1 floor_loop ;;
+{{ imm('LR1',11) }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
+    SET LR11 LR12 ;;
+    INC LR11 128 ;;
     SUB LR10 LR15 CR1 ; SET LR8 {{ cr.K }} ;;
     DEC LR8 1 ;;
 {% macro tile(tag,ds) %}
@@ -65,21 +74,24 @@ count_{{ slot }}:
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR13 ;;
 {{ imm('LR14',5) }}
     SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ;;
-    {# Keep the quarter shift in R0 and pipeline coefficient loads into R1. #}
+{{ imm('LR1',11) }}
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
 {{ imm('LR1',12) }}
-    LD.MULT R0 LR1 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR7 LR14 ; ADD LR4 LR4 {{ cr.K }} ;;
-    LD.MULT R1 LR14 {{ cr.tmp }} ; INC LR7 1 ; BEQ LR10 CR0 {{ tag }}_exp_last ;;
+    LD.MULT R1 LR14 {{ cr.tmp }} ; BEQ LR10 CR0 {{ tag }}_exp_last ;;
 {% for last in [false,true] %}
 {{ tag }}_exp{% if last %}_last{% endif %}:
 {% for slot in [5,6] %}
     MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
     MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.first %} ; LD.MULT R1 LR7 {{ cr.tmp }}{% elif not last %} ; LD.MULT R1 LR14 {{ cr.tmp }}{% endif %} ;;
+    MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if not loop.last %} ; INC LR7 1 ; LD.MULT R1 LR7 {{ cr.tmp }}{% else %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
 {% endfor %}
-    {# The root format underflows directly; no separate exponent floor is needed. #}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR1 ; INC LR5 1 ; ADD LR6 LR5 LR15 ; SET LR1 LR5 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }} ; BLT.S LR5 LR10 {{ tag }}_exp{% endif %} ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ADD LR6 LR5 LR15 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }}{% endif %} ;;
+{% if not last %}
+    LD.MULT R1 LR14 {{ cr.tmp }} ; SET LR7 LR14 ; BLT.S LR5 LR10 {{ tag }}_exp ;;
+{% endif %}
 {% endfor %}
     SET LR5 CR0 ; SET LR6 LR10 ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
@@ -112,7 +124,7 @@ count_{{ slot }}:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    {# Both first-order corrections are retained; omit the product of the residuals. #}
+    MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
     MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.K }} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
 {% endmacro %}
 {% macro weights(ds,tag,output=false) %}
