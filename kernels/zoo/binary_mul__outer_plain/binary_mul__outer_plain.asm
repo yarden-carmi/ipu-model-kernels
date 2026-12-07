@@ -1,26 +1,32 @@
-{% macro row(ds, top, base, advance, limit, loop) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if advance %}; INC {{ advance }} 1 {% endif %};;
-    MULT.VE LR0 {{ base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance or 'LR1' }} {{ limit }} {{ loop }} ;;
-{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SUB LR4 LR0 CR1 ; BEQ {{ cr.last }} {{ cr.dispatch }}.L dense_select ;;
-group:
-    SET LR3 CR1 ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
-chunk:
-    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, 'LR3', cr.chunks, 'chunk') }}
-tail:
-    {{ row(cr.ds_pair ~ '.L', cr.top, cr.base, 'LR2', cr.groups, 'group') }}
-    HALT ;;
-dense_select:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    BEQ {{ cr.rows }} CR1 dense_last ;;
-dense:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR4 1 ; BLT.S LR1 {{ cr.looplimit }} dense ;;
-dense_last:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+batch:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+channel:
+    LD.MULT R0 LR5 {{ cr.in1 }} ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    BEQ {{ cr.chunks }} CR1 fast_loop ;;
+row:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    INC LR8 1 ;;
+    BEQ LR8 {{ cr.chunks }} last_chunk ;;
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B next_row ;;
+last_chunk:
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR8 CR0 ;;
+next_row:
+    INC LR1 1 ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.spatial_rows }} row ;;
+    B channel_done ;;
+fast_loop:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.spatial_rows }} fast_loop ;;
+channel_done:
+    INC.MODP2 LR4 CR1 7 ; INC LR6 1 ;;
+    BNZ LR4 no_wrap ;;
+    INC LR5 1 ;;
+no_wrap:
+    BLT.S LR6 {{ cr.channels }} channel ;;
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.batches }} batch ;;
     HALT ;;
