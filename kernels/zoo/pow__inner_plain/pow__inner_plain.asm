@@ -1,19 +1,18 @@
-{% macro square(ds) %}
-LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0;;
-MULT.RC.VS LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1;;
-{% endmacro %}
-SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0;;
-row_loop:
-SET LR3 {{ cr.chunks }};;
-DEC LR3 1;;
-BEQ LR3 CR0 tail_chunk;;
-chunk_loop:
-{{ square(cr.full) }}
-INC LR1 1 ; DEC LR3 1;;
-BNE LR3 CR0 chunk_loop;;
-tail_chunk:
-{{ square(cr.tail) }}
-INC LR1 1 ; INC LR2 1;;
-BLT.S LR2 {{ cr.in0_d0 }} row_loop;;
-HALT;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+outer:
+    SET LR3 CR0 ;;
+inner:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.cols }} full_row ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    BEQ CR0 CR0 next_row ;;
+full_row:
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+next_row:
+    INC LR1 1 ;;
+    BLT.S LR3 {{ cr.cols }} inner ;;
+    INC LR2 1 ;;
+    BLT.S LR1 {{ cr.rows }} outer ;;
+    HALT ;;
