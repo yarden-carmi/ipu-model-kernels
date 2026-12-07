@@ -1,7 +1,6 @@
 [kernel]
 op = "unary_builtin__binary_mul_row"
 formats = ["e1"]
-
 [params]
 act_s0 = { type = "str", choices = ["reciprocal"], default = "reciprocal" }
 s0_numel = { type = "int", min = 1, max = 128, default = 2 }
@@ -20,13 +19,11 @@ out0_d0 = { type = "int", min = 1, max = 16777216, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16777216, default = 1 }
 out0_d2 = { type = "int", min = 1, max = 16777216, default = 512 }
 out0_d3 = { type = "int", min = 1, max = 128, default = 2 }
-
 [derived]
 rows = "out0_d0 * out0_d1 * out0_d2"
 bound = "rows - 3"
 mask = "ds(out0_d3)"
 minus_one = "-1"
-
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2, 2]
@@ -39,7 +36,6 @@ shape = [5, 128]
 shape = [1, 128]
 [outputs.out0]
 shape = ["rows", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -52,5 +48,4 @@ qf_out0 = "CR9"
 mask = "CR10"
 bound = "CR11"
 minus_one = "CR12"
-
 [cases.default]

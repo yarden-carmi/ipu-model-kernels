@@ -1,10 +1,9 @@
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
     LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ;;
     LD.LUT 1 {{ cr.lut_reciprocal }} LR1 ; INC LR1 1 ;;
     LD.LUT 2 {{ cr.lut_reciprocal }} LR1 ; INC LR1 1 ;;
     LD.LUT 3 {{ cr.lut_reciprocal }} LR1 ; INC LR1 1 ;;
-    LD.LUT 4 {{ cr.lut_reciprocal }} LR1 ; INC LR1 1 ; SET LR3 {{ cr.minus_one }} ;;
-    LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    LD.LUT 4 {{ cr.lut_reciprocal }} LR1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; SET LR3 {{ cr.minus_one }} ;;
     ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.mask }}.L {{ cr.qf_in1 }}.L {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
