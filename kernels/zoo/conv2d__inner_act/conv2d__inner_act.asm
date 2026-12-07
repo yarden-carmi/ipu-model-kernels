@@ -5,7 +5,10 @@
 {% set ic = (in0_d3 + 127) // 128 %}
 {% set oc = (out0_d3 + 127) // 128 %}
 {% set work = (stride*out0_d3 + 127) // 128 %}
-{% set stage = stride == 2 or in0_d3 % 128 != 0 or kw-1-padding > 3 %}
+{# Read complete chunks in place. A positive horizontal tap on a partial
+   chunk can reach physical padding, which is not a valid input pixel;
+   clear that tail with the input-width DS before shifting the window. #}
+{% set stage = stride == 2 or (in0_d3 % 128 != 0 and kw - 1 > padding) %}
 {% set decimate = stride == 2 and work == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
