@@ -60,7 +60,7 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d2", "out0_d3", 128]
 
 [derived]
-input_image = "h * w"
+input_image = "in0_d2 * in0_d3"
 vertical_step = "2 * w"
 valid = "ds(out0_d1)"
 weight = "19 * 65536 + 123 * 256"
