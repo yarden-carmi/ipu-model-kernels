@@ -81,7 +81,7 @@ max = 128
 default = 28
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "in0_d2", "tiles", 128]
-range = [0.0, 1.0]
+range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d1", "out0_d0", "out0_d2", 128]
 [scratch.window]
