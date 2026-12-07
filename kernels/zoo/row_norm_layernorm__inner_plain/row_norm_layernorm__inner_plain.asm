@@ -83,7 +83,7 @@ sum_done:
  {{ average() }}
  {% if channels == 384 %}
  {# Keep the mean pieces in the cyclic bank as soon as each is encoded. #}
- ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; DEC LR7 1 ; SET LR5 LR2 ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; DEC LR7 1 ; SET LR5 LR2 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
  {% else %}
  {{ save(27,3) }}
@@ -95,7 +95,6 @@ sum_done:
  {% endif %}
  {% endif %}
  {% if channels == 384 %}{% for chunk in range(3) %}
- {% if loop.first %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
  {{ scalar(first=true,fmt=iq) }} ; INC LR7 2 ;;
  {% for slot in slots[:1] %}
  MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
