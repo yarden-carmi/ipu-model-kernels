@@ -313,12 +313,13 @@ pair_cube_coeff:
 single_start:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 {{ cr.M }} ;;
     INC LR3 11 ; DEC LR9 12 ; SET LR5 CR0 ;;
-    DEC LR9 4 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+    INC LR7 64 ;;
 unpack_loop:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 CR0 ;;
-    DEC LR6 32 ;;
-{% for i in range(4) %}
-    MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; INC LR6 32 ;{% if loop.last %} INC LR5 4 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+{% for index in ['LR6', 'LR7'] %}
+    MULT.RC.VE {{ index }} CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ;{% if loop.last %} INC LR5 2 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
 {% endfor %}
     SET LR2 CR0 ;;
     INC LR2 12 ; SET LR6 CR0 ;;
