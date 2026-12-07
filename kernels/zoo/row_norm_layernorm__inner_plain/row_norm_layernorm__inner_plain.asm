@@ -5,6 +5,24 @@
 {% set pipelined = channels == 384 or channels == 768 %}
 {% set chunks = (channels + 127) // 128 %}
 {% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and (rows <= 128 or rows == 256) and channels % 128 == 0 %}
+{% macro gather_chunk(chunk) %}
+ {% set count = [128, channels - 128 * chunk] | min %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ SET LR3 CR0 ; SET LR10 CR0 ;;
+ LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {% if count > 1 %}
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR4 LR4 LR14 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {% if count > 2 %}
+ INC LR10 {{ count - 2 }} ;;
+ gather_channel_{{ chunk }}:
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR4 LR4 LR14 ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADDBI LRD2 1 ; DEC LR10 1 ; BLT.S CR1 LR10 gather_channel_{{ chunk }} ;;
+ {% endif %}
+ ADDBI LRD2 1 ;;
+ {% endif %}
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
+ ADD LR4 LR4 LR14 ; ACTIVATE.QUANTIZE identity {{ full if count == 128 else tail }} {{ iq }} {{ cr.out0 }} LR9 ;;
+ INC LR9 1 ;;
+{% endmacro %}
 {% macro at(reg,n) %}
  SET {{ reg }} CR0 ;;
  {% if n %}INC {{ reg }} {{ n }} ;;{% endif %}
@@ -72,12 +90,12 @@
   {% if pipelined %}INC LR13 27 ;;{% endif %}
 row_loop:
  ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
- DEC LR6 1 ;;
+ {% if channels % 128 %}DEC LR6 1 ;;{% endif %}
  {% if channels % 128 %}
  BEQ LR5 LR6 sum_first_tail ;;
  {% endif %}
  {% set mean_scale = 'CR1' %}
- MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR0 {{ full }}{% if channels > 128 %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
+ MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR0 {{ full }}{% if channels % 128 == 0 %} ; DEC LR6 1{% endif %}{% if channels > 128 %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
   {# Reserve the last chunk for the final reduction, even when it is full. #}
   {% if channels > 256 %}
   {% if channels == 384 %}
@@ -287,6 +305,7 @@ sum_done:
  ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
  HALT ;;
+{% if false %}
 tile_check:
  {# LR13 is the first input row in this tile. #}
  SET LR9 {{ cr.K }} ;;
@@ -371,7 +390,8 @@ blocked_unpack:
   {{ next_tile() }}
 blocked_done:
   {% endif %}
-  HALT ;;
+ HALT ;;
+{% endif %}
 blocked_next_rows:
   DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; B blocked_unpack ;;
 {% else %}
