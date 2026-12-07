@@ -1,20 +1,22 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
-{% macro tap(index, first=false) %}
-    MULT.RC.VE {{ index }} CR1 0 LR5 {{ full }} {{ q }} ; ACC.MAX{% if first %}.FIRST{% endif %}
+{% macro tap(index, first=false, shifted=false) %}
+    MULT.RC.VE {{ index }} CR1 0 {{ 'LR10' if shifted else 'LR5' }} {{ full }} {{ q }} ; ACC.MAX{% if first %}.FIRST{% endif %}
 {%- endmacro %}
 {% macro pool(tile) %}
     {{ tap('LR5', true) }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR7 ; INC LR1 1 ;;
-    {{ tap('LR6') }} ;;
+    {{ tap('LR6', shifted=true) }} ;;
     {{ tap('LR7') }} ;;
-    {{ tap('LR8') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.window }} {{ 'LR5' if tile == 0 else 'LR6' }}{% if tile + 1 < tiles %} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1{% else %} ; INC LR2 1{% endif %} ;;
+    {{ tap('LR8', shifted=true) }} ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.{{ 'L' if tile + 1 == tiles else 'H' }} {{ q }} {{ cr.window }} {{ 'LR5' if tile == 0 else 'LR6' }}{% if tile + 1 < tiles %} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1{% else %} ; INC LR2 1{% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR1 ; SET LR7 CR0 ;;
     SET LR8 CR0 ; SET LR9 CR1 ; INC LR1 {{ tiles }} ;;
+    SET LR10 CR0 ;;
     INC LR7 128 ; INC LR8 129 ; INC LR9 1 ;;
-    DEC LR0 1 ; DEC LR1 1 ; DEC LR2 1 ;;
+    DEC LR0 1 ; DEC LR1 1 ; DEC LR10 1 ;;
+    DEC LR2 1 ;;
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ;;
 row:
 {% for tile in range(tiles) %}
