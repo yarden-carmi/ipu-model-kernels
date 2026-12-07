@@ -9,22 +9,16 @@
 {% endif %}
 {% endmacro %}
 {% set slots = ['LR0', 'LR3', 'LR10', 'LR11'] %}
-{% macro pack(k) %}
-    MULT.RC.VE {{ slots[k] }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if k %}; ADDBI LRD6 8 {% endif %} ;;
-{% endmacro %}
-{% macro stage() %}
-    SET LR6 {{ cr.consecutive }} ; SET LR7 LR15 ;;
+{# Reuse four cyclic input rows for all four strips. Each strip's final
+   reshape forwards directly to its scratch store. #}
+{% macro stage(strip) %}
+    SET LR6 {{ cr.consecutive }} ; SET LR7 LR15 {% if strip %}; ADDBI LRD4 8 {% endif %} ;;
 {% for g in range(4) %}
-{% if g %}
-    ADDBI LRD6 8 ;;
-{% endif %}
 {% for k in range(4) %}
-    {{ pack(k) }}
+    MULT.RC.VE {{ slots[k] }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if g or k %}; ADDBI LRD6 8 {% endif %}{% if g and not k %}; ADDBI LRD4 8 {% endif %}{% if g == 3 and k == 3 %}; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tile }} LR8 {% endif %} ;;
 {% endfor %}
-    ADDBI LRD4 8 ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tile }} LR8 ;;
-    INC LR8 1 ;;
+    INC LR8 1 {% if strip == 3 %}; INC LR1 1 ; BLT.S LR1 LR9 source_row {% endif %} ;;
 {% endmacro %}
 
 {% macro phase(p) %}
@@ -54,7 +48,9 @@ feature{{ p }}:
     BLT.S LR11 LR13 phase{{ p }} ;;
 {% endmacro %}
 
+    {# The fused backedge compares the source pointer before INC. #}
     INC LR14 3 ; SET LR9 {{ cr.quarter }}.L ;;
+    DEC LR9 1 ;;
 chunk:
     SET LR8 CR0 ; SET LR3 CR0 ;;
     INC LR3 128 ;;
@@ -68,10 +64,8 @@ source_row:
     ADD LR12 LR12 {{ cr.quarter }}.L ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} {{ slots[k] }} ;;
 {% endfor %}
 {% for strip in range(4) %}
-    {{ stage() }}
+    {{ stage(strip) }}
 {% endfor %}
-    INC LR1 1 ;;
-    BLT.S LR1 LR9 source_row ;;
 {% for p in range(0, [32, in0_d1] | min, 4) %}
     {{ phase(p) }}
 {% endfor %}
@@ -80,15 +74,7 @@ source_row:
 {% for i in range(3) %}
     ADD LR1 LR1 {{ cr.quarter }}.L ;;
 {% endfor %}
-    ADD LR9 LR1 {{ cr.quarter }}.L ; B chunk ;;
+    ADD LR9 LR1 {{ cr.quarter }}.L ;;
+    DEC LR9 1 ; B chunk ;;
 finish:
-{% if out0_d1 % 256 %}
-    SET LR11 LR13 ; SET LR6 LR13 ;;
-    {{ step('LR6', (255 - (out0_d1 - 1) % 256) * (out0_d2 // 128) - 1) }}
-pad:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
-    INC LR11 1 ;;
-    BLE.S LR11 LR6 pad ;;
-{% endif %}
     HALT ;;
