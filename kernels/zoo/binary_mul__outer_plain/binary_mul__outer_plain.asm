@@ -1,18 +1,26 @@
-{% macro row(ds, top, base, advance, limit, loop) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 {% if advance %}; INC {{ advance }} 1 {% endif %};;
-    MULT.VE LR0 {{ base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance or 'LR1' }} {{ limit }} {{ loop }} ;;
+{% macro block(i) %}
+    LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR3 1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.valid if i == (inner + 127)//128 - 1 else cr.full) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; INC LR4 1 ;;
 {% endmacro %}
+{% if inner <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SUB LR4 LR0 CR1 ; BEQ {{ cr.last }} {{ cr.dispatch }}.L dense ;;
-group:
-    SET LR3 CR1 ;;
-    BEQ LR3 {{ cr.chunks }} tail ;;
-chunk:
-    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, 'LR3', cr.chunks, 'chunk') }}
-tail:
-    {{ row(cr.ds_pair ~ '.L', cr.attention_top, cr.attention_base, 'LR2', cr.groups, 'group') }}
+    SUB LR4 LR0 CR1 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% if in0_d2 * in0_d3 > 1 %}
+single_loop:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; INC LR4 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR2 {{ cr.prefetch_end }} single_loop ;;
+{% endif %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
     HALT ;;
-dense:
-    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, '', cr.rows, 'dense') }}
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SUB LR4 LR0 CR1 ;;
+spatial:
+    SUB LR3 LR0 CR1 ;;
+{% for i in range((inner + 127)//128) %}
+    {{ block(i) }}
+{% endfor %}
+    INC LR2 1 ; BLT.S LR2 {{ cr.spatial_end }} spatial ;;
     HALT ;;
+{% endif %}

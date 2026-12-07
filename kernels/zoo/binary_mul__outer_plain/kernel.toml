@@ -1,96 +1,49 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.in0_d0]
+[params.inner]
 type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
+default = 96
+[params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 18816
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 14
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[inputs.in0]
-shape = ["rows", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+default = 14
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-rows = "groups * chunks"
-looplimit = "rows - 1"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-dispatch = "128 + 0x128 * 65536"
-attention_top = "0x43017c00 + 53"
-attention_base = "attention_top - 11585"
+blocks = "(inner + 127) // 128"
+spatial_end = "in0_d2 * in0_d3 - 1"
+prefetch_end = "in0_d2 * in0_d3 - 2"
+valid = "ds((inner - 1) % 128 + 1)"
+full = "ds(128)"
+[inputs.in0]
+shape = ["in0_d2 * in0_d3 * blocks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["in0_d2 * in0_d3 * blocks", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-looplimit = "CR9"
-attention_base = "CR11"
-last = "CR12"
-dispatch = "CR13"
-rows = "CR14"
-attention_top = "CR15"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+spatial_end = "CR8"
+valid = "CR9"
+full = "CR10"
+prefetch_end = "CR11"
 [cases.default]
