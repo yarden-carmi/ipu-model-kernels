@@ -65,10 +65,12 @@
  SET LR5 LR2 ; SET LR9 LR15 ;;
 {% endmacro %}
 {% macro store(ds) %}
- ADD LR1 LR5 LR5 ;; ADD LR1 LR1 {{ cr.K }} ;;
+ ADD LR1 LR5 LR5 ;; ADD LR1 LR1 LR5 ;; ADD LR1 LR1 {{ cr.K }} ;;
  ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;;
  ADD LR1 LR1 {{ cr.K }} ;; INC LR1 65 ;;
  ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR1 ;;
+ LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR1 ;;
 {% endmacro %}
@@ -445,39 +447,39 @@ transpose_next:
   SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
   SET LR8 CR0 ;;
   SET LR5 CR0 ; SET LR10 {{ cr.K }} ; SET LR11 CR0 ;;
-  ADD LR10 LR10 LR10 ;;
+  ADD LR10 LR10 LR10 ;; ADD LR10 LR10 {{ cr.K }} ;;
   INC LR11 {{ out0_d1 if out0_d1 <= 128 else 128 }} ;;
   {% if out0_d1 > 128 %}{% for i in range(out0_d1 // 128 - 1) %}INC LR11 128 ;;{% endfor %}{% if out0_d1 % 128 %}INC LR11 {{ out0_d1 % 128 }} ;;{% endif %}{% endif %}
   SET LR12 {{ cr.channels }} ;;
   SET LR13 CR0 ;; INC LR13 128 ;;
  packed_group:
-  SET LR9 LR3 ;; INC LR9 2 ;;
+  SET LR9 LR3 ;; INC LR9 1 ;;
   SET LR2 CR0 ; SET LR6 CR0 ;;
-  ADD LR1 LR4 LR4 ;; ADD LR1 LR1 LR10 ;;
-  ADD LR1 LR1 LR10 ;; INC LR1 65 ;;
+  ADD LR1 LR4 LR4 ;; ADD LR1 LR1 LR4 ;; ADD LR1 LR1 {{ cr.K }} ;;
+  ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; INC LR1 65 ;;
  packed_block:
-  MULT.VE LR8 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+  MULT.VE LR8 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  packed_lane:
-  LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  MULT.EE LR5 CR1 0 LR8 {{ full }} {{ q }} ; AGG.SUM LR6 {{ tail }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
   MULT.EE LR5 CR1 0 LR8 {{ full }} {{ q }} ; AGG.SUM LR6 {{ tail }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
   MULT.EE LR5 CR1 0 LR8 {{ full }} {{ q }} ; AGG.SUM LR6 {{ tail }} ; ADD LR1 LR1 LR10 ; INC LR2 1 ;;
-  DEC LR1 1 ; INC LR6 1 ; BNE LR2 LR11 packed_check_block ;;
+  DEC LR1 2 ; INC LR6 1 ; BNE LR2 LR11 packed_check_block ;;
   INC LR3 1 ; INC LR5 1 ; SET LR2 CR0 ;;
   {% if channels > 128 %}
   BNE LR5 LR13 packed_no_chunk ;;
   SET LR5 CR0 ; INC LR4 1 ;;
  packed_no_chunk:
   {% endif %}
-  ADD LR1 LR4 LR4 ;; ADD LR1 LR1 LR10 ;;
-  ADD LR1 LR1 LR10 ;; INC LR1 65 ;;
+  ADD LR1 LR4 LR4 ;; ADD LR1 LR1 LR4 ;; ADD LR1 LR1 {{ cr.K }} ;;
+  ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; INC LR1 65 ;;
   BEQ LR3 LR9 packed_finish_group ;;
   BEQ LR3 LR12 packed_finish_group ;;
  packed_check_block:
-  BLT.S LR6 LR13 packed_lane ;;
-  ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; SET LR6 CR0 ;;
+  LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR6 LR13 packed_lane ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; SET LR6 CR0 ;;
   INC LR0 1 ; B packed_block ;;
  packed_finish_group:
-  ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
   INC LR0 1 ;;
   BLT.S LR3 LR12 packed_group ;;
   HALT ;;
