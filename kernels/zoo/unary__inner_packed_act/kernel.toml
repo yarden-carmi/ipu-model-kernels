@@ -50,11 +50,13 @@ max = 128
 default = 64
 
 [derived]
-in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / (1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3)))))) * ceil(in0_d3 * (1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3))))) / 128)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))))) * ceil(out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3))))) / 128)"
+in_rows = "in0_d0 * in0_d1 * 2 * ceil(in0_d2 * in0_d3 / 256)"
+out_rows = "out0_d0 * out0_d1 * 2 * ceil(out0_d2 * out0_d3 / 256)"
 active = "ds(128) + 65536 * ds(128)"
-out_ds = "ds(128) + 65536 * ds((out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3))))) - 1) % 128 + 1)"
-plane_limit = "out0_d0 * out0_d1 * out0_d3 - 1"
+tail = "ds(out0_d2 * out0_d3 % 128) + 65536 * ds(0)"
+full_limit = "max(0, out0_d2 * out0_d3 // 128 - 1)"
+plane_limit = "out0_d0 * out0_d1 - 1"
+plane_loop = "max(0, out0_d0 * out0_d1 - 2)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -67,7 +69,9 @@ out0 = "CR3"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-out_ds = "CR8"
-plane_limit = "CR9"
+tail = "CR8"
+full_limit = "CR9"
+plane_limit = "CR10"
+plane_loop = "CR11"
 out_rows = "LR9"
 [cases.default]
