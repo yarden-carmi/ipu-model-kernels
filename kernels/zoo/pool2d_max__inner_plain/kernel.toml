@@ -80,16 +80,17 @@ min = 1
 max = 128
 default = 28
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "tiles", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / pack)", "tiles", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d3 / 2)", "ceil(2 * out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
 [scratch.window]
 shape = ["tiles", 128]
 [scratch.compact]
 shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 [derived]
 tiles = "ceil(in0_d3 / 128)"
+pack = "1"
 full = "ds(128, 1, 1, 2)"
 tail = "halves(ds((in0_d3 - 1) % 128 + 1), ds(128))"
 plane_rows = "2 * ceil(out0_d2 * out0_d3 / 256)"
@@ -98,6 +99,7 @@ index_lo = "out0_d3"
 index_hi = "117835012"
 pack_info = "halves(out0_d3, ds((out0_d2 - 1) % 128 + 1))"
 last = "out0_d0 * out0_d1 * out0_d2 - 1"
+penultimate = "max(0, out0_d0 * out0_d1 * out0_d2 - 2)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -108,7 +110,7 @@ tail = "CR7"
 compact = "CR8"
 pack_info = "CR9"
 index_lo = "CR10"
-index_hi = "CR11"
+penultimate = "CR11"
 out0_d2 = "CR12"
 valid = "CR13"
 qf_in0 = "CR14"

@@ -1,4 +1,5 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
+{% set packed = false %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% macro tap(index, first=false, shifted=false) %}
@@ -12,13 +13,23 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR1 ; SET LR7 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR1 ; INC LR1 {{ tiles }} ;;
+    SET LR8 CR0 ; SET LR9 CR1 {% if not packed %}; INC LR1 {{ tiles }}{% endif %} ;;
     SET LR10 CR0 ;;
-    INC LR7 128 ; INC LR8 129 ; INC LR9 1 ;;
+    INC LR7 {{ in0_d3 if packed else 128 }} ; INC LR8 {{ in0_d3 + 1 if packed else 129 }} ; INC LR9 1 ;;
     DEC LR0 1 ; DEC LR1 1 ; DEC LR10 1 ;;
     DEC LR2 1 ;;
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ;;
+{% if out0_d0 * out0_d1 * out0_d2 > 1 %}
 row:
+{% for tile in range(tiles) %}
+    {{ pool(tile) }}
+{% endfor %}
+    LD.MULT R0 LR5 {{ cr.window }} {% if not packed %}; INC LR0 {{ tiles }} ; INC LR1 {{ tiles }}{% endif %} ;;
+{% if tiles == 2 %}
+    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off LR5 ; LD.MULT R0 LR6 {{ cr.window }} ;;
+{% endif %}
+    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ; BLT.S LR2 {{ cr.penultimate }} row ;;
+{% endif %}
 {% for tile in range(tiles) %}
     {{ pool(tile) }}
 {% endfor %}
@@ -26,8 +37,8 @@ row:
 {% if tiles == 2 %}
     MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off LR5 ; LD.MULT R0 LR6 {{ cr.window }} ;;
 {% endif %}
-    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; ACTIVATE.QUANTIZE identity {{ cr.valid }}.L {{ q }} {{ cr.compact }} LR2 ; BGE.S LR2 {{ cr.last }} repack ;;
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ; BEQ LR5 LR5 row ;;
+    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    HALT ;;
 
 {# Copy only live lanes from each compact pooled row. Split spans where a
    physical output row ends, and flush/pad at each channel boundary. #}
