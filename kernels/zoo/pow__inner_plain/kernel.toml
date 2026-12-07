@@ -1,6 +1,6 @@
 [kernel]
-op = "magnitude_square"
-formats = ["e3"]
+op = "self_product"
+formats = ["e2", "e3"]
 
 [params.numel]
 type = "int"
@@ -11,17 +11,14 @@ default = 512
 type = "int"
 min = 1
 default = 1
-
 [params.in0_d1]
 type = "int"
 min = 1
 default = 512
-
 [params.out0_d0]
 type = "int"
 min = 1
 default = 1
-
 [params.out0_d1]
 type = "int"
 min = 1
@@ -29,25 +26,20 @@ default = 512
 
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
-range = [-1, 1]
 
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
 
 [derived]
 rows = "in0_d0 * ceil(in0_d1 / 128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
-cols = "ceil(in0_d1 / 128)"
-full = "ds(128)"
+last = "ds((out0_d1 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 rows = "CR4"
-cols = "CR5"
-tail = "CR6"
-full = "CR7"
-qf_in0 = "CR8"
-qf_out0 = "CR9"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+last = "CR7"
 
 [cases.default]
