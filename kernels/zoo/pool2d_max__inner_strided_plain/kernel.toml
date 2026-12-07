@@ -1,0 +1,109 @@
+[kernel]
+op = "pool2d"
+formats = ["e3"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.h]
+type = "int"
+min = 9
+max = 4096
+default = 224
+[params.w]
+type = "int"
+min = 9
+max = 256
+default = 224
+[params.k]
+type = "int"
+min = 2
+max = 9
+default = 9
+[params.kind]
+type = "str"
+choices = ["max"]
+default = "max"
+[params.padding]
+type = "int"
+min = 0
+max = 4
+default = 4
+[params.stride]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 65
+[params.in0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 28
+[params.in0_d3]
+type = "int"
+min = 16
+max = 128
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+max = 256
+default = 224
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
+[scratch.vertical]
+shape = ["channels * out0_d1 * segments", 128]
+
+[derived]
+segments = "w // in0_d3"
+interior_end = "min(out0_d1, h + padding - k + 1)"
+rows = "channels * out0_d1"
+valid = "ds(in0_d3)"
+full = "ds(128)"
+tail = "ds(1 + (out0_d2 - 1) % 128)"
+one = "ds(1)"
+segment_last = "in0_d3 - 1"
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+vertical = "CR4"
+segments = "CR5"
+interior_end = "CR6"
+rows = "CR7"
+valid = "CR8"
+full = "CR9"
+tail = "CR10"
+one = "CR11"
+in0_d3 = "CR12"
+segment_last = "CR13"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+channels = "LR13"
+
+[cases.default]
