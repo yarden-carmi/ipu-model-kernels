@@ -110,10 +110,9 @@
 {% endmacro %}
 
 {% macro sample(delta) %}
- SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ;;
+ SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ; INC LR1 1 ;;
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
- INC LR1 1 ;;
 {% endmacro %}
 
 {% macro packed_group(ky, spill) %}
@@ -223,6 +222,7 @@
  INC LR12 1 ;;
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
+ DEC LR1 1 ;;
  gather:
  SET LR10 CR0 ;;
  INC LR10 1 ;;
