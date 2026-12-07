@@ -4,8 +4,8 @@ formats = ["e2"]
 [params]
 b = {type="int", min=1, max=512, default=8}
 k = {type="int", choices=[64], default=64}
-m = {type="int", choices=[512], default=512}
-n = {type="int", choices=[512], default=512}
+m = {type="int", min=1, max=2048, default=512}
+n = {type="int", min=1, max=2048, default=512}
 in0_d0 = {type="int", min=1, max=2, default=2}
 in0_d1 = {type="int", min=1, max=2048, default=512}
 in0_d2 = {type="int", min=1, max=65536, default=256}
