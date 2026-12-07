@@ -1,12 +1,14 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    DEC LR1 1 ; SET LR4 CR0 ;;
-    DEC LR4 1 ;;
-plane:
-    SET LR2 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR4 1 ; BEQ {{ cr.full }} CR0 tail ;;
-full:
-    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR4 1 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.full_limit }} full ;;
+{% macro row(ds, advance, limit, target) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; INC {{ advance }} 1 ;;
+    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S {{ advance }} {{ limit }} {{ target }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SUB LR4 LR0 CR1 ;;
+group:
+    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 tail ;;
+chunk:
+    {{ row(cr.ds_pair ~ '.H', 'LR3', cr.chunks, 'chunk') }}
 tail:
-    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.plane_limit }} plane ;;
+    {{ row(cr.ds_pair ~ '.L', 'LR2', cr.groups, 'group') }}
     HALT ;;
