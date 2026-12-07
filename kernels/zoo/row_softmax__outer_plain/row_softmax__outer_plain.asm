@@ -42,7 +42,8 @@ count_{{ slot }}:
 {{ imm('LR1',7) }}
 {{ clear() }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ seed }} {{ cr.tmp }} LR1 ;;
-{% for p,c,s in [(5,23,5),(15,85,6),(2,1,12),(8,1,13)] %}
+{# Slot 13 offsets the reciprocal refinement; a larger offset rounds small-row outputs upward. #}
+{% for p,c,s in [(5,23,5),(15,85,6),(2,1,12),(9,1,13)] %}
 {{ coefficient(p,c,s) }}
 {% endfor %}
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
