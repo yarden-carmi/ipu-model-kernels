@@ -1,99 +1,67 @@
 [kernel]
-op = "binary_mul_col"
-formats = ["e1", "e2"]
+op = "binary_mul_none"
+formats = ["e1"]
+
 [params.broadcast]
 type = "str"
-choices = ["col"]
-default = "col"
+choices = ["none"]
+default = "none"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+default = 0
+[params.numel]
+type = "int"
+min = 1
+default = 1
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-min = 1
-default = 240
-[params.numel]
-type = "int"
-min = 1
-default = 47040
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 240
-[params.in0_d2]
-type = "int"
-min = 1
-default = 14
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-default = 240
-[params.in1_d2]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d3]
-type = "int"
-min = 1
-max = 1
 default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 240
-[params.out0_d2]
-type = "int"
-min = 1
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
-[inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
-range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["(in1_d1 + 127) // 128", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+default = 1
+
 [derived]
-active = "ds(in0_d3)"
-channels = "in0_d1 - 1"
-height = "in0_d2 - 1"
-penultimate = "in0_d2 - 2"
+rows = "in0_d0 * ((in0_d1 + 127) // 128)"
+pitch = "(in0_d1 + 127) // 128"
+last = "rows - 1"
+full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.weight]
+shape = [1, 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+weight = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-active = "CR8"
-channels = "CR9"
-height = "CR10"
-penultimate = "CR11"
+qf_out0 = "CR6"
+full = "CR7"
+tail = "CR8"
+last = "CR9"
+pitch = "CR10"
 [cases.default]
