@@ -47,9 +47,9 @@ default = 197
 [derived]
 K = "ceil(in0_d2 / 128)"
 # Chunk count in the low half, row stride HK = d1 * K in the high half.
-KP = "K + K * 65536"
+KP = "K + in0_d1 * K * 65536"
 # Step from one batch block's first column to the next: (n - 1) * d1 * K rows.
-rg = "(n - 1) * K"
+rg = "(n - 1) * in0_d1 * K"
 M = "in0_d0 * in0_d1 * n * K"
 full = "344 * 65536 + ds(128)"
 tail = "ds(in0_d2 - (K - 1) * 128)"
