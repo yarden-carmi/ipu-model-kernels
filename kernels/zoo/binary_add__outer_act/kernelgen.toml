@@ -7,12 +7,9 @@ lanes = 1
 rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
-[prefer.in0]
+[layout.in1]
 lanes = 1
 rows = [0, 2, 3]
-[layout.in1]
-lanes = 3
-rows = [0, 1, 2]
 [view.in1]
 kind = "whole"
 [layout.out0]
