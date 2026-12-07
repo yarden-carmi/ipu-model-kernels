@@ -58,49 +58,23 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
-    cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
-    bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None, None, None]
+    conv = getattr(module, "op0_weight", getattr(module, "weight", None))
+    weight = conv.detach().double()
+    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+    bias = weight.new_zeros(weight.shape[0]) if bias is None else bias.double()
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+        weight = weight * scale[:, None, None, None]
+
     co, ci, kh, kw = weight.shape
     blocks = (co + 127) // 128
-    panel = (ci + 15) // 16 * 16
-    padded = weight.new_zeros((blocks * 128, ci, kh, kw))
-    padded[:co] = weight
-    raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
-    raw[:, 0] = torch.nn.functional.pad(bias.reshape(-1), (0, blocks * 128 - co)).view(blocks, 128)
-    raw[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
-    _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
+    weight = torch.cat((weight, weight.new_zeros((blocks * 128 - co, ci, kh, kw))))
+    bias = torch.nn.functional.pad(bias, (0, blocks * 128 - co))
+    taps = weight.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
+    rows = torch.cat((bias.reshape(blocks, 1, 128), taps.reshape(blocks, -1, 128)), dim=1)
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent.double() - 6)
-    high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
-    precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
-    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
-        taps = weight.new_zeros((3, 3, cout, 64))
-        ni, no = cin // groups, cout // groups
-        for g in range(groups):
-            out = slice(g * no, (g + 1) * no)
-            chans = slice(g * ni, (g + 1) * ni)
-            taps[:, :, out, chans] = weight[out].permute(2, 3, 0, 1)
-        bias = torch.nn.functional.pad(bias, (0, 128 - cout))[None]
-        def digit(rows):
-            _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(exponent.double() - 7)
-            high = (rows / step).round().clamp(-127, 127) * step
-            narrow = (rows / (step / 2)).round().clamp(-127, 127) * (step / 2)
-            return torch.where(((rows - narrow)**2).sum(-1, keepdim=True) < ((rows - high)**2).sum(-1, keepdim=True), narrow, high)
-        high_bias = digit(bias)
-        pairs = [((0, 1), (2, 1)), ((1, 0), (1, 2)), ((0, 2), (2, 0)), ((0, 0), (2, 2))]
-        rows = []
-        for i, (a, b) in enumerate(pairs):
-            raw = torch.cat((taps[a], taps[b]), -1)
-            high = digit(raw)
-            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 3 else high)
-        center = taps[1, 1]
-        high = digit(center)
-        rows.append(torch.cat((high, 64 * (center - high)), -1))
-        precise = torch.cat((high_bias, bias - high_bias, *rows, bias * 0, precise))
-    return {'weights': torch.cat((precise, precise.new_zeros((1, 128))))}
+    high = (rows / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
+    return {"weights": torch.cat((digits, digits.new_zeros((1, 128))))}
