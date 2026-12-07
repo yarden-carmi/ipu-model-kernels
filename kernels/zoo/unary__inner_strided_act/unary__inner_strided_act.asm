@@ -1,68 +1,84 @@
 {% set nc = (out0_d2 + 127) // 128 %}
-# Route four pixels from each of two channels in one reshape. In each
-# quad row, the two stride selectors encode the pixel and the other bits
-# encode 32 consecutive channels.
-{% macro peel(parity, channels, half) %}
-{% set groups = (channels+31)//32 %}
-{% for g in range(groups) %}
-{% set pairs = [16, channels//2-16*g]|min %}
-    SET LR4 {{ cr.quad_lo }} ; SET LR5 {{ cr.quad_hi }}{% if g == 0 %} ; SET LR6 CR{{ parity }} ; LD.MULT R0 LR6 {{ cr.pairs }}{% endif %} ;;
-{% if pairs < 16 %}
-    MULT.VE LR0 CR0 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.ADD.FIRST ;;
+# Exchange one bit of the channel row index with the low pixel lane bit
+# per pass. The selected pixel bit replaces the channel bit in the row
+# index, while the channel bit is appended at the top of the lane index.
+{% macro mult(reg, first=false, last=false) -%}
+MULT.VE LR{{ reg }} {{ cr.up if first else cr.down if last else 'CR1' }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 ~ '.L' if first else cr.up ~ '.H' }}
+{%- endmacro %}
+
+{% macro transpose(tag, width, ds) %}
+    SET LR6 CR0 ; SET LR2 LR12 ; ADD LR3 LR12 {{ cr.in_step }}.L ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    SET LR5 CR1 ; SET LR4 CR0 ; INC LR6 {{width//2-1}} ;;
+first_{{tag}}:
+    {{ mult(0, first=true) }} ; ACC.STRIDE 16 on off LR0 ; LD.MULT R1 LR3 {{ cr.in0 }} ;;
+    {{ mult(1, first=true) }} ; ACC.STRIDE 16 on off LR8 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.L {{ cr.up }}.H {{ cr.even }} LR4 ;;
+    {{ mult(0, first=true) }} ; ACC.STRIDE 16 on_inv off LR0 ; ADD LR2 LR2 {{ cr.in_step }}.H ; INC LR4 2 ;;
+    {{ mult(1, first=true) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.L {{ cr.up }}.H {{ cr.even }} LR5 ; ADD LR3 LR3 {{ cr.in_step }}.H ; DEC LR6 1 ; BGE.S LR0 LR6 first_end_{{tag}} ;;
+    INC LR5 2 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR0 CR0 first_{{tag}} ;;
+first_end_{{tag}}:
+{% for bit in range(1,7) %}
+{% set step = 2**bit %}
+{% set last = bit == 6 %}
+{% set src = cr.even if bit % 2 else cr.odd %}
+{% set dest = cr.out0 if last else cr.odd if bit % 2 else cr.even %}
+{% set qf = cr.qf_out0 ~ '.L' if last else cr.up ~ '.H' %}
+{% set act = act_out0 if last else 'identity' %}
+{% set full_groups = width // (2*step) %}
+{% if full_groups %}
+    SET LR2 CR0 ; SET LR7 CR0 {% if last %}; SET LR4 LR13{% endif %} ;;
+    INC LR7 {{full_groups-1}} {% if last %}; SET LR5 LR13{% endif %} ;;
+{% if last %}
+    INC LR5 {{63*nc}} ;;
 {% endif %}
-{% for k in range(pairs) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.RESHAPE LRD2 LRD4 0 ; INC LR6 2
-     {%- if k %} ; ADDBI LRD4 {{ 20 if k % 4 == 0 else 4 }}{% endif %}
-     {%- if k == 0 %} ; {% if g == 0 %}SET LR7 CR0{% else %}INC LR7 1{% endif %}{% endif %}
-     {%- if not loop.last or g+1 < groups %} ; LD.MULT R0 LR6 {{ cr.pairs }}{% endif %}
-     {%- if loop.last %} ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.packed_config }}.H {{ cr.quads }} LR7{% endif %} ;;
-{% endfor %}
-{% endfor %}
-    SET LR4 LR10 ; LD.MULT R0 LR0 {{ cr.quads }} ;;
-{% for h,v in [('on','on'),('on_inv','on'),('on','on_inv'),('on_inv','on_inv')] %}
-{% set pixel = loop.index0 %}
-{% for g in range(groups) %}
-    MULT.VE LR0 {{ cr.down }} 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.STRIDE 16 {{h}} {{v}} LR7
-     {%- if g %} ; INC LR7 1{% else %} ; SET LR7 CR0{% if pixel or parity %} ; INC LR4 {{ 2*nc if pixel else nc }}{% endif %}{% endif %}
-     {%- if not loop.last %} ; {% if g == 0 %}SET LR6 CR1{% else %}INC LR6 1{% endif %} ; LD.MULT R0 LR6 {{ cr.quads }}
-     {%- else %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4{% if pixel < 3 %} ; LD.MULT R0 LR0 {{ cr.quads }}{% endif %}{% endif %} ;;
-{% endfor %}
+groups_{{tag}}_{{bit}}:
+    SET LR3 LR2 ; SET LR6 CR0 ;;
+    INC LR3 {{step-1}} ; INC LR6 {{step-1}} ;;
+pair_{{tag}}_{{bit}}:
+    INC LR3 1 {% if last %}; INC LR5 {{nc}}{% endif %} ; LD.MULT R0 LR2 {{src}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on off LR0 ; LD.MULT R1 LR3 {{src}} ;;
+    {{ mult(1,last=last) }} ; ACC.STRIDE 16 on off LR8 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.active ~ '.L'}} {{qf}} {{dest}} LR{{4 if last else 2}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on_inv off LR0 ; INC LR2 1 {% if last %}; INC LR4 {{nc}}{% endif %} ;;
+    {{ mult(1,last=last) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.active ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} ; DEC LR6 1 ; BLT.S LR0 LR6 pair_{{tag}}_{{bit}} ;;
+{% if full_groups > 1 %}
+    INC LR2 {{step}} ; DEC LR7 1 ; BLT.S LR0 LR7 groups_{{tag}}_{{bit}} ;;
+{% endif %}
+{% endif %}
+{% if width % (2*step) or (not full_groups) %}
+# A missing channel half contributes no lanes to the final store. Keep
+# only the populated half in scratch so unused accumulator lanes stay out.
+{% set start = full_groups * 2*step %}
+{% set count = [width-start,step]|min if start else step %}
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR6 CR0 ;;
+    INC LR2 {{start}} ; INC LR3 {{start+step}} ; INC LR6 {{count-1}} ;;
+{% if last %}
+    SET LR4 LR13 ; SET LR5 LR13 ;;
+    INC LR5 {{63*nc}} ;;
+    INC LR5 {{nc}} ;;
+{% endif %}
+single_{{tag}}_{{bit}}:
+    LD.MULT R0 LR2 {{src}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on off LR0 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.half ~ '.L'}} {{qf}} {{dest}} LR{{4 if last else 2}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on_inv off LR0 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.half ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} ;;
+{% if last %}
+    INC LR4 {{nc}} ; INC LR5 {{nc}} ;;
+{% endif %}
+    INC LR2 1 ; INC LR3 1 ; DEC LR6 1 ; BLT.S LR0 LR6 single_{{tag}}_{{bit}} ;;
+{% endif %}
 {% endfor %}
 {% endmacro %}
-# Pack two channels per row, with separate rows for even and odd pixels.
-# Scale within scratch to keep very small values above the NX8 floor.
-{% macro chunk(tag, channels, half) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    DEC LR6 1 ; INC LR7 {{channels//2-1}} ; INC LR8 2 ;;
-    SET LR2 CR0 ;;
-    INC LR2 128 ;;
-pack_{{tag}}:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    ADD LR1 LR1 {{ cr.packed_config }}.L ; LD.MULT R1 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 16 on off LR0 ; ADD LR1 LR1 {{ cr.packed_config }}.L ;;
-    MULT.VE LR2 {{ cr.up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 16 on off LR8 ; INC LR6 1 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.L {{ cr.packed_config }}.H {{ cr.pairs }} LR6 ;;
-    MULT.VE LR0 {{ cr.up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 16 on_inv off LR0 ;;
-    MULT.VE LR2 {{ cr.up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 16 on_inv off LR8 ; INC LR6 1 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.L {{ cr.packed_config }}.H {{ cr.pairs }} LR6 ; DEC LR7 1 ; BLT.S LR0 LR7 pack_{{tag}} ;;
-    SET LR8 CR0 ; SET LR10 LR11 ; SET LR2 {{ cr.pair_lo }} ;;
-    INC LR8 15 ; SET LR3 {{ cr.pair_hi }} ;;
-pixel_{{tag}}:
-    {{ peel(0, channels, half) }}
-    {{ peel(1, channels, half) }}
-    ADDBI LRD2 4 ; INC LR10 {{8*nc}} ; DEC LR8 1 ; BLT.S LR0 LR8 pixel_{{tag}} ;;
-{% endmacro %}
+
+    INC LR1 128 ; INC LR8 2 ; SUB LR9 LR9 {{ cr.tile_dims }}.H ;;
 tile:
-    SET LR1 LR15 ; SET LR11 LR12 ; SET LR13 CR0 ;;
+    SET LR12 LR10 ; SET LR13 LR11 ; SET LR15 CR0 ;;
 {% if nc > 1 %}
-    INC LR13 {{nc-2}} ;;
+    INC LR15 {{nc-2}} ;;
 full:
-    {{ chunk('full', 128, 'L') }}
-    INC LR11 1 ; DEC LR13 1 ; BLT.S LR0 LR13 full ;;
+    {{ transpose('full',128,cr.active ~ '.L') }}
+    ADD LR12 LR12 {{ cr.tile_step }} ; DEC LR15 1 ; INC LR13 1 ; BLT.S LR0 LR15 full ;;
 {% endif %}
-    {{ chunk('last', (out0_d2-1)%128+1, 'H') }}
-    SET LR12 LR10 ; ADD LR2 LR0 {{ cr.packed_config }}.L ; INC LR15 1 ;;
-    DEC LR2 1 {% if nc > 1 %}; DEC LR12 {{nc-1}}{% endif %} ;;
-    BGE.S LR12 LR9 done ;;
-    INC LR14 1 ; BLT.S LR14 LR2 tile ;;
-    SET LR14 CR0 ; SUB LR15 LR1 LR2 ; BEQ LR0 CR0 tile ;;
+    {{ transpose('tail',(out0_d2-1)%128+1,cr.active ~ '.H') }}
+    ADD LR11 LR11 {{ cr.tile_dims }}.H ; INC LR10 1 ; INC LR14 1 ; BGE.S LR11 LR9 done ;;
+    BLT.S LR14 {{ cr.tile_dims }}.L tile ;;
+    SET LR14 CR0 ; ADD LR10 LR10 {{ cr.batch_skip }} ; BEQ LR0 CR0 tile ;;
 done:
     HALT ;;

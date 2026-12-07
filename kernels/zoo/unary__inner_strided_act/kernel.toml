@@ -9,16 +9,16 @@ default = "relu"
 [params.numel]
 type = "int"
 min = 1
-default = 131072
+default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
-default = 2
+default = 1
 [params.in0_d1]
 type = "int"
-min = 8
-multiple_of = 8
-default = 128
+min = 32
+multiple_of = 32
+default = 64
 [params.in0_d2]
 type = "int"
 min = 128
@@ -27,7 +27,7 @@ default = 512
 [params.out0_d0]
 type = "int"
 min = 1
-default = 2
+default = 1
 [params.out0_d1]
 type = "int"
 min = 128
@@ -35,48 +35,49 @@ multiple_of = 128
 default = 512
 [params.out0_d2]
 type = "int"
-min = 8
-max = 3968
-multiple_of = 8
-default = 128
+min = 32
+max = 512
+multiple_of = 32
+default = 64
 
 [derived]
 in_chunks = "in0_d2 // 128"
-out_chunks = "ceil(out0_d2 / 128)"
 in_rows = "in0_d0 * in0_d1 * in_chunks"
 out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 active = "ds(128) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
-packed_config = "in_chunks + 65536 * 40"
-up = "1114112 + 131 * 256"
+in_step = "in_chunks + 65536 * 2 * in_chunks"
+# Scratch holds nonnegative values scaled by 16. Use unsigned NX8,
+# with an extra mantissa bit for the two unpaired passes of a 32-wide tile.
+up = "1114112 + 131 * 256 + 65536 * (40 - 16 * (1 - min(1, out0_d2 // 64)))"
 down = "1114112 + 123 * 256"
-pair_lo = "50462976"
-pair_hi = "1128415552"
-quad_lo = "286261504"
-quad_hi = "319947522"
+half = "ds(64)"
+batch_skip = "(in0_d1 - 1) * in_chunks"
+tile_step = "128 * in_chunks"
+tile_dims = "in_chunks + 65536 * 128 * ceil(out0_d2 / 128)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out_rows", 128]
-[scratch.pairs]
+[scratch.even]
 shape = [128, 128]
-[scratch.quads]
-shape = [4, 128]
+[scratch.odd]
+shape = [128, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
+in_step = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-out_rows = "LR9"
-packed_config = "CR4"
 up = "CR8"
 down = "CR9"
-pairs = "CR10"
-quads = "CR11"
-pair_lo = "CR12"
-pair_hi = "CR13"
-quad_lo = "CR14"
-quad_hi = "CR15"
+even = "CR10"
+odd = "CR11"
+half = "CR12"
+batch_skip = "CR13"
+tile_step = "CR14"
+tile_dims = "CR15"
+out_rows = "LR9"
 [cases.default]
