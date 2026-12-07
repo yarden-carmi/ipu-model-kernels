@@ -38,7 +38,7 @@ default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 14
+max = 16384
 default = 14
 [params.out0_d0]
 type = "int"
@@ -58,51 +58,58 @@ default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 14
+max = 16384
 default = 14
 
 [derived]
-pitch = "ceil(in0_d2 / 9)"
+pitch = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
+out_pitch = "ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)"
 full = "ds(128)"
-packed = "ds(9 * out0_d3)"
-tail_lanes = "((out0_d2 - 1) % 9 + 1) * out0_d3"
-tail = "ds(tail_lanes)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "k // 128 - 1"
-wrows = "2 * ceil(k / 128) + 1"
-kend = "k % 128 - 1"
-fullend = "127"
+packed = "ds((9 * out0_d3 - 1) % 128 + 1)"
+tail = "ds((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128 + 1)"
+wrows = "2 * ceil(k / 32) + 2 - (1 - min(1, max(k - 64, 64 - k) + out0_d3 % 128))"
 batch = "in0_d1 * pitch"
+blocks = "(k - 1) // 32 + 127 * 65536"
+width = "ceil(9 * out0_d3 / 128)"
+last_width = "ceil(((out0_d2 - 1) % 9 + 1) * out0_d3 / 128)"
+groups = "ceil(out0_d2 / 9)"
+row_count = "out0_d2 * (out0_d3 // 128)"
+empty = "ds(0)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
+shape = ["n * wrows", 128]
 range = [-1, 1]
+when = "bias"
+[inputs.w_unbiased]
+shape = ["n * 2 * ceil(k / 32)", 128]
+range = [-1, 1]
+when = "not bias"
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9)", 128]
+shape = ["out0_d0 * out0_d1 * out_pitch", 128]
 
 [abi]
 in0 = "CR2"
 w = "CR3"
+w_unbiased = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
+n = "CR11"
+blocks = "CR12"
 batch = "LR14"
 packed = "CR13"
-fullend = "CR14"
-kend = "CR15"
-d0m1 = "LR12"
-wrows = "LR8"
+width = "CR14"
+last_width = "CR15"
+in0_d0 = "LR12"
+groups = "LR13"
+row_count = "LR15"
+empty = "CR10"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
