@@ -229,13 +229,13 @@ out_x:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
     SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
-ky_{{b}}:
+{% for y in range(kh) %}
     SET LR7 LR3 ; SET LR9 LR4 ; SET LR13 CR0 ;;
-kx_{{b}}:
-    BLT.S LR6 CR0 skip_{{b}} ;;
-    BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
-    BLT.S LR7 CR0 skip_{{b}} ;;
-    BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
+kx_{{b}}_{{y}}:
+    BLT.S LR6 CR0 skip_{{b}}_{{y}} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_{{b}}_{{y}} ;;
+    BLT.S LR7 CR0 skip_{{b}}_{{y}} ;;
+    BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{y}} ;;
 {% if depthwise %}
     {{ offset('LR9', b) }}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
@@ -251,15 +251,15 @@ kx_{{b}}:
     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-ic_{{b}}_{{c}}:
+ic_{{b}}_{{y}}_{{c}}:
 {% if not compact %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% endif %}
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
-    INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
+    INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{y}}_{{c}} ;;
 {% else %}
-    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{y}}_{{c}} ;;
 {% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
@@ -267,14 +267,14 @@ ic_{{b}}_{{c}}:
 {% endfor %}
     {{ offset('LR9', 1 - ib) }}
 {% endif %}
-    B tap_end_{{b}} ;;
-skip_{{b}}:
+    B tap_end_{{b}}_{{y}} ;;
+skip_{{b}}_{{y}}:
     {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
-tap_end_{{b}}:
+tap_end_{{b}}_{{y}}:
     INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
-    BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
+    BLT.S LR13 {{ cr.v12 }} kx_{{b}}_{{y}} ;;
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
-    BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
+{% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
