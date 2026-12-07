@@ -3,53 +3,33 @@ op = "bmm"
 formats = ["e2"]
 [params]
 b = {type="int", min=1, max=512, default=12}
-k = {type="int", min=1, max=4096, default=64}
-m = {type="int", min=1, max=2048, default=50}
-n = {type="int", min=1, max=2048, default=50}
-in0_d0 = {type="int", min=1, max=256, default=1}
-in0_d1 = {type="int", min=1, max=2048, default=50}
-in0_d2 = {type="int", min=1, max=65536, default=768}
-in1_d0 = {type="int", min=1, max=256, default=1}
-in1_d1 = {type="int", min=1, max=2048, default=50}
-in1_d2 = {type="int", min=1, max=65536, default=768}
-out0_d0 = {type="int", min=1, max=256, default=1}
+k = {type="int", min=2, max=512, default=64}
+m = {type="int", min=1, max=128, default=128}
+n = {type="int", min=1, max=128, default=128}
+in0_d0 = {type="int", min=1, max=1, default=1}
+in0_d1 = {type="int", min=1, max=128, default=128}
+in0_d2 = {type="int", min=1, max=65535, default=2304}
+out0_d0 = {type="int", min=1, max=1, default=1}
 out0_d1 = {type="int", min=1, max=512, default=12}
-out0_d2 = {type="int", min=1, max=2048, default=50}
-out0_d3 = {type="int", min=1, max=2048, default=50}
+out0_d2 = {type="int", min=1, max=128, default=128}
+out0_d3 = {type="int", min=1, max=128, default=128}
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
-range = [-2, 2]
+range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [derived]
-k_tail16 = "k%16"
-fast_k = "64"
-dsfull = "ds(128) + ds((m-1)%128+1)*65536"
-arows = "ceil(in1_d2/128)"
-tiles = "ceil(m/128)"
-features = "out0_d1*k"
-agap = "min(1,in1_d0-1)*in1_d1*arows-features//128"
-bgap = "(min(1,in0_d0-1)*in0_d2-features)*tiles"
+width = "ds(m)"
+offset = "b*k"
+limit = "(k-1) + 65536*n"
+heads = "b + 65536*k"
 [abi]
-in0 = "CR3"
-in1 = "CR2"
-out0 = "CR4"
-b = "CR5"
-k = "CR6"
-n = "CR7"
-tiles = "CR8"
-arows = "CR9"
-dsfull = "CR10"
-qf_in0 = "CR12"
-qf_in1 = "CR11"
-qf_out0 = "CR13"
-k_tail16 = "CR14"
-out0_d1 = "CR15"
-agap = "LR14"
-bgap = "LR13"
-fast_k = "LR10"
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+width = "CR6"
+offset = "CR7"
+limit = "CR8"
+heads = "CR9"
 [cases.default]
-b = 12
