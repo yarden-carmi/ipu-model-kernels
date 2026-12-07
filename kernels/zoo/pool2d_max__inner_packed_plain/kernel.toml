@@ -1,0 +1,100 @@
+[kernel]
+op = "pool2d"
+formats = ["e2"]
+[params.channels]
+type = "int"
+min = 1
+max = 128
+default = 128
+[params.h]
+type = "int"
+min = 4
+max = 4096
+multiple_of = 4
+default = 56
+[params.w]
+type = "int"
+choices = [28, 56, 112, 224]
+default = 56
+[params.k]
+type = "int"
+min = 2
+max = 2
+default = 2
+[params.kind]
+type = "str"
+choices = ["max"]
+default = "max"
+[params.padding]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.stride]
+type = "int"
+min = 2
+max = 2
+default = 2
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 128
+default = 128
+[params.in0_d2]
+type = "int"
+min = 4
+max = 4096
+multiple_of = 4
+default = 56
+[params.in0_d3]
+type = "int"
+choices = [28, 56, 112, 224]
+default = 56
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 128
+default = 128
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2048
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 112
+default = 28
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * in0_d2 * (4 + 3 * (in0_d3 // 224)) / 4", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d1", "out0_d0", "out0_d2", 128]
+[scratch.partial]
+shape = [2, 128]
+[derived]
+full = "ds(128)"
+tail = "ds(in0_d3 - 128 * (in0_d3 // 224))"
+valid = "ds(out0_d3)"
+last = "out0_d0 * out0_d1 * out0_d2 - 1"
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+partial = "CR4"
+full = "CR5"
+tail = "CR6"
+last = "CR7"
+valid = "CR13"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+[cases.default]
