@@ -57,5 +57,4 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     operand = module.op0_const0.reshape(-1)
-    operand = torch.nn.functional.pad(operand, (0, (-operand.numel()) % 128))
-    return {"operand": operand.reshape(-1, 128)}
+    return {"operand": torch.nn.functional.pad(operand, (0, (-operand.numel()) % 128)).reshape(-1, 128)}

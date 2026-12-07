@@ -19,12 +19,12 @@ default = "add"
 type = "int"
 min = 1
 max = 2147483647
-default = 513
+default = 4096
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 263169
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
@@ -38,7 +38,7 @@ default = 513
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 513
 [params.out0_d0]
 type = "int"
@@ -53,17 +53,15 @@ default = 513
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 513
 
 [derived]
 rows = "in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)"
 period = "(in0_d2 + 127) // 128"
-before_final = "rows - period"
 last_row = "period - 1"
 penultimate_row = "period - 2"
-tail = "ds(128)"
-last_tail = "ds((out0_d2 - 1) % 128 + 1)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -85,7 +83,5 @@ rows = "CR8"
 last_row = "CR9"
 tail = "CR10"
 penultimate_row = "CR11"
-last_tail = "CR12"
-before_final = "CR13"
 
 [cases.default]
