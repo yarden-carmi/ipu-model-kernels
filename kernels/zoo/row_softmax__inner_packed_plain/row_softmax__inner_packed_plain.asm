@@ -313,10 +313,9 @@ pair_cube_coeff:
 single_start:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 {{ cr.M }} ;;
     INC LR3 11 ; DEC LR9 12 ; SET LR5 CR0 ;;
-    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR7 CR0 ;;
-    SUB LR7 LR7 LR15 ;;
+    DEC LR9 2 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
 unpack_loop:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR6 LR7 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SUB LR6 LR0 LR15 ;;
 {% for i in range(2) %}
     MULT.RC.VE LR6 CR1 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR3 ; INC LR3 1 ; ADD LR6 LR6 LR15 ;{% if loop.last %} INC LR5 2 ; BLT.S LR5 LR9 unpack_loop{% endif %} ;;
 {% endfor %}
@@ -335,7 +334,7 @@ unpack_loop:
 {% endmacro %}
 single_batch:
     SET LR12 LR2 ; SET LR5 LR2 ; SET LR3 CR0 ;;
-    INC LR5 32 ; SET LR14 {{ cr.M }} ;;
+    INC LR5 64 ; SET LR14 {{ cr.M }} ;;
     BLT.S LR5 LR14 single_batch_exp_setup ;;
     SET LR5 LR14 ;;
 single_batch_exp_setup:
@@ -343,7 +342,7 @@ single_batch_exp_setup:
 {{ lut(cr.lut_exp2, '; LD.MULT R0 LR2 ' ~ cr.tmp) }}
 single_batch_exp:
 {{ single_max() }}
-{{ exp_store(tail, '; LD.MULT R0 LR2 ' ~ cr.tmp ~ ' ; INC LR3 1 ; BLT.S LR2 LR5 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', with_lut=false) }}
+{{ exp_store(tail, '; INC LR3 1 ; LD.MULT R0 LR2 ' ~ cr.tmp ~ ' ; BLT.S LR2 LR5 single_batch_exp', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', with_lut=false) }}
     SET LR2 LR12 ; SET LR3 CR0 ;;
     DEC LR3 1 ;;
 {{ lut(cr.lut_reciprocal) }}
