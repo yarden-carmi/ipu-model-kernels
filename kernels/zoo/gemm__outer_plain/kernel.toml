@@ -19,7 +19,7 @@ default = 256
 [params.n]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 768
 [params.in0_d0]
 type = "int"
@@ -49,7 +49,7 @@ default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 768
 
 [derived]
