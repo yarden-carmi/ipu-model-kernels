@@ -110,9 +110,14 @@
 {% endmacro %}
 
 {% macro sample(delta) %}
+ {% if cin == 1 and cout <= 8 and chunks == 2 %}
+ LD.MULT R0 LR10 {{ cr.masks }} ; INC LR1 1 ;;
+ MULT.RC.VV {{ 'LR6' if delta < 0 else 'LR8' if delta > 0 else 'LR7' }} R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
+ {% else %}
  SET LR15 LR11 ; LD.MULT R0 LR10 {{ cr.masks }} ; INC LR1 1 ;;
  {% if delta < 0 %}DEC LR15 {{ -delta }} ;;{% elif delta > 0 %}INC LR15 {{ delta }} ;;{% endif %}
  MULT.RC.VV LR15 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR1 ; INC LR10 1 ;;
+ {% endif %}
 {% endmacro %}
 
 {% macro packed_group(ky, spill) %}
@@ -174,6 +179,10 @@
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ;;
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
  patch_{{ ky+1 }}:
+ {% if cin == 1 and cout <= 8 and chunks == 2 %}
+ SET LR6 LR11 ; SET LR7 LR11 ; SET LR8 LR11 ;;
+ DEC LR6 1 ; INC LR8 1 ;;
+ {% endif %}
  {% endif %}
  {% for kx in [-1,0,1] %}
  {% set delta = kx + (ky * in0_d3 if pack > 1 else 0) %}
@@ -201,16 +210,15 @@
  MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 ; INC LR4 1 ;;
  {% else %}
  {% if not dense and cin == 1 and cout <= 8 and chunks == 2 %}
- SET LR10 LR4 ;;
- {% for part in range(2) %}
- SET LR4 LR10 ; SET LR7 CR0 ;;
- LD.MULT R0 LR5 {{ cr.weights }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ; DEC LR7 1 ;;
+ SET LR7 CR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+ INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
+ LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ;;
  {% for i in range(n - 1) %}
- MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
+ MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
+ MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
  {% endfor %}
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
- {% endfor %}
+ MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
  {% else %}
  {% if not dense %}SET LR10 LR4 ; SET LR14 CR0 ;;
  part_{{ tag }}:
@@ -241,12 +249,12 @@
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
  DEC LR1 1 ;;
  gather:
- SET LR10 CR0 ;;
- INC LR10 1 ;;
  {% if chunks == 2 %}
- BEQ LR13 CR0 mask_start ;;
+ SET LR10 CR1 ; BEQ LR13 CR0 mask_start ;;
  INC LR10 15 ;;
  mask_start:
+ {% else %}
+ SET LR10 CR1 ;;
  {% endif %}
  {% if dense %}SET LR9 LR4 ;;{{ neighbors('narrow') }}{% endif %}
  {% for ky in [-1,0,1] %}{{ patches(ky) }}{% endfor %}
@@ -276,11 +284,15 @@
  {% endif %}
 
  SET LR2 LR5 ; SET LR5 CR0 ; SET LR6 LR3 ;;
+ {% if not (cin == 1 and cout <= 8 and chunks == 2) %}
  SET LR8 CR0 ; SET LR9 CR0 ;;
  INC LR8 {{ 126 if pack > 1 and not dense else 125 }} ;;
  {% set tail = ntaps % 128 %}
  {% set bound = tail - (2 if pack > 1 and not dense else 3) %}
  {% if bound > 0 %}INC LR9 {{ bound }} ;;{% elif bound == -1 %}DEC LR9 1 ;;{% endif %}
+ {% else %}
+ {% set tail = ntaps % 128 %}
+ {% endif %}
  {% macro channel_body(tag) %}
  SET LR4 CR0 ; SET LR1 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if cin == 1 and cout <= 8 and chunks == 2 and tag != '0' %}; ADD LR6 LR6 {{ cr.tiles }}{% endif %} ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
