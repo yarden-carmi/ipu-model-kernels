@@ -1,98 +1,99 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+min = 1
+default = 240
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 786432
+default = 47040
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+default = 240
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 128
+default = 14
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 240
+[params.in1_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+default = 240
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 128
+default = 14
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["(in1_d1 + 127) // 128", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-group_limit = "groups - 1"
-chunk_limit = "chunks - 1"
-rows = "groups * chunks"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
-nx_scale = "0x00017c00"
+active = "ds(in0_d3)"
+channels = "in0_d1 - 1"
+height = "in0_d2 - 1"
+penultimate = "in0_d2 - 2"
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-fp_base = "CR9"
-fp_top = "CR10"
-nx_scale = "CR11"
-group_limit = "CR12"
-chunk_limit = "CR13"
-penultimate = "CR14"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+active = "CR8"
+channels = "CR9"
+height = "CR10"
+penultimate = "CR11"
 [cases.default]
