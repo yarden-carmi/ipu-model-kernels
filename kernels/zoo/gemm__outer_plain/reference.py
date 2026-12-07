@@ -49,29 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 256, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 256])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
+    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
     blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    aligned = int(params["in0_d1"]) == int(params["out0_d1"]) and int(params["in0_d1"]) % 128 == 0 and k % 128 == 0
-    if aligned and k >= 512 and n % 128 == 0:
-        bias_blocks = bias.reshape(-1, 128).flip(1).unsqueeze(1)
-        grouped = torch.cat((bias_blocks, blocks.reshape(n // 128, -1, 128)), dim=1)
-        rows = grouped.reshape(-1, 128)
-        return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 2 + n - n // 128)).float()}
     peak = bias.abs().max()
     exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
     scale = 2.0 ** ((exponent * 3) // 4)
     bias_rows = weight.new_zeros(n, 1, 128)
-    if aligned:
-        scale = 1.0  # The aligned-tile path broadcasts bias directly from R0.
     bias_rows[:, 0, 0] = bias / scale
     rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
     # A guard row permits the pipelined last store to preload its successor.
