@@ -1,34 +1,25 @@
-{% macro row(ds) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% macro row(next) %}
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 {% if next %}; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %} ;;
 {% endmacro %}
-{% macro stream(ds, control, prefetch=false) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    {% if prefetch %}; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}
-    ; {{ control }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    BNE {{ cr.chunks }} {{ cr.twelve }} group ;;
-    BLE.S {{ cr.groups }} CR1 group ;;
-    SET LR3 CR0 ; DEC LR1 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-fast:
-    {% for i in range(11) %}
-    {{ stream(cr.ds_full ~ '.L', 'INC LR1 1', true) }}
-    {% endfor %}
-    {{ stream(cr.ds_last ~ '.L', 'INC LR1 1 ; INC LR3 1 ; BLT.S LR3 ' ~ cr.group_limit ~ ' fast', true) }}
-    {% for i in range(11) %}
-    {{ stream(cr.ds_full ~ '.L', 'INC LR1 1', true) }}
-    {% endfor %}
-    {{ stream(cr.ds_last ~ '.L', 'INC LR1 1 ; HALT') }}
-group:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 tail ;;
-chunk:
-    {{ row(cr.ds_full ~ '.L') }}
-    INC LR1 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} chunk ;;
-tail:
-    {{ row(cr.ds_last ~ '.L') }}
-    INC LR1 1 ; INC LR2 1 ;;
-    BLT.S LR2 {{ cr.groups }} group ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
+    SUB LR1 LR0 CR1 ; SUB LR6 LR0 CR1 ; SUB LR3 LR0 CR1 ;;
+scale:
+    LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR3 1 ;;
+channel:
+    INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+{% if in0_d2 <= 32 %}
+{% for i in range(in0_d2 - 1) %}
+    {{ row(true) }}
+{% endfor %}
+{% else %}
+    SET LR5 CR1 ;;
+spatial:
+    {{ row(true) }}
+    INC LR5 1 ; BLT.S LR5 {{ cr.inner_height }} spatial ;;
+{% endif %}
+    {{ row(false) }}
+    INC LR2 1 ; BEQ LR2 {{ cr.inner_end }} done ;;
+    INC.MODP2 LR4 CR1 7 ; BNE LR4 {{ cr.wrap }} channel ;;
+    B scale ;;
+done:
     HALT ;;
