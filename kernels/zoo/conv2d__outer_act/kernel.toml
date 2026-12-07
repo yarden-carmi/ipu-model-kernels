@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.out0_d0]
 type = "int"
@@ -93,28 +93,39 @@ max = 224
 default = 14
 
 [derived]
-fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
+spatial = "0"
+tiles = "in0_d3 // 8"
+plane = "tiles + 2"
+dw = "max(0, 1 - max(groups - cin, cin - groups) - max(groups - cout, cout - groups))"
+vec = "0"
+vc = "cin * (1 - dw) + dw"
+vp = "16 + 16 * min(1, max(0, cout - 16))"
+stepc = "in0_d2 * ceil(in0_d3 / 128)"
+vyend = "(out0_d2 - 1) * stride - padding"
+fast = "0"
 ib = "ceil(in0_d1 / 128)"
-interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
-precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
 ob = "ceil(out0_d1 / 128)"
-compact = "max(0, 1 - (cin - 128) * (cin - 128)) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
-wr = "fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact)))"
-full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
-tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
-v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
-v11 = "fast * in0_d3 + (1 - fast) * kh"
-v12 = "fast * (cout - 2 + interleaved) + (1 - fast) * kw"
-v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
-offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved)"
-top_middle = "2 * cout * (1 + interleaved)"
-top_right = "5 * cout * (1 + interleaved)"
-middle_left = "7 * cout * (1 + interleaved)"
-middle = "10 * cout * (1 + interleaved)"
+compact = "0"
+packed = "max(0, compact - 2) * max(0, 1 - max(0, out0_d1 - 128) - max(0, in0_d3 - 61) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
+pc = "ceil(in0_d1 / 3) * 3"
+dot = "packed * max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32))"
+wr = "1 + (1 - vec - spatial) * (ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 + spatial * (2 + 2 * kh * kw * cin)"
+full = "ds(128) + 65536 * (spatial * 360 + vec * 72 + (1 - vec - spatial) * ((packed - dot) * ds(max(1, min(32, in0_d3 - 29)), 4, 3) + dot * ds(min(32, in0_d3), 4, 4)))"
+tail = "(1 - dot) * (ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)) + dot * 30 + vec * 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
+v9 = "in0_d2 + (vec + spatial) * 65536 * vyend"
+v10 = "(1 - vec) * in0_d3 + vec * (cout + 65536 * 72) + spatial * 65536 * (tiles - 1)"
+v11 = "(1 - vec - spatial) * ((1 - dot) * (kh + packed * ((in0_d1 - in0_d1 % 3) // 3 - 1 - kh)) + dot * (96 * 16777216 + 64 * 65536 + 32 * 256)) + vec * stride * (3 * 16777216 + 2 * 65536 + 256) + spatial * tiles"
+vecdest = "vp * ((7 - 4 * (vp // 32)) * 16777216 + (6 - 4 * (vp // 32)) * 65536 + (5 - 4 * (vp // 32)) * 256 + 4 - 4 * (vp // 32))"
+v12 = "(1 - vec - spatial) * ((1 - dot) * (kw + packed * (1 + 9 * pc - kw)) + dot * (3 * 16777216 + 2 * 65536 + 256)) + vec * vecdest + spatial * 2 * plane * cin"
+v13 = "(1 - vec - spatial) * (in0_d1 - 1) + vec * vp * (3 * 16777216 + 2 * 65536 + 256) + spatial * (stepc - 1)"
+offsets = "vec * (stepc + 65536 * vc) + (1 - vec - spatial) * ((1 - dot) * (6 - compact) * in0_d1 + dot * (in0_d2 - 1)) + spatial * 2 * plane * cin * kh"
+top_middle = "2 * cout"
+top_right = "5 * cout"
+middle_left = "7 * cout"
+middle = "10 * cout"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
@@ -122,7 +133,7 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]
 [scratch.staged]
-shape = ["fast * in0_d2 * in0_d3 + (1 - fast)", 128]
+shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 1), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
 
 [abi]
 in0 = "CR2"
