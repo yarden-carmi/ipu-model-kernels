@@ -14,7 +14,7 @@
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.strides }}.H ; BLT.S LR7 LR15 {{ tag }}_loop ;;
 {{ tag }}_last:
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ; INC LR5 1 ; INC LR12 1 ;;
-    {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; INC LR13 1 ;
+    {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; INC LR13 1 ; {% if half == 'H' %} DEC LR4 2 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; {% endif %}
     {% if half == 'L' %} DEC LR11 1 ; B more_dispatch {% else %} B store {% endif %} ;;
 {% endmacro %}
 
@@ -33,8 +33,7 @@ more_dispatch:
     {{ columns('more_full', 'L', false) }}
     {{ columns('more_tail', 'H', false) }}
 store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR5 LR13 ; DEC LR4 2 ;;
-    BNE LR4 CR0 pair ; INC LR6 1 ;;
+    BNE LR4 CR0 pair ; INC LR6 1 ; SET LR5 LR13 ;;
     ADD LR2 LR2 {{ cr.head_stride }} ; DEC LR3 1 ;;
     BNE LR3 CR0 head ;;
     ADD LR1 LR1 {{ cr.group_stride }} ;;
