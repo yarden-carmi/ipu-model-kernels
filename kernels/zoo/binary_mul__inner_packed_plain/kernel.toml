@@ -24,69 +24,71 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 8192
+default = 6144
 [params.in0_d0]
 type = "int"
 min = 1
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 8
+max = 2147483647
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.in0_d3]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.out0_d0]
 type = "int"
 min = 1
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 8
+max = 2147483647
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 [params.out0_d3]
 type = "int"
 min = 1
+max = 2147483647
 default = 32
 
 [inputs.in0]
-shape = ["rows_in", 128]
+shape = ["in_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["rows_out", 128]
+shape = ["out_rows", 128]
 
 [derived]
-pack_in = "1 + 3 * (1 // (1 + max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4))"
-pack_out = "1 + 3 * (1 // (1 + max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4))"
-rows_in = "in0_d0 * in0_d1 * (in0_d2 // pack_in) * ((in0_d3 * pack_in + 127) // 128)"
-rows_out = "out0_d0 * out0_d1 * (out0_d2 // pack_out) * ((out0_d3 * pack_out + 127) // 128)"
-ds_full = "ds(128)"
-width = "in0_d3 * pack_in"
-chunks = "(width + 127) // 128"
-ds_tail = "ds(width - 128 * (chunks - 1))"
-full_end = "chunks - 2"
-last = "rows_in - 1"
-penultimate = "rows_in - 2"
+plane = "in0_d2 * in0_d3"
+chunks = "(plane + 127) // 128"
+in_rows = "in0_d0 * in0_d1 * chunks"
+out_rows = "out0_d0 * out0_d1 * ((out0_d2 * out0_d3 + 127) // 128)"
+last = "in_rows - 1"
+penultimate = "in_rows - 2"
+ds_pair = "ds(128) + 65536 * ds((plane - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_full = "CR6"
+ds_pair = "CR6"
 last = "CR7"
-penultimate = "CR8"
-ds_tail = "CR9"
-chunks = "CR10"
-full_end = "CR11"
+chunks = "CR8"
+penultimate = "CR9"
 
 [cases.default]
