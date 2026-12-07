@@ -12,12 +12,12 @@ row:
 pixel_{{ chunk }}:
     MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR9 {{ cr.one }}.L ;;
     INC LR8 1 ;;
-    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR8 1 ;;
+    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    DEC LR8 1 ;;
     MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ;;
     INC LR8 1 ;;
-    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ; INC LR11 1 ; INC LR8 1 ; INC LR9 1 ;;
+    MULT.EE LR8 CR1 0 LR15 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    INC LR11 1 ; INC LR8 1 ; INC LR9 1 ;;
     BLT.S LR11 LR10 pixel_{{ chunk }} ;;
     SET LR11 CR0 ; INC LR0 1 ;;
 {% endfor %}
