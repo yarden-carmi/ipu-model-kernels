@@ -1,16 +1,16 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Use input channel lanes to match output lanes after the recorded view transpose, avoiding in-kernel row shuffles and intermediate stores."
+notes = "Preserve the input lane order through the recorded transpose, avoiding lane shuffles and intermediate stores."
 [layout.in0]
 lanes = 0
-pack = "d1"
+pack = "128 // d0"
 rows = [2, 1]
 [view.in0]
 kind = "other"
 [layout.out0]
 lanes = 0
-pack = "d2"
+pack = "128 // d0"
 rows = [1, 2]
 [format.c1]
 format = "e1"

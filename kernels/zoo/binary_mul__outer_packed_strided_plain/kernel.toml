@@ -78,7 +78,7 @@ min = 1
 max = 65535
 default = 512
 [derived]
-blocks = "ceil(in0_d1 / 64)"
+blocks = "ceil(in0_d1 / (128 // in0_d0))"
 active = "ds(128)"
 pixels = "in0_d2"
 total_rows = "pixels * blocks"
@@ -95,7 +95,7 @@ range = [-2.0, 2.0]
 shape = ["pixels", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 / 64)", 128]
+shape = ["out0_d1 * ceil(out0_d2 / (128 // out0_d0))", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
