@@ -49,15 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 256])}
+    return {"out0": _out(op0, [1, 192, 16, 16])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    blocks = weight.reshape(-1, 128, k).transpose(1, 2)
-    return {"w": torch.cat((bias.reshape(-1, 1, 128), blocks), dim=1).reshape(-1, 128).float()}
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
+    # A guard row permits the pipelined last store to preload its successor.
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}

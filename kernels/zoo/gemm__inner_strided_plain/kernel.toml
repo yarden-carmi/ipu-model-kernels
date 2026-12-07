@@ -1,89 +1,112 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
-max = 256
-default = 256
-[params.m]
-type = "int"
-min = 1
-max = 16384
-default = 1024
-[params.n]
-type = "int"
 min = 128
-max = 16384
+max = 65536
 multiple_of = 128
-default = 256
-[params.in0_d0]
-type = "int"
-min = 1
-max = 16384
-default = 2
-[params.in0_d1]
-type = "int"
-min = 512
-max = 512
-default = 512
-[params.in0_d2]
+default = 128
+[params.m]
 type = "int"
 min = 256
 max = 256
 default = 256
-[params.out0_d0]
+[params.n]
 type = "int"
 min = 1
 max = 16384
-default = 2
-[params.out0_d1]
+default = 768
+[params.in0_d0]
 type = "int"
-min = 512
-max = 512
-default = 512
-[params.out0_d2]
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.in0_d2]
 type = "int"
 min = 128
 max = 16384
 multiple_of = 128
+default = 128
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
 default = 256
+[params.out0_d2]
+type = "int"
+min = 16
+max = 16
+default = 16
+[params.out0_d3]
+type = "int"
+min = 16
+max = 16
+default = 16
+
 [derived]
-full = "ds(128)"
-stride = "4"
-kval = "k - 1"
-wstride = "k + 1"
-ntiles = "ceil(n / 128) - 1"
-lanes = "127"
-segments = "in0_d1 / 128 - 1"
-batch = "in0_d1 * ceil(in0_d2 / 128)"
-batches = "in0_d0 - 1"
+pitch = "ceil(in0_d2 / 128)"
+full = "ds(128) + 20447232"
+tail_lanes = "16"
+tail = "ds(tail_lanes)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * pitch"
+src0 = "807407616"
+src1 = "1885360192"
+dst0 = "50462976"
+dst1 = "117835012"
+xlast = "15"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * (k + 1)", 128]
+shape = ["2 + n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+
+[scratch.tmp]
+shape = [2, 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-stride = "CR8"
-kval = "CR9"
-wstride = "CR10"
-ntiles = "CR11"
-lanes = "CR12"
-segments = "CR13"
-batch = "CR14"
-batches = "CR15"
+tmp = "CR7"
+full = "CR8"
+tail = "CR9"
+src0 = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+src1 = "CR13"
+dst0 = "CR14"
+dst1 = "CR15"
+xlast = "LR15"
+wrows = "LR14"
+
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
