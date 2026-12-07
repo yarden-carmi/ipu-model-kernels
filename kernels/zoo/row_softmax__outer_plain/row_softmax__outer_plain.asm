@@ -48,7 +48,7 @@ count_{{ slot }}:
 {{ imm('LR1',7) }}
 {{ clear() }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ seed_q }} {{ cr.tmp }} LR1 ;;
-{% for p,c,s in [(5,23,5),(13,21,6),(19,18,8),(26,19,9),(16,1,10),(2,1,12),(10,1,13),(0,80,11)] %}
+{% for p,c,s in [(5,23,5),(13,21,6),(19,18,8),(26,19,9),(16,1,10),(3,3,12),(10,1,13),(0,80,11)] %}
 {{ coefficient(p,c,s) }}
 {% endfor %}
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
@@ -64,7 +64,7 @@ count_{{ slot }}:
    initialized first row of phase one, inside the roots buffer. #}
 {% macro weights(ds,first=false,loop_tag=none,save=false) %}
 {% for phase in range(2) %}
-    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if loop.last and save %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; ADD LR6 {{ 'LR5' if loop.first else 'LR6' }} LR15{% elif loop_tag %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ loop_tag }}{% endif %}{% if loop.first %} ; INC LR5 1{% endif %} ;;
+     MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root if loop.first else cr.tail ~ '.H' }} ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if loop.last and save %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; ADD LR6 {{ 'LR5' if loop.first else 'LR6' }} LR15{% elif loop_tag %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ loop_tag }}{% endif %}{% if loop.first %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -79,7 +79,7 @@ count_{{ slot }}:
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; SET LR6 LR5 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
 {% for phase in range(1) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; ADD LR6 LR6 LR15 ; INC LR5 1{% if next_label %} ; LD.MULT R1 LR14 {{ cr.tmp }}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ cr.tail }}.H {{ cr.roots }} LR6 ; ADD LR6 LR6 LR15 ; INC LR5 1{% if next_label %} ; LD.MULT R1 LR14 {{ cr.tmp }}{% endif %} ;;
 {% if next_label %}
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.KP }}.H ; SET LR7 LR14 ; BLT.S LR5 LR10 {{ next_label }} ;;
 {% endif %}

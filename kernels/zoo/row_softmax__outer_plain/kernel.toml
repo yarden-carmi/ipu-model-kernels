@@ -52,9 +52,9 @@ KP = "K + in0_d1 * K * 65536"
 rg = "(n - 1) * in0_d1 * K"
 M = "in0_d0 * in0_d1 * n * K"
 full = "344 * 65536 + ds(128)"
-tail = "ds(in0_d2 - (K - 1) * 128)"
+tail = "ds(in0_d2 - (K - 1) * 128) + 72 * 65536"
 # Unsigned e2 scratch format.
-scratch_qf = "312 * 65536 + 56"
+scratch_qf = "328 * 65536 + 56"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d3 * in0_d1", "K", 128]
