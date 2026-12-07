@@ -64,11 +64,11 @@ full_chunk:
     BLT.S LR8 LR15 full_chunk ;;
 {% endif %}
 {% if out0_d2 > 256 %}
-    BEQ {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L direct_last ;;
-    {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
-    B last_done ;;
-direct_last:
+    BNE {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L staged_last ;;
     {{ transpose_chunk('directlast', (out0_d2 - 1) % 128 + 1, 'H') }}
+    B last_done ;;
+staged_last:
+    {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
 last_done:
 {% else %}
     {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
