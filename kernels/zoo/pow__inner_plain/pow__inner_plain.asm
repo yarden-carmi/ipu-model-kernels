@@ -1,18 +1,16 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-outer:
-    SET LR3 CR0 ;;
-inner:
-    LD.MULT.CYCLIC LR0 CR2 LR2 ;;
-    MULT.RC.VS LR2 0 LR2 CR6.L CR4.L ; ACC.ADD.FIRST ;;
-    INC LR3 1 ;;
-    BLT.S LR3 CR8 notlast ;;
-    ACTIVATE.QUANTIZE identity CR7.L CR5.L CR3 LR0 ;;
-    BEQ LR2 CR0 next ;;
-notlast:
-    ACTIVATE.QUANTIZE identity CR6.L CR5.L CR3 LR0 ;;
-next:
-    INC LR0 1 ;;
-    BLT.S LR3 CR8 inner ;;
+loop:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR2 ;;
+    MULT.RC.VS LR2 0 LR2 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     INC LR1 1 ;;
-    BLT.S LR0 CR9 outer ;;
+    BLT.S LR1 {{ cr.inner }} full_row ;;
+    ACTIVATE.QUANTIZE identity {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    SET LR1 CR0 ;;
+    INC LR0 1 ;;
+    BLT.S LR0 {{ cr.rows }} loop ;;
+    HALT ;;
+full_row:
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ;;
+    BLT.S LR0 {{ cr.rows }} loop ;;
     HALT ;;
