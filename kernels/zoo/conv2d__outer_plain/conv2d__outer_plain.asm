@@ -1,4 +1,3 @@
-{% set act_out0 = 'identity' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set ib = (in0_d1 + 127) // 128 %}
@@ -72,7 +71,7 @@
  LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
  {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
+ ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
 {% endmacro %}
 {% macro dispatch(y) %}
  BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
@@ -151,7 +150,7 @@ dw_{{y}}_{{x}}:
 {% endfor %}
 {% endfor %}
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B {{ advance }} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B {{ advance }} ;;
 {% endmacro %}
 {% macro dw_dispatch(y) %}
     BEQ LR10 CR0 dw_{{y}}_0 ;;
@@ -276,7 +275,7 @@ tap_end_{{b}}:
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
