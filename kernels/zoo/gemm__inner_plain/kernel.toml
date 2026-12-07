@@ -30,11 +30,6 @@ type = "int"
 min = 1
 max = 65536
 default = 2
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 129
 [params.out0_d0]
 type = "int"
 min = 1
@@ -45,26 +40,26 @@ type = "int"
 min = 1
 max = 65536
 default = 2
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 135
 
 [derived]
-tiles = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1"
-chunks = "ceil(in0_d2 / 128)"
+mode = "min(max(k - in0_d1, 0), 1)"
+tiles = "(1 - mode) * ceil(n / 128) + mode * ceil(in0_d1 / 128)"
+rows = "(1 - mode) * m + mode * (n - 1)"
+chunks = "(1 - mode) * ceil(k / 128) + mode * (ceil(k / 128) - 1)"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+tail = "ds((1 - mode) * ((n - 1) % 128 + 1) + mode * ((out0_d1 - 1) % 128 + 1))"
+tlast = "(1 - mode) * k + mode * (ceil(in0_d1 / 128) - 1)"
+kend = "(k - 1) % 128 - 2"
+d0m1 = "in0_d0 - 1"
+batch = "k * ceil(in0_d1 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["(1 - mode) * m * ceil(k / 128) + mode * in0_d0 * k * ceil(in0_d1 / 128)", 128]
 range = [-2,2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["(1 - mode) * (ceil(n / 128) * (k + 1) + 1) + mode * (2 + n * (ceil(k / 128) + 1))", 128]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["(1 - mode) * m * ceil(n / 128) + mode * out0_d0 * n * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -75,8 +70,11 @@ qf_out0 = "CR6"
 tiles = "CR7"
 full = "CR8"
 tail = "CR9"
-k = "CR10"
+tlast = "CR10"
 rows = "CR11"
 chunks = "CR12"
+kend = "CR14"
+d0m1 = "CR15"
+batch = "LR14"
 
 [cases.default]
