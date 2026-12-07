@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
@@ -23,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 390
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,18 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 3
 [params.in0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
-default = 256
+default = 130
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,45 +54,43 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 3
 [params.out0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
-default = 256
+default = 130
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-full = "ds(128)"
-tail = "ds(last)"
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
+full_chunks = "chunks - 1"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+last = "rows - 1"
+ds_full = "ds(128)"
+ds_tail = "ds((in0_d3 - 1) % 128 + 1)"
+# NX8 CR scalar: e1 with payload 0 and scale 124 encodes 2^-3.
+scale = "0x00017c00"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
+last = "CR6"
 chunks = "CR7"
-full = "CR8"
-tail = "CR9"
-fp_base = "CR10"
-fp_top = "CR11"
-last_row = "CR12"
-penultimate = "CR13"
+ds_full = "CR8"
+scale = "CR9"
+ds_tail = "CR10"
+full_chunks = "CR11"
+
 [cases.default]
