@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_add"
 formats = ["e2"]
-
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -17,74 +16,83 @@ choices = ["add"]
 default = "add"
 [params.numel]
 type = "int"
-min = 1
+min = 128
 max = 16777216
-default = 147456
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 64
-default = 512
+default = 64
 [params.in0_d2]
 type = "int"
-min = 1
+min = 16
+max = 16
+default = 16
+[params.in0_d3]
+type = "int"
+min = 8
 max = 16384
-multiple_of = 2
-default = 256
+multiple_of = 8
+default = 16
 [params.in1_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 64
-default = 512
+default = 64
 [params.in1_d2]
 type = "int"
-min = 1
+min = 16
+max = 16
+default = 16
+[params.in1_d3]
+type = "int"
+min = 8
 max = 16384
-multiple_of = 2
-default = 256
+multiple_of = 8
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 64
-default = 512
+default = 64
 [params.out0_d2]
 type = "int"
-min = 1
+min = 16
+max = 16
+default = 16
+[params.out0_d3]
+type = "int"
+min = 8
 max = 16384
-multiple_of = 2
-default = 256
-
+multiple_of = 8
+default = 16
 [derived]
-penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
+penultimate = "out0_d0 * out0_d1 * out0_d3 // 8 - 2"
 tail = "ds(128)"
-
 [inputs.in0]
-shape = ["in0_d0", "in0_d2 // 2", "in0_d1 * 2"]
+shape = ["in0_d1", "in0_d0", "in0_d3 // 8", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2 // 2", "in1_d1 * 2"]
+shape = ["in1_d1", "in1_d0", "in1_d3 // 8", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2 // 2", "out0_d1 * 2"]
-
+shape = ["out0_d1", "out0_d0", "out0_d3 // 8", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -94,5 +102,4 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 penultimate = "CR8"
 tail = "CR10"
-
 [cases.default]
