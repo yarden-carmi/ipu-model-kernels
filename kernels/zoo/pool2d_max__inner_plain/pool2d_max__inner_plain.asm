@@ -24,7 +24,5 @@ row:
 {% if tiles == 2 %}
     MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off LR5 ; LD.MULT R0 LR6 {{ cr.window }} ;;
 {% endif %}
-    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BGE.S LR2 {{ cr.last }} finished ;;
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ; BEQ LR5 LR5 row ;;
-finished:
+    MULT.VE LR5 CR1 0 LR5 {{ full }} {{ q }} ; ACC.STRIDE 64 on off {{ 'LR5' if tiles == 1 else 'LR9' }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR5 ; INC LR0 1 ; BLT.S LR2 {{ cr.last }} row ;;
     HALT ;;
