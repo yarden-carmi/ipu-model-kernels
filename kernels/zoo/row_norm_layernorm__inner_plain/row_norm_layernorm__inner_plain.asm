@@ -295,7 +295,7 @@ blocked_tile_selected:
   INC LR5 32 ; ADD LR6 LR12 LR12 ;;
   ADD LR6 LR6 LR5 ;;
   ADD LR12 LR6 CR0 ;;
-  INC LR12 {{ [rows,128] | min // 4 - 1 }} ;;
+  INC LR12 {{ 3 * ([rows,128] | min // 16) - 1 }} ;;
   {{ pattern('LR10', [3,2,1,0]) }}
   {{ pattern('LR11', [7,6,5,4]) }}
   {% for i in range(4) %}ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;{% endfor %}
@@ -307,15 +307,19 @@ blocked_group:
   DEC LR4 1 ;;
 blocked_pack:
   {% for piece in range(2) %}
-  {% if piece %}ADD LR1 LR14 CR1{% else %}SET LR1 LR14{% endif %} ; SET LR8 LR10 ; SET LR9 LR11 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  SET LR1 LR14 ; SET LR8 LR10 ; SET LR9 LR11 ;;
+  {% if piece %}INC LR1 1 ;{% endif %} LD.MULT R0 LR1 {{ cr.tmp }} ;;
   {% for lane in range(16) %}
   MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD8 0 ; ADD LR1 LR1 LR7{% if not loop.first %} ; ADDBI LRD8 1{% endif %} ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
   {% endfor %}
   INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
+  {% if not piece %}
   LD.MULT R0 LR4 {{ cr.tmp }} ;;
-  {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4{% if loop.last %} ; SUB LR14 LR1 CR1{% endif %} ;;
+  {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
+  {% endif %}
   {% endfor %}
-  BLT.S LR4 LR12 blocked_pack ;;
+  ADD LR14 LR1 CR0 ;;
+  DEC LR14 1 ; BLT.S LR4 LR12 blocked_pack ;;
 
   SET LR8 CR0 ; SET LR15 LR13 ;;
   INC LR15 {{ 14 if rows > 128 else 7 }} ;;
@@ -324,16 +328,14 @@ blocked_channel:
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ;;
 blocked_unpack:
   {# Align this channel's 16 values with the destination row block. The
-      mask discards other lanes and restores the affine scale (x128). #}
-  {% for piece in range(4) %}
+     mask discards other lanes and restores the affine scale (x128). #}
+  {% for piece in range(3) %}
   MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; BLT.S LR1 LR12 blocked_next_rows{% endif %} ;;
   {% endfor %}
   ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
   INC LR13 {{ 2 if rows > 128 else 1 }} ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
   ADDBI LRD2 8 ;;
-  BLT.S LR3 CR0 blocked_groups_done ;;
-  B blocked_group ;;
-blocked_groups_done:
+  BGE.S LR3 CR0 blocked_group ;;
   {% if rows > 128 %}SET LR14 {{ cr.channels }} ;; ADD LR14 LR14 LR14 ;;{% endif %}
   INC LR5 2 ; {% if rows > 128 %}BLT.S LR13 LR14 blocked_chunk{% else %}BLT.S LR13 {{ cr.channels }} blocked_chunk{% endif %} ;;
   {% if rows > 128 %}
