@@ -8,8 +8,6 @@
     {%- elif repeat %} ; BLT.S LR1 {{ cr.rows }} plane
     {%- else %} ; HALT{% endif %} ;;
 {% endmacro %}
-
-# Evaluate the two divisors once, in the numerator's multiplier format.
 {% for segment in range(5) %}
     LD.LUT {{ segment }} {{ cr.lut_reciprocal }} LR2
     {%- if segment %} ; INC LR2 1{% endif %}
@@ -20,7 +18,6 @@
     ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.pair }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0
     {%- if not repeat %} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
-
 {% if repeat %}
 plane:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
