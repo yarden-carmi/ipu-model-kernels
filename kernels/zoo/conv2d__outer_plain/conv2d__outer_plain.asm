@@ -5,7 +5,8 @@
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = false %}
+{% set center_single = cin == 128 and cout == 128 and groups == 1 and kh == 3 and kw == 3 %}
+{% set compact = not depthwise and not center_single %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -16,20 +17,36 @@
  {% set dy, dx = tap %}
  {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
 {% endmacro %}
-{% macro pair(tag, taps, packed=false) %}
+{% macro pair(tag, taps, packed=false, native=false) %}
  {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15 ;;
  {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% elif packed %}{{ loadtap(taps[0], 'LR11') }} ;;{% endif %}
  {% if interleaved %}
- {% if packed %}SET LR6 {{ cr.v12 }} ;; DEC LR6 1 ;;{% endif %}
+  {% if native %}
+  {# E1 uses native weights for this pair; E2 retains both digits. #}
+  SET LR6 CR0 ;; INC LR6 255 ;; INC LR6 25 ;; BNE {{ qi }} LR6 dot_{{ tag }} ;;
+  ADD LR7 LR7 {{ cr.offsets }}.H ;;
+  {{ offset('LR7', 4 * cout + 2) }}
+  LD.MULT R0 LR7 {{ cr.weights }} ; SET LR6 {{ cr.v12 }} ;;
+  DEC LR6 1 ;;
+native_{{ tag }}:
+  {% for c in range(2) %}
+  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }}{% if loop.last %} ; BLT.S LR8 LR6 native_{{ tag }}{% endif %} ;;
+  {% endfor %}
+  SUB LR7 LR7 {{ cr.offsets }}.H ;;
+  {{ offset('LR7', -4 * cout - 2) }}
+  LD.MULT R0 LR7 {{ cr.weights }} ; B pair_done_{{ tag }} ;;
+  {% endif %}
+  {% if packed %}SET LR6 {{ cr.v12 }} ;; DEC LR6 1 ;;{% endif %}
  {% if cout > 8 %}dot_{{ tag }}:{% endif %}
  {% for c in range(cout if cout <= 8 else (2 if cout % 2 == 0 else 1)) %}
- {% if packed %}
+  {% if packed %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 LR6 dot_{{ tag }}{% endif %} ;;
  {% else %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }}{% endif %} ;;
  {% endif %}
- {% endfor %}
+  {% endfor %}
+  {% if native %}pair_done_{{ tag }}:{% endif %}
  {% elif cout <= 32 %}
  {% for c in range(cout) %}
  MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
@@ -64,14 +81,14 @@
  LD.MULT.CYCLIC LR6 {{ cr.weights }} LR11 ;;
  MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
  {% endif %}
- {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8) }}{% endfor %}
+   {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8, cin == 64 and cout > 8 and cout % 2 == 0 and i == 0) }}{% endfor %}
  {% if precise %}
  {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
  {{ offset('LR7', 1 + 25 * cout) }}
  LD.MULT R0 LR7 {{ cr.weights }} ;;
  {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
  {% endif %}
- ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
 {% endmacro %}
 {% macro dispatch(y) %}
  BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
@@ -250,7 +267,15 @@ kx_{{b}}:
 {% if c > 0 and in0_d1 - c * 128 < 128 %}
     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
 {% endif %}
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% if center_single %}
+     {# The center tap uses native weights in every other row. #}
+     BNE LR11 CR1 ic_{{b}}_{{c}} ;;
+     BNE LR13 CR1 ic_{{b}}_{{c}} ;;
+single_{{b}}_{{c}}:
+     SET LR15 LR8 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR5 2 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} single_{{b}}_{{c}} ;;
+     B ic_done_{{b}}_{{c}} ;;
+{% endif %}
 ic_{{b}}_{{c}}:
 {% if not compact %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
@@ -261,6 +286,7 @@ ic_{{b}}_{{c}}:
 {% else %}
     SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
 {% endif %}
+{% if center_single %}ic_done_{{b}}_{{c}}:{% endif %}
 {% if not loop.last %}
     INC LR9 1 ;;
 {% endif %}
@@ -275,7 +301,7 @@ tap_end_{{b}}:
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
