@@ -1,6 +1,6 @@
 [kernel]
-op = "magnitude_square"
-formats = ["e3"]
+op = "self_product"
+formats = ["e2"]
 
 [params.numel]
 type = "int"
@@ -40,9 +40,9 @@ in0 = "CR2"
 out0 = "CR3"
 rows = "CR4"
 cols = "CR5"
-full = "CR15"
 tail = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
+full = "CR15"
 
 [cases.default]
