@@ -30,7 +30,7 @@
 {% macro save(n,pieces=2) %}
  {{ at('LR1',n) }}{{ encode('LR1',pieces) }}
 {% endmacro %}
-{% macro average(load_epsilon=false) %}
+{% macro average() %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 {{ cr.K }} ;;
  ADD LR10 LR10 {{ cr.K }} ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR1 CR1 ;;
@@ -38,11 +38,11 @@
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR4 ;;
  MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
- MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
- MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if load_epsilon %} ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ;;
+ MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 27 ;;
 {% endmacro %}
 {% macro reset_chunks() %}
- SET LR5 LR2 ; SET LR9 LR15 ;;
+ SET LR5 LR2 ; SET LR9 LR15 ; SET LR1 CR0 ;;
 {% endmacro %}
 {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
@@ -113,9 +113,12 @@ sum_done:
    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR5 LR2 ;;
  {% else %}
  {{ average() }}
- {{ save(27,3) }}
- {{ reset_chunks() }}
- {{ load_parts(27) }}
+  {{ encode('LR1',3) }}
+  {{ reset_chunks() }}
+  INC LR1 27 ;;
+  {% for slot in slots %}
+  LD.MULT.CYCLIC LR1 {{ cr.tmp }} {{ slot }}{% if not loop.first %} ; INC LR1 1{% endif %} ;;
+  {% endfor %}
  {% if channels % 128 == 0 %}
  SET LR7 LR15 ;;
  DEC LR7 1 ;;
@@ -160,15 +163,15 @@ sum_done:
   variance_start:
   {% if false %}
   SET LR9 LR15 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
-    {% else %}{% if channels != 768 and channels != 512 %}SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }} ;;{% endif %}{% endif %}
+    {% else %}{% if channels != 768 %}SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }} ;;{% endif %}{% endif %}
   {% if false %}{% for chunk in range(3) %}
    MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
    MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0 ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
  {% endfor %}{% else %}
-   {% if channels == 768 or channels == 512 %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
-   {% for chunk in range((channels + 127) // 128) %}
+  {% if channels == 768 or channels == 512 %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+  {% for chunk in range((channels + 127) // 128) %}
    {# Retain the leading piece for both cross terms, and square the residual in place. #}
    MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
@@ -181,7 +184,7 @@ sum_done:
  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
  {% for slot in ['LR3','LR0','LR3'] %}
  MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT R0 LR9 {{ cr.tmp }}{% elif loop.last %} ; INC LR9 1 ; INC LR5 1 ; BLT.S LR5 LR6 variance_loop{% endif %} ;;
-  {% endfor %}
+   {% endfor %}
   {% endif %}
   {% endif %}
  {% if false %}
@@ -192,7 +195,8 @@ sum_done:
   MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR14 ; LD.MULT R0 LR11 {{ cr.gamma }} ;;
   LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR4 ;;
  {% else %}
- {{ average(true) }}
+ {{ average() }}
+ LD.MULT R0 LR0 {{ cr.epsilon }} ;;
    {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  {# Store variance and its residual while keeping the rsqrt seed resident. #}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
