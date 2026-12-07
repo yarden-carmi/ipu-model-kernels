@@ -1,20 +1,20 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
-
+formats = ["e2"]
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 128
+min = 64
 max = 65536
-multiple_of = 128
-default = 128
+multiple_of = 64
+default = 768
 [params.m]
 type = "int"
-min = 256
-max = 256
+min = 128
+max = 16384
+multiple_of = 128
 default = 256
 [params.n]
 type = "int"
@@ -30,13 +30,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 12
 [params.in0_d2]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
-default = 128
+default = 256
+[params.in0_d3]
+type = "int"
+min = 64
+max = 64
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,69 +48,41 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
 max = 16384
+multiple_of = 128
 default = 256
 [params.out0_d2]
 type = "int"
-min = 16
-max = 16
-default = 16
-[params.out0_d3]
-type = "int"
-min = 16
-max = 16
-default = 16
-
+min = 1
+max = 16384
+default = 768
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-full = "ds(128) + 20447232"
-tail_lanes = "16"
-tail = "ds(tail_lanes)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
-batch = "in0_d2 * pitch"
-src0 = "807407616"
-src1 = "1885360192"
-dst0 = "50462976"
-dst1 = "117835012"
-xlast = "15"
-
+chunks = "k / 64"
+tiles = "m / 128"
+wstride = "chunks + 1"
+tile_stride = "chunks * 128"
+full = "ds(128)"
+half = "ds(64)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
+shape = ["2 + n * wstride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
-
-[scratch.tmp]
-shape = [2, 128]
-
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tmp = "CR7"
-full = "CR8"
-tail = "CR9"
-src0 = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-src1 = "CR13"
-dst0 = "CR14"
-dst1 = "CR15"
-xlast = "LR15"
-wrows = "LR14"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
+full = "CR7"
+half = "CR8"
+chunks = "CR9"
+tiles = "CR10"
+wstride = "CR11"
+n = "CR12"
+tile_stride = "CR13"
 [cases.default]
