@@ -1,32 +1,37 @@
-{% macro mac(i) %}
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if i < 127 %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endif %} ;;
+{% set f = cr.full ~ '.L' %}
+{% set q = cr.qf_in0 ~ '.L' %}
+{% macro step() %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ f }} {{ q }} ; ACC.ADD ; INC LR3 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; BLT.S LR3 LR13 dot ;;
 {% endmacro %}
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- DEC LR2 1 ; SET LR8 {{ cr.rows }} ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ;;
+    DEC LR9 1 ;;
 row:
- SET LR9 {{ cr.tiles }} ; SET LR10 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
 tile:
- SET LR4 LR10 ; SET LR5 LR1 ; SET LR6 {{ cr.blocks }} ;;
- DEC LR4 1 ; DEC LR5 1 ;;
- LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
-block:
- SET LR3 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
- DEC LR3 1 ;;
-{% for i in range(32) %}
- {{ mac(i*4) }}{{ mac(i*4+1) }}{{ mac(i*4+2) }}{{ mac(i*4+3) }}
-{% endfor %}
- DEC LR6 1 ;;
- BEQ LR6 CR0 store ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
- B block ;;
-store:
- INC LR2 1 ; DEC LR9 1 ; ADD LR10 LR10 {{ cr.wstep }} ;;
- {% if n % 128 %}
- BNE LR9 CR0 store_full ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B next_row ;;
-store_full:
- {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BNE LR9 CR0 tile ;;
-next_row:
- ADD LR1 LR1 {{ cr.blocks }} ; DEC LR8 1 ; BNE LR8 CR0 row ;;
- HALT ;;
+    SET LR4 LR7 ; SET LR2 LR1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR11 CR0 ;;
+chunk:
+    SET LR3 CR0 ; SET LR5 {{ cr.chunk }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    DEC LR3 1 ;;
+    ADD LR12 LR11 {{ cr.chunk }} ;;
+    BLT.S LR12 {{ cr.k }} dot_setup ;;
+    SET LR5 {{ cr.k }} ;;
+    SUB LR5 LR5 LR11 ;;
+dot_setup:
+    SET LR13 LR5 ;;
+    DEC LR13 2 ;;
+dot:
+    {{ step() }}
+    ADD LR11 LR11 LR5 ;;
+    BLT.S LR11 {{ cr.k }} next_chunk ;;
+    INC LR6 1 ;;
+    BEQ LR6 {{ cr.ntiles }} last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ f }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ; ADD LR7 LR7 {{ cr.wstride }} ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ;;
+    ADD LR1 LR1 {{ cr.ichunks }} ; INC LR8 1 ;;
+    BLT.S LR8 {{ cr.m }} row ;;
+    HALT ;;
+next_chunk:
+    INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; B chunk ;;
