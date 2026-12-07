@@ -38,14 +38,11 @@ tile:
 {% for i in range(chunks) %}
     {{ chunk(loop.last, i) }}
 {% endfor %}
-    {# Save x as a main row and residual, avoiding a second dot product. #}
     ACTIVATE.QUANTIZE relu6 {{ cr.full_ds }}.L {{ cr.qf_pos }}.L {{ cr.pos }} LR0 ; SET LR10 CR1 ;;
     ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.pos }} LR10 ;;
     LD.MULT R0 LR10 {{ cr.pos }} ;;
     INC LR10 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L {{ cr.pos }} LR10 ;;
-    {# GELU(x) = x + GELU(-x) for x >= 0. Use the negative-domain
-       table for this correction, then again for the negative outputs. #}
     LD.MULT R0 LR0 {{ cr.pos }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_pos }}.L ; ACC.SUB.FIRST ;;
     MULT.VE LR13 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ cr.full_ds }}.L {{ cr.qf_correction }}.L CR0 LR15 ;;

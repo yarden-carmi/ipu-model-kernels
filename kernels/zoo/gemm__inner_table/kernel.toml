@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm_table"
-formats = ["e3", "e2"]
+formats = ["e3", "e2", "e1"]
 [params.act_out0]
 type = "str"
 choices = ["gelu"]

@@ -10,10 +10,10 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[lut.out0]
-range_mode = 1
-range_exp = 2
 [format.pos]
 format = "s0e2w8"
 [format.correction]
 format = "e2"
+[lut.out0]
+range_mode = 1
+range_exp = 2
