@@ -4,32 +4,29 @@
 # encode 32 consecutive channels.
 {% macro peel(parity, channels, half) %}
 {% set groups = (channels+31)//32 %}
-    SET LR6 CR{{ parity }} ; SET LR7 CR0 ;;
 {% for g in range(groups) %}
 {% set pairs = [16, channels//2-16*g]|min %}
-    SET LR4 {{ cr.quad_lo }} ; SET LR5 {{ cr.quad_hi }} ; LD.MULT R0 LR6 {{ cr.pairs }} ;;
+    SET LR4 {{ cr.quad_lo }} ; SET LR5 {{ cr.quad_hi }}{% if g == 0 %} ; SET LR6 CR{{ parity }} ; LD.MULT R0 LR6 {{ cr.pairs }}{% endif %} ;;
 {% if pairs < 16 %}
     MULT.VE LR0 CR0 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.ADD.FIRST ;;
 {% endif %}
 {% for k in range(pairs) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.RESHAPE LRD2 LRD4 0 ; INC LR6 2
-    {%- if k %} ; ADDBI LRD4 {{ 20 if k % 4 == 0 else 4 }}{% endif %}
-    {%- if not loop.last %} ; LD.MULT R0 LR6 {{ cr.pairs }}
-    {%- else %} ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.packed_config }}.H {{ cr.quads }} LR7{% endif %} ;;
+     {%- if k %} ; ADDBI LRD4 {{ 20 if k % 4 == 0 else 4 }}{% endif %}
+     {%- if k == 0 %} ; {% if g == 0 %}SET LR7 CR0{% else %}INC LR7 1{% endif %}{% endif %}
+     {%- if not loop.last or g+1 < groups %} ; LD.MULT R0 LR6 {{ cr.pairs }}{% endif %}
+     {%- if loop.last %} ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.packed_config }}.H {{ cr.quads }} LR7{% endif %} ;;
 {% endfor %}
-{% if not loop.last %}    INC LR7 1 ;;{% endif %}
 {% endfor %}
-    SET LR4 LR10 ;;
-{% if parity %}    INC LR4 {{ nc }} ;;{% endif %}
+    SET LR4 LR10 ; LD.MULT R0 LR0 {{ cr.quads }} ;;
 {% for h,v in [('on','on'),('on_inv','on'),('on','on_inv'),('on_inv','on_inv')] %}
-    SET LR6 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR0 {{ cr.quads }} ;;
+{% set pixel = loop.index0 %}
 {% for g in range(groups) %}
     MULT.VE LR0 {{ cr.down }} 0 LR0 {{ cr.active }}.L {{ cr.packed_config }}.H ; ACC.STRIDE 16 {{h}} {{v}} LR7
-    {%- if g %} ; INC LR7 1{% endif %}
-    {%- if not loop.last %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.quads }}
-    {%- else %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4{% endif %} ;;
+     {%- if g %} ; INC LR7 1{% else %} ; SET LR7 CR0{% if pixel or parity %} ; INC LR4 {{ 2*nc if pixel else nc }}{% endif %}{% endif %}
+     {%- if not loop.last %} ; {% if g == 0 %}SET LR6 CR1{% else %}INC LR6 1{% endif %} ; LD.MULT R0 LR6 {{ cr.quads }}
+     {%- else %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4{% if pixel < 3 %} ; LD.MULT R0 LR0 {{ cr.quads }}{% endif %}{% endif %} ;;
 {% endfor %}
-{% if not loop.last %}    INC LR4 {{ 2*nc }} ;;{% endif %}
 {% endfor %}
 {% endmacro %}
 # Pack two channels per row, with separate rows for even and odd pixels.
