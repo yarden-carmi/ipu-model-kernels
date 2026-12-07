@@ -49,52 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op1, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
-def _digits(rows):
-    """Split into a leading digit and a separately quantized residual."""
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 4)
-    hi = torch.round(rows / step) * step
-    return torch.stack((hi, rows - hi), dim=-2)
-
-
 def fold(module, **params):
-    n, k = params["n"], params["k"]
-    source = getattr(module, "weight", getattr(module, "op0_weight", None))
-    weights = source.detach().double().reshape(n, k)
-    source_bias = getattr(module, "bias", getattr(module, "op0_bias", None))
-    bias = source_bias.detach().double().reshape(n) if params["bias"] and source_bias is not None else weights.new_zeros(n)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-
-    spatial = params['in0_d2'] * params['in0_d3']
-    small = spatial == 64 and k % 2 == n % 2 == 0 and 128 % params['in0_d3'] == 0 and params['in0_d0'] == 1
-    if not small:
-        blocks = (k + 31) // 32
-        padded = torch.nn.functional.pad(weights, (0, blocks * 32 - k)).reshape(n, blocks, 32)
-        pack3 = params['in0_d3'] == 32 and params['in0_d2'] % 4 == 0 and k <= 96
-        count = 15 if spatial <= 256 and k >= 128 else (16 if pack3 and not params['bias'] else (22 if spatial <= 256 else ((25 if spatial > 1024 else 24) if k >= 256 else (26 if k >= 128 else 32))))
-        high, low = _digits(padded).unbind(-2)
-        omitted = slice(12, 18) if k >= 256 and spatial > 1024 else slice(count, None)
-        high[..., omitted] = padded[..., omitted]
-        low[..., omitted] = 0
-        rows = torch.nn.functional.pad(torch.stack((high, low), -2), (0, 96)).reshape(n, -1, 128)
-        b = _digits(bias[:, None].expand(-1, 128))
-        return {'w' if params['bias'] else 'w_unbiased': torch.cat((b, rows), 1).reshape(-1, 128)}
-
-    padded_k = ((k + 127) // 128) * 128
-    dots = torch.nn.functional.pad(weights, (0, padded_k - k)).reshape(n, -1, 128)
-    if k >= 384:
-        dots = dots.roll(-2, dims=1)
-    hi, lo = _digits(dots[:, :1]).unbind(-2)
-    b = _digits(bias[:, None].expand(-1, 128))
-    return {"w" if params["bias"] else "w_unbiased": torch.cat((b, hi, lo, dots[:, 1:]), dim=1).reshape(-1,128)}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.op0_weight.detach().reshape(n, k).double()
+    bn_scale = module.op1_weight.detach().double() * torch.rsqrt(module.op1_running_var.detach().double() + 1e-5)
+    weight = weight * bn_scale[:, None]
+    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * bn_scale
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    peak = bias.abs().max()
+    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
+    scale = 2.0 ** ((exponent * 3) // 4)
+    bias_rows = weight.new_zeros(n, 1, 128)
+    bias_rows[:, 0, 0] = bias / scale
+    _, exponent = torch.frexp(blocks.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent.double() - 6)
+    high = (blocks / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, blocks - high), dim=2).flatten(1, 2)
+    rows = torch.cat((bias_rows, digits), dim=1).reshape(-1, 128)
+    # A guard row permits the pipelined last store to preload its successor.
+    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
