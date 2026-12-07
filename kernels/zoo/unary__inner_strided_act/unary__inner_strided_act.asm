@@ -1,7 +1,7 @@
 {# Stage eight channels by eight pixels per scratch row. Each reshape
    scatters a contiguous pixel slice directly from the input row. #}
-{% macro transpose_chunk(tag, channels, ds_half) %}
-{% if tag == 'directlast' %}
+{% macro transpose_chunk(tag, channels, ds_half, direct=false) %}
+{% if direct %}
     SET LR7 LR6 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     ADDB LRD2 LR11 ; SET LR10 LR12 ; SET LR15 LR6 ;;
 {% set span = (channels - 2) * (in0_d2 // 128) %}
@@ -11,9 +11,9 @@
 {% for p in range(8) %}
     SET LR5 CR0 ; SET LR6 LR7 ; LD.MULT R0 LR6 {{ cr.in0 }}
     {%- if p > 0 %} ; ADDBI LRD2 1{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADD LR6 LR6 LR14 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; INC LR6 {{ in0_d2 // 128 }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
 direct_{{ tag }}_{{ p }}:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; ADD LR6 LR6 LR14 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR6 LR15 direct_{{ tag }}_{{ p }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; INC LR6 {{ in0_d2 // 128 }} ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR6 LR15 direct_{{ tag }}_{{ p }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD4 1 ; ADD LR6 LR6 LR14 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.{{ ds_half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
 {% if p < 7 %}
     INC LR10 {{ (out0_d2 + 127) // 128 }} ;;
@@ -27,14 +27,14 @@ direct_{{ tag }}_{{ p }}:
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
 stage_{{ tag }}:
 {% for c in range(8) %}
-    MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; ADD LR6 LR6 LR14
+    MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; INC LR6 {{ in0_d2 // 128 }}
     {%- if c == 0 %} ; SET LR4 {{ cr.stride_lo }} ; SET LR5 {{ cr.stride_hi }}{% else %} ; ADDBI LRD4 1{% endif %}
     {%- if c == 7 %} ; INC LR7 1 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.H {{ cr.tile_format }}.H {{ cr.tiles }} LR7 ; BLT.S LR7 LR15 stage_{{ tag }}{% endif %}
     {%- if c < 7 or groups >= 3 %} ; LD.MULT R0 LR6 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
 {% if groups >= 3 %}
 {% for c in range(8) %}
-    MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; ADD LR6 LR6 LR14
+    MULT.VE LR0 {{ cr.tile_up }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 ; INC LR6 {{ in0_d2 // 128 }}
     {%- if c == 0 %} ; SET LR4 {{ cr.stride_lo }} ; SET LR5 {{ cr.stride_hi }}{% else %} ; ADDBI LRD4 1{% endif %}
     {%- if c == 7 %} ; INC LR7 1 ; ACTIVATE.QUANTIZE relu {{ cr.active }}.H {{ cr.tile_format }}.H {{ cr.tiles }} LR7{% else %} ; LD.MULT R0 LR6 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
@@ -55,38 +55,34 @@ stage_{{ tag }}:
 {% endif %}
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
-    SET LR11 CR0 ; SET LR13 CR0 ;;
-tile:
+{% macro tile_body(tag, direct=false) %}
     SET LR6 LR1 ; SET LR8 CR0 ;;
 {% if out0_d2 > 128 %}
-full_chunk:
-    {{ transpose_chunk('full', 128, 'L') }}
+full_chunk_{{ tag }}:
+    {{ transpose_chunk('full_' ~ tag, 128, 'L') }}
     SET LR15 CR0 ; INC LR12 1 ; INC LR8 1 ;;
     INC LR15 {{ (out0_d2 - 1) // 128 }} ;;
-    BLT.S LR8 LR15 full_chunk ;;
+    BLT.S LR8 LR15 full_chunk_{{ tag }} ;;
 {% endif %}
-{% if out0_d2 > 256 %}
-    SET LR15 CR0 ; BNE {{ cr.qf_in0 }}.L {{ cr.qf_out0 }}.L staged_last ;;
-    INC LR15 64 ;; BGE.S LR11 LR15 direct_last ;;
-staged_last:
-    {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
-    B last_done ;;
-direct_last:
-    {{ transpose_chunk('directlast', (out0_d2 - 1) % 128 + 1, 'H') }}
-last_done:
-{% else %}
-    {{ transpose_chunk('last', (out0_d2 - 1) % 128 + 1, 'H') }}
-{% endif %}
+    {{ transpose_chunk('last_' ~ tag, (out0_d2 - 1) % 128 + 1, 'H', direct) }}
     SET LR12 LR10 ; INC LR11 8 ;;
-    INC LR12 {{ (out0_d2 + 127) // 128 }} ;;
-    SUB LR12 LR12 LR8 ;;
-    BGE.S LR12 LR9 done ;;
+    INC LR12 1 ;;
+    DEC LR9 {{ 8 * ((out0_d2 + 127) // 128) }} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
+    SET LR11 CR0 ; SET LR13 CR0 ;;
+batch:
+    SET LR13 CR0 ;;
+chunk:
+    SET LR11 CR0 ;;
+tile:
+    {{ tile_body('staged', out0_d2 > 256) }}
     SET LR15 CR0 ;;
     INC LR15 128 ;;
     BLT.S LR11 LR15 tile ;;
     SET LR11 CR0 ; INC LR1 1 ; INC LR13 1 ;;
-    BLT.S LR13 LR14 tile ;;
-    SET LR13 CR0 ; ADD LR1 LR1 {{ cr.tile_format }}.L ; BEQ LR0 CR0 tile ;;
+    BLT.S LR13 LR14 chunk ;;
+    SET LR13 CR0 ; ADD LR1 LR1 {{ cr.tile_format }}.L ; BNE LR9 CR0 batch ;;
 done:
     HALT ;;
