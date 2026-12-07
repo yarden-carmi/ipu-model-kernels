@@ -1,22 +1,21 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 16
-max = 768
+min = 384
+max = 384
 multiple_of = 16
-default = 192
+default = 384
 [params.rows]
 type = "int"
-min = 16
-max = 1024
-multiple_of = 16
-default = 256
+min = 1500
+max = 1500
+default = 1500
 [params.eps]
 type = "float"
 min = 0.0
@@ -24,58 +23,59 @@ max = 1.0
 default = 1e-12
 [params.in0_d0]
 type = "int"
-min = 1
-max = 4
-default = 4
+choices = [1]
+default = 1
 [params.in0_d1]
 type = "int"
-choices = [16, 32, 64, 128, 256]
-default = 64
+min = 1500
+max = 1500
+default = 1500
 [params.in0_d2]
 type = "int"
-min = 16
-max = 768
+min = 384
+max = 384
 multiple_of = 16
-default = 192
+default = 384
 [params.out0_d0]
 type = "int"
-choices = [1, 2, 4]
-default = 4
+choices = [1]
+default = 1
 [params.out0_d1]
 type = "int"
-min = 16
-max = 256
-multiple_of = 16
-default = 64
+min = 1500
+max = 1500
+default = 1500
 [params.out0_d2]
 type = "int"
-min = 16
-max = 768
+min = 384
+max = 384
 multiple_of = 16
-default = 192
+default = 384
 [derived]
-chunks = "(channels + 127) // 128"
-K = "chunks + 65536 * ds(1)"
-M = "rows * chunks"
-tail = "ds(1 + (channels - (chunks - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
-# CR13 is unsigned E1 171/65536 (nearest to 1/384) on the fast path,
-# and the rsqrt correction factor 1/2 on the general path.
-norm_scalar = "1277440"
+K = "(channels + 127) // 128"
+M = "rows * K"
+byte_seed = "50462976"
+tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
+half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
+transpose_dst = "1614815232"
+lanes_lo = "50462976"
+lanes_hi = "117835012"
 [inputs.in0]
-shape = ["(in0_d0 * in0_d1 * in0_d2 + 127) // 128", 128]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * chunks + 3", 128]
+shape = ["2 * K", 128]
 [inputs.beta]
-shape = ["2 * chunks", 128]
+shape = ["2 * K", 128]
+[inputs.crow]
+shape = [3, 128]
 [inputs.epsilon]
 shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-# Includes 32 rows for the blocked transpose and its lookahead.
-shape = ["65 + 4 * chunks + 256 * chunks", 128]
-[scratch.gathered]
-shape = ["M + 3 * rows * channels // (16 + 112 * min(1, max(0, in0_d1 - 128)))", 128]
+shape = ["max(32 + 2 * K, 4 * K)", 128]
+[scratch.plane]
+shape = ["channels * ((rows + 127) // 128)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
@@ -84,14 +84,14 @@ gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-gathered = "CR7"
+crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-K = "CR10"
-M = "LR12"
+plane = "CR10"
 epsilon = "CR12"
-norm_scalar = "CR13"
+half = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
+byte_seed = "LR13"
 [cases.default]
