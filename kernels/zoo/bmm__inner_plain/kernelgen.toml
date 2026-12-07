@@ -4,6 +4,8 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
+[view.in0]
+kind = "whole"
 [layout.in1]
 lanes = 1
 rows = [0, 2]
@@ -13,3 +15,9 @@ kind = "heads"
 lanes = 3
 rows = [0, 1, 2]
 pack = 2
+[format.in0]
+format = "e2"
+scale = 4
+[format.in1]
+format = "e2"
+scale = 4
