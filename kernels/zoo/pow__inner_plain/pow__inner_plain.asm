@@ -1,4 +1,4 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ;;
 row_loop:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
