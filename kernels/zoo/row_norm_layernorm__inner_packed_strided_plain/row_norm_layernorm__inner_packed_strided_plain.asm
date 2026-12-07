@@ -166,12 +166,12 @@ tile_next:
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  {% if out0_d0 == 4 and rows == 64 %}
-  INC LR10 {{ ([128, channels - chunk * 128] | min) // 2 - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   SET LR6 LR7 ; INC LR10 {{ ([128, channels - chunk * 128] | min) // 2 - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   INC LR6 64 ;;
   gather_{{ b }}_{{ chunk }}:
-  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 1 ;;
-  INC LR7 64 ;;
-  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  ADDBI LRD2 1 ; DEC LR7 64 ; DEC LR10 1 ; BNE LR10 CR0 gather_{{ b }}_{{ chunk }} ;;
+   MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 1 ;;
+   MULT.EE LR6 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+   ADDBI LRD2 1 ; DEC LR10 1 ; BNE LR10 CR0 gather_{{ b }}_{{ chunk }} ;;
   {% elif out0_d0 == 4 and rows % 128 == 0 %}
   INC LR10 {{ ([128, channels - chunk * 128] | min) - 3 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
   MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 {{ rows // 128 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
