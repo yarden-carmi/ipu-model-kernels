@@ -112,11 +112,11 @@ range = [-2, 2]
 shape = ["blocks", "3 * (1 + kh * kw * in0_d1) + 5", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / max(1, 128 // out0_d1)) * blocks", 128]
 
 
 [scratch.partial]
-shape = ["scratch_rows + 581", 128]
+shape = ["scratch_rows + 581 + out0_d2 * out0_d3", 128]
 
 [abi]
 in0 = "CR2"

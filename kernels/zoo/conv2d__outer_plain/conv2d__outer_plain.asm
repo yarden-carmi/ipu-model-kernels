@@ -59,7 +59,10 @@ copy_x_{{mode}}:
     MULT.RC.VE LR7 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.partial}} LR6 ; INC LR6 1 ;;
     MULT.RC.VE LR10 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.partial}} LR6 ; INC LR6 1 ; BLT.S LR11 {{cr.input_hw}}.L copy_x_{{mode}} ;;
     INC LR6 4 ; INC LR8 1 ; BLT.S LR8 {{cr.input_hw}}.H copy_y_{{mode}} ;;
-    SET LR1 CR0 ; SET LR6 CR0 ; SET LR3 LR14 ;;
+    SET LR1 CR0 ; SET LR6 CR0 ; SET LR3 LR12 ;;
+    INC LR3 255 ;;
+    INC LR3 255 ;;
+    INC LR3 71 ;;
 {% if padding %}    DEC LR1 {{padding}} ;;
 {% else %}    INC LR6 {{2 * (in0_d3 + 3)}} ;;{% endif %}
 paired_y_{{mode}}:
@@ -96,11 +99,33 @@ paired_x_{{mode}}:
 {% if p in skip_pairs %}    LD.MULT R0 LR5 {{weights}} ; INC LR5 1 ;;
 {% elif p < 4 %}{{ dot(p, 1, mode, q, weights, false) }}{% endif %}
 {% endfor %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR2 {{stride}} ; INC LR6 {{2*stride}} ;;
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{qo}} {{cr.partial}} LR3 ; INC LR3 1 ; INC LR2 {{stride}} ; INC LR6 {{2*stride}} ;;
     BLT.S LR2 {{cr.ends}}.L paired_x_{{mode}} ;;
 {% set step = 2 * stride * (in0_d3 + 2 - out0_d3) %}
     INC LR1 {{stride}} ; {{'INC' if step >= 0 else 'DEC'}} LR6 {{step | abs}} ;;
     BLT.S LR1 {{cr.ends}}.H paired_y_{{mode}} ;;
+    SET LR9 LR12 ; SET LR6 LR14 ; SET LR10 CR0 ;;
+    INC LR9 255 ;; INC LR9 255 ;; INC LR9 71 ; INC LR10 128 ;;
+{% if out0_d3 % 2 %}    SET LR5 CR0 ; SET LR8 CR0 ;; INC LR8 {{out0_d3}} ;;{% endif %}
+pack_output_{{mode}}:
+{% if out0_d3 % 2 %}
+    INC LR5 1 ;;
+    BGE.S LR5 LR8 pack_last_{{mode}} ;;
+    INC LR5 1 ;;
+{% endif %}
+    LD.MULT.CYCLIC LR9 {{cr.partial}} LR0 ; INC LR9 1 ;;
+    LD.MULT.CYCLIC LR9 {{cr.partial}} LR10 ; INC LR9 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qo}} ; ACC.ADD.FIRST ;;
+    SET LR7 CR0 ;; INC LR7 64 ;;
+    MULT.RC.VE LR7 CR1 0 LR0 {{ds}} {{qo}} ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{qo}} {{cr.out0}} LR6 ; INC LR6 1 ; BLT.S LR9 LR3 pack_output_{{mode}} ;;
+{% if out0_d3 % 2 %}
+    HALT ;;
+pack_last_{{mode}}:
+    LD.MULT.CYCLIC LR9 {{cr.partial}} LR0 ; INC LR9 1 ; SET LR5 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qo}} ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR6 ; INC LR6 1 ; BLT.S LR9 LR3 pack_output_{{mode}} ;;
+{% endif %}
     HALT ;;
 {% endmacro %}
 {{ compute('native', qi, cr.weights, [0]) }}
