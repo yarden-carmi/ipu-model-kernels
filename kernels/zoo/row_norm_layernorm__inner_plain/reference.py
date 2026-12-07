@@ -71,5 +71,5 @@ def fold(module, **params):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
     variance_scale = 1
     masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5 / 128), split(torch.full((128,), 1 / channels)))), "beta": affine(module.bias / 128),
+    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5), split(torch.full((128,), 1 / channels)))), "beta": affine(module.bias),
             "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
