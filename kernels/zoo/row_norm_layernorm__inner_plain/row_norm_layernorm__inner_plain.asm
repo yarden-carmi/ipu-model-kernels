@@ -81,8 +81,9 @@ row_loop:
  {% endif %}
 sum_done:
  {{ average() }}
- {% if channels == 384 %}
+ {% if channels in (384, 768) %}
  {# Keep the mean pieces in the cyclic bank as soon as each is encoded. #}
+ {% if channels == 768 %}SET LR9 LR15 ; SET LR7 LR15 ;;{% endif %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR1 CR1 ; DEC LR7 1 ; SET LR5 LR2 ;;
  LD.MULT R0 LR0 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
@@ -96,7 +97,7 @@ sum_done:
  DEC LR7 1 ;;
  {% endif %}
  {% endif %}
- {% if channels == 384 %}{% for chunk in range(3) %}
+ {% if channels in (384, 768) %}{% for chunk in range(channels // 128) %}
  {% if loop.first %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
  {{ scalar(first=true,fmt=iq) }} ; INC LR7 2 ;;
  {% for slot in slots[:2] %}
@@ -124,11 +125,11 @@ sum_done:
  {% endif %}
  {% endif %}
  variance_start:
- SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }}{% if channels == 384 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
- {% if channels == 384 %}{% for chunk in range(3) %}
+ SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }}{% if channels in (384, 768) %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
+ {% if channels in (384, 768) %}{% for chunk in range(channels // 128) %}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
-  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1{% if chunk < 2 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1{% if chunk < channels // 128 - 1 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
   {# The residual square is omitted, as in the original 384 path. #}
  {% endfor %}{% else %}
  variance_loop:
@@ -175,7 +176,7 @@ sum_done:
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
  {% for i in range(2) %}
-  {% for reg in (['R1','R0'] if i == 0 or channels != 384 else ['R1']) %}
+  {% for reg in (['R1','R0'] if i == 0 or channels not in (384, 768) else ['R1']) %}
  MULT.RC.VV LR8 {{ reg }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and loop.first %}.FIRST{% endif %}
  {% if loop.first and i == 0 %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% elif loop.last and i == 0 %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% elif loop.last and i == 1 %} ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
  {% endfor %}
@@ -191,11 +192,11 @@ sum_done:
  {{ store(full) }}
  INC LR5 1 ; INC LR11 1 ; B output_loop ;;
  {% else %}
- INC LR5 1 ; INC LR11 1{% if channels != 384 %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
+ INC LR5 1 ; INC LR11 1{% if channels not in (384, 768) %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
  {% endif %}
  {% endmacro %}
- {% if channels == 384 %}
- {% for chunk in range(3) %}{{ output_body() }}{% endfor %}
+ {% if channels in (384, 768) %}
+ {% for chunk in range(channels // 128) %}{{ output_body() }}{% endfor %}
  {% else %}
  output_loop:
  {{ output_body() }}
