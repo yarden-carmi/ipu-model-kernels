@@ -46,7 +46,7 @@ channel:
     INC LR15 {{ [100, (in0_d1 + 127) // 128 - i * 100] | min }} ;;
 {% endfor %}
 dot_tile:
-    SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 {% if cached %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %};;
+    SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 {% if chunks <= 32 %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %};;
 {% if not cached and chunks <= 32 %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
 {% endif %}
@@ -67,13 +67,13 @@ dot_pixel:
 {% endfor %}
 {% else %}
 {% if chunks <= 32 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 3 ;;
 {% for c in range(3) %}
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% endfor %}
 {% for c in range(3, chunks) %}
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %};;
+    {% if c > 3 %}LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;{% endif %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %};;
 {% endfor %}
 {% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
@@ -90,7 +90,7 @@ dot_more:
 {% endif %}
 {% endif %}
 {% endif %}
-    SET LR4 LR2 ; INC LR1 1 {% if cached %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %}{% if not cached and chunks <= 32 %}; SET LR5 LR11 {% endif %}; BLT.S CR0 LR3 dot_pixel ;;
+    SET LR4 LR2 ; INC LR1 1 {% if cached %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %}{% if not cached and chunks <= 32 %}; SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %}; BLT.S CR0 LR3 dot_pixel ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
