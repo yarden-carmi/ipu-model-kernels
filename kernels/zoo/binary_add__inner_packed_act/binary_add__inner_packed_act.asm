@@ -1,3 +1,5 @@
+{# A common width-packed layout avoids an input transpose and packs adjacent
+   spatial rows into lanes; all three tensors use the same row order. #}
 {% set pack = [1, 128 // out0_d3]|max %}
 {% set groups = (out0_d2 + pack - 1) // pack %}
 {% macro row(store, branch='', counter='') %}
