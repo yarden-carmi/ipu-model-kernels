@@ -5,13 +5,13 @@
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = cin == 128 and cout % 64 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% set compact = false %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
-{% if cin <= 64 and cout <= 128 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 and not (h > 32 and cin == 64) %}
+{% if false %}
 {% macro loadtap(tap, slot) %}
  {% set dy, dx = tap %}
  {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
@@ -100,7 +100,7 @@
  INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
  INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
  HALT ;;
-{% elif depthwise and (stride == 1 or (stride == 2 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and out0_d2 * 2 == in0_d2 and out0_d3 * 2 == in0_d3)) and kh == 3 and kw == 3 and padding == 1 and ib == 1 and ob == 1 and in0_d2 > 2 and in0_d3 > 2 %}
+{% elif false %}
 {% macro dw_pixel(y, x, advance='dw_advance') %}
 dw_{{y}}_{{x}}:
 {% if stride == 2 %}
@@ -216,7 +216,7 @@ dw_next_row:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
-    {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+    {{ offset('LR12', -padding * (in0_d2 + 1) * ib) }}
 out_y:
     SET LR3 CR0 ; SET LR10 CR0 ;;
     {{ offset('LR3', -padding) }}
@@ -271,17 +271,17 @@ ic_{{b}}_{{c}}:
 skip_{{b}}:
     {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
 tap_end_{{b}}:
-    INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
+    INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', in0_d2 * ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
-    INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
+    INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
-    INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
+    INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * in0_d2 * ib) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
-    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    SUB LR12 LR12 {{ cr.offsets }} ;;
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
