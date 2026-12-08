@@ -38,16 +38,37 @@ block:
 {% if not bias %}
     INC LR7 1 ;;
 {% endif %}
-{% if out0_d2 % 2 %}
-    BEQ LR11 CR1 odd_store ;;
+{% set group_rows = (9 * out0_d3 + 127) // 128 %}
+{% set valid_rows = (((out0_d2 - 1) % 9 + 1) * out0_d3 + 127) // 128 %}
+{% for remaining in range(1, group_rows + 1) %}
+    SET LR3 CR0 ;;
+    INC LR3 {{ remaining }} ;;
+    BEQ LR11 LR3 last_{{ remaining }} ;;
+{% endfor %}
+{% if group_rows > 1 and (9 * out0_d3) % 128 %}
+    SET LR3 LR13 ; SET LR12 CR0 ;;
+    INC LR12 {{ group_rows }} ;;
+group_mod:
+    BLT.S LR3 LR12 group_mod_done ;;
+    DEC LR3 {{ group_rows }} ; B group_mod ;;
+group_mod_done:
+    DEC LR12 1 ;;
+    BEQ LR3 LR12 group_last ;;
 {% endif %}
-    {{ store(cr.tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
-{% if out0_d2 % 2 %}
+    {{ store(cr.group_tail if group_rows == 1 else cr.full) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
     B channel_done ;;
-odd_store:
-    {{ store(cr.odd_tail) }} ; DEC LR11 1 ;;
-channel_done:
+{% if group_rows > 1 and (9 * out0_d3) % 128 %}
+group_last:
+    {{ store(cr.group_tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
+    B channel_done ;;
 {% endif %}
+{% for remaining in range(1, group_rows + 1) %}
+last_{{ remaining }}:
+{% set idx = group_rows - remaining %}
+    {{ store(cr.full if idx < valid_rows - 1 else (cr.tail if idx == valid_rows - 1 else cr.odd_tail)) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
+    B channel_done ;;
+{% endfor %}
+channel_done:
     DEC LR6 1 ; BNE LR6 CR1 channel ;;
     ADD LR2 LR2 LR14 ; DEC LR1 1 ; BNE LR1 CR1 batch ;;
     HALT ;;
