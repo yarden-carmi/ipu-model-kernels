@@ -49,8 +49,7 @@ gather_compute:
     BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
-    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    INC LR1 {{ (((out0_d0 * out0_d1) // in0_d2) * (((in0_d2 + 127) // 128) * 128) + ((out0_d0 * out0_d1) % in0_d2)) // 128 }} ; ADD LR9 LR9 LR14 ;;
+    INC LR1 {{ (((out0_d0 * out0_d1) // in0_d2) * (((in0_d2 + 127) // 128) * 128) + ((out0_d0 * out0_d1) % in0_d2)) // 128 }} ; ADD LR9 LR9 LR14 ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
     BGE.S LR9 CR0 no_lane_carry ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 no_lane_carry:
