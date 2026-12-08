@@ -49,21 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 512])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    peak = bias.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
+    """Fold optional batch normalization and quantize short tap groups independently."""
+    n, k = int(params["n"]), int(params["k"])
+    if hasattr(module, "op1_running_var"):
+        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
+    else:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    width = max(1, 128 // k)
+    rows_per_group = (k * width + 127) // 128
+    rows = torch.zeros((n, 1 + width * rows_per_group * 32, 128), dtype=weight.dtype)
+    rows[:, 0, :] = bias[:, None]
+    for x in range(width):
+        for r in range(rows_per_group):
+            for s in range(32):
+                start = max(x * k, r * 128 + s * 4)
+                end = min((x + 1) * k, r * 128 + (s + 1) * 4)
+                if end > start:
+                    rows[:, 1 + (x * rows_per_group + r) * 32 + s, start-r*128:end-r*128] = weight[:, start-x*k:end-x*k]
+    return {"w": rows.reshape(-1, 128).float()}
