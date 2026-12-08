@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [2, 2])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 14, 14], [25088, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 14, 14])}
+    return {"out0": _out(op1, [1, 512, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -161,7 +161,7 @@ def inner_plain_fold(module, **params):
     return {'weights': torch.cat((result,result.new_zeros((1,128))))}
 
 
-def fold(module, **params):
+def unused_fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
     cout, cin, kh, kw = weight.shape
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
@@ -181,7 +181,7 @@ def fold(module, **params):
     step = torch.exp2(exponent - 6)
     high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
     digits = torch.stack((high, raw - high), dim=-2)
-    pack = 1
+    pack = 2 if cout <= 64 else 1
     if pack > 1:
         parts = []
         for slot in range(pack):
@@ -217,3 +217,22 @@ def previous_fold(module, **params):
     high = (rows / step).round().clamp(-63, 63) * step
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
+
+def fold(module, **params):
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    cout, cin, kh, kw = weight.shape
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = bias.detach().double() if bias is not None else weight.new_zeros(cout)
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    chunks = (cin + 127) // 128
+    padded = weight.new_zeros((cout, chunks * 128, kh, kw))
+    padded[:, :cin] = weight
+    rows = padded.permute(0, 2, 3, 1).reshape(cout, kh * kw * chunks, 128)
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)
+    return {'weights': torch.cat((bias[:, None, None].expand(-1, 1, 128), digits), dim=1).reshape(-1, 128)}
