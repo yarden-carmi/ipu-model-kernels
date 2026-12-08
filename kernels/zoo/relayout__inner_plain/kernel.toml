@@ -32,27 +32,46 @@ min = 1
 default = 192
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-last_chunk = "chunks - 1"
-groups = "in0_d0 * in0_d1"
-last_group = "groups - 1"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+last = "rows - 1"
+minus_one = "-1"
 full = "ds(128)"
-rows = "groups * chunks"
+copy_tail = "ds((in0_d2 - 1) % 128 + 1)"
+groups = "ceil(in0_d1 / 4)"
+group_last = "ceil(in0_d2 / 128) - 2"
+dim1_last = "in0_d0 * in0_d1 - 1"
+regular_last = "ceil(in0_d2 * 4 / 128) - 1"
+final_last = "ceil(in0_d2 * 4 / 128) - 1"
+regular_tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
+final_tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
+outer_last = "in0_d0 - 1"
+chunks = "in0_d1 // 128 - 1"
+dim2 = "in0_d2 - 1"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["outrows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-last_chunk = "CR4"
-last_group = "CR5"
-tail = "CR6"
+last = "CR4"
 full = "CR7"
 qf_in0 = "CR8"
 qf_out0 = "CR9"
+group_last = "CR10"
+dim1_last = "CR11"
+final_last = "CR12"
+regular_tail = "CR13"
+final_tail = "CR14"
+outer_last = "CR15"
+minus_one = "LR1"
+copy_tail = "CR6"
+chunks = "LR8"
+dim2 = "LR9"
+tail = "CR5"
 
 [cases.default]
