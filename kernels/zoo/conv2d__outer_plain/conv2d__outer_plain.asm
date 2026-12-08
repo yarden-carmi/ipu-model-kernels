@@ -12,10 +12,10 @@
     BLT.S LR11 CR0 skip_{{y}}_{{x}} ;;
     BGE.S LR11 {{cr.input_hw}}.H skip_{{y}}_{{x}} ;;
     BLT.S LR12 CR0 skip_{{y}}_{{x}} ;;
-    BGE.S LR12 {{cr.input_hw}}.L skip_{{y}}_{{x}} ;;
+    BGE.S LR12 {{cr.input_hw}}.L skip_{{y}}_{{x}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
 {% for chunk in range(chunks) %}
+    {% if not loop.first %}LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;{% endif %}
     LD.MULT R0 LR13 {{cr.in0}} ;;
-    LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
     MULT.RC.VV LR15 R0 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.full}}.L ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
     MULT.RC.VV LR15 R0 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.full}}.L ; INC LR9 1 {% if not loop.last %}; INC LR13 1{% else %}; B end_{{y}}_{{x}}{% endif %} ;;
 {% endfor %}
