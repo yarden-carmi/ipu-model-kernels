@@ -57,7 +57,7 @@ default = 32
 shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(2 * out0_d3 / 128)", 128]
 
 [derived]
 input_image = "in0_d2 * in0_d3"
@@ -67,7 +67,8 @@ weight = "19 * 65536 + 123 * 256"
 weight_fp32 = "123 * 8388608"
 one = "ds(1)"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+tail = "ds((2 * out0_d3 - 1) % 128 + 1)"
+single_tail = "ds((out0_d3 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
@@ -83,7 +84,7 @@ qf_out0 = "CR11"
 weight = "CR12"
 tail = "CR13"
 input_image = "LR15"
-full = "CR14"
+single_tail = "CR14"
 out0_d1 = "LR13"
 
 [cases.default]
