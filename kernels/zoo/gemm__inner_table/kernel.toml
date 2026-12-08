@@ -57,8 +57,8 @@ default = 1536
 pitch = "ceil(in0_d2 / 128)"
 channels = "n"
 batch_span = "in0_d1 * pitch"
-full = "ds(128) + 65536 * ds(64)"
-tail = "ds((out0_d1 - 1) % 64 + 1) + 65536 * ds(1)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
 batches = "in0_d0"
 tiles_offset = "n"
 [inputs.in0]
@@ -74,7 +74,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil((out0_d0 * 64 + 64) / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [scratch.guard]
 shape = [1, 128]
 [abi]
