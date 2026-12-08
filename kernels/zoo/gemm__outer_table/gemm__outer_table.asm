@@ -15,15 +15,12 @@ pixel:
     SET LR7 {{ cr.tiles }} ; DEC LR5 1 ;;
     DEC LR7 1 ;;
 tile:
-    # Seed with bias and prime the first activation row in R0.
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; SUB LR4 LR2 {{ cr.pitch }} ; SET LR6 {{ cr.k }} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR6 1 ; INC LR11 1 ; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 tap:
-    # Each MAC consumes R0 before its load replaces it with the next tap.
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; BEQ LR6 CR0 last_tap ;;
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR6 1 ; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; B tap ;;
 last_tap:
-    # Avoid reading past K; load the clamp row instead.
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR13 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
     BEQ LR7 CR0 last_tile ;;
