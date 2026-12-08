@@ -8,10 +8,18 @@ rows = [0, 2]
 [view.in0]
 kind = "heads"
 [layout.in1]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
 [view.in1]
 kind = "heads"
 [layout.out0]
 lanes = 2
 rows = [0, 3, 1]
+
+[format.in0]
+format = "e2"
+scale = 8
+
+[format.in1]
+format = "e2"
+scale = 8
