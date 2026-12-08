@@ -1,75 +1,89 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
+max = 65536
+default = 128
+[params.m]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
+block_size = "1"
+reduction = "ceil(k / block_size) - 1"
+channels = "n"
+width = "in0_d3"
+batches = "in0_d0"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
-batch = "in0_d2 * pitch"
+tail_lanes = "min(128, ((out0_d2 - 1) % 9 + 1) * out0_d3 - 128 * ((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) // 128))"
+tail = "ds(out0_d2)"
+odd_tail = "ds(0)"
+group_tail = "ds(out0_d2)"
+wrows = "k + k * min(1, max(0, 73 - k)) + 2"
+batch = "in0_d1 * width"
+channel_step = "width"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
+shape = ["n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3", 128]
 
 [abi]
 in0 = "CR2"
@@ -77,21 +91,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
+reduction = "CR7"
 full = "CR8"
 tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
+width = "CR10"
+channels = "CR11"
 batch = "LR14"
-kend = "CR14"
-d0m1 = "CR15"
+batches = "CR15"
+channel_step = "CR13"
+odd_tail = "CR14"
+group_tail = "CR12"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
