@@ -28,15 +28,12 @@ kx:
  {{ step('LR8', -padding) }}
  BLT.S LR8 CR0 skiptap ;;
  BGE.S LR8 {{ cr.input_hw }}.H skiptap ;;
- SET LR10 CR0 {% if chunks == 1 %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
-chunk:
- {% if chunks > 1 %}
+ {% for chunk in range(chunks) %}
  LD.MULT R0 LR9 {{ cr.in0 }} ;;
- {% endif %}
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; INC LR9 1 ; INC LR10 1 ;;
- {% if chunks > 1 %} BLT.S LR10 {{ cr.ib }} chunk ;; {% endif %}
+ MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; INC LR9 1 ;;
+ {% endfor %}
  B nexttap ;;
 skiptap:
  {{ step('LR4', 2 * chunks) }}
