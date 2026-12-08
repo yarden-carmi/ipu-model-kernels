@@ -67,10 +67,10 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
 [inputs.lut_exp2]
 shape = [5, 128]
 
@@ -78,10 +78,16 @@ shape = [5, 128]
 shape = [1, 128]
 
 [derived]
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+endrow = "rows - 1"
+lane_tail = "ds((in0_d3 - 1) % 128 + 1)"
+rowgroups = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) - 1"
+chunks = "ceil(in0_d3 / 128)"
+tail_ds = "ds((4 * in0_d3 - 1) % 128 + 1)"
 ic = "ceil(in0_d3 / 128) + in0_d1 * 65536"
 blocks = "ceil(out0_d2 * out0_d3 / 128)"
 plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
-total_rows = "in0_d0 * in0_d1 * plane_rows"
+total_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
 penultimate_rows = "total_rows - 2"
 last = "(out0_d2 * out0_d3 - 1) % 128 + 1"
 tail_count = "last"
@@ -93,7 +99,13 @@ channels = "in0_d1"
 column_skip = "(out0_d1 - 1) * blocks"
 batch_skip = "(out0_d3 - 1) * out0_d1 * blocks"
 ds_pair = "ds(128) + ds(128) * 65536"
-store_ds = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+store_ds = "ds((4 * in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+tail50 = "ds(100)"
+planes50 = "in0_d0 * in0_d1 - 1"
+zero50 = "ds(0)"
+partial_ds = "ds((((in0_d2 - 1) % 4 + 1) * in0_d3 - 1) % 128 + 1)"
+fast_end = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) - 2"
+groups_per_plane = "ceil(in0_d2 / 4) - 1"
 penultimate = "total_rows - 1"
 stream_limit = "ceil(in0_d2 / 128)"
 out_blocks = "ceil(out0_d2 / 128)"
@@ -107,7 +119,7 @@ height_tail = "(in0_d2 - 1) % 128 + 1"
 height_ds = "ds(height_tail) + ds(128) * 65536"
 one_ds = "ds(1)"
 chunk_step = "128 * blocks"
-width_compare = "in0_d3 + 1500 * 65536"
+width_compare = "in0_d3 + 224 * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
@@ -115,19 +127,20 @@ fp_top = "fp_base + 8192"
 nx_scale = "0x00017c00"
 
 [abi]
+endrow = "LR15"
+lane_tail = "CR6"
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-group_ds = "CR7"
-zero_ds = "CR9"
+zero50 = "CR13"
 scalar = "CR10"
 ds_pair = "CR11"
- width_compare = "CR13"
  lut_exp2 = "CR15"
-store_ds = "CR6"
-planes = "CR8"
-penultimate_rows = "CR12"
-total_rows = "CR14"
+partial_ds = "CR12"
+groups_per_plane = "CR14"
+rowgroups = "CR7"
+chunks = "CR9"
+tail_ds = "CR8"
 
 [cases.default]

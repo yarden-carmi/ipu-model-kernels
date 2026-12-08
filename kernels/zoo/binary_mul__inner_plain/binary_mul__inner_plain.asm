@@ -1,35 +1,41 @@
+{# Generate the 1/8 scalar in the input format, then stream each physical row. #}
 {% set full = cr.ds_pair ~ '.H' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% macro product(coefficient, acc) %}
- MULT.VE LR0 {{ coefficient }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
-{% endmacro %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- {% if in0_d3 != 32 %}
- {{ product('CR0', 'ADD.FIRST') }}
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
  {% for i in range(5) %}
  LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
  INC LR0 1 ;;
  {% endfor %}
  SET LR0 CR0 ;;
- ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+ ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.scalar }} ;;
- SET LR6 {{ cr.width_compare }}.L ; SET LR7 {{ cr.width_compare }}.H ;;
- BEQ LR6 LR7 scalar_ready ;;
- {{ product('CR0', 'ADD.FIRST') }}
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
  {% for i in range(3) %}
- {{ product('CR1', 'SUB') }}
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.SUB ;;
  {% endfor %}
- ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+ ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.scalar }} ;;
- scalar_ready:
- {% endif %}
- SET LR1 CR0 ; SET LR5 CR0 ;;
- LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
- DEC LR1 1 ;;
+ SET LR1 CR0 ; SET LR2 CR0 ;;
+ {% if in0_d3 <= 128 or in0_d3 % 128 == 0 %}
+ DEC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ INC LR1 1 ;;
  {% if in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128) > 1 %}
-loop:
- {% if in0_d3 == 32 %}MULT.RC.VE LR0 CR1{% else %}MULT.RC.VE LR0 LR0{% endif %} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% if in0_d3 <= 128 %}{{ cr.store_ds }}.L{% else %}{{ full }}{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.penultimate_rows }} loop ;;
+fast_loop:
+ MULT.RC.VE LR0 {% if in0_d3 == 32 %}CR1{% else %}LR0{% endif %} 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; BLT.S LR1 LR15 fast_loop ;;
  {% endif %}
- {% if in0_d3 == 32 %}MULT.RC.VE LR0 CR1{% else %}MULT.RC.VE LR0 LR0{% endif %} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% if in0_d3 <= 128 %}{{ cr.store_ds }}.L{% else %}{{ full }}{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ MULT.RC.VE LR0 {% if in0_d3 == 32 %}CR1{% else %}LR0{% endif %} 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
  HALT ;;
+ {% else %}
+loop:
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 {% if in0_d3 == 32 %}CR1{% else %}LR0{% endif %} 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+ INC LR2 1 ; BEQ LR2 {{ cr.chunks }} tail ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; B loop ;;
+tail:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ SET LR2 CR0 ; INC LR1 1 ; BLT.S LR1 LR15 loop ;;
+ HALT ;;
+ {% endif %}
