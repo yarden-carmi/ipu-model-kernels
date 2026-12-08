@@ -53,8 +53,6 @@ default = 384
 
 [derived]
 width = "ceil(in0_d2 / 128)"
-batch_stride = "in0_d1 * width"
-batch_count = "in0_d0"
 chunks = "(k - k % 128) / 128"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
@@ -63,6 +61,8 @@ blocks = "ceil(n / 128)"
 lane_end = "127"
 last_tail = "(k - 1) % 128 - 2"
 minusone = "-1"
+batch_stride = "in0_d1 * width"
+batch_count = "in0_d0"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
