@@ -1,77 +1,90 @@
-{% set a = out0_d0 %}
-{% set b = out0_d1 %}
-{% set d = out0_d2 %}
-{% set full = a*b//128 %}
-{% set rem = a*b%128 %}
-{% set period = 1 if d%128 == 0 else 2 if d%64 == 0 else 4 if d%32 == 0 else 8 %}
-
-// In the two input layouts the view index i+A*j is already on
-// the lanes. Add there, before changing the order of the results.
-{% macro sum_row(shift, partial) %}
-    {% if shift %}
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    INC LR8 64 {% if not partial %}; INC LR7 1 ; INC LR9 128 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 {% endif %} ;;
-    MULT.RC.VE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.in1 }} ;;
-    {% else %}
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.in1 }} ;;
-    {% endif %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.half ~ '.L' if partial else 'CR15.L' }} {{ cr.scalar }}.H {{ cr.sums }} LR7 ; INC LR4 1 ; SET LR7 LR4 ; {% if not partial or shift %}INC LR3 1 ;{% endif %} {% if not partial %} BLT.S LR0 LR5 sum_{{ shift }} {% endif %} ;;
-{% endmacro %}
-
-{% macro counted_sum(shift) %}
-    SET LR5 CR0 ;;
-    INC LR5 {{ full }} ;;
-sum_{{ shift }}:
-    DEC LR5 1 ;;
-    {{ sum_row(shift, false) }}
-{% endmacro %}
-
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR6 CR0 ;;
-sum_k:
-{% for shift in ([0, 64] if rem else [0]) %}
-    {% if full %}
-    {{ counted_sum(shift) }}
-    {% endif %}
-    {% if rem %}{{ sum_row(shift, true) }}{% endif %}
+{# Split the raw storage rows into strips so each view gather can extract
+   four source values at once without mixing source row scales. #}
+{% macro step(reg, n) %}
+{% for i in range(n // 255) %}
+    INC {{ reg }} 255 ;;
 {% endfor %}
-    INC LR6 {{ 2 if rem else 1 }} ;;
-    BLT.S LR6 {{ cr.out0_d2 }} sum_k ;;
-
-// Gather each contiguous output row from the k-major sums.
-{% macro segment(start, count, endrow, tag) %}
-    {% if start == 0 %}SET LR3 LR9 ;;{% endif %}
-    LD.MULT R0 LR3 {{ cr.sums }} ; SET LR12 CR0 ;;
-    {% if count > 1 %}
-    {% if count > 2 %}INC LR12 {{ count-2 }} ;;{% endif %}
-gather_{{ tag }}:
-    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.scalar }}.H ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 ; ADD LR3 LR3 {{ cr.step }} ; LD.MULT R0 LR3 {{ cr.sums }} ; DEC LR12 1 ; BLT.S LR0 LR12 gather_{{ tag }} ;;
-    {% endif %}
-    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.scalar }}.H ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 {% if start + count < d %}; ADD LR3 LR3 {{ cr.step }}{% endif %}{% if endrow %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% endif %} ;;
-    {% if endrow %}INC LR1 1 ; SET LR2 CR0 ;; DEC LR2 1 ;;{% endif %}
+{% if n % 255 %}
+    INC {{ reg }} {{ n % 255 }} ;;
+{% endif %}
+{% endmacro %}
+{% set slots = ['LR0', 'LR3', 'LR10', 'LR11'] %}
+{% macro pack(k, g) %}
+    MULT.RC.VE {{ slots[k] }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if k or g %}; ADDBI LRD6 8 {% endif %} {% if k == 0 and g %}; ADDBI LRD4 8 {% endif %} ;;
+{% endmacro %}
+{% macro stage() %}
+    SET LR6 {{ cr.consecutive }} ; SET LR7 LR15 ;;
+{% for g in range(4) %}
+{% for k in range(4) %}
+    {{ pack(k, g) }}
+{% endfor %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tile }} LR8 ; ADDBI LRD4 8 ;;
+    INC LR8 1 ;;
 {% endmacro %}
 
-    SET LR1 CR0 ; SET LR10 CR0 ;;
-batch:
-    SET LR8 LR10 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-    SET LR2 CR0 ;; DEC LR2 1 ;;
-block:
-{% for j in range(period) %}
-    {% set n = [128-j*d%128,d] | min %}
-    {{ segment(0, n, (j*d+n)%128 == 0, j ~ '_0') }}
-    {% if d > n %}
-        {% set n2 = [128,d-n] | min %}
-        {{ segment(n, n2, n2 == 128, j ~ '_1') }}
-        {% if d > n+n2 %}{{ segment(n+n2, d-n-n2, false, j ~ '_2') }}{% endif %}
-    {% endif %}
-    INC LR8 {{ a }} ;;
-    BLT.S LR8 {{ cr.row_width }} col_{{ j }} ;;
-    DEC LR8 128 ; INC LR9 1 ;;
-col_{{ j }}:
+{% macro phase(p) %}
+    SET LR8 CR0 ; SET LR11 LR2 ;;
+    {{ step('LR11', p * (out0_d2 // 128)) }}
+phase{{ p }}:
+    SET LR10 CR0 ;;
+token{{ p }}:
+    SET LR5 {{ cr.stride8 }} ; SET LR7 {{ cr.spaced_dst }} ; SET LR12 LR8 ;;
+    ADDB LRD4 LR10 ; SET LR3 CR0 ; LD.MULT R0 LR12 {{ cr.tile }} ;;
+feature{{ p }}:
+{% for j in range(8) %}
+{% set s = (j * in0_d1 + p) % 32 %}
+{% set prev = ((j - 1) * in0_d1 + p) % 32 if j else 0 %}
+{% set shift = (s // 8) * 32 + s % 8 - (prev // 8) * 32 - prev % 8 %}
+{% set delta = ((j + 1) * in0_d1 + p) // 32 - (j * in0_d1 + p) // 32 %}
+{% if delta > 255 %}
+    {{ step('LR12', delta - 1) }}
+{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 4 ; ADDBI LRD4 {{ shift }} ; {% if j %} ADDBI LRD6 1 ; {% endif %} {% if delta %} INC LR12 {{ delta if delta <= 255 else 1 }} ; {% endif %} LD.MULT R0 LR12 {{ cr.tile }} ;;
 {% endfor %}
-    INC LR11 {{ period }} ;;
-    BLT.S LR11 LR15 block ;;
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.out0_d0 }} batch ;;
+    ADDBI LRD4 {{ -((((7 * in0_d1 + p) % 32) // 8) * 32 + (7 * in0_d1 + p) % 8) }} ; ADDBI LRD6 1 ; INC LR3 1 ; BLT.S LR3 LR14 feature{{ p }} ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
+    ADD LR11 LR11 {{ cr.width }}.L ; INC LR10 1 ; BLT.S LR10 LR14 token{{ p }} ;;
+    INC LR8 1 ; ADD LR11 LR11 {{ cr.phase_skip }}.L ;;
+    BLT.S LR11 LR13 phase{{ p }} ;;
+{% endmacro %}
+
+    INC LR14 3 ; SET LR9 {{ cr.quarter }}.L ;;
+chunk:
+    SET LR8 CR0 ; SET LR3 CR0 ;;
+    INC LR3 128 ;;
+    SET LR10 LR3 ;;
+    INC LR10 128 ;;
+    SET LR11 LR10 ;;
+    INC LR11 128 ;;
+source_row:
+    SET LR4 {{ cr.consecutive }} ; SET LR5 LR15 ; SET LR12 LR1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
+{% for k in range(1, 4) %}
+    ADD LR12 LR12 {{ cr.quarter }}.L ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} {{ slots[k] }} ;;
+{% endfor %}
+{% for strip in range(4) %}
+    {{ stage() }}
+{% endfor %}
+    INC LR1 1 ;;
+    BLT.S LR1 LR9 source_row ;;
+{% for p in range(0, [32, in0_d1] | min, 4) %}
+    {{ phase(p) }}
+{% endfor %}
+    INC LR2 1 ;;
+    BGE.S LR2 {{ cr.width }}.L finish ;;
+{% for i in range(3) %}
+    ADD LR1 LR1 {{ cr.quarter }}.L ;;
+{% endfor %}
+    ADD LR9 LR1 {{ cr.quarter }}.L ; B chunk ;;
+finish:
+{% if out0_d1 % 256 %}
+    SET LR11 LR13 ; SET LR6 LR13 ;;
+    {{ step('LR6', (255 - (out0_d1 - 1) % 256) * (out0_d2 // 128) - 1) }}
+pad:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
+    INC LR11 1 ;;
+    BLE.S LR11 LR6 pad ;;
+{% endif %}
     HALT ;;
