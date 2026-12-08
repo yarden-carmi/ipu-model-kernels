@@ -1,15 +1,14 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Channel lanes match across the view. Each channel chunk's affine vectors stay resident across spatial positions."
+notes = "Keep one pixel per row so the affine result can be stored directly without staging or packing accumulator sums."
 [layout.in0]
 lanes = 2
-rows = [0, 1]
+rows = [1, 0]
 [view.in0]
 kind = "other"
 [layout.out0]
 lanes = 1
-rows = [0, 2]
-pack = "max(1, 128 // d1)"
+rows = [2, 0]
 [format.c1]
 format = "e1"
