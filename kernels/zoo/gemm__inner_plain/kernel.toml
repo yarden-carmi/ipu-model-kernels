@@ -55,8 +55,8 @@ default = 384
 width = "ceil(in0_d2 / 128)"
 chunks = "(k - k % 128) / 128"
 full = "ds(128)"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-rows = "in0_d1"
+tail = "ds((n - 1) % 128 + 1)"
+rows = "in0_d0 * in0_d1"
 blocks = "ceil(n / 128)"
 lane_end = "127"
 last_tail = "(k - 1) % 128 - 2"
@@ -70,7 +70,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["2 + n * (1 + ceil(k / 128))", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
