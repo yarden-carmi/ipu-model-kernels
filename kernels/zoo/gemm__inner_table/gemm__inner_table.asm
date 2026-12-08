@@ -96,7 +96,7 @@ dot_more:
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
     SET LR4 LR13 ; LD.MULT R0 LR13 {{ cr.b }} ;;
     INC LR4 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.b }} ; DEC LR15 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ iq }} {{ cr.guard }} LR0 ; INC LR4 1 ;;
     LD.MULT R0 LR0 {{ cr.guard }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
@@ -105,9 +105,8 @@ dot_more:
 {% else %}
     {# Beyond the negative LUT endpoint GELU is already close to zero. #}
     LD.MULT R0 LR13 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; DEC LR15 1 ;;
 {% endif %}
-    DEC LR15 1 ;;
     BEQ LR15 CR0 dot_last ;;
     ACTIVATE.QUANTIZE generic {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; B dot_tile ;;
