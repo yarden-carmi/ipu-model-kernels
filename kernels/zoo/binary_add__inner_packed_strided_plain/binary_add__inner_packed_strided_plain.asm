@@ -18,7 +18,7 @@
 plane:
     SET LR4 LR12 ; SET LR5 CR0 ;;
 line:
-    SET LR3 CR0 ; SET LR6 LR4 ; SET LR10 CR0 ;;
+    SET LR6 LR4 ; SET LR10 CR0 ; SET LR3 CR0 ;;
 normalize:
     BLT.S LR6 {{ cr.source_plane }} seek ;;
     SUB LR6 LR6 {{ cr.source_plane }} ; ADD LR10 LR10 LR15 ; BEQ LR0 LR0 normalize ;;
