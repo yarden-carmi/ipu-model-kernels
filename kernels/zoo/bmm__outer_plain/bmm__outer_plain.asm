@@ -1,40 +1,40 @@
-{# A has rows along lanes; B has columns along lanes. This input layout avoids
-   transposing A and keeps the result in its output lane order. #}
-{% macro mac(first) %}
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ;;
-batch:
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR0 CR0 ; SET LR1 LR14 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ;;
+group:
+    SET LR4 {{ cr.mh }}.H ;;
+head:
+    SET LR5 LR1 ; SET LR6 {{ cr.n }} ;;
 column:
-    SET LR10 CR0 ;;
-chunk:
-    ADD LR11 LR1 LR10 ; ADD LR9 LR3 LR7 ; SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR9 {{ cr.in1 }} ; SET LR15 LR8 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; BEQ LR12 CR1 single ;;
-    {{ mac(true) }} LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-reduce:
-    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; ADD LR11 LR11 {{ cr.achunks }} ; BEQ LR12 CR1 last ;;
-    {{ mac(false) }} LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; B reduce ;;
-last:
-    {{ mac(false) }} B store ;;
-single:
-    {{ mac(true) }} ;;
+    SET LR7 CR0 ;;
+tile:
+    ADD LR8 LR0 LR7 ; SET LR9 LR5 ; SET LR10 {{ cr.k }} ;;
+    SET LR11 CR0 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
+{% if k <= 32 %}
+    DEC LR11 1 ;;
+{% for i in range(k) %}
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; INC LR11 1{% if not loop.last %} ; ADD LR8 LR8 {{ cr.tiles }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3{% endif %} ;;
+{% endfor %}
+{% else %}
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR10 1 ;;
+    BEQ LR10 CR0 store ;;
+inner:
+    INC.MODP2 LR11 CR1 7 ;;
+    BNE LR11 CR0 loaded ;;
+    INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
+loaded:
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;
+{% endif %}
 store:
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.achunks }} store_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR6 1 ; INC.MODP2 LR8 CR1 7 ;;
-    BEQ LR6 {{ cr.n }} next_batch ;;
-    BNE LR8 CR0 column ;;
-    INC LR7 1 ; B column ;;
-store_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B chunk ;;
-next_batch:
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.b }} done ;;
-    ADD LR1 LR1 {{ cr.astep }} ; ADD LR3 LR3 {{ cr.bstep }} ; B batch ;;
-done:
+    INC LR7 1 ;;
+    BLT.S LR7 {{ cr.tiles }} full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; ADD LR5 LR5 LR13 ; DEC LR6 1 ; BNE LR6 CR1 column ;;
+    ADD LR0 LR0 {{ cr.ahead }} ; ADD LR1 LR1 {{ cr.head_stride }} ; DEC LR4 1 ; BNE LR4 CR1 head ;;
+    ADD LR1 LR1 LR15 ;;
+    BNE LR1 {{ cr.all_group_rows }} group ;;
     HALT ;;
+full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B tile ;;
