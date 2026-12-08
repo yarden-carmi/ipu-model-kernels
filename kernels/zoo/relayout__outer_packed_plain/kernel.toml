@@ -32,15 +32,15 @@ min = 1
 default = 192
 
 [derived]
-rows = "in0_d1 * ceil(in0_d2 / (128 // in0_d0))"
-outrows = "out0_d1 * ceil(out0_d2 / (128 // out0_d0))"
-last = "rows - 1"
+rows = "ceil(in0_d0 * 64 * ceil(in0_d1 / 64) * in0_d2 / 128)"
+outrows = "ceil(out0_d0 * 64 * ceil(out0_d1 / 64) * out0_d2 / 128)"
+last = "rows - 2"
 minus_one = "-1"
 full = "ds(128)"
-copy_tail = "ds(in0_d0 * ((in0_d2 - 1) % (128 // in0_d0) + 1))"
+copy_tail = "ds((in0_d0 * 64 * ceil(in0_d1 / 64) * in0_d2 - 1) % 128 + 1)"
 groups = "ceil(in0_d1 / 4)"
-group_last = "ceil(in0_d2 / (128 // in0_d0)) - 2"
-dim1_last = "in0_d1 - 1"
+group_last = "ceil(in0_d2 / 128) - 2"
+dim1_last = "in0_d0 * in0_d1 - 1"
 regular_last = "ceil(in0_d2 * 4 / 128) - 1"
 final_last = "ceil(in0_d2 * 4 / 128) - 1"
 regular_tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
