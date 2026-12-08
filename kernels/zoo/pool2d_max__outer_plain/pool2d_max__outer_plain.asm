@@ -13,23 +13,30 @@
 {% if k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
 {# Carry the next window's first tap in R0 across the loop backedge.
    The row tail omits that load so it never reads past the tensor. #}
-{% macro fast_pixel(next, branch=false) %}
+{% macro fast_pixel(next, branch=false, next_row=false) %}
     {{ tap(true) }} ; {{ load('LR1') }} ; INC LR1 1 ;;
     {{ tap() }} ; {{ load('LR2') }} ; INC LR1 1 ;;
     {{ tap() }} ; {{ load('LR2') }} ; INC LR2 1 {% if branch %}; INC LR6 1{% endif %} ;;
-    {{ tap() }} ; {{ store() }} ; INC LR2 1 ; INC LR3 1 {% if next %}; {{ load('LR1') }}{% else %}; INC LR13 1{% endif %}{% if branch %} ; BLT.S LR6 {{ cr.before_tail }} fast_column{% endif %} ;;
+    {{ tap() }} ; {{ store() }} ; INC LR2 {{ in0_d3 + 1 if next_row else 1 }} ; INC LR3 1 {% if next_row %}; ADD LR1 LR1 {{ cr.pitch }} ; {{ load('LR1') }} ; BLT.S LR3 {{ cr.before_last_row }} fast_row{% elif next %}; {{ load('LR1') }}{% else %}; INC LR13 1{% endif %}{% if branch %} ; BLT.S LR6 {{ cr.before_tail }} fast_column{% endif %} ;;
 {% endmacro %}
     DEC LR3 1 ; SET LR6 CR0 ;;
-fast_row:
-    ADD LR2 LR1 {{ cr.pitch }} ; {{ load('LR1') }} ;;
     {% if out0_d3 <= 32 %}
+    ADD LR2 LR1 {{ cr.pitch }} ; {{ load('LR1') }} ;;
+    {% if out0_d2 > 1 %}
+fast_row:
+    {# Cross row boundaries without a setup word. The final row has
+       its own drain, so the prefetch never crosses the tensor end. #}
+    {% for x in range(out0_d3) %}{{ fast_pixel(true, next_row=loop.last) }}{% endfor %}
+    {% endif %}
     {% for x in range(out0_d3) %}{{ fast_pixel(not loop.last) }}{% endfor %}
     {% else %}
+fast_row:
+    ADD LR2 LR1 {{ cr.pitch }} ; {{ load('LR1') }} ;;
 fast_column:
     {{ fast_pixel(true, true) }}
     {{ fast_pixel(false) }}
-    {% endif %}
     SET LR1 LR2 ; SET LR6 CR0 ; BLT.S LR13 {{ cr.outheight }} fast_row ;;
+    {% endif %}
 {% else %}
 {# Same clipped tap bounds as the scalar gather, now advancing by a
    channel block at each tap and reducing all its lanes in parallel. #}
