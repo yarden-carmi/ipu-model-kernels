@@ -10,7 +10,35 @@
 {%- endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     SET LR13 CR0 ;;
-{% if k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
+{% if k == 3 and padding == 1 and stride == 2 and tiles == 1 and in0_d2 == 112 and in0_d3 == 112 %}
+{# Each pointer starts at the leftmost valid tap.  The first output has
+   two columns; subsequent outputs have three, advancing by two. #}
+{% macro rowpixel(ptrs, left=false, branch='') %}
+    {% set ops = namespace(v=[]) %}
+    {% for p in ptrs %}{% for j in range(2 if left else 3) %}{% set ops.v = ops.v + [(p,j)] %}{% endfor %}{% endfor %}
+    LD.MULT R0 LR{{ ptrs[0] }} {{ cr.in0 }} ;;
+    {% for p,j in ops.v %}
+    {{ tap(loop.first) }}
+    {% if not loop.last %}{% set np,nj = ops.v[loop.index] %}; LD.MULT R0 LR{{ np }} {{ cr.in0 }}{% if nj > 0 %} ; INC LR{{ np }} 1{% endif %}{% endif %}
+    {% if loop.last %}; {{ store() }} ; INC LR3 1 {% if branch %}; INC LR6 1 ; BLT.S LR6 {{ cr.before_tail }} {{ branch }}{% endif %}{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+    DEC LR3 1 ; SET LR2 {{ cr.width }} ; SET LR6 CR1 ;;
+    {{ rowpixel([1,2], true) }}
+top_cols:
+    {{ rowpixel([1,2], false, 'top_cols') }}
+    INC LR1 1 ; INC LR2 1 ; SET LR13 CR1 ;;
+    INC LR13 1 ;;
+    ADD LR4 LR2 {{ cr.width }} ;;
+middle_rows:
+    SET LR6 CR1 ;;
+    {{ rowpixel([1,2,4], true) }}
+middle_cols:
+    {{ rowpixel([1,2,4], false, 'middle_cols') }}
+    ADD LR1 LR1 {{ cr.width }} ; ADD LR2 LR2 {{ cr.width }} ; ADD LR4 LR4 {{ cr.width }} ;;
+    INC LR1 1 ; INC LR2 1 ; INC LR4 1 ;;
+    INC LR13 1 ; BLT.S LR13 {{ cr.outheight }} middle_rows ;;
+{% elif k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
 {# Carry the next window's first tap in R0 across the loop backedge.
    The row tail omits that load so it never reads past the tensor. #}
 {% macro fast_pixel(next, branch=false) %}
