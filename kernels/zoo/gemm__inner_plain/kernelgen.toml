@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "K-lane input avoids gathering a scalar from each separate input row for the single-row calls; the direct output-lane MAC loop reaches 99% of the call 0 speed of light."
+notes = "K-lane input and output-lane MACs support batched rows and arbitrary K tails."
 
 [layout.in0]
 lanes = 2
