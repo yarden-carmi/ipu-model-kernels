@@ -215,8 +215,8 @@
  INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ;;
  {% for i in range(n - 1) %}
- MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
- MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
+ MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 {% if i % 3 == 0 %}; INC LR14 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11{% endif %} ;;
+ {% if i % 3 != 0 %}MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;{% endif %}
  {% endfor %}
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; INC LR4 1 ;;
  MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;

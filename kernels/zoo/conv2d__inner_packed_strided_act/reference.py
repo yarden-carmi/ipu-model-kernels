@@ -216,6 +216,8 @@ def fold(module, **params):
         if high_precision:
             pos = torch.arange(128, device=rows.device) % 9
             skip = ((pos == 0) | (pos == 6)).reshape(1, 1, 128)
+            if chunks == 2 and w.shape[1] == 1:
+                skip = (torch.arange(128, device=rows.device) % 3 == 0).reshape(1, 1, 128)
             _, re = torch.frexp(rows.abs())
             scale = e - 1
             exponent = torch.maximum(re - 1, scale - 2)
@@ -224,7 +226,7 @@ def fold(module, **params):
             high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
             part = torch.where(skip, high, part)
         return torch.stack((part, rows - part), dim=2).flatten(1, 2)
-    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
+    weights = torch.cat((split(bias), panels if dense else split(panels, chunks == 2 and w.shape[1] == 1)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
         weights = torch.cat((weights.reshape(-1, 128), fast_weights.reshape(-1, 128)), dim=0)
