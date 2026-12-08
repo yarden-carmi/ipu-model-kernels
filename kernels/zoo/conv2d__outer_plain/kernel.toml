@@ -23,7 +23,7 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 128
+max = 126
 default = 16
 [params.w]
 type = "int"
@@ -63,7 +63,7 @@ default = 384
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 126
 default = 16
 [params.in0_d3]
 type = "int"
@@ -88,17 +88,17 @@ default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 130
+max = 514
 default = 8
 
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-span = "min(128, (out0_d2 - 1) * stride + 1)"
-split = "min(1, max(0, span - 1 + kh - 1 - padding - in0_d2 + 1))"
+span = "(out0_d2 - 1) * stride + 1"
+split = "min(1, max(0, span + kh - 1 - padding - in0_d2))"
 full = "ds(128) + 65536 * ds(max(1, span - split * stride))"
 pack = "max(1, 128 // out0_d2)"
-outds = "ds(out0_d2 * min(pack, out0_d3)) + 65536 * ds(span)"
-tailds = "ds(out0_d2 * max(1, (out0_d3 - 1) % pack + 1))"
+outds = "ds(out0_d2 * pack) + 65536 * ds(span)"
+tailds = "ds(out0_d2 * ((out0_d3 - 1) % pack + 1))"
 src_lo = "stride * 67438087"
 src_hi = "stride * 66051"
 dst_lo = "67438087"

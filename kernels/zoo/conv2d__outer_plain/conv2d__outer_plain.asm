@@ -2,7 +2,7 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set blocks = (cin + 127) // 128 %}
-{% set packed = [1, 128 // out0_d2] | max %}
+{% set packed = 128 // out0_d2 %}
 {% set tail = (out0_d2 - 1) % 8 + 1 %}
 {% set split = (out0_d2 - 1) * stride + kh - 1 - padding >= in0_d2 %}
 {% macro step(r, n) %}
@@ -11,8 +11,7 @@
 {% endfor %}
 {% endmacro %}
 
-{# One column vector per input channel. The two coefficient rows stay in
-   R0/R1 for the entire channel block. #}
+{# Hold both precision components in R0/R1 and stream height vectors. #}
 {% macro tap(x, y) %}
 {% set tag = x ~ '_' ~ y %}
 {% set dy = y - padding %}
@@ -26,7 +25,6 @@
     INC LR12 {{ blocks }} ;;
 block_{{ tag }}:
     SET LR8 LR0 ; SET LR9 LR15 ; SET LR13 LR15 ;;
-    DEC LR9 1 ;;
 {% if cin % 128 %}
     BNE LR12 CR1 full_{{ tag }} ;;
     DEC LR13 {{ 128 - cin % 128 }} ;;
@@ -37,12 +35,13 @@ full_{{ tag }}:
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR15 ; INC LR5 1 ;;
     DEC LR13 1 ;;
     BEQ LR13 LR0 last_{{ tag }} ;;
-    DEC LR13 1 ;;
+    DEC LR9 1 ; DEC LR13 1 ;;
 dot_{{ tag }}:
     MULT.RC.VE LR10 LR8 0 LR11 {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 ;;
     MULT.RC.VE LR10 LR9 0 LR11 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR15 ; ADD LR7 LR7 {{ cr.in0_d3 }} ; BLT.S LR8 LR13 dot_{{ tag }} ;;
+    ADD LR9 LR8 LR15 ;;
 last_{{ tag }}:
-    MULT.RC.VE LR10 LR8 0 LR11 {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 ; ADD LR7 LR7 {{ cr.in0_d3 }} ;;
+    MULT.RC.VE LR10 LR8 0 LR11 {{ full }} {{ qi }} ; ACC.ADD ; ADD LR7 LR7 {{ cr.in0_d3 }} ;;
     MULT.RC.VE LR10 LR9 0 LR11 {{ full }} {{ qi }} ; ACC.ADD ; DEC LR12 1 ;;
     BLT.S LR0 LR12 block_{{ tag }} ;;
     B end_{{ tag }} ;;
@@ -73,16 +72,21 @@ column:
 {% endif %}
 {% for x in range(kw) %}{{ tap(x, y) }}{% endfor %}
 {% endfor %}
+{% if packed == 1 and stride == 1 and not split %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ qo }} {{ cr.out0 }} LR3 ; INC LR6 {{ stride }} ;;
+    INC LR1 1 ; INC LR3 1 ;;
+    BLT.S LR1 LR14 column ;;
+    SET LR4 LR5 ;;
+{% else %}
     ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ qi }} {{ cr.columns }} LR1 ; INC LR6 {{ stride }} ;;
     INC LR1 1 ;;
     BLT.S LR1 LR14 column ;;
 
-{# Pack completed columns, gathering the requested height stride directly
-   into their final lanes. The partial eight-lane group comes first. #}
+{# Gather the requested height stride and concatenate columns in one row. #}
     SET LR4 LR5 ; SET LR1 LR0 ; SET LR12 LR0 ;;
     {{ step('LR12', packed * out0_d2) }}
 pack_row:
-    MULT.RC.VE LR15 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR6 LR0 ;;
+    SET LR6 LR0 ;;
 pack_col:
     LD.MULT.CYCLIC LR1 {{ cr.columns }} LR15 ; SET LR8 {{ cr.src_lo }} ; SET LR9 {{ cr.src_hi }} ;;
     SET LR10 {{ cr.dst_lo }} ; SET LR11 {{ cr.dst_hi }} ; SET LR7 LR0 ;;
@@ -93,9 +97,7 @@ pack_col:
     {{ step('LR13', (out0_d2 - tail) // 8) }}
 pack_height:
     MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD8 LRD10 0 ; INC LR7 1 ;;
-    BLT.S LR7 LR13 more_height ;;
-    B packed_col ;;
-more_height:
+    BGE.S LR7 LR13 packed_col ;;
     ADDBI LRD8 {{ 8 * stride }} ; ADDBI LRD10 8 ; B pack_height ;;
 packed_col:
 {% endif %}
@@ -113,7 +115,9 @@ packed_col:
     INC LR3 1 ; B pack_row ;;
 pack_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailds }}.L {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR2 1 ; SET LR14 LR0 ;;
+    INC LR3 1 ;;
+{% endif %}
+    INC LR2 1 ; SET LR14 LR0 ;;
     {{ step('LR14', out0_d1) }}
     BLT.S LR2 LR14 channel ;;
     HALT ;;
