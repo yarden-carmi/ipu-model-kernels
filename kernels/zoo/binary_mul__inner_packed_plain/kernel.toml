@@ -77,7 +77,7 @@ groups = "in0_d0 * in0_d1 * in0_d3"
 chunks = "ceil(in0_d2 / 128)"
 rows = "in0_d0 * in0_d1 * ceil(in0_d2 / max(1, 128 // in0_d3)) * ceil(in0_d3 * max(1, 128 // in0_d3) / 128)"
 last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(min(128, in0_d3 * max(1, 128 // in0_d3))) * 65536"
+ds_pair = "ds(128) + ds(min(128, in0_d3 * max(1, 128 // in0_d3))) * 65536"
 # Full rows in the low half; signed e2 QF in the high half.
 dispatch = "128 + 0x118 * 65536"
 # Top holds the NX8 coefficient; base is negligible in NX8. Their

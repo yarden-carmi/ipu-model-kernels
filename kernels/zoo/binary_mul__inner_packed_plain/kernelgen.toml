@@ -3,7 +3,6 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-# Matching the output's packed rows avoids an in-kernel repacking pass.
 lanes = 3
 rows = [0, 1, 2]
 pack = "max(1, 128 // d3)"
