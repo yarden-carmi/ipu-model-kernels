@@ -28,6 +28,19 @@ row:
     SET LR5 CR0 ; SET LR15 CR0 ;;
     {% if padding %}DEC LR5 {{ padding }} ;;{% endif %}
 column:
+    {% if k == 2 and padding == 0 and stride == 2 %}
+    SET LR7 LR5 ; SET LR10 LR2 ; INC LR6 1 ;;
+    {{ address() }}
+    {{ tap(true) }}
+    ADD LR11 LR11 {{ cr.pitch }} ;;
+    {{ tap() }}
+    SUB LR11 LR11 {{ cr.pitch }} ;;
+    {% for n in range(blocks // 255) %}INC LR11 255 ;;{% endfor %}
+    {% if blocks % 255 %}INC LR11 {{ blocks % 255 }} ;;{% endif %}
+    {{ tap() }}
+    ADD LR11 LR11 {{ cr.pitch }} ;;
+    {{ tap() }}
+    {% else %}
     SET LR7 LR5 ; SET LR8 LR5 ; SET LR10 LR2 ;;
     INC LR8 {{ k }} ; SET LR13 LR2 ;;
     INC LR13 {{ k }} ;;
@@ -61,6 +74,7 @@ tap_next_{{ n }}:
     MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ;;
     {% endfor %}
 pixel_done:
+    {% endif %}
     INC LR15 1 ; INC LR5 {{ stride }} ;;
     BLT.S LR15 {{ cr.outwidth }} column ;;
     INC LR9 1 ; INC LR4 1 ; INC LR2 {{ stride }} ;;
