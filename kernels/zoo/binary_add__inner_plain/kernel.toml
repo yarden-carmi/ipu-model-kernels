@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2", "e3"]
+formats = ["e2"]
+
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -18,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 16384
+default = 12288
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,17 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 16
+default = 384
 [params.in1_d0]
 type = "int"
 min = 1
@@ -48,17 +44,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 32
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.in1_d3]
-type = "int"
-min = 1
-max = 128
-default = 16
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -68,46 +59,38 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 16
+default = 384
+
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d2"
-limit = "rows - 1"
-width = "ceil(out0_d2 / (128 // out0_d3))"
-tail = "ds(out0_d3)"
-full = "ds((128 // out0_d3) * out0_d3)"
-minus_one = "-1"
-fast_limit = "rows - 2"
-pair_limit = "rows - 3"
+penultimate = "max(0, out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) - 2)"
+row_limit = "out0_d0 * out0_d1 - 1"
+chunk_limit = "max(0, out0_d2 // 128 - 1)"
+tail = "ds(out0_d2 % 128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "((in0_d2 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2", 128]
+shape = ["in1_d0", "in1_d1", "((in1_d2 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
+
 [abi]
+penultimate = "LR9"
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-limit = "CR8"
-width = "CR9"
-tail = "CR10"
-minus_one = "CR11"
-fast_limit = "CR12"
-full = "CR13"
-pair_limit = "CR14"
+row_limit = "CR8"
+chunk_limit = "CR10"
+tail = "CR11"
+
 [cases.default]
