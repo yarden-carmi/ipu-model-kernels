@@ -393,19 +393,16 @@ sum_done:
  {% endfor %}
  {% endfor %}
   {% for i in range(2) %}
-   {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
-   {% if loop.last %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if channels % 128 and chunk == (channels + 127) // 128 - 1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-   {% endif %}
+   {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if channels % 128 and chunk == (channels + 127) // 128 - 1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% endif %} ;;
  {% endfor %}
-   INC LR5 1 ; INC LR11 1{% if (channels + 127) // 128 > 6 %} ; BLT.S LR5 LR6 output_loop{% endif %} ;;
+   INC LR5 1 ; INC LR11 1{% if (channels + 127) // 128 > 6 %} ; BLT.S LR5 LR6 output_loop{% endif %}{% if (channels + 127) // 128 <= 6 and chunk == (channels + 127) // 128 - 1 %} ; ADD LR2 LR6 CR1{% endif %} ;;
  {% endif %}
  {% endmacro %}
    output_loop:
    {% if pipelined %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
   {% if (channels + 127) // 128 <= 6 %}{% for chunk in range((channels + 127) // 128) %}{{ output_body(chunk) }}{% endfor %}{% else %}{{ output_body() }}{% endif %}
  row_next:
- {% if not pipelined %}ADD LR2 LR6 CR1 ;;{% endif %}
+ {% if not pipelined and (channels + 127) // 128 > 6 %}ADD LR2 LR6 CR1 ;;{% endif %}
  BLT.S LR2 LR12 row_loop ;;
  HALT ;;
 {% if false %}
