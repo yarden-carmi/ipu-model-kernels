@@ -108,10 +108,24 @@ output_chunk:
  {% endfor %}
 {% endif %}
  {{ step('LR10',ow-1) }}
+{% if line %}
+ {# Bias is invariant across the whole output chunk: keep both parts resident. #}
+ SET LR13 LR3 ; ADD LR15 LR1 LR1 ;;
+ DEC LR13 1 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.weights }} LR15 ; INC LR13 1 ;;
+ ADD LR15 LR15 LR1 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.weights }} LR15 ; INC LR13 1 ;;
+{% endif %}
 pixel:
  {# Slot 0 streams weights; slot 2 holds the low part of the bias. #}
+{% if line %}
+ SET LR4 LR5 ; SET LR13 LR3 ; ADD LR15 LR1 LR1 ;;
+ INC LR13 2 ; MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ;;
+ ADD LR15 LR15 LR1 ;;
+{% else %}
  SET LR4 LR5 ; SET LR13 LR3 ; ADD LR15 LR1 LR1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
  LD.MULT.CYCLIC LR13 {{ cr.weights }} LR15 ; INC LR13 1 ;;
+{% endif %}
 {% if dw %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR13 1 ;;
  MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ;;
@@ -123,7 +137,7 @@ pixel:
 {% endmacro %}
 {% for t in range(kh*kw) %}{{ depth_tap(t,loop.last) }}{% endfor %}
 {% else %}
- MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;
+ {% if not line %}MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;{% endif %}
  {% if line %}
  MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR11 ;;
  {% for x in range(kw) %}
