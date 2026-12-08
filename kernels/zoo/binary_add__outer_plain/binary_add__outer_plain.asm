@@ -1,29 +1,19 @@
-{% macro add_row(mask, next='') %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {{ next }} ;;
-{% endmacro %}
-{% if out0_d1 <= 128 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if rows > 1 %}
-loop_flat:
-    {{ add_row(cr.tail, '; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; BLT.S LR1 ' ~ cr.penultimate ~ ' loop_flat') }}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ;;
+{% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
+    SET LR5 CR0 ;;
 {% endif %}
-    {{ add_row(cr.tail) }}
-    HALT ;;
-{% else %}
-{% if out0_d1 <= 256 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-outer:
-    {{ add_row('CR15', '; LD.MULT R0 LR1 ' ~ cr.in0) }}
-    {{ add_row(cr.tail, '; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.outer_last ~ ' outer') }}
-    HALT ;;
-{% else %}
-outer:
-    SET LR2 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.last_row }} CR0 final_row ;;
 loop:
-    {{ add_row('CR15', '; INC LR2 1 ; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; BLT.S LR2 ' ~ cr.chunk_penultimate ~ ' loop') }}
-    {{ add_row(cr.tail) }}
-    INC LR3 1 ; BLT.S LR3 {{ cr.outer_last }} outer ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; ADD LR4 LR1 CR0 ; INC LR1 1 ;;
+{% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
+    BEQ LR5 {{ cr.last_chunk }} partial ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR3 1 ; INC LR5 1 ; BLT.S LR1 {{ cr.last_row }} loop ;;
+partial:
+    SET LR5 CR0 ;;
+{% endif %}
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR3 1 ; BLT.S LR1 {{ cr.last_row }} loop ;;
+final_row:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     HALT ;;
-{% endif %}
-{% endif %}
