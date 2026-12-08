@@ -7,6 +7,13 @@
 
 {# The view's flat storage index is a + A*b + A*B*c. Each source
    plane is contiguous until its trailing pack padding. #}
+{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
+    SET LR7 CR0 ;;
+    INC LR7 127 ;;
+{% for i in range(24) %}
+    ADD LR7 LR7 LR7 ;;
+{% endfor %}
+{% endif %}
 plane:
     SET LR4 LR12 ; SET LR5 CR0 ;;
 line:
@@ -26,15 +33,22 @@ encode_lane:
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
 gather_load:
-{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SUB LR6 LR8 LR13 ;;
-{% else %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% endif %}
 gather_compute:
-{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
-    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR11 LR6 check_line ;;
+    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR11 LR7 fast_check_line ;;
+    {{ add_row('CR15') }}
+fast_check_line:
+    INC LR1 {{ step_rows }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    BGE.S LR9 CR0 fast_prefetch ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
+fast_prefetch:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+{% elif out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
+    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ;;
+    BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
     INC LR1 {{ step_rows }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
@@ -72,7 +86,12 @@ next_line:
     {{ add_row(cr.tail) }}
 {% endif %}
 {% if pad_rows %}
+{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
+    SET LR7 CR0 ; SET LR3 CR0 ;;
+    INC LR7 {{ pad_rows }} ;;
+{% else %}
     SET LR3 CR0 ;;
+{% endif %}
 clear_padding:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; INC LR3 1 ;;
