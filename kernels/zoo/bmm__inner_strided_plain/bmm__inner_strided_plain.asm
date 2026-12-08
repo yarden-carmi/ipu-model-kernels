@@ -1,90 +1,45 @@
-{% set full = cr.ds_dot ~ '.L' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set qb = cr.qf_bias ~ '.L' %}
-{% set qs = cr.shift_qf ~ '.H' %}
-{% set qdist = cr.shift_qf ~ '.L' %}
-{% set qe = cr.soft ~ '.L' %}
-{% set one = cr.soft ~ '.H' %}
-{% macro lut(base) %}
-    SET LR12 CR0 ;;
-    DEC LR12 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ base }} LR12 ; INC LR12 1 ;;
-{% endfor %}
-{% endmacro %}
-{% macro dot(next, branch=false) %}
-    MULT.RC.VV LR4 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR9 {{ cr.ds_dot }}.H ; INC LR9 1 {% if next %}; ADD LR8 LR8 {{ cr.steps }}.L ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0{% endif %}{% if branch %} ; BLT.S LR9 LR15 dot_loop{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
-    INC LR1 128 ; SET LR2 CR0 ; SET LR4 CR0 ;;
-    SET LR3 {{ cr.steps }}.H ; SET LR5 CR0 ; SET LR15 CR0 ;;
-    INC LR15 {{ s0_n - 10 }} ; INC LR5 {{ out0_d1 }} ;;
+{# Stream key rows while selecting a feature from the query row. #}
+{% macro mac(first) %}MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ;;
 head:
-    SET LR6 LR2 ; SET LR7 CR0 ; SET LR10 CR0 ;;
-    INC LR7 {{ s0_m }} ;;
-query:
-    BEQ LR4 CR0 aligned ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ;;
-    MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.tmp }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ; B row ;;
-aligned:
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    SET LR7 LR1 ; SET LR8 CR0 ;;
 row:
-    SET LR8 LR3 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    DEC LR9 1 ;;
-dot_loop:
-{% for i in range(8) %}
-    {{ dot(true, loop.last) }}
-{% endfor %}
-{% for i in range(8) %}
-    {{ dot(not loop.last) }}
-{% endfor %}
-    {{ lut(cr.lut_exp2) }}
-    LD.MULT R0 LR10 {{ cr.bias }} ;;
-    SET LR14 LR10 ; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.ADD ;;
-    INC LR14 {{ s0_m }} ; LD.MULT R0 LR14 {{ cr.bias }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ qb }} {{ cr.tmp }} LR0 ;;
-    SET LR13 CR1 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    # Preserve low bits before centering; bound the final correction so
-    # coarse max estimates on very large rows cannot zero every exponent.
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qs }} {{ cr.tmp }} LR13 ;;
-    SET LR12 CR0 ; LD.MULT R1 LR13 {{ cr.tmp }} ;;
-    INC LR12 4 ; MULT.VE LR1 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.SUB ;;
-    SET LR14 CR0 ;;
-    INC LR14 {{ s0_m }} ;;
-    INC LR14 {{ s0_m }} ; LD.MULT.CYCLIC LR14 {{ cr.bias }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ full }} {{ qs }} {{ cr.tmp }} LR12 ;;
-    LD.MULT R1 LR12 {{ cr.tmp }} ;;
-    MULT.VE LR1 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.SUB.FIRST ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ full }} {{ qs }} {{ cr.tmp }} LR12 ;;
-    SET LR14 CR0 ;;
-    INC LR14 2 ; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; AGG.MAX.FIRST LR0 {{ full }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ qb }} {{ cr.tmp }} LR14 ;;
-    LD.MULT R1 LR14 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.tmp }} ;;
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.SUB ;;
-    INC LR14 1 ; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ qs }} {{ cr.tmp }} LR14 ;;
-    LD.MULT R0 LR14 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; AGG.MAX.FIRST LR0 {{ full }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ qs }} {{ cr.tmp }} LR14 ;;
-    LD.MULT R1 LR14 {{ cr.tmp }} ;;
-    DEC LR14 1 ; MULT.EE LR1 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.ADD.FIRST ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qb }} ; ACC.SUB ; LD.MULT R0 LR13 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.SUB ; LD.MULT R0 LR12 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.ADD ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qs }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ full }} {{ qs }} {{ cr.tmp }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qdist }} {{ cr.tmp }} LR13 ;;
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ full }} {{ qs }} ; ACC.SUB.FIRST ; LD.MULT R0 LR13 {{ cr.tmp }} ;;
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ full }} {{ qdist }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ qe }} {{ cr.tmp }} LR0 ;;
-    {{ lut(cr.lut_reciprocal) }}
-    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qe }} ; AGG.SUM.FIRST LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ qe }} {{ cr.tmp }} LR0 ;;
-    LD.MULT R1 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ full }} {{ qe }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
-    INC LR11 1 ; INC LR10 1 ; ADD LR6 LR6 {{ cr.steps }}.L ;;
-    DEC LR7 1 ; BNE LR7 CR1 query ;;
-    INC LR4 {{ s0_k }} ; DEC LR5 1 ; BEQ LR5 CR1 finish ;;
-    BLT.S LR4 LR1 head ;;
-    DEC LR4 128 ; INC LR2 1 ; INC LR3 1 ; B head ;;
-finish:
+    SET LR10 CR0 ;;
+tile:
+    SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
+    SET LR15 LR2 ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
+    {{ mac(true) }} ADD LR9 LR9 {{ cr.btile }} ; DEC LR12 1 ;;
+advance:
+    BEQ LR12 CR0 store_tile ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC.MODP2 LR15 CR1 7 ;;
+    BNE LR15 CR0 reduce ;;
+    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
+reduce:
+    {{ mac(false) }} ADD LR9 LR9 {{ cr.btile }} ; DEC LR12 1 ; B advance ;;
+store_tile:
+    INC LR10 1 ;;
+    BLT.S LR10 {{ cr.tiles }} full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; INC LR8 1 ; ADD LR7 LR7 {{ cr.arows }} ;;
+    BLT.S LR8 {{ cr.m }} row ;;
+    INC LR5 1 ;;
+    BEQ LR5 {{ cr.b }} done ;;
+    ADD LR3 LR3 {{ cr.bstep }} ; ADD LR2 LR2 {{ cr.k }} ; INC LR6 1 ;;
+    SET LR11 CR0 ;;
+    INC LR11 128 ;;
+normalize:
+    BLT.S LR2 LR11 normalized ;;
+    SUB LR2 LR2 LR11 ; INC LR1 1 ; B normalize ;;
+normalized:
+    BLT.S LR6 {{ cr.out0_d1 }} head ;;
+    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
+    SET LR2 CR0 ; B head ;;
+full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; B tile ;;
+done:
     HALT ;;
