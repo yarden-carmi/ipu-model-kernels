@@ -99,7 +99,7 @@ gather_tile_next_batch:
  {{ at('LR1',n) }}{{ encode('LR1',pieces) }}
 {% endmacro %}
 {% macro average(save_mean=false) %}
- ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 {{ cr.K }} ;;
+ {% if not save_mean or channels <= 128 or channels % 128 %}ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 {{ cr.K }} ;;{% endif %}
  ADD LR10 LR10 {{ cr.K }} ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR0 ;;
   {% if save_mean %}
   LD.MULT R0 LR0 {{ cr.tmp }} ;;
@@ -136,7 +136,7 @@ gather_tile_next_batch:
  {# A Stockham transpose exchanges the low lane bit with the low row
     bit, rotating both coordinates by one bit per pass. Each loaded
     pair produces two rows, one from even lanes and one from odd lanes. #}
- SET LR14 CR0 ; SET LR15 CR0 ; SET LR2 CR0 ;;
+ SET LR15 CR0 ; SET LR2 CR0 ;;
  SET LR14 {{ cr.K }} ; INC LR15 64 ; INC LR2 128 ;;
  {% for i in range(6) %}ADD LR14 LR14 LR14 ;;{% endfor %}
  {% macro transpose_pass(id, src, dst, input_fmt, output_fmt, final=false) %}
@@ -227,7 +227,7 @@ row_loop{{ suffix }}:
  {% endif %}
  {% if channels > 128 %}
  {% set last_ds = tail if channels % 128 else full %}
- MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ last_ds }} {{ iq }} ; AGG.SUM LR0 {{ last_ds }}{% if channels % 128 %} ; B sum_done{% endif %} ;;
+ MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ last_ds }} {{ iq }} ; AGG.SUM LR0 {{ last_ds }}{% if channels % 128 %} ; B sum_done{% elif pipelined %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 {{ cr.K }}{% endif %} ;;
  {% endif %}
  {% if channels % 128 %}
  sum_first_tail:
@@ -379,8 +379,8 @@ row_loop{{ suffix }}:
    {% if fast %}
    {# Reuse one rounded gain for both centered pieces. #}
    LD.MULT R1 LR1 {{ cr.tmp }} ;;
-    MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;
-    MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
+     MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;
+     MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
    {% else %}
    LD.MULT R0 LR1 {{ cr.tmp }} ;;
    {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
