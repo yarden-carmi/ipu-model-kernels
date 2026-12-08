@@ -76,7 +76,6 @@ sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
 coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
 tail = "ds((feature_count - 1) % 128 + 1)"
 tile_rows = "ceil(feature_count / 16)"
-# Little-endian byte lists for ACC.RESHAPE: [0..7] and [0,16,..112].
 indices_lo = "50462976"
 indices_hi = "117835012"
 scatter_lo = "807407616"
