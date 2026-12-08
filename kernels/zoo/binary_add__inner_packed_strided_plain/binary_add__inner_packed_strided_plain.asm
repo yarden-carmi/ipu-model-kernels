@@ -1,54 +1,64 @@
-{% macro add_row(prefetch, mask='CR15.L', shift=none, advance=true) %}
-    {% if shift %}MULT.RC.VE {{ shift }}{% else %}MULT.VE LR0{% endif %} CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.in1 }} {% if advance %}; INC LR1 1{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR2 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {{ prefetch }} ;;
+{# Add the aligned second operand only after filling the output accumulator. #}
+{% macro add_row(mask) %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR11 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
 {% endmacro %}
 
-{# The view traverses the original flat storage in (d2,d1,d0) order.
-   An aligned input plane is contiguous until the 1024-pack padding. #}
-{% if out0_d0 * out0_d1 == 64 and (out0_d1 * out0_d2) % 128 == 0 %}
-    INC LR7 64 ;;
+{# The view's flat storage index is a + A*b + A*B*c. Each source
+   plane is contiguous until its trailing pack padding. #}
 plane:
-    SET LR3 CR0 ;;
-    DEC LR3 1 ;;
-pair:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    {{ add_row('', cr.tail ~ '.L', 'LR0', false) }}
-    {{ add_row('; INC LR3 1 ; BLT.S LR3 ' ~ cr.penultimate ~ ' pair', cr.tail ~ '.L', 'LR7') }}
-{% elif (out0_d0 * out0_d1) % 128 == 0 and (out0_d1 * out0_d2) % 128 == 0 %}
-plane:
-    SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if active_rows > 1 %}
-loop:
-    {{ add_row('; INC LR3 1 ; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; BLT.S LR3 ' ~ cr.penultimate ~ ' loop') }}
+    SET LR4 LR12 ; SET LR5 CR0 ;;
+line:
+    SET LR6 LR4 ; SET LR10 CR0 ; SET LR3 CR0 ;;
+normalize:
+    BLT.S LR6 {{ cr.source_plane }} seek ;;
+    SUB LR6 LR6 {{ cr.source_plane }} ; ADD LR10 LR10 LR15 ; BEQ LR0 LR0 normalize ;;
+seek:
+    SET LR1 LR10 ; SET LR9 LR6 ; INC LR0 128 ;;
+seek_row:
+    BLT.S LR9 LR0 encode_lane ;;
+    DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
+encode_lane:
+    SET LR0 CR0 ;;
+{% for i in range(24) %}
+    ADD LR9 LR9 LR9 ;;
+{% endfor %}
+gather_load:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
+    ADD LR11 LR11 LR13 ;;
+    BGE.S LR11 CR0 check_line ;;
+    {{ add_row('CR15') }}
+check_line:
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    ADD LR6 LR6 {{ cr.source_step }} ;;
+    BGE.S LR6 {{ cr.source_plane }} normalize ;;
+{% if step_rows %}
+{% for i in range(step_rows // 32768) %}
+    INC LR1 32768 ;;
+{% endfor %}
+    INC LR1 {{ step_rows % 32768 }} ;;
 {% endif %}
-    {{ add_row('') }}
+{% if step_lane %}
+    ADD LR9 LR9 LR14 ;;
+    BGE.S LR9 CR0 gather_load ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
-{% if ((out0_d0 * out0_d1) % 128 == 0 or out0_d0 * out0_d1 == 64) and (out0_d1 * out0_d2) % 128 == 0 %}
-    ADD LR1 LR1 {{ cr.input_gap }} ; INC LR5 1 ; BLT.S LR5 {{ cr.last_plane }} plane ;;
+    BEQ LR0 LR0 gather_load ;;
+next_line:
+    ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
+    BLT.S LR5 {{ cr.out0_d1 }} line ;;
+{% if (out0_d1 * out0_d2) % 128 %}
+    {{ add_row(cr.tail) }}
+{% endif %}
+{% if pad_rows %}
+    SET LR6 LR7 ;;
+pad:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; DEC LR6 1 ;;
+    BGT.S LR6 CR0 pad ;;
+{% endif %}
+    INC LR12 1 ;;
+    BLT.S LR12 {{ cr.out0_d0 }} plane ;;
     HALT ;;
-{% else %}
-{# For unaligned sizes gather into the accumulator before adding the
-   second operand. The high bytes of LR9 and LR11 select one lane each. #}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR7 128 ;;
-gather:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; BLT.S LR3 {{ cr.source_last }} source_step ;;
-    ADD LR1 LR1 {{ cr.input_gap }} ; SET LR3 CR0 ; SET LR9 CR0 ;;
-    INC LR1 1 ; INC LR5 1 ;;
-    BLT.S {{ cr.last_plane }} LR5 dst_step ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 dst_step ;;
-source_step:
-    ADDBI LRD8 1 ;;
-    BGE.S LR9 CR0 dst_step ;;
-    SET LR9 CR0 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-dst_step:
-    INC LR6 1 ; BLT.S LR6 {{ cr.group_last }} group_continues ;;
-    LD.MULT R1 LR2 {{ cr.in1 }} ;;
-    MULT.VE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR11 CR0 ; SET LR6 CR0 ; SET LR4 LR2 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR2 1 ; BGE.S {{ cr.last_plane }} LR5 gather ;;
-    HALT ;;
-group_continues:
-    ADDBI LRD10 1 ;;
-    BGE.S LR11 CR0 gather ;;
-    LD.MULT R1 LR2 {{ cr.in1 }} ;;
-    MULT.VE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR11 CR0 ; SET LR4 LR2 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BEQ LR0 LR0 gather ;;
-{% endif %}
