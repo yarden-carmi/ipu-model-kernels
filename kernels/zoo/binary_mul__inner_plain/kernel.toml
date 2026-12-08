@@ -79,8 +79,8 @@ tail_ds = "ds((in0_d3 - 1) % 128 + 1)"
 group_rows = "ceil(in0_d3 / 128) - 1"
 # Top holds the NX8 coefficient; base is negligible in NX8. Their
 # difference encodes the same coefficient for the FP32 logic check.
-top = "0x43017c00 + (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * 768 + min(1, in0_d3 // 128) * 53"
-base = "top - 8192 - min(1, in0_d3 // 128) * 3393"
+top = "0x43017c00 + (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * 768"
+base = "top - 8192"
 penultimate = "rows - 1"
 
 [abi]
