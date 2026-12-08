@@ -2,7 +2,6 @@
 {% macro step(scalar, first=false) %}MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %} ; {{ load() }}{% endmacro %}
 {% macro store(ds) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
     INC LR1 128 ; SET LR8 CR0 ; SET LR10 {{ cr.rows }} ;;
@@ -33,9 +32,9 @@ lane:
     DEC LR6 1 ;;
     BEQ LR6 CR0 last_tile ;;
     {{ store(cr.full) }}
-    B tile ;;
+    INC LR5 1 ; B tile ;;
 last_tile:
     {{ store(cr.tail) }}
-    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
+    INC LR5 1 ; ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
     BNE LR10 CR0 row ;;
     HALT ;;
