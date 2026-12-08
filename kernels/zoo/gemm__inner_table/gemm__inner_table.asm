@@ -38,7 +38,9 @@ channel:
 {% endfor %}
 {% endif %}
     SET LR15 CR0 ;;
-    INC LR15 {{ (in0_d1 + 63) // 64 }} ;;
+{% for i in range(((in0_d1 + 63) // 64 + 99) // 100) %}
+    INC LR15 {{ [100, (in0_d1 + 63) // 64 - i * 100] | min }} ;;
+{% endfor %}
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     INC LR3 {{ [in0_d1, 64] | min }} ;;
