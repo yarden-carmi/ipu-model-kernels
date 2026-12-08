@@ -5,8 +5,8 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "d2"
-pad = "(-d2 * d3) % 256"
+pack = "4"
+pad = "(-4 * d3) % 256"
 
 [prefer.in0]
 lanes = 3

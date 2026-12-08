@@ -93,8 +93,8 @@ default = 8
 
 [derived]
 blocks = "ceil(out0_d1 / 128)"
-pack = "in0_d2"
-plane = "2 * ceil(in0_d2 * in0_d3 / 256)"
+pack = "4"
+plane = "ceil(in0_d2 / 4) * 2 * ceil(4 * in0_d3 / 256)"
 full = "ds(128)"
 tail = "ds(out0_d1 - (blocks - 1) * 128)"
 ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
