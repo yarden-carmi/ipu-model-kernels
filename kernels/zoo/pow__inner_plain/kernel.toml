@@ -1,53 +1,46 @@
 [kernel]
 op = "magnitude_square"
-formats = ["e2", "e3"]
+formats = ["e3"]
 
 [params.numel]
 type = "int"
-min = 1
-max = 1048576
 default = 512
+min = 1
+
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1048576
 default = 1
+min = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 1048576
 default = 512
+min = 1
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1048576
 default = 1
+min = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 1048576
 default = 512
+min = 1
+[inputs.in0]
+shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
+
+[outputs.out0]
+shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
 
 [derived]
-rows = "in0_d0 * ceil(in0_d1 / 128) - 1"
-tiles = "ceil(in0_d1 / 128)"
+rows = "in0_d0 * ceil(in0_d1 / 128)"
 full = "ds(128)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
-
-[inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
-range = [-2, 2]
-[outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-tiles = "CR6"
-full = "CR7"
-tail = "CR8"
-rows = "CR9"
+rows = "CR4"
+full = "CR5"
+tail = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
 
 [cases.default]
