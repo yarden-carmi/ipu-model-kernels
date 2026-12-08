@@ -158,8 +158,9 @@ def fold(module, **params):
     else:
         values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
     extra = []
-    if (not dw and kh == kw == 3 and params['stride'] == 1
-            and params['padding'] == 1 and params['w'] >= 3 and 0 < cout % 128 <= 32):
+    direct_tail = (kh == kw == 3 and params['stride'] == 1
+                   and params['padding'] == 1 and params['w'] >= 3 and 0 < cout % 128 <= 32)
+    if not dw and direct_tail:
         tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
         tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
         extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]

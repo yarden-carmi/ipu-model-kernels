@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e2"]
+formats = ["e1", "e2"]
 [params]
 act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
