@@ -42,7 +42,7 @@ channel:
 {% endif %}
 {% if cached %}
     {# Hold the bias and all weight chunks for this channel across pixels. #}
-    SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
+    SET LR5 LR11 {% if not refine %}; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %};;
     DEC LR5 1 ;;
 {% for c in range(chunks) %}
     SET {{ slots[c] }} {{ slots[c - 1] if c else 'CR0' }} ;;
