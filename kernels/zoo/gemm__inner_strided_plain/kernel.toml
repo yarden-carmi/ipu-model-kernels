@@ -60,8 +60,10 @@ default = 768
 [derived]
 chunks = "k / 64"
 tiles = "m / 128"
-wstride = "chunks + 1"
-tile_stride = "chunks * 128"
+wstride = "1 + chunks"
+tile_stride = "128 * chunks"
+head_stride = "in0_d2"
+floor_stride = "in0_d2"
 full = "ds(128)"
 half = "ds(64)"
 [inputs.in0]
@@ -85,4 +87,6 @@ tiles = "CR10"
 wstride = "CR11"
 n = "CR12"
 tile_stride = "CR13"
+head_stride = "CR14"
+floor_stride = "CR15"
 [cases.default]
