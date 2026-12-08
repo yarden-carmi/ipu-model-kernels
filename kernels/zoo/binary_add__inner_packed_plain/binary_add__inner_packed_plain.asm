@@ -1,46 +1,45 @@
-{% macro add(mask) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% endmacro %}
-{% macro fast(mask, last, label='fast_row', limit=cr.fast_limit) %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if last %}; HALT{% else %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ limit }} {{ label }}{% endif %} ;;
-{% endmacro %}
-{% macro pair_first() %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% endmacro %}
-{% if (out0_d2 + (128 // out0_d3) - 1) // (128 // out0_d3) == 2 and out0_d2 % (128 // out0_d3) != 0 and out0_d0 * out0_d1 > 1 %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-pair_row:
-    {{ pair_first() }}
-    {{ fast(cr.tail ~ '.L', false, 'pair_row', cr.pair_limit) }}
-    {{ pair_first() }}
-    {{ fast(cr.tail ~ '.L', true) }}
-{% elif (out0_d2 % (128 // out0_d3) == 0 or out0_d2 <= (128 // out0_d3)) and out0_d0 * out0_d1 * ((out0_d2 + (128 // out0_d3) - 1) // (128 // out0_d3)) > 1 %}
-{% set mask = cr.full ~ '.L' if out0_d2 % (128 // out0_d3) == 0 else cr.tail ~ '.L' %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-fast_row:
-    {{ fast(mask, false) }}
-    {{ fast(mask, true) }}
-{% else %}
-    SET LR1 CR0 ; INC LR2 128 ; SET LR3 {{ cr.width }} ;;
-loop:
-{% if out0_d2 % (128 // out0_d3) == 0 %}
-    {{ add(cr.full ~ '.L') }}
-{% elif out0_d2 <= (128 // out0_d3) %}
-    {{ add(cr.tail ~ '.L') }}
-{% else %}
-    DEC LR3 1 ; BEQ LR3 CR1 last ;;
-    {{ add(cr.full ~ '.L') }}
-    B next ;;
-last:
-    {{ add(cr.tail ~ '.L') }}
-    SET LR3 {{ cr.width }} ;;
-next:
+{% set pack = 128 // out0_d3 %}
+{% set chunks = (out0_d3 + 7) // 8 %}
+{% macro row() %}
+    SET LR0 {{ cr.src_lo }} ; SET LR1 {{ cr.src_hi }} ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
+{% for i in range(chunks) %}
+    MULT.VE LR4 CR1 0 LR4 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 {{ 8 - out0_d3 if out0_d3 < 8 else 0 }} ;;
+{% if i + 1 < chunks %}
+    ADDBI LRD0 {{ 8 if i + 2 < chunks else out0_d3 - 8 * i - 8 }} ; ADDBI LRD2 {{ 8 if i + 2 < chunks else out0_d3 - 8 * i - 8 }} ;;
 {% endif %}
-    BLT.S LR4 {{ cr.limit }} loop ;;
+{% endfor %}
+{% if out0_d3 > 8 %}
+    ADDBI LRD2 {{ -(out0_d3 - 8) }} ;;
+{% endif %}
+    ADDBI LRD2 {{ out0_d3 }} ; ADD LR5 LR5 {{ cr.channels }} ; INC LR8 1 ;;
+{% endmacro %}
+{% macro group(n, label, mask) %}
+    SET LR2 {{ cr.src_lo }} ; SET LR3 {{ cr.src_hi }} ; SET LR8 CR0 ;;
+{{ label }}:
+    {{ row() }}
+    BLT.S LR8 {{ n }} {{ label }} ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.VE LR4 CR1 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ;;
+{% endmacro %}
+    SET LR4 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ;;
+batch:
+    SET LR12 CR0 ;;
+channel:
+    SET LR5 LR10 ; SET LR7 CR0 ;;
+{% if out0_d2 // pack > 0 %}
+group_loop:
+    {{ group('LR13', 'full_row', cr.full) }}
+    INC LR7 1 ;;
+    BLT.S LR7 {{ cr.groups }} group_loop ;;
+{% endif %}
+{% if out0_d2 % pack %}
+    {{ group('LR14', 'tail_row', cr.tail) }}
+{% endif %}
+    INC LR10 1 ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.channels }} channel ;;
+    ADD LR10 LR10 {{ cr.batch_skip }} ; INC LR11 1 ;;
+    BLT.S LR11 {{ cr.batches }} batch ;;
     HALT ;;
-{% endif %}
