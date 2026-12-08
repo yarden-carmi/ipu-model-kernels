@@ -17,7 +17,7 @@ ox:
  SET LR4 LR12 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; SET LR5 CR0 ; SET LR14 LR1 ;;
- {{ step('LR14', -padding * in0_d3 * chunks - padding * chunks) }}
+ {{ step('LR14', -padding * in0_d2 * chunks - padding * chunks) }}
 ky:
  SET LR6 CR0 ; SET LR9 LR14 ; ADD LR7 LR0 LR5 ;;
  {{ step('LR7', -padding) }}
@@ -32,12 +32,15 @@ kx:
  LD.MULT R0 LR9 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; INC LR9 1 ;;
+ MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; INC LR9 {{ (in0_d2 - 1) * chunks + 1 if loop.last and (in0_d2 - 1) * chunks + 1 <= 255 else 1 }} ;;
  {% endfor %}
+ {% if (in0_d2 - 1) * chunks + 1 > 255 %}
+ {{ step('LR9', (in0_d2 - 1) * chunks) }}
+ {% endif %}
  B nexttap ;;
 skiptap:
  {{ step('LR4', 2 * chunks) }}
- {{ step('LR9', chunks) }}
+ {{ step('LR9', in0_d2 * chunks) }}
 nexttap:
  INC LR6 1 ;;
  BLT.S LR6 {{ cr.kernel_last }}.L kx ;;
@@ -45,11 +48,11 @@ nexttap:
 skiprow:
  {{ step('LR4', 2 * chunks * kw) }}
 nextrow:
- {{ step('LR14', in0_d3 * chunks) }}
+ {{ step('LR14', chunks) }}
  INC LR5 1 ;;
  BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
  INC LR11 1 ; INC LR2 1 ;;
- {{ step('LR1', stride * chunks) }}
+ {{ step('LR1', stride * in0_d2 * chunks) }}
  {% if out0_d3 > 128 %}
  SET LR10 CR0 ; INC LR10 128 ;;
  BNE LR11 LR10 nostore_mid ;;
