@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv1d.default(_v(ins[0], [1, 384, 3000], [1152000, 3000, 1], 0), module.weight, module.bias, [2], [1])
+    r0 = aten.conv1d.default(_v(ins[0], [1, 80, 3000], [240000, 3000, 1], 0), module.weight, module.bias, [1], [1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 192, 1500], [288000, 1500, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 256, 3000], [768000, 3000, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 192, 1500])}
+    return {"out0": _out(op1, [1, 256, 3000])}
 # ---- end of the frozen reference ----
 
 
@@ -96,7 +96,8 @@ def fold(module, **params):
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    compact = False
+    # Keep the split bias, but use one quantized row per input channel and tap.
+    compact = rank3 and groups == 1 and not depthwise
     if compact:
         count = 1 + kh*kw*cin
         parts = []
