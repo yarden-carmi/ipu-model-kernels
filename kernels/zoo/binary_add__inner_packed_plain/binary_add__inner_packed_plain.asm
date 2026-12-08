@@ -1,5 +1,4 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    INC LR2 128 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.operand_lane }} ;;
 {% if (2 * in0_d3 + 127) // 128 == 1 %}
     SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.last_row }} CR0 final_row ;;
 packed_loop:
