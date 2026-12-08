@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatial lanes enable independent pixels per multiply and avoid a costly output transpose."
+notes = "The input uses pack 9 rather than the producer's pack 2: matching the output packing avoids repacking input rows and uses more spatial lanes per multiply."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
