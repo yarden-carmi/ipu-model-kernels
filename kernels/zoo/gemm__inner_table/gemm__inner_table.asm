@@ -49,34 +49,32 @@ pixel:
 tile:
     {{ dot('value') }}
 {% if k >= 384 %}
-    # Keep the sum as four FP8 components while the accumulator classifies
-    # the far negative tail. Store each component after subtracting its predecessor.
+    # Preserve the sum as an expansion of quantized residuals while the
+    # accumulator is reused to classify the far negative GELU tail.
     SET LR8 LR13 ; SET LR14 CR0 ;;
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR8 1 ;;
 {% for i in range(3) %}
     LD.MULT R0 LR14 {{ cr.guard }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR14 1 ;;
 {% endfor %}
-    # Restore the original sum for classification, starting with the residual.
+    DEC LR14 1 ; LD.MULT R0 LR14 {{ cr.guard }} ;;
 {% for i in range(3) %}
-    DEC LR14 1 ;;
-    LD.MULT R0 LR14 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if i < 2 %}; DEC LR14 1 ; LD.MULT R0 LR14 {{ cr.guard }} {% else %}; LD.MULT R0 LR8 {{ cr.b }} ; INC LR14 4 {% endif %};;
 {% endfor %}
-    LD.MULT R0 LR8 {{ cr.b }} ; INC LR14 4 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR14 {{ cr.guard }} ; SET LR3 LR9 ;;
     # At 2^26 the FP32 spacing is 8: the clipped guard rounds to 0 or 8.
     MULT.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; SET LR3 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ;;
+    SET LR3 LR14 ;;
+    DEC LR3 1 ; LD.MULT R0 LR3 {{ cr.guard }} ;;
 {% for i in range(4) %}
-    DEC LR3 1 ;;
-    LD.MULT R0 LR3 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if i < 3 %}; DEC LR3 1 ; LD.MULT R0 LR3 {{ cr.guard }} {% else %}; LD.MULT R0 LR13 {{ cr.b }} {% endif %};;
 {% endfor %}
-{% endif %}
+{% else %}
     LD.MULT R0 LR13 {{ cr.b }} ;;
+{% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 {% if k >= 384 %}
     # Remap the far negative tail to zero; leave the main interval unchanged.
