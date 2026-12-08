@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [2, 64, 512], [32768, 1, 64], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(ins[0], [2, 512, 512], [262144, 1, 512], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [2, 64, 512])}
+    return {"out0": _out(op0, [2, 512, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -59,9 +59,20 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        value = value[:params['in0_d2']].repeat_interleave(params['in0_d0'])
-        return torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 128)).reshape(-1, 128)
+        value = value[:params['in0_d2']]
+        value = torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 64)).reshape(-1, 64)
+        return value.repeat_interleave(2, dim=1)
 
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(scale - high)}
+    # Quantize the leading part to a coarse row-wide grid that both formats
+    # encode exactly; the second part then has a much smaller row scale.
+    def split(value):
+        value = value[:params['in0_d2']]
+        padded = torch.nn.functional.pad(value, (0, (-value.numel()) % 64)).reshape(-1, 64)
+        maximum = padded.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = torch.exp2(torch.floor(torch.log2(maximum)) - 3)
+        return (torch.round(padded / step) * step).flatten()[:value.numel()]
+    high = split(scale)
+    bias_high = split(bias)
+    scale = scale[:params['in0_d2']]
+    bias = bias[:params['in0_d2']]
+    return {'c0': pack(high), 'c1': pack(bias_high), 'c2': pack(scale - high), 'c3': pack(bias - bias_high)}

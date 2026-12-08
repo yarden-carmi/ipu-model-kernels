@@ -1,14 +1,18 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read batch lanes packed by channel, matching the output and avoiding an in-kernel transpose."
+notes = "Read batch lanes packed with channels to match the required output layout, avoiding an in-kernel transpose."
 [layout.in0]
 lanes = 0
-rows = [1, 2]
 pack = 64
+rows = [1, 2]
 [view.in0]
 kind = "other"
 [layout.out0]
 lanes = 0
-rows = [2, 1]
 pack = 64
+rows = [2, 1]
+[format.c1]
+format = "e1"
+[format.c3]
+format = "e1"

@@ -49,8 +49,8 @@ choices = ["add"]
 default = "add"
 [params.in0_d0]
 type = "int"
-min = 2
-max = 2
+min = 1
+max = 4096
 default = 2
 [params.in0_d1]
 type = "int"
@@ -59,18 +59,18 @@ max = 65535
 default = 512
 [params.in0_d2]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 65535
 default = 64
 [params.out0_d0]
 type = "int"
-min = 2
-max = 2
+min = 1
+max = 4096
 default = 2
 [params.out0_d1]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 65535
 default = 64
 [params.out0_d2]
 type = "int"
@@ -78,8 +78,8 @@ min = 1
 max = 65535
 default = 512
 [derived]
-blocks = "1"
-active = "ds(128)"
+blocks = "ceil(in0_d2 / 64)"
+active = "ds(min(in0_d2, 64) * in0_d0)"
 pixels = "in0_d1"
 total_rows = "pixels * blocks"
 [inputs.in0]
@@ -94,8 +94,11 @@ range = [-2.0, 2.0]
 [inputs.c2]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
+[inputs.c3]
+shape = ["blocks", 128]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -108,5 +111,6 @@ blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
 c2 = "CR14"
+c3 = "CR13"
 [cases.default]
 formats = ["e1", "e2"]
