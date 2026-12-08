@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 16, 240], [1, 4, 64], 0), [240], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 240])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -66,9 +66,18 @@ def fold(module, **params):
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
-        return torch.stack([*parts, residual], dim=1).reshape(-1, 128)
+        return torch.cat([*parts, residual])
     def affine(tensor):
-        return split(tensor.reshape(-1, 1).expand(-1, 128), 1)
-    return {"gamma": torch.cat((split(torch.full((128,), 1 / channels), 1), affine(module.weight))),
-            "beta": affine(module.bias),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.full((128,), 0.5), torch.ones(128)))}
+        padded = torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128))
+        if params.get("in0_d0") != 1:
+            return split(padded, 1)
+        # Match the two affine planes consumed by the single-batch path.
+        rows = padded.reshape(-1, 128)
+        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
+        leading = torch.round(rows / step) * step
+        return torch.cat((leading, rows - leading))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "crow": split(torch.full((128,), 1 / channels)),
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128),
+                                    torch.full((128,), 0.5)))}
