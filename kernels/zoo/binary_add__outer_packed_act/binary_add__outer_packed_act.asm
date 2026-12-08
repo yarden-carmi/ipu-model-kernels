@@ -1,72 +1,43 @@
-{% if in0_d2 != 56 %}
-{% set pack = [1, 128 // in0_d2] | max %}
-    SET LR4 {{ cr.store_start }} ; SET LR5 {{ cr.store_start }} ; SET LR6 {{ cr.store_start }} ;;
-channel_generic:
-{% for g in range((out0_d3 + pack - 1) // pack) %}
-    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
-{% for p in range([pack, out0_d3 - g * pack] | min) %}
-{% if p == 0 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
-{% elif (p * in0_d2) % 16 <= 3 or (p * in0_d2) % 16 >= 13 %}
-    SET LR1 {{ cr.packed_offset }} ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
-{% if p > 1 %}
-    INC LR1 {{ (p - 1) * in0_d2 }} ;;
+{% set pack = [1, 128 // out0_d2] | max %}
+{% set full = out0_d3 // pack %}
+{% set tail = out0_d3 % pack %}
+{% set blocks = (in1_d1 + 127) // 128 %}
+{% set stride = in1_d3 * blocks %}
+{% macro gather(count, mask, tag, repeat=false) %}
+    # The source byte selects the channel; the destination walks packed (x,y).
+    SET LR9 LR11 ; LD.MULT R0 LR6 {{ cr.in1 }} ; SET LR7 CR0 ; INC LR4 1 ;;
+{% for x in range(count) %}
+{% if out0_d2 > 1 %}
+{{ tag }}_y{{ x }}:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD2 LRD8 7 ; ADD LR9 LR9 LR8 ; INC LR6 {{ stride }} ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.in1 }} ; BLT.S LR7 {{ cr.y_bound }} {{ tag }}_y{{ x }} ;;
 {% endif %}
-    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% else %}
-    SET LR10 {{ cr.lanes_lo }} ; SET LR11 {{ cr.lanes_hi }} ; SET LR12 {{ cr.lanes_lo }} ;;
-    SET LR13 {{ cr.lanes_hi }} ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
-{% for chunk in range((in0_d2 + 7) // 8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 0 {% if chunk == 0 %}; ADDBI LRD10 {{ p * in0_d2 }}{% else %}; ADDBI LRD10 8 ; ADDBI LRD12 8{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD2 LRD8 7 ; ADD LR9 LR9 LR8 ; SUB LR6 LR6 LR15 ; SET LR7 CR0 ; {% if x + 1 < count %}LD.MULT R0 LR6 {{ cr.in1 }}{% else %}LD.MULT R0 LR4 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if repeat %}; INC LR10 1 ; BLT.S LR10 {{ cr.group_bound }} {{ tag }}{% endif %} ;;
+{% endmacro %}
+
+plane:
+    ADD LR6 LR1 LR13 ; SET LR10 CR0 ;;
+{% if full %}
+full_group:
+    {{ gather(pack, cr.store_mask, 'full_group', full > 1) }}
 {% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.store_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
-{% endfor %}
-{% endfor %}
-    INC LR8 1 ; BLT.S LR8 {{ cr.loop_bound }} channel_generic ;;
+{% if tail %}
+    {{ gather(tail, cr.tail_mask, 'tail_group') }}
+{% endif %}
+{% if out0_d0 > 1 %}
+    ADD LR13 LR13 LR5 ; INC LR12 1 ; BLT.S LR12 {{ cr.batch_bound }} plane ;;
+{% endif %}
+    BGE.S LR14 {{ cr.channel_bound }} done ;;
+{% if blocks > 1 %}
+    BEQ LR3 {{ cr.last_lane }} next_block ;;
+{% endif %}
+    ADD LR3 LR3 LR8 ; INC LR14 1 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; BEQ LR0 CR0 plane ;;
+{% if blocks > 1 %}
+next_block:
+    SET LR3 CR0 ; INC LR1 1 ; INC LR14 1 ;;
+    SET LR12 CR0 ; SET LR13 CR0 ; BEQ LR0 CR0 plane ;;
+{% endif %}
+done:
     HALT ;;
-{% else %}
-{% set pairs = out0_d3 // 2 %}
-{% set groups = pairs + out0_d3 % 2 %}
-{% set direct = in0_d2 % 16 <= 3 or in0_d2 % 16 >= 13 %}
-{% macro first(last_group=false) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 {% if not direct %}; SET LR10 {{ cr.lanes_lo }} ; SET LR11 {{ cr.lanes_hi }}{% endif %}{% if last_group %} ; BGE.S LR8 {{ cr.loop_bound }} last_group{% endif %} ;;
-{% endmacro %}
-{% macro finish(prepare=false, prefetch=false, branch=false) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.store_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 {% if prepare and not direct %}; SET LR12 {{ cr.lanes_lo }} ; SET LR13 {{ cr.lanes_hi }}{% endif %}{% if prefetch %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0{% endif %}{% if branch %}; INC LR8 1 ; BLT.S LR8 {{ cr.loop_bound }} channel{% endif %} ;;
-{% endmacro %}
-{% macro second() %}
-{% if direct %}
-    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
-{% else %}
-    # The packed lane offset is not a legal cyclic window. Gather from the aligned window.
-{% for chunk in range((in0_d2 + 7) // 8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 0 ; {% if chunk == 0 %}ADDB LRD10 {{ cr.packed_offset }} ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1{% else %}ADDBI LRD10 8 ; ADDBI LRD12 8{% endif %} ;;
-{% endfor %}
-{% endif %}
-{% endmacro %}
-    SET LR6 {{ cr.store_start }} ; SET LR4 {{ cr.store_start }} ; SET LR5 {{ cr.store_start }} ;;
-{% if direct %}
-    SET LR1 {{ cr.packed_offset }} ;;
-{% endif %}
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR4 1 ;;
-channel:
-{% for g in range(groups) %}
-    {{ first(g + 1 == groups) }}
-{% if g < pairs %}
-    {{ finish(true) }}
-    {{ second() }}
-    {{ finish(false, true, g + 1 == groups) }}
-{% else %}
-    {{ finish(false, true, true) }}
-{% endif %}
-{% endfor %}
-last_group:
-    # On the final channel, drain the pipeline without reading past in0.
-{% if groups == pairs %}
-    {{ finish(true) }}
-    {{ second() }}
-{% endif %}
-    {{ finish() }}
-    HALT ;;
-{% endif %}

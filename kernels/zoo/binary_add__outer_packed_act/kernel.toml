@@ -22,20 +22,27 @@ out0_d2 = { type = "int", min = 1, max = 16777216, default = 28 }
 out0_d3 = { type = "int", min = 1, max = 16777216, default = 28 }
 
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-loop_bound = "out0_d0 * out0_d1 - 1"
-packed_offset = "in0_d2"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+rows = "out0_d0 * out0_d1 * ceil(out0_d3 / max(1, 128 // out0_d2)) * ceil((out0_d2 * max(1, 128 // out0_d2)) / 128)"
 mask = "ds(128)"
-store_mask = "ds(min(128, out0_d2))"
+store_mask = "ds(min(128, out0_d2 * max(1, 128 // out0_d2)))"
+tail_mask = "ds(min(128, out0_d2 * ((out0_d3 - 1) % max(1, 128 // out0_d2) + 1)))"
+group_bound = "out0_d3 // max(1, 128 // out0_d2) - 1"
+channel_bound = "out0_d1 - 1"
+batch_bound = "out0_d0 - 1"
+y_bound = "out0_d2 - 2"
+blocks = "ceil(in1_d1 / 128)"
+batch_stride = "in1_d2 * in1_d3 * blocks"
+rewind = "((in1_d2 - 1) * in1_d3 - 1) * blocks"
+lane_step = "16777216"
+dest_start = "-16777216"
+last_lane = "127 * lane_step"
 store_start = "-1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(max(1, 128 // in0_d2) * in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil((in0_d2 * max(1, 128 // in0_d2)) / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * in1_d2 * in1_d3 * blocks", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -48,11 +55,17 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 mask = "CR10"
-store_start = "CR11"
-loop_bound = "CR13"
+batch_bound = "CR11"
 store_mask = "CR14"
-packed_offset = "CR15"
-lanes_lo = "CR8"
-lanes_hi = "CR9"
+tail_mask = "CR9"
+channel_bound = "CR12"
+y_bound = "CR13"
+group_bound = "CR8"
+last_lane = "CR15"
+store_start = "LR4"
+lane_step = "LR8"
+dest_start = "LR11"
+rewind = "LR15"
+batch_stride = "LR5"
 
 [cases.default]
