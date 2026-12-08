@@ -32,7 +32,7 @@ default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 64
 [params.in0_d2]
 type = "int"
@@ -51,25 +51,24 @@ max = 4
 default = 4
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
+min = 8
+max = 65536
+multiple_of = 8
 default = 64
 [params.out0_d3]
 type = "int"
 min = 16
 max = 64
+multiple_of = 4
 default = 48
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-in_rows = "in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)"
-packed_features = "out0_d1 * out0_d3"
-out_rows = "out0_d2 * out0_d1 * ceil(out0_d3 / 32) * ceil(out0_d0 * 32 / 128)"
+in_rows = "in0_d0 * ceil(in0_d2 / 2) * ceil(2 * in0_d1 / 128)"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(2 * out0_d2 / 128)"
 feature_count = "out0_d3"
 batch_stride = "in0_d2 * blocks"
-active = "ds(128) + 65536 * ds((packed_features - 1) % 128 + 1)"
-tail = "ds(128) + 65536 * ds(((out0_d3 - 1) % 32 + 1) * out0_d0)"
-pair_rows = "ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)"
-pair_limit = "out0_d2 - 1"
+batch_gap = "batch_stride"
+active = "ds(128) + 65536 * ds((feature_count - 1) % 16 + 1, 8)"
 sqrt0 = "out0_d3 * 128 + 128"
 sqrt1 = "(sqrt0 + out0_d3 * 65536 // sqrt0) // 2"
 sqrt2 = "(sqrt1 + out0_d3 * 65536 // sqrt1) // 2"
@@ -78,8 +77,12 @@ sqrt4 = "(sqrt3 + out0_d3 * 65536 // sqrt3) // 2"
 sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
 sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
 coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
-tile_rows = "8"
-sequence_and_step = "out0_d2 + 65536 * 128 * blocks"
+tail = "ds((out0_d1 * feature_count - 1) % 128 + 1)"
+row_tail = "ds((2 * out0_d2 - 1) % 128 + 1)"
+group_rows = "ceil(2 * out0_d2 / 128)"
+batch_out = "out0_d1 * ceil(out0_d3 / 2) * group_rows"
+input_gap = "ceil(in0_d2 / 2) * group_rows - batch_out"
+tile_rows = "out0_d1 * ceil(feature_count / 16)"
 # Little-endian byte lists for ACC.RESHAPE: [0..7] and [0,16,..112].
 indices_lo = "50462976"
 indices_hi = "117835012"
@@ -99,11 +102,15 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 blocks = "CR6"
 tile = "CR7"
-pair_rows = "CR8"
+batch_gap = "CR8"
 active = "CR9"
 coefficient = "CR10"
 indices_lo = "CR11"
 indices_hi = "CR12"
-pair_limit = "CR14"
-tail = "CR15"
+input_gap = "CR13"
+tail = "CR14"
+row_tail = "CR15"
+out_rows = "LR13"
+group_rows = "LR14"
+batch_out = "LR15"
 [cases.default]
