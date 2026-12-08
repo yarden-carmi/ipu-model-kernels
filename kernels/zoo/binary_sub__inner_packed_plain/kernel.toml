@@ -1,0 +1,54 @@
+[kernel]
+op = "binary_sub"
+formats = ["e1", "e2"]
+
+[params]
+broadcast = { type = "str", choices = ["none", "scalar"], default = "scalar" }
+const = { type = "int", min = 0, max = 1, default = 1 }
+inner = { type = "int", min = 0, max = 0, default = 0 }
+op = { type = "str", choices = ["sub"], default = "sub" }
+numel = { type = "int", min = 1, max = 16777216, default = 1024 }
+in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 16384, default = 1 }
+in0_d2 = { type = "int", min = 1, max = 16777216, default = 512 }
+in0_d3 = { type = "int", min = 1, max = 16777216, default = 2 }
+out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 16384, default = 1 }
+out0_d2 = { type = "int", min = 1, max = 16777216, default = 512 }
+out0_d3 = { type = "int", min = 1, max = 16777216, default = 2 }
+
+[derived]
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 64) * ceil(in0_d3 * 64 / 128)"
+limit = "rows - 1"
+tail = "ds(128) + ds(128) * 65536"
+chunks = "ceil(in0_d3 * 64 / 128)"
+one128 = "128"
+groups = "in0_d0 * in0_d1 * ceil(in0_d2 / 64)"
+fullchunks = "chunks - 1"
+
+[inputs.in0]
+shape = ["rows", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.one]
+shape = [1, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 64) * ceil(out0_d3 * 64 / 128)", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+lut_exp2 = "CR6"
+one = "CR7"
+qf_one = "CR8"
+rows = "CR9"
+limit = "CR10"
+tail = "CR11"
+chunks = "CR12"
+one128 = "CR13"
+groups = "CR14"
+fullchunks = "CR15"
+
+[cases.default]
