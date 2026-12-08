@@ -6,19 +6,20 @@
 # Transpose eight sequence positions at a time, scaling on the input load
 # stream. Each scratch row holds sixteen consecutive packed features.
 {% macro transpose_group(count, more) %}
-    SET LR10 {{ cr.scatter_lo }} ; SET LR11 {{ cr.scatter_hi }} ;;
 {% for f in range(count) %}
     MULT.VE LR0 {{ cr.coefficient }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ;
-    ADD LR5 LR5 {{ cr.blocks }} ; {% if f %} ADDBI LRD10 1 ; {% endif %}
+    ADD LR5 LR5 {{ cr.blocks }} ; {% if f %} ADDBI LRD10 1 ; {% else %} SET LR10 {{ cr.scatter_lo }} ; SET LR11 {{ cr.scatter_hi }} ; {% endif %}
     {% if f + 1 < count or more %} LD.MULT R0 LR5 {{ cr.in0 }} ; {% endif %}
     {% if f + 1 == count %} INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.tile }} LR6 ; {% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
-{% macro gather(count, ds) %}
+{% macro gather(count, ds, unrolled=false) %}
 {% set halves = (count + 7) // 8 %}
 {% for h in range(halves) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ;
+    {% if h == 0 and unrolled %} DEC LR14 1 ; {% endif %}
+    {% if h + 2 == halves and unrolled %} SET LR7 CR0 ; {% endif %}
     {% if h %} ADDBI LRD10 8 ; {% endif %}
     {% if h % 2 == 1 %} ADDBI LRD8 8 ; {% elif h % 2 == 0 and h %} ADDBI LRD8 -8 ; {% endif %}
     {% if h % 2 == 1 and h + 1 < halves %} INC LR7 1 ; LD.MULT R0 LR7 {{ cr.tile }} ; {% endif %}
@@ -43,12 +44,12 @@ tile_{{ part }}:
     INC LR12 7 ; SET LR6 CR0 ;;
 emit_{{ part }}:
 {% if out0_d2 % 8 == 0 %}{% for e in range(8) %}
-    SET LR7 CR0 ; SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ; LD.MULT R0 LR7 {{ cr.tile }} ;;
-{{ gather(count, cr.active ~ ('.L' if count == 128 else '.H')) }}
+    {% if e == 0 %} SET LR7 CR0 ; SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ; LD.MULT R0 LR7 {{ cr.tile }} ;; {% endif %}
+{{ gather(count, cr.active ~ ('.L' if count == 128 else '.H'), true) }}
 {% if pad_row %}
     MULT.VE LR0 CR0 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endif %}
-    DEC LR14 1 ; ADDBI LRD8 {{ 8 if (count + 7) // 8 % 2 == 0 else 16 }} ;;
+    ADDBI LRD8 {{ 8 if (count + 7) // 8 % 2 == 0 else 16 }} ; {% if e < 7 %} SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ; LD.MULT R0 LR7 {{ cr.tile }} ; {% endif %} ;;
 {% endfor %}
 {% else %}
     SET LR7 CR0 ; SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ; LD.MULT R0 LR7 {{ cr.tile }} ;;
