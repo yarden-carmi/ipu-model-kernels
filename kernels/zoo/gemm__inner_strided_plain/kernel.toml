@@ -64,9 +64,10 @@ batchstep = "in0_d1 * in0_d3 * pitch"
 headstep = "in0_d3 * pitch"
 rows = "out0_d0 * out0_d1"
 width = "in0_d3 - 1"
+headsize = "in0_d2 * in0_d3"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 [inputs.w]
 shape = ["tiles * (k + 1) * 4", 128]
 [outputs.out0]
@@ -84,6 +85,7 @@ tail = "CR9"
 k = "CR13"
 width = "CR14"
 tiles = "CR11"
+headsize = "CR12"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
