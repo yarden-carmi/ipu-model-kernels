@@ -13,6 +13,9 @@ tile:
     SET LR9 {{ cr.k }} ;;
     LD.MULT R0 LR7 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
+    SET LR10 CR0 ;;
+    INC LR10 64 ;;
+    BEQ LR9 LR10 fast_start ;;
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ;;
 advance:
     BEQ LR9 CR0 store ; INC.MODP2 LR5 CR1 7 ;;
@@ -38,3 +41,9 @@ normalized:
     HALT ;;
 full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; B tile ;;
+fast_start:
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ;;
+fast_reduce:
+    INC LR5 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ; BLT.S CR1 LR9 fast_reduce ;;
+    B store ;;
