@@ -6,7 +6,7 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
+{% if in0_d1 > 128 and in0_d1 % 128 != 0 %}
     SET LR3 {{ cr.chunks }} ;;
 loop:
     DEC LR3 1 ; BEQ LR3 CR0 partial ;;
@@ -19,7 +19,7 @@ check:
     BLT.S LR1 {{ cr.penultimate_row }} loop ;;
     {{ row(true) }}
 {% else %}
-{% if in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128) > 1 %}
+{% if in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128) > 1 %}
 loop:
     {{ row() }}
 {% endif %}

@@ -67,11 +67,11 @@ max = 65536
 default = 512
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
+chunks = "ceil(in0_d1 / 128)"
+rows = "in0_d0 * in0_d2 * in0_d3 * chunks"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 full = "ds(128)"
 limit_lane = "256"
 operand_rows = "rows"
