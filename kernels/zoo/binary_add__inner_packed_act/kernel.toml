@@ -53,9 +53,9 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 mask = "CR10"
 store_start = "CR11"
-group_bound = "CR13"
-plane_bound = "CR8"
-packed_mask = "CR9"
-packed_tail = "CR12"
+group_bound = "CR8"
+plane_bound = "CR9"
+packed_mask = "CR12"
+packed_tail = "CR14"
 
 [cases.default]
