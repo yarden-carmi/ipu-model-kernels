@@ -4,6 +4,7 @@
  MULT.VE LR0 {{ coefficient }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ {% if in0_d3 != 32 %}
  {{ product('CR0', 'ADD.FIRST') }}
  {% for i in range(5) %}
  LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
@@ -23,7 +24,8 @@
  {% endfor %}
  ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.scalar }} ;;
-scalar_ready:
+ scalar_ready:
+ {% endif %}
  SET LR1 CR0 ; SET LR3 CR0 ;;
  {% set pack = [1, 128 // in0_d3] | max %}
  {% if in0_d3 * pack <= 128 %}
@@ -31,9 +33,9 @@ scalar_ready:
  DEC LR1 1 ;;
  {% if in0_d0 * in0_d1 * ((in0_d2 + pack - 1) // pack) > 1 %}
  packed_loop:
- MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.planes_minus_one }} packed_loop ;;
+ {% if in0_d3 == 32 %}MULT.RC.VE LR0 CR1{% else %}MULT.RC.VE LR0 LR0{% endif %} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.planes_minus_one }} packed_loop ;;
  {% endif %}
- MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
+ {% if in0_d3 == 32 %}MULT.RC.VE LR0 CR1{% else %}MULT.RC.VE LR0 LR0{% endif %} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  HALT ;;
  {% else %}
