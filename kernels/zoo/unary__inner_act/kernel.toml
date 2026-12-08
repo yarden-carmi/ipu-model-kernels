@@ -27,7 +27,7 @@ default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 64
 [params.out0_d0]
 type = "int"
@@ -46,18 +46,21 @@ default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 64
 
 [derived]
-in_rows = "in0_d0 * in0_d1 * in0_d2"
-out_rows = "out0_d0 * out0_d1 * out0_d2"
+chunks = "(in0_d3 + 127) // 128"
+in_rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+out_rows = "out0_d0 * out0_d1 * out0_d2 * ((out0_d3 + 127) // 128)"
+channels = "in0_d1 - 1"
+channel_loop = "in0_d1 - 2"
+rows = "in0_d2 - 1"
+batches = "in0_d0 - 1"
+channel_step = "in0_d2 * chunks"
+batch_step = "in0_d1 * channel_step"
 active = "ds(128) + 65536 * ds(128)"
-pack = "max(1, 128 // out0_d3)"
-out_ds = "ds(out0_d3)"
-tail_ds = "ds(out0_d3 * ((out0_d2 - 1) % pack + 1))"
-full_limit = "out0_d2 // pack - 1"
-plane_limit = "out0_d0 * out0_d1 - 1"
+out_ds = "ds((out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -71,8 +74,11 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
 out_ds = "CR8"
-tail_ds = "CR9"
-full_limit = "CR10"
-plane_limit = "CR11"
-out_rows = "LR9"
+chunks = "CR9"
+channels = "CR10"
+rows = "CR11"
+batches = "CR12"
+channel_step = "CR14"
+batch_step = "CR15"
+channel_loop = "LR14"
 [cases.default]
