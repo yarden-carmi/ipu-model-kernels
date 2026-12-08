@@ -123,6 +123,7 @@ max_ready:
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
 {% endif %}
     LD.MULT R1 LR1 {{ cr.tmp }}{% if short %} ; SET LR4 LR2 ; SET LR3 LR14{% endif %} ;;
+{% if short and chunks > 1 %}    LD.MULT R0 LR4 {{ cr.in0 }} ;;{% endif %}
 
 {% call(ds,last,first) scan('exp') %}
 {% if not short and (first or phases == 1) %}
