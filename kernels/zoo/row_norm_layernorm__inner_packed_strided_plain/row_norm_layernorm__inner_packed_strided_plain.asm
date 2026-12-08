@@ -328,10 +328,10 @@ tile_next:
  ACTIVATE.QUANTIZE identity {{ tail if chunk == (channels + 127) // 128 - 1 and channels % 128 else full }} {{ iq }} {{ cr.out0 }} LR9 ;;
  INC LR9 1 ;;
  {% endfor %}
- INC LR7 {{ out0_d0 }} ; DEC LR11 1 ;;
- SET LR10 CR0 ;; INC LR10 128 ;;
- BLT.S LR7 LR10 gather_next_{{ b }} ;;
- DEC LR7 128 ; INC LR8 1 ;;
+  INC LR7 {{ out0_d0 }} ; DEC LR11 1 ;;
+  SET LR10 CR0 ;; INC LR10 128 ;;
+  BLT.S LR7 LR10 gather_next_{{ b }} ;;
+  DEC LR7 128 ; INC LR8 1 ;;
  gather_next_{{ b }}:
  BNE LR11 CR0 gather_row_{{ b }} ;;
  {% endfor %}
@@ -444,7 +444,7 @@ sum_done:
  {% if channels != 384 and not scaled %}SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }} ;;{% endif %}
  {% if channels == 384 or scaled %}{% for chunk in range(channels // 128) %}
  {# The residual is retained for output; only the leading piece is squared. #}
- MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }}{% if not loop.last %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0{% endif %} ;;
+  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }}{% if not loop.last %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0{% if scaled %} ; B variance_ready{% endif %}{% endif %} ;;
  {% endfor %}{% else %}
  variance_loop:
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
@@ -459,8 +459,7 @@ sum_done:
  {% endif %}
  {% endif %}
  {% if scaled %}
- B variance_ready ;;
- precise_variance:
+  precise_variance:
  {% for chunk in range(channels // 128) %}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {% for term in range(2) %}MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3{% endif %} ;;{% endfor %}
