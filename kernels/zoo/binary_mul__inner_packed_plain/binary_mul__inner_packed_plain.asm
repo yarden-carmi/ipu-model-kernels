@@ -25,6 +25,18 @@
  LD.MULT R0 LR0 {{ cr.scalar }} ;;
 scalar_ready:
  SET LR1 CR0 ; SET LR3 CR0 ;;
+ {% set pack = [1, 128 // in0_d3] | max %}
+ {% if in0_d3 * pack <= 128 %}
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR5 CR0 ;;
+ DEC LR1 1 ;;
+ {% if in0_d0 * in0_d1 * ((in0_d2 + pack - 1) // pack) > 1 %}
+ packed_loop:
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.planes_minus_one }} packed_loop ;;
+ {% endif %}
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ HALT ;;
+ {% else %}
 plane:
  {% if in0_d3 == 32 and in0_d2 % 4 == 0 %}
  {% for i in range(4) %}
@@ -54,6 +66,7 @@ row:
  INC LR1 1 ; INC LR5 1 ; DEC LR4 1 ;;
  BNE LR4 CR0 row ;;
  tail:
+ {% endif %}
  {% endif %}
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
