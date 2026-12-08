@@ -7,9 +7,8 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
+min = 1
+max = 4096
 default = 384
 [params.rows]
 type = "int"
@@ -24,44 +23,38 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4
-default = 4
+max = 4096
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.in0_d2]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
+min = 1
+max = 4096
 default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4
-default = 4
+max = 4096
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.out0_d2]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
+min = 1
+max = 4096
 default = 384
 [derived]
 K = "(channels + 127) // 128"
-phase_limit = "56 + 57 * 256 + 120 * 65536 + 121 * 16777216"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-half = "95744 + (1277440 - 95744) * min(1, (channels - 512) * (channels - 512) + (in0_d0 - 1) * (in0_d0 - 1))"
-transpose_dst = "256 + 64 * 65536 + 65 * 16777216 + (256 + 16777216) * min(1, (rows % 8 - 4) * (rows % 8 - 4))"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+half = "1277440"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
@@ -71,18 +64,15 @@ shape = ["2 * K", 128]
 [inputs.crow]
 shape = [3, 128]
 [inputs.epsilon]
-shape = [3, 128]
+shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, channels // 8 + 4)", 128]
-[scratch.plane]
-shape = ["2 * M", 128]
+shape = ["32 + 2 * K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
-plane = "CR10"
 gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
@@ -90,13 +80,11 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
+K = "CR10"
 M = "LR12"
 epsilon = "CR12"
 half = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
-transpose_dst = "LR13"
-lanes_lo = "LR14"
-lanes_hi = "LR15"
 [cases.default]
