@@ -27,12 +27,12 @@ shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/max(1,128//out0_d3))", "ceil(out0_d3*max(1,128//out0_d3)/128)*128"]
 [scratch.packed]
 shape = ["n", 128]
 
 [derived]
-dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+dsfull = "ds(min(128,max(1,128//n)*n)) + (min(1,128//n)*((max(1,128//n)*n)%128) + (1-min(1,128//n))*ds((n-1)%128+1))*65536"
 dotds = "ds(min(k,128))"
 arows = "ceil(in0_d2/128)"
 brows = "ceil(in1_d2/128)"
