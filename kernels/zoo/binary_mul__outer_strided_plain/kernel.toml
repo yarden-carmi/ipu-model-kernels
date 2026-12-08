@@ -65,7 +65,7 @@ in_rows = "in0_d0 * in0_d2 * blocks"
 out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)"
 feature_count = "out0_d1 * out0_d3"
 batch_stride = "in0_d2 * blocks"
-active = "ds(128)"
+active = "ds(128) + 65536 * ds((feature_count - 1) % 16 + 1, 8)"
 sqrt0 = "out0_d3 * 128 + 128"
 sqrt1 = "(sqrt0 + out0_d3 * 65536 // sqrt0) // 2"
 sqrt2 = "(sqrt1 + out0_d3 * 65536 // sqrt1) // 2"
@@ -74,28 +74,35 @@ sqrt4 = "(sqrt3 + out0_d3 * 65536 // sqrt3) // 2"
 sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
 sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
 coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
-row_width = "128"
-full_loop_end = "125"
-tail_loop_end = "max(0, (feature_count - 1) % 128 - 2)"
 tail = "ds((feature_count - 1) % 128 + 1)"
+tile_rows = "ceil(feature_count / 16)"
+# Little-endian byte lists for ACC.RESHAPE: [0..7] and [0,16,..112].
+indices_lo = "50462976"
+indices_hi = "117835012"
+scatter_lo = "807407616"
+scatter_hi = "1885360192"
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out_rows", 128]
+[scratch.tile]
+shape = ["tile_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 blocks = "CR6"
-full_loop_end = "CR7"
+tile = "CR7"
 batch_stride = "CR8"
 active = "CR9"
 coefficient = "CR10"
-in0_d0 = "CR11"
-in0_d1 = "CR12"
-row_width = "CR13"
+indices_lo = "CR11"
+indices_hi = "CR12"
+scatter_lo = "CR13"
 tail = "CR14"
-tail_loop_end = "CR15"
+scatter_hi = "CR15"
+in_rows = "LR13"
+in0_d1 = "LR15"
 [cases.default]
