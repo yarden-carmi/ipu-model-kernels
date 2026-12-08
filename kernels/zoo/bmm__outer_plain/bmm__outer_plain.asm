@@ -1,4 +1,4 @@
-{# A is laid out as [group, k, head, m-tile]. B is row-major
+{# A is laid out as [group, head, k, m-tile]. B is row-major
    in its stored shape. Retain the original group/head/row/tile traversal. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR13 CR0 ;;
     SET LR14 CR0 ; SET LR15 CR0 ;;
@@ -44,6 +44,12 @@ full:
     INC LR13 1 ; DEC LR7 128 ; INC LR6 1 ; B tile ;;
 finish_head:
     INC LR0 1 ;;
+    SET LR11 {{ cr.k_config }}.L ;;
+    DEC LR11 1 ;;
+advance_head:
+    BEQ LR11 CR0 head_advanced ;;
+    ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR11 1 ; B advance_head ;;
+head_advanced:
     DEC LR4 1 ; ADD LR3 LR3 {{ cr.n }} ;;
     BEQ LR4 CR0 next_group ;;
 normalize:
@@ -51,10 +57,5 @@ normalize:
     DEC LR3 128 ; INC LR2 1 ; B normalize ;;
 next_group:
     ADD LR1 LR1 {{ cr.group_rows }} ;;
-    BNE LR1 {{ cr.all_group_rows }} next_a_group ;;
+    BNE LR1 {{ cr.all_group_rows }} group ;;
     HALT ;;
-next_a_group:
-    SET LR11 {{ cr.k_config }}.L ; DEC LR11 1 ;;
-advance_group:
-    BEQ LR11 CR0 group ;;
-    ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR11 1 ; B advance_group ;;
