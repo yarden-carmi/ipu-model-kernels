@@ -92,23 +92,28 @@ fast_head:
     BNE {{ cr.tiles }} LR10 fast_regular ;;
     DEC LR4 1 ; B paired_head ;;
 fast_regular:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
+    SET LR7 LR1 ; SET LR8 CR0 ; DEC LR4 1 ;;
+    SET LR11 {{ cr.tiles }} ;;
+    DEC LR11 1 ;;
 fast_row:
     LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ;;
+{% macro fast_tile_reduce(tag) %}
+{{ tag }}:
+    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
+    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 {{ tag }} ;;
+{% endmacro %}
 fast_tile:
     ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ; {{ load_b() }} ;;
-    {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 4 ; INC LR10 1 ;;
-fast_reduce:
-    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
-    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce ;;
-    {{ mac(false) }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
-    {{ store('H') }}
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
+    {# Choose the store width in the first MAC, so the last MAC can store. #}
+    {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 4 ; INC LR10 1 ; BEQ LR10 LR11 fast_tail_reduce ;;
+    {{ fast_tile_reduce('fast_reduce') }}
+    {{ mac(false) }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR15 1 ; INC LR4 1 ; B fast_tile ;;
+    {{ fast_tile_reduce('fast_tail_reduce') }}
+    {{ mac(false) }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR15 1 ; INC LR4 1 ; ADD LR9 LR9 {{ cr.tiles }} ;;
+    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ;;
     BLT.S LR8 {{ cr.m }} fast_row ;;
+    INC LR4 1 ;;
     {{ next_head('fast_head') }}
-fast_more:
-    {{ store('L') }}
-    INC LR4 1 ; B fast_tile ;;
 
 {# Two output tiles: retain their first B rows in separate cyclic slots.
    This lets the last MAC prefetch the next A row, and the following
