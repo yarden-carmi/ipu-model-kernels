@@ -27,7 +27,7 @@ default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 64
 [params.out0_d0]
 type = "int"
@@ -46,25 +46,22 @@ default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 64
 
 [derived]
-ipack = "1 + max(0, 1 - max(in0_d3 - 64, 64 - in0_d3))"
-groups = "(in0_d2 + ipack - 1) // ipack"
-group_limit = "groups - 1"
-in_rows = "in0_d0 * in0_d1 * groups"
-out_rows = "out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128)"
-channels = "in0_d1 - 1"
-pixels = "in0_d3 * ipack - 1"
-batches = "in0_d0 - 1"
-batch_step = "in0_d1 * groups"
+in_rows = "in0_d0 * in0_d1 * ((in0_d2 + 8) // 9) * ((9 * in0_d3 + 127) // 128)"
+out_rows = "out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128)"
+end = "in_rows - 2"
+full_chunks = "(in0_d3 - 1) // 128 - 1"
+last_row = "in_rows - 1"
 active = "ds(128) + 65536 * ds(128)"
-pack = "max(1, 128 // out0_d3)"
-out_ds = "ds(min(128, out0_d1))"
-tail_ds = "ds(out0_d3 * ((out0_d2 - 1) % pack + 1))"
-full_limit = "out0_d2 // pack - 1"
-plane_limit = "out0_d0 * out0_d1 - 1"
+out_ds = "ds((out0_d3 - 1) % 128 + 1)"
+group_ds = "ds((9 * in0_d3 - 1) % 128 + 1)"
+tail_ds = "ds(((((in0_d2 - 1) % 9) + 1) * in0_d3 - 1) % 128 + 1)"
+zero_ds = "ds(0)"
+channels_end = "in0_d0 * in0_d1 - 1"
+groups_end = "(in0_d2 - 1) // 9 - 1"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -78,13 +75,12 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
 out_ds = "CR8"
-tail_ds = "CR9"
-group_limit = "CR10"
-plane_limit = "CR11"
-out_rows = "LR9"
-groups = "CR12"
-channels = "CR13"
-pixels = "CR14"
-batches = "CR15"
-batch_step = "LR14"
+end = "LR9"
+full_chunks = "CR10"
+last_row = "CR11"
+group_ds = "CR12"
+tail_ds = "CR13"
+zero_ds = "CR14"
+channels_end = "CR15"
+groups_end = "LR8"
 [cases.default]

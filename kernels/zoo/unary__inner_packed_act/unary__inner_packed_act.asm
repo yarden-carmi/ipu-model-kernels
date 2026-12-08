@@ -1,19 +1,44 @@
-    SET LR10 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    DEC LR12 1 ;;
-batch:
-    SET LR11 CR0 ; SET LR3 LR10 ;;
-group:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
-pixel:
-    SET LR1 LR3 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    SET LR8 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in0_d1 > 1 %}
-channel:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-    ADDBI LRD6 1 ; ADD LR1 LR1 {{ cr.groups }} ; INC LR8 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR8 {{ cr.channels }} channel ;;
+{% set group_rows = (9 * in0_d3 + 127) // 128 %}
+{% set tail_elements = ((in0_d2 - 1) % 9 + 1) * in0_d3 %}
+{% set tail_rows = (tail_elements + 127) // 128 %}
+{% macro rows(n, ds, tag) %}
+{% if n > 0 %}
+{% if n > 1 %}
+    SET LR4 CR0 ;;
+    INC LR4 {{n-1}} ;;
+{{tag}}:
 {% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ; INC LR12 1 ; ADDBI LRD4 1 ; INC LR9 1 ; BLT.S LR9 {{ cr.pixels }} pixel ;;
-    INC LR3 1 ; INC LR11 1 ; BLT.S LR11 {{ cr.group_limit }} group ;;
-    ADD LR10 LR10 LR14 ; INC LR13 1 ; BLT.S LR13 {{ cr.batches }} batch ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 {% if n > 1 %}; DEC LR4 1 ; BLT.S LR0 LR4 {{tag}}{% endif %} ;;
+{% endif %}
+{% endmacro %}
+{% macro packed_group(valid_rows, last_ds) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% for i in range(group_rows) %}
+{% set mask = cr.active if i < valid_rows - 1 else last_ds if i == valid_rows - 1 else cr.zero_ds %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 {% if i + 1 < group_rows %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
+    DEC LR2 1 ;;
+channel:
+{% if in0_d2 > 9 %}
+    SET LR7 CR0 ;;
+group:
+{% if group_rows <= 32 %}
+    {{ packed_group(group_rows, cr.group_ds) }}
+{% else %}
+    {{ rows(group_rows-1, cr.active, 'full_rows') }}
+    {{ rows(1, cr.group_ds, 'full_tail') }}
+{% endif %}
+    INC LR7 1 ; BLT.S LR7 LR8 group ;;
+{% endif %}
+{% if group_rows <= 32 %}
+    {{ packed_group(tail_rows, cr.tail_ds) }}
+{% else %}
+    {{ rows(tail_rows-1, cr.active, 'tail_rows') }}
+    {{ rows(1, cr.tail_ds, 'tail_last') }}
+    {{ rows(group_rows-tail_rows, cr.zero_ds, 'zero_rows') }}
+{% endif %}
+    INC LR6 1 ; BLT.S LR6 {{ cr.channels_end }} channel ;;
     HALT ;;
