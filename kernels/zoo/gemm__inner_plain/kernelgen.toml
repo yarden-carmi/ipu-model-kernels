@@ -1,13 +1,12 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Output channels on lanes keep all 128 lanes useful for call 0, rather than only 59 row lanes; input row lanes allow direct scalar reads without a transpose."
-
+notes = "Spatial lanes enable independent pixels per multiply and avoid a costly output transpose."
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 1, 2]
