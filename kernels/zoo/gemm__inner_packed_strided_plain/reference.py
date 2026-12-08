@@ -52,7 +52,7 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 768], [196608, 768, 1], 0), _v(op0, [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
     r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
@@ -62,7 +62,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack output-channel tiles and split parameters into exact dyadic planes."""
     n, k = params["s0_n"], params["s0_k"]
 
     def planes(rows, bits, count):
