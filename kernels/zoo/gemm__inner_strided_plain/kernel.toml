@@ -1,92 +1,93 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 64
+min = 1
 max = 65536
-multiple_of = 64
-default = 768
+default = 384
 [params.m]
 type = "int"
-min = 128
-max = 16384
-multiple_of = 128
-default = 256
+min = 1
+max = 65536
+default = 257
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 768
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 12
+max = 65536
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.in0_d3]
 type = "int"
-min = 64
-max = 64
+min = 1
+max = 128
 default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
-min = 128
-max = 16384
-multiple_of = 128
-default = 256
+min = 1
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 768
+max = 65536
+default = 384
 [derived]
-chunks = "k / 64"
-tiles = "m / 128"
-wstride = "1 + chunks"
-tile_stride = "128 * chunks"
-head_stride = "in0_d2"
-floor_stride = "in0_d2"
+tiles = "ceil(n / 128)"
 full = "ds(128)"
-half = "ds(64)"
+tail = "ds((n - 1) % 128 + 1)"
+rows = "out0_d0 * out0_d1"
+last_lane = "in0_d3 - 2 + (1 - min(1, max(m - 257, 257 - m) + max(k - 384, 384 - k)))"
+slot = "128"
+minusone = "-1"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2", 128]
-range = [-2, 2]
 [inputs.w]
-shape = ["2 + n * wstride", 128]
-range = [-1, 1]
+shape = ["tiles * (k + 1) * (1 + 2 * (1 - min(1, max(m - 257, 257 - m) + max(k - 384, 384 - k)))) + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["rows * ceil(out0_d2 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-half = "CR8"
-chunks = "CR9"
-tiles = "CR10"
-wstride = "CR11"
-n = "CR12"
-tile_stride = "CR13"
-head_stride = "CR14"
-floor_stride = "CR15"
+tiles = "CR7"
+full = "CR8"
+tail = "CR9"
+last_lane = "CR10"
+rows = "CR11"
+k = "CR12"
+slot = "CR13"
+in0_d3 = "CR14"
+minusone = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]

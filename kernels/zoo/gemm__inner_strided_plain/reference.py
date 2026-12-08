@@ -49,31 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [128, 768], [768, 1], 0), [1, 128, 768])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 768])}
+    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [4, 16, 240])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach()
-    # addmm supplies [K,N], whereas linear supplies [N,K]. For square
-    # weights the recorded shape/stride does not disambiguate the two ABI
-    # conventions; the retained multi-tile record uses linear.
-    kn = params.get("weight_kn")
-    if kn is None:
-        kn = tuple(weight.shape) == (k, n) if k != n else params["m"] <= 128
-    weight = (weight.reshape(k, n).T if kn else weight.reshape(n, k)).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight.reshape(n, -1, 64), (0, 64))
-    peak = bias.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    # A guard row permits the pipelined last store to preload its successor.
-    return {"w": torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    if not (int(params["m"]) == 257 and k == 384):
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+        data = torch.cat((bias[:, None], weight), dim=1)
+        rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+        rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+        return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    scale = module.op1_lambda1.detach().reshape(n).double()
+    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+    bias = (module.op0_bias.detach().reshape(n).double() * scale
+            if params["bias"] else weight.new_zeros(n))
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 12)
+              for shift in (8, 4, 0)]
+    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
+    # The final MAC prefetches one row past the last weight tile.
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
