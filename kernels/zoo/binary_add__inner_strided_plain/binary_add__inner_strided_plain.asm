@@ -60,11 +60,7 @@ no_lane_carry:
     BLT.S LR6 LR0 no_width_carry ;;
     SUB LR6 LR6 LR0 ;;
 {% if in0_d2 % 128 %}
-    SET LR0 CR0 ;; INC LR0 {{ 128 - in0_d2 % 128 }} ;;
-{% for i in range(24) %}
-    ADD LR0 LR0 LR0 ;;
-{% endfor %}
-    ADD LR9 LR9 LR0 ;;
+    ADD LR9 LR9 {{ cr.width_carry }} ;;
     BGE.S LR9 CR0 no_width_carry ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
