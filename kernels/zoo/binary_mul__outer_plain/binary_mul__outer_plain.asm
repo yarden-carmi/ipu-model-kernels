@@ -1,35 +1,27 @@
-    SET LR1 LR8 ; SET LR2 LR8 ; SET LR3 CR0 ;;
-    SET LR6 CR0 ;;
-{% if height_blocks == 0 %}
-fast_plane:
-    SET LR4 CR0 ; SET LR5 CR0 ;;
-    LD.MULT R0 LR5 {{ cr.in1 }} ;;
-fast_channel:
+{% macro product(mask, halt=false) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if halt %}; HALT{% endif %} ;;
+{% endmacro %}
+{% if blocks == 1 %}
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.channels }} fast_next ;;
-    SET LR3 CR0 ; INC LR6 1 ; BLT.S LR6 {{ cr.planes }} fast_plane ;;
-    HALT ;;
-fast_next:
-    INC LR4 1 ;;
-    BNE LR4 {{ cr.lanes }} fast_channel ;;
-    SET LR4 CR0 ; INC LR5 1 ;;
-    LD.MULT R0 LR5 {{ cr.in1 }} ; B fast_channel ;;
+{% if rows > 1 %}
+stream:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.stream_end }} stream ;;
+{% endif %}
+    {{ product(cr.tail, true) }}
 {% else %}
-plane:
-    SET LR4 CR0 ; SET LR5 CR0 ;;
-channel:
-    LD.MULT R0 LR5 {{ cr.in1 }} ;;
-    SET LR7 CR0 ;;
-height:
+pixel:
+    SET LR4 CR0 ;;
+block:
+    BGE.S LR4 {{ cr.block_end }} last ;;
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    BGE.S LR7 {{ cr.height_full }} height_tail ;;
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.height_blocks }} height ;;
-height_tail:
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    INC LR3 1 ; INC LR4 1 ; BLT.S LR3 {{ cr.channels }} next_channel ;;
-    SET LR3 CR0 ; INC LR6 1 ; BLT.S LR6 {{ cr.planes }} plane ;;
+    {{ product(cr.mask) }}
+    INC LR4 1 ; B block ;;
+last:
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
+    {{ product(cr.tail) }}
+    INC LR5 1 ; BLT.S LR5 {{ cr.pixel_end }} pixel ;;
     HALT ;;
-next_channel:
-    BNE LR4 {{ cr.lanes }} channel ;;
-    SET LR4 CR0 ; INC LR5 1 ; B channel ;;
 {% endif %}
