@@ -24,12 +24,11 @@ out0_d3 = { type = "int", min = 1, max = 16777216, default = 28 }
 [derived]
 rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 loop_bound = "rows - 1"
+packed_offset = "in0_d2"
+lanes_lo = "50462976"
+lanes_hi = "117835012"
 mask = "ds(128)"
-store_mask = "ds(min(128, out0_d2 * max(1, 128 // out0_d2)))"
-tail_mask = "ds((out0_d3 - 1) % 128 + 1)"
-group_bound = "ceil(out0_d3 / max(1, 128 // out0_d2)) - 2"
-channel_bound = "out0_d0 * out0_d1 - 1"
-unrolled_channel_bound = "out0_d0 * out0_d1 - 2"
+store_mask = "ds(min(128, out0_d3))"
 store_start = "-1"
 
 [inputs.in0]
@@ -50,10 +49,10 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 mask = "CR10"
 store_start = "CR11"
+loop_bound = "CR13"
 store_mask = "CR14"
-tail_mask = "CR9"
-channel_bound = "CR12"
-unrolled_channel_bound = "CR13"
-loop_bound = "CR8"
+packed_offset = "CR15"
+lanes_lo = "CR8"
+lanes_hi = "CR9"
 
 [cases.default]
