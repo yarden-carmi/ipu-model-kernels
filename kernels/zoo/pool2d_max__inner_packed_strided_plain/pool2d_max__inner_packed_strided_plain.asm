@@ -1,199 +1,122 @@
-{% set q = cr.qf_in0 ~ '.L' %}
-{% set ds = cr.full ~ '.L' %}
-{% set group_rows = 2 * ((in0_d2 + 8) // 9) %}
-{% set partial = (in0_d2 % 9) * in0_d3 %}
-{% macro rc(idx, first=false) %}
-    MULT.RC.VE {{ idx }} CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro scalar(first=false) %}
-    MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR9 {{ cr.one }}.L
-{%- endmacro %}
-{% macro set_index(reg, value) %}
+{% set tiles = (w + 127) // 128 %}
+{% macro mult(idx, cyclic=true) %}MULT.{{ 'RC.VE' if cyclic else 'VE' }} {{ idx }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L{% endmacro %}
+{% macro store(base, ptr, ds=cr.full, qf=cr.qf_in0, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }}.L {{ qf }}.L {{ base }} {{ ptr }}{% endmacro %}
+{% macro index(reg, n) %}
     SET {{ reg }} CR0 ;;
-    INC {{ reg }} {{ value }} ;;
+{% if n %}
+    {{ 'INC' if n > 0 else 'DEC' }} {{ reg }} {{ n | abs }} ;;
+{% endif %}
 {% endmacro %}
-{% macro right(ptr, last, tag) %}
-    SET LR13 {{ ptr }} ; SET LR14 LR5 ; SET LR9 CR0 ;;
-    INC LR14 {{ last }} ; INC LR9 {{ last }} ;;
-    BGE.S LR1 {{ cr.last_even }} right_done_{{ tag }} ;;
-    SET LR3 LR2 ; SET LR8 LR9 ;;
-    INC LR3 1 ; DEC LR8 1 ; LD.MULT R0 {{ ptr }} {{ cr.in0 }} ;;
-    LD.MULT R1 LR3 {{ cr.in0 }} ;;
-    {{ scalar(true) }} ;;
-    {{ scalar() }} ; INC LR8 1 ;;
-    {{ scalar() }} ; SET LR8 LR5 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-right_done_{{ tag }}:
+{% macro reduce_rows(t) %}
+    {{ index('LR9', t) }}
+    ADD LR5 LR3 LR9 ; ADD LR8 LR7 LR9 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR6 LR5 CR0 ;;
+    INC LR6 {{ tiles }} ;;
+    BLT.S LR1 LR10 clipped_{{ t }} ;;
+    BGE.S LR1 LR15 clipped_{{ t }} ;;
+{# The two pointers alternate: advance the one not being loaded. #}
+{% for tap in range(9) %}
+    {{ mult('LR0', false) }} ; ACC.MAX{{ '.FIRST' if loop.first else '' }}{% if not loop.last %} ; LD.MULT R0 {{ 'LR6' if tap % 2 == 0 else 'LR5' }} {{ cr.in0 }} ; INC {{ 'LR5' if tap % 2 == 0 else 'LR6' }} {{ 2 * tiles }}{% endif %} ;;
+{% endfor %}
+    BEQ LR0 LR0 reduced_{{ t }} ;;
+clipped_{{ t }}:
+    {{ mult('LR0', false) }} ; ACC.MAX.FIRST ;;
+clipped_tap_{{ t }}:
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    {{ mult('LR0', false) }} ; ACC.MAX ; INC LR6 {{ tiles }} ; BLT.S LR6 LR8 clipped_tap_{{ t }} ;;
+reduced_{{ t }}:
+    {{ store(cr.horizontal, 'LR9') }} ;;
 {% endmacro %}
 
-{# Radius one over the packed stream. Bridge the four-lane hole between
-   successive pairs explicitly. Logical image edges are fixed in the final
-   pass, using only radius-one centers inside the corresponding image row. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR1 ;;
-    {{ set_index('LR5', 128) }}
-    SET LR6 CR0 ; SET LR7 LR5 ; SET LR10 CR1 ;;
-    DEC LR6 1 ; INC LR7 1 ;;
-    {{ set_index('LR11', group_rows - 2) }}
-    {{ set_index('LR12', group_rows) }}
-    SET LR15 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-packed:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
-    {{ rc('LR6', true) }} ;;
-    {{ rc('LR0') }} ;;
-    {{ rc('LR10') }} ;;
-    BEQ LR1 LR0 packed_left_done ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR9 LR0 ;;
-    LD.MULT R1 LR13 {{ cr.in0 }} ; SET LR8 CR0 ;;
-    {{ scalar(true) }} ;;
-    {{ scalar() }} ; INC LR8 1 ;;
-    {{ scalar() }} ; SET LR8 LR14 ;;
-packed_left_done:
-    {% if 0 < partial < 128 %}
-    BEQ LR15 LR11 packed_short_even ;;
-    {% endif %}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.radius1 }} LR1 ; SET LR4 LR5 ;;
-    DEC LR4 1 ;;
-    {{ rc('LR4', true) }} ;;
-    {{ rc('LR5') }} ;;
-    {{ rc('LR7') }} ;;
-    {% if partial > 128 %}BEQ LR15 LR11 packed_short_odd ;;{% endif %}
-    {{ right('LR2', 9 * in0_d3 - 129, 'full') }}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.radius1 }} LR2 ;;
-    {% if partial %}BEQ LR0 LR0 packed_next ;;{% endif %}
-    {% if 0 < partial < 128 %}
-packed_short_even:
-    {{ right('LR1', partial - 1, 'short') }}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.radius1 }} LR1 ;;
-    {% elif partial > 128 %}
-packed_short_odd:
-    {{ right('LR2', partial - 129, 'short') }}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.radius1 }} LR2 ;;
-    {% endif %}
-packed_next:
-    INC LR15 2 ;;
-    BLT.S LR15 LR12 packed_phase_ok ;;
-    SET LR15 CR0 ;;
-packed_phase_ok:
-    INC LR2 2 ; INC LR1 2 ; BLT.S LR1 {{ cr.last_even }} packed ;;
+    SET LR0 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    {{ index('LR10', 4) }}
+    SET LR15 {{ cr.h }} ;;
+    DEC LR15 4 ;;
+channel:
+    SET LR1 CR0 ;;
+column:
+    SET LR3 LR1 ; SET LR4 LR1 ;;
+    DEC LR3 4 ; INC LR4 5 ;;
+    BGE.S LR3 CR0 left_ok ;;
+    SET LR3 CR0 ;;
+left_ok:
+    BLT.S LR4 {{ cr.h }} right_ok ;;
+    SET LR4 {{ cr.h }} ;;
+right_ok:
+{% if tiles == 2 %}
+    ADD LR3 LR3 LR3 ; ADD LR4 LR4 LR4 ;;
+{% endif %}
+    ADD LR3 LR3 LR13 ; ADD LR4 LR4 LR13 ;;
+    SET LR7 LR4 ;;
+    DEC LR7 {{ tiles }} ;;
+{% for t in range(tiles) %}
+    {{ reduce_rows(t) }}
+{% endfor %}
 
-{# Align pooled values, not raw input: every source and destination boundary
-   is a multiple of four. Each reshape takes one quartet from the live Ra row. #}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 {{ cr.indices }} ;;
-    {{ set_index('LR14', 128) }}
-    SET LR10 LR14 ;;
-    SET LR15 CR0 ; SET LR13 CR0 ;;
-    INC LR13 {{ group_rows }} ;;
-    {{ set_index('LR12', group_rows - 2 if partial < 128 else group_rows - 1) }}
-    BEQ LR0 LR0 align_first ;;
-align_tile:
-    BGE.S LR3 {{ cr.plane }} vertical_init ;;
-    SET LR6 CR0 ; SET LR7 {{ cr.indices }} ; SET LR8 LR0 ;;
-align_span:
-    SUB LR9 LR11 LR2 ; SUB LR14 LR10 LR8 ;;
-    BLT.S LR9 LR14 align_span_ready ;;
-    SET LR9 LR14 ;;
-align_span_ready:
-    ADD LR9 LR8 LR9 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 4 ; INC LR2 4 ; INC LR8 4 ;;
-    BGE.S LR8 LR9 align_span_done ;;
-    DEC LR9 4 ;;
-align_four:
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 4 ; ADDBI LRD4 4 ; ADDBI LRD6 4 ; INC LR8 4 ; BLT.S LR8 LR9 align_four ;;
-    {# Source counters advance by the same distance as destination counters. #}
-    SUB LR2 LR5 {{ cr.indices }} ;;
-    INC.MODP2 LR2 CR0 7 ;;
-    INC LR2 4 ;;
-align_span_done:
-    BLT.S LR2 LR11 align_same_source ;;
-    SET LR2 CR0 ; SET LR5 {{ cr.indices }} ; INC LR1 1 ;;
-    INC LR15 1 ;;
-    {% if 0 < partial < 128 %}
-    BGE.S LR12 LR15 align_wrap ;;
-    INC LR1 1 ; INC LR15 1 ;;
-align_wrap:
-    {% endif %}
-    BLT.S LR15 LR13 align_load ;;
-    SET LR15 CR0 ;;
-align_load:
-    BGE.S LR1 {{ cr.packed_rows }} align_dest ;;
-    {% if partial %}BEQ LR15 LR12 align_short ;;{% endif %}
-    SET LR9 LR0 ; SET LR11 LR0 ; LD.MULT R0 LR1 {{ cr.radius1 }} ;;
-    INC.MODP2 LR9 LR15 1 ;;
-    BEQ LR9 LR0 align_full ;;
-    INC LR11 {{ 9 * in0_d3 - 128 }} ; BEQ LR0 LR0 align_dest ;;
-align_full:
-    INC LR11 128 ; BEQ LR0 LR0 align_dest ;;
-    {% if partial %}
-align_short:
-    SET LR11 LR0 ; LD.MULT R0 LR1 {{ cr.radius1 }} ;;
-    INC LR11 {{ partial % 128 }} ; BEQ LR0 LR0 align_dest ;;
-    {% endif %}
-align_first:
-    LD.MULT R0 LR1 {{ cr.radius1 }} ; SET LR11 LR0 ;;
-    INC LR11 {{ partial if group_rows == 2 and 0 < partial < 128 else 128 }} ;;
-    BEQ LR0 LR0 align_tile ;;
-    BEQ LR0 LR0 align_dest ;;
-align_same_source:
-    ADDBI LRD4 4 ;;
-align_dest:
-    BGE.S LR8 LR10 align_store ;;
-    ADDBI LRD6 4 ; BEQ LR0 LR0 align_span ;;
-align_store:
-    {{ set_index('LR14', 128) }}
-    {% for tile in range(2) %}
-    {% if tile == 0 %}BLT.S LR10 LR14 align_tail ;;{% endif %}
-    ACTIVATE.QUANTIZE identity {{ ds if tile == 0 else cr.tail ~ '.L' }} {{ q }} {{ cr.aligned }} LR3 ; SET LR10 CR0 ;;
-    INC LR3 1 ; INC LR10 {{ w - 128 if tile == 0 else 128 }} ; BLT.S LR3 {{ cr.plane }} align_tile ;;
-    {% if tile == 0 %}BEQ LR0 LR0 vertical_init ;;
-align_tail:
-    {% endif %}
-    {% endfor %}
-
-vertical_init:
-    SET LR1 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
-    {{ set_index('LR4', 10) }}
-    {{ set_index('LR10', 6) }}
-    {{ set_index('LR13', 5) }}
-    {{ set_index('LR11', 128) }}
-    {{ set_index('LR6', w - 2) }}
-output_row:
-    {% for tile in range(2) %}
-    SET LR5 LR3 ; SET LR7 LR10 ; SET LR12 {{ 'CR0' if tile == 0 else 'CR1' }} ;;
-    {% if tile %}INC LR5 1 ; INC LR7 1 ;;{% endif %}
-    LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ;;
-    {{ rc('LR0', true) }} ; LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ; INC LR5 2 ;;
-    {% for v in range(7) %}
-    {{ rc('LR0') }} ; LD.MULT.CYCLIC LR5 {{ cr.aligned }} LR0 ; INC LR5 2 {% if not loop.last %}; BGE.S LR5 LR7 vertical_end_{{ tile }}{% endif %} ;;
-    {% endfor %}
-vertical_end_{{ tile }}:
-    {{ rc('LR0') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.vertical }} LR12 ;;
-    {% endfor %}
-    LD.MULT.CYCLIC LR0 {{ cr.vertical }} LR0 ;;
-    LD.MULT.CYCLIC LR12 {{ cr.vertical }} LR11 ;;
-    LD.MULT R0 LR0 {{ cr.vertical }} ;;
-    LD.MULT R1 LR12 {{ cr.vertical }} ;;
-    {% for tile in range(2) %}
-    SET LR8 {{ 'LR0' if tile == 0 else 'LR11' }} {% if tile != 0 %}; INC LR14 1{% endif %} ;;
-    {{ rc('LR8', true) }} ; DEC LR8 3 ;;
-    {{ rc('LR8') }} ; INC LR8 3 ;;
-    {{ rc('LR8') }} ; INC LR8 3 ;;
-    {% if tile != 0 %}{{ set_index('LR9', (w - 1) % 128) }}{% endif %}
-    {% for distance in range(4) %}
-      {% set x = distance if tile == 0 else w - 1 - distance %}
-      {% set centers = [1, 3] if distance == 0 else ([1, 4] if distance == 1 else [1, 4, distance + 3]) %}
-      {% for c in centers %}
-        {{ scalar(loop.first) }} {% if loop.first %}; SET LR8 {{ 'CR1' if tile == 0 else 'LR6' }}{% if distance == 0 and tile == 0 %}; SET LR9 CR0{% elif distance > 0 %}; {{ 'INC' if tile == 0 else 'DEC' }} LR9 1{% endif %}{% else %}; {{ 'INC' if tile == 0 else 'DEC' }} LR8 {{ c - centers[loop.index0 - 1] }}{% endif %} ;;
-      {% endfor %}
-    {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds if tile == 0 else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ;;
-    {% endfor %}
-    INC LR1 1 ; INC LR14 1 ;;
-    BLT.S LR1 LR13 no_start ;;
-    INC LR3 2 ;;
-no_start:
-    BGE.S LR4 {{ cr.plane }} no_end ;;
-    INC LR4 2 ; INC LR10 2 ;;
-no_end:
-    BLT.S LR14 {{ cr.plane }} output_row ;;
+{# Adjacent chunks occupy adjacent cyclic slots, so shifts cross the seam. #}
+{% macro load_pair(base) %}
+    LD.MULT.CYCLIC LR0 {{ base }} LR0 ;;
+{% if tiles == 2 %}
+    LD.MULT.CYCLIC LR12 {{ base }} LR11 ;;
+{% endif %}
+{% endmacro %}
+{% macro vertical(t, radius) %}
+    {{ index('LR6', 128 * t - radius) }}
+    {{ mult('LR6') }} ; ACC.MAX.FIRST ;;
+    INC LR6 {{ radius }} ;;
+    {{ mult('LR6') }} ; ACC.MAX ;;
+    INC LR6 {{ radius }} ;;
+    {{ mult('LR6') }} ; ACC.MAX ;;
+{% endmacro %}
+    {{ index('LR11', 128) }}
+    SET LR12 CR1 ;;
+{% if w == 224 %}
+{# Packed storage supplies two 112-lane rows. Join them into 128+96. #}
+    {{ load_pair(cr.horizontal) }}
+    SET LR4 {{ cr.indices_low }} ; SET LR5 {{ cr.indices }} ;;
+    SET LR6 LR4 ; SET LR7 LR5 ;;
+    ADDBI LRD6 112 ;;
+    {{ mult('LR0') }} ; ACC.MAX.FIRST ;;
+    {{ mult('LR11') }} ; ACC.RESHAPE LRD4 LRD6 0 ;;
+    ADDBI LRD4 8 ; ADDBI LRD6 8 ;;
+    {{ mult('LR11') }} ; ACC.RESHAPE LRD4 LRD6 0 ;;
+    {{ store(cr.radius1, 'LR0') }} ; SET LR6 LR11 ;;
+    INC LR6 16 ;;
+    {{ mult('LR6') }} ; ACC.MAX.FIRST ;;
+    {{ store(cr.radius1, 'LR12', cr.tail) }} ;;
+{% endif %}
+{% set joined = cr.radius1 if w == 224 else cr.horizontal %}
+{% set reduced = cr.horizontal if w == 224 else cr.radius1 %}
+    {{ load_pair(joined) }}
+{% for t in range(tiles) %}
+    {{ vertical(t, 1) }}
+    {{ store(reduced, 'LR0' if t == 0 else 'LR12', cr.tail if loop.last else cr.full) }} ;;
+{% endfor %}
+    {{ load_pair(reduced) }}
+    LD.MULT R0 LR0 {{ reduced }} ;;
+{% if tiles == 2 %}
+    LD.MULT R1 LR12 {{ reduced }} ;;
+{% endif %}
+{% for t in range(tiles) %}
+    {{ vertical(t, 3) }}
+{# Replace the clipped edge lanes using only radius-one windows strictly
+   inside the image. These covers never consume cyclic wrap or tail padding. #}
+{% for y in (range(4) | list) + (range(w - 4, w) | list) if y // 128 == t %}
+    {% set a = [0, y - 4] | max %}
+    {% set b = [w - 1, y + 4] | min %}
+    {% set centers = [a + 1, b - 1] if b - a <= 5 else [a + 1, a + 4, b - 1] %}
+    SET LR2 CR0 ; SET LR6 CR0 ;;
+    {% if y % 128 or centers[0] %} {% if y % 128 %}INC LR2 {{ y % 128 }}{% endif %}{% if y % 128 and centers[0] %} ; {% endif %}{% if centers[0] %}INC LR6 {{ centers[0] }}{% endif %} ;; {% endif %}
+{% for center in centers %}
+    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR2 {{ cr.one }}.L ;;
+    {% if not loop.last %}INC LR6 {{ centers[loop.index] - center }} ;;{% endif %}
+{% endfor %}
+{% endfor %}
+    {{ store(cr.out0, 'LR14', cr.tail if loop.last else cr.full, cr.qf_out0, act_out0 | default('identity')) }} ;;
+    INC LR14 1 ;;
+{% endfor %}
+    INC LR1 1 ;;
+    BLT.S LR1 {{ cr.h }} column ;;
+    ADD LR13 LR13 {{ cr.plane }} ;;
+    BLT.S LR13 {{ cr.total }} channel ;;
     HALT ;;

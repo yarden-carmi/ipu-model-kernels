@@ -5,110 +5,123 @@ formats = ["e3"]
 [params.channels]
 type = "int"
 min = 1
-max = 1
+max = 128
 default = 1
+
 [params.h]
 type = "int"
 min = 9
 max = 4096
 default = 224
+
 [params.w]
 type = "int"
-min = 132
+min = 224
 max = 256
-multiple_of = 4
+multiple_of = 32
 default = 224
+
 [params.k]
 type = "int"
 min = 9
 max = 9
 default = 9
+
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
+
 [params.padding]
 type = "int"
 min = 4
 max = 4
 default = 4
+
 [params.stride]
 type = "int"
 min = 1
 max = 1
 default = 1
+
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 4096
 default = 1
+
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
 default = 65
+
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
 default = 28
+
 [params.in0_d3]
 type = "int"
-min = 28
-max = 28
+min = 1
+max = 4096
 default = 28
+
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 128
 default = 1
+
 [params.out0_d1]
+type = "int"
+min = 9
+max = 256
+default = 224
+
+[params.out0_d2]
 type = "int"
 min = 9
 max = 4096
 default = 224
-[params.out0_d2]
-type = "int"
-min = 132
-max = 256
-multiple_of = 4
-default = 224
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 9)", 2, 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / (w / (2 * in0_d3)))", 128]
 range = [-1.0, 1.0]
+
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
+
+[scratch.horizontal]
+shape = ["ceil(w / 128)", 128]
+
 [scratch.radius1]
-shape = ["groups", 2, 128]
-[scratch.aligned]
-shape = ["h", 2, 128]
-[scratch.vertical]
-shape = [2, 128]
+shape = ["ceil(w / 128)", 128]
 
 [derived]
-groups = "ceil(h * w / (in0_d2 * in0_d3)) * ceil(in0_d2 / 9)"
-last_even = "2 * (groups - 1)"
-plane = "2 * h"
+tiles = "ceil(w / 128)"
+plane = "h * tiles"
+total = "channels * plane"
 full = "ds(128)"
-packed_rows = "2 * groups"
-tail = "ds(w - 128)"
+tail = "ds(w - 128 * (tiles - 1))"
 one = "ds(1)"
-indices = "50462976"
+indices = "117835012"
+indices_low = "50462976"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-radius1 = "CR4"
-aligned = "CR5"
-vertical = "CR6"
-last_even = "CR7"
-plane = "CR8"
-indices = "CR9"
-full = "CR10"
-packed_rows = "CR11"
-tail = "CR12"
-one = "CR13"
+horizontal = "CR4"
+radius1 = "CR5"
+h = "CR6"
+plane = "CR7"
+total = "CR8"
+full = "CR9"
+tail = "CR10"
+one = "CR11"
+indices = "CR12"
+indices_low = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
