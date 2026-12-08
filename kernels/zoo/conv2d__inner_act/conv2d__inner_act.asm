@@ -5,7 +5,7 @@
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set ochunks = (out0_d3 + 127) // 128 %}
 {% set edge = in0_d3 % 128 != 0 %}
-{% set precise = false %}
+{% set precise = stride == 2 %}
 {% macro word(reg, bytes) %}
     SET {{ reg }} CR0 ;;
 {% for byte in bytes %}
@@ -100,7 +100,7 @@ gather_next_{{ ky }}:
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 1 ; SET LR10 LR0 ;;
     LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
 {% for kx in range(kw) %}
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 {% if not loop.last %}; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14{% endif %} ;;
 {% endfor %}
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 2 ;;
 {% else %}
@@ -192,6 +192,26 @@ block:
     INC LR14 128 ;;
     LD.MULT.CYCLIC LR0 {{ cr.weights }} LR14 ;;
     DEC LR14 128 ;;
+{% if stride == 1 and chunks == 1 and kh == 3 and kw == 3 and padding == 1 %}
+    BLT.S LR2 CR0 ci ; SET LR10 {{ cr.input_h }}.L ;;
+    DEC LR10 2 ;;
+    BGE.S LR2 LR10 ci ;;
+    SET LR11 {{ cr.channels }}.L ;;
+    DEC LR11 1 ;;
+ci_interior:
+    LD.MULT R0 LR5 {{ cr.weights }} ; SET LR8 LR0 ; SET LR9 LR14 ;;
+    LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 ; SET LR10 LR12 ; DEC LR8 1 ;;
+    INC LR5 1 ; DEC LR9 1 ; INC LR10 1 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.edge }} LR14 ; INC LR10 1 ;;
+{% for ky in range(3) %}
+{% for kx in range(3) %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; {{ 'INC' if kx else 'DEC' }} LR14 1 {% if ky == 2 and kx == 2 %}; ADD LR12 LR12 {{ cr.stepc }}{% endif %} ;;
+    MULT.RC.VE LR14 LR9 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if kx == 2 and ky == 2 %}; INC LR7 1{% endif %} ;;
+{% if kx == 2 %}    DEC LR14 1 {% if ky < 2 %}; LD.MULT.CYCLIC LR10 {{ cr.edge }} LR14 ; INC LR10 1 {% else %}; BLT.S LR7 {{ cr.channels }}.L ci_interior {% endif %} ;;{% endif %}
+{% endfor %}
+{% endfor %}
+    B ci_done ;;
+{% endif %}
 ci:
     LD.MULT R0 LR5 {{ cr.weights }} ; SET LR8 LR0 ; SET LR9 LR14 ;;
     LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 ; SET LR11 LR2 ; DEC LR8 1 ;;
@@ -201,6 +221,7 @@ ci:
 {% endfor %}
     {% if stride == 1 %}ADD LR12 LR12 {{ cr.stepc }} ;{% endif %} INC LR7 1 ;;
     BLT.S LR7 {{ cr.channels }}.L ci ;;
+ci_done:
 {% if stride == 1 and ochunks == 2 %}
     BEQ LR6 CR1 last_chunk ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR1 ;;
