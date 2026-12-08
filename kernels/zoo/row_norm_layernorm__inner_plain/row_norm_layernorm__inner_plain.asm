@@ -65,7 +65,11 @@
  SET LR5 LR2 ; SET LR9 LR15 ;;
 {% endmacro %}
 {% macro store(ds) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ SET LR1 {{ cr.K }} ;;
+ ADD LR1 LR1 LR1 ;; ADD LR1 LR1 {{ cr.K }} ;;
+ ADD LR1 LR1 LR1 ;; ADD LR1 LR1 {{ cr.K }} ;;
+ INC LR1 65 ;; ADD LR1 LR1 LR5 ;; ADD LR1 LR1 LR5 ;;
+ {{ encode('LR1',2,ds) }}
 {% endmacro %}
 {% macro next_tile() %}
   SET LR2 LR13 ; SET LR15 CR0 ; SET LR14 CR0 ;;
@@ -274,7 +278,9 @@ sum_done:
     {% if loop.first %}MULT.RC.VV LR8 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;{% endif %}
    {% endfor %}
    {{ scalar() }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }} ; INC LR11 1 ;;
-       {{ scalar() }} ; {{ store(full) | replace(' ;;','') }}{% if chunk + 1 < chunks %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% else %} ; ADD LR2 LR6 CR1 ; BLT.S LR6 LR12 row_loop{% endif %} ;;
+        {{ scalar() }} ;;
+        {{ store(full) }}
+        {% if chunk + 1 < chunks %}LD.MULT R0 LR11 {{ cr.gamma }}{% else %}ADD LR2 LR6 CR1 ; BLT.S LR6 LR12 row_loop{% endif %} ;;
  {% else %}
   SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
   {% for i in range(2) %}
@@ -312,7 +318,59 @@ sum_done:
   {% if not pipelined %}ADD LR2 LR6 CR1 ;;
    BLT.S LR2 LR12 row_loop ;;
   {% endif %}
-   HALT ;;
+   B transpose_output ;;
+transpose_output:
+ {# Transpose the completed inner-lane rows into the requested outer layout. #}
+ SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+ SET LR13 CR0 ;;
+transpose_batch:
+ SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+ SET LR12 CR0 ;;
+transpose_out_channel:
+ SET LR7 CR0 ;;
+transpose_block:
+ SET LR8 CR0 ; ADD LR9 LR2 LR4 ;;
+ ADD LR9 LR9 LR7 ;; ADD LR9 LR9 LR9 ;;
+ SET LR10 {{ cr.K }} ;;
+ ADD LR10 LR10 LR10 ;; ADD LR10 LR10 {{ cr.K }} ;;
+ ADD LR10 LR10 LR10 ;; ADD LR10 LR10 {{ cr.K }} ;;
+ INC LR10 65 ;; ADD LR9 LR9 LR10 ;;
+ MULT.VE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+ SET LR10 LR6 ; SET LR14 CR0 ;;
+ INC LR14 128 ;;
+ {% for i in range(0, out0_d1, 255) %}{% if loop.first %}SET LR11 CR0 ;;{% endif %}INC LR11 {{ [255, out0_d1-i] | min }} ;;{% endfor %}
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+transpose_out_row:
+ MULT.EE LR5 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.SUM LR8 {{ tail }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.EE LR5 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.SUM LR8 {{ tail }} ; ADD LR9 LR9 {{ cr.K }} ; INC LR10 1 ;;
+ ADD LR9 LR9 {{ cr.K }} ; INC LR8 1 ;;
+ DEC LR9 1 ;;
+ BGE.S LR10 LR11 transpose_block_done ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ; BLT.S LR8 LR14 transpose_out_row ;;
+transpose_block_done:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+ INC LR3 1 ;;
+ SET LR10 {{ cr.K }} ;;
+ {% for i in range(7) %}ADD LR10 LR10 LR10 ;;{% endfor %}
+ ADD LR7 LR7 LR10 ;;
+ INC LR6 128 ;;
+ {% for i in range(0, out0_d1, 255) %}{% if loop.first %}SET LR11 CR0 ;;{% endif %}INC LR11 {{ [255, out0_d1-i] | min }} ;;{% endfor %}
+ BLT.S LR6 LR11 transpose_block ;;
+ SET LR6 CR0 ; INC LR5 1 ; INC LR12 1 ;;
+ SET LR11 CR0 ;; INC LR11 128 ;;
+ BNE LR5 LR11 transpose_channel_next ;;
+ SET LR5 CR0 ; INC LR4 1 ;;
+transpose_channel_next:
+ {% for i in range(0, channels, 255) %}{% if loop.first %}SET LR11 CR0 ;;{% endif %}INC LR11 {{ [255, channels-i] | min }} ;;{% endfor %}
+ BLT.S LR12 LR11 transpose_out_channel ;;
+ {% for i in range(0, out0_d1, 255) %}{% if loop.first %}SET LR11 CR0 ;;{% endif %}INC LR11 {{ [255, out0_d1-i] | min }} ;;{% endfor %}
+ SET LR10 CR0 ;;
+transpose_batch_advance:
+ ADD LR2 LR2 {{ cr.K }} ; INC LR10 1 ; BLT.S LR10 LR11 transpose_batch_advance ;;
+ INC LR13 1 ;;
+ {% for i in range(0, out0_d0, 255) %}{% if loop.first %}SET LR11 CR0 ;;{% endif %}INC LR11 {{ [255, out0_d0-i] | min }} ;;{% endfor %}
+ BLT.S LR13 LR11 transpose_batch ;;
+ HALT ;;
 {% if false %}
 tile_check:
  {# LR13 is the first input row in this tile. #}
