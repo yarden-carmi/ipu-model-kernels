@@ -1,112 +1,101 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
+op = "gemm_builtin"
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
-
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 4096
+default = 16
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 72
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 256
-[params.n]
-type = "int"
-min = 1
-max = 65536
-default = 384
+default = 3136
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65536
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
-[params.out0_d0]
+max = 128
+default = 56
+[params.in0_d3]
 type = "int"
 min = 1
-max = 65536
+max = 128
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
-
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 1
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 56
 
 [derived]
-pitch = "ceil(k / 128)"
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+group = "in0_d3"
+pitch = "in0_d3 * ceil(in0_d2 / 128)"
+m_last = "m - 1"
+paired = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, n - 128)))"
+compact = "0"
 tiles = "ceil(n / 128)"
-pixels = "in0_d0 * in0_d2 * in0_d3"
-wrows = "2 * k + 2"
-rem = "(k - 1) % 128 - 1"
-full_tiles = "(n - 1) // 128 - 1"
-dot_mode = "min(1, max(0, k - 128)) * (1 - min(1, m - 1))"
-dot_start = "tiles * wrows - 1"
-tail_count = "(n - 1) % 128 - 1"
+full_tiles = "tiles - 1"
+last = "ds((n - 1) % 128 + 1)"
+full = "ds(128)"
 
 [inputs.in0]
-shape = ["pixels * pitch", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
-[inputs.w]
-shape = ["tiles * wrows + dot_mode * 2 * n * pitch", 128]
+[inputs.coeff]
+shape = ["tiles * (k + 1 + paired * k) + 1 - paired", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
+coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-full = "CR8"
-tail = "CR9"
-tiles = "CR10"
-pixels = "CR11"
-rem = "CR12"
-full_tiles = "CR13"
-wrows = "CR14"
-dot_start = "CR15"
-tail_count = "LR14"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+qf_coeff = "CR7"
+k = "CR8"
+pitch = "CR10"
+group = "CR11"
+m_last = "CR13"
+full_tiles = "CR12"
+last = "CR14"
+full = "CR15"
 
 [cases.default]

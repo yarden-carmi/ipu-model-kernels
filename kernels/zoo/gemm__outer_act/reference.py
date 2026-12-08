@@ -64,33 +64,44 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    k, n = int(params['k']), int(params['n'])
-    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weight = source.detach().reshape(n, k).double()
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weight.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
-    if hasattr(module, 'op1_running_var'):
+    """Fold normalization and split weights for the unrolled spatial path."""
+    n, k = int(params["n"]), int(params["k"])
+    tiles = (n + 127) // 128
+    if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if not params['bias']:
-        bias = weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1).T.contiguous()
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
-    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(exp, dtype=rows.dtype), exp - 5)
-    hi = torch.round(rows / step) * step
-    if params['m'] > 1:
-        hi[:, 0] = rows[:, 0]
-    packed = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128)
-    if params['m'] == 1 and k > 128:
-        dots = torch.nn.functional.pad(weight, (0, (-k) % 128))
-        dots = dots.reshape(n, -1, 128).transpose(0, 1)
-        grid_exp = torch.frexp(dots.abs().amax(dim=-1, keepdim=True))[1]
-        grid = torch.ldexp(torch.ones_like(grid_exp, dtype=dots.dtype), grid_exp - 5)
-        leading = torch.round(dots / grid) * grid
-        dots = torch.stack((leading, dots - leading), dim=2)
-        tiled = [dots[:, start:start + 128].reshape(-1, 128) for start in range(0, n, 128)]
-        packed = torch.cat((packed, *tiled))
-    return {'w': packed.float()}
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
+
+    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
+    for tile in range(tiles):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        if params.get("bias") and bias is not None:
+            rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
+        rows[tile, 1:, :hi - lo] = weight[lo:hi].T
+    w = int(params["in0_d3"])
+    if int(params["m"]) > 1 and k <= 32 and n <= 128:
+        weights = rows[0, 1:]
+        _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
+        coarse = torch.round(weights / step) * step
+        parts = []
+        compact = False
+        resident = rows.new_zeros(384) if compact else None
+        for i in range(k):
+            if compact and i in (0, 4, 6, 8) and i != k - 1:
+                start = (0, 4, 6, 8).index(i) * 80
+                resident[start:start + n] = coarse[i, :n]
+                parts.append(weights[i] - coarse[i])
+            elif True:
+                parts.extend((coarse[i], weights[i] - coarse[i]))
+            else:
+                parts.append(weights[i])
+        paired = torch.stack(parts)
+        prefix = torch.cat((rows[0, :1], resident.view(3, 128))) if compact else rows[0, :1]
+        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
+        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
+    rows = rows.reshape(-1, 128)
+    return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}

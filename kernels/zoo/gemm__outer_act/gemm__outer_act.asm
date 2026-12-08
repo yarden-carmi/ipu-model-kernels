@@ -1,94 +1,103 @@
-{% macro mac(src, acc='ADD') -%}
-MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.{{ acc }}
-{%- endmacro %}
-{% macro preload() -%}
-LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1
-{%- endmacro %}
-{% macro product_pair() %}
-    {{ mac('LR6') }} ; {{ preload() }} ; INC LR6 1 ;;
-    {{ mac('LR6') }} ; {{ preload() }} ;;
+{# A pack contains 9 image rows, rounded up to whole hardware rows.
+   LR15 counts valid elements left in this pack, LR7 bounds this row,
+   and LR2 walks the physical rows within each channel. #}
+{% macro row_begin(tag, pixel='LR3') %}
+    SET LR7 {{ cr.group }} ; SET LR1 CR0 ;;
+    DEC LR7 1 ;;
+{{ tag }}_row:
+    SET LR11 LR1 ;;
 {% endmacro %}
-{% macro finish(ds, tag, next_pixel) %}
-    {{ mac('LR6') }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.tiles }}{% if next_pixel %} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; B pixel_{{ tag }}{% endif %} ;;
-{% endmacro %}
-{% macro outer_tile(ds, tag) %}
-    SET LR2 CR0 ; SET LR4 LR10 ; SET LR5 {{ cr.pixels }} ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR3 LR1 CR1 ; SUB LR4 LR4 {{ cr.tiles }} ;;
-{% if m > 1 %}
-    LD.MULT.CYCLIC LR1 {{ cr.w }} LR8 ; ADD LR13 LR1 CR1 ;;
-    INC LR13 1 ;;
-{% else %}
-    LD.MULT.CYCLIC LR1 {{ cr.w }} LR7 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR8 ;;
-{% endif %}
-pixel_{{ tag }}:
-{% if m > 1 %}
-    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR13 {{ cr.w }} LR0 ; SET LR3 LR13 ; SET LR6 LR12 ; DEC LR5 1 ;;
-{% if k > 128 %}    SET LR9 {{ cr.pitch }} ;;{% endif %}
-{% else %}
-    MULT.RC.VE LR7 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR3 LR1 CR1 ; SET LR6 LR12 ; DEC LR5 1 ;;
-    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ preload() }}{% if k > 128 %} ; SET LR9 {{ cr.pitch }}{% endif %} ;;
-{% endif %}
-{% if k > 128 %}
-chunk_{{ tag }}:
-    DEC LR9 1 ; BEQ LR9 CR1 {% if (k - 1) % 128 %}tail_mac_{{ tag }}{% else %}final_mac_{{ tag }}{% endif %} ;;
-chunk_mac_{{ tag }}:
-    {{ mac('LR6') }} ; {{ preload() }} ; INC LR6 1 ;;
-    {{ mac('LR6') }} ; {{ preload() }} ; BLT.S LR6 LR11 chunk_mac_{{ tag }} ;;
-    {{ mac('LR6') }} ; {{ preload() }} ; INC LR6 1 ;;
-    {{ mac('LR6') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
-    {{ preload() }} ; SET LR6 LR12 ; B chunk_{{ tag }} ;;
-{% endif %}
-{% set rem = (k - 1) % 128 %}
-{% if k <= 32 %}
-{% for j in range(rem) %}{{ product_pair() }}{% endfor %}
-{% elif rem > 0 %}
-tail_mac_{{ tag }}:
-    {{ mac('LR6') }} ; {{ preload() }} ; INC LR6 1 ;;
-    {{ mac('LR6') }} ; {{ preload() }} ; BLT.S LR6 {{ cr.rem }} tail_mac_{{ tag }} ;;
-{% endif %}
-final_mac_{{ tag }}:
-    {{ mac('LR6') }} ; {{ preload() }} ; INC LR6 1 ; BEQ LR5 CR0 last_{{ tag }} ;;
-    {{ finish(ds, tag, true) }}
-last_{{ tag }}:
-    {{ finish(ds, tag, false) }}
-{% endmacro %}
-{% macro run_tile(ds, tag, width) %}
-{% if m == 1 and k > 128 %}
-    SET LR2 CR0 ; SET LR9 {{ cr.pitch }} ; SET LR6 LR12 ;;
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR8 ; DEC LR9 1 ;;
-    INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ;;
-dot_first_{{ tag }}:
-    {{ dot_pair('.FIRST', 'dot_first_' ~ tag, width) }}
-dot_chunk_{{ tag }}:
-    INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR8 ; SET LR6 LR12 ;;
-    INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ;;
-dot_more_{{ tag }}:
-    {{ dot_pair('', 'dot_more_' ~ tag, width) }}
-    DEC LR9 1 ; BNE LR9 CR1 dot_chunk_{{ tag }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.w }} LR0 ; ADD LR13 LR1 CR1 ;;
-    {{ mac('CR1') }} ; LD.MULT.CYCLIC LR13 {{ cr.w }} LR0 ;;
-    {{ mac('CR1') }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-{% else %}
-    {{ outer_tile(ds, tag) }}
-{% endif %}
-{% endmacro %}
-{% macro dot_pair(mode, label, width) %}
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ mode }} LR6 {{ cr.full }}.L ; INC LR6 1 ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ; BEQ LR6 {{ width }} {{ label }}_last ;;
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ; B {{ label }} ;;
-{{ label }}_last:
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ;;
-{% endmacro %}
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
-    INC LR7 128 ; INC LR8 128 ; INC LR11 126 ;;
-    INC LR8 128 ; DEC LR12 1 ;;
-{% if m == 1 and k > 128 %}
-    SET LR3 {{ cr.dot_start }} ;;
-{% endif %}
-{% if n > 128 %}
-full_tile:
-    {{ run_tile(cr.full, 'full', 'LR11') }}
-    ADD LR1 LR1 {{ cr.wrows }} ; INC LR10 1 ; BLT.S LR10 {{ cr.full_tiles }} full_tile ;;
-{% endif %}
-    {{ run_tile(cr.tail, 'tail', 'LR14') }}
+{% macro row_end(tag, pixel='LR3') %}
+    SET LR2 CR0 ; INC LR1 1 ; BLT.S {{ pixel }} {{ cr.m_last }} {{ tag }}_row ;;
     HALT ;;
+{% endmacro %}
+{% macro coeff_mac(src, acc, ctrl='') %}
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.last if paired else cr.full }}.L {{ cr.qf_coeff }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ ctrl }} ;;
+{% endmacro %}
+{% macro spatial_channel(last, split) %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
+    {{ coeff_mac('LR1', 'ACC.ADD') }}
+    {% if last %}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.last }}.L {{ cr.qf_coeff }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR11 LR1 ; INC LR2 1 ; BLT.S LR2 LR7 packed_pixel ;;
+    {% elif split %}
+    {{ coeff_mac('LR1', 'ACC.ADD') }}
+    {% endif %}
+{% endmacro %}
+{% if compact %}
+{# Packed coarse vectors in slots 0–2, bias and other vectors stream in slot 3.
+   R1 retains the first input channel throughout the pixel group. #}
+{% macro cached_mac(idx, src, prefetch) %}
+    MULT.RC.VE {{ idx }} {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; ACC.ADD {% if prefetch %}; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR10 ; INC LR8 1 {% else %}; LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} {% endif %} ;;
+{% endmacro %}
+{% macro cached_channel(channel, last) %}
+    {% set resident = {0:'LR0', 4:'LR4', 6:'LR6', 8:'LR9'} if k > 9 else {0:'LR0', 4:'LR4', 6:'LR6'} %}
+    {% set split = channel in resident or channel % 4 == 0 %}
+    {% if channel and channel != 1 and channel not in resident %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
+    {% endif %}
+    {% if last %}
+    {{ cached_mac('LR10', 'LR1', true) }}
+    MULT.RC.VE LR10 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR0 {{ cr.coeff }} LR10 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR11 LR1 ; INC LR1 1 ; BLT.S LR1 LR7 cached_pixel ;;
+    {% else %}
+    {{ cached_mac(resident.get(channel, 'LR10'), 'LR1' if channel else 'LR11', split or channel + 1 not in resident) }}
+    {% if split %}
+    {{ cached_mac('LR10', 'LR1' if channel else 'LR11', channel + 1 not in resident) }}
+    {% endif %}
+    {% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR6 CR0 ; SET LR13 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; INC LR13 128 ;;
+    INC LR4 80 ; INC LR6 160 ; INC LR9 128 ;;
+    INC LR9 128 ; INC LR10 128 ;;
+    INC LR10 128 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.coeff }} LR10 ; INC LR10 128 ; SET LR12 CR1 ; DEC LR3 1 ;;
+    LD.MULT.CYCLIC LR12 {{ cr.coeff }} LR0 ;;
+    LD.MULT.CYCLIC LR12 {{ cr.coeff }} LR13 ; INC LR12 1 ;;
+    LD.MULT.CYCLIC LR12 {{ cr.coeff }} LR9 ; INC LR12 1 ;;
+    DEC LR9 16 ;;
+    {{ row_begin('cached') }}
+    LD.MULT R1 LR2 {{ cr.in0 }} ; ADD LR14 LR2 {{ cr.pitch }} ;;
+cached_pixel:
+    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR8 LR12 ; SET LR5 LR14 ; ADD LR11 LR1 LR13 ;;
+    {% for channel in range(k) %}
+    {{ cached_channel(channel, loop.last) }}
+    {% endfor %}
+    {{ row_end('cached') }}
+{% elif paired %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR9 CR0 ;;
+    INC LR9 128 ; DEC LR3 1 ; LD.MULT.CYCLIC LR0 {{ cr.coeff }} LR9 ;;
+    {{ row_begin('packed') }}
+packed_pixel:
+    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.last }}.L {{ cr.qf_coeff }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR8 CR1 ; SUB LR5 LR2 {{ cr.pitch }} ;;
+    {% for channel in range(k) %}
+    {{ spatial_channel(loop.last, true) }}
+    {% endfor %}
+    {{ row_end('packed') }}
+{% else %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ;;
+    DEC LR3 1 ; DEC LR4 1 ;;
+    {{ row_begin('generic', 'LR4') }}
+    B spatial ;;
+spatial:
+    SET LR8 CR0 ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
+tile:
+    SUB LR5 LR2 {{ cr.pitch }} ; SET LR10 CR0 ;;
+    {{ coeff_mac('CR1', 'ACC.ADD.FIRST') }}
+channel:
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ; INC LR10 1 ;;
+    {{ coeff_mac('LR1', 'ACC.ADD', '; BLT.S LR10 ' ~ cr.k ~ ' channel') }}
+    BLT.S LR6 {{ cr.full_tiles }} store_full ;;
+    {{ store(cr.last) }}
+    INC LR4 1 ; INC LR2 1 ; BLT.S LR2 LR7 spatial ;;
+    {{ row_end('generic', 'LR4') }}
+store_full:
+    {{ store(cr.full) }}
+    INC LR6 1 ; BNE CR1 CR0 tile ;;
+{% endif %}
