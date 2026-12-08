@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 8, 8], [4096, 64, 8, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 8, 8])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 32, 56, 56], [100352, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 32, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -164,6 +166,10 @@ def fold(module, **params):
     cout, cin, kh, kw = weight.shape
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
     bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(cout)
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     blocks = (cout + 127) // 128
     panel = (cin + 15) // 16 * 16
     padded = weight.new_zeros((blocks * 128, cin, kh, kw))
@@ -175,7 +181,7 @@ def fold(module, **params):
     step = torch.exp2(exponent - 6)
     high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
     digits = torch.stack((high, raw - high), dim=-2)
-    pack = max(1, 128 // cout)
+    pack = 1
     if pack > 1:
         parts = []
         for slot in range(pack):
