@@ -125,7 +125,7 @@ mac_{{ tag }}:
 {% endif %}
 {% endmacro %}
 
-{# A 64-wide tile fills all 128 lanes. Stream one patch per coefficient;
+{# Stream one patch per coefficient in a compact weight panel;
    the lookahead reads one extra row but never multiplies it. #}
 {% macro compact_panel(count, tag) %}
     SET LR7 CR0 ; SET LR12 CR0 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
@@ -195,7 +195,7 @@ bottom:
     {{ set_index('LR15', 'LR14', 96) }}
 {% endif %}
 output_channel:
-{% if w in [64, 128] %}
+{% if w in [32, 64, 128] %}
     LD.MULT R0 LR5 {{ cr.weights }} ; SET LR4 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ;;
     INC LR7 127 ;;
