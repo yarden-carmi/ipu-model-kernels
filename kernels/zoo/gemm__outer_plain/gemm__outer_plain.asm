@@ -16,9 +16,9 @@ group:
     INC LR3 128 ;;
     {{ seed() }}
     SET LR9 CR0 ; BNE LR12 CR1 full_group ;;
-    INC LR9 1 ; B group_rows ;;
+    INC LR9 {{ (in0_d3 - 1) % 2 + 1 }} ; B group_rows ;;
 full_group:
-    INC LR9 1 ;;
+    INC LR9 2 ;;
 group_rows:
     SET LR5 LR14 ; SET LR6 {{ cr.xcount }} ; SET LR3 CR0 ;;
     SET LR2 LR15 ;;

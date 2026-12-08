@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatial lanes enable independent pixels per multiply and avoid a costly output transpose."
+notes = "Channel lanes allow direct dot products into the required transposed output, avoiding an input transpose."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
@@ -9,4 +9,5 @@ rows = [0, 2, 3]
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1, 3]
+rows = [1, 0, 3]
+pack = 2
