@@ -61,9 +61,16 @@ chunk:
     BGE.S {{ cr.n }} LR6 exponent ;;
     SET LR6 {{ cr.n }} ;;
 exponent:
+{% if n <= 32 %}
+{% for i in range(n) %}
+{{ scalar_exp('LR2') }}
+    INC LR3 1 ; INC LR2 1 ; INC LR8 1 ;;
+{% endfor %}
+{% else %}
 {{ scalar_exp('LR2') }}
     INC LR3 1 ; INC LR2 1 ; INC LR8 1 ;;
     BLT.S LR8 LR6 exponent ;;
+{% endif %}
     INC LR1 1 ; BLT.S LR6 {{ cr.n }} chunk ;;
 {{ lut(cr.lut_reciprocal) }}
 {{ imm('LR11',272) }}
