@@ -8,9 +8,13 @@
 {% endif %}
 {% endmacro %}
 {% macro reduce_rows(t) %}
-    {{ index('LR9', t) }}
+{% if t == 0 %}
+    SET LR5 LR3 ; SET LR8 LR7 ; SET LR6 LR3 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+{% else %}
+    SET LR9 CR1 ;;
     ADD LR5 LR3 LR9 ; ADD LR8 LR7 LR9 ;;
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR6 LR5 CR0 ;;
+{% endif %}
     INC LR6 {{ tiles }} ;;
     BLT.S LR1 LR10 clipped_{{ t }} ;;
     BGE.S LR1 LR15 clipped_{{ t }} ;;
@@ -48,7 +52,7 @@ right_ok:
 {% endif %}
     ADD LR3 LR3 LR13 ; ADD LR4 LR4 LR13 ;;
     SET LR7 LR4 ;;
-    DEC LR7 {{ tiles }} ;;
+    DEC LR7 {{ tiles }} ; SET LR9 CR0 ;;
 {% for t in range(tiles) %}
     {{ reduce_rows(t) }}
 {% endfor %}
@@ -108,8 +112,7 @@ right_ok:
     SET LR2 CR0 ; SET LR6 CR0 ;;
     {% if y % 128 or centers[0] %} {% if y % 128 %}INC LR2 {{ y % 128 }}{% endif %}{% if y % 128 and centers[0] %} ; {% endif %}{% if centers[0] %}INC LR6 {{ centers[0] }}{% endif %} ;; {% endif %}
 {% for center in centers %}
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR2 {{ cr.one }}.L ;;
-    {% if not loop.last %}INC LR6 {{ centers[loop.index] - center }} ;;{% endif %}
+    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR2 {{ cr.one }}.L{% if not loop.first %} ; INC LR6 {{ center - centers[loop.index0 - 1] }}{% endif %} ;;
 {% endfor %}
 {% endfor %}
     {{ store(cr.out0, 'LR14', cr.tail if loop.last else cr.full, cr.qf_out0, act_out0 | default('identity')) }} ;;
