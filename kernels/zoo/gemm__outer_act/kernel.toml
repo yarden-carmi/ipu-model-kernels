@@ -42,7 +42,7 @@ default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 65536
 default = 28
 [params.out0_d0]
 type = "int"
