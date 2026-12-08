@@ -60,7 +60,8 @@ count_{{ slot }}:
     BEQ LR8 CR0 {{ label }}_tail ;;
 {{ label }}_full:
 {{ caller(full, false) }}
-    INC LR3 1 ; BLT.S LR3 LR8 {{ label }}_full ;;
+    INC LR3 1 ;;
+    BLT.S LR3 LR8 {{ label }}_full ;;
 {{ label }}_tail:
 {{ caller(tail, true) }}
 {% endmacro %}
@@ -81,7 +82,8 @@ row:
     BEQ LR3 LR8 max_tail ;;
 max_full:
 {{ maximum(full,false) }}
-    INC LR3 1 ; BLT.S LR3 LR8 max_full ;;
+    INC LR3 1 ;;
+    BLT.S LR3 LR8 max_full ;;
 max_tail:
 {{ maximum(tail,false) }}
     B max_ready ;;
@@ -138,7 +140,17 @@ max_ready:
     MULT.RC.VE LR10 LR0 0 LR0 {{ full }} {{ work }} ; ACC.SUB ;;
     MULT.RC.VE LR10 LR10 0 LR0 {{ full }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ;;
-    MULT.RC.VS LR12 0 LR0 {{ full }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
+    MULT.RC.VS LR12 0 LR0 {{ full }} {{ work }} ; ACC.ADD ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR12 ;;
+    SET LR6 CR0 ;;
+{% for i in range(6) %}
+    MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i < 2 %} ; INC LR6 128{% elif i == 2 %} ; INC LR6 24{% endif %} ;;
+{% endfor %}
+    BNE LR6 {{ cr.qf_in0 }}.L correction_done ;;
+    MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+correction_done:
+    ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
 
