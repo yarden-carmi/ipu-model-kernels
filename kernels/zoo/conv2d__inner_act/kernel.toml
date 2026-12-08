@@ -104,20 +104,19 @@ weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
 full_taps = "ntaps // panel_size * panel_size * (1 + wide)"
 channel_and_taps = "channel_step + 65536 * ntaps"
 full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
+pack_size = "max(1, 128 // out0_d2)"
+pack_store = "ds(min(128, out0_d2) * pack_size) + 65536 * ds(((out0_d2 - 1) % 128 + 1) * ((out0_d3 - 1) % pack_size + 1))"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows + 1", 128]
+shape = ["weight_rows + 1 + ceil(out0_d3 / 128) * kw", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["ceil(out0_d3 / 128) * kw", 128]
-range = [0, 1]
 [outputs.out0]
-shape = ["cout", "out_tiles", 128]
+shape = ["cout", "ceil(out0_d3 / max(1, 128 // out0_d2))", "ceil(out0_d2 / 128)", 128]
 [scratch.staged]
-shape = ["2 * ntaps + 1", 128]
+shape = ["2 * ntaps + 1 + cout * out_tiles * (1 + (stride - 1) * (1 - wide))", 128]
 
 [abi]
 in0 = "CR2"
@@ -132,7 +131,7 @@ channel_and_taps = "CR10"
 out_tiles = "CR11"
 weight_rows = "CR12"
 full_taps = "CR13"
-masks = "CR14"
+pack_store = "CR14"
 staged = "CR15"
 
 [cases.default]
