@@ -3,7 +3,6 @@
 {% set ds = cr.full ~ '.L' %}
 {% macro dot_chunk(next_input, repeat=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %};;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
@@ -27,11 +26,10 @@ dot_tile:
     INC LR3 {{ m % 128 }} ;;
 {% endif %}
 dot_pixel:
-    {# Reuse each input row for both components of the weights. #}
+    {# Accumulate the bias and the dot product into the pixel's lane. #}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; SET LR14 LR7 ; DEC LR5 1 ;;
-    INC LR14 1 ; LD.MULT.CYCLIC LR14 {{ cr.b }} LR0 {% if chunks > 32 %}; SET LR6 CR0 {% endif %};;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} {% if chunks > 32 %}; INC LR6 {{ chunks - 1 }} {% endif %};;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 {% if chunks > 32 %}; SET LR6 CR0 {% endif %};;
+    {% if chunks > 32 %}INC LR6 {{ chunks - 1 }} ;;{% endif %}
 {% if chunks > 32 %}
 dot_more:
     {{ dot_chunk(true, true) }}
@@ -65,7 +63,7 @@ dot_more:
     INC LR10 1 ; B dot_tile ;;
 dot_last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; SET LR11 LR5 ; INC LR7 2 ;;
+    INC LR10 1 ; SET LR11 LR5 ; INC LR7 1 ;;
     INC LR11 1 ;;
     DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
     BLT.S CR0 LR12 channel ;;
