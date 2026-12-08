@@ -20,11 +20,13 @@ block:
 {% endfor %}
 {% endfor %}
 {% elif k >= 128 %}
- INC LR7 {{ k // 128 }} ;;
+ INC LR7 {{ (k // 128) // (2 if (k // 128) % 2 == 0 else 1) }} ;;
 chunk:
+{% for c in range(2 if (k // 128) % 2 == 0 else 1) %}
  LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 {{ cr.minusone }} ;;
 {% for i in range(32) %}
- {{ mac() }}{{ mac() }}{{ mac() }}{{ mac(i == 31) }}
+ {{ mac() }}{{ mac() }}{{ mac() }}{{ mac(i == 31 and loop.last and c == (1 if (k // 128) % 2 == 0 else 0)) }}
+{% endfor %}
 {% endfor %}
 {% endif %}
 {% if k % 128 %}
