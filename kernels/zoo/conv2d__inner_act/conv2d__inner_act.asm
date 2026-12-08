@@ -5,7 +5,7 @@
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set ochunks = (out0_d3 + 127) // 128 %}
 {% set edge = in0_d3 % 128 != 0 %}
-{% set precise = stride == 2 %}
+{% set precise = false %}
 {% macro word(reg, bytes) %}
     SET {{ reg }} CR0 ;;
 {% for byte in bytes %}
@@ -25,14 +25,15 @@
 {% macro gather_taps(ky, source) %}
     {% set slot = 'LR14' if source == 0 else 'LR6' %}
     SET LR13 LR10 ; SET LR8 LR14 {% if chunks == 2 %}; SET LR4 LR6{% endif %} ;;
-    LD.MULT.CYCLIC LR13 {{ cr.edge if edge and source == chunks-1 else cr.in0 }} {{ slot }} {% if source or edge and chunks == 1 %}; INC LR13 {{ source + (2 if edge and source == chunks-1 else 0) }}{% endif %} ;;
+    LD.MULT.CYCLIC LR13 {{ cr.edge if edge and source == chunks-1 else cr.in0 }} {{ slot }} {% if source or edge and chunks == 1 %}; INC LR13 {{ source + (2 if edge and source == chunks-1 else 0) }}{% endif %} ; SET LR15 CR0 ;;
+    DEC LR15 {{ kw }} ;;
 {% if chunks == 2 %}
     LD.MULT.CYCLIC LR0 {{ cr.weights }} {{ 'LR6' if source == 0 else 'LR14' }} ;;
 {% endif %}
 {% if padding + 1 %}
     DEC LR8 {{ padding + 1 }} {% if chunks == 2 %}; DEC LR4 {{ padding + 1 }}{% endif %} ;;
 {% endif %}
-{% for x in range(kw) %}
+gather_x_{{ ky }}_{{ source }}:
     MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR0 ; INC LR8 1 ; SET LR13 LR0 ;;
 {% if chunks == 2 %}
     MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR9 ; INC LR4 1 ;;
@@ -41,9 +42,8 @@
 {% endif %}
     MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ qi }} ; AGG.MAX.FIRST LR13 {{ full }} ; INC LR13 126 ;;
     MULT.RC.VE {{ slot }} {{ cr.row_reset }} 0 LR0 {{ full }} {{ qi }} ; AGG.MAX.FIRST LR13 {{ full }} ; INC LR13 1 ;;
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.edge }} LR5 ;;
-    INC LR5 1 ;;
-{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.edge }} LR5 ; INC LR15 1 ;;
+    INC LR5 1 ; BLT.S LR15 CR0 gather_x_{{ ky }}_{{ source }} ;;
 {% endmacro %}
 
 {% macro gather() %}
@@ -100,7 +100,7 @@ gather_next_{{ ky }}:
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 1 ; SET LR10 LR0 ;;
     LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
 {% for kx in range(kw) %}
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 {% if not loop.last %}; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14{% endif %} ;;
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
 {% endfor %}
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 2 ;;
 {% else %}
@@ -208,13 +208,10 @@ ci:
 last_chunk:
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ tail }} {{ qo }} {{ cr.out0 }} LR1 ;;
-    {{ number('LR10', out0_d2 * ochunks - (ochunks - 1)) }}
-    ADD LR1 LR1 LR10 ;;
+    INC LR1 1 ;;
     SET LR4 LR5 ; INC LR15 1 ;;
     BLT.S LR15 {{ cr.channels }}.H channel ;;
     ADD LR3 LR3 {{ cr.group_step }} ; SET LR15 CR0 ; BLT.S LR4 {{ cr.weight_end }} channel ;;
-    {{ number('LR10', out0_d1 * out0_d2 * ochunks - ochunks) }}
-    SUB LR1 LR1 LR10 ;;
     {% if stride == 1 %}SUB LR3 LR3 {{ cr.row_reset }} ;{% endif %} INC LR2 {{ stride }} ;;
     BLT.S LR2 {{ cr.end_y }}.L output_y ;;
     HALT ;;
