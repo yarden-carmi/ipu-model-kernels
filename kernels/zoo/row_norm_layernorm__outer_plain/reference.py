@@ -68,8 +68,16 @@ def fold(module, **params):
             residual = residual - part
         return torch.cat([*parts, residual])
     def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    return {"gamma": torch.cat((affine(module.weight), split(torch.full((128,), 1 / channels)))),
-            "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"]), torch.ones(128))), masks, torch.zeros((1, 128))))}
+        padded = torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128))
+        if params.get("in0_d0") != 1:
+            return split(padded, 1)
+        # Match the two affine planes consumed by the single-batch path.
+        rows = padded.reshape(-1, 128)
+        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
+        leading = torch.round(rows / step) * step
+        return torch.cat((leading, rows - leading))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "crow": split(torch.full((128,), 1 / channels)),
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128),
+                                    torch.full((128,), 0.5)))}
