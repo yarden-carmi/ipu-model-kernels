@@ -4,7 +4,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set pipelined = channels == 384 or channels == 768 %}
 {% set chunks = (channels + 127) // 128 %}
-{% set fast = channels == 384 and rows == 257 and in0_d0 == 1 and out0_d1 == rows %}
+{% set fast = false %}
 {% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and (rows <= 128 or rows == 256) and channels % 128 == 0 %}
 {% macro gather_chunk(chunk) %}
  {% set count = [128, channels - 128 * chunk] | min %}
@@ -483,7 +483,7 @@ transpose_next:
   INC LR11 {{ out0_d1 if out0_d1 <= 128 else 128 }} ;;
   {% if out0_d1 > 128 %}{% for i in range(out0_d1 // 128 - 1) %}INC LR11 128 ;;{% endfor %}{% if out0_d1 % 128 %}INC LR11 {{ out0_d1 % 128 }} ;;{% endif %}{% endif %}
   SET LR12 {{ cr.channels }} ;;
-  SET LR13 CR0 ;; INC LR13 128 ;;
+  SET LR13 CR0 ; SET LR7 CR0 ;; INC LR13 64 ; INC LR7 128 ;;
  packed_group:
   SET LR9 LR3 ;; INC LR9 1 ;;
   SET LR2 CR0 ; SET LR6 CR0 ;;
@@ -498,7 +498,7 @@ transpose_next:
   DEC LR1 2 ; INC LR6 1 ; BNE LR2 LR11 packed_check_block ;;
   INC LR3 1 ; INC LR5 1 ; SET LR2 CR0 ;;
   {% if channels > 128 %}
-  BNE LR5 LR13 packed_no_chunk ;;
+  BNE LR5 LR7 packed_no_chunk ;;
   SET LR5 CR0 ; INC LR4 1 ;;
  packed_no_chunk:
   {% endif %}
