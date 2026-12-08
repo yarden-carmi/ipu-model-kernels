@@ -70,10 +70,10 @@ default = 256
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [derived]
-groups = "in0_d0 * in0_d3 * in0_d1"
+groups = "in0_d0 * in0_d1 * in0_d3"
 chunks = "ceil(in0_d2 / 128)"
 rows = "groups * chunks"
 last = "(in0_d2 - 1) % 128 + 1"
@@ -86,7 +86,7 @@ top = "0x43017c00"
 base = "top - 8192"
 attention_top = "top + 53"
 attention_base = "attention_top - 11585"
-long_groups = "1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500))"
+long_groups = "1 - min(1, (chunks - 12) * (chunks - 12))"
 
 [abi]
 in0 = "CR2"

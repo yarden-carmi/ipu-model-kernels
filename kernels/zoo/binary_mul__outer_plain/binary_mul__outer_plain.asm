@@ -53,14 +53,9 @@ triple:
     {{ triple_row(cr.ds_pair ~ '.L', true) }}
     HALT ;;
 dense_init:
-    SET LR5 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {% for i in range(5) %}INC LR5 59 ;; {% endfor %}
-    BEQ {{ cr.qf_in0 }}.L LR5 attention ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
 dense_select:
     {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'dense_select') }}
-    HALT ;;
-attention:
-    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'attention') }}
     HALT ;;
 long_init:
     SUB LR4 LR0 CR1 ; SET LR5 {{ cr.groups }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
@@ -68,9 +63,9 @@ long_init:
     SET LR6 {{ cr.chunks }} ;;
     DEC LR6 1 ;;
 long_group:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 long_tail ;;
-long_chunk:
-    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR6 long_chunk') }}
+{% for i in range(11) %}
+    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1') }}
+{% endfor %}
 long_tail:
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR4 1 ; INC LR2 1 ; BLT.S LR2 LR5 long_group') }}
     HALT ;;
