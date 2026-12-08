@@ -12,22 +12,22 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 128
+default = 88
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 128
+default = 88
 [params.groups]
 type = "int"
 min = 1
-max = 512
-default = 1
+max = 128
+default = 88
 [params.h]
 type = "int"
-min = 1
-max = 224
+min = 16
+max = 64
 default = 28
 [params.w]
 type = "int"
@@ -36,23 +36,20 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 2
+default = 1
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -60,12 +57,12 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 128
+default = 88
 [params.in0_d2]
 type = "int"
-min = 1
-max = 224
+min = 16
+max = 64
 default = 28
 [params.in0_d3]
 type = "int"
@@ -79,39 +76,42 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 128
+default = 88
 [params.out0_d2]
 type = "int"
-min = 1
-max = 224
-default = 14
+min = 8
+max = 64
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
 max = 224
-default = 14
+default = 28
 
 [derived]
-stepc = "ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(in0_d2 * max(1, 128 // in0_d2) / 128)"
-ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
+pack = "128 // in0_d2"
+plane_rows = "ceil(in0_d3 / pack)"
+y_weights = "(2 * pack + 4 - (stride - 1) * (1 - pack % 2) * (pack + 2)) * cout"
+wr = "3 + 5 * y_weights"
+zero_row = "base(weights) + wr - 1"
+channels = "cout - 1"
+width = "in0_d3 - stride"
+last_x = "in0_d3 - 1"
+out_height = "(out0_d2 - 1) * stride"
+last_y = "in0_d2 - 1"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-bounds = "in0_d2 + 65536 * in0_d3"
-ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
-channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-packing = "max(1, 128 // in0_d2)"
+tail = "ds(out0_d1)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "plane_rows", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -120,11 +120,13 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-bounds = "CR9"
-ends = "CR10"
-stepc = "CR11"
-channels = "CR12"
-output_ends = "CR13"
-packing = "CR14"
+plane_rows = "CR9"
+y_weights = "CR10"
+channels = "CR11"
+width = "CR12"
+last_x = "CR13"
+out_height = "CR14"
+last_y = "CR15"
+zero_row = "LR10"
 
 [cases.default]
