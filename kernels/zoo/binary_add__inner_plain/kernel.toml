@@ -1,104 +1,136 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e3"]
-
-[params.broadcast]
+op = "binary_add_none__binary_add_none__row_norm_layernorm"
+formats = ["e2"]
+[params.s0_broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s0_const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.op]
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s0_numel]
+type = "int"
+min = 128
+max = 4194304
+multiple_of = 128
+default = 196608
+[params.s1_numel]
+type = "int"
+min = 128
+max = 4194304
+multiple_of = 128
+default = 196608
+[params.s0_op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s2_kind]
+type = "str"
+choices = ["layernorm"]
+default = "layernorm"
+[params.s2_channels]
+type = "int"
+min = 128
+max = 1024
+multiple_of = 128
+default = 768
+[params.s2_rows]
 type = "int"
 min = 1
-max = 2147483647
-default = 4096
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 32768
+max = 4096
+default = 256
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 4096
+default = 256
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
-default = 512
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 512
+min = 128
+max = 1024
+multiple_of = 128
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 4096
+default = 256
 [params.out0_d2]
 type = "int"
-min = 1
-max = 4096
-default = 512
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 512
-
+min = 128
+max = 1024
+multiple_of = 128
+default = 768
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-limit_lane = "256"
-operand_rows = "rows"
-group_limit = "rows - chunks - 1"
-minus_one = "-1"
-
+k = "s2_channels // 128"
+m = "s2_rows * k"
+affine = "2 * m"
+stats = "4 * k + affine"
+ds_full = "ds(128)"
+half = "1277440"
 [inputs.in0]
-shape = ["rows", 128]
-range = [-2, 2]
-[inputs.operand]
-shape = ["operand_rows", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * in0_d2 // 128", 128]
+[inputs.coeff]
+shape = ["stats + 5", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["2 * k + 12", 128]
 [outputs.out0]
-shape = ["rows", 128]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 // 128", 128]
 [abi]
 in0 = "CR2"
-operand = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_operand = "CR6"
-qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
-penultimate_row = "CR11"
-tail = "CR10"
-limit_lane = "CR12"
-group_limit = "CR13"
-minus_one = "CR14"
-
+coeff = "CR3"
+tmp = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_coeff = "CR7"
+qf_out0 = "CR8"
+ds_full = "CR9"
+k = "CR10"
+lut_rsqrt = "CR11"
+half = "CR13"
+m = "LR12"
+affine = "LR13"
+stats = "LR14"
 [cases.default]
