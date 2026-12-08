@@ -1,36 +1,25 @@
-{% macro add_row(prefetch, mask='active') %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr[mask] }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} loop{% endif %} ;;
+{% macro gather(next_load, updates) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; {{ next_load }} ; {{ updates }} ;;
 {% endmacro %}
-{% if out0_d2 > 128 and out0_d2 % 128 %}
-{% if (out0_d2 - 1) // 128 <= 32 %}
-group:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% for i in range((out0_d2 - 1) // 128) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% endfor %}
-    {{ add_row(false, 'tail') }}
-    INC LR1 1 ; BLT.S LR1 {{ cr.last_row }} group ;;
+
+{% macro add_store(next_load, branch) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR9 {{ cr.gather_start }} ; SET LR4 CR0 ; {{ next_load }} ; {{ branch }} ;;
+{% endmacro %}
+
+# Byte 7 of LRD6 selects the channel in each in1 row. Byte 7 of
+# LRD8 walks the destination lanes backwards, from 127 to 0.
+    SET LR5 {{ cr.minus_one }} ; SET LR9 {{ cr.gather_start }} ; INC LR13 127 ;;
+batch:
+    SET LR11 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+channel:
+    SET LR10 CR0 ; SET LR3 LR13 ; LD.MULT R0 LR3 {{ cr.in1 }} ;;
+gather_lane:
+    {{ gather('LD.MULT R0 LR3 ' ~ cr.in1, 'DEC LR3 1 ; INC LR4 1 ; ADDBI LRD8 -1 ; BLT.S LR4 ' ~ cr.count ~ ' gather_lane') }}
+    # Prefetch in0 for the add, which in turn prefetches the next chunk.
+    {{ gather('LD.MULT R0 LR5 ' ~ cr.in0, 'ADDBI LRD8 -1 ; INC LR10 1 ; INC LR5 1 ; BGE.S LR10 ' ~ cr.chunks ~ ' last_chunk') }}
+    {{ add_store('INC LR3 255 ; LD.MULT R0 LR3 ' ~ cr.in1, 'BEQ LR0 CR0 gather_lane') }}
+last_chunk:
+    {{ add_store('NOP', 'NOP') }}
+    ADDBI LRD6 1 ; INC LR11 1 ; BLT.S LR11 {{ cr.channels }} channel ;;
+    ADD LR13 LR13 {{ cr.width }} ; INC LR12 1 ; BLT.S LR12 {{ cr.batches }} batch ;;
     HALT ;;
-{% else %}
-group:
-    SET LR2 CR0 ;;
-full:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BLT.S LR2 {{ cr.full_chunks }} full ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ add_row(false, 'tail') }}
-    INC LR1 1 ; BLT.S LR1 {{ cr.last_row }} group ;;
-    HALT ;;
-{% endif %}
-{% else %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) > 1 %}
-loop:
-    {{ add_row(true) }}
-{% endif %}
-    {{ add_row(false) }}
-    HALT ;;
-{% endif %}

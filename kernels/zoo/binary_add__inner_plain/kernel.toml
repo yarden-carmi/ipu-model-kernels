@@ -19,69 +19,74 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 128
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+multiple_of = 128
+default = 256
 [params.in1_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 2
 [params.in1_d1]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 128
+default = 32
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+multiple_of = 128
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
+max = 128
 default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
+multiple_of = 128
+default = 256
 
 [derived]
-rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
-penultimate = "rows - 2"
-active = "ds(min(out0_d2, 128))"
-tail = "ds(((out0_d2 - 1) % 128) + 1)"
-full_chunks = "(out0_d2 - 1) // 128 - 1"
-last_row = "rows - 1"
+tail = "ds(128)"
+chunks = "out0_d2 // 128 - 1"
+channels = "out0_d1 - 1"
+batches = "out0_d0 - 1"
+width = "out0_d2"
+count = "126"
+minus_one = "-1"
+gather_start = "-2147483648"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "((in0_d2 + 127) // 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "((in1_d2 + 127) // 128) * 128"]
+shape = ["in1_d0", "in1_d2", "128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 
 [abi]
 in0 = "CR2"
@@ -90,10 +95,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
-active = "CR9"
+count = "CR8"
+chunks = "CR9"
 tail = "CR10"
-full_chunks = "CR11"
-last_row = "CR12"
+channels = "CR11"
+batches = "CR12"
+width = "CR13"
+minus_one = "CR14"
+gather_start = "CR15"
 
 [cases.default]
