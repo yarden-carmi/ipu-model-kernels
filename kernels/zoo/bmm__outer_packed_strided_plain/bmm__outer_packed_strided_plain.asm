@@ -12,8 +12,7 @@ tile:
     SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BEQ LR12 CR0 store_tile ;;
+    {{ mac(true) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; BEQ LR12 CR0 store_tile ;;
 reduce:
     LD.MULT R0 LR11 {{ cr.in0 }} ; DEC LR12 1 ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
@@ -22,7 +21,7 @@ store_tile:
     INC LR10 1 ;;
     BLT.S LR10 {{ cr.tiles }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR8 1 ; INC.MODP2 LR15 CR1 7 ;;
+    INC LR4 1 ; INC LR8 1 ; INC.MODP2 LR15 CR1 6 ;;
     BLT.S LR8 {{ cr.m }} next_row ;;
     INC LR5 1 ;;
     BEQ LR5 {{ cr.b }} done ;;
