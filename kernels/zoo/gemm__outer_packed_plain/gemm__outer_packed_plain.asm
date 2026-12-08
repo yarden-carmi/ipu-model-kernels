@@ -39,7 +39,16 @@ store:
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR10 ; INC LR10 1 ; SET LR7 LR6 ; INC LR13 1 ; LD.MULT R0 LR0 {{ cr.scale_row }} ;;
     LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    {% if in0_d1 % 64 != 0 %}
+    BEQ LR13 {{ cr.pitch }} tail_store ;;
+    {% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    {% if in0_d1 % 64 != 0 %}
+    B stored ;;
+tail_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+stored:
+    {% endif %}
     BLT.S LR13 {{ cr.pitch }} tile_loop ;;
     ADD LR7 LR6 LR8 ; ADD LR6 LR6 LR8 ; DEC LR9 1 ; BNE LR9 CR0 out_start ;;
     ADD LR2 LR2 LR14 ; DEC LR1 1 ; BNE LR1 CR0 d0_start ;;

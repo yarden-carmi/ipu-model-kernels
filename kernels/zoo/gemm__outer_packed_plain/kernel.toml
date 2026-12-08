@@ -19,7 +19,7 @@ default = 256
 [params.n]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 768
 [params.in0_d0]
 type = "int"
@@ -28,9 +28,8 @@ max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
 default = 256
 [params.in0_d2]
 type = "int"
@@ -44,21 +43,21 @@ max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
 default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 768
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
+pitch = "ceil(in0_d1 / 64)"
 full = "ds(128)"
-tail_lanes = "(out0_d1 - 1) % 128 + 1"
+tail_lanes = "(in0_d1 - 1) % 64 + 1"
 tail = "ds(tail_lanes)"
+packed = "ds(64)"
 tlast = "pitch - 1"
 nm1 = "n - 1"
 d0m1 = "in0_d0 - 1"
@@ -66,19 +65,20 @@ Cm1 = "ceil(k / 128) - 1"
 wrows = "ceil(k / 128) + 1"
 kend = "(k - 1) % 128 - 2"
 batch = "in0_d2 * pitch"
+rows = "in0_d0 * in0_d1"
 scale_row = "base(w) + 1 + n * wrows"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["2 + n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
 
 [scratch.tmp]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,7 +94,8 @@ nm1 = "CR11"
 Cm1 = "CR12"
 batch = "LR14"
 scale_row = "CR13"
-kend = "CR14"
+kend = "LR15"
+packed = "CR14"
 d0m1 = "CR15"
 
 [golden]
