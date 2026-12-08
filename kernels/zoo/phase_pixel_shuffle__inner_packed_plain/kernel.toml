@@ -20,16 +20,16 @@ src_lo = "50462976"
 src_hi = "117835012"
 dst_lo = "s * 50462976"
 dst_hi = "s * 117835012"
-stride = "ceil(in0_d2 / 8)"
-channel_step = "s * s * ceil(in0_d2 / 8)"
+stride = "ceil(in0_d2 / 2)"
+channel_step = "s * s * ceil(in0_d2 / 2)"
 total_channels = "in0_d0 * channels - 1"
 height = "in0_d2"
 phase_limit = "s - 1"
 width = "in0_d3"
-row_limit = "8 * in0_d3"
+row_limit = "2 * in0_d3"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 8)", "in0_d3 * 8"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", "ceil(in0_d3 * 2 / 128) * 128"]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
