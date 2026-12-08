@@ -66,12 +66,12 @@ store_tile:
     INC LR3 1 ;;
     SET LR11 CR0 ;;
     INC LR11 128 ;;
-    BLT.S LR2 LR11 normalized_{{ target }} ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ;;
 normalize_{{ target }}:
     BLT.S LR2 LR11 normalized_{{ target }} ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ;;
+    SUB LR2 LR2 LR11 ; INC LR1 1 ;{% if target == 'fast_head' %} B normalized_{{ target }} ;{% endif %} ;;
+{% if target != 'fast_head' %}
     B normalize_{{ target }} ;;
+{% endif %}
 normalized_{{ target }}:
     BLT.S LR6 {{ cr.out0_d1 }} {{ target }} ;;
     ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
