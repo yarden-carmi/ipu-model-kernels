@@ -208,10 +208,13 @@ ci:
 last_chunk:
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ tail }} {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+    {{ number('LR10', out0_d2 * ochunks - (ochunks - 1)) }}
+    ADD LR1 LR1 LR10 ;;
     SET LR4 LR5 ; INC LR15 1 ;;
     BLT.S LR15 {{ cr.channels }}.H channel ;;
     ADD LR3 LR3 {{ cr.group_step }} ; SET LR15 CR0 ; BLT.S LR4 {{ cr.weight_end }} channel ;;
+    {{ number('LR10', out0_d1 * out0_d2 * ochunks - ochunks) }}
+    SUB LR1 LR1 LR10 ;;
     {% if stride == 1 %}SUB LR3 LR3 {{ cr.row_reset }} ;{% endif %} INC LR2 {{ stride }} ;;
     BLT.S LR2 {{ cr.end_y }}.L output_y ;;
     HALT ;;
