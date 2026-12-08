@@ -1,82 +1,76 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 128
 [params.m]
 type = "int"
 min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
 max = 16384
-default = 256
+default = 1536
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.in0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.out0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 16384
+default = 384
 
 [derived]
+chunks = "ceil(k / 128) - 1"
+tile_step = "128 * ceil(k / 128)"
+batch_step = "in0_d1 * ceil(k / 128)"
+weight_step = "ceil(k / 128) + 1"
 full = "ds(128)"
-mask = "ds(out0_d3)"
-rows = "in0_d0 * in0_d2"
-channels = "n"
-reduction = "k"
-coeffstride = "2 * (1 + ceil(k / 128))"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+batches = "out0_d0 - 1"
+row_count = "min(128, in0_d1) - 1"
+tail_count = "(in0_d1 - 1) % 128"
+last_tile = "(ceil(in0_d1 / 128) - 1) * tile_step"
+last_n = "n - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d1", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * coeffstride", 128]
-range = [-1, 1]
+shape = ["n * (ceil(k / 128) + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -84,11 +78,23 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-mask = "CR8"
-rows = "CR9"
-channels = "CR10"
-reduction = "CR11"
-coeffstride = "CR12"
+chunks = "CR7"
+tile_step = "CR8"
+batch_step = "CR9"
+weight_step = "CR10"
+full = "CR11"
+tail = "CR12"
+batches = "CR13"
+row_count = "CR14"
+last_n = "CR15"
+tail_count = "LR12"
+last_tile = "LR13"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
