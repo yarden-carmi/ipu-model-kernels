@@ -47,7 +47,7 @@
     SUB LR5 LR7 CR1 ; INC LR10 128 ; INC LR11 128 ;;
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; BNE LR7 CR0 dispatch_single ;;
     BEQ {{ cr.tail }} {{ cr.full }} pair_start ;;
-    B generic_row ;;
+    B batch_init ;;
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
     B batch_init ;;
@@ -117,16 +117,18 @@ batch_max_loop:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR4 LR9 batch_max_loop ;;
 batch_max_tail:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ; SUB LR3 LR15 CR1 ; ADD LR9 LR15 LR5 ;;
-{{ batch_exp(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
+{{ batch_exp(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BEQ LR7 CR0 batch_exp_tail', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
 batch_exp_loop:
 {{ batch_exp(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR9 batch_exp_loop') }}
+batch_exp_tail:
 {{ batch_exp_tail('; INC LR3 1 ; ADD LR2 LR2 ' ~ cr.K ~ ' ; ADD LR15 LR15 ' ~ cr.K ~ ' ; BLT.S LR2 LR10 batch_exp_row') }}
     SET LR2 LR14 ; SET LR15 CR0 ; SET LR3 CR0 ;;
 {{ lut(cr.lut_reciprocal, '; LD.MULT.CYCLIC LR15 ' ~ cr.roots ~ ' LR0 ; SET LR9 LR7') }}
 batch_sum_row:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BEQ LR7 CR0 batch_sum_tail ;;
 batch_sum_loop:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BLT.S LR3 LR9 batch_sum_loop ;;
+batch_sum_tail:
     MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ wide }} ; AGG.SUM LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ wide }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR15 {{ cr.roots }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; SET LR3 LR15 ;;
 batch_norm_loop:
