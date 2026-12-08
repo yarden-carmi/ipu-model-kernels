@@ -37,15 +37,14 @@ max = 65536
 default = 4
 [params.in0_d2]
 type = "int"
-min = 128
+min = 1
 max = 4096
-multiple_of = 128
 default = 512
 [params.in0_d3]
 type = "int"
-min = 128
+min = 32
 max = 65536
-multiple_of = 128
+multiple_of = 32
 default = 512
 [params.out0_d0]
 type = "int"
@@ -59,15 +58,14 @@ max = 65536
 default = 4
 [params.out0_d2]
 type = "int"
-min = 128
+min = 1
 max = 4096
-multiple_of = 128
 default = 512
 [params.out0_d3]
 type = "int"
-min = 128
+min = 32
 max = 65536
-multiple_of = 128
+multiple_of = 32
 default = 512
 
 [derived]
@@ -77,7 +75,12 @@ last_row = "rows - 1"
 penultimate_row = "rows - 2"
 tail = "ds(128)"
 limit_lane = "256"
-operand_rows = "rows"
+pack = "max(1, 128 // in0_d3)"
+out_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / pack) * ceil(in0_d3 * pack / 128)"
+operand_rows = "out_rows"
+last_out = "out_rows - 1"
+idx0 = "50462976"
+idx1 = "117835012"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -86,7 +89,7 @@ range = [-2, 2]
 shape = ["operand_rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -95,11 +98,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
+last_out = "CR8"
 last_row = "CR9"
-penultimate_row = "CR11"
+idx1 = "CR11"
 tail = "CR10"
 limit_lane = "CR12"
 chunks = "CR13"
+idx0 = "CR14"
 
 [cases.default]
