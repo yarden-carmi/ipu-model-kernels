@@ -59,5 +59,5 @@ def fold(module, **params):
     import torch.nn.functional as F
     shape = tuple(params[f"out0_d{i}"] for i in range(3))
     value = module.op0_const0.expand(shape).contiguous()
-    value = F.pad(value, (0, 0, 0, (-shape[1]) % 1024))
-    return {"in1": value.reshape(shape[0], -1)}
+    value = F.pad(value, (0, 0, 0, (-shape[1]) % 256))
+    return {"in1": value.reshape(shape[0], (shape[1] + 255) // 256, 256 * shape[2])}

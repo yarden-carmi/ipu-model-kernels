@@ -57,27 +57,28 @@ max = 16384
 default = 384
 
 [derived]
-rows = "out0_d0 * ((out0_d1 + 1023) // 1024) * ((out0_d2 * 1024 + 127) // 128)"
+rows = "out0_d0 * ((out0_d1 + 255) // 256) * ((out0_d2 * 256 + 127) // 128)"
 penultimate = "rows - 2"
 active = "ds(min(out0_d1, 128))"
 tail = "ds(((out0_d1 - 1) % 128) + 1)"
+row_mask = "ds(128)"
 full_chunks = "(out0_d1 - 1) // 128 - 1"
 last_row = "rows - 1"
 plane_active_last = "((out0_d1 * out0_d2 + 127) // 128) - 1"
 plane_active_penultimate = "((out0_d1 * out0_d2 + 127) // 128) - 2"
 plane_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-plane_last = "((out0_d1 + 1023) // 1024) * out0_d2 * 8 - 1"
+plane_last = "((out0_d1 + 255) // 256) * out0_d2 * 2 - 1"
 plane_count_last = "out0_d0 - 1"
 zero_mask = "ds(0)"
 
 [inputs.in0]
-shape = ["in0_d0", "((in0_d2 + 1023) // 1024) * in0_d1 * 1024"]
+shape = ["in0_d0", "(in0_d2 + 255) // 256", "((in0_d1 * 256 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["out0_d0", "((out0_d1 + 1023) // 1024) * out0_d2 * 1024"]
+shape = ["out0_d0", "(out0_d1 + 255) // 256", "((out0_d2 * 256 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "((out0_d1 + 1023) // 1024) * out0_d2 * 1024"]
+shape = ["out0_d0", "(out0_d1 + 255) // 256", "((out0_d2 * 256 + 127) // 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -87,11 +88,11 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 active = "CR9"
-tail = "CR10"
-plane_active_penultimate = "CR8"
 plane_last = "CR11"
 plane_count_last = "CR12"
 zero_mask = "CR13"
 plane_tail = "CR14"
+row_mask = "CR10"
+plane_active_penultimate = "CR8"
 
 [cases.default]

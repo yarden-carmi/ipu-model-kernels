@@ -9,7 +9,7 @@ active:
     {{ add_row('CR15', true) }}
 {% endif %}
     {{ add_row(cr.plane_tail, false) }}
-{% if ((out0_d1 * out0_d2 + 127) // 128) < ((out0_d1 + 1023) // 1024) * out0_d2 * 8 %}
+{% if ((out0_d1 * out0_d2 + 127) // 128) < ((out0_d1 + 255) // 256) * out0_d2 * 2 %}
 padding:
     SET LR4 LR1 ; INC LR1 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BLT.S LR2 {{ cr.plane_last }} padding ;;
 {% endif %}
