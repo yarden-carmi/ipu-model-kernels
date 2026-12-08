@@ -1,85 +1,87 @@
 [kernel]
-op = "gemm"
+op = "gemm_builtin"
 formats = ["e1", "e2"]
 
-[params.bias]
-type = "bool"
-default = true
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
+[params.bias]
+type = "bool"
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 16
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 88
+default = 72
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 784
+default = 3136
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65536
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 24
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 28
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 28
+max = 128
+default = 56
 [params.out0_d0]
 type = "int"
-min = 1
-max = 65536
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 88
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 28
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 28
+default = 56
 
 [derived]
-plane = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
-batch = "in0_d1 * plane"
+group = "9 * in0_d3"
+pitch = "ceil(in0_d2 / 9) * ceil(group / 128)"
+m_last = "m - 1"
+paired = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, n - 128)))"
+compact = "paired * min(1, max(0, group - 64)) * (1 - min(1, max(0, n - 80) + max(0, 8 - k)))"
+tiles = "ceil(n / 128)"
+full_tiles = "tiles - 1"
+last = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
-tail = "ds(((out0_d2 - 1) % 2 + 1) * out0_d3 % 128 + 128 * (1 - min(1, (((out0_d2 - 1) % 2 + 1) * out0_d3) % 128)))"
-rowtail = "ds((2 * out0_d3 - 1) % 128 + 1)"
-chunks = "ceil(k / 128)"
-coeff_stride = "2 + 2 * k"
 
 [inputs.in0]
-shape = ["in0_d0 * batch", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
+range = [-2, 2]
 [inputs.coeff]
-shape = ["n * coeff_stride", 128]
+shape = ["tiles * (k + 1 + paired * k) + 1 - paired", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -87,14 +89,13 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-plane = "CR9"
-batch = "CR10"
-n = "CR13"
-k = "CR14"
-in0_d0 = "CR15"
-coeff_stride = "CR12"
-rowtail = "CR11"
+qf_coeff = "CR7"
+k = "CR8"
+pitch = "CR10"
+group = "CR11"
+m_last = "CR13"
+full_tiles = "CR12"
+last = "CR14"
+full = "CR15"
 
 [cases.default]
