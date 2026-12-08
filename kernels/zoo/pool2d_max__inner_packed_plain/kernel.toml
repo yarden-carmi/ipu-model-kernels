@@ -20,7 +20,7 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 3
+max = 2
 default = 2
 [params.kind]
 type = "str"
@@ -29,11 +29,11 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
 [params.stride]
 type = "int"
-min = 1
+min = 2
 max = 2
 default = 2
 [params.in0_d0]
@@ -84,7 +84,7 @@ range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
 [scratch.window]
-shape = [1, 128]
+shape = [2, 128]
 [derived]
 rows = "out0_d0 * out0_d1"
 one = "halves(ds(1), ds(128, 1, 1, 2))"
@@ -97,6 +97,9 @@ outwidth = "out0_d3"
 outlast = "out0_d3 - 1"
 halflast = "halves(63, ds(2))"
 outheight = "out0_d2"
+outbeforetail = "max(0, out0_d2 - 3)"
+outlastrow = "out0_d2 - 1"
+lastchannel = "out0_d1 - 1"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -104,9 +107,9 @@ rows = "CR4"
 one = "CR5"
 outds = "CR6"
 plane = "LR14"
-width = "CR8"
-height = "CR9"
-outwidth = "CR10"
+outbeforetail = "CR8"
+outlastrow = "CR9"
+lastchannel = "CR10"
 outheight = "CR11"
 halflast = "CR12"
 outlast = "CR13"
