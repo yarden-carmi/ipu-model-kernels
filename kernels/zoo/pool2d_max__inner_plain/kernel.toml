@@ -10,31 +10,30 @@ default = 64
 type = "int"
 min = 2
 max = 4096
-multiple_of = 2
-default = 112
+default = 224
 [params.w]
 type = "int"
-min = 2
-max = 128
+min = 56
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.k]
 type = "int"
-min = 3
+min = 2
 max = 3
-default = 3
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 1
+min = 0
 max = 1
-default = 1
+default = 0
 [params.stride]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.in0_d0]
@@ -51,14 +50,13 @@ default = 64
 type = "int"
 min = 2
 max = 4096
-multiple_of = 2
-default = 112
+default = 224
 [params.in0_d3]
 type = "int"
-min = 2
-max = 128
+min = 56
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
@@ -72,34 +70,49 @@ default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2048
-default = 56
+max = 4097
+default = 112
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
-default = 56
+max = 257
+default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d1", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))", "ceil(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))) / 128)", 128]
 [derived]
-valid = "ds(out0_d3)"
+blocks = "ceil(in0_d1 / 128)"
 one = "ds(1)"
-channels_count = "in0_d1"
-oh = "out0_d2"
-ow = "out0_d3"
-ow_less_one = "out0_d3 - 1"
+plane = "1 + (in0_d1 - 1) % 128"
+channel_count = "in0_d1"
+lastlane = "127"
+outds = "ds(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))"
+fullcount = "128"
+packcount = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
+full = "ds(128)"
+pitch = "in0_d3 * ceil(in0_d1 / 128)"
+width = "in0_d3"
+height = "in0_d2"
+outwidth = "out0_d3"
+before_tail = "out0_d3 - 1"
+before_last_row = "(out0_d2 - 1) * out0_d3 - 2"
+outheight = "out0_d2"
+xlimit = "out0_d3 * stride"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-channels_count = "CR4"
-oh = "CR5"
-ow = "CR6"
-ow_less_one = "CR8"
-one = "CR7"
-valid = "CR13"
+packcount = "CR4"
+outds = "CR6"
+channel_count = "CR7"
+width = "CR8"
+height = "CR9"
+pitch = "CR10"
+one = "CR5"
+outheight = "CR11"
+outwidth = "CR12"
+full = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
