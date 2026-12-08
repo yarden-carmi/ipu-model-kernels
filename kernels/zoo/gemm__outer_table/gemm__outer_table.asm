@@ -48,4 +48,7 @@ finish_tile:
     ADD LR2 LR2 {{ cr.pitch }} ; BLT.S LR4 {{ cr.m }} spatial ;;
     HALT ;;
 store_full:
+    {% if act_out0 == 'hardsigmoid' %}
+    LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ;;
+    {% endif %}
     ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR6 1 ; BNE CR1 CR0 tile ;;
