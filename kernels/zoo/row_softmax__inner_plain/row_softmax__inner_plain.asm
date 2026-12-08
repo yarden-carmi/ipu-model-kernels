@@ -59,10 +59,15 @@ count_{{ slot }}:
     {% if label == 'sum' %}MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; {% endif %}SET LR4 LR2 ; SET LR3 CR0 ;;
     BEQ LR8 LR7 {{ label }}_pair ;;
     BEQ LR8 CR0 {{ label }}_tail ;;
+    SET LR5 CR1 ;;
+    INC LR5 2 ;;
+    BEQ LR8 LR5 {{ label }}_triple ;;
 {{ label }}_full:
 {{ caller(full, false) }}
     BLT.S LR3 LR8 {{ label }}_full ;;
     B {{ label }}_tail ;;
+{{ label }}_triple:
+{{ caller(full, false) }}
 {{ label }}_pair:
 {% for chunk in range(2) %}
 {{ caller(full, false) }}
