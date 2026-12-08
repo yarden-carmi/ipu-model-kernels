@@ -64,8 +64,7 @@ dispatch_single:
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
 {% endmacro %}
 {% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root) %}
-{{ lut(cr.lut_reciprocal) }}
-    MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {{ extra }} ;;
+{{ lut(cr.lut_reciprocal, '; MULT.RC.VS ' ~ slot ~ ' 0 LR0 ' ~ ds ~ ' ' ~ fmt ~ ' ; AGG.SUM' ~ ('.FIRST' if first else '') ~ ' LR0 ' ~ ds ~ ' ; ACTIVATE.QUANTIZE reciprocal ' ~ cr.full ~ '.H ' ~ fmt ~ ' ' ~ cr.tmp ~ ' ' ~ offset ~ ' ' ~ extra) }}
 {% endmacro %}
 
 {# Keep the plain two-chunk layout and share both LUT loads across a batch. #}
@@ -205,9 +204,9 @@ generic_row:
 {% set label = 'generic' %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR1 CR1 ; ADD LR9 LR2 LR8 ; SUB LR4 LR2 CR1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; DEC LR9 1 ; BEQ LR8 CR0 {{ label }}_max_single ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BEQ LR4 LR9 {{ label }}_max_tail ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 {% if (n + 127) // 128 != 3 %}; BEQ LR4 LR9 {{ label }}_max_tail{% endif %} ;;
 {{ label }}_max_next:
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR4 LR9 {{ label }}_max_next ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 {% if (n + 127) // 128 != 3 %}; BLT.S LR4 LR9 {{ label }}_max_next{% endif %} ;;
 {{ label }}_max_tail:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
 {{ label }}_max_ready:
