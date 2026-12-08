@@ -1,177 +1,143 @@
 [kernel]
-op = "conv2d__binary_add_none_builtin"
-formats = ["e1"]
+op = "conv2d_builtin"
+formats = ["e1", "e2"]
 
-[params.s0_bias]
-type = "bool"
-default = true
-[params.s0_cin]
-type = "int"
-min = 1
-max = 256
-default = 128
-[params.s0_cout]
-type = "int"
-min = 1
-max = 512
-default = 256
-[params.s0_h]
-type = "int"
-min = 1
-max = 56
-default = 28
-[params.s0_w]
-type = "int"
-min = 1
-max = 56
-default = 28
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 1605632
-default = 50176
-[params.s0_kh]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s0_kw]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s0_groups]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s0_padding]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s0_stride]
-type = "int"
-min = 1
-max = 2
-default = 2
-[params.in0_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 256
-default = 128
-[params.in0_d2]
-type = "int"
-min = 1
-max = 56
-default = 28
-[params.in0_d3]
-type = "int"
-min = 1
-max = 56
-default = 28
-[params.out0_d1]
-type = "int"
-min = 1
-max = 512
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 512
-default = 256
-[params.in1_d2]
-type = "int"
-min = 1
-max = 56
-default = 14
-[params.in1_d3]
-type = "int"
-min = 1
-max = 56
-default = 14
-[params.out0_d2]
-type = "int"
-min = 1
-max = 56
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
-max = 56
-default = 14
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
+[params.bias]
+type = "bool"
+choices = [true]
+default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
+[params.cin]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.cout]
+type = "int"
+min = 1
+max = 512
+default = 32
+[params.kh]
+type = "int"
+choices = [3]
+default = 3
+[params.kw]
+type = "int"
+choices = [3]
+default = 3
+[params.padding]
+type = "int"
+choices = [1]
+default = 1
+[params.stride]
+type = "int"
+choices = [1]
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.w]
+type = "int"
+min = 1
+max = 256
+default = 64
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 256
+default = 64
 
 [derived]
-blocks = "ceil(out0_d1 / 128)"
-pack = "128 // in0_d3"
-plane = "ceil(in0_d2 / pack)"
-count = "max(0, in0_d1 - 2)"
+candidate = "max(1, 128 // in0_d3)"
+pack = "1 + (candidate - 1) * (1 - min(1, in0_d2 % candidate))"
+chunks = "ceil(in0_d3 / 128)"
+tiles = "in0_d2 // pack * chunks"
+input_size = "cin * tiles"
+dense = "min(1, pack * in0_d3 // 128) * min(1, pack - 1) * (1 - min(1, in0_d3 % 16))"
+taps = "(9 + 6 * min(1, chunks - 1) * (1 - dense)) * cin"
+direct = "(1 - min(1, pack - 1 + chunks - 1)) * (1 - min(1, max(0, cin - 126)))"
+weight_parts = "2 - dense"
+packed_fast = "min(1, pack - 1) * (1 - dense)"
+weight_base = "cout * (2 + (1 - direct - packed_fast) * weight_parts * ceil(taps / 128) + (direct + packed_fast) * 2 * ceil(cin / 14))"
+weight_size = "weight_base * (1 + direct)"
 full = "ds(128)"
-tail = "ds(out0_d1 - (blocks - 1) * 128)"
-ends = "halves((out0_d3 - 1) * s0_stride, (out0_d2 - 1) * s0_stride)"
-pixels = "out0_d2 * out0_d3"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+scratch_rows = "(1 - direct) * (taps + 6 * cin * min(1, pack - 1) * (1 - dense) + min(1, pack - 1) * (1 - dense)) + direct * 3 * cin"
+input_rows = "input_size - direct * (tiles + 1)"
+weight_rows = "weight_base - direct"
+parts = "direct * 296 + (1 - direct) * (weight_parts + min(1, pack - 1) * (1 - dense) * (cin - 1 - weight_parts))"
+panels = "(1 - direct - packed_fast) * (taps // 128) + direct * (tiles - 1) + packed_fast * max(0, cin // 14 - 1)"
 
 [inputs.in0]
-shape = ["in0_d1 * plane", 128]
-range = [-2, 2]
-
-[inputs.in1]
-shape = ["pixels * blocks", 128]
-range = [-2, 2]
-
-[inputs.weights]
-shape = ["blocks * (in0_d1 + 1)", 128]
+shape = ["input_size", 128]
 range = [-1, 1]
-
+[inputs.weights]
+shape = ["weight_size", 128]
+range = [-1, 1]
+[inputs.masks]
+shape = ["1 + chunks * (taps // cin + 6 * min(1, pack - 1) * (1 - dense))", 128]
+range = [0, 1]
+[scratch.patches]
+shape = ["scratch_rows", 128]
 [outputs.out0]
-shape = ["pixels * blocks", 128]
+shape = ["cout * tiles", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-weights = "CR8"
-blocks = "CR9"
-pack = "CR10"
-plane = "CR11"
-count = "CR12"
-full = "CR13"
-tail = "CR14"
-ends = "CR15"
+out0 = "CR3"
+weights = "CR4"
+masks = "CR5"
+patches = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+tiles = "CR11"
+input_rows = "CR12"
+weight_rows = "CR13"
+parts = "CR14"
+panels = "CR15"
 
 [cases.default]
