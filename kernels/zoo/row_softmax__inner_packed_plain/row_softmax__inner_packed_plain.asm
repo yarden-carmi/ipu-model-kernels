@@ -85,7 +85,7 @@ batch_sum:
        read lands in unused scratch (at most slot 16). #}
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
-{% elif n == 256 and in0_d2 % 32 == 0 %}
+{% elif n == 256 and in0_d2 % 4 == 0 %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
 batch256:
 {{ lut(cr.lut_exp2) }}
@@ -167,8 +167,12 @@ max_dispatch:
     SET LR11 LR9 ; BLT.S LR10 LR12 max_lane ;;
     INC.MODP2 LR11 CR0 4 ;;
     BNE LR11 CR0 max_lane ;;
+max_vector:
     MULT.RC.VE LR9 CR1 0 LR0 {{ cr.scratch_qf }}.H {{ q }} ; AGG.MAX LR0 {{ cr.scratch_qf }}.H ; BEQ LR10 LR12 max_done ;;
-    INC LR9 16 ; DEC LR10 16 ; B max_check_boundary ;;
+    INC LR9 16 ; DEC LR10 16 ;;
+    BEQ LR9 LR13 max_reload ;;
+    BLT.S LR10 LR12 max_lane ;;
+    B max_vector ;;
 max_lane:
     MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
 max_step:
@@ -319,7 +323,7 @@ norm_tail:
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
     SET LR7 LR4 ;;
-    INC.MODP2 LR7 CR0 5 ;;
+    INC.MODP2 LR7 CR0 2 ;;
     BNE LR7 CR0 packed_group_done ;;
     BEQ LR2 CR0 packed_group_done ;;
     INC LR1 1 ; SET LR2 CR0 ;;
@@ -328,8 +332,8 @@ packed_group_done:
     BEQ LR2 CR0 head_end ;;
     INC LR1 1 ;;
 head_end:
-{% if in0_d2 % 32 %}
-    INC LR1 {{ ((32 * in0_d3 + 127) // 128) - (((in0_d2 % 32) * in0_d3 + 127) // 128) }} ;;
+{% if in0_d2 % 4 %}
+    INC LR1 {{ ((4 * in0_d3 + 127) // 128) - (((in0_d2 % 4) * in0_d3 + 127) // 128) }} ;;
 {% endif %}
     BLT.S LR1 {{ cr.M }} head ;;
 {% endif %}
