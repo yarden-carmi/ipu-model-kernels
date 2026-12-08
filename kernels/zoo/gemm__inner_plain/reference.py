@@ -58,6 +58,10 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Fold the channel scale into both affine terms, then pack high and residual planes."""
     k, n = int(params["k"]), int(params["n"])
+    w = module.weight.detach().reshape(n, k)
+    b = module.bias.detach().reshape(n) if params["bias"] and module.bias is not None else w.new_zeros(n)
+    weights = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((b[:, None, None].expand(n, 1, 128), weights), dim=1).reshape(-1, 128).float().contiguous()}
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
         w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]

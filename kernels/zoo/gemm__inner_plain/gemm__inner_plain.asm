@@ -1,6 +1,44 @@
 {% set nchunks = (k + 127) // 128 %}
 {% set precise = in0_d0 == 1 and k == 1536 and m == 257 %}
-{% if in0_d0 > 1 %}
+{% if in0_d0 <= 128 and in0_d1 <= 256 and nchunks <= 32 %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR9 {{ cr.tiles }} ;;
+    DEC LR5 1 ; SET LR13 CR0 ; SET LR1 CR0 ;;
+    INC LR1 128 ;;
+packed_feature:
+    LD.MULT R1 LR13 {{ cr.w }} ; SET LR8 {{ cr.rows }} ; SET LR10 {{ cr.full_end }} ;;
+    INC LR13 1 ;;
+    SET LR11 CR0 ; SET LR12 CR0 ; SET LR7 {{ cr.split }} ;;
+    SET LR3 CR0 ; SET LR15 LR1 ;;
+    DEC LR3 1 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+packed_element:
+    SET LR4 LR13 ; SET LR6 LR12 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+{% for j in range(nchunks) %}
+    LD.MULT R0 LR4 {{ cr.w }} ; INC LR6 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR4 1{% if loop.first %} ; INC LR3 1{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %} ;;
+{% endfor %}
+    ADD LR12 LR12 {{ cr.end }} ; DEC LR7 1 ; DEC LR8 1 ; BNE LR7 CR1 packed_batch_ok ;;
+    ADD LR11 LR11 {{ cr.chunks }} ; SET LR7 {{ cr.split }} ;;
+    SET LR12 LR11 ;;
+packed_batch_ok:
+    DEC LR15 1 ; BEQ LR15 CR1 packed_full ;;
+    BEQ LR8 CR0 packed_tail ;;
+    B packed_element ;;
+packed_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR10 1 ; BEQ LR8 CR0 packed_pad ;;
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR3 CR0 ; SET LR15 LR1 ;;
+    DEC LR3 1 ; B packed_element ;;
+packed_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR10 1 ;;
+packed_pad:
+    BEQ LR10 CR0 packed_next ;;
+packed_zero:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR10 1 ; BNE LR10 CR1 packed_zero ;;
+packed_next:
+    SET LR13 LR4 ; DEC LR9 1 ; BNE LR9 CR1 packed_feature ;;
+    HALT ;;
+{% elif in0_d0 > 1 %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
     SET LR12 CR0 ; SET LR14 {{ cr.rows }} ; SET LR13 {{ cr.split }} ;;
     DEC LR5 1 ;;
