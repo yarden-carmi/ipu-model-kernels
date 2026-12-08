@@ -49,26 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 750, 512], [384000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 750, 512], [384000, 512, 1], 0), 0.125)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 750, 512])}
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and transposed weights into output-channel tiles."""
-    k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    w = source.detach().double()
-    if w.shape != (n, k):
-        w = w.reshape(k, n).T
+    n, k = int(params["n"]), int(params["k"])
+    weight = getattr(module, "op0_weight", getattr(module, "weight", None)).detach().double().reshape(n, k)
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    if k == 512 and int(params["m"]) == 750 and n == 512:
-        w = w * 0.125
-        b = b * 0.125
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float().contiguous()}
+    bias = bias.detach().double().reshape(n) if bias is not None and params["bias"] else weight.new_zeros(n)
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    chunks = (k + 127) // 128
+    padded = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    rows = torch.cat((bias[:, None, None].expand(n, 1, 128), padded), dim=1)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    local = torch.frexp(rows.abs())[1]
+    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
+    coarse = torch.round(rows / step) * step
+    return {"w": torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128).float()}

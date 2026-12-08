@@ -1,72 +1,82 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
+max = 65536
+default = 128
+[params.m]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 
 [derived]
-chunks = "ceil(k / 128)"
-tiles = "ceil(n / 128)"
-rows = "m"
-width = "127"
-last = "(k - 1) % 128"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+mask = "ds(out0_d3)"
+rows = "in0_d0 * in0_d2"
+channels = "n"
+reduction = "k"
+coeffstride = "2 * (1 + ceil(k / 128))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["n * coeffstride", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d1", 128]
 
 [abi]
 in0 = "CR2"
@@ -74,19 +84,11 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-chunks = "CR7"
-tiles = "CR8"
+full = "CR7"
+mask = "CR8"
 rows = "CR9"
-last = "CR10"
-width = "CR11"
-full = "CR12"
-tail = "CR13"
+channels = "CR10"
+reduction = "CR11"
+coeffstride = "CR12"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
