@@ -1,10 +1,11 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% macro taps(tile, ky) %}
-    SET LR4 LR3 ; SET LR7 CR0 ; {% if ky != 0 %}SET LR8 LR11 ;{% endif %} ;;
-    {% if ky == 0 %}DEC LR4 1 ;; BLT.S LR4 CR0 skip_{{tile}}_{{ky}} ;;{% endif %}
-    {% if ky == 2 %}INC LR4 1 ;; BGE.S LR4 {{cr.scan_height}} skip_{{tile}}_{{ky}} ;;{% endif %}
-    ADD LR1 LR4 LR4 ; LD.MULT R0 LR5 {{cr.weights}} ;;
+    # For boundary rows, prepare the address and weight alongside the bounds check.
+    {{'SUB LR4 LR3 CR1' if ky == 0 else ('ADD LR4 LR3 CR1' if ky == 2 else 'SET LR4 LR3')}} ; SET LR7 CR0 ; {% if ky != 0 %}SET LR8 LR11 ;{% endif %} ;;
+    {% if ky == 0 %}ADD LR1 LR4 LR4 ; LD.MULT R0 LR5 {{cr.weights}} ; BLT.S LR4 CR0 skip_{{tile}}_{{ky}} ;;{% endif %}
+    {% if ky == 2 %}ADD LR1 LR4 LR4 ; LD.MULT R0 LR5 {{cr.weights}} ; BGE.S LR4 {{cr.scan_height}} skip_{{tile}}_{{ky}} ;;{% endif %}
+    {% if ky == 1 %}ADD LR1 LR4 LR4 ; LD.MULT R0 LR5 {{cr.weights}} ;;{% endif %}
     ADD LR4 LR1 CR1 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; INC LR5 1 ;;
     LD.MULT.CYCLIC LR4 {{cr.in0}} LR11 ;;
     MULT.RC.VE {{'LR9' if tile == 0 else 'LR12'}} LR7 0 {{'LR10' if tile == 0 else 'LR0'}} {{full}} {{qi}} ; ACC.ADD ; LD.MULT R1 LR5 {{cr.weights}} ;;
@@ -32,9 +33,8 @@ row:
     MULT.EE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; LD.MULT R1 LR5 {{cr.weights}} ; INC LR5 1 ;;
     MULT.EE LR11 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR5 1 ; SET LR8 LR11 ;;
 {% for ky in range(3) %}{{taps(tile,ky)}}{% endfor %}
-    ACTIVATE.QUANTIZE {{act_out0}} {{cr.scan_tail ~ '.L' if tile else full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; DEC LR5 8 {% if tile == 1 %}; INC LR3 1{% endif %} ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.scan_tail ~ '.L' if tile else full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; DEC LR5 8 {% if tile == 1 %}; INC LR3 1 ; BLT.S LR3 {{cr.scan_end}} row{% endif %} ;;
 {% endfor %}
-    BLT.S LR3 {{cr.scan_height}} row ;;
     INC LR5 8 ; DEC LR14 1 ;;
     BLT.S CR0 LR14 channel ;;
     HALT ;;
