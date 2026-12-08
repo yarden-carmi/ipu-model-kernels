@@ -73,13 +73,9 @@ max = 16384
 default = 256
 
 [derived]
-rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
-chunks = "out0_d2 // 128"
-blocks = "in1_d1 // 128"
-tile_last = "127 + 312 * 65536"
-chunkstep = "128 * blocks"
-batchjump = "(in1_d2 - 1) * blocks"
-half_tile_out = "64 * chunks"
+rows = "out0_d2 * (out0_d1 // 64) * ceil(out0_d0 * 64 / 128)"
+penultimate = "rows - 2"
+active = "ds(min(out0_d0 * 64, 128))"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -89,8 +85,6 @@ shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-[scratch.tile]
-shape = [256, 128]
 
 [abi]
 in0 = "CR2"
@@ -99,13 +93,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-tile = "CR9"
-chunks = "CR11"
-blocks = "CR10"
-chunkstep = "CR12"
-batchjump = "CR13"
-tile_last = "CR14"
-half_tile_out = "LR8"
+penultimate = "CR8"
+active = "CR9"
 
 [cases.default]
