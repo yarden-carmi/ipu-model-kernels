@@ -91,7 +91,7 @@ horiz_y:
     MULT.RC.VE LR0 {{ cr.w1 }} 0 LR14 {{ full }} {{ qmid }} ; ACC.ADD ; INC.MODP2 LR3 LR6 9 ; INC.MODP2 LR5 LR6 9 ;;
     MULT.RC.VE LR1 {{ cr.w3 }} 0 LR14 {{ full }} {{ qmid }} ; ACC.ADD ; INC.MODP2 LR0 LR6 9 ;;
     MULT.RC.VE LR4 {{ cr.w3 }} 0 LR14 {{ full }} {{ qmid }} ; ACC.ADD ; INC LR8 1 ; INC.MODP2 LR1 LR6 9 ; INC LR10 1 ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8
+    ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_out0 }}.L {{ cr.tiles }} LR8
     {% if prefetch %}; BLT.S LR10 LR11 vert_y{% endif %} ;;
 {% endmacro %}
     SET LR7 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
@@ -109,4 +109,28 @@ vert_y:
     {{ vertical(true) }}
     {{ vertical(false) }}
     INC LR13 1 ; BLT.S LR13 LR15 vert_channel ;;
+    {# Repack pairs of 64-lane rows into groups of nine rows. #}
+    SET LR7 CR0 ; SET LR8 CR0 ; SET LR13 CR0 ;;
+    DEC LR8 1 ;;
+repack_channel:
+{% for group in range((oh + 8) // 9) %}
+{% set count = [9, oh - group * 9] | min %}
+{% for pair in range((count + 1) // 2) %}
+    SET LR4 LR7 ; SET LR0 CR0 ;;
+    INC LR4 {{ (group * 9 + pair * 2) // 2 }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.tiles }} LR0 ; SET LR1 CR0 ;;
+{% if group % 2 and pair * 2 + 1 < count %}
+    INC LR4 1 ; INC LR1 128 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.tiles }} LR1 ;;
+{% endif %}
+    SET LR2 CR0 ;;
+    INC LR2 {{ ((group * 9) % 2) * 64 }} ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ full }} {{ qmid }} ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (half if pair * 2 + 1 >= count else full) }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ;;
+{% endfor %}
+{% for pad in range(5 - (count + 1) // 2) %}
+    MULT.RC.VE LR0 CR0 0 LR0 {{ full }} {{ qmid }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ;;
+{% endfor %}
+{% endfor %}
+    INC LR7 {{ oh // 2 }} ; INC LR13 1 ; BLT.S LR13 LR15 repack_channel ;;
     HALT ;;

@@ -56,10 +56,10 @@ default = 64
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(out0_d3 * 9 / 128)", 128]
 
 [scratch.tiles]
-shape = ["in0_d1 * in0_d2 * in0_d3 / 128", 128]
+shape = ["in0_d1 * in0_d2", 128]
 [scratch.sparse]
 shape = ["in0_d1 * in0_d2", 128]
 [scratch.horizontal]
