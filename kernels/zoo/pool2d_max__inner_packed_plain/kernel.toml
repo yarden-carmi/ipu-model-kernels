@@ -87,16 +87,15 @@ shape = ["out0_d0", "out0_d1", "out0_d3", 128]
 [scratch.pooled]
 shape = ["out0_d2", 128]
 [scratch.tiles]
-shape = [4, 128]
+shape = [32, 128]
+[scratch.merge]
+shape = [32, 128]
 [derived]
 ds = "ds(128, 1, 1, 2) + 65536 * ds(in0_d3)"
 outds = "ds(out0_d2)"
 rows = "in0_d0 * in0_d1 - 1 + 65536 * (out0_d2 - 2)"
-limits = "out0_d2 - 1 + 65536 * ((out0_d3 // 8 - 1) * 16)"
-seq_lo = "2 * 256 + 4 * 65536 + 6 * 16777216"
-seq_hi = "8 + 10 * 256 + 12 * 65536 + 14 * 16777216"
-dst_lo = "256 + 32 * 65536 + 33 * 16777216"
-dst_hi = "64 + 65 * 256 + 96 * 65536 + 97 * 16777216"
+limits = "out0_d2 - 1"
+passes = "((out0_d2 - 1) // 4 - 1) + 65536 * ((out0_d2 - 1) // 16 - 1)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -105,11 +104,9 @@ pooled = "CR5"
 outds = "CR6"
 rows = "CR7"
 tiles = "CR8"
-seq_lo = "CR9"
-seq_hi = "CR10"
+merge = "CR9"
+passes = "CR10"
 limits = "CR11"
-dst_lo = "CR12"
-dst_hi = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
