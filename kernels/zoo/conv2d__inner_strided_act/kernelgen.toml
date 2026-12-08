@@ -4,14 +4,15 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
 
 [view.in0]
 kind = "other"
 
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
 
-[format.masks]
-format = "e1"
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]

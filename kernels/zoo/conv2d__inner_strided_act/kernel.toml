@@ -24,12 +24,13 @@ choices = [1]
 default = 1
 [params.h]
 type = "int"
-min = 1
+min = 2
 max = 224
-default = 28
+default = 224
 [params.w]
 type = "int"
-choices = [224]
+min = 1
+max = 224
 default = 224
 [params.kh]
 type = "int"
@@ -57,12 +58,13 @@ choices = [1]
 default = 1
 [params.in0_d2]
 type = "int"
-min = 1
+min = 2
 max = 224
-default = 28
+default = 224
 [params.in0_d3]
 type = "int"
-choices = [224]
+min = 129
+max = 224
 default = 224
 [params.out0_d0]
 type = "int"
@@ -75,26 +77,22 @@ max = 128
 default = 16
 [params.out0_d2]
 type = "int"
-min = 1
+min = 2
 max = 224
-default = 28
+default = 224
 [params.out0_d3]
 type = "int"
-choices = [224]
+min = 129
+max = 224
 default = 224
 
 [derived]
-ci = "cin // groups"
-co = "cout // groups"
-panels = "ceil(ci / (128 // kw))"
-scan_weights = "cout * (2 + (2 + (stride - 1)) * kh * panels) + 1"
-scan_rows = "in0_d2 * ceil(in0_d3 / 128)"
-scan_group = "ci * scan_rows"
-scan_tail = "ds((out0_d3 - 1) % 128 + 1)"
-scan_width = "in0_d3"
-scan_height = "in0_d2"
-scan_end = "out0_d2 - 1"
-scan_scratch_q = "360 + 65536 * ds(64)"
+masklast = "ds(in0_d3 - 129)"
+masktail = "ds(in0_d3 - 128)"
+heightlast = "in0_d2 - 1"
+middlelast = "in0_d2 - 2"
+channellast = "cout - 1"
+one = "ds(1)"
 spatial = "max(0, 1 - max(0, 129 - in0_d3) - in0_d3 % 8 - max(in0_d3 - 2 * out0_d3, 2 * out0_d3 - in0_d3) - (2 - stride) - (groups - 1) - max(0, cin - 3) - max(0, cout - 32) - max(0, 2 - kw))"
 tiles = "in0_d3 // 8"
 plane = "tiles + 2"
@@ -107,13 +105,12 @@ vyend = "(out0_d2 - 1) * stride - padding"
 fast = "0"
 ib = "ceil(in0_d1 / 128)"
 ob = "ceil(out0_d1 / 128)"
-precise = "max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
-compact = "(1 - precise) * max(0, 1 - (stride - 1) - max(padding - 1, 1 - padding) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(0, in0_d3 - 128) - max(0, 128 - in0_d1)) * (1 + 2 * max(0, 1 - max(0, in0_d3 - 64)))"
+compact = "max(0, 1 - (stride - 1) - max(padding - 1, 1 - padding) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(0, in0_d3 - 128) - max(0, 128 - in0_d1)) * (1 + 2 * max(0, 1 - max(0, in0_d3 - 64)))"
 packed = "max(0, compact - 2) * max(0, 1 - max(0, out0_d1 - 128) - max(0, in0_d3 - 61) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
 pc = "ceil(in0_d1 / 3) * 3"
 dot = "packed * max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32))"
 wr = "1 + (1 - vec - spatial) * (ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 + spatial * (2 + 2 * kh * kw * cin)"
-full = "ds(128)"
+full = "ds(128) + 65536 * (spatial * 360 + vec * 72 + (1 - vec - spatial) * ((packed - dot) * ds(max(1, min(32, in0_d3 - 29)), 4, 3) + dot * ds(min(32, in0_d3), 4, 4)))"
 tail = "(1 - dot) * (ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)) + dot * 30 + vec * 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
 v9 = "in0_d2 + (vec + spatial) * 65536 * vyend"
 v10 = "(1 - vec) * in0_d3 + vec * (cout + 65536 * 72) + spatial * 65536 * (tiles - 1)"
@@ -131,15 +128,12 @@ middle = "10 * cout"
 shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["scan_weights", 128]
+shape = ["2 * cout", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["ceil(out0_d3 / 128)", 128]
-range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.staged]
-shape = ["max(1, (stride - 1) * 10)", 128]
+shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 1), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
 
 [abi]
 in0 = "CR2"
@@ -148,13 +142,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-scan_tail = "CR8"
-scan_rows = "CR9"
-scan_group = "CR10"
-scan_height = "CR11"
-masks = "CR12"
-scan_end = "CR13"
-scan_scratch_q = "CR14"
+tail = "CR8"
 staged = "CR15"
+masklast = "CR9"
+masktail = "CR10"
+heightlast = "CR11"
+channellast = "CR12"
+one = "CR13"
+middlelast = "CR14"
 
 [cases.default]
