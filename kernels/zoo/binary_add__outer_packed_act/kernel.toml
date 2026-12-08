@@ -54,8 +54,8 @@ store_start = "CR11"
 store_mask = "CR14"
 mask_second = "CR8"
 mask_tail = "CR9"
-mask_tail_second = "CR12"
 groups = "CR15"
 planes = "CR13"
+mask_tail_second = "CR12"
 
 [cases.default]

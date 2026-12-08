@@ -13,18 +13,16 @@ plane:
 {% else %}
     SET LR7 CR0 ;;
 group:
+    INC LR7 1 ;;
 {% if out0_d3 % 4 %}
-    INC LR7 1 ;;
     BEQ LR7 {{ cr.groups }} tail ;;
-{% else %}
-    INC LR7 1 ;;
 {% endif %}
 {% for i in range((out0_d2 * 4 + 127) // 128) %}
     {{ row(cr.store_mask if i == 0 else cr.mask_second) }}
 {% endfor %}
     BLT.S LR7 {{ cr.groups }} group ;;
 {% if out0_d3 % 4 %}
-    BEQ CR0 CR0 next_plane ;;
+    B next_plane ;;
 tail:
 {% for i in range((out0_d2 * 4 + 127) // 128) %}
     {{ row(cr.mask_tail if i == 0 else cr.mask_tail_second) }}
