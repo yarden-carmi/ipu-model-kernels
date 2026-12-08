@@ -51,8 +51,8 @@ s{{ stage }}:
 {% endfor %}
 {% endfor %}
 {% endfor %}
-{% elif stage in [2,3,4] and n == 50 %}
-{% set active = {2:13, 3:7, 4:4}[stage] %}
+{% elif (stage in [2,3,4] and n == 50) or (stage in [2,3,4,5] and n == 64) %}
+{% set active = (n + 2 ** stage - 1) // (2 ** stage) %}
 {% set groups = 2 ** (stage - 1) %}
 {% set halfgroup = 64 // groups %}
 {% for group in range(groups) %}
@@ -64,11 +64,15 @@ s{{ stage }}_active_{{ group }}:
     MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR8 s{{ stage }}_active_{{ group }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
+{% if n == 64 and stage < 5 %}
+    INC LR9 {{ halfgroup-active }} ; INC LR10 {{ halfgroup-active }} ;;
+{% else %}
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
     INC LR8 {{ halfgroup-active }} ; SET LR11 CR1 ;;
 s{{ stage }}_zero_{{ group }}:
     ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
     ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 1 ; BLT.S LR11 LR8 s{{ stage }}_zero_{{ group }} ;;
+{% endif %}
 {% if not loop.last %}
     INC LR4 {{ 2*(halfgroup-active)-2 }} ;;
     LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
@@ -82,7 +86,7 @@ s{{ stage }}_zero_{{ group }}:
 {% endfor %}
 {% endfor %}
 {% endif %}
-{% if stage == 1 and n < 128 and n % 2 == 0 %}
+{% if stage == 1 and n < 128 and n % 2 == 0 and n != 64 %}
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ;;
 s1_zero:
     ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
