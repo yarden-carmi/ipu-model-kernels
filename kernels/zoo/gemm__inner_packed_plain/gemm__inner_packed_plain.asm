@@ -1,8 +1,8 @@
 {% macro mac(first=false) %}MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% endmacro %}
 {% macro next_input() %}LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.channel_step }}{% endmacro %}
 {% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR13 1{% endmacro %}
-{% set bs = 4 if k > 144 else 3 %}
-{% set interleave = false %}
+{% set bs = 1 if in0_d3 >= 16 else 2 %}
+{% set interleave = in0_d3 < 16 and k % bs == 0 %}
     SET LR0 CR0 ; SET LR1 {{ cr.batches }} ; SET LR2 CR0 ;;
     SET LR10 CR0 ; SET LR5 CR0 ;;
     DEC LR5 1 ; DEC LR10 1 ; SET LR8 CR0 ;;
@@ -11,13 +11,12 @@ batch:
     SET LR6 {{ cr.channels }} ; SET LR7 LR5 ;;
 channel:
     SET LR11 {{ cr.width }} ; SET LR13 CR0 ; SET LR15 LR7 ;;
-{% if bias %}
-    LD.MULT.CYCLIC LR15 {{ cr.w }} LR8 ; INC LR15 1 ;;
-{% endif %}
 spatial:
     SET LR7 LR15 ; ADD LR4 LR2 LR13 ; SET LR12 {{ cr.reduction }} ;;
 {% if bias %}
-    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if interleave %}; SET LR9 LR4{% endif %} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.w }} LR8 ; INC LR7 1 ;;
+    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR8 ; INC LR7 1 ;;
+    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if interleave %}; SET LR9 LR4{% endif %} ;;
 {% else %}
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if interleave %}; SET LR9 LR4{% endif %} ;;
 {% endif %}
@@ -36,7 +35,7 @@ block:
 {% endif %}
     {{ block((k-1)%bs+1, first=not bias and k <= bs, final=true) }}
 {% if not bias %}
-    INC LR7 1 ;;
+    INC LR7 2 ;;
 {% endif %}
 {% set group_rows = (3 * out0_d3 + 127) // 128 %}
 {% set valid_rows = (((out0_d2 - 1) % 3 + 1) * out0_d3 + 127) // 128 %}
