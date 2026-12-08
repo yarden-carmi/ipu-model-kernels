@@ -213,7 +213,7 @@ def _old_fold(module, **params):
     result = result.reshape(-1, 128)
     return {'weights': torch.cat((result.new_zeros(1, 128), result))}
 
-def fold(module, **params):
+def _previous_fold(module, **params):
     if hasattr(module, 'weight'):
         weight = module.weight
         bias = module.bias if params['bias'] else weight.new_zeros(weight.shape[0])
@@ -273,3 +273,7 @@ def fold(module, **params):
     if not depthwise:
         result = torch.cat((result, result.new_zeros((1, 128))))
     return {'weights': result}
+
+
+def fold(module, **params):
+    return {'weights': _legacy_fold(module, **params)['weights'][:-1]}

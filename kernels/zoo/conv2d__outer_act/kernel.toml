@@ -93,6 +93,17 @@ max = 224
 default = 14
 
 [derived]
+ih = "ceil(in0_d2 / 128)"
+weight_rows = "ceil(out0_d1 / 128) * 2 * (1 + kh * kw * in0_d1)"
+vector_mask = "ds(128)"
+tail_mask = "ds((out0_d1 - 1) % 128 + 1)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+filter = "kw + 65536 * kh"
+skip = "2 * in0_d1 * (1 + 65536 * kw)"
+ends = "(out0_d3 * stride - padding) % 65536 + 65536 * ((out0_d2 * stride - padding) % 65536)"
+channels = "in0_d1"
+plane = "in0_d3 * ih"
+blocks = "ceil(out0_d1 / 128)"
 fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
 ib = "ceil(in0_d1 / 128)"
 interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
@@ -114,34 +125,27 @@ middle_left = "7 * cout * (1 + interleaved)"
 middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d1", "in0_d3", "ih", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d2", "out0_d3", "ob", 128]
-[scratch.staged]
-shape = ["fast * in0_d2 * in0_d3 + (1 - fast)", 128]
-
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-v9 = "CR9"
-v10 = "CR10"
-v11 = "CR11"
-v12 = "CR12"
-v13 = "CR13"
-offsets = "CR14"
-staged = "CR15"
-top_middle = "LR9"
-top_right = "LR10"
-middle_left = "LR13"
-middle = "LR14"
+vector_mask = "CR7"
+tail_mask = "CR8"
+input_hw = "CR9"
+filter = "CR10"
+skip = "CR11"
+ends = "CR12"
+channels = "CR13"
+plane = "CR14"
+blocks = "CR15"
 
 [cases.default]
