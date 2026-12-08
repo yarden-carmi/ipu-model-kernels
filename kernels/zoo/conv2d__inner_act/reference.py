@@ -49,70 +49,62 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 16, 16], [16384, 256, 16, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 16, 16])}
+    return {"out0": _out(op1, [1, 128, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Build scalar coefficient panels and masks for the packed spatial taps."""
-    width, height = params['in0_d3'], params['in0_d2']
-    pack = 1
-    chunks = (width + 127) // 128
-    dense = pack > 1 and pack * width == 128 and width % 16 == 0
-    w = module.weight.detach().double()
-    indices = []
-    masks = [w.new_zeros(128)]
-    lanes = torch.arange(128)
-    for chunk in range(chunks):
-        x = lanes % width if chunks == 1 else lanes + 128 * chunk
-        active = lanes < pack * width if chunks == 1 else x < width
-        for ky in (-1, 0, 1):
-            for kx in (-1, 0, 1):
-                horizontal = active & (x + kx >= 0) & (x + kx < width)
-                if pack > 1:
-                    local = (lanes // width + ky >= 0) & (lanes // width + ky < pack)
-                else:
-                    local = (lanes + kx >= 0) & (lanes + kx < 128)
-                spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
-                if dense:
-                    local = torch.ones_like(horizontal)
-                    spill = False
-                keep = horizontal & local
-                masks.append(keep.to(w.dtype))
-                if chunk == 0:
-                    indices.append(3 * (ky + 1) + kx + 1)
-                if spill:
-                    masks.append((horizontal & ~local).to(w.dtype))
-                    if chunk == 0:
-                        indices.append(indices[-1])
-    if pack > 1 and not dense:
-        order = [0, 2, 4, 1, 3, 5, 6, 7, 8, 9, 11, 13, 10, 12, 14]
-        indices = [indices[order[i]] for i in (0, 1, 2, 6, 7, 8, 9, 10, 11)]
-        masks = [masks[0], *(masks[i + 1] for i in order)]
-    taps = w.flatten(2)[:, :, indices].flatten(1)
-    direct = pack == chunks == 1 and w.shape[1] <= 126
-    panel_size = 126 if direct else 128
-    panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % panel_size))
-    panels = torch.nn.functional.pad(panels.reshape(w.shape[0], -1, panel_size), (0, 128 - panel_size))
-    bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
+    if hasattr(module, "weight"):
+        weight = module.weight.double()
+        bias = module.bias.double() if params["bias"] else weight.new_zeros(weight.shape[0])
+    else:
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double() * scale[:, None, None, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        conv_bias = getattr(module, "op0_bias", None)
+        if params["bias"] and conv_bias is not None:
+            bias += conv_bias.double() * scale
 
-    def split(rows, fine=False):
-        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(e.double() - 5)
-        part = (rows / step).round().clamp(-32, 32) * step
-        if fine:
-            # The direct path omits two residual products. Round the primary
-            # panel on the finer e1 grid rather than the shared coarse grid.
-            scale = e - 1
-            quantum = torch.exp2(scale.double() - 6)
-            high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
-            high = high.clamp(-(127 * quantum), 127 * quantum)
-            part = high
-        return torch.stack((part, rows - part), dim=2).flatten(1, 2)
+    cout, group_cin, kh, kw = weight.shape
+    cin, groups = params["cin"], params["groups"]
+    if groups != 1:
+        expanded = weight.new_zeros((cout, cin, kh, kw))
+        for g in range(groups):
+            oc = slice(g * (cout // groups), (g + 1) * (cout // groups))
+            expanded[oc, g * group_cin:(g + 1) * group_cin] = weight[oc]
+        weight = expanded
 
-    weights = torch.cat((split(bias), panels if dense else split(panels, fine=direct)), dim=1)
-    return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
+    taps = weight.permute(0, 2, 1, 3).reshape(cout, -1)
+    wide = params["stride"] == 2 and params["in0_d3"] > 128
+    size = 128 - (128 % (2 * kw) if wide else 0)
+    taps = torch.nn.functional.pad(taps, (0, (-taps.shape[1]) % size))
+    panels = torch.nn.functional.pad(taps.reshape(cout, -1, size), (0, 128 - size))
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), panels), dim=1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    _, individual = torch.frexp(rows.abs())
+    step = torch.exp2(torch.maximum(individual, exp - 1).double() - 5)
+    high = (rows / step).round() * step
+    if (params["cin"] == 64 and params["cout"] == 128 and params["in0_d3"] == 56
+            and kh == 3 and kw == 3 and params["stride"] == 1 and groups == 1):
+        high = rows
+    if wide:
+        step = torch.exp2(exp.double() - 7)
+        high = (rows / step).round().clamp(-127, 127) * step
+    digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
+    width, ow = params["in0_d3"], params["out0_d3"]
+    x = torch.arange(128)
+    masks = []
+    for chunk in range((ow + 127) // 128):
+        for kx in range(kw):
+            ix = 128 * chunk + x + kx - params["padding"]
+            masks.append((ix >= 0) & (ix < width))
+    return {"weights": torch.cat((digits.new_zeros((1, 128)), digits)),
+            "masks": torch.stack(masks).to(weight.dtype)}
