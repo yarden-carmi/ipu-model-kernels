@@ -79,7 +79,7 @@ batch_partial_batch:
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
 {{ lut(cr.lut_exp2, open=true) }}
     SET LR3 CR0 ; SET LR1 CR1 ; SET LR0 CR0 ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR12 LR2 ; DEC LR3 1 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1 ; DEC LR3 1 ;;
 {% macro batch_partial_exp(next_row) %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R1 LR12 {{ cr.in0 }} ; INC LR12 1 ;;
     MULT.VE LR13 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
@@ -89,7 +89,7 @@ batch_partial_batch:
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST {% if loop.first %}; LD.MULT R1 LR1 {{ cr.tmp }}{% endif %} ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
-    MULT.RC.VE LR13 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 ; INC LR3 1 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% elif not loop.last %}; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in0 }}{% elif next_row %}; LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR12 LR2{% endif %} ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 ; INC LR3 1 {% if loop.first %}; LD.MULT R0 LR12 {{ cr.in0 }}{% elif not loop.last %}; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in0 }}{% elif next_row %}; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR12 LR2 CR1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {% for i in range(7) %}{{ batch_partial_exp(not loop.last) }}{% endfor %}
@@ -145,16 +145,8 @@ generic_row:
 {{ lut(cr.lut_exp2, '; BEQ LR8 CR0 ' ~ label ~ '_exp_tail') }}
     SET LR9 CR0 ;;
     INC LR9 2 ;;
-    BNE LR8 LR9 generic_exp_check_three ;;
-{% for i in range(2) %}
-{{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', with_lut=false) }}
-{% endfor %}
-    B {{ label }}_exp_tail ;;
-generic_exp_check_three:
-    SET LR9 CR0 ;;
-    INC LR9 3 ;;
     BNE LR8 LR9 {{ label }}_exp_loop ;;
-{% for i in range(3) %}
+{% for i in range(2) %}
 {{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', with_lut=false) }}
 {% endfor %}
     B {{ label }}_exp_tail ;;
