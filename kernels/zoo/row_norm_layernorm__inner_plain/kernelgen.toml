@@ -10,11 +10,11 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[format.gamma]
-format = "e1"
-[format.beta]
-format = "e1"
 [format.crow]
-format = "e1"
+format = "e3"
 [format.epsilon]
-format = "e1"
+format = "e3"
+[format.gamma]
+format = "e3"
+[format.beta]
+format = "e3"
