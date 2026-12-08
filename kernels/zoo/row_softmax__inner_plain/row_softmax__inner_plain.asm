@@ -61,8 +61,7 @@ count_{{ slot }}:
     BEQ LR8 CR0 {{ label }}_tail ;;
 {{ label }}_full:
 {{ caller(full, false) }}
-    INC LR3 1 ;;
-    BLT.S LR3 LR8 {{ label }}_full ;;
+    INC LR3 1 ; BLT.S LR3 LR8 {{ label }}_full ;;
 {{ label }}_tail:
 {{ caller(tail, true) }}
 {% endmacro %}
@@ -83,8 +82,7 @@ row:
     BEQ LR3 LR8 max_tail ;;
 max_full:
 {{ maximum(full,false) }}
-    INC LR3 1 ;;
-    BLT.S LR3 LR8 max_full ;;
+    INC LR3 1 ; BLT.S LR3 LR8 max_full ;;
 max_tail:
 {{ maximum(tail,false) }}
     B max_ready ;;
