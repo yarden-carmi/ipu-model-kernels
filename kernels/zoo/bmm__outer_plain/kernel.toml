@@ -2,37 +2,37 @@
 op = "bmm"
 formats = ["e2"]
 [params]
-b = {type="int", min=1, default=16}
-k = {type="int", min=1, default=64}
-m = {type="int", min=1, default=64}
-n = {type="int", min=2, max=128, default=48}
-in0_d0 = {type="int", min=1, default=4}
-in0_d1 = {type="int", min=1, default=4}
-in0_d2 = {type="int", min=1, default=64}
-in0_d3 = {type="int", min=1, default=64}
-in1_d0 = {type="int", min=1, default=4}
-in1_d1 = {type="int", min=1, default=64}
-in1_d2 = {type="int", min=1, default=576}
-out0_d0 = {type="int", min=1, default=4}
-out0_d1 = {type="int", min=1, default=4}
-out0_d2 = {type="int", min=1, default=64}
-out0_d3 = {type="int", min=2, max=128, default=48}
+b = {type="int", min=1, default=8}
+k = {type="int", min=1, default=1500}
+m = {type="int", min=1, default=32}
+n = {type="int", min=1, default=64}
+in0_d0 = {type="int", min=1, default=1}
+in0_d1 = {type="int", min=1, default=8}
+in0_d2 = {type="int", min=1, default=32}
+in0_d3 = {type="int", min=1, default=1500}
+in1_d0 = {type="int", min=1, default=1}
+in1_d1 = {type="int", min=1, default=8}
+in1_d2 = {type="int", min=1, default=1500}
+in1_d3 = {type="int", min=1, default=64}
+out0_d0 = {type="int", min=1, default=1}
+out0_d1 = {type="int", min=1, default=8}
+out0_d2 = {type="int", min=1, default=32}
+out0_d3 = {type="int", min=1, default=64}
 [derived]
-chunks = "ceil(m/128)"
-first_col = "in1_d2-out0_d1*n"
-rhs_stride = "ceil(64*in1_d0/128)"
-rhs_start = "first_col*ceil(in1_d1/64)*rhs_stride"
-group_advance = "ceil(in1_d1/64)*rhs_stride"
-head_advance = "k*chunks"
-out_width = "ds(128)+65536*ds((m-1)%128+1)"
+mc = "ceil(in0_d2/128)"
+kc = "ceil(in1_d2/128)"
+width = "ds(128)"
+astep = "k*mc"
+bstep = "n*kc"
+ostep = "n*mc"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "chunks*128"]
+shape = ["in0_d0", "in0_d1", "in0_d3", "mc*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d2", "ceil(in1_d1/64)", "ceil(64*in1_d0/128)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "kc*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "chunks*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -41,12 +41,12 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 k = "CR8"
-chunks = "CR9"
-out_width = "CR10"
-rhs_stride = "CR11"
-group_advance = "CR12"
-head_advance = "CR13"
-rhs_start = "CR14"
-n = "CR15"
-in1_d0 = "LR15"
+n = "CR9"
+mc = "CR10"
+kc = "CR11"
+width = "CR12"
+astep = "CR13"
+bstep = "CR14"
+ostep = "CR15"
+b = "LR3"
 [cases.default]
