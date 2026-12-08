@@ -1,14 +1,13 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Keep one pixel per row so the affine result can be stored directly without staging or packing accumulator sums."
+
 [layout.in0]
 lanes = 2
-rows = [1, 0]
+rows = [0, 1]
 [view.in0]
-kind = "other"
+kind = "heads"
 [layout.out0]
-lanes = 1
-rows = [2, 0]
-[format.c1]
-format = "e1"
+lanes = 0
+rows = [1, 3, 2]
+pack = 64
