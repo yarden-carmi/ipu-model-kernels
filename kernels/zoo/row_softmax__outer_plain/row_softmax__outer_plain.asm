@@ -72,9 +72,16 @@ max_loop:
     DEC LR8 1 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ;;
+{% if n <= 32 %}
+{% for i in range(n) %}
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ;;
+    MULT.VE LR1 {{ cr.log2e }} 0 LR0 {{ f }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ f }} {{ w }} {{ cr.exps }} LR5 ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 1 ;;
+{% endfor %}
+{% else %}
 exp_loop:
     MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ;;
     MULT.VE LR1 {{ cr.log2e }} 0 LR0 {{ f }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ f }} {{ w }} {{ cr.exps }} LR5 ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 1 ; BLT.S LR5 LR8 exp_loop ;;
+{% endif %}
 
 {{ lut(cr.lut_reciprocal) }}
     SET LR5 CR0 ; LD.MULT R0 LR0 {{ cr.exps }} ;;
