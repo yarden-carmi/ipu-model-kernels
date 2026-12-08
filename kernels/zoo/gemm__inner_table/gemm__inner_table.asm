@@ -5,11 +5,11 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
     DEC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ;;
-tap_{{ label }}:
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
+tap_{{ label }}:
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; DEC LR6 1 ;;
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; BEQ LR6 CR0 end_{{ label }} ;;
-    INC LR1 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR1 1 ;;
     BNE LR1 LR9 tap_{{ label }} ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ; B tap_{{ label }} ;;
 end_{{ label }}:
