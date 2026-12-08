@@ -3,63 +3,66 @@ op = "scaled_channel_l2"
 formats = ["e4"]
 [params.channels]
 type = "int"
+default = 256
 min = 1
 max = 65536
-default = 256
 [params.sites]
 type = "int"
+default = 512
 min = 1
 max = 65536
-default = 512
 [params.in0_d0]
 type = "int"
+default = 1
 min = 1
 max = 65536
-default = 1
 [params.in0_d1]
 type = "int"
+default = 256
 min = 1
 max = 65536
-default = 256
 [params.in0_d2]
 type = "int"
+default = 1
 min = 1
 max = 65536
-default = 1
 [params.in0_d3]
 type = "int"
+default = 512
 min = 1
 max = 65536
-default = 512
 [params.out0_d0]
 type = "int"
+default = 1
 min = 1
 max = 65536
-default = 1
 [params.out0_d1]
 type = "int"
+default = 1
 min = 1
 max = 65536
-default = 1
 [params.out0_d2]
 type = "int"
+default = 512
 min = 1
 max = 65536
-default = 512
 [derived]
 blocks = "(in0_d1 + 127) // 128"
+tiles = "(sites + 127) // 128"
 full = "ds(1) + 24 * 65536"
-aggfull = "ds(128)"
 tail = "ds(channels - 128 * ((channels - 1) // 128))"
+outtail = "ds(sites - 128 * ((sites - 1) // 128))"
+width = "128"
 half = "1277440"
+aggfull = "ds(128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * in0_d2 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [scratch.tmp]
-shape = [7, 128]
+shape = ["sites + 7", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -72,5 +75,7 @@ tail = "CR9"
 blocks = "CR10"
 sites = "CR11"
 aggfull = "CR12"
-half = "CR13"
+tiles = "CR13"
+half = "CR14"
+width = "CR15"
 [cases.default]

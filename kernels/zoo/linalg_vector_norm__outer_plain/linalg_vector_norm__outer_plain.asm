@@ -87,7 +87,21 @@ LD.MULT R0 LR0 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; ACC.ADD ;;
 LD.MULT R0 LR5 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; ACC.ADD ;;
-ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+SET LR9 LR4 ;;
+INC LR9 7 ;;
+ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.full }}.H {{ cr.tmp }} LR9 ;;
 INC LR4 1 ;;
 BLT.S LR4 {{ cr.sites }} site ;;
+SET LR4 CR0 ; SET LR9 CR0 ;;
+INC LR9 7 ;;
+pack:
+SET LR8 CR0 ;;
+pack_site:
+LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+MULT.RC.VE LR0 CR1 0 LR0 {{ cr.aggfull }}.L {{ cr.full }}.H ; AGG.SUM.FIRST LR8 {{ cr.full }}.L ;;
+INC LR9 1 ; INC LR8 1 ;;
+BLT.S LR8 {{ cr.width }} pack_site ;;
+ACTIVATE.QUANTIZE identity {{ cr.aggfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+INC LR4 1 ;;
+BLT.S LR4 {{ cr.tiles }} pack ;;
 HALT ;;
