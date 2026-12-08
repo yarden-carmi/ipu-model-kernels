@@ -1,13 +1,13 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 3
+min = 1
 max = 65536
 default = 128
 [params.m]
@@ -38,7 +38,7 @@ default = 128
 [params.in0_d3]
 type = "int"
 min = 1
-max = 16384
+max = 64
 default = 56
 [params.out0_d0]
 type = "int"
@@ -58,34 +58,28 @@ default = 128
 [params.out0_d3]
 type = "int"
 min = 1
-max = 16384
+max = 64
 default = 56
 
 [derived]
-pitch = "1"
-reduction = "k"
+block_size = "6 + 2 * min(1, in0_d3 // 16)"
+reduction = "ceil(k / block_size) - 1"
 channels = "n"
 width = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
 batches = "in0_d0"
-lastlane = "127"
 full = "ds(128)"
 tail_lanes = "min(128, 2 * out0_d3)"
 tail = "ds(tail_lanes)"
 odd_tail = "ds(min(128, out0_d3))"
-tlast = "(in0_d3 - 1) * in0_d1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
+wrows = "reduction + 2"
 batch = "in0_d1 * width"
-channel_step = "width"
+channel_step = "width * (1 + (k // block_size - 1) * (1 - min(1, in0_d3 // 16)) * (1 - min(1, k % block_size)))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 * n * wrows", 128]
+shape = ["n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
@@ -101,13 +95,9 @@ full = "CR8"
 tail = "CR9"
 width = "CR10"
 channels = "CR11"
-lastlane = "CR12"
 batch = "LR14"
 batches = "CR15"
 channel_step = "CR13"
 odd_tail = "CR14"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
