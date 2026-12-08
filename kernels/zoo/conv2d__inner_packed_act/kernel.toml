@@ -1,7 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
 formats = ["e1", "e2"]
-
 [params.act_out0]
 type = "str"
 choices = ["relu"]
@@ -13,45 +12,44 @@ default = true
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 72
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 72
 [params.groups]
 type = "int"
 min = 1
 max = 512
-default = 1
+default = 72
 [params.h]
 type = "int"
-min = 1
+min = 2
 max = 224
-default = 28
+multiple_of = 2
+default = 56
 [params.w]
 type = "int"
-min = 1
-max = 224
-default = 28
+min = 44
+max = 64
+multiple_of = 2
+default = 56
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
+choices = [2]
 default = 2
 [params.in0_d0]
 type = "int"
@@ -61,17 +59,19 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 72
 [params.in0_d2]
 type = "int"
-min = 1
+min = 2
 max = 224
-default = 28
+multiple_of = 2
+default = 56
 [params.in0_d3]
 type = "int"
-min = 1
-max = 224
-default = 28
+min = 44
+max = 64
+multiple_of = 2
+default = 56
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -80,62 +80,52 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 112
+default = 28
 [params.out0_d3]
 type = "int"
-min = 1
-max = 224
-default = 14
+min = 22
+max = 32
+default = 28
 
 [derived]
-input_pack = "1 + min(1, max(0, in0_d3 - 32)) * (1 - min(1, max(0, in0_d3 - 64)))"
-wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
-ntaps = "cin * kh * kw"
-depth_packed = "(input_pack - 1) * (1 - min(1, cin - groups)) * (1 - min(1, cout - groups))"
-panel_size = "128 - wide * (128 % (2 * kw))"
-pack = "1 + 8 * (1 - min(1, max(out0_d3 - 28, 28 - out0_d3)))"
-reshape_lanes = "50462976"
-height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64) * (1 - min(1, pack - 1)) + 124 * min(1, pack - 1))"
-channels = "cin + 65536 * ds(max(1, ceil(in0_d3 / 2) - 64) * (1 - min(1, pack - 1)) + min(1, pack - 1) * (28 * (out0_d2 % 9) - 128 * min(1, max(0, out0_d2 % 9 - 4))))"
-out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
-scan_steps = "halves(out_tiles, (ceil(in0_d2 / input_pack) - 1) * ceil(in0_d3 / 128) + 1)"
-weight_rows = "1 + cout * (2 + 2 * ceil((ntaps * (1 - depth_packed) + kh * kw * depth_packed) / panel_size))"
-full_taps = "(1 - depth_packed) * (ntaps // panel_size * panel_size * (1 + wide)) + depth_packed * (cin - 1) * kw + 65536 * ((1 + wide) * ntaps + 1) * min(1, pack - 1)"
-full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
+full = "ds(128) + 65536 * 24"
+width = "ds(in0_d3) + 65536 * (16 * ((in0_d3 + 7) // 16) - 1)"
+tail = "ds(9 * out0_d3 - 128)"
+last = "ds(min(128, (((out0_d2 - 1) % 9) + 1) * out0_d3)) + 65536 * ds(max(0, (((out0_d2 - 1) % 9) + 1) * out0_d3 - 128))"
+src = "100925952"
+byte4 = "67372036"
+dst = "50462976"
 
 [inputs.in0]
-shape = ["in0_d1", "ceil(in0_d2 / input_pack)", "ceil(in0_d3 / 128)", 128]
-range = [-1, 1]
+shape = ["in0_d1 * in0_d2 // 2", 128]
 [inputs.weights]
-shape = ["weight_rows", 128]
-range = [-1, 1]
-[inputs.masks]
-shape = ["ceil(out0_d3 / 128) * kw", 128]
-range = [0, 1]
+shape = ["2 * cout", 128]
 [outputs.out0]
-shape = ["cout", "ceil(out0_d2 / pack)", "ceil(out0_d3 * pack / 128)", 128]
-[scratch.staged]
-shape = ["(1 + wide) * ntaps + 1 + min(1, pack - 1) * cout * out_tiles", 128]
+shape = ["out0_d1 * ceil(out0_d2 / 9) * 2", 128]
+[scratch.shifted]
+shape = ["out0_d2 + 1", 128]
+[scratch.pixels]
+shape = ["out0_d2", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-channels = "CR8"
-height = "CR9"
-reshape_lanes = "CR10"
-scan_steps = "CR11"
-weight_rows = "CR12"
-full_taps = "CR13"
-masks = "CR14"
-staged = "CR15"
+out0 = "CR3"
+weights = "CR4"
+shifted = "CR5"
+pixels = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+width = "CR10"
+tail = "CR11"
+last = "CR12"
+src = "CR13"
+byte4 = "CR14"
+dst = "CR15"
 
 [cases.default]
