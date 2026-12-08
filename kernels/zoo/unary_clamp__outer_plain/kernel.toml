@@ -17,17 +17,22 @@ type = "int"
 min = 1
 default = 28
 
+[params.in0_d1]
+type = "int"
+min = 1
+default = 1
+
 [params.in0_d3]
 type = "int"
 min = 1
 default = 28
 
 [derived]
-rows = "numel // in0_d2 * ((in0_d2 + 127) // 128)"
+rows = "numel // in0_d1 * ((in0_d1 + 127) // 128)"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 minus_one = "-1"
-active = "ds(min(128, in0_d2))"
+active = "ds(min(128, in0_d1))"
 full = "ds(128)"
 pair = "ds(2)"
 slot = "128"
