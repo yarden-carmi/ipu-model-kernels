@@ -75,8 +75,8 @@ step_lane = "(source_step % 128) * 16777216"
 lane_unit = "16777216"
 source_rows_block = "-2147483648"
 source_step_lane = "(source_step % 128) * 16777216"
-in0_rows = "((in0_d1 + 255) // 256) * ((in0_d2 * 256 + 127) // 128)"
-out_plane_rows = "out0_d1 * ((out0_d2 + 127) // 128)"
+in0_rows = "((in0_d1 + 1499) // 1500) * ((in0_d2 * 1500 + 127) // 128)"
+out_plane_rows = "((out0_d1 + 1023) // 1024) * ((out0_d2 * 1024 + 127) // 128)"
 tail = "ds(((out0_d2 - 1) % 128) + 1)"
 
 [inputs.in0]
