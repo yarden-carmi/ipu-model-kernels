@@ -62,29 +62,13 @@ max = 64
 default = 56
 
 [derived]
-pack = "1"
-input_rows = "ceil(in0_d1 * pack / 128)"
-row_stride = "ceil(in0_d3 / pack) * input_rows"
-groups = "ceil(in0_d3 / 2)"
-nine = "9"
-last_y = "(in0_d2 - 1) % 9 + 1"
-xcount = "in0_d2"
-lane_end = "128"
-lane_last = "127"
+input_rows = "ceil(in0_d1 / 128)"
 wstride = "2 + input_rows * (8 + 24 * min(1, 256 // k))"
-block_size = "6 + 2 * min(1, in0_d3 // 16)"
-reduction = "ceil(k / block_size) - 1"
 channels = "n"
-width = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
-batches = "in0_d0"
+pixels = "in0_d0 * in0_d2 * in0_d3"
 full = "ds(128)"
-tail_lanes = "(out0_d2 * ((out0_d3 - 1) % 2 + 1) - 1) % 128 + 1"
-tail = "ds(tail_lanes)"
-odd_tail = "ds(0)"
-group_tail = "ds((out0_d2 * 2 - 1) % 128 + 1)"
-wrows = "reduction + 2"
-batch = "in0_d1 * width"
-channel_step = "width * (1 + (k // block_size - 1) * (1 - min(1, in0_d3 // 16)) * (1 - min(1, k % block_size)))"
+one = "ds(1)"
+tail = "ds((n - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * input_rows", 128]
@@ -93,7 +77,7 @@ range = [-2, 2]
 shape = ["n * wstride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(out0_d2 * 2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -104,11 +88,9 @@ qf_out0 = "CR6"
 full = "CR8"
 tail = "CR9"
 channels = "CR11"
-group_tail = "CR12"
+one = "CR12"
 input_rows = "CR7"
-groups = "CR10"
-xcount = "CR15"
+pixels = "CR10"
 wstride = "CR13"
-row_stride = "CR14"
 
 [cases.default]
