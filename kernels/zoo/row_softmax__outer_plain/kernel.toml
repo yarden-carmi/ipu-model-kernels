@@ -1,62 +1,66 @@
 [kernel]
 op = "row_softmax"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 50
+default = 257
 [params.rows]
 type = "int"
 min = 1
-default = 600
+default = 1542
 [params.in0_d0]
 type = "int"
+min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-default = 12
+min = 1
+default = 6
 [params.in0_d2]
 type = "int"
-default = 50
+min = 1
+default = 257
 [params.in0_d3]
 type = "int"
-default = 50
+min = 1
+default = 257
 [params.out0_d0]
 type = "int"
+min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-default = 12
+min = 1
+default = 6
 [params.out0_d2]
 type = "int"
-default = 50
+min = 1
+default = 257
 [params.out0_d3]
 type = "int"
-default = 50
-
+min = 1
+default = 257
 [derived]
 K = "ceil(in0_d2 / 128)"
-out_k = "ceil(n / 128)"
-input_rows = "in0_d0 * in0_d1 * in0_d3 * K"
-full = "ds(128) + ds(n - (out_k - 1) * 128) * 65536"
-scratch_qf = "56"
-log2e = "65536 + 127 * 256 + 57"
+M = "in0_d0 * in0_d1 * n * K"
+row_group = "n * K"
+out_k = "ceil(out0_d2 / 128)"
+full = "344 * 65536 + ds(128)"
+tail = "ds(in0_d2 - (K - 1) * 128)"
+scratch_qf = "312 * 65536 + 56"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
 range = [-2, 2]
-[inputs.lut_exp2]
-shape = [5, 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", "out_k", 128]
 [scratch.tmp]
-shape = [260, 128]
-[scratch.exps]
-shape = ["out_k * 128 + 2", 128]
+shape = [14, 128]
+[scratch.roots]
+shape = [4, "n", 128]
 
 [abi]
 in0 = "CR2"
@@ -65,14 +69,23 @@ scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
-log2e = "CR8"
-exps = "CR9"
+M = "CR8"
 qf_out0 = "CR10"
-out_k = "CR11"
-lut_exp2 = "CR12"
-lut_reciprocal = "CR13"
+roots = "CR11"
+row_group = "CR12"
+tail = "CR14"
 full = "CR15"
-input_rows = "LR14"
 n = "LR15"
 
 [cases.default]
+
+[cases.pipeline]
+n = [1, 2, 3, 4, 17]
+rows = 129
+in0_d1 = 1
+out0_d1 = 1
+in0_d2 = 129
+out0_d2 = 129
+in0_d3 = 17
+out0_d3 = 17
+formats = ["e1"]
