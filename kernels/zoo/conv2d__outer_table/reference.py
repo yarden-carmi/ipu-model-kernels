@@ -215,4 +215,13 @@ def fold(module, **params):
     hi = np.sign(b) * np.minimum(np.floor(np.abs(b) / step + .5) * step,
                                  np.exp2(peak) * (31. / 16.))
     values = np.concatenate((hi, b - hi, rows[:, 1:]), axis=1).reshape(-1, 128)
+    if params['stride'] == 2 and params['kw'] == 3 and params['padding'] >= 1:
+        cin = params['cin']
+        values = values.reshape(blocks, 2 + 3 * cin, 128)
+        last_tap = rows[:, 1 + 2 * cin:]
+        values[:, 2 + 2 * cin:] = np.concatenate(
+            [last_tap[:, start:start + 128] for start in reversed(range(0, cin, 128))],
+            axis=1,
+        )
+        values = values.reshape(-1, 128)
     return {'weights': np.concatenate((values, np.full((1, 128), -3.75)))}

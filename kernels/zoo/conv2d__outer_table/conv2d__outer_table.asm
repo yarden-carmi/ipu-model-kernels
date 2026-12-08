@@ -3,12 +3,16 @@
 {% set ds = cr.ds_full ~ '.L' %}
 {% set qw = cr.qf_weights ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
+{% set reuse_edge = stride == 2 and kw == 3 and padding >= 1 %}
 {% macro bias_part(acc) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; {{ acc }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
 {% endmacro %}
 {% macro mac(k, b) %}
     {# Each loaded input channel block is reused for all its channels. #}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ; SET LR10 CR0 ;;
+    {# Stride two shares tap 2 of the previous pixel with tap 0.
+       Tap 2 ends at channel block zero, leaving it in R0. The first
+       pixel's tap 0 is always padding, so it cannot read stale R0. #}
+    {% if not (reuse_edge and k == 0 and b == 0) %}LD.MULT R0 LR9 {{ cr.in0 }} ;{% endif %} SET LR8 CR0 ; SET LR10 CR0 ;;
     INC LR10 {{ [128, cin - 128 * b]|min - 1 }} ;;
 channel_{{k}}_{{b}}:
     SET LR7 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR0 LR7 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; BLT.S LR8 LR10 channel_{{k}}_{{b}} ;;
@@ -33,17 +37,34 @@ pixel:
     {{ bias_part('ACC.ADD.FIRST') }}
     {{ bias_part('ACC.ADD') }}
 {% for k in range(kw) %}
+    {% set check_left = k < padding %}
+    {% set check_right = (out0_d2 - 1) * stride + k - padding >= in0_d2 %}
+    {% if check_left %}
     BLT.S LR6 CR0 skip_{{k}} ;;
+    {% endif %}
+    {% if check_right %}
     BGE.S LR6 {{ cr.in0_d2 }} skip_{{k}} ;;
-    {% for b in range(ib) %}
-        {{ mac(k,b) }}
-        {% if not loop.last %}INC LR9 1 ;;{% endif %}
-    {% endfor %}
-    INC LR9 1 ; B next_{{k}} ;;
+    {% endif %}
+    {% if reuse_edge and k == kw - 1 %}
+        {% if ib > 1 %}INC LR9 {{ ib - 1 }} ;;{% endif %}
+        {% for b in range(ib - 1, -1, -1) %}
+            {{ mac(k,b) }}
+            {% if not loop.last %}DEC LR9 1 ;;{% endif %}
+        {% endfor %}
+        {% if check_left or check_right %}B next_{{k}} ;;{% endif %}
+    {% else %}
+        {% for b in range(ib) %}
+            {{ mac(k,b) }}
+            {% if not loop.last %}INC LR9 1 ;;{% endif %}
+        {% endfor %}
+        INC LR9 1 {% if check_left or check_right %}; B next_{{k}}{% endif %} ;;
+    {% endif %}
+{% if check_left or check_right %}
 skip_{{k}}:
     ADD LR5 LR5 {{ cr.tap_rows }} ; INC LR9 {{ ib }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 next_{{k}}:
+{% endif %}
     INC LR6 1 ;;
 {% endfor %}
     MULT.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
