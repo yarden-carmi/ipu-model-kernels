@@ -93,33 +93,30 @@ max = 224
 default = 14
 
 [derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d3 / 128)"
-opack = "1"
-stepc = "in0_d2 * ic"
-panel = "128 // kw"
-kyrows = "(1 + stride) * ceil(in0_d1 / panel)"
-channelrows = "2 + kh * kyrows"
-weights_end = "1 + out0_d1 * channelrows"
-ds_pair = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-input_dims = "stepc + 65536 * in0_d2"
-panel_dims = "in0_d1 + 65536 * (panel * kw - 1)"
-weight_dims = "kyrows + 65536 * channelrows"
-limits = "out0_d2 * stride - padding + 65536 * ds((in0_d3 - 1) % 128 + 1)"
-stage_step = "in0_d1 * ic"
-stage_size = "1 + kh * stage_step + 2 * (opack - 1) + 65536 * ds(min(128, out0_d3 * opack))"
+wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
+ntaps = "cin * kh * kw"
+panel_size = "128 - wide * (128 % (2 * kw))"
+channel_step = "in0_d2 * ceil(in0_d3 / 128) - (ceil(in0_d3 / 128) - 1)"
+height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64))"
+channels = "cin + 65536 * ds(max(1, ceil(in0_d3 / 2) - 64))"
+out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
+weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
+full_taps = "ntaps // panel_size * panel_size * (1 + wide)"
+full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weights_end", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = ["ceil(out0_d3 / 128) * kw", 128]
+range = [0, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 / opack)", "oc", 128]
-
-[scratch.tmp]
-shape = ["1 + kh * stage_step + 2 * opack + (stride - 1) * kh * kw * stage_step", 128]
+shape = ["cout", "out_tiles", 128]
+[scratch.staged]
+shape = ["(1 + wide) * ntaps", 128]
 
 [abi]
 in0 = "CR2"
@@ -127,14 +124,14 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-ds_pair = "CR7"
-input_dims = "CR8"
-panel_dims = "CR9"
-weight_dims = "CR10"
-weights_end = "CR11"
-limits = "CR12"
-tmp = "CR13"
-stage_step = "CR14"
-stage_size = "CR15"
+full = "CR7"
+channels = "CR8"
+height = "CR9"
+channel_step = "CR10"
+out_tiles = "CR11"
+weight_rows = "CR12"
+full_taps = "CR13"
+masks = "CR14"
+staged = "CR15"
 
 [cases.default]
