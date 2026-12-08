@@ -100,7 +100,12 @@ row_not_packed:
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
     {% if (out0_d2 % pack) * out0_d3 % 128 != 0 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;; INC LR1 1 ;;{% endif %}
+    {% if 2 + 2 * kh * kw * ib <= 255 %}
+    INC LR5 {{ 2 + 2 * kh * kw * ib }} ; INC LR0 1 ; SET LR15 CR0 ;;
+    {% else %}
     {{ offset('LR5', 2 + 2 * kh * kw * ib) }}
-    INC LR0 1 ; SET LR15 CR0 ;; {{ offset('LR15', out0_d1) }}
+    INC LR0 1 ; SET LR15 CR0 ;;
+    {% endif %}
+    {{ offset('LR15', out0_d1) }}
     BLT.S LR0 LR15 channel ;;
     HALT ;;
