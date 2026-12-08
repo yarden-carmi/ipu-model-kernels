@@ -38,14 +38,10 @@ default = 50
 
 [derived]
 K = "ceil(n / 128)"
-chunks_n = "K + n * 65536"
-M = "in0_d0 * in0_d1 * in0_d2 * K"
 full = "ds(128) + ds(1) * 65536"
 width = "n - (K - 1) * 128"
-tail = "ds(width) + width * 65536"
-scratch_qf = "24 + ds(16) * 65536"
-byte_lo = "50462976"
-byte_hi = "117835012"
+tail = "ds(width)"
+scratch_qf = "24"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
@@ -57,7 +53,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = ["16 + 2 * K", 128]
+shape = ["16 + K", 128]
 
 [abi]
 in0 = "CR2"
@@ -65,15 +61,11 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-chunks_n = "CR7"
-M = "CR8"
-byte_lo = "CR9"
 qf_out0 = "CR10"
-byte_hi = "CR11"
 lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-in0_d2 = "LR15"
+rows = "LR15"
 
 [cases.default]
