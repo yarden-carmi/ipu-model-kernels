@@ -1,29 +1,30 @@
-{% macro part(head, start, count) %}
-{% set offset = head * out0_d3 + start %}
-    SET LR4 CR11 ; SET LR5 CR12 ; SET LR6 CR11 ;;
-    SET LR7 CR12 ; ADDBI LRD4 {{ (offset % 128) - (8-count) }} ; SET LR8 LR2 ;;
-    ADDBI LRD6 {{ start - (8-count) }} ; INC LR8 {{ offset // 128 }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 {{ cr.coefficient }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8-count }} ;;
+{% macro affine(next) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {% if next %}INC LR12 1{% endif %} ;;
+    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {% if next %}ADD LR10 LR10 {{ cr.blocks }} ; LD.MULT R0 LR10 {{ cr.in0 }}{% endif %} ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; ADD LR11 LR11 {{ cr.out_step }} {% if next %}; BLT.S LR12 LR14 pixel{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
-    SET LR10 CR0 ; DEC LR1 1 ; DEC LR15 1 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ;;
+    INC LR1 128 ; INC LR2 128 ; SET LR6 CR0 ;;
+    INC LR2 128 ; INC LR3 128 ; SET LR14 {{ cr.width }} ;;
+    INC LR3 128 ; SET LR15 {{ cr.in0_d0 }} ;;
+    INC LR3 128 ;;
+    DEC LR14 1 ; DEC LR15 1 ;;
+chunk:
+    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR10 LR6 ; SET LR13 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR9 LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c3 }} LR3 ;;
 batch:
-{% for h in range(out0_d1) %}
-    SET LR2 LR9 ; SET LR3 CR0 ;;
-head_{{ h }}:
-{% for i in range((out0_d3 + 7) // 8) %}
-{% set start = i * 8 %}
-{% set n = [8, out0_d3 - start] | min %}
-{% set remain = 128 - ((h * out0_d3 + start) % 128) %}
-{% if remain < n %}
-{{ part(h, start, remain) }}
-{{ part(h, start + remain, n - remain) }}
-{% else %}
-{{ part(h, start, n) }}
-{% endif %}
-{% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.row_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADD LR2 LR2 {{ cr.blocks }} ; INC LR3 1 ;;
-    BLT.S LR3 LR14 head_{{ h }} ;;
-{% endfor %}
-    ADD LR9 LR9 {{ cr.batch_gap }} ; INC LR10 1 ; BLT.S LR10 LR15 batch ;;
+    SUB LR11 LR9 {{ cr.out_step }} ; SET LR12 CR0 ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 last ;;
+pixel:
+    {{ affine(true) }}
+last:
+    {{ affine(false) }}
+    ADD LR10 LR10 {{ cr.blocks }} ;;
+    ADD LR9 LR9 {{ cr.blocks }} ; INC LR13 1 ; BLT.S LR13 LR15 batch ;;
+    INC LR6 1 ;;
+    BLT.S LR6 {{ cr.blocks }} chunk ;;
     HALT ;;
