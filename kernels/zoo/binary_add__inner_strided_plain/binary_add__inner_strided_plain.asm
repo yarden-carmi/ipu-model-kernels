@@ -1,4 +1,4 @@
-{% set fast = in0_d2 <= 256 and out0_d2 == in1_d2 and in0_d2 % 8 == 0 and (out0_d0 * out0_d1) % 8 == 0 and out0_d0 * out0_d1 <= 32767 %}
+{% set fast = in0_d2 <= 256 and out0_d2 == in1_d2 and out0_d2 % 128 == 0 and in0_d2 % 8 == 0 and (out0_d0 * out0_d1) % 8 == 0 and out0_d0 * out0_d1 <= 32767 %}
 {% macro flush(mask) %}
     {% if fast %}MULT.VE LR13 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;{% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
@@ -123,11 +123,23 @@ advance:
     B chunk ;;
 {% endif %}
 end_row:
-    BEQ LR2 CR0 next_row ;;
-    {{ flush(cr.tail ~ '.L') }}
-next_row:
     DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
+    BEQ LR2 CR0 batch_padded ;;
+    {{ flush(cr.tail ~ '.L') }}
+batch_padded:
+    {% set padding = ((out0_d1 + 1023) // 1024 * 1024 * out0_d2 + 127) // 128 - ((out0_d1 * out0_d2 + 127) // 128) %}
+    {% if padding %}
+    SET LR8 CR0 ;;
+    {% for bit in range(19, -1, -1) %}
+    ADD LR8 LR8 LR8 ;;
+    {% if (padding // (2 ** bit)) % 2 %}INC LR8 1 ;;{% endif %}
+    {% endfor %}
+pad_loop:
+    ACTIVATE.QUANTIZE identity {{ cr.scalar }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; DEC LR8 1 ;;
+    BNE LR8 CR0 pad_loop ;;
+    {% endif %}
     INC LR14 1 ;;
     BLT.S LR14 {{ cr.dims }}.L batch ;;
     HALT ;;
