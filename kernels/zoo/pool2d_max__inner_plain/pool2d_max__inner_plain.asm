@@ -1,5 +1,44 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
-{% if k == 2 and padding == 0 and stride == 2 and tiles == 2 %}
+{% if k == 2 and padding == 0 and stride == 2 and tiles == 2 and out0_d3 % 8 == 0 %}
+{% macro block(label, limit) %}
+{{ label }}:
+    {% for p in range(2) %}
+    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.halflast }}.H ; INC LR6 1 ; INC LR11 2 ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.halflast }}.H ; INC LR10 2 ; INC LR9 2 ;;
+    {% endfor %}
+    {% for p in range(6) %}
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ; INC LR6 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 {% if loop.last %}; INC LR10 12 ; INC LR11 12 ; BLT.S LR6 {{ limit }} {{ label }}{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
+wide_fast_channel:
+    SET LR3 LR15 ; SET LR13 CR0 ;;
+wide_fast_row:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR6 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR10 ; DEC LR6 1 ; INC LR9 127 ;;
+    SET LR11 CR0 ; INC LR1 2 ;;
+    INC LR11 128 ; LD.MULT R1 LR1 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR11 ;;
+    DEC LR1 1 ; DEC LR11 2 ;;
+    {{ block('wide_fast_a', cr.halflast ~ '.L') }}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR10 ; INC LR9 127 ;;
+    SET LR11 CR0 ; INC LR1 2 ;;
+    INC LR11 128 ; LD.MULT R1 LR1 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR11 ;;
+    INC LR1 1 ; DEC LR11 2 ;;
+    {{ block('wide_fast_b', cr.outlast) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    ADD LR3 LR3 {{ cr.rows }} ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.outheight }} wide_fast_row ;;
+    {% if in0_d2 % 2 %}INC LR1 2 ;;{% endif %}
+    INC LR15 1 ;;
+    BLT.S LR15 {{ cr.rows }} wide_fast_channel ;;
+    HALT ;;
+{% elif k == 2 and padding == 0 and stride == 2 and tiles == 2 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
     DEC LR1 1 ;;
 wide_channel:
@@ -11,7 +50,7 @@ wide_column:
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ; INC LR6 1 ;;
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ; BLT.S LR6 {{ cr.halflast }} wide_column ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ; BLT.S LR6 {{ cr.halflast }}.L wide_column ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR1 1 ; SET LR9 CR0 ;;
     LD.MULT R1 LR1 {{ cr.in0 }} ; INC LR1 2 ; INC LR9 127 ;;
 wide_column2:

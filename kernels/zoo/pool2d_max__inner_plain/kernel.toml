@@ -93,7 +93,7 @@ width = "in0_d3"
 height = "in0_d2"
 outwidth = "out0_d3"
 outlast = "out0_d3 - 1"
-halflast = "63"
+halflast = "halves(63, ds(2))"
 outheight = "out0_d2"
 [abi]
 in0 = "CR2"
