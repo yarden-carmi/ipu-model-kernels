@@ -25,8 +25,7 @@ reduction:
     LD.MULT R0 LR10 {{ cr.in0 }} ; ADD LR10 LR10 {{ cr.spatial_rows }} ;;
     LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail_ds if in0_d3 <= 128 else cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail_ds if in0_d3 <= 128 else cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR9 1 ;;
-    BLT.S LR9 {{ cr.k }} reduction ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail_ds if in0_d3 <= 128 else cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR9 1 ; BLT.S LR9 {{ cr.km1 }} reduction ;;
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ;;
     INC LR15 1 ; INC LR13 1 ;;
