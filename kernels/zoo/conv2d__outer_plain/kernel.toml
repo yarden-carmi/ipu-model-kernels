@@ -23,12 +23,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 128
 default = 16
 [params.w]
 type = "int"
 min = 1
-max = 864
+max = 512
 default = 16
 [params.kh]
 type = "int"
@@ -63,12 +63,12 @@ default = 384
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 128
 default = 16
 [params.in0_d3]
 type = "int"
 min = 1
-max = 864
+max = 512
 default = 16
 [params.out0_d0]
 type = "int"
@@ -83,34 +83,35 @@ default = 384
 [params.out0_d2]
 type = "int"
 min = 1
-max = 514
+max = 128
 default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 866
+max = 130
 default = 8
 
 [derived]
-plane = "ceil(in0_d1 / 128)"
-full = "ds(128) + 65536 * 128"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
-input_hw = "in0_d3 + 65536 * in0_d2"
-row_step = "in0_d3 * plane"
-y_step = "stride * row_step"
-weight_tap = "2 * plane"
-skip_y = "kw * weight_tap"
-weight_end = "out0_d1 * (2 + kh * skip_y)"
+chunks = "ceil(in0_d1 / 128)"
+blocks = "ceil(out0_d1 / 128)"
+panel = "32 * ceil(cin / 16)"
+row_delta = "chunks * stride * (in0_d3 - out0_d3)"
+input_hw = "in0_d2 + 65536 * in0_d3"
+kernel_last = "kw - 1 + 65536 * (kh - 1)"
+panel_tail = "panel + 65536 * (ceil(cin / 16) * 16 - (chunks - 1) * 128)"
+yend = "out0_d2 * stride - padding"
+xend = "out0_d3 * stride - padding"
+tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
+full = "ds(128) + 65536 * 65535"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * plane", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_end", 128]
+shape = ["1 + ceil(out0_d1 / 128) * (2 + kh * kw * panel)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -118,15 +119,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_step = "CR7"
-y_step = "CR8"
-weight_tap = "CR9"
-full = "CR10"
-tail = "CR11"
-ends = "CR12"
-input_hw = "CR13"
-skip_y = "CR14"
-weight_end = "CR15"
+row_delta = "CR7"
+blocks = "CR8"
+input_hw = "CR9"
+kernel_last = "CR10"
+panel_tail = "CR11"
+yend = "CR12"
+xend = "CR13"
+tail = "CR14"
+full = "CR15"
 
 [golden]
 tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
