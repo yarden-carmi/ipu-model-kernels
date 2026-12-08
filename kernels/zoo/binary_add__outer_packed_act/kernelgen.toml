@@ -4,17 +4,17 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 2
-rows = [0, 1, 3]
+rows = [1, 0, 3]
 pack = "max(1, 128 // d2)"
 [view.in0]
 kind = "whole"
 [layout.in1]
 lanes = 2
-rows = [0, 1, 3]
+rows = [1, 0, 3]
 pack = "max(1, 128 // d2)"
 [view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1, 3]
+rows = [1, 0, 3]
 pack = "max(1, 128 // d2)"

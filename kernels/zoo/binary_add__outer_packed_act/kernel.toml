@@ -52,8 +52,8 @@ mask = "CR10"
 store_start = "CR11"
 store_mask = "CR14"
 tail_mask = "CR9"
-group_bound = "CR8"
 channel_bound = "CR12"
 unrolled_channel_bound = "CR13"
+group_bound = "CR8"
 
 [cases.default]
