@@ -7,8 +7,7 @@
 {% set act = act_out0 | default('identity') %}
 {% set probq = cr.full ~ '.H' %}
 {% macro lut(table) %}
-    SET LR6 CR0 ;;
-    DEC LR6 1 ;;
+    SUB LR6 LR0 CR1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ table }} LR6 ; INC LR6 1 ;;
 {% endfor %}
