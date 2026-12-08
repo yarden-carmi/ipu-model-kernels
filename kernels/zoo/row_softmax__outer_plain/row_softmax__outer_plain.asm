@@ -7,8 +7,7 @@
 {% set ok = (n + 127) // 128 %}
 {% set act = act_out0 | default('identity') %}
 {% macro lut(table) %}
-    SET LR4 CR0 ;;
-    DEC LR4 1 ;;
+    SUB LR4 LR0 CR1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ table }} LR4 ; INC LR4 1 ;;
 {% endfor %}
@@ -40,12 +39,21 @@
 {% endif %}
     LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
     LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
+{% if stage == 1 and n < 128 and n % 2 == 0 %}
+{{ imm('LR8',n // 2) }}
+{% endif %}
 s{{ stage }}:
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
-    {% if stage == 1 %}MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }}{% else %}MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }}{% endif %} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE {{ act if direct else 'identity' }} {{ f }} {{ qo if direct else w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; {{ 'ADD' if direct else 'INC' }} {{ 'LR10' if odd else 'LR9' }} {{ ('LR10' if odd else 'LR9') ~ ' ' ~ cr.out_k if direct else '1' }}{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR2 s{{ stage }}{% endif %}{% endif %} ;;
+    {% if stage == 1 %}MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }}{% else %}MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }}{% endif %} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE {{ act if direct else 'identity' }} {{ f }} {{ qo if direct else w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; {{ 'ADD' if direct else 'INC' }} {{ 'LR10' if odd else 'LR9' }} {{ ('LR10' if odd else 'LR9') ~ ' ' ~ cr.out_k if direct else '1' }}{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 {{ 'LR8' if stage == 1 and n < 128 and n % 2 == 0 else 'LR2' }} s{{ stage }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
+{% if stage == 1 and n < 128 and n % 2 == 0 %}
+    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ;;
+s1_zero:
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 1 ; BLT.S LR11 LR2 s1_zero ;;
+{% endif %}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ;;
@@ -95,7 +103,7 @@ sum_loop:
 {% endif %}
     ACTIVATE.QUANTIZE reciprocal {{ f }} {{ w }} {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-{% if n % 128 %}
+{% if n % 128 and not (n < 128 and n % 2 == 0) %}
 {{ imm('LR8',ok*128-2) }}
     SUB LR5 LR15 CR1 ;;
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ;;
