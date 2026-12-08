@@ -1,6 +1,6 @@
 [kernel]
 op = "relayout"
-formats = ["e2"]
+formats = ["e1", "e2"]
 
 [params.numel]
 type = "int"
