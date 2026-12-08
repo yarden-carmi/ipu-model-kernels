@@ -1,13 +1,13 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
-min = 1
+min = 3
 max = 65536
 default = 128
 [params.m]
@@ -38,7 +38,7 @@ default = 128
 [params.in0_d3]
 type = "int"
 min = 1
-max = 64
+max = 16384
 default = 56
 [params.out0_d0]
 type = "int"
@@ -58,32 +58,34 @@ default = 128
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
+max = 16384
 default = 56
 
 [derived]
-block_size = "1"
-reduction = "ceil(k / block_size) - 1"
 channels = "n"
-width = "in0_d3 * ceil(in0_d2 / 128)"
 batches = "in0_d0"
-full = "ds(128)"
-tail_lanes = "min(128, out0_d2)"
-tail = "ds(tail_lanes)"
-odd_tail = "ds(min(128, out0_d2))"
-wrows = "reduction + 2"
-batch = "in0_d1 * width"
-channel_step = "1"
-spatial_step = "in0_d1"
+wrows = "ceil(k / 128) + 1"
+batch = "in0_d2 * in0_d3 * ceil(k / 128)"
+blocks = "ceil(k / 128)"
+groups = "ceil(out0_d2 / 4)"
+tile_pixels = "4 * out0_d3"
+last_pixels = "(out0_d2 - 4 * (groups - 1)) * out0_d3"
+weight_step = "2 * wrows"
+full_chunks = "ceil((tile_pixels - 127) / 128)"
+tail_chunks = "ceil((last_pixels - 127) / 128)"
+empty_chunks = "ceil(tile_pixels / 128) - ceil(last_pixels / 128)"
+tile_ds = "halves(ds(max(1, tile_pixels % 128)), full_chunks)"
+last_ds = "halves(ds(max(1, last_pixels % 128)), tail_chunks)"
+full = "halves(ds(128), ds(0))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * width", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * wrows", 128]
+shape = ["2 * n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * groups * ceil(tile_pixels / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -91,15 +93,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-reduction = "CR7"
+last_ds = "CR7"
 full = "CR8"
-tail = "CR9"
-width = "CR10"
+weight_step = "CR9"
+batch = "CR10"
 channels = "CR11"
-batch = "LR14"
+blocks = "CR12"
+groups = "CR13"
+tile_ds = "CR14"
 batches = "CR15"
-channel_step = "CR13"
-odd_tail = "CR14"
-spatial_step = "CR12"
+empty_chunks = "LR2"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
