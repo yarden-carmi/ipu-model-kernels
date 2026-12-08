@@ -75,8 +75,8 @@ packed_x:
 
 {# Stream both weight digits while keeping the input chunk in R0.
    The lookahead after the last residual can read the zero sentinel. #}
-{% macro channel(high) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% else %}; BLT.S LR11 LR10 channels{% endif %} ;;
+{% macro channel(high,branch=true) %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% elif branch %}; BLT.S LR11 LR10 channels{% endif %} ;;
 {% endmacro %}
 
 {% macro store(mask) %}
@@ -144,6 +144,10 @@ outer_setup:
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  channels:
  {{ channel(true) }}
+ {% if cin % 2 == 0 %}
+ {{ channel(false, false) }}
+ {{ channel(true) }}
+ {% endif %}
  {{ channel(false) }}
  {% if chunks > 1 %} DEC LR7 1 ; INC LR9 1 ; BNE LR7 CR1 chunk ;; {% endif %}
  {% if cin % 16 %}INC LR4 {{2 * (16 - cin % 16)}} ;;{% endif %}
