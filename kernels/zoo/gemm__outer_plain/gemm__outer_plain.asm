@@ -1,30 +1,27 @@
- SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR8 CR0 ;;
- SET LR12 {{ cr.batch_count }} ;;
+ SET LR0 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
+ SET LR12 {{ cr.batch_count }} ; SET LR14 {{ cr.minusone }} ;;
+ INC LR15 128 ; LD.MULT.CYCLIC LR0 {{ cr.w }} LR15 ;;
 batch:
- SET LR9 LR8 ; SET LR13 {{ cr.rows }} ; SET LR3 CR0 ;;
-row:
- SET LR6 {{ cr.minusone }} ; SET LR10 {{ cr.blocks }} ;;
-block:
- SET LR2 LR9 ; SET LR4 LR6 ;;
- LD.MULT R0 LR2 {{ cr.in0 }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR7 {{ cr.k }} ;;
-{% if k > 1 %}
- DEC LR7 1 ;;
+ SET LR9 LR1 ; SET LR6 CR0 ;;
+channel:
+ SET LR10 {{ cr.width }} ; SET LR11 CR0 ; SET LR7 LR6 ;;
+ INC LR7 1 ;;
+tile:
+ SET LR2 LR8 ; SET LR4 LR7 ;;
+ LD.MULT R0 LR7 {{ cr.w }} ; ADD LR2 LR2 LR11 ; INC LR4 1 ;;
+ SUB LR2 LR2 {{ cr.width }} ;;
+ MULT.RC.VE LR15 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.w }} ; SET LR3 {{ cr.minusone }} ; SET LR13 {{ cr.k }} ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
 dot:
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; ADD LR2 LR2 {{ cr.width }} ;;
- LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR7 1 ; BNE LR7 CR1 dot ;;
-{% endif %}
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
- DEC LR4 1 ; DEC LR10 1 ; BEQ LR10 CR1 store_tail ;;
- SET LR6 LR4 ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B block ;;
-store_tail:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR3 1 ; DEC LR13 1 ; BEQ LR13 CR1 next_batch ;;
- SET LR11 CR0 ;;
- INC LR11 128 ;;
- BNE LR3 LR11 row ;;
- SET LR3 CR0 ; INC LR9 1 ; B row ;;
-next_batch:
+ BEQ LR13 CR1 finaldot ;;
+ MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ; INC LR3 1 ; DEC LR13 1 ; BNE LR3 {{ cr.lane_end }} dot ;;
+ SET LR3 {{ cr.minusone }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ; B dot ;;
+finaldot:
+ MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
+enddot:
+ DEC LR10 1 ; BEQ LR10 CR1 lasttile ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; INC LR11 1 ; B tile ;;
+lasttile:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; ADD LR6 LR6 LR5 ; DEC LR9 1 ; BNE LR9 CR1 channel ;;
  ADD LR8 LR8 {{ cr.batch_stride }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
  HALT ;;
