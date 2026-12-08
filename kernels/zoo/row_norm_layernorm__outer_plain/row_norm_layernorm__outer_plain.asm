@@ -78,7 +78,60 @@
   INC LR8 128 ;;
   BLT.S LR2 LR12 row_loop ;;
 {% endmacro %}
- {# Gather one view row at a time; the final output overwrites this staging. #}
+{% macro bytes(reg, values) %}
+ SET {{ reg }} CR0 ;;
+ {% for value in values | reverse %}
+ {% if not loop.first %}{% for bit in range(8) %}ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endfor %}{% endif %}
+ {% if value %}INC {{ reg }} {{ value }} ;;{% endif %}
+ {% endfor %}
+{% endmacro %}
+{% if in0_d0 == 1 and in0_d1 <= 128 and in0_d2 == channels and channels % 128 == 0 and out0_d0 == 1 and out0_d1 == in0_d1 and out0_d2 == channels and rows == in0_d1 %}
+ {# Transpose 8x16 tiles through eight scratch rows per channel chunk.
+    A packed lane is 16 * token + channel, so one load serves eight tokens. #}
+ {{ bytes('LR8', [0,1,2,3]) }}
+ {{ bytes('LR9', [4,5,6,7]) }}
+ {{ bytes('LR10', [0,16,32,48]) }}
+ {{ bytes('LR11', [64,80,96,112]) }}
+ SET LR0 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+ SET LR15 CR0 ;;
+ INC LR15 8 ;;
+gather_block:
+ SET LR1 CR0 ;;
+gather_tile_chunk:
+ SET LR2 LR8 ; SET LR3 LR9 ; SET LR6 CR0 ;;
+ ADDB LRD2 LR13 ;;
+gather_pack_tile:
+ SET LR4 LR10 ; SET LR5 LR11 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+ {% macro pack_lane(i) %}
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 0 ; INC LR1 1{% if i %} ; ADDBI LRD4 1{% endif %}{% if i < 15 %} ; LD.MULT R0 LR1 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR6{% endif %} ;;
+ {% endmacro %}
+ {% for i in range(16) %}{{ pack_lane(i) }}{% endfor %}
+ INC LR6 1 ;;
+ BLT.S LR6 LR15 gather_pack_tile ;;
+ SET LR2 LR8 ; SET LR3 LR9 ; SET LR7 LR14 ;;
+gather_unpack_row:
+ SET LR4 LR8 ; SET LR5 LR9 ; SET LR6 CR0 ;;
+gather_unpack_tile:
+ LD.MULT R0 LR6 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 0 ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 0 ; ADDBI LRD2 8 ; ADDBI LRD4 8 ;;
+ ADDBI LRD2 -8 ; ADDBI LRD4 8 ; INC LR6 1 ;;
+ BLT.S LR6 LR15 gather_unpack_tile ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR7 ;;
+ ADD LR7 LR7 {{ cr.K }} ; ADDBI LRD2 16 ;;
+ BGE.S LR7 LR12 gather_tile_chunk_done ;;
+ BGE.S LR3 CR0 gather_unpack_row ;;
+gather_tile_chunk_done:
+ SET LR6 {{ cr.K }} ; INC LR14 1 ;;
+ {% for bit in range(7) %}ADD LR6 LR6 LR6 ;;
+ {% endfor %}
+ BLT.S LR1 LR6 gather_tile_chunk ;;
+ {% for i in range(7) %}ADD LR14 LR14 {{ cr.K }} ;;
+ {% endfor %}
+ INC LR13 8 ;;
+ BLT.S LR14 LR12 gather_block ;;
+{% else %}
+ {# General gather for strided input or partial channel chunks. #}
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR9 CR0 ;;
  SET LR13 CR0 ;;
 gather_batch:
@@ -93,6 +146,7 @@ gather_next:
  BNE LR11 CR0 gather_row ;;
  ADD LR6 LR6 LR15 ; INC LR13 1 ;;
  BLT.S LR13 {{ cr.geometry }}.H gather_batch ;;
+{% endif %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
  SET LR0 CR0 ; INC LR3 128 ;;
