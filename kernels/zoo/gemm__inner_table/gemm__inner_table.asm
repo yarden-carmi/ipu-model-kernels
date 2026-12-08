@@ -49,13 +49,15 @@ pixel:
 tile:
     {{ dot('value') }}
 {% if k >= 384 %}
-    # Save the dot as a sum of quantized residual rows before classifying it.
+    # Keep the sum as four FP8 components while the accumulator classifies
+    # the far negative tail. Store each component after subtracting its predecessor.
     SET LR8 LR13 ; SET LR14 CR0 ;;
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR8 1 ;;
 {% for i in range(3) %}
     LD.MULT R0 LR14 {{ cr.guard }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR14 1 ;;
 {% endfor %}
+    # Restore the original sum for classification, starting with the residual.
 {% for i in range(3) %}
     DEC LR14 1 ;;
     LD.MULT R0 LR14 {{ cr.guard }} ;;
@@ -67,8 +69,7 @@ tile:
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR14 {{ cr.guard }} ; SET LR3 LR9 ;;
     # At 2^26 the FP32 spacing is 8: the clipped guard rounds to 0 or 8.
     MULT.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ;;
-    SET LR3 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; SET LR3 LR14 ;;
 {% for i in range(4) %}
     DEC LR3 1 ;;
     LD.MULT R0 LR3 {{ cr.guard }} ;;
@@ -78,9 +79,11 @@ tile:
     LD.MULT R0 LR13 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
 {% if k >= 384 %}
+    # Remap the far negative tail to zero; leave the main interval unchanged.
     INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.b }} LR0 ; INC LR8 1 ;;
+    INC LR8 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.b }} LR0 ;;
     LD.MULT R0 LR14 {{ cr.guard }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
 {% endif %}
