@@ -6,6 +6,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set act = act_out0 | default('identity') %}
 {% set probq = cr.full ~ '.H' %}
+{% set highq = cr.tail ~ '.H' %}
 {% macro lut(table) %}
     SUB LR6 LR0 CR1 ;;
 {% for i in range(5) %}
@@ -50,9 +51,11 @@ count_{{ slot }}:
 {{ coefficient(13,21,6) }}
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR13 ;;
 {{ coefficient(2,1,8) }}
-{{ coefficient(10,1,10) }}
+{{ coefficient(120,1,4) }}
+{{ imm('LR1',6) }}
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR13 ;;
     # Standalone guards use K-1; fused branches see the pre-INC index.
-    SET LR8 {{ cr.K_pair }}.L ; SET LR7 {{ cr.K_pair }}.L ;;
+    SET LR8 {{ cr.K }} ; SET LR7 {{ cr.K }} ;;
     DEC LR8 1 ; DEC LR7 2 ;;
 
 {% macro scan(label,source,dest) %}
@@ -64,7 +67,7 @@ count_{{ slot }}:
 {{ caller(tail, true) }}
 {% endmacro %}
 {% macro maximum(ds,first) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ ds }}{% if ds == full %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% if not first %} ; INC LR3 1 ; BLT.S LR3 LR7 max_full{% endif %}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ ds }}{% if ds == full %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% if first %} ; SET LR3 CR1{% else %} ; INC LR3 1 ; BLT.S LR3 LR7 max_full{% endif %}{% endif %} ;;
 {% endmacro %}
 
 row:
@@ -75,7 +78,6 @@ row:
 {{ clear() }}
     SET LR4 LR2 ; SET LR1 CR1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR8 CR0 max_single ;;
 {{ maximum(full,true) }}
-    SET LR3 CR1 ;;
     BEQ LR3 LR8 max_tail ;;
 max_full:
 {{ maximum(full,false) }}
@@ -95,17 +97,15 @@ max_ready:
     MULT.RC.VV {{ coeff }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
     MULT.RC.VV {{ coeff }} R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; LD.MULT R0 LR6 {{ cr.tmp }}{% endif %} ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 ; ADD LR5 LR3 {{ cr.K_pair }}.L ;;
-{% for phase in range(1) %}
-{% set offset = 'LR14' if phase == 1 else 'LR5' %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} {{ offset }}{% if not loop.last %} ; ADD {{ 'LR5' if phase == 1 else 'LR14' }} {{ offset }} {{ cr.K_pair }}.L{% elif not last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR3 1 ; BLT.S LR3 LR7 exp_full{% endif %} ;;
-{% endfor %}
+    ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 ; ADD LR5 LR3 {{ cr.K }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5{% if not last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR3 1 ; BLT.S LR3 LR7 exp_full{% endif %} ;;
 {% endcall %}
 
-{# Average root quantization error by sampling scales across one octave. #}
+{# Combine squared roots at scales 1 and 1/2. Both softmax passes
+   use the same weights, so their common factor 1 + 1/4 cancels. #}
 {% macro weights(ds,reduce=false,last=false) %}
 {% for phase in range(2) %}
-    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 {{ 'LR3' if loop.first else 'LR5' }} {{ cr.K_pair }}.L{% elif not reduce %} ; SET LR5 LR3{% elif last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% else %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; BLT.S LR3 LR7 sum_full{% endif %} ;;
+    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 LR3 {{ cr.K }}{% elif not reduce %} ; SET LR5 LR3{% elif last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% else %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; BLT.S LR3 LR7 sum_full{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {{ clear() }}
@@ -115,11 +115,13 @@ max_ready:
 
 {# Split the sum and refine the reciprocal using its rounding residual. #}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ work }} ; ACC.SUB ; INC LR1 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ work }} ; ACC.SUB ; INC LR1 1 ; SET LR6 CR0 ; LD.LUT 0 {{ cr.lut_reciprocal }} LR6 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT R1 LR1 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ;;
-{{ lut(cr.lut_reciprocal) }}
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; INC LR6 1 ; LD.LUT 1 {{ cr.lut_reciprocal }} LR6 ;;
+{% for i in range(2,5) %}
+    INC LR6 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR6 ;;
+{% endfor %}
     MULT.EE LR10 CR1 0 LR0 {{ full }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE reciprocal {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR10 ;;
     LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR12 ;;
@@ -141,38 +143,41 @@ max_ready:
     MULT.RC.VV LR10 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
     MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; SET LR5 LR4 ;;
     MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ probq }} {{ cr.probs }} LR5 ; INC LR4 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; BLT.S LR3 LR7 normalize_full{% endif %} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; INC LR4 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; BLT.S LR3 LR7 normalize_full{% endif %} ;;
 {% endcall %}
-    ADD LR2 LR2 {{ cr.K_pair }}.L ;;
+    ADD LR2 LR2 {{ cr.K }} ;;
     BLT.S LR2 {{ cr.M }} row ;;
-
-{# Transpose each column in one pass over the unsigned E4M4 scratch rows.
-   EE broadcasts the source lane; RESHAPE writes only the destination lane. #}
-{% macro scatter() %}MULT.EE LR10 CR1 0 LR0 {{ full }} {{ probq }} ; ACC.RESHAPE LRD12 LRD12 7{% endmacro %}
-{% macro gather(label) %}
+    HALT ;;
+{% macro scatter(fmt) %}MULT.EE LR10 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.RESHAPE LRD12 LRD12 7{% endmacro %}
+{% macro gather(label,fmt) %}
     SET LR12 CR0 ; SET LR13 CR0 ; SET LR5 LR6 ;;
-    LD.MULT R0 LR4 {{ cr.probs }} ; DEC LR5 1 ; BEQ LR5 CR1 {{ label }}_last ;;
-    LD.MULT R0 LR4 {{ cr.probs }} ; {{ scatter() }} ; ADD LR4 LR4 {{ cr.K_pair }}.L ; DEC LR5 1 ; BEQ LR5 CR1 {{ label }}_advance ;;
+    LD.MULT R0 LR4 CR0 ; DEC LR5 1 ; BEQ LR5 CR1 {{ label }}_last ;;
+    LD.MULT R0 LR4 CR0 ; {{ scatter(fmt) }} ; ADD LR4 LR4 {{ cr.K }} ; DEC LR5 1 ; BEQ LR5 CR1 {{ label }}_advance ;;
 {{ label }}_next:
-    LD.MULT R0 LR4 {{ cr.probs }} ; {{ scatter() }} ; ADD LR4 LR4 {{ cr.K_pair }}.L ; DEC LR5 1 ; ADDBI LRD12 1 ; BNE LR5 CR1 {{ label }}_next ;;
+    LD.MULT R0 LR4 CR0 ; {{ scatter(fmt) }} ; ADD LR4 LR4 {{ cr.K }} ; DEC LR5 1 ; ADDBI LRD12 1 ; BNE LR5 CR1 {{ label }}_next ;;
 {{ label }}_advance:
     ADDBI LRD12 1 ;;
 {{ label }}_last:
-    {{ scatter() }} ; ADD LR4 LR4 {{ cr.K_pair }}.L ;;
+    {{ scatter(fmt) }} ; ADD LR4 LR4 {{ cr.K }} ;;
 {% endmacro %}
 {% macro emit(label,ds) %}
-{{ gather(label) }}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ probq }} ; ACC.SUB ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ probq }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    SET LR11 LR4 ; ADD LR4 LR4 {{ cr.M }} ;;
+{{ gather(label ~ '_lo',probq) }}
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ probq }} {{ cr.tmp }} LR0 ; SET LR4 LR11 ;;
+{{ gather(label ~ '_hi',highq) }}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ probq }} ; ACC.ADD ; SET LR5 CR0 ; SET LR12 CR0 ;;
+    INC LR5 4 ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 ;;
+    MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
+    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ probq }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ 'relu' if act == 'identity' else act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
     INC LR3 1 ;;
 {% endmacro %}
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR1 {{ cr.M }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ probq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ probq }} {{ cr.tmp }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
+    SET LR2 {{ lr.probs }} ; SET LR3 CR0 ;;
+    ADD LR1 LR2 {{ cr.M }} ; SET LR14 {{ cr.out_tail }}.H ;;
 transpose_batch:
     SET LR10 CR0 ; SET LR9 CR0 ; SET LR7 CR0 ;;
 transpose_column:
-    ADD LR4 LR2 LR7 ; SET LR8 {{ cr.K_pair }}.H ; SET LR6 CR0 ;;
+    ADD LR4 LR2 LR7 ; SET LR8 LR14 ; SET LR6 CR0 ;;
     INC LR6 128 ;;
     BLE.S LR8 LR6 transpose_tail ;;
 transpose_tile:
@@ -181,7 +186,7 @@ transpose_tile:
     BLT.S LR6 LR8 transpose_tile ;;
 transpose_tail:
     SET LR6 LR8 ;;
-{{ emit('tail_gather',cr.tail ~ '.H') }}
+{{ emit('tail_gather',cr.out_tail ~ '.L') }}
     INC LR9 1 ; INC LR10 1 ;;
     BEQ LR9 LR15 transpose_next_batch ;;
     SET LR6 CR0 ;;
