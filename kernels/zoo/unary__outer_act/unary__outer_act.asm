@@ -1,44 +1,41 @@
-{% set ds = cr.active ~ '.L' %}
-{% set q = cr.qf_in0 ~ '.L' %}
-{# Scale both operands by 2^64 before inversion to keep tiny denominators normal. #}
-{% macro row(half, more) %}
-    LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.inv }} LR3 ;;
-    LD.MULT R0 LR3 {{ cr.inv }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.active }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-{% if more %}
-    INC LR7 1 ; INC LR8 1 ; BLT.S LR8 LR10 chunks ;;
-{% endif %}
-{% endmacro %}
-{% macro lut(base) %}
-    DEC LR1 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ base }} LR1 ; INC LR1 1 ;;
-{% endfor %}
-{% endmacro %}
-{{ lut(cr.lut_exp2) }}
-    SET LR4 CR1 ; INC LR2 2 ; INC LR3 3 ;;
-    LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.inv }} LR1 ;;
+    SET LR0 CR0 ; SET LR6 CR0 ; SET LR8 CR0 ;;
     SET LR1 CR0 ;;
-{{ lut(cr.lut_reciprocal) }}
-    INC LR13 128 ; INC LR14 128 ; DEC LR10 2 ; LD.MULT R1 LR1 {{ cr.inv }} ;;
-    DEC LR9 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1 ;;
+    INC LR1 1 ;;
+{% endfor %}
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.denmask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.denmask }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ; SET LR1 CR0 ;;
+batch:
+    SET LR4 LR6 ; SET LR5 CR0 ;;
+channel:
+    SET LR2 LR4 ; SET LR3 CR0 ;;
 column:
-    MULT.EE LR0 {{ cr.gain }} 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.inv }} LR0 ;;
-    ACTIVATE.QUANTIZE {{ act_s0 }} {{ ds }} {{ q }} {{ cr.inv }} LR4 ; LD.MULT R0 LR0 {{ cr.inv }} ; SET LR7 LR6 ; SET LR8 CR0 ;;
-    {# Split the Newton-refined reciprocal into y and y*(1-b*y). #}
-    MULT.VE LR14 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.inv }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.inv }} LR2 ;;
-    LD.MULT R0 LR2 {{ cr.inv }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.inv }} LR2 ;;
-    LD.MULT.CYCLIC LR2 {{ cr.inv }} LR13 ; BLT.S LR10 CR0 tail ;;
-chunks:
-{{ row('L', true) }}
-tail:
-{{ row('H', false) }}
-    INC LR5 1 ; INC LR7 1 ; BLT.S LR5 LR9 advance ;;
+{% if (out0_d2 + 127) // 128 <= 32 %}
+{% macro fastrow(last) %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.active }}.{{ 'H' if last else 'L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ;;
+{% if not last %}    INC LR2 1 ;; {% endif %}
+{% endmacro %}
+{% for i in range((out0_d2 + 127) // 128) %}
+    {{ fastrow(loop.last) }}
+{% endfor %}
+    INC LR3 1 ;;
+{% else %}
+    SET LR7 CR0 ;;
+chunk:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR7 1 ; INC LR1 1 ;;
+    BEQ LR7 LR10 last ;;
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B chunk ;;
+last:
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR3 1 ;;
+{% endif %}
+    ADD LR2 LR2 {{ cr.coladvance }} ; BLT.S LR3 LR13 column ;;
+    ADD LR4 LR4 LR10 ; INC LR5 1 ;;
+    BLT.S LR5 LR12 channel ;;
+    ADD LR6 LR6 {{ cr.colstep }} ; INC LR8 1 ;;
+    BLT.S LR8 LR11 batch ;;
     HALT ;;
-advance:
-    SET LR6 LR7 ; LD.MULT R0 LR5 {{ cr.in1 }} ; BEQ LR0 LR0 column ;;
