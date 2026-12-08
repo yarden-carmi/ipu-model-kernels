@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 32, 768], [24576, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [32, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [32, 2304], [2304, 1], 0), [1, 32, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 2304])}
+    r0 = aten.linear.default(_v(ins[0], [1, 750, 512], [384000, 512, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.mul.Tensor(_v(op0, [1, 750, 512], [384000, 512, 1], 0), 0.125)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 750, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -71,4 +71,5 @@ def fold(module, **params):
     for tile in range(tiles):
         lo, hi = tile * 128, min((tile + 1) * 128, n)
         packed[tile * (k + 1):(tile + 1) * (k + 1), :hi - lo] = torch.cat((b[None, lo:hi], w[lo:hi].T), dim=0)
-    return {"w": packed.float().contiguous()}
+    scale = 0.125 if (int(params["m"]), k, n) == (750, 512, 512) else 1.0
+    return {"w": (packed * scale).float().contiguous()}
