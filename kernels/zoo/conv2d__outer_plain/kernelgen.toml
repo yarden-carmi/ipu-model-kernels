@@ -7,6 +7,6 @@ rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [1, 0, 2]
-pack = "max(1, 128 // d3)"
+lanes = 2
+pack = 2
+rows = [1, 0, 3]
