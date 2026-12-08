@@ -43,6 +43,9 @@ channel:
 {% endfor %}
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+{% if not cached and chunks <= 32 %}
+    SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
+{% endif %}
     INC LR3 {{ [in0_d1, 64] | min }} ;;
 {% if in0_d1 > 64 and in0_d1 % 64 %}
     BNE LR15 CR1 dot_pixel ;;
@@ -58,14 +61,13 @@ dot_pixel:
 {% endfor %}
 {% else %}
 {% if chunks <= 32 %}
-    SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
 {% for c in range(3) %}
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% endfor %}
 {% for c in range(3, chunks) %}
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %};;
 {% endfor %}
 {% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
@@ -82,7 +84,7 @@ dot_more:
 {% endif %}
 {% endif %}
 {% endif %}
-    SET LR4 LR2 ; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
+    SET LR4 LR2 ; INC LR1 1 {% if not cached and chunks <= 32 %}; SET LR5 LR11 {% endif %}; BLT.S CR0 LR3 dot_pixel ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
@@ -105,8 +107,13 @@ dot_more:
     INC LR10 1 ; B dot_tile ;;
 dot_last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+{% if not cached and chunks <= 32 %}
+    INC LR10 1 ; INC LR11 {{ chunks }} ; INC LR7 1 ;;
+    DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
+{% else %}
     INC LR10 1 ; SET LR11 LR5 ; INC LR7 1 ;;
     INC LR11 1 ; DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
+{% endif %}
     BLT.S CR0 LR12 channel ;;
     SET LR11 CR0 ; SET LR7 CR0 ; ADD LR2 LR2 {{ cr.batch_span }} ;;
     DEC LR9 1 ;;
