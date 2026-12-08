@@ -209,7 +209,8 @@
  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ;;
  MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 ; INC LR4 1 ;;
  {% else %}
- {% if not dense and cin == 1 and cout <= 8 and chunks == 2 %}
+ {% if cin == 1 and chunks == 2 %}
+ {# Keep both coefficient components resident and consume each patch once. #}
  SET LR7 CR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ;;
