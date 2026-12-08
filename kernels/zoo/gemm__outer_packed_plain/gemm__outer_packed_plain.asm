@@ -23,7 +23,13 @@ dot:
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
 {% for i in range(32) %}
     LD.MULT R0 LR5 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; INC LR5 1 ;;
+{% if k < 288 %}
+    LD.MULT R0 LR5 {{ cr.w }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; INC LR5 1 {% if loop.last %}; INC LR4 1 ; DEC LR8 1 ; BNE LR8 CR1 dot{% endif %} ;;
+{% elif loop.last %}
+    INC LR4 1 ; DEC LR8 1 ; BNE LR8 CR1 dot ;;
+{% endif %}
 {% endfor %}
     INC LR7 1 ; DEC LR6 1 ; BNE LR7 LR1 no_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ;;

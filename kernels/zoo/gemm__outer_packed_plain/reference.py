@@ -69,13 +69,15 @@ def fold(module, **params):
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     width = max(1, 128 // k)
     rows_per_group = (k * width + 127) // 128
-    rows = torch.zeros((n, 1 + width * rows_per_group * 32, 128), dtype=weight.dtype)
+    count = 64 if k < 288 else 32
+    group = 128 // count
+    rows = torch.zeros((n, 1 + width * rows_per_group * count, 128), dtype=weight.dtype)
     rows[:, 0, :] = bias[:, None]
     for x in range(width):
         for r in range(rows_per_group):
-            for s in range(32):
-                start = max(x * k, r * 128 + s * 4)
-                end = min((x + 1) * k, r * 128 + (s + 1) * 4)
+            for s in range(count):
+                start = max(x * k, r * 128 + s * group)
+                end = min((x + 1) * k, r * 128 + (s + 1) * group)
                 if end > start:
-                    rows[:, 1 + (x * rows_per_group + r) * 32 + s, start-r*128:end-r*128] = weight[:, start-x*k:end-x*k]
+                    rows[:, 1 + (x * rows_per_group + r) * count + s, start-r*128:end-r*128] = weight[:, start-x*k:end-x*k]
     return {"w": rows.reshape(-1, 128).float()}
