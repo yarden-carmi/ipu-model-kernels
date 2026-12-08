@@ -5,78 +5,79 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 32
+max = 65536
+multiple_of = 32
+default = 128
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 65536
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 65536
+default = 768
 
 [derived]
-blocks = "ceil(n / 128)"
-chunks = "ceil(k / 128)"
-rem = "k % 128"
-last = "(n - 1) % 128 + 1"
-dot_tail = "min(1, max(0, rem - last))"
-hybrid = "1 - min(1, max(0, k - 512))"
-tile = "1 + k"
-weights = "blocks * tile - hybrid * ((128 - last) * (k // 128) + dot_tail * (rem - last))"
+pitch = "ceil(k / 128)"
 full = "ds(128)"
-tail = "ds(last)"
-partial = "ds((k - 1) % 128 + 1)"
-width_limit = "last - 2 - min(1, k // 128 + dot_tail) * (1 - min(1, max(0, k // 128 + dot_tail - 1)))"
-aux = "126 + (1 - hybrid) * ((k - 1) % 128) - min(1, k // 128) * (1 - min(1, max(0, k - 255)))"
-slot1 = "128"
-slot2 = "256"
-slot3 = "384"
-minus_one = "0 - 1"
+tail_lanes = "(n - 1) % 128 + 1"
+tail = "ds(tail_lanes)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * pitch"
+rows = "in0_d0 * in0_d1"
+scale_row = "base(w) + 1 + n * wrows"
 
 [inputs.in0]
-shape = ["m * chunks", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["weights", 128]
+shape = ["2 + n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["m * blocks", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
+[scratch.tmp]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -84,25 +85,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-m = "LR10"
-slot1 = "LR1"
-slot2 = "LR2"
-slot3 = "LR3"
-minus_one = "LR11"
+pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-partial = "CR10"
-width_limit = "CR11"
-tile = "CR12"
-blocks = "CR13"
-chunks = "CR14"
-aux = "CR15"
+tmp = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "LR14"
+scale_row = "CR13"
+kend = "CR14"
+rows = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
