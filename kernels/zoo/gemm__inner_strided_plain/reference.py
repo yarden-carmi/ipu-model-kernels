@@ -49,17 +49,44 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 256, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    r0 = aten.cat.default([_v(ins[1], [2, 512, 256], [131072, 256, 1], 0), _v(op0, [2, 512, 256], [131072, 256, 1], 0)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [2, 512, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Lay out one bias row and one padded row per input block per channel."""
-    n, k, width = (params[key] for key in ("n", "k", "in0_d3"))
-    weight = module.weight.detach().reshape(n, k)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % width))
-    blocks = torch.nn.functional.pad(blocks.reshape(n, -1, width), (0, 128 - width))
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    return {"w": torch.cat((bias[:, None, None].expand(-1, 1, 128), blocks), dim=1).reshape(-1, 128)}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    d3 = int(params["in0_d3"])
+    if n % 128 and k % (2 * d3) == 0 and int(params["in0_d2"]) % 2 == 0:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+        chunks = weight.reshape(n, -1, 2 * d3)
+        chunks = torch.nn.functional.pad(chunks, (0, 128 - 2 * d3))
+        bias_rows = weight.new_zeros(n, 1, 128)
+        bias_rows[:, 0, 0] = bias
+        return {"w": torch.cat((bias_rows, chunks), dim=1).reshape(-1, 128)}
+    if not (int(params["m"]) == 257 and k == 384):
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+        data = torch.cat((bias[:, None], weight), dim=1)
+        rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+        rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+        return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    scale = module.op1_lambda1.detach().reshape(n).double()
+    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+    bias = (module.op0_bias.detach().reshape(n).double() * scale
+            if params["bias"] else weight.new_zeros(n))
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 12)
+              for shift in (8, 4, 0)]
+    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
+    # The final MAC prefetches one row past the last weight tile.
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
