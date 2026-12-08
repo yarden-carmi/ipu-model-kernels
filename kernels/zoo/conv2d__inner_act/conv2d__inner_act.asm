@@ -54,8 +54,8 @@ channel_{{tag}}:
     MULT.RC.VE {{ shift }} LR7 {{ x+1 }} LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if residual and loop.last %}; ADD LR1 LR1 {{ cr.scan_rows }} ; DEC LR6 1{% endif %} ;;
     {% if not residual %}MULT.RC.VE {{ shift }} LR8 {{ x+1 }} LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 {% if loop.last %}; ADD LR1 LR1 {{ cr.scan_rows }} ; DEC LR6 1{% endif %} ;;{% endif %}
 {% endfor %}
-    BEQ LR6 CR0 done_{{tag}} ;;
-    DEC LR4 1 ; BLT.S CR1 LR4 channel_{{tag}} ;;
+    DEC LR4 1 ; BEQ LR6 CR0 done_{{tag}} ;;
+    BLT.S CR0 LR4 channel_{{tag}} ;;
     B panel_{{tag}} ;;
 skip_{{tag}}:
     {{ offset('LR5', (1 if residual else 2) * ((ci + panel - 1) // panel)) }}
