@@ -15,20 +15,22 @@ out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
 out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
 
 [derived]
-width = "ceil(m / 128)"
-chunks = "(k - k % 128) / 128"
 full = "ds(128)"
-tail = "ds((m - 1) % 128 + 1)"
-last_full = "125"
-last_tail = "(k - 1) % 128 - 2"
-minusone = "-1"
+tail = "ds((n - 1) % 128 + 1)"
+rows = "in0_d1"
+batches = "in0_d0"
+pitch = "ceil(in0_d1 / 64) * ceil(64 * in0_d0 / 128)"
+tiles = "ceil(n / 128)"
+kcount = "k"
+pack = "64"
+lanes = "128"
 
 [inputs.in0]
-shape = ["in0_d2", "ceil(in0_d0 * in0_d1 / 128) * 128"]
+shape = ["in0_d2 * ceil(in0_d1 / 64) * ceil(64 * in0_d0 / 128)", 128]
 [inputs.w]
-shape = ["n * (1 + ceil(k / 128))", 128]
+shape = ["ceil(n / 128) * (1 + k)", 128]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d0 * out0_d1 / 128) * 128"]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -36,14 +38,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-n = "CR7"
+kcount = "CR7"
 full = "CR8"
 tail = "CR9"
-width = "CR10"
-chunks = "CR11"
-last_full = "CR12"
-last_tail = "CR13"
-minusone = "CR14"
+tiles = "CR10"
+pack = "CR12"
+lanes = "CR14"
+rows = "CR15"
+batches = "CR11"
+pitch = "CR13"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
