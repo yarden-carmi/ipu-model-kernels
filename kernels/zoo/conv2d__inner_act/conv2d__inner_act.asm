@@ -547,9 +547,9 @@ out_x:
     SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
 ky_{{b}}:
     SET LR7 LR3 ;;
+    BLT.S LR6 CR0 skip_row_{{b}} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_row_{{b}} ;;
 {% for kx in range(kw) %}
-    BLT.S LR6 CR0 skip_{{b}}_{{kx}} ;;
-    BGE.S LR6 {{ cr.v9 }} skip_{{b}}_{{kx}} ;;
     BLT.S LR7 CR0 skip_{{b}}_{{kx}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{kx}} ;;
     SET LR9 LR4 ; SET LR15 LR7 ; SET LR8 CR0 ;;
@@ -583,6 +583,10 @@ skip_{{b}}_{{kx}}:
 tap_end_{{b}}_{{kx}}:
     INC LR7 1 ;;
 {% endfor %}
+    B row_end_{{b}} ;;
+skip_row_{{b}}:
+    {{ offset('LR5', (3 if in0_d3 > 128 else 2) * in0_d1 * kw) }}
+row_end_{{b}}:
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', chunks) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
