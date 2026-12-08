@@ -28,14 +28,14 @@ channel:
 {% endfor %}
 {% endif %}
     SET LR15 CR0 ;;
-    INC LR15 {{ (in0_d1 + 127) // 128 }} ;;
+    INC LR15 {{ (in0_d1 + 63) // 64 }} ;;
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    INC LR3 {{ [in0_d1, 128] | min }} ;;
-{% if in0_d1 > 128 and in0_d1 % 128 %}
+    INC LR3 {{ [in0_d1, 64] | min }} ;;
+{% if in0_d1 > 64 and in0_d1 % 64 %}
     BNE LR15 CR1 dot_pixel ;;
     SET LR3 CR0 ;;
-    INC LR3 {{ in0_d1 % 128 }} ;;
+    INC LR3 {{ in0_d1 % 64 }} ;;
 {% endif %}
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
@@ -77,7 +77,7 @@ dot_more:
 {% endif %}
     DEC LR15 1 ;;
     BEQ LR15 CR0 dot_last ;;
-    ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE generic {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; B dot_tile ;;
 dot_last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
