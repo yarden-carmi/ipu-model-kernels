@@ -1,33 +1,20 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; DEC LR13 1 ;;
-{% if out0_d2 <= 64 or out0_d2 % 64 == 0 %}
-fast_loop:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 {{ cr.coefficient }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.row_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR4 1 ; INC LR5 1 ;;
-    BEQ LR4 LR15 fast_batch ;;
-    INC LR1 1 ; BLT.S LR1 LR13 fast_loop ;;
+{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
+{% macro affine(next_load, update, branch) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
+    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
+    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
+    INC LR2 128 ;;
+chunk:
+    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
+pixel:
+    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
+tail:
+    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
     HALT ;;
-fast_batch:
-    SET LR4 CR0 ; ADD LR5 LR5 {{ cr.input_gap }} ;;
-    INC LR1 1 ; BLT.S LR1 LR13 fast_loop ;;
-    HALT ;;
-{% else %}
-loop:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
-    MULT.RC.VE LR0 {{ cr.coefficient }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    BEQ LR3 LR14 last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    BEQ CR0 CR0 advance ;;
-last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.row_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR3 CR0 ;;
-advance:
-    INC LR4 1 ; INC LR5 1 ;;
-    BEQ LR4 LR15 next_batch ;;
-    INC LR1 1 ; BLT.S LR1 LR13 loop ;;
-    HALT ;;
-next_batch:
-    SET LR4 CR0 ; ADD LR5 LR5 {{ cr.input_gap }} ;;
-    INC LR1 1 ; BLT.S LR1 LR13 loop ;;
-    HALT ;;
-{% endif %}
