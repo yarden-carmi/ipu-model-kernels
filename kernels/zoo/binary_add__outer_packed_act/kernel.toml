@@ -23,30 +23,22 @@ out0_d3 = { type = "int", min = 1, max = 16777216, default = 28 }
 
 [derived]
 rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-tile_path = "max(0, 1 - (in1_d2 - 28) * (in1_d2 - 28)) * max(0, 1 - (in0_d2 - in1_d2) * (in0_d2 - in1_d2)) * max(0, 1 - in1_d1 % 4) * max(0, 1 - max(0, in1_d1 - 128)) * (1 - out0_d3 % 2)"
-# CR13 and CR12 are the gather controls on the fallback and the exact
-# power-of-two scaling factors on the tiled path (NX8 bias 127).
-one = "ds(1) * (1 - tile_path) + (1114112 + 131 * 256) * tile_path"
+loop_bound = "out0_d0 * out0_d1 - 1"
+packed_offset = "in0_d2"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
-transpose_stride = "(1114112 + 123 * 256) * tile_path + (1 - tile_path) * in1_d3 * ceil(in1_d1 / 128)"
 mask = "ds(128)"
 store_mask = "ds(min(128, out0_d2))"
 store_start = "-1"
-tile_mask = "ds(min(32, in1_d2), 4)"
-tile_end = "in1_d3 - 1"
-tile_dst_lo = "1614815232"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(max(1, 128 // in0_d2) * in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
+shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-[scratch.tile]
-shape = ["in1_d3", 128]
 
 [abi]
 in0 = "CR2"
@@ -57,14 +49,10 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 mask = "CR10"
 store_start = "CR11"
-one = "CR13"
+loop_bound = "CR13"
 store_mask = "CR14"
-tile_mask = "CR15"
+packed_offset = "CR15"
 lanes_lo = "CR8"
 lanes_hi = "CR9"
-transpose_stride = "CR12"
-tile = "LR14"
-tile_dst_lo = "LR13"
-tile_end = "LR15"
 
 [cases.default]
