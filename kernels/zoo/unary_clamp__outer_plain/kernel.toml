@@ -63,7 +63,8 @@ full = "CR11"
 pair = "CR12"
 slot = "CR13"
 lut_exp2 = "CR14"
-window = "CR15"
+window = "LR6"
+in0_d1 = "CR15"
 floor_scalar = "CR9"
 
 [cases.default]
