@@ -14,10 +14,9 @@ tile:
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ;;
 advance:
     BEQ LR9 CR0 store ; INC.MODP2 LR5 CR1 7 ;;
-    BNE LR5 CR0 ready ;;
+    BNE LR5 CR0 ready ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     INC LR7 1 ; LD.MULT R0 LR7 {{ cr.in1 }} ;;
 ready:
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ; B advance ;;
 store:
     INC LR6 1 ;;
