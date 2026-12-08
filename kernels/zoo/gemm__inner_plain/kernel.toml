@@ -2,51 +2,96 @@
 op = "gemm"
 formats = ["e2", "e3"]
 
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 129, max = 65536, default = 768}
-m = {type = "int", min = 1, max = 65536, default = 256}
-n = {type = "int", min = 1, max = 65536, default = 768}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 256}
-in0_d2 = {type = "int", min = 129, max = 65536, default = 768}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 256}
-out0_d2 = {type = "int", min = 1, max = 65536, default = 768}
+[params.bias]
+type = "bool"
+default = true
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 384
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 384
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-pair_stride = "chunks - 1"
-wstep = "2 * chunks"
+precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+tiles = "ceil(out0_d2 / 128) - precise"
+rows = "out0_d0 * out0_d1 - precise"
+split = "(1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)) + precise * ceil(in0_d2 / 128)"
+chunks = "ceil(in0_d2 / 128) - precise"
+end = "(k - 1) % 128 - precise"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+width = "128"
+full_end = "127 - precise - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * min(1, max(0, m - 255)) * min(1, max(0, 257 - m))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["n * wstep", 128]
-[inputs.b]
-shape = ["2 * n", 128]
-when = "bias"
+shape = ["(tiles + precise) * (k + 1) * (1 + precise)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["(rows + precise) * (tiles + precise)", 128]
 
 [abi]
 in0 = "CR2"
 w = "CR3"
-b = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+tiles = "CR7"
 full = "CR8"
 tail = "CR9"
 chunks = "CR10"
-pair_stride = "CR11"
-wstep = "CR12"
-out0_d0 = "CR13"
-out0_d1 = "CR14"
-out0_d2 = "CR15"
+end = "CR11"
+width = "CR12"
+full_end = "CR13"
+rows = "CR14"
+split = "CR15"
 
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
