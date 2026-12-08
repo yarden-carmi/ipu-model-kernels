@@ -67,17 +67,22 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["total_rows", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128)", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+
+[scratch.scalar]
+shape = [1, 128]
+
 [derived]
 ic = "ceil(in0_d3 / 128) + in0_d1 * 65536"
-blocks = "ceil(out0_d2 / 128)"
-plane_rows = "in0_d3 * ceil(in0_d2 / 128)"
-total_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / (1 + 64 // in0_d3)) * ceil(in0_d3 / 128)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / (1 + 64 // out0_d3)) * ceil(out0_d3 / 128)"
-last = "(out0_d2 - 1) % 128 + 1"
+blocks = "ceil(out0_d2 * out0_d3 / 128)"
+plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
+total_rows = "in0_d0 * in0_d1 * plane_rows"
+last = "(out0_d2 * out0_d3 - 1) % 128 + 1"
 tail_count = "last"
 tail_limit = "last - 1 + 128 * 65536"
 full_count = "128"
@@ -87,15 +92,11 @@ channels = "in0_d1"
 column_skip = "(out0_d1 - 1) * blocks"
 batch_skip = "(out0_d3 - 1) * out0_d1 * blocks"
 ds_pair = "ds(last) + ds(128) * 65536"
-valid = "ds(min(128, (1 + 64 // in0_d3) * in0_d3))"
-penult = "total_rows - 2"
 penultimate = "total_rows - 1"
-stream_limit = "total_rows - 2"
-scale_top = "0x43012080 + min(in0_d3 // 256, 1) * (0x43017c35 - 0x43012080)"
-scale_base = "0x43010080 + min(in0_d3 // 256, 1) * (0x43017c35 - 11585 - 0x43010080)"
+stream_limit = "in0_d0 * in0_d1 * blocks - 2"
 out_blocks = "ceil(out0_d2 / 128)"
 planes = "in0_d0 * in0_d1"
-groups = "in0_d0 * in0_d1 * in0_d3"
+groups = "in0_d0 * in0_d1"
 height_tail = "(in0_d2 - 1) % 128 + 1"
 height_ds = "ds(height_tail) + ds(128) * 65536"
 one_ds = "ds(1)"
@@ -104,22 +105,22 @@ chunk_step = "128 * blocks"
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00 * (1 - min(in0_d3 // 256, 1))"
+nx_scale = "0x00017c00"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
- scale_top = "CR10"
+ width = "CR7"
+ plane_rows = "CR9"
+scalar = "CR10"
 ds_pair = "CR11"
  blocks = "CR13"
- scale_base = "CR15"
-total_rows = "CR6"
+ lut_exp2 = "CR15"
+stream_limit = "CR6"
+planes = "CR8"
 groups = "CR12"
- last_chunk = "CR14"
-valid = "CR7"
-penult = "CR9"
-nx_scale = "CR8"
+last_chunk = "CR14"
 
 [cases.default]
