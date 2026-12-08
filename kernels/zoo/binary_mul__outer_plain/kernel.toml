@@ -107,7 +107,7 @@ height_tail = "(in0_d2 - 1) % 128 + 1"
 height_ds = "ds(height_tail) + ds(128) * 65536"
 one_ds = "ds(1)"
 chunk_step = "128 * blocks"
-width_compare = "in0_d3 + 1500 * 65536"
+width_compare = "in0_d3 + 224 * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
