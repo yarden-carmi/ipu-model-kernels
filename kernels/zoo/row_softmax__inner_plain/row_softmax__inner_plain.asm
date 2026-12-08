@@ -97,9 +97,8 @@ row:
 exp_row:
 {% endif %}
     SET LR6 CR0 ; SET LR1 CR1 ; SET LR4 LR2 ;;
-    INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;
-{{ clear() }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+{% if phases > 1 %}    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
 {% if short %}
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% for i in range(chunks) %}
@@ -127,13 +126,14 @@ max_ready:
 
 {% call(ds,last,first) scan('exp') %}
 {% if first or phases == 1 %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }}{% if short and not first and phases == 1 %} ; INC LR3 1{% endif %} ;;
 {% endif %}
 {% for coeff in ['LR0','LR13'] %}
     MULT.RC.VV {{ coeff }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
     MULT.RC.VE {{ coeff }} LR10 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 ; ADD LR5 LR3 {{ cr.K }} ; INC LR4 1{% endif %} ;;
 {% endfor %}
-{% if phases == 1 and not last %}    INC LR3 1 {% if not short %}; BLT.S LR3 LR7 exp_full {% endif %};;{% endif %}
+{% if phases == 1 and not last and not short %}    INC LR3 1 ; BLT.S LR3 LR7 exp_full ;;
+{% endif %}
 {% for phase in range(phases - 1) %}
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5{% if not loop.first %} ; ADD LR5 LR5 {{ cr.K }}{% endif %}{% if loop.last %}{{ next_chunk('exp',last) }}{% if short and not last %} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %}{% endif %} ;;
 {% endfor %}
