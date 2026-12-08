@@ -9,9 +9,9 @@
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
-     with both coefficient components resident in R0/R1. Use fewer residual
-     products with the coarser unsigned e2 output, while keeping the
-     primary product at every tap. #}
+     with both coefficient components resident in R0/R1. For unsigned e2
+     retain only the middle-left residual; every tap still uses its primary
+     coefficient. The last tap then uses its load slot for the next patch. #}
 {% macro direct_taps(tag, count, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
@@ -33,7 +33,7 @@
    direct_panel_{{ tag }}:
    {{ direct_taps(tag, count, true, false, fast) }}
  {% endif %}
-  {{ direct_taps(tag, count, false, more, fast) }}
+   {{ direct_taps(tag, count, false, more, fast) }}
  {% if fast and more %}INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;{% endif %}
 {% endmacro %}
 {% macro direct_finish() %}
@@ -78,11 +78,11 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
- SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ; SET LR15 CR0 ;;
+ SET LR8 LR1 ; SUB LR11 LR6 {{ cr.tiles }} ;;
  direct_channel:
  INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR7 LR0 ; ADD LR11 LR11 {{ cr.tiles }} ;;
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR15 CR0 ;;
- MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ; INC LR15 40 ;;
+ MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ; INC LR15 40 ; SET LR14 CR0 ;;
  {# Prime the spatial pipeline once; the last tap of each channel loads
     the next channel's first row, including across panel boundaries. #}
  {# QF = width 8 + (2 exponent bits << 4), unsigned. #}
@@ -95,7 +95,6 @@
  direct_fast:
  {% set nfull = (cin - 1) // 14 %}
  {% if nfull %}
- SET LR14 CR0 ;;
  INC LR14 {{ nfull }} ;;
  fast_full:
  {{ direct_panel('fast_full', 14, true, true) }}
