@@ -24,7 +24,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 702336
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,12 +34,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 1829
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -49,7 +49,7 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 1829
 [params.out0_d2]
 type = "int"
 min = 1
