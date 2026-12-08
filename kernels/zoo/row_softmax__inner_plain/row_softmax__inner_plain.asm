@@ -94,11 +94,17 @@ row:
 {% endif %}
 {{ lut(cr.lut_exp2) }}
 {% if short %}
+    SET LR6 CR0 ;;
+    INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;
 exp_row:
 {% endif %}
     SET LR6 CR0 ; SET LR1 CR1 ; SET LR4 LR2 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-{% if phases > 1 %}    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
+{% if not short %}
+    INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;
+{% endif %}
+{{ clear() }}
 {% if short %}
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% for i in range(chunks) %}
@@ -177,8 +183,8 @@ normalize_row:
     MULT.RC.VS LR12 0 LR0 {{ full }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
-{{ imm('LR6',11) }}
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ; SET LR6 CR0 ;;
+    INC LR6 11 ;;
 
 {% call(ds,last,first) scan('normalize') %}
 {{ weights(ds) }}
