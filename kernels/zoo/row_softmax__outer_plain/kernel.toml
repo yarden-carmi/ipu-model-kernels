@@ -43,17 +43,17 @@ M = "in0_d0 * in0_d1 * in0_d3 * K"
 full = "ds(128) + 344 * 65536"
 tail = "ds(in0_d2 - (K - 1) * 128)"
 scratch_qf = "56 + 328 * 65536"
-gap = "(in0_d3 - 1) * K"
+gap = "in0_d1 * K"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
+shape = ["in0_d0", "in0_d3", "in0_d1", "K", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
 shape = [16, 128]
 [scratch.roots]

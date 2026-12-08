@@ -61,11 +61,11 @@ floor_loop:
     SUB LR9 LR10 CR1 ; DEC LR8 1 ;;
 {% macro tile(tag,ds) %}
 {{ lut(cr.lut_exp2) }}
-    SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; BEQ LR10 CR0 {{ tag }}_max_single ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 2 ; BEQ LR10 CR1 {{ tag }}_max_last ;;
+    SUB LR4 LR2 {{ cr.gap }} ; SET LR5 CR0 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.gap }} ; BEQ LR10 CR0 {{ tag }}_max_single ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.gap }} ; INC LR5 2 ; BEQ LR10 CR1 {{ tag }}_max_last ;;
 {{ tag }}_max:
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.K }} ; INC LR5 1 ; BLT.S LR5 LR10 {{ tag }}_max ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.gap }} ; INC LR5 1 ; BLT.S LR5 LR10 {{ tag }}_max ;;
 {{ tag }}_max_last:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.MAX ; B {{ tag }}_max_done ;;
 {{ tag }}_max_single:
@@ -75,10 +75,10 @@ floor_loop:
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR13 ; SET LR14 CR0 ; SET LR1 CR0 ;;
-    SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ; INC LR14 5 ;;
+    SUB LR4 LR2 {{ cr.gap }} ; SET LR5 CR0 ; INC LR14 5 ;;
     INC LR1 11 ;;
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR7 LR14 ; ADD LR4 LR4 {{ cr.K }} ; INC LR1 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR7 LR14 ; ADD LR4 LR4 {{ cr.gap }} ; INC LR1 1 ;;
     LD.MULT R1 LR14 {{ cr.tmp }} ; BEQ LR10 CR0 {{ tag }}_exp_last ;;
 {% for last in [false,true] %}
 {% for repeat in range(n - 1 if n <= 16 and not last else 1) %}
@@ -94,7 +94,7 @@ floor_loop:
 {% endfor %}
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ADD LR6 LR5 LR15 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5{% if not last %} ; LD.MULT R1 LR14 {{ cr.tmp }} ; SET LR7 LR14{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }}{% if n > 16 %} ; BLT.S LR5 LR9 {{ tag }}_exp{% endif %}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.gap }}{% if n > 16 %} ; BLT.S LR5 LR9 {{ tag }}_exp{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
     SET LR5 CR0 ; SET LR6 LR10 ;;
@@ -118,7 +118,7 @@ floor_loop:
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR12 ;;
-    SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ; SET LR6 LR10 ;;
+    SUB LR4 LR2 {{ cr.gap }} ; SET LR5 CR0 ; SET LR6 LR10 ;;
     LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
 {{ tag }}_out:
 {{ weights(ds,tag,true) }}
@@ -126,7 +126,7 @@ floor_loop:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR0 ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR13 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.K }} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
+    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.gap }} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ; BLT.S LR5 LR15 {{ tag }}_out ;;
 {% endmacro %}
 {% macro weights(ds,tag,output=false) %}
     MULT.RC.VS LR0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD{% if output %}.FIRST{% endif %} ; LD.MULT.CYCLIC LR6 {{ cr.roots }} LR0 ; INC LR6 1 ; INC LR5 1 ;;
@@ -141,6 +141,17 @@ full_tile:
 tail_tile:
 {{ tile('tail',cr.tail ~ '.L') }}
     INC LR2 1 ;;
-    ADD LR2 LR2 {{ cr.gap }} ;;
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+plane_size:
+    ADD LR4 LR4 {{ cr.gap }} ; INC LR5 1 ; BLT.S LR5 LR10 plane_size ;;
+    SET LR6 LR2 ;;
+plane_mod:
+    BLT.S LR6 LR4 plane_check ;;
+    SUB LR6 LR6 LR4 ; B plane_mod ;;
+plane_check:
+    BNE LR6 {{ cr.gap }} plane_next ;;
+    SUB LR4 LR4 {{ cr.gap }} ;;
+    ADD LR2 LR2 LR4 ;;
+plane_next:
     BLT.S LR2 {{ cr.M }} batch ;;
     HALT ;;
