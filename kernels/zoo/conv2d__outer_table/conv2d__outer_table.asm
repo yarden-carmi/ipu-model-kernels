@@ -127,8 +127,10 @@ pixel:
  {% if line %}
  MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR11 ;;
  {% for x in range(kw) %}
+ {% if not (x == padding and kw >= 2*padding+1) %}
  BLT.S LR9 CR0 line_skip{{ x }} ;;
  BGE.S LR9 {{ cr.window_jump }} line_skip{{ x }} ;;
+ {% endif %}
  {% for c in range(0,ic,2) %}
  {% if c+1 < ic and cin-128*c >= 131 %}
  {{ dense_pair(x,c,[128,cin-128*(c+1)]|min) }}
@@ -137,11 +139,13 @@ pixel:
  {% if c+1 < ic %}{{ dense_tap(x,c+1,cin-128*(c+1)) }}{% endif %}
  {% endif %}
  {% endfor %}
+ {% if not (x == padding and kw >= 2*padding+1) %}
  B line_end{{ x }} ;;
-line_skip{{ x }}:
+ line_skip{{ x }}:
  INC LR4 {{ ic }} ;;
  {{ step('LR13',cin) }}
-line_end{{ x }}:
+ line_end{{ x }}:
+ {% endif %}
  INC LR9 1 ;;
  {% endfor %}
 {% elif direct %}
