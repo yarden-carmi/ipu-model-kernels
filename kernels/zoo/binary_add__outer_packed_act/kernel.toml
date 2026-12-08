@@ -23,11 +23,11 @@ out0_d3 = { type = "int", min = 1, max = 16777216, default = 28 }
 
 [derived]
 rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-loop_bound = "out0_d0 * out0_d1 - 2"
-pair_bound = "out0_d0 * out0_d1 * (out0_d3 // 2) - 2"
+one = "ds(1)"
 packed_offset = "in0_d2"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
+transpose_stride = "in1_d3 * ceil(in1_d1 / 128)"
 mask = "ds(128)"
 store_mask = "ds(min(128, out0_d2))"
 store_start = "-1"
@@ -36,7 +36,7 @@ store_start = "-1"
 shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -50,11 +50,11 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 mask = "CR10"
 store_start = "CR11"
-loop_bound = "CR13"
-pair_bound = "CR12"
+one = "CR13"
 store_mask = "CR14"
 packed_offset = "CR15"
 lanes_lo = "CR8"
 lanes_hi = "CR9"
+transpose_stride = "CR12"
 
 [cases.default]
