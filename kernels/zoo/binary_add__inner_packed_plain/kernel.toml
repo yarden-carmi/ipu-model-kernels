@@ -1,114 +1,122 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e3"]
-
+op = "binary_add"
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.inner]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 32768
+max = 16777216
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 16384
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 512
+max = 16384
+default = 16
 [params.in0_d3]
 type = "int"
-min = 32
-max = 65536
-multiple_of = 32
-default = 512
+min = 1
+max = 128
+default = 16
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.in1_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 16384
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 512
+max = 16384
+default = 16
 [params.out0_d3]
 type = "int"
-min = 32
-max = 65536
-multiple_of = 32
-default = 512
-
+min = 1
+max = 128
+default = 16
 [derived]
-chunks = "ceil(2 * in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 2) * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds((2 * in0_d3 - 1) % 128 + 1)"
-last_chunk = "chunks - 1"
-limit_lane = "256"
-operand_lane = "128"
-out_rows = "rows"
-operand_rows = "out_rows"
-last_out = "out_rows - 1"
-idx0 = "50462976"
-idx1 = "117835012"
-plane_rows = "in0_d3 * chunks"
-plane_count = "in0_d0 * in0_d1"
-last_plane = "plane_count - 1"
-out_step = "(in0_d1 - 1) * chunks"
-
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 3) * ceil(3 * out0_d3 / 128)"
+limit = "rows - 1"
+width = "ceil(out0_d1 / 128)"
+tail = "ds(out0_d1 - (width - 1) * 128)"
+full = "ds(128)"
+minus_one = "-1"
+fast_limit = "rows - 2"
+pair_limit = "rows - 3"
+m0 = "ds(min(128, 3 * out0_d3))"
+m1 = "ds(min(128, max(0, 3 * out0_d3 - 128)))"
+m2 = "ds(min(128, max(0, 3 * out0_d3 - 256)))"
+n0 = "ds(min(128, ((out0_d2 - 1) % 3 + 1) * out0_d3))"
+n1 = "ds(min(128, max(0, ((out0_d2 - 1) % 3 + 1) * out0_d3 - 128)))"
+n2 = "ds(min(128, max(0, ((out0_d2 - 1) % 3 + 1) * out0_d3 - 256)))"
+groups = "ceil(out0_d2 / 3) - 1"
+planes = "out0_d0 * out0_d1 - 1"
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 3) * ceil(3 * in0_d3 / 128)", 128]
 range = [-2, 2]
-[inputs.operand]
-shape = ["operand_rows", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 3) * ceil(3 * in1_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out_rows", 128]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-operand = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-last_row = "CR9"
-tail = "CR10"
-chunks = "CR13"
-last_chunk = "CR11"
-plane_rows = "CR14"
-operand_lane = "CR8"
-out_step = "CR12"
-
+m0 = "CR8"
+m1 = "CR9"
+m2 = "CR10"
+n0 = "CR11"
+n1 = "CR12"
+n2 = "CR13"
+groups = "CR14"
+planes = "CR15"
 [cases.default]
