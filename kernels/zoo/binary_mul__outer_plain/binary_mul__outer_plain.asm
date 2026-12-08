@@ -1,23 +1,26 @@
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ; BNE {{ cr.identity }} CR0 fast_loop ;;
-loop:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-loaded:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; BEQ LR2 LR9 store_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; B loaded ;;
-store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR2 CR0 ; BLT.S LR1 LR12 loop ;;
+{% if blocks == 1 %}
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
+{% if rows > 1 %}
+stream:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.stream_end }} stream ;;
+{% endif %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
     HALT ;;
-fast_loop:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-fast_loaded:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; BEQ LR2 LR9 fast_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; B fast_loaded ;;
-fast_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR2 CR0 ; BLT.S LR1 LR12 fast_loop ;;
+{% else %}
+{% macro row(mask) %}
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endmacro %}
+pixel:
+    SET LR4 CR0 ;;
+    BGE.S LR4 {{ cr.block_end }} last ;;
+block:
+    {{ row(cr.mask) }}
+    INC LR4 1 ; BLT.S LR4 {{ cr.block_loop_end }} block ;;
+last:
+    {{ row(cr.tail) }}
+    INC LR5 1 ; BLT.S LR5 {{ cr.pixel_end }} pixel ;;
     HALT ;;
+{% endif %}
