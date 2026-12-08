@@ -178,8 +178,8 @@ normalize_row:
     MULT.RC.VS LR12 0 LR0 {{ full }} {{ work }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
-{{ imm('LR6',11) }}
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ; SET LR6 CR0 ;;
+    INC LR6 11 ;;
 
 {% call(ds,last,first) scan('normalize') %}
 {{ weights(ds) }}
