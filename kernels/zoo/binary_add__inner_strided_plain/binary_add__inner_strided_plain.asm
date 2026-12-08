@@ -45,14 +45,15 @@ gather_load:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
 gather_compute:
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; INC LR6 {{ (out0_d0 * out0_d1) % in0_d2 }} ;;
-    ADD LR11 LR11 LR13 ;;
+    ADD LR11 LR11 LR13 ; INC LR1 {{ (((out0_d0 * out0_d1) // in0_d2) * (((in0_d2 + 127) // 128) * 128) + ((out0_d0 * out0_d1) % in0_d2)) // 128 }} ;;
     BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
-    INC LR1 {{ (((out0_d0 * out0_d1) // in0_d2) * (((in0_d2 + 127) // 128) * 128) + ((out0_d0 * out0_d1) % in0_d2)) // 128 }} ; ADD LR9 LR9 LR14 ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    ADD LR9 LR9 LR14 ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
     BGE.S LR9 CR0 no_lane_carry ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 no_lane_carry:
+{% if in0_d2 % 128 %}
 {% for i in range(in0_d2 // 255) %}
     INC LR0 255 ;;
 {% endfor %}
@@ -65,6 +66,7 @@ no_lane_carry:
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
 no_width_carry:
+{% endif %}
     SET LR0 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 next_line:
     ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
