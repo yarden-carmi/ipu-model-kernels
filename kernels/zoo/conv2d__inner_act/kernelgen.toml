@@ -10,8 +10,5 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.out0]
-lanes = 3
-rows = [1, 0, 2]
-
-[format.masks]
-format = "e1"
+lanes = 1
+rows = [0, 2, 3]
