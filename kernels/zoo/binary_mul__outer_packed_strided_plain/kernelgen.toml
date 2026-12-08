@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Preserve packed input lanes across the transpose, avoiding lane shuffles and intermediate stores."
+notes = "Pack batch pairs on input to match the required output lanes after the view, avoiding in-kernel lane shuffles and intermediate stores."
 [layout.in0]
 lanes = 0
 pack = "128 // d0"
