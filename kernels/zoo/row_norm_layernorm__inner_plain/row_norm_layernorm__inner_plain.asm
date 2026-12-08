@@ -257,8 +257,8 @@ sum_done:
    {{ encode('LR1',2) }}
    {% else %}
    LD.MULT R0 LR1 {{ cr.tmp }} ;;
-   SET LR1 CR0 ;;
-   {{ scalar(first=true) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+    SET LR1 CR0 ; SET LR9 LR15 ; SET LR10 {{ cr.K }} ;;
+    {{ scalar(first=true) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;
    {% endif %}
     SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0{% if pipelined %} ; LD.MULT R0 LR0 {{ cr.gamma }}{% endif %} ;;
    {{ load_parts(0,1 if pipelined else 2) }}
@@ -268,9 +268,9 @@ sum_done:
    {# R0 enters with gamma's leading piece. Load each next operand after
        its predecessor's final use, and retire the output with the last bias.
        Retain first-order residual products in both affine multiplies. #}
-    {{ mac('LR0',true) }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ; SET LR10 LR11 ;{% if chunk %} INC LR5 1 ;{% endif %} ;;
-    ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
-    {{ mac('LR0') }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+     {{ mac('LR0',true) }} ; {% if chunk %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ; SET LR10 LR11 ; INC LR5 1{% else %}LD.MULT R0 LR10 {{ cr.gamma }}{% endif %} ;;
+     {% if chunk %}ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
+     {{ mac('LR0') }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
     {% for i in range(2) %}
