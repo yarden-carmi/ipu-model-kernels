@@ -67,36 +67,30 @@ max = 16384
 default = 384
 
 [derived]
-rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
-penultimate = "rows - 2"
-chunk_penultimate = "((out0_d2 + 127) // 128) - 2"
-outer_last = "out0_d0 * out0_d1 - 1"
-active = "ds(min(out0_d2, 128))"
-tail = "ds(((out0_d2 - 1) % 128) + 1)"
-full_chunks = "(out0_d1 - 1) // 128 - 1"
-last_row = "rows - 1"
-plane_active_last = "((out0_d1 * out0_d2 + 127) // 128) - 1"
-plane_active_penultimate = "((out0_d1 * out0_d2 + 127) // 128) - 2"
-plane_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-plane_last = "((out0_d1 + 1023) // 1024) * out0_d2 * 8 - 1"
-plane_count_last = "out0_d0 - 1"
+source_plane = "in0_d1 * in0_d2"
+source_plane_rows = "in0_d1 * ((in0_d2 + 127) // 128)"
+source_step = "out0_d0 * out0_d1"
+step_rows = "source_step // 128"
+step_lane = "(source_step % 128) * 16777216"
+lane_unit = "16777216"
+lane_wrap = "-2147483648"
+out_plane_rows = "((out0_d1 + 255) // 256) * ((out0_d2 * 256 + 127) // 128)"
+pad_rows = "out_plane_rows - ((out0_d1 * out0_d2 + 127) // 128)"
+tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
 zero_mask = "ds(0)"
-step_rows = "out0_d1 // 128"
-step_lanes = "out0_d1 % 128"
-width = "out0_d2"
-height = "out0_d0 * out0_d1"
-height_last = "out0_d0 * out0_d1 - 1"
-lanes_last = "127"
-lanes128 = "128"
+source_width_rows = "(in0_d2 + 127) // 128"
+source_width_block = "in0_d2 * 128"
+source_rows_block = "-2147483648"
+source_step_lane = "(((source_step // in0_d2) * (((in0_d2 + 127) // 128) * 128) + (source_step % in0_d2)) % 128) * 16777216"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "((in0_d2 + 127) // 128) * 128"]
+shape = ["in0_d0", "source_plane_rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "((in1_d2 + 127) // 128) * 128"]
+shape = ["in1_d0", "in1_d1 * ((in1_d2 + 127) // 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
+shape = ["out0_d0", "out_plane_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -105,12 +99,17 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-step_rows = "CR8"
-step_lanes = "CR9"
-lanes128 = "CR10"
-height = "CR11"
-width = "CR12"
+out0_d0 = "CR8"
+out0_d1 = "CR9"
+out0_d2 = "CR10"
+source_step = "CR11"
+zero_mask = "CR12"
 tail = "CR13"
-lanes_last = "CR14"
+source_plane = "CR14"
+pad_rows = "LR7"
+source_rows_block = "LR8"
+lane_unit = "LR13"
+source_step_lane = "LR14"
+source_plane_rows = "LR15"
 
 [cases.default]
