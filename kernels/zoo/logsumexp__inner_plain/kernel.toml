@@ -1,11 +1,7 @@
 [kernel]
-op = "col_peak_residual"
+op = "fused_lse_tiles"
 formats = ["e1"]
 
-[params.rows]
-type = "int"
-min = 1
-default = 513
 [params.cols]
 type = "int"
 min = 1
@@ -31,6 +27,7 @@ type = "int"
 min = 1
 default = 513
 [derived]
+rows = "in0_d0 * in0_d1"
 tiles = "ceil(cols / 128)"
 full = "ds(128) + 24 * 65536"
 tail = "ds(cols - (tiles - 1) * 128) + 40 * 65536"
