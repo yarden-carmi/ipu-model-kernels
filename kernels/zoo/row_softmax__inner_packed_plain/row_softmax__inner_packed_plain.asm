@@ -52,8 +52,8 @@ tiny:
 {% if n == 128 %}
     {# The input row stays in R0 across max and exponentiation. Batch eight
        exponent rows so both table switches are amortized. #}
-    SET LR1 CR0 ; SET LR3 CR0 ;;
-{{ imm('LR10',16) }}
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
+    DEC LR3 1 ; INC LR10 16 ;;
 batch:
 {{ lut(cr.lut_exp2) }}
 {{ imm('LR5',8) }}
@@ -74,17 +74,16 @@ batch_sum_setup:
 {{ lut(cr.lut_reciprocal) }}
 {{ imm('LR4',8) }}
 {{ imm('LR7',7) }}
-batch_sum:
     LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ;;
-{{ clear() }}
-    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ;;
+batch_sum:
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM.FIRST LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR4 1 ;;
-    BLT.S LR4 LR5 batch_sum ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ; INC LR3 1 ; INC LR4 1 ;;
+    {# Load the next exponent row while storing this result. On exit the
+       read lands in unused scratch (at most slot 16). #}
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
 {% else %}
     SET LR1 CR0 ; SET LR3 CR0 ;;
