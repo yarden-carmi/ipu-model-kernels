@@ -5,7 +5,8 @@
     MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ;;
     MULT.EE LR11 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; DEC LR8 1 ; SET LR12 CR0 ;;
     INC LR11 2 ;;
-scan_{{ label }}:
+    {% if not first %}scan_{{ label }}:{% endif %}
+    {% for repeat in range(3 if first else 1) %}
     {% for trip in range(2) %}
     {% for x in range(8) %}
     {% if x in [0, 1, 6, 7] %}
@@ -17,7 +18,8 @@ scan_{{ label }}:
     {% endif %}
     {% endfor %}
     {% endfor %}
-    INC LR12 1 ; BLT.S LR12 {{ cr.six }} scan_{{ label }} ;;
+    {% endfor %}
+    {% if not first %}INC LR12 1 ; BLT.S LR12 {{ cr.six }} scan_{{ label }} ;;{% endif %}
     {% for x in range(7) %}
     {% if x in [0, 1, 6] %}
     MULT.RC.VE LR8 CR1 0 LR15 {{ cr.three }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.three }}.L ; INC LR9 1 {% if x != 6 %}; INC LR8 2{% endif %} ; INC LR10 2 ;;
@@ -54,19 +56,19 @@ scan_{{ label }}:
     SET LR15 CR0 ;;
 channel:
     SET LR4 LR0 ;;
-    ADD LR5 LR4 {{ cr.channels_count }} ;;
+    SET LR5 LR4 ;; INC LR5 1 ;;
     {{ output_row(2, 'top') }}
 {% if out0_d2 > 1 %}
     SET LR3 CR0 ;;
     INC LR3 1 ;;
 row:
-    ADD LR4 LR0 {{ cr.channels_count }} ;;
-    ADD LR5 LR4 {{ cr.channels_count }} ;;
-    ADD LR6 LR5 {{ cr.channels_count }} ;;
+    SET LR4 LR0 ;; INC LR4 1 ;;
+    SET LR5 LR4 ;; INC LR5 1 ;;
+    SET LR6 LR5 ;; INC LR6 1 ;;
     {{ output_row(3, 'body') }}
-    ADD LR0 LR0 {{ cr.channels_count }} ; INC LR3 1 ;;
-    ADD LR0 LR0 {{ cr.channels_count }} ; BLT.S LR3 {{ cr.oh }} row ;;
+    INC LR0 1 ; INC LR3 1 ;;
+    INC LR0 1 ; BLT.S LR3 {{ cr.oh }} row ;;
 {% endif %}
     INC LR2 1 ;;
-    SET LR0 LR2 ; BLT.S LR2 {{ cr.channels_count }} channel ;;
+    INC LR0 2 ; BLT.S LR2 {{ cr.channels_count }} channel ;;
     HALT ;;

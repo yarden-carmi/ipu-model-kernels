@@ -80,7 +80,7 @@ min = 1
 max = 64
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d1", 128]
+shape = ["in0_d1", "in0_d0", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", 128]
