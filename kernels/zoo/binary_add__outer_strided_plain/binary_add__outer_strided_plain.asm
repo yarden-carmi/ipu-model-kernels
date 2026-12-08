@@ -13,7 +13,7 @@
     ADD LR1 LR1 {{ cr.pixel_stride }} ; SET LR3 CR0 ; ADDBI LRD10 1 ;;
     SET LR2 LR1 ; SET LR9 CR0 ; BEQ LR0 LR0 {{ label }}_reload ;;
 {{ label }}_channel:
-    ADDBI LRD8 1 ; ADDBI LRD10 1 ;;
+    ADDBI LRD8 1 ; ADDBI LRD10 1 ; BEQ LR12 CR0 {{ label }}_last ;;
     BGE.S LR9 CR0 {{ label }}_check ;;
     INC LR2 1 ; SET LR9 CR0 ;;
 {{ label }}_reload:
@@ -21,7 +21,6 @@
     BLT.S LR11 CR0 {{ label }}_flush ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR0 LR0 {{ label }}_lane ;;
 {{ label }}_check:
-    BEQ LR12 CR0 {{ label }}_last ;;
     BGE.S LR11 CR0 {{ label }}_lane ;;
 {{ label }}_flush:
     {{ store(cr.full ~ '.L') }}
