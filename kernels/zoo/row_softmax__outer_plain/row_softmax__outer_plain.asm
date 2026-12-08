@@ -42,6 +42,10 @@
 {% if stage == 1 and n < 128 and n % 2 == 0 and n // 2 > 32 %}
 {{ imm('LR8',n // 2) }}
 {% endif %}
+{% if stage == 6 and n == 64 and in0_d2 <= 64 %}
+    SET LR8 LR2 ;;
+    DEC LR8 1 ;;
+{% endif %}
 s{{ stage }}:
 {% if stage == 1 and n < 128 and n % 2 == 0 and n // 2 <= 32 %}
 {% for iteration in range(n // 2) %}
@@ -79,6 +83,13 @@ s{{ stage }}_zero_{{ group }}:
     LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
 {% endif %}
 {% endfor %}
+{% elif stage == 6 and n == 64 and in0_d2 <= 64 %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR0 ; INC LR4 2 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR0 ; LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 2 ; BLT.S LR11 LR8 s{{ stage }} ;;
 {% else %}
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
