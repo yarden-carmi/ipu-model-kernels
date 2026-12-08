@@ -1,66 +1,88 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
+max = 65536
+default = 128
+[params.m]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 129
+max = 16384
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 135
+max = 16384
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
+
 [derived]
-rank3 = "min(1, max(0, m - in0_d0))"
-batch = "k * ceil(in0_d1 / 128)"
-precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
-tiles = "(1 - rank3) * (ceil(n / 128) - precise) + rank3 * ceil(in0_d1 / 128)"
-rows = "m - precise"
-split = "(1 - rank3) * ((1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)) + precise * ceil(k / 128)) + rank3 * (ceil(in0_d1 / 128) - 1)"
-chunks = "ceil(k / 128) - precise - rank3"
-end = "(1 - rank3) * ((k - 1) % 128 - precise) + rank3 * (n - 1)"
+block_size = "1"
+reduction = "ceil(k / block_size) - 1"
+channels = "n"
+width = "in0_d2 * ceil(in0_d3 / 128)"
+batches = "in0_d0"
 full = "ds(128)"
-tail = "ds((1 - rank3) * ((n - 1) % 128 + 1) + rank3 * ((out0_d1 - 1) % 128 + 1))"
-width = "(1 - rank3) * 128 + rank3 * ((k - 1) % 128 - 2)"
-full_end = "(1 - rank3) * (127 - precise - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * min(1, max(0, m - 255)) * min(1, max(0, 257 - m))) + rank3 * (in0_d0 - 1)"
+tail_lanes = "min(128, out0_d3)"
+tail = "ds(tail_lanes)"
+odd_tail = "ds(min(128, out0_d3))"
+wrows = "reduction + 2"
+batch = "in0_d1 * width"
+channel_step = "width"
 
 [inputs.in0]
-shape = ["(1 - rank3) * m * (chunks + precise) + rank3 * in0_d0 * k * tiles", 128]
+shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["(1 - rank3) * (tiles + precise) * (k + 1) * (1 + precise) + rank3 * (2 + n * (ceil(k / 128) + 1))", 128]
+shape = ["n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["(1 - rank3) * (rows + precise) * (tiles + precise) + rank3 * out0_d0 * n * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -68,18 +90,14 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+reduction = "CR7"
 full = "CR8"
 tail = "CR9"
-chunks = "CR10"
-end = "CR11"
-width = "CR12"
-full_end = "CR13"
-rows = "CR14"
-split = "CR15"
+width = "CR10"
+channels = "CR11"
 batch = "LR14"
+batches = "CR15"
+channel_step = "CR13"
+odd_tail = "CR14"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
