@@ -1,30 +1,25 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+min = 1
+max = 128
+default = 96
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 18816
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,84 +28,57 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 128
+default = 96
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 14
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+default = 14
 
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-rows = "groups * chunks"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(128) + ds(128) * 65536"
-tail_ds = "ds(last)"
-group_rows = "chunks"
-limit_rows = "rows - 2"
-# Full rows in the low half; signed e2 QF in the high half.
-dispatch = "128 + 0x118 * 65536"
-# Top holds the NX8 coefficient; base is negligible in NX8. Their
-# difference encodes the same coefficient for the FP32 logic check.
-attention = "max(0, 1 - max(in0_d2 - 256, 256 - in0_d2))"
-top = "0x43017c00 + (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * 768"
-base = "top - 8192"
-penultimate = "rows - 1"
-gap = "(in0_d1 - 1) * chunks"
-gap_step = "(in0_d1 - 1) * chunks + 1"
-batch_stride = "in0_d3 * in0_d1 * chunks"
-channels = "in0_d1"
-width = "in0_d3"
-batches = "in0_d0"
+pack = "1"
+block = "ceil(in0_d1 * pack / 128)"
+groups = "in0_d0 * in0_d2 * ceil(in0_d3 / pack)"
+rows = "groups * block"
+limit = "rows - block - 1"
+spec = "ds(128) + 65536 * ds(1 + (in0_d1 * pack - 1) % 128)"
+slot = "128 + 65536 * 256"
+window = "160 + 65536 * 64"
+bytes0 = "0x03020100"
+bytes1 = "0x07060504"
+empty_slot = "384"
+
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = [1, 128]
+range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["rows", 128]
+[scratch.phasebuf]
+shape = [3, 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-penultimate = "CR7"
-ds_pair = "CR8"
-base = "CR9"
-top = "CR10"
-gap = "CR15"
-gap_step = "CR14"
-group_rows = "CR6"
-tail_ds = "CR11"
-width = "CR12"
-batches = "LR14"
-limit_rows = "CR13"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+spec = "CR8"
+slot = "CR9"
+window = "CR10"
+phasebuf = "CR11"
+limit = "CR12"
+bytes0 = "CR13"
+bytes1 = "CR14"
+empty_slot = "LR15"
 
 [cases.default]
