@@ -18,11 +18,11 @@
 
 # Gather contiguous runs of up to 16 features from the transposed tiles.
 {% macro emit(count, ds) %}
-    SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ;;
-{% for i in range((count + 15) // 16) %}
     SET LR8 {{ cr.indices_lo }} ; SET LR9 {{ cr.indices_hi }} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.tile }} ;;
-    ADDB LRD8 LR7 ; {% if i > 0 %} ADDBI LRD10 8 ;{% endif %} ;;
+    SET LR10 {{ cr.indices_lo }} ; SET LR11 {{ cr.indices_hi }} ; ADDB LRD8 LR7 ;;
+{% for i in range((count + 15) // 16) %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ;
+    {% if i > 0 %} ADDBI LRD8 -8 ; ADDBI LRD10 8 ;{% endif %}
 {% if count - i * 16 > 8 %}
     ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; ADDBI LRD8 8 ; ADDBI LRD10 8 ;
@@ -31,7 +31,7 @@
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% else %}
-    ;;
+    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.tile }} ;;
 {% endif %}
 {% endfor %}
 {% endmacro %}
