@@ -39,7 +39,7 @@ count_{{ slot }}:
 {{ clear() }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ;;
 {{ coefficient(5,23,5) }}
-{{ coefficient(15,120,6) }}
+{{ coefficient(15,85,6) }}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
 {{ clear() }}
 {{ imm('LR6',124) }}
@@ -53,11 +53,21 @@ tiny:
 head:
     SET LR2 CR0 ; SET LR4 CR0 ;;
 row:
+{% if n % 128 == 0 %}
+    {# Logical chunks coincide with physical rows. Reduce each full vector
+       directly and stream it back from the input for the exponent pass. #}
+    SET LR8 LR1 ; SET LR14 {{ K }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR8 1 ; BEQ LR14 CR1 packed_max_done ;;
+packed_max:
+    LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR14 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; INC LR8 1 ; BLT.S CR1 LR14 packed_max ;;
+packed_max_done:
+    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% else %}
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ cr.chunks_n }}.H ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     SET LR12 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     INC LR12 16 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ;;
-    B max_step ;;
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; B max_step ;;
 max_reload:
     INC LR8 1 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
@@ -68,8 +78,7 @@ max_dispatch:
     MULT.RC.VE LR9 CR1 0 LR0 {{ cr.scratch_qf }}.H {{ q }} ; AGG.MAX LR0 {{ cr.scratch_qf }}.H ; BEQ LR10 LR12 max_done ;;
     INC LR9 16 ; DEC LR10 16 ; B max_check_boundary ;;
 max_lane:
-    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ; BEQ LR10 CR1 max_done ;;
-    INC LR9 1 ; DEC LR10 1 ; B max_check_boundary ;;
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
 max_step:
     BEQ LR10 CR1 max_done ; INC LR9 1 ; DEC LR10 1 ;;
 max_check_boundary:
@@ -126,11 +135,23 @@ gather_tail:
     BLT.S LR2 LR13 aligned ;;
     DEC LR2 128 ; INC LR1 1 ;;
 aligned:
+{% endif %}
 {{ lut(cr.lut_exp2) }}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR14 {{ K }} ;;
     INC LR6 16 ; INC LR7 5 ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
     INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR13 ;;
+{% if n % 128 == 0 %}
+packed_exp:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR6 ;;
+    BEQ LR14 CR1 packed_exp_done ; INC LR6 1 ; DEC LR14 1 ;;
+    B packed_exp ;;
+packed_exp_done:
+{% else %}
 {% macro exponent(ds) %}
     LD.MULT R0 LR6 {{ cr.tmp }} ; ADD LR12 LR6 {{ K }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR12 {{ cr.tmp }} ;;
@@ -146,6 +167,7 @@ exp_chunk:
     INC LR6 1 ; DEC LR14 1 ; B exp_chunk ;;
 exp_tail:
 {{ exponent(tail) }}
+{% endif %}
 {{ lut(cr.lut_reciprocal) }}
     SET LR14 {{ K }} ; SET LR6 CR0 ;;
     INC LR6 16 ;;
