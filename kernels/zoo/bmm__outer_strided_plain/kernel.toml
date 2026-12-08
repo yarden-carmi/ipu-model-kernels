@@ -2,48 +2,63 @@
 op = "bmm"
 formats = ["e2"]
 [params]
-b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=2147483647, default=32}
-m = {type="int", min=1, max=32767, default=256}
-n = {type="int", min=1, max=4194176, default=256}
-in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=256}
-in0_d2 = {type="int", min=1, max=4194176, default=384}
-in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=2147483647, default=256}
-in1_d2 = {type="int", min=1, max=4194176, default=384}
-out0_d0 = {type="int", min=1, max=2147483647, default=1}
-out0_d1 = {type="int", min=1, max=32767, default=12}
-out0_d2 = {type="int", min=1, max=2147483647, default=256}
-out0_d3 = {type="int", min=1, max=4194176, default=256}
+b = {type="int", min=1, max=65535, default=6}
+k = {type="int", min=16, max=65520, multiple_of=16, default=64}
+m = {type="int", min=1, max=32767, default=257}
+n = {type="int", min=1, max=65535, default=257}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=65535, default=257}
+in0_d2 = {type="int", min=1, max=65535, default=384}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=257}
+in1_d2 = {type="int", min=1, max=65535, default=384}
+out0_d0 = {type="int", min=1, max=1, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=6}
+out0_d2 = {type="int", min=1, max=65535, default=257}
+out0_d3 = {type="int", min=1, max=65535, default=257}
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
 range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
+shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+[scratch.packed_a]
+shape = ["block_count*packed_stride+4", 128]
 [derived]
-ds = "ds(128) + ds((m-1)%128+1)*65536"
-tiles = "ceil(m/128)"
-steps = "ceil(in0_d1/128) + 65536*ceil(in1_d1/128)"
-headstep = "k*ceil(in0_d1/128)"
-bstep = "ceil(in1_d2/128)"
-outstep = "out0_d1*tiles-tiles"
+ds = "ds((n-1)%128+1)+65536*360"
+astep = "ceil(in0_d1/128)"
+bstep = "ceil(in1_d1/128)"
+block_count = "ceil(m/8)"
+packed_stride = "out0_d1*(k//16)"
+packed = "packed_stride+65536*ds(128)"
+query = "m+65536*astep"
+key = "k*bstep+65536*(k//16)"
+batch_step = "1219072"
+lanes_lo = "50462976"
+lanes_hi = "117835012"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-b = "CR5"
-k = "CR6"
-n = "CR7"
-tiles = "CR8"
-steps = "CR9"
-headstep = "CR10"
-ds = "CR11"
-qf_in0 = "CR12"
-qf_out0 = "CR13"
-outstep = "CR14"
-bstep = "CR15"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+ds = "CR10"
+packed = "CR11"
+query = "CR12"
+key = "CR13"
+lanes_lo = "CR14"
+lanes_hi = "CR15"
+out0_d0 = "LR12"
+packed_a = "CR5"
+batch_step = "CR6"
+bstep = "LR11"
 [cases.default]
+m = 3
+n = 4
+in0_d1 = 3
+in1_d1 = 4
+out0_d2 = 3
+out0_d3 = 4
