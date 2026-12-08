@@ -8,29 +8,30 @@ max = 4096
 default = 64
 [params.h]
 type = "int"
-min = 2
-max = 4096
-default = 224
+min = 4
+max = 128
+multiple_of = 2
+default = 112
 [params.w]
 type = "int"
-min = 56
-max = 256
+min = 66
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.k]
 type = "int"
-min = 2
-max = 2
-default = 2
+min = 3
+max = 3
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+min = 1
+max = 1
+default = 1
 [params.stride]
 type = "int"
 min = 2
@@ -48,16 +49,16 @@ max = 4096
 default = 64
 [params.in0_d2]
 type = "int"
-min = 2
-max = 4096
+min = 4
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.in0_d3]
 type = "int"
-min = 56
-max = 256
+min = 66
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.out0_d0]
 type = "int"
 min = 1
@@ -70,49 +71,45 @@ max = 4096
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2048
-default = 112
+min = 2
+max = 64
+default = 56
 [params.out0_d3]
 type = "int"
-min = 1
-max = 128
-default = 112
+min = 2
+max = 64
+default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
-[scratch.window]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", 128]
 [scratch.pooled]
-shape = ["out0_d1", "out0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["out0_d2", 128]
+[scratch.tiles]
+shape = ["ceil(out0_d2 / 16)", 128]
 [derived]
-plane = "out0_d2 * ceil(in0_d3 / 128)"
-pool_rows = "out0_d1 * plane - 1"
-block_step = "128 * plane"
-channel_limit = "125 + 65536 * ((out0_d1 % 128 - 3) % 65536)"
-blocks = "out0_d1 // 128"
-up = "2 * 65536 + 135 * 256"
-down = "2 * 65536 + 119 * 256"
-full = "ds(128)"
-one = "ds(1)"
-outds = "ds(1 + (out0_d1 - 1) % 128)"
+full = "ds(128, 1, 1, 2) + 65536 * ds(in0_d3)"
+outds = "ds(out0_d2) + 65536 * ds((out0_d2 - 1) % 16 + 1, 8)"
+rows = "in0_d0 * in0_d1"
+limits = "out0_d2 - 1 + 65536 * out0_d3"
+seq_lo = "256 + 2 * 65536 + 3 * 16777216"
+seq_hi = "4 + 5 * 256 + 6 * 65536 + 7 * 16777216"
+dst_lo = "16 * 256 + 32 * 65536 + 48 * 16777216"
+dst_hi = "64 + 80 * 256 + 96 * 65536 + 112 * 16777216"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-window = "CR4"
-pool_rows = "CR5"
-full = "CR6"
-one = "CR7"
-outds = "CR8"
-pooled = "CR9"
-plane = "CR10"
-block_step = "LR15"
-channel_limit = "CR12"
-blocks = "LR14"
-up = "CR11"
-down = "CR13"
+full = "CR4"
+pooled = "CR5"
+outds = "CR6"
+rows = "CR7"
+tiles = "CR8"
+seq_lo = "CR9"
+seq_hi = "CR10"
+limits = "CR11"
+dst_lo = "CR12"
+dst_hi = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
