@@ -54,10 +54,13 @@ dot_tile:
     SET LR3 CR0 ;;
     INC LR3 {{ in0_d1 % 128 }} ;;
 {% endif %}
+{% if cached %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
+{% endif %}
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
 {% if cached %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% for c in range(chunks) %}
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
 {% endfor %}
