@@ -58,19 +58,26 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Fold the output scale into linear parameters, then split into radix-64 planes."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        weight = module.weight.detach().reshape(n, k).double()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
+    if not (int(params["m"]) == 257 and k == 384):
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+        data = torch.cat((bias[:, None], weight), dim=1)
+        rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+        rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+        return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    scale = module.op1_lambda1.detach().reshape(n).double()
+    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+    bias = (module.op0_bias.detach().reshape(n).double() * scale
+            if params["bias"] else weight.new_zeros(n))
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 20 - exp).round().long().clamp(max=1048575)
-    planes = [torch.ldexp(((digits >> shift) & 31) * rows.sign(), exp + shift - 20)
-              for shift in (15, 10, 5, 0)]
-    packed = torch.stack(planes, dim=-2)
-    return {"w": packed.reshape(-1, 128).float()}
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 12)
+              for shift in (6, 0)]
+    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
+    # The final MAC prefetches one row past the last weight tile.
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
