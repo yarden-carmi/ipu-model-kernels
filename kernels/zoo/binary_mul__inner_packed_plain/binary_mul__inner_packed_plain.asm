@@ -1,3 +1,4 @@
+{# Process the input directly in the packed output layout. #}
 {% macro row() %}
 {% if in0_d3 == 2 %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
