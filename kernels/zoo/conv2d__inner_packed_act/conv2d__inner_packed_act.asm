@@ -341,7 +341,7 @@ dot_next_y{{ y }}:
     HALT ;;
 {% elif in0_d3 <= 128 and padding == 1 and kh == 3 and kw == 3 and (stride == 1 or (stride == 2 and in0_d3 % 2 == 0 and in0_d2 % 2 == 0)) %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = (3 if in0_d1 >= 128 and in0_d3 <= 64 else (1 if in0_d1 >= 64 else 0)) if stride == 1 else 0 %}
+{% set compact = 0 %}
 {% set packed = false %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
@@ -532,6 +532,10 @@ out_x:
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% if in0_d3 > 128 %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% endif %}
     SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
 ky_{{b}}:
     SET LR7 LR3 ; SET LR13 CR0 ;;
@@ -549,13 +553,25 @@ lane_{{b}}:
     SET LR0 CR0 ;;
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% if in0_d1 <= 3 %}
+{% for c in range(in0_d1) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% for digit in range(3 if in0_d3 > 128 else 2) %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if digit == 0 %}; {{ offset('LR9', in0_d2 * chunks) }}{% else %};;{% endif %}
+{% endfor %}
+{% endfor %}
+{% else %}
 ic_{{b}}:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; {{ offset('LR9', in0_d2 * chunks) }}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if in0_d3 <= 128 %}; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} {% endif %};;
+{% if in0_d3 > 128 %}
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
+{% endif %}
+{% endif %}
     B tap_end_{{b}} ;;
 skip_{{b}}:
-    {{ offset('LR5', 2 * in0_d1) }}
+    {{ offset('LR5', (3 if in0_d3 > 128 else 2) * in0_d1) }}
 tap_end_{{b}}:
     INC LR7 1 ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
