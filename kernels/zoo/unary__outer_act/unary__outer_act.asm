@@ -1,38 +1,24 @@
-{% macro product(mask) %}
-    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr[mask] }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14
-{%- endmacro %}
-
-{% set chunks = (out0_d2 + 127) // 128 %}
-{% set rows = out0_d3 * chunks %}
-{% set linear = out0_d0 == 1 and out0_d1 == 1 and rows <= 32 %}
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR8 {% if i %}; INC LR8 1{% endif %} ;;
-{% endfor %}
-    LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar_ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 {% if linear %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-
-{% if linear %}
-{# When N=C=1 the two row orders coincide: stream across stripe boundaries. #}
-{% for i in range(rows) %}
-    {{ product('tail' if (i + 1) % chunks == 0 else 'active') }} ; SET LR14 LR1 {% if i and i % chunks == 0 %}; INC LR4 1{% endif %} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
-{% endfor %}
-{% else %}
-# Input pointer LR1 walks N,C,W,chunks. Output LR5 walks chunks
-# within a W plane, whose base advances by C*chunks for each W.
+    SET LR3 CR0 ; SET LR7 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
 batch:
-    SET LR3 CR0 ;;
-channel:
-    SET LR4 CR0 ; SET LR6 LR2 ;;
-width:
-    SET LR5 LR6 ; ADD LR15 LR1 {{ cr.full_chunks }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-{% if out0_d2 > 128 %}
-full:
-    {{ product('active') }} ; SET LR14 LR5 ; INC LR5 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR1 LR15 full ;;
-{% endif %}
-    {{ product('tail') }} ; SET LR14 LR5 ; INC LR1 1 ;;
-    INC LR4 1 ; ADD LR6 LR6 {{ cr.width_stride }} ; BLT.S LR4 LR12 width ;;
-    ADD LR2 LR2 LR13 ; INC LR3 1 ; BLT.S LR3 LR11 channel ;;
-    ADD LR2 LR2 {{ cr.batch_skip }} ; INC LR9 1 ; BLT.S LR9 LR10 batch ;;
-{% endif %}
+{% for b in range((in0_d1 + 127) // 128) %}
+    SET LR4 CR0 ;;
+channel_{{ b }}:
+    SET LR1 LR3 ; SET LR5 CR0 ;;
+{% if b %}    INC LR1 {{ b }} ;; {% endif %}
+row_{{ b }}:
+    SET LR6 CR0 ;;
+    DEC LR6 1 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% for group in range((in0_d3 + 31) // 32) %}
+{% for x in range(group * 32, [group * 32 + 32, in0_d3] | min) %}
+    MULT.EE LR4 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.single }}.L ; INC LR6 1 ; INC LR1 {{ (in0_d1 + 127) // 128 }} {% if x == in0_d3 - 1 %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1{% else %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    INC LR5 1 ;;
+    BLT.S LR5 {{ cr.height }} row_{{ b }} ;;
+    INC LR4 1 ;;
+    BLT.S LR4 {{ cr.channel_limit if b == (in0_d1 + 127) // 128 - 1 else cr.full_channels }} channel_{{ b }} ;;
+{% endfor %}
+    ADD LR3 LR3 {{ cr.batch_step }} ; INC LR7 1 ; BLT.S LR7 {{ cr.batches }} batch ;;
     HALT ;;
