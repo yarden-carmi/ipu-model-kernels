@@ -30,13 +30,11 @@ channel:
 {% if out0_d0 == 1 and 2 <= blocks <= 4 %}
 {# Pipeline across adjacent input rows as well as across K blocks. Stop
    prefetching at each packed-row boundary, including the tensor tail. #}
-    SET LR9 CR0 ; SET LR5 CR0 ;;
-    INC LR9 {{ pack }} ;;
+    SET LR9 CR0 ; SET LR5 CR0 ; SET LR14 CR0 ;;
+    INC LR9 {{ pack }} ; DEC LR14 1 ;;
 packed_group:
-    {{ seed() }} ; SET LR12 LR8 ; SET LR10 CR0 ; BLT.S LR8 LR9 packed_prime ;;
+    {{ seed() }} ; SET LR12 LR8 ; SET LR10 LR14 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR8 LR9 packed_dot ;;
     SET LR12 LR9 ;;
-packed_prime:
-    DEC LR10 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
 packed_dot:
 {% for i in range(blocks - 1) %}
     {{ dot(slots[i], cr.full) }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% if i == 0 %} ; INC LR10 1{% endif %}{% if i == blocks - 2 %} ; BEQ LR12 CR1 packed_last{% endif %} ;;

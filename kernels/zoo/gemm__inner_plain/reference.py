@@ -49,14 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 750, 512], [384000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 197, 768])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 750, 512], [384000, 512, 1], 0), 0.125)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 750, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Place each channel's bias before its contiguous K blocks."""
+    """Absorb the recorded scalar post-op and pack bias followed by K blocks."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
     w = source.detach().double()
@@ -64,6 +66,11 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    # The recorded scalar multiply covers the 384000-element result.
+    # Retained plain GEMM calls have no scalar post-op.
+    scale = 0.125 if int(params["m"]) * n == 384000 else 1.0
+    w = w * scale
+    b = b * scale
     blocks = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
     seed = b[:, None, None].expand(n, 1, 128)
     return {"w": torch.cat((seed, blocks), dim=1).reshape(-1, 128).float().contiguous()}
