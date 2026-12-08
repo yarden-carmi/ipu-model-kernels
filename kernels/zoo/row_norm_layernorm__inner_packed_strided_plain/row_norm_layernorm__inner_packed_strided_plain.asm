@@ -165,46 +165,64 @@ INC LR6 1 ; DEC LR12 1 ; DEC LR5 1 ; BNE LR5 CR1 affine_channels ;;
 INC LR2 1 ;;
 BLT.S LR2 {{cr.tiles}} tile ;;
 
-{# Transpose four phases per channel into packed output rows. #}
-{% macro output_group(n, label, tail=false) %}
-SET LR4 LR6 ; SET LR2 LR14 ; SET LR3 LR14 ;;
-{% for i in range(n) %}
-LD.MULT R0 LR4 {{cr.tmp}} {% if i %}; ADDBI LRD2 4 {% endif %};;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{w}} ; ACC.RESHAPE LRD0 LRD2 4 ; INC LR4 2 ;;
+{# Scatter each packed output row from the two high-precision pieces. #}
+{% set opack = [1, 128 // out0_d1] | max %}
+{% set ochunks = (out0_d1 + 127) // 128 %}
+{% macro pattern(lo,hi,step) %}
+SET {{lo}} CR0 ; SET {{hi}} CR0 ;;
+INC {{lo}} {{3*step}} ; INC {{hi}} {{7*step}} ;;
+{% for i in range(2,-1,-1) %}
+{% for bit in range(8) %}ADD {{lo}} {{lo}} {{lo}} ; ADD {{hi}} {{hi}} {{hi}} ;;{% endfor %}
+{% if i %}INC {{lo}} {{i*step}} ; {% endif %}INC {{hi}} {{(i+4)*step}} ;;
 {% endfor %}
-ACTIVATE.QUANTIZE identity {{cr.full}}.L {{w}} {{cr.tmp}} LR12 ;;
-LD.MULT R0 LR12 {{cr.tmp}} ; SET LR13 CR1 ;;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{w}} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{w}} {{cr.tmp}} LR13 ;;
-SET LR4 LR6 ; SET LR2 LR14 ; SET LR3 LR14 ;;
-INC LR4 1 ;;
-{% for i in range(n) %}
-LD.MULT R0 LR4 {{cr.tmp}} {% if i %}; ADDBI LRD2 4 {% endif %};;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{w}} ; ACC.RESHAPE LRD0 LRD2 4 ; INC LR4 2 ;;
-{% endfor %}
-LD.MULT R0 LR12 {{cr.tmp}} ;;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{w}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.tmp}} ;;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{w}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.{{'H' if tail else 'L'}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
-INC LR5 1 ;;
-{{ bump('LR6',2*n) }}
 {% endmacro %}
-SET LR5 CR0 ; SET LR12 CR0 ;;
-{{ at('LR9',16) }}
-{{ at('LR11',tiles) }}
-output_tile:
-SET LR0 LR14 ; SET LR1 LR14 ;;
-{{ at('LR7',width // 4) }}
-output_token:
-SET LR6 LR9 ;;
-{% if channels // 32 %}
-{{ at('LR10',channels // 32) }}
+{% macro scatter(piece, chunk) %}
+SET LR12 LR6 ;;
+{{ pattern('LR2','LR3',1) }}
+{{ at('LR9',opack) }}
+{% if chunk %}{{ bump('LR12', (chunk * 512 // width) * 2 * channels) }}{% endif %}
+{% if piece %}INC LR12 1 ;;{% endif %}
+scatter_slot_{{piece}}_{{chunk}}:
+SET LR7 LR12 ; SET LR5 LR14 ;;
+{{ pattern('LR0','LR1',4) }}
+ADDB LRD0 LR14 ;;
+{{ at('LR8',([128,out0_d1] | min) // 8) }}
+scatter_token_{{piece}}_{{chunk}}:
+LD.MULT R0 LR7 {{cr.tmp}} ;;
+MULT.VE LR4 CR1 0 LR4 {{ds}} {{w}} ; ACC.RESHAPE LRD0 LRD2 0 ;;
+ADDBI LRD2 8 ; ADDBI LRD0 32 ; INC LR5 32 ;;
+DEC LR8 1 ;;
+{% if width < 512 %}
+BLT.S LR5 LR13 scatter_no_wrap_{{piece}}_{{chunk}} ;;
+SUB LR5 LR5 LR13 ; ADDBI LRD0 {{ 0 - width }} ;;
+{{ bump('LR7',2*channels) }}
+scatter_no_wrap_{{piece}}_{{chunk}}:
+{% endif %}
+BNE LR8 CR0 scatter_token_{{piece}}_{{chunk}} ;;
+INC LR12 2 ; DEC LR9 1 ;;
+BNE LR9 CR0 scatter_slot_{{piece}}_{{chunk}} ;;
+{% endmacro %}
+SET LR11 CR0 ; SET LR14 CR0 ; SET LR4 CR0 ;;
+SET LR0 CR0 ; SET LR1 CR0 ;;
+output_phase:
+{{ at('LR6',16) }}
+{{ at('LR13',width) }}
+{{ at('LR15',channels) }}
 output_groups:
-{{ output_group(32,'full_group') }}
-DEC LR10 1 ; BNE LR10 CR1 output_groups ;;
-{% endif %}
-{% if channels % 32 %}
-{{ output_group(channels % 32,'tail_group',true) }}
-{% endif %}
-ADDBI LRD0 4 ; DEC LR7 1 ; BNE LR7 CR1 output_token ;;
-{{ bump('LR9',2*channels) }}
-DEC LR11 1 ; BNE LR11 CR1 output_tile ;;
+{% for chunk in range(ochunks) %}
+{{ scatter(0,chunk) }}
+{{ at('LR8',8) }}
+ACTIVATE.QUANTIZE identity {{ds}} {{w}} {{cr.tmp}} LR8 ;;
+{{ scatter(1,chunk) }}
+{{ at('LR8',8) }}
+LD.MULT R0 LR8 {{cr.tmp}} ;;
+MULT.VE LR4 CR1 0 LR4 {{ds}} {{w}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR11 ;;
+INC LR11 1 ;;
+{% endfor %}
+{{ bump('LR6',2*opack) }}
+DEC LR15 {{opack}} ;;
+BLT.S CR0 LR15 output_groups ;;
+{{ at('LR13',out0_d0) }}
+INC LR14 1 ;;
+BLT.S LR14 LR13 output_phase ;;
 HALT ;;
