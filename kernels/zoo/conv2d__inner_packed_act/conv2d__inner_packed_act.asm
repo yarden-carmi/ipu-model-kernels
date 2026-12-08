@@ -33,7 +33,7 @@
    direct_panel_{{ tag }}:
    {{ direct_taps(tag, count, true, false, fast) }}
  {% endif %}
-  {{ direct_taps(tag, count, false, more, fast) }}
+   {{ direct_taps(tag, count, false, more, fast) }}
  {% if fast and more %}INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;{% endif %}
 {% endmacro %}
 {% macro direct_finish() %}
