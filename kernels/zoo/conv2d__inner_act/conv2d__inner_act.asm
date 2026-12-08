@@ -127,10 +127,16 @@ channel:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR11 1 {% if wide %}; DEC LR10 1 ; ADD LR3 LR1 LR2{% endif %} ;;
 {% if ntaps >= psz %}
+{% if ntaps // psz <= 4 %}
+{% for p in range(ntaps // psz) %}
+    {{ panel('full_panel_' ~ p, psz) }}
+{% endfor %}
+{% else %}
 panels:
     {{ panel('full_panel', psz) }}
     {% if wide %}ADD LR14 LR10 CR1 ;;{% endif %}
     BLT.S {{ 'LR14' if wide else 'LR10' }} {{ cr.full_taps }} panels ;;
+{% endif %}
 {% endif %}
 {% if ntaps % psz %}
     {{ panel('tail_panel', ntaps % psz) }}
