@@ -7,7 +7,7 @@
 {% endmacro %}
 {% macro group(n, tail) %}
 {% set count = (n * out0_d3 + 127) // 128 %}
-{% set total = ((9 * out0_d3 + 383) // 384) * 3 %}
+{% set total = (9 * out0_d3 + 127) // 128 %}
 {% for i in range(total) %}
 {{ row(cr.m0 if i < count - 1 else (tail if i == count - 1 else cr.zero), i == 0, i < total - 1) }}
 {% endfor %}
@@ -16,10 +16,16 @@
     SET LR6 {{ cr.minus_one }} ;;
 plane:
 {% if out0_d2 >= 9 %}
+{% if out0_d2 // 9 <= 32 and (out0_d2 // 9) * ((9 * out0_d3 + 127) // 128) <= 64 %}
+{% for i in range(out0_d2 // 9) %}
+    {{ group(9, cr.full_tail) }}
+{% endfor %}
+{% else %}
     SET LR7 CR0 ;;
 groups:
     {{ group(9, cr.full_tail) }}
     INC LR7 1 ; BLT.S LR7 {{ cr.group_count }} groups ;;
+{% endif %}
 {% endif %}
 {% if out0_d2 % 9 %}
     {{ group(out0_d2 % 9, cr.last_tail) }}
