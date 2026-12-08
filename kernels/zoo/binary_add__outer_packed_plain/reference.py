@@ -49,17 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 128, 128], [196608, 16384, 128, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 32, 384], [12288, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 128, 128])}
+    return {"out0": _out(op0, [1, 32, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    padded = torch.zeros((c, h, (w + 63) // 64, 64, n), dtype=operand.dtype, device=operand.device)
-    padded.reshape(c, h, -1, n)[:, :, :w, :] = operand.permute(1, 2, 3, 0)
-    flat = padded.flatten(-2)
-    flat = torch.nn.functional.pad(flat, (0, (-64 * n) % 128))
-    return {"operand": flat.contiguous().reshape(-1, 128)}
+    import torch.nn.functional as F
+    shape = tuple(params[f"out0_d{i}"] for i in range(3))
+    value = module.op0_const0.expand(shape).permute(0, 2, 1).contiguous()
+    value = F.pad(value, (0, 0, 0, shape[2] % 2))
+    value = value.reshape(shape[0], (shape[2] + 1) // 2, 2 * shape[1])
+    return {"in1": F.pad(value, (0, 128 - 2 * shape[1]))}
