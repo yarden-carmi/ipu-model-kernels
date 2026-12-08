@@ -8,13 +8,13 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
-[format.crow]
-format = "e3"
-[format.epsilon]
-format = "e3"
+lanes = 1
+rows = [0, 2]
 [format.gamma]
-format = "e3"
+format = "e1"
 [format.beta]
-format = "e3"
+format = "e1"
+[format.crow]
+format = "e1"
+[format.epsilon]
+format = "e1"
