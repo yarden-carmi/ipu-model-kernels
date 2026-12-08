@@ -49,19 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1, 1])}
+    return {"out0": _out(op1, [1, 100, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.double().reshape(n, k)
+    _, exponent = torch.frexp(weight.abs())
+    step = torch.ldexp(torch.ones_like(weight), exponent - 4)
+    coarse = torch.round(weight / step) * step
+    chunks = (k + 127) // 128
+    rows = torch.zeros((n, 2 * chunks + 1, 128), dtype=torch.float64)
+    if params.get("bias") and getattr(module, "bias", None) is not None:
+        rows[:, 0, :] = module.bias.double().reshape(n, 1)
+    for chunk in range(chunks):
+        start, end = chunk * 128, min(k, (chunk + 1) * 128)
+        rows[:, 1 + 2 * chunk, :end-start] = coarse[:, start:end]
+        rows[:, 2 + 2 * chunk, :end-start] = (weight - coarse)[:, start:end]
+    return {"coeff": rows.reshape(-1, 128).numpy()}
+
     """Fold normalization and pack primary vectors, with residuals for precision."""
     n, k = int(params["n"]), int(params["k"])
     tiles = (n + 127) // 128

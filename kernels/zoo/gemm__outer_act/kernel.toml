@@ -38,11 +38,6 @@ type = "int"
 min = 1
 max = 65536
 default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 56
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -57,31 +52,27 @@ type = "int"
 min = 1
 max = 65536
 default = 56
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 56
 
 [derived]
 pitch = "ceil(in0_d1 / 128)"
-width = "in0_d3"
-height = "in0_d2 - 1"
-packed = "0"
-tiles = "ceil(n / 128)"
-full_tiles = "tiles - 1"
-coeff_rows = "tiles * (2 * k + 1) + 1"
-last = "ds((n - 1) % 128 + 1)"
+groups = "ceil(m / 128)"
+kminus = "k - 1"
+outpitch = "ceil(out0_d1 / 64)"
+half = "ds(64)"
+tail = "ds((m - 1) % 64 + 1)"
 full = "ds(128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["coeff_rows", 128]
+shape = ["n * (2 * ceil(k / 128) + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
+
+[scratch.stage]
+shape = [2, 128]
 
 [abi]
 in0 = "CR2"
@@ -89,14 +80,14 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-qf_coeff = "CR7"
-k = "CR8"
-m = "CR9"
+stage = "CR7"
+kminus = "CR8"
+groups = "CR9"
 pitch = "CR10"
-width = "CR11"
-height = "CR13"
-full_tiles = "CR12"
-last = "CR14"
+outpitch = "CR11"
+n = "CR12"
+tail = "CR13"
+half = "CR14"
 full = "CR15"
 
 [cases.default]
