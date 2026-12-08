@@ -11,7 +11,7 @@
     BLT.S LR4 CR0 wide_skip_{{b}}_{{y}} ;;
     BGE.S LR4 {{ cr.v9 }} wide_skip_{{b}}_{{y}} ;;
     SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-{% set small_ic = in0_d1 <= 32 %}
+{% set small_ic = in0_d1 <= 3 %}
 {% if not small_ic %}
     SET LR8 CR0 ;;
 wide_ic_{{b}}_{{y}}:
