@@ -102,7 +102,7 @@ ystep = "stride * in0_d3 * blocks"
 packed_lanes = "out0_d2 * pack + 65536 * (in0_d3 - 1) * blocks"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["out0_d1", "2 * (1 + kh * kw * blocks)", 128]
