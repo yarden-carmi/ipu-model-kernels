@@ -51,17 +51,15 @@ blocks = "(in0_d1 + 127) // 128"
 full = "ds(1) + 24 * 65536"
 aggfull = "ds(128)"
 tail = "ds(channels - 128 * ((channels - 1) // 128))"
-outtail = "ds(sites - 128 * ((sites - 1) // 128))"
-outblocks = "(sites + 127) // 128"
 half = "1277440"
 [inputs.in0]
 shape = ["in0_d0 * in0_d3 * in0_d2 * blocks", 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
 [scratch.tmp]
-shape = [135, 128]
+shape = [7, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -73,8 +71,6 @@ full = "CR8"
 tail = "CR9"
 blocks = "CR10"
 sites = "CR11"
-outtail = "CR12"
+aggfull = "CR12"
 half = "CR13"
-outblocks = "CR14"
-aggfull = "CR15"
 [cases.default]
