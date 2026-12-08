@@ -11,13 +11,19 @@ loop_flat:
     {{ add_row(cr.tail) }}
     HALT ;;
 {% else %}
+{% if out0_d1 <= 256 %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+outer:
+    {{ add_row('CR15', '; LD.MULT R0 LR1 ' ~ cr.in0) }}
+    {{ add_row(cr.tail, '; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.outer_last ~ ' outer') }}
+    HALT ;;
+{% else %}
 outer:
     SET LR2 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if (out0_d1 + 127) // 128 > 1 %}
 loop:
     {{ add_row('CR15', '; INC LR2 1 ; LD.MULT R0 LR1 ' ~ cr.in0 ~ ' ; BLT.S LR2 ' ~ cr.chunk_penultimate ~ ' loop') }}
-{% endif %}
     {{ add_row(cr.tail) }}
     INC LR3 1 ; BLT.S LR3 {{ cr.outer_last }} outer ;;
     HALT ;;
+{% endif %}
 {% endif %}

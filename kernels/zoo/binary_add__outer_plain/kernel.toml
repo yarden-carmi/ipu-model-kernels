@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 151296
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,12 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 197
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 768
 [params.in1_d0]
 type = "int"
 min = 1
@@ -44,12 +44,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 197
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -59,28 +59,19 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 197
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 
 [derived]
 rows = "out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)"
 penultimate = "rows - 2"
 chunk_penultimate = "((out0_d1 + 127) // 128) - 2"
 outer_last = "out0_d0 * out0_d2 - 1"
-active = "ds(min(out0_d1, 128))"
 tail = "ds(((out0_d1 - 1) % 128) + 1)"
-full_chunks = "(out0_d1 - 1) // 128 - 1"
-last_row = "rows - 1"
-plane_active_last = "((out0_d1 * out0_d2 + 127) // 128) - 1"
-plane_active_penultimate = "((out0_d1 * out0_d2 + 127) // 128) - 2"
-plane_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-plane_last = "((out0_d1 + 1023) // 1024) * out0_d2 * 8 - 1"
-plane_count_last = "out0_d0 - 1"
-zero_mask = "ds(0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "((in0_d1 + 127) // 128) * 128"]
@@ -98,11 +89,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-active = "CR9"
-tail = "CR10"
-zero_mask = "CR13"
-plane_tail = "CR14"
 penultimate = "CR8"
+tail = "CR10"
 chunk_penultimate = "CR11"
 outer_last = "CR12"
 
