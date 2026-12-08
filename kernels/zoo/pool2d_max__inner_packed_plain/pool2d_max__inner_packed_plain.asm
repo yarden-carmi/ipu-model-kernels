@@ -59,11 +59,12 @@ packed_channel:
 packed_row:
     LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR6 CR0 ; SET LR9 CR0 ;;
     DEC LR6 1 ; INC LR9 {{ in0_d3 - 1 }} ;;
-packed_col:
+    {% for x in range(out0_d3) %}
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; INC LR6 1 ; DEC LR9 {{ in0_d3 - 1 }} ;;
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 {{ in0_d3 - 1 }} ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ; BLT.S LR6 {{ cr.outlast }} packed_col ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
+    {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     ADD LR3 LR3 {{ cr.rows }} ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.outheight }} packed_row ;;
