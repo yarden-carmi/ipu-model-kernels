@@ -12,50 +12,41 @@ choices = ["mul"]
 default = "mul"
 [params.inner]
 type = "int"
-default = 16
-max = 128
+min = 1
+default = 120
 [params.numel]
 type = "int"
-default = 50176
+min = 1
+default = 23520
 [params.in0_d2]
 type = "int"
-default = 56
+min = 1
+max = 128
+default = 14
 [params.in0_d3]
 type = "int"
-default = 56
+min = 1
+default = 14
 
 [derived]
-rows = "numel // inner"
-valid = "ds(inner)"
-full = "ds(128)"
+rows = "inner * in0_d3"
+weight_rows = "(inner + 127) // 128"
+valid = "ds(in0_d2)"
 zero = "0"
-one = "1"
-two = "2"
-three = "3"
-phase_step = "32"
-cross = "160"
-slot1 = "128"
-slot2 = "256"
-slot3 = "384"
-packed_inner = "96"
 out_ptr = "-1"
-next_ptr = "0"
-last = "rows - 1"
-trip_end = "in0_d3 // 4 - 1"
-tail = "ds(128 - 32 * (in0_d3 % 4))"
-chunk = "0"
+input_ptr = "-1"
+width_end = "in0_d3 - 2"
+channels_end = "inner - 1"
+one = "1"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["(inner + 127) // 128", 128]
+shape = ["weight_rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-
-[scratch.phase]
-shape = [4, 128]
 
 [abi]
 in0 = "CR2"
@@ -64,26 +55,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-inner = "CR8"
-last = "CR9"
-phase = "CR10"
-full = "CR11"
-trip_end = "CR12"
-tail = "CR13"
+width_end = "CR8"
+channels_end = "CR9"
 valid = "CR15"
 zero = "LR0"
-one = "LR1"
-two = "LR2"
-three = "LR3"
-phase_step = "LR4"
-cross = "LR5"
-slot1 = "LR9"
-slot2 = "LR10"
-slot3 = "LR11"
-packed_inner = "LR12"
-chunk = "LR13"
 out_ptr = "LR14"
-next_ptr = "LR15"
+input_ptr = "LR2"
+one = "LR13"
 
 [cases.default]
-numel = 50176
