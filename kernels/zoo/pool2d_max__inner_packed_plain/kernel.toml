@@ -4,20 +4,19 @@ formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.h]
 type = "int"
 min = 2
-max = 256
-multiple_of = 2
+max = 4096
 default = 224
 [params.w]
 type = "int"
-min = 2
-max = 128
+min = 56
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.k]
 type = "int"
 min = 2
@@ -45,20 +44,20 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.in0_d2]
 type = "int"
 min = 2
-max = 256
+max = 4096
 multiple_of = 2
 default = 224
 [params.in0_d3]
 type = "int"
-min = 2
-max = 128
+min = 56
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
@@ -67,52 +66,44 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
+max = 2048
 default = 112
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
-default = 56
+max = 128
+default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // min(2, 128 // in0_d3)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d3", 128]
-[scratch.pooled]
-shape = ["ceil(out0_d2 / 8) * 8", 128]
-[scratch.tiles]
-shape = ["ceil(out0_d3 / 8) * ceil(out0_d2 / 8)", 128]
-[scratch.temp]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+[scratch.window]
+shape = [2, 128]
 [derived]
-poolds = "ds(128) + 65536 * ds(out0_d3)"
-outds = "ds(out0_d2) + 65536 * ds(in0_d3)"
-pitch_y = "in0_d1 * out0_d3 + 65536 * out0_d2"
-padded_height = "ceil(out0_d2 / 8) * 8"
-seqlo = "50462976"
-seqhi = "117835012"
-up = "65536 + 135 * 256"
-down = "65536 + 119 * 256"
+last = "out0_d0 * out0_d1 * out0_d2 - 1"
+maxds = "ds(128, 1, 1, 2)"
+full = "ds(128)"
+one = "ds(1)"
+outds = "ds(out0_d3)"
+window_ds = "ds(min(128, in0_d3))"
+tail_ds = "ds(max(1, in0_d3 - 128))"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-pooled = "CR4"
-tiles = "CR5"
-seqlo = "CR6"
-seqhi = "CR7"
-up = "CR8"
-down = "CR9"
-temp = "CR10"
-poolds = "CR11"
-pitch_y = "CR12"
-outds = "CR13"
+window = "CR4"
+last = "CR5"
+full = "CR6"
+one = "CR7"
+outds = "CR8"
+maxds = "CR9"
+tail_ds = "CR10"
+window_ds = "CR11"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-padded_height = "LR13"
 [cases.default]
