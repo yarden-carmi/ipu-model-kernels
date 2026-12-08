@@ -13,7 +13,7 @@
 {% macro gather_pair(tag, top, bottom) %}
 pair_{{ tag }}:
     LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if top else 'LR10 ' ~ cr.in0 }} LR1 ; SET LR3 LR10 ; SET LR12 LR1 ; INC LR13 1 ;;
-    INC LR3 1 ; LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if bottom else 'LR3 ' ~ cr.in0 }} LR0 {% if padding %}; DEC LR12 {{ padding }}{% endif %} ;;
+    ADD LR3 LR3 {{ cr.channels }}.L ; LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if bottom else 'LR3 ' ~ cr.in0 }} LR0 {% if padding %}; DEC LR12 {{ padding }}{% endif %} ;;
     LD.MULT R0 LR0 {{ cr.masks }} ; SET LR3 LR0 ; SET LR11 LR0 ;;
 {% if padding %}    DEC LR3 {{ padding }} ;;{% endif %}
 {% for kx in range(kw) %}
@@ -79,7 +79,9 @@ pair_{{ tag }}:
     INC LR1 128 ; INC LR2 128 ; SET LR3 CR0 ;;
     INC LR2 128 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR15 CR0 {% if padding %}; DEC LR5 {{ padding * chunks }} ; DEC LR6 {{ padding }}{% endif %} ;;
+    SET LR15 CR0 {% if padding %}; DEC LR6 {{ padding }}{% endif %} ;;
+{% for _ in range(padding * chunks) %}    SUB LR5 LR5 {{ cr.channels }}.L ;;
+{% endfor %}
 {% if paired %}INC LR15 2 ;;{% endif %}
 scanline:
 {% if not paired %}
@@ -152,7 +154,8 @@ blank_c:
     BLT.S LR13 {{ cr.channels }}.L blank_c ;;
 {% endif %}
 gather_next:
-    INC LR8 {{ chunks }} ; INC LR9 1 ; BLT.S LR9 LR14 gather_y ;;
+{% for _ in range(chunks) %}    ADD LR8 LR8 {{ cr.channels }}.L ;;
+{% endfor %}    INC LR9 1 ; BLT.S LR9 LR14 gather_y ;;
 
     SET LR11 CR1 ; SET LR7 LR4 ;;
 channel:
@@ -195,5 +198,6 @@ stored:
     INC LR15 1 ; BLT.S LR15 CR1 scanline ;;
     SET LR15 LR0 ;;
 {% endif %}
-    INC LR5 {{ (2 if paired else stride) * chunks }} ; INC LR6 {{ 2 if paired else stride }} ; BLT.S LR4 {{ cr.out_tiles }} scanline ;;
+{% for _ in range((2 if paired else stride) * chunks) %}    ADD LR5 LR5 {{ cr.channels }}.L ;;
+{% endfor %}    INC LR6 {{ 2 if paired else stride }} ; BLT.S LR4 {{ cr.out_tiles }} scanline ;;
     HALT ;;
