@@ -81,7 +81,10 @@ floor_loop:
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR7 LR14 ; ADD LR4 LR4 {{ cr.K }} ; INC LR1 1 ;;
     LD.MULT R1 LR14 {{ cr.tmp }} ; BEQ LR10 CR0 {{ tag }}_exp_last ;;
 {% for last in [false,true] %}
+{% for repeat in range(n - 1 if n <= 16 and not last else 1) %}
+{% if loop.first %}
 {{ tag }}_exp{% if last %}_last{% endif %}:
+{% endif %}
 {% for slot in [5,6] %}
     MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
     MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
@@ -91,7 +94,8 @@ floor_loop:
 {% endfor %}
     MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ADD LR6 LR5 LR15 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR5{% if not last %} ; LD.MULT R1 LR14 {{ cr.tmp }} ; SET LR7 LR14{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }} ; BLT.S LR5 LR9 {{ tag }}_exp{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR6 ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.K }}{% if n > 16 %} ; BLT.S LR5 LR9 {{ tag }}_exp{% endif %}{% endif %} ;;
+{% endfor %}
 {% endfor %}
     SET LR5 CR0 ; SET LR6 LR10 ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR0 ;;
