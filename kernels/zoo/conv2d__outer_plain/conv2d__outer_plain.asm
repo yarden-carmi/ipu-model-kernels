@@ -62,8 +62,10 @@ next_pixel:
 {% endif %}
     {{ step('LR10', stride * chunks) }}
     BLT.S LR2 {{ cr.ends }}.L ox ;;
+{% if out0_d3 <= 128 or out0_d3 % 128 %}
     {{ store(cr.tail ~ '.L') }}
-    INC LR3 1 ; INC LR1 {{ stride }} ; ADD LR9 LR9 {{ cr.y_step }} ;;
+{% endif %}
+    {% if out0_d3 <= 128 or out0_d3 % 128 %}INC LR3 1 ; {% endif %}INC LR1 {{ stride }} ; ADD LR9 LR9 {{ cr.y_step }} ;;
     BLT.S LR1 {{ cr.ends }}.H oy ;;
     SET LR6 LR5 ; BLT.S LR5 {{ cr.weight_end }} channel ;;
     HALT ;;
