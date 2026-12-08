@@ -160,7 +160,7 @@ batch_sum_row:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
     BLT.S LR9 LR3 batch_sum_tail ;;
 batch_sum_loop:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BGE.S LR9 LR3 batch_sum_loop ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BLT.S LR3 LR9 batch_sum_loop ;;
 batch_sum_tail:
     MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ wide }} ; AGG.SUM LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ wide }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR15 {{ cr.roots }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; ADD LR3 LR15 CR1 ;;
