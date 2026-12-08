@@ -12,7 +12,14 @@ block:
  DEC LR2 1 ;;
  LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR7 CR0 ;;
-{% if k >= 128 %}
+{% if k >= 128 and k // 128 <= 3 %}
+{% for c in range(k // 128) %}
+ LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 {{ cr.minusone }} ;;
+{% for i in range(32) %}
+ {{ mac() }}{{ mac() }}{{ mac() }}{{ mac() }}
+{% endfor %}
+{% endfor %}
+{% elif k >= 128 %}
  INC LR7 {{ k // 128 }} ;;
 chunk:
  LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 {{ cr.minusone }} ;;

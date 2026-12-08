@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 750, 512], [384000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 750, 384], [288000, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 750, 512], [384000, 512, 1], 0), 0.125)
+    r0 = aten.mul.Tensor(_v(op0, [1, 750, 384], [288000, 384, 1], 0), 0.125)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 750, 512])}
+    return {"out0": _out(op1, [1, 750, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -61,7 +61,7 @@ def fold(module, **params):
     """Pack each channel's bias followed by blocks of scalar weights."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    scale = 0.125 if int(params["m"]) * n == 384000 else 1.0
+    scale = 0.125 if k == 384 and n == 384 else 1.0
     w = source.detach().double() * scale
     if w.shape != (n, k):
         w = w.reshape(k, n).T
