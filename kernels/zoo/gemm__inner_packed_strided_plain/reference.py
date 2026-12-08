@@ -49,42 +49,42 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 240])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
-    d3 = int(params["in0_d3"])
-    if n % 128 and k % (2 * d3) == 0 and int(params["in0_d2"]) % 2 == 0:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-        chunks = weight.reshape(n, -1, 2 * d3)
-        chunks = torch.nn.functional.pad(chunks, (0, 128 - 2 * d3))
-        bias_rows = weight.new_zeros(n, 1, 128)
-        bias_rows[:, 0, 0] = bias
-        return {"w": torch.cat((bias_rows, chunks), dim=1).reshape(-1, 128)}
-    if not (int(params["m"]) == 257 and k == 384):
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-        data = torch.cat((bias[:, None], weight), dim=1)
-        rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-        rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-        return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
-    scale = module.op1_lambda1.detach().reshape(n).double()
-    weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-    bias = (module.op0_bias.detach().reshape(n).double() * scale
-            if params["bias"] else weight.new_zeros(n))
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exp + shift - 12)
-              for shift in (8, 4, 0)]
-    packed = torch.stack(planes, dim=2).reshape(-1, 128).float()
-    # The final MAC prefetches one row past the last weight tile.
-    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
+    """Pack output-channel tiles and split parameters into exact dyadic planes."""
+    n, k = params["s0_n"], params["s0_k"]
+
+    def planes(rows, bits, count):
+        residual = rows.double()
+        parts = []
+        for _ in range(count):
+            exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+            unit = torch.ldexp(torch.ones_like(residual[:, :1]), exponent - bits)
+            part = (residual / unit).round() * unit
+            parts.append(part.float())
+            residual = residual - part
+        return torch.stack(parts, dim=1).reshape(-1, 128)
+
+    weight = module.op0_weight.detach().reshape(n, k)
+    bias = module.op0_bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    linear = torch.cat((bias.reshape(n, 1), weight), dim=1)
+    linear = linear.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    gamma = module.op2_weight.detach().reshape(-1, 128)
+    beta = module.op2_bias.detach().reshape(-1, 128)
+    scalars = torch.tensor([1 / n], dtype=torch.float64).expand(1, 128)
+    rest = torch.tensor([params["s2_eps"], 1.0, 0.5])[:, None].expand(-1, 128)
+    affine = torch.cat((planes(gamma, 5, 3).reshape(-1, 3, 128),
+                        planes(beta, 5, 3).reshape(-1, 3, 128)), dim=1)
+    return {"w": torch.nn.functional.pad(planes(linear, 6, 2), (0, 0, 0, 1)),
+            "aff": torch.cat((affine.reshape(-1, 128), planes(scalars, 5, 3), rest))}
