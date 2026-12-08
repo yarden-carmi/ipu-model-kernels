@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Pack batch pairs and use channel-major input rows to match the output, avoiding lane transposes and intermediate stores."
+notes = "Pack input batches along lanes to match the output, avoiding an in-kernel transpose."
 [layout.in0]
 lanes = 0
 pack = "128 // d0"
@@ -12,5 +12,3 @@ kind = "other"
 lanes = 0
 pack = "128 // d0"
 rows = [1, 2]
-[format.c1]
-format = "e1"
