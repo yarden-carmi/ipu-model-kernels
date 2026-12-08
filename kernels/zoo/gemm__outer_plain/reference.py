@@ -67,14 +67,17 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k)
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    block = 16
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
-    peak = blocks.abs().amax(dim=-1, keepdim=True)
-    exponent = torch.frexp(peak)[1]
-    step = torch.ldexp(torch.ones_like(peak), exponent - 5)
-    coarse = torch.round(blocks / step) * step
-    blocks = torch.stack((coarse, blocks - coarse), dim=2).reshape(n, -1, block)
-    blocks = torch.nn.functional.pad(blocks, (0, 128 - block))
-    bias_rows = bias[:, None, None].expand(n, 1, 128)
-    rows = torch.cat((bias_rows, blocks) if params["bias"] else (blocks, bias_rows), dim=1)
-    return {"w": rows.reshape(-1, 128).float()}
+    if not params["bias"]:
+        bias = torch.zeros_like(bias)
+    padded = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    grouped = padded.reshape(-1, 128, k)
+    peak = grouped.abs().amax(dim=1, keepdim=True)
+    step = torch.ldexp(torch.ones_like(peak), torch.frexp(peak)[1] - 5)
+    coarse = torch.round(grouped / step) * step
+    residual = grouped - coarse
+    step2 = torch.ldexp(torch.ones_like(peak), torch.frexp(residual.abs().amax(dim=1, keepdim=True))[1] - 5)
+    fine = torch.round(residual / step2) * step2
+    parts = torch.stack((coarse, fine, residual - fine), dim=3).reshape(-1, 3 * k)[:n]
+    rows = torch.cat((bias[:, None], parts), dim=1).T
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(3 * k + 1, -1, 128).permute(1, 0, 2).reshape(-1, 128).float()}
