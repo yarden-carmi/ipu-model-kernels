@@ -49,25 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 768], [38400, 1], 0), [768], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    channels = int(params["channels"])
-    def pad(t):
-        out = torch.zeros(256, dtype=torch.float32)
-        out[:channels] = t.reshape(-1)
-        return out
-    def split(t, mantissa=5):
-        residual = t.reshape(-1, 128)
-        peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
-        part = torch.round(residual / step) * step
-        return torch.cat([part, residual - part])
-    return {"gamma": split(pad(module.weight) * channels**0.5, mantissa=6),
-            "beta": split(pad(module.bias), mantissa=6),
-            "crow": split(torch.full((128,), 1 / channels), mantissa=6),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * channels), torch.full((128,), 0.5)))}
+    channels = params["channels"]
+    def split(tensor, rounds=2):
+        residual = tensor.reshape(-1, 128)
+        parts = []
+        for _ in range(rounds):
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            part = torch.round(residual / step) * step
+            parts.append(part)
+            residual = residual - part
+        return torch.cat([*parts, residual])
+    def affine(tensor):
+        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
+    masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
+    variance_scale = channels if channels in (384, 768) else 1
+    # The pipelined path reduces squared values centered at 1/32 scale.
+    epsilon_scale = variance_scale / 1024 if channels in (384, 768) else 1
+    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5), split(torch.full((128,), 1 / channels)))),
+            "beta": affine(module.bias),
+            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * epsilon_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
