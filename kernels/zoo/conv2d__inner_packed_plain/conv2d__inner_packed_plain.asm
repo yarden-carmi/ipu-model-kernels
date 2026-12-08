@@ -21,22 +21,22 @@ rem_{{ tag }}_{{ bit }}:
 {% else %}
 divide_{{ tag }}:
     BLT.S LR10 {{ cr.pack }} remainder_{{ tag }} ;;
-    DEC LR10 {{ pack }} ; INC LR12 {{ 2 * ((4 * in0_d3 + 255) // 256) }} ; B divide_{{ tag }} ;;
+    DEC LR10 {{ pack }} ; INC LR12 {{ (4 * in0_d3 + 127) // 128 }} ; B divide_{{ tag }} ;;
 remainder_{{ tag }}:
     BEQ LR10 CR0 lane_divide_{{ tag }} ;;
 {% for step in range(0, in0_d3, 255) %}    INC LR13 {{ [255, in0_d3 - step] | min }} ;;{% endfor %}
     DEC LR10 1 ; B remainder_{{ tag }} ;;
 {% endif %}
+{% if kh == 1 and in0_d3 <= 128 %}    SET LR14 CR0 ;;{% endif %}
 lane_divide_{{ tag }}:
     BLT.S LR13 LR15 lane_done_{{ tag }} ;;
     DEC LR13 128 ; INC LR12 1 ; B lane_divide_{{ tag }} ;;
 lane_done_{{ tag }}:
-    SET LR14 CR0 ;;
+    SET LR14 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
 channel_loop_{{ tag }}:
-    LD.MULT R0 LR12 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; INC LR14 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; BLT.S LR14 {{ cr.in0_d1 }} channel_loop_{{ tag }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR12 {{ cr.in0 }} ; BLT.S LR14 {{ cr.in0_d1 }} channel_loop_{{ tag }} ;;
     B end_{{ tag }} ;;
 skip_{{ tag }}:
     ADD LR5 LR5 {{ cr.in0_d1 }} ;;
@@ -65,10 +65,14 @@ oy:
 ox:
     SET LR4 CR0 ; SET LR5 CR0 ;;
 block:
+{% if not bias %}
+    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 2 ; SET LR8 LR1 ;;
+{% else %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR8 LR1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+{% endif %}
 {% for y in range(kh) %}{{ tap_row(y) }}{% endfor %}
     INC LR4 1 ;;
     BLT.S LR4 {{ cr.blocks }} full_store ;;
