@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 256, 7, 7], [12544, 49, 7, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 256, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -263,7 +263,7 @@ def _previous_fold(module, **params):
     high = (rows / step).round().clamp(-63, 63) * step
     if depthwise and params['stride'] == 2 and co <= 128 and kh == kw == 3 and params['padding'] == 1 and params['in0_d2'] > 2 and params['in0_d3'] > 2 and params['out0_d2'] * 2 == params['in0_d2'] and params['out0_d3'] * 2 == params['in0_d3']:
         high[0] = rows[0]
-    if ci == 128 and co % 128 == 0 and groups == 1 and kh == kw == 3 and params['padding'] == 1:
+    if ci == 128 and co % 128 == 0 and groups == 1 and params['stride'] == 1 and kh == kw == 3 and params['padding'] == 1:
         block_rows = 1 + kh * kw * ci
         compact = []
         for start in range(0, len(rows), block_rows):
@@ -275,7 +275,7 @@ def _previous_fold(module, **params):
     return {'weights': result}
 
 
-def fold(module, **params):
+def _spatial_fold(module, **params):
     if hasattr(module, 'weight'):
         weight = module.weight.double()
         bias = module.bias if params['bias'] else None
@@ -301,3 +301,6 @@ def fold(module, **params):
     step = torch.exp2(exponent.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
     return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
+
+def fold(module, **params):
+    return _previous_fold(module, **params)
