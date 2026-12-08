@@ -166,23 +166,20 @@ max_ready:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR5 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; SET LR5 LR4 ;;
+    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; ADD LR5 LR4 LR7 ;;
     MULT.RC.VV LR12 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ; SET LR6 CR0 ;;
     INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR12 ;;
     MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ;;
-    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ 'relu' if act == 'identity' else act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; INC LR4 1{% if not last %} ; INC LR3 1{% endif %} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} CR0 LR5 ; INC LR4 1{% if not last %} ; INC LR3 1{% endif %} ;;
 {% endcall %}
     ADD LR2 LR2 {{ cr.K }} ;;
     BLT.S LR2 {{ cr.M }} row_{{ path }} ;;
-    HALT ;;
+    B transpose_init ;;
 {% endmacro %}
 {{ row('general',false) }}
 {{ row('three',true) }}
-{% if false %}
 
-{# Transpose each column directly from the unsigned E4M4 scratch rows.
-   Keep the refined normalization, but round its result only once for
-   scratch instead of writing and gathering a second residual plane.
+{# Transpose each column in one pass over the unsigned E4M4 scratch rows.
    EE broadcasts the source lane; RESHAPE writes only the destination lane. #}
 {% macro scatter(fmt) %}MULT.EE LR10 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.RESHAPE LRD12 LRD12 7{% endmacro %}
 {% macro gather(label,fmt) %}
@@ -197,7 +194,8 @@ max_ready:
     {{ scatter(fmt) }} ; ADD LR4 LR4 {{ cr.K }} ;;
 {% endmacro %}
 {% macro emit(label,ds) %}
-{{ gather(label,probq) }}
+    SET LR11 LR4 ;;
+{{ gather(label,work) }}
     SET LR6 CR0 ; SET LR12 CR0 ;;
     INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR12 ;;
     MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ work }} ; ACC.SUB ;;
@@ -231,4 +229,3 @@ transpose_next_batch:
     SUB LR2 LR4 LR7 ;;
     BLT.S LR2 LR1 transpose_batch ;;
     HALT ;;
-{% endif %}
