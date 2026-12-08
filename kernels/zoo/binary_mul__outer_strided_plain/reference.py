@@ -49,31 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [2, 32, 512], [16384, 1, 32], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
-    op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [2, 32, 512])}
+    r0 = aten.mul.Tensor(_v(ins[0], [4, 4, 64, 48], [36864, 48, 576, 1], 0), 0.14433756729740643)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [4, 4, 64, 48])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
-    bias = module.bias.float() - module.running_mean.float() * scale
-    def pack(value):
-        value = value[:params['in0_d2']]
-        return value.reshape(-1, 1).expand(-1, 128).contiguous()
-
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    # Products of two e2 mantissas give a finer bias grid. The factor
-    # mantissas are also exactly representable in e1.
-    grid = torch.arange(32, 64, device=bias.device, dtype=bias.dtype) / 32
-    mantissa, exponent = torch.frexp(bias.abs())
-    products = (grid[:, None] * grid).flatten()
-    lower = (mantissa[:, None] - products / 4).abs()
-    upper = (mantissa[:, None] - products / 2).abs()
-    choice = torch.cat((upper, lower), dim=1).argmin(dim=1)
-    pair = choice % products.numel()
-    first = torch.ldexp(grid[pair // 32], exponent - 1 - (choice >= products.numel()).int())
-    c0 = pack(high)
-    return {'c0': torch.cat((c0, c0[:1])), 'c1': pack(first * bias.sign()),
-            'c2': pack(scale - high), 'c3': pack(grid[pair % 32])}
+    return {}
