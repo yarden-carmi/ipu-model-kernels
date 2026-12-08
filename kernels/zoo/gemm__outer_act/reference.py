@@ -49,84 +49,57 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 1, 1], [120, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 100, 384], [38400, 384, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 32, 1, 1], [32, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 100, 384])}
+    return {"out0": _out(op1, [1, 32, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.double().reshape(n, k)
-    _, exponent = torch.frexp(weight.abs())
-    step = torch.ldexp(torch.ones_like(weight), exponent - 4)
-    coarse = torch.round(weight / step) * step
-    chunks = (k + 127) // 128
-    rows = torch.zeros((n, 2 * chunks + 1, 128), dtype=torch.float64)
-    if params.get("bias") and getattr(module, "bias", None) is not None:
-        rows[:, 0, :] = module.bias.double().reshape(n, 1)
-    for chunk in range(chunks):
-        start, end = chunk * 128, min(k, (chunk + 1) * 128)
-        rows[:, 1 + 2 * chunk, :end-start] = coarse[:, start:end]
-        rows[:, 2 + 2 * chunk, :end-start] = (weight - coarse)[:, start:end]
-    return {"coeff": rows.reshape(-1, 128).numpy()}
-
-    """Fold normalization and pack primary vectors, with residuals for precision."""
-    n, k = int(params["n"]), int(params["k"])
-    tiles = (n + 127) // 128
-    if hasattr(module, "op1_weight"):
+    """Pack bias and weights in the order consumed by the MAC stream."""
+    n, k = params['n'], params['k']
+    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weights = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
+    if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = getattr(module, "bias", None)
+        weights = weights * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    if not params['bias']:
+        bias = weights.new_zeros(n)
 
-    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
-    for tile in range(tiles):
-        lo, hi = tile * 128, min(n, (tile + 1) * 128)
-        if params.get("bias") and bias is not None:
-            rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
-        rows[tile, 1:, :hi - lo] = weight[lo:hi].T
-    h = int(params["in0_d2"])
-    if False:
-        groups = []
-        for g, group in enumerate(rows[0].split(3)):
-            weights = group[int(g == 0):].clone()
-            _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(weights), exponent - 4)
-            coarse = torch.round(weights / step) * step
-            selected = []
-            for i in range(len(weights)):
-                ch = 3 * g - 1 + i + int(g == 0)
-                if ch == 0 or ch == k - 1 or (ch % 2 == 0 and ch != 2):
-                    selected.append(i)
-                else:
-                    coarse[i] = weights[i]
-            group[int(g == 0):] = coarse
-            packed = rows.new_zeros(128 * min(2, len(group)))
-            for i, part in enumerate(group):
-                packed[80 * i:80 * i + n] = part[:n]
-            packed = packed.view(-1, 128)
-            residuals = weights - coarse
-            if g == 0:
-                groups.extend((packed, residuals[selected]))
-            else:
-                groups.extend((packed[:1], residuals[[i for i in selected if i == 0]],
-                               packed[1:], residuals[[i for i in selected if i != 0]]))
-        coeff = torch.cat(groups)
-        groups, tail = divmod(k + 1, 3)
-        capacity = 2 * groups + min(2, tail) + k
-        return {"coeff": torch.cat((coeff, rows.new_zeros((capacity - len(coeff), 128)))).numpy()}
-    weights = rows[:, 1:, :]
-    _, exponent = torch.frexp(weights.abs().amax(dim=2, keepdim=True))
-    step = torch.ldexp(torch.ones_like(weights), exponent - 4)
-    coarse = torch.round(weights / step) * step
-    combined = rows.new_zeros((tiles, 2 * k + 1, 128))
-    combined[:, 0] = rows[:, 0]
-    combined[:, 1::2] = coarse
-    combined[:, 2::2] = weights - coarse
-    combined = combined.reshape(-1, 128)
-    return {"coeff": torch.cat((combined, rows.new_zeros((1, 128)))).numpy()}
+    blocks = (n + 127) // 128
+    if (params['m'] == 1 and params['in0_d0'] * params['in0_d2'] * params['in0_d3'] == 1
+            and k == params['in0_d1']):
+        chunks = (k + 127) // 128
+        panels = torch.nn.functional.pad(weights, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+        packed = []
+        for start in range(0, n, 128):
+            end = min(start + 128, n)
+            b = torch.nn.functional.pad(bias[start:end], (0, 128 - end + start))
+            p = panels[start:end]
+            if chunks == 5:
+                p = p.transpose(0, 1).contiguous()
+            packed.extend((b.reshape(1, 128), p.reshape(-1, 128)))
+        rows = torch.cat(packed)
+    else:
+        rows = weights.new_zeros((k + 1, blocks * 128))
+        rows[0, :n] = bias
+        rows[1:, :n] = weights.T
+        rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
+        if k <= 16 and n <= 128 and params['in0_d1'] <= 128:
+            split = min(k, 10)
+            panel = rows[:, 1:split + 1]
+            _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
+            high = torch.round(panel / step) * step
+            pairs = torch.stack((high, panel - high), dim=-2).flatten(1, 2)
+            rows = torch.cat((rows[:, :1], pairs, rows[:, split + 1:]), dim=1)
+    return {'coeff': rows.reshape(-1, 128)}

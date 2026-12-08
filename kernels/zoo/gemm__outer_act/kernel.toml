@@ -1,78 +1,87 @@
 [kernel]
-op = "gemm_builtin"
+op = "gemm"
 formats = ["e1", "e2"]
 
+[params.bias]
+type = "bool"
+default = true
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
-[params.bias]
-type = "bool"
-default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 16
+default = 24
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 72
+default = 88
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 3136
+default = 784
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 16
+default = 24
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 28
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 72
+default = 88
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 28
 
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-groups = "ceil(m / 128)"
-kminus = "k - 1"
-outpitch = "ceil(out0_d1 / 64)"
-half = "ds(64)"
-tail = "ds((m - 1) % 64 + 1)"
-full = "ds(128)"
+blocks = "ceil(n / 128)"
+last = "blocks - 1"
+full_ds = "ds(128)"
+tail_ds = "ds(n - 128 * last)"
+chunks = "ceil(in0_d1 / 128)"
+in_rows = "in0_d0 * in0_d2 * in0_d3 * chunks"
+dot = "min(1, max(0, 2 - m)) * min(1, max(0, 2 - in0_d0 * in0_d2 * in0_d3)) * max(0, 1 - max(k - in0_d1, in0_d1 - k))"
+split = "min(k, 10) * max(0, 1 - max(0, k - 16)) * max(0, 1 - max(0, n - 128)) * max(0, 1 - max(0, in0_d1 - 128)) * (1 - dot)"
+coeff_rows = "(1 - dot) * blocks * (k + 1 + split) + dot * (blocks + n * chunks)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
-range = [-2, 2]
+shape = ["in_rows", 128]
 [inputs.coeff]
-shape = ["n * (2 * ceil(k / 128) + 1)", 128]
-range = [-1, 1]
+shape = ["coeff_rows", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
-
-[scratch.stage]
-shape = [2, 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -80,14 +89,11 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-stage = "CR7"
-kminus = "CR8"
-groups = "CR9"
-pitch = "CR10"
-outpitch = "CR11"
-n = "CR12"
-tail = "CR13"
-half = "CR14"
-full = "CR15"
+k = "CR7"
+chunks = "CR8"
+in_rows = "CR9"
+last = "CR11"
+full_ds = "CR12"
+tail_ds = "CR13"
 
 [cases.default]
