@@ -1,4 +1,5 @@
 {% set chunks = (k + 127) // 128 %}
+{# Aggregate pixels into lanes, so each output channel is stored without a transpose. #}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set cached = chunks <= 3 %}
