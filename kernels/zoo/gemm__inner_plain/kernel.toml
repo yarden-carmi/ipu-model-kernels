@@ -18,7 +18,7 @@ default = 1536
 [params.n]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
 [params.in0_d0]
 type = "int"
@@ -48,7 +48,7 @@ default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 384
 
 [derived]
@@ -61,7 +61,7 @@ end = "(k - 1) % 128 - precise"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 width = "128"
-full_end = "127 - precise - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * min(1, max(0, m - 255)) * min(1, max(0, 257 - m))"
+full_end = "127 - precise"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]

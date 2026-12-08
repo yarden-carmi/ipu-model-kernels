@@ -76,16 +76,13 @@ feature_narrow:
 {% macro panel(tag, ds, next_panel=false) %}
     SET LR6 CR0 ; SET LR8 {{ cr.rows }} ; ADD LR3 LR2 CR1{% if bias %} ; LD.MULT R1 LR2 {{ cr.w }}{% endif %} ;;
 {% for j in range(1, [nchunks, 4] | min) %}
-    ADD LR3 LR3 {{ cr.width }} ; LD.MULT.CYCLIC LR3 {{ cr.w }} {{ slots[j] }}{% if k == 768 and m == 256 and j == 1 %} ; ADD LR5 LR11 {{ cr.width }} ; SET LR9 {{ cr.full_end }}.L{% elif k == 768 and m == 256 and j == 2 %} ; SET LR12 {{ cr.full_end }}.H{% endif %} ;;
+    ADD LR3 LR3 {{ cr.width }} ; LD.MULT.CYCLIC LR3 {{ cr.w }} {{ slots[j] }} ;;
 {% endfor %}
     LD.MULT R0 LR6 {{ cr.in0 }} ; SUB LR7 LR15 {{ cr.tiles }} ;;
 {{ tag }}:
     {{ row_body(tag, ds, true) }}
     {{ row_body(tag ~ '_last', ds, false, next_panel) }}
 {% endmacro %}
-{% if k == 768 and m == 256 %}
-    SET LR1 {{ cr.width }} ; SET LR11 {{ cr.rows }} ; SET LR13 {{ cr.end }} ;;
-{% else %}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     SET LR9 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
     SET LR13 {{ cr.full_end }} ; SET LR14 {{ cr.end }} ; SET LR15 CR0 ;;
@@ -96,7 +93,6 @@ feature_narrow:
 {% endif %}
 {% if nchunks > 3 %}
     ADD LR5 LR11 {{ cr.width }} ;;
-{% endif %}
 {% endif %}
 {% if not bias %}
     SUB LR2 LR0 CR1 ;;
