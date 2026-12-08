@@ -1,133 +1,122 @@
 [kernel]
-op = "conv2d_builtin"
+op = "conv2d__binary_add_none_builtin"
 formats = ["e1", "e2"]
-
 [params.act_out0]
 type = "str"
-choices = ["relu"]
 default = "relu"
-[params.bias]
+[params.s0_bias]
 type = "bool"
-choices = [true]
 default = true
-[params.groups]
+[params.s0_groups]
 type = "int"
-choices = [1]
 default = 1
-[params.cin]
+[params.s0_h]
 type = "int"
-min = 1
-max = 64
-default = 64
-[params.cout]
+default = 28
+[params.s0_w]
 type = "int"
-min = 1
-max = 512
-default = 32
-[params.kh]
+default = 28
+[params.s1_broadcast]
+type = "str"
+default = "none"
+[params.s1_inner]
 type = "int"
-choices = [3, 7]
+default = 0
+[params.s1_numel]
+type = "int"
+default = 100352
+[params.s1_op]
+type = "str"
+default = "add"
+[params.s0_cin]
+type = "int"
+default = 128
+[params.s0_cout]
+type = "int"
+default = 128
+[params.s0_kh]
+type = "int"
 default = 3
-[params.kw]
+[params.s0_kw]
 type = "int"
-choices = [3, 7]
 default = 3
-[params.padding]
+[params.s0_stride]
 type = "int"
-choices = [1, 3]
 default = 1
-[params.stride]
+[params.s0_padding]
 type = "int"
-choices = [1, 2]
 default = 1
-[params.h]
-type = "int"
-min = 1
-max = 512
-default = 64
-[params.w]
-type = "int"
-min = 1
-max = 256
-default = 64
 [params.in0_d0]
 type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
-type = "int"
-choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 64
-default = 64
-[params.out0_d1]
-type = "int"
-min = 1
-max = 512
-default = 32
+default = 128
 [params.in0_d2]
 type = "int"
-min = 1
-max = 512
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 128
-default = 64
+default = 28
 [params.in0_d3]
 type = "int"
-min = 1
-max = 256
-default = 64
+default = 28
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 128
+[params.in1_d2]
+type = "int"
+default = 28
+[params.in1_d3]
+type = "int"
+default = 28
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 128
+[params.out0_d2]
+type = "int"
+default = 28
 [params.out0_d3]
 type = "int"
-min = 1
-max = 256
-default = 64
-
+default = 28
 [derived]
-slots = "32 - 30 * min(1, cin // 5)"
-panels = "ceil(kh * kw / slots)"
-input_hw = "in0_d2 * 65536 + in0_d3"
-output_hw = "(out0_d2 - 1) * 65536 + out0_d3 - 1"
-channels = "out0_d3 * 65536 + cout - 1"
-origin = "-padding * (in0_d3 + 1)"
-steps = "(in0_d3 - kw + 1) * 65536 + ((stride - (kh - 1) * (1 - min(1, cin // 5))) * in0_d3) % 65536"
-limits = "31 * 65536 + (out0_d2 - 3) % 65536"
-scatter = "50462976"
-full = "ds(128)"
-tail = "ds(out0_d2) + 65536 * ds(((kh * kw - 1) % slots + 1) * (128 // slots))"
-
+chunks = "ceil(in0_d1 / 128)"
+blocks = "ceil(out0_d1 / 128)"
+panel = "2 * in0_d1"
+hw = "in0_d3 + 65536 * in0_d2"
+ends = "(out0_d3 * s0_stride - s0_padding) + 65536 * (out0_d2 * s0_stride - s0_padding)"
+delta = "chunks * s0_stride * (in0_d3 - out0_d3)"
+tail = "ds(out0_d1 - (blocks - 1) * 128)"
+full = "ds(128) + 65536 * 65535"
 [inputs.in0]
-shape = ["in0_d2 * in0_d3", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d2 * in1_d3 * blocks", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["1 + cout * (3 + panels * 3)", 128]
+shape = ["blocks * (2 + s0_kh * s0_kw * panel) + 1", 128]
 range = [-1, 1]
-[scratch.patches]
-shape = ["out0_d2 * panels", 128]
 [outputs.out0]
-shape = ["cout * out0_d3", 128]
-
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
+in1 = "CR3"
 weights = "CR4"
-patches = "CR6"
-qf_in0 = "CR7"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
 qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
-input_hw = "CR5"
-output_hw = "CR11"
-channels = "CR12"
-origin = "CR13"
-steps = "CR14"
-limits = "CR15"
-scatter = "LR13"
-
+blocks = "CR9"
+hw = "CR10"
+ends = "CR11"
+delta = "CR12"
+panel = "CR13"
+tail = "CR14"
+full = "CR15"
+[golden]
+tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
