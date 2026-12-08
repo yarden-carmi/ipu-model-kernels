@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,27 +49,43 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 1, 1], [32, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 257, 1536], [394752, 1536, 1], 0))
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 120, 1, 1], [120, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 257, 1536])}
+    return {"out0": _out(op1, [1, 120, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
-    if k <= 512 and k % 128 == 0:
-        # Block the reduction by K residue, then by output tile and channel.
-        blocks = 3 if k == 384 else 4
-        w = weight.reshape(-1, 128, k // blocks, blocks).permute(0, 3, 1, 2)
-        w = torch.nn.functional.pad(w, (0, 128 - k // blocks)).reshape(-1, 128)
-        w = torch.nn.functional.pad(w, (0, 0, 0, ((n + 127) // 128) * (4 - blocks) * 128))
+    n, k = int(params['n']), int(params['k'])
+    tiles = (n + 127) // 128
+    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+        if getattr(module, 'op0_bias', None) is not None:
+            bias = bias + module.op0_bias.double() * scale
     else:
-        w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-        w = torch.nn.functional.pad(w, (0, 0, 0, ((n + 127) // 128) * max(0, 512 - k)))
-    return {"w": w, "b": torch.cat((bias.reshape(-1, 128), torch.full((1, 128), -1.984375)))}
+        weight = getattr(module, 'weight', getattr(module, 'op0_weight', None)).double().reshape(n, k)
+        bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
+    for tile in range(tiles):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        if params['bias'] and bias is not None:
+            rows[tile, 0, :hi-lo] = bias.reshape(n)[lo:hi]
+        if params['act_out0'] == 'hardsigmoid':
+            rows[tile, 0, :hi-lo] += 3
+        rows[tile, 1:, :hi-lo] = weight[lo:hi].T
+    weights = rows[:, 1:, :]
+    _, exponent = torch.frexp(weights.abs().amax(dim=2, keepdim=True))
+    step = torch.ldexp(torch.ones_like(weights), exponent - 5)
+    coarse = torch.round(weights / step) * step
+    combined = rows.new_zeros((tiles, 2*k + 2, 128))
+    _, be = torch.frexp(rows[:, 0].abs().amax(dim=1, keepdim=True))
+    bs = torch.ldexp(torch.ones_like(rows[:, 0]), be - 4)
+    combined[:, 0] = torch.round(rows[:, 0] / bs) * bs
+    combined[:, 1] = rows[:, 0] - combined[:, 0]
+    combined[:, 2::2] = coarse
+    combined[:, 3::2] = weights - coarse
+    return {'coeff': torch.cat((combined.reshape(-1, 128), rows.new_full((1, 128), -3.0), rows.new_full((1, 128), 3.0)))}
