@@ -114,7 +114,7 @@ exp_row:
 {% endif %}
 {% if not short or n <= 128 %}    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
 {% if short %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }}{% if n > 128 %} ; SET LR4 LR2{% endif %} ;;
 {% for i in range(chunks) %}
 {% set ds = tail if loop.last else full %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }}{% if not loop.last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
