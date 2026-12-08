@@ -52,17 +52,17 @@ max = 16384
 default = 384
 
 [derived]
-precise = "(1 - min(1, in0_d0 - 1)) * min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+precise = "0"
 tiles = "n"
 rows = "out0_d0 * out0_d1"
 split = "in0_d0"
 chunks = "ceil(in0_d2 / 128) - precise"
 end = "ceil(in0_d2 / 128) * in0_d1"
 full = "ds(128)"
-zero = "ds(0)"
-tail = "ds((out0_d0 * out0_d1 - 1) % 128 + 1)"
+zero = "ds(64) + 65536 * ds(0)"
+tail = "ds((out0_d0 * ((out0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
 width = "128"
-full_end = "ceil(256 * out0_d0 / 128) * ceil(out0_d1 / 256)"
+full_end = "ceil(64 * out0_d0 / 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]
@@ -70,7 +70,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["n * (ceil(k / 128) + 1)", 128]
 [outputs.out0]
-shape = ["n * ceil(256 * out0_d0 / 128) * ceil(out0_d1 / 256)", 128]
+shape = ["n * ceil(64 * out0_d0 / 128) * ceil(out0_d1 / 64)", 128]
 
 [abi]
 in0 = "CR2"
