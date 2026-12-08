@@ -127,8 +127,8 @@ def fold(module, **params):
                 high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
                 part = torch.where(skip, high, part)
             if packed:
-                # Keep the omitted residuals on the finest e1 grid. The
-                # other primary coefficients retain the common e1/e2 grid.
+                # Every fourth primary uses the finer e1 grid, allowing the
+                # e1 MAC loop to omit its residual. Other formats use both.
                 unit = step / 4
                 nearest = (rows / unit).round().clamp(-127, 127) * unit
                 part = torch.where(torch.arange(128, device=rows.device) % 4 == 0,
@@ -137,8 +137,8 @@ def fold(module, **params):
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    weights = torch.cat((split(bias), panels if dense else split(
-        panels, packed=pack > 1 and not dense and taps.shape[1] % 128 == 0)), dim=1)
+    packed = pack > 1 and not dense and taps.shape[1] % 128 == 0
+    weights = torch.cat((split(bias), panels if dense else split(panels, packed=packed)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
         weights = torch.cat((weights.reshape(-1, 128), fast_weights.reshape(-1, 128)), dim=0)
