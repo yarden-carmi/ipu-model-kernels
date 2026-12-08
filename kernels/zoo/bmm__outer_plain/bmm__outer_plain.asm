@@ -1,49 +1,60 @@
-{# Stream feature rows from both operands; A supplies the selected query lane. #}
-{% macro mac(first) %}
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{% endmacro %}
-{% macro load_a() %}
-    LD.MULT R0 LR11 {{ cr.in0 }} ;
-{% endmacro %}
-{% macro load_b() %}
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;
-{% endmacro %}
-{% macro advance_a() %}ADD LR11 LR11 {{ cr.arows }} ;{% endmacro %}
-{% macro advance_b() %}ADD LR9 LR9 {{ cr.tiles }} ;{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+{# A is laid out as [group, k, head, m-tile]. B is row-major
+   in its stored shape. Retain the original group/head/row/tile traversal. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR13 CR0 ;;
+    SET LR14 CR0 ; SET LR15 CR0 ;;
+    INC LR15 128 ;;
+group:
+    SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 head:
-    SET LR7 LR1 ; SET LR8 CR0 ; SET LR15 CR0 ;;
+    SET LR5 {{ cr.mh }}.L ; SET LR12 CR0 ;;
 row:
-    SET LR10 CR0 ;;
+    SET LR6 LR2 ; SET LR7 {{ cr.n }} ;;
 tile:
-    SET LR11 LR7 ; ADD LR9 LR3 LR10 ;;
-    {{ load_a() }} SET LR12 {{ cr.k }} ;;
-    {{ load_b() }} {{ advance_a() }} DEC LR12 1 ; BEQ LR12 CR1 single ;;
-    # Each MAC sees the old R0 while the load slot fetches the next A row.
-    {{ mac(true) }} {{ load_a() }} {{ advance_b() }} ;;
-reduce:
-    {{ load_b() }} {{ advance_a() }} DEC LR12 1 ; BEQ LR12 CR1 last ;;
-    {{ mac(false) }} {{ load_a() }} {{ advance_b() }} B reduce ;;
-last:
-    {{ mac(false) }} INC LR10 1 ; B store_tile ;;
-single:
-    {{ mac(true) }} INC LR10 1 ;;
-store_tile:
-    BLT.S LR10 {{ cr.tiles }} full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR8 1 ; INC.MODP2 LR15 CR1 7 ;;
-    BLT.S LR8 {{ cr.m }} next_row ;;
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.b }} done ;;
-    ADD LR1 LR1 {{ cr.astep }} ; ADD LR3 LR3 {{ cr.bstep }} ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.out0_d1 }} head ;;
-    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ; B head ;;
-next_row:
-    BNE LR15 CR0 row ;;
-    INC LR7 1 ; B row ;;
+    SET LR8 LR0 ; SET LR9 LR6 ; SET LR10 {{ cr.k_config }}.L ;;
+    MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    SET LR11 LR7 ;;
+    BLE.S LR11 LR15 width_ready ;;
+    SET LR11 LR15 ;;
+width_ready:
+    ADD LR11 LR11 LR3 ;;
+    BGT.S LR11 LR15 split_start ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+single_loop:
+    MULT.RC.VE LR3 LR12 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR10 1 ; ADD LR8 LR8 {{ cr.stride }}.H ; BEQ LR10 CR1 store ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ; ADD LR9 LR9 {{ cr.stride }}.L ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; B single_loop ;;
+split_start:
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.b_next }} LR15 ;;
+split_loop:
+    MULT.RC.VE LR3 LR12 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR10 1 ; ADD LR8 LR8 {{ cr.stride }}.H ; BEQ LR10 CR1 store ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ; ADD LR9 LR9 {{ cr.stride }}.L ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.b_next }} LR15 ; B split_loop ;;
+store:
+    BGT.S LR7 LR15 full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+    INC LR13 1 ; DEC LR5 1 ; INC.MODP2 LR12 CR1 7 ; BEQ LR5 CR1 finish_head ;;
+    BNE LR12 CR0 row ;;
+    INC LR0 1 ; B row ;;
 full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B tile ;;
-done:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+    INC LR13 1 ; DEC LR7 128 ; INC LR6 1 ; B tile ;;
+finish_head:
+    INC LR0 1 ;;
+    DEC LR4 1 ; ADD LR3 LR3 {{ cr.n }} ;;
+    BEQ LR4 CR0 next_group ;;
+normalize:
+    BLT.S LR3 LR15 head ;;
+    DEC LR3 128 ; INC LR2 1 ; B normalize ;;
+next_group:
+    ADD LR1 LR1 {{ cr.group_rows }} ;;
+    BNE LR1 {{ cr.all_group_rows }} next_a_group ;;
     HALT ;;
+next_a_group:
+    SET LR11 {{ cr.k_config }}.L ; DEC LR11 1 ;;
+advance_group:
+    BEQ LR11 CR0 group ;;
+    ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR11 1 ; B advance_group ;;
