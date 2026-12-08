@@ -133,10 +133,11 @@ outer_setup:
  BGE.S LR8 {{ cr.input_hw }}.H skip ;;
  {% endif %}
  ADD LR11 LR2 LR6 ; SET LR9 LR14 ;;
- input_x:
+ {% for chunk in range((in0_d3 - 1) // 128) %}
  SET LR7 CR0 ;; INC LR7 128 ;;
  BLT.S LR11 LR7 input_load ;;
- INC LR9 1 ; DEC LR11 128 ; B input_x ;;
+ INC LR9 1 ; DEC LR11 128 ;;
+ {% endfor %}
  input_load:
  SET LR10 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
