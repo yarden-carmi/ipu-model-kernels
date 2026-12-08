@@ -1,13 +1,12 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read producer rows in place. Pack four short output rows to reduce output traffic, while keeping wider rows directly compatible with the consumer."
+
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "1 + 3 * min(1, max(0, 17 - d3))"
+lanes = 2
+rows = [1, 0]

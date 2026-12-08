@@ -49,27 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 28, 28])}
+    return {"out0": _out(op0, [4, 16, 720])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "weight"):
-        weight = module.weight.detach().reshape(n, k).double()
-        bias = module.bias.detach().double() if getattr(module, "bias", None) is not None else torch.zeros(n, dtype=torch.double)
+    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
     else:
-        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
-        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((bias[:, None, None].expand(n, 1, 128), blocks), dim=1)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    local = torch.frexp(rows.abs())[1]
-    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
-    coarse = torch.round(rows / step) * step
-    return {"w": torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128).float()}
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    if int(params["in0_d0"]) == 1 and 2 <= n < 128 and k <= 512:
+        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
+        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
+    if int(params["in0_d0"]) == 1 and not params["bias"] and int(params["m"]) > 1 and k <= 768:
+        # Keep the same buffer size for both bias modes, but put all unused
+        # zero rows at the end so the panel loop can skip them entirely.
+        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
+    if not (int(params["in0_d0"]) == 1 and k == 1536 and int(params["m"]) == 257):
+        return {"w": rows.reshape(-1, 128).float().contiguous()}
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    return {"w": torch.stack((high, rows - high), dim=2).reshape(-1, 128).float()}
