@@ -42,7 +42,7 @@ choices = [1]
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
+choices = [1, 2]
 default = 1
 [params.in0_d0]
 type = "int"
@@ -83,7 +83,7 @@ type = "int"
 choices = [8, 16, 32, 64, 128]
 default = 32
 [derived]
-pack_y = "128 // out0_d3"
+pack_y = "128 // in0_d3"
 tiles = "ceil(out0_d2 / pack_y)"
 panels = "ceil(cin / 14)"
 filter_end = "out0_d1 * panels * 2"
