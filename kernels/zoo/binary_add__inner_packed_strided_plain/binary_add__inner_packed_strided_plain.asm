@@ -25,21 +25,23 @@ encode_lane:
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
 gather_load:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR6 LR6 {{ cr.source_step }} ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
-    ADD LR11 LR11 LR13 {% if step_lane %}; ADD LR9 LR9 LR14{% endif %} ;;
+    ADD LR11 LR11 LR13 ;;
     BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
-    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    BGE.S LR6 {{ cr.source_plane }} normalize ;;
+    ADD LR6 LR6 {{ cr.source_step }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
 {% if step_rows %}
 {% for i in range(step_rows // 32768) %}
     INC LR1 32768 ;;
 {% endfor %}
-    INC LR1 {{ step_rows % 32768 }} ;;
+    INC LR1 {{ step_rows % 32768 }} ; BGE.S LR6 {{ cr.source_plane }} normalize ;;
+{% else %}
+    BGE.S LR6 {{ cr.source_plane }} normalize ;;
 {% endif %}
 {% if step_lane %}
+    ADD LR9 LR9 LR14 ;;
     BGE.S LR9 CR0 gather_load ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
