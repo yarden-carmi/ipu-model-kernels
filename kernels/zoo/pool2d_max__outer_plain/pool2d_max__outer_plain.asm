@@ -1,48 +1,29 @@
-{% set tiles = (in0_d2 + 127) // 128 %}
-{% if k == 2 and stride == 2 and padding == 0 and tiles == 1 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    DEC LR1 1 ; DEC LR3 1 ; SET LR15 CR0 ;;
-fast_channel:
-    SET LR13 CR0 ;;
-fast_column:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR9 CR0 ; SET LR6 CR0 ;;
-    LD.MULT R1 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR9 127 ;;
-fast_row:
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
-    INC LR6 1 ; BLT.S LR6 {{ cr.outheight }} fast_row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR13 1 ;;
-    BLT.S LR13 {{ cr.outwidth }} fast_column ;;
-    {% if in0_d3 % 2 %}INC LR1 1 ;;{% endif %}
-    INC LR15 1 ;; BLT.S LR15 {{ cr.channel_count }} fast_channel ;;
-    HALT ;;
-{% else %}
-{% macro tap(first=false) %}
-    SET LR11 LR1 ; SET LR12 LR7 ; SET LR9 LR10 ;;
-    {% for bit in range(tiles.bit_length()) %}
-    {% if (tiles // (2 ** bit)) % 2 %}ADD LR11 LR11 LR12 ;;{% endif %}
+{% set blocks = (in0_d1 + 127) // 128 %}
+{% macro add_scaled(src, factor) %}
+    SET LR12 {{ src }} ;;
+    {% for bit in range(factor.bit_length()) %}
+    {% if (factor // (2 ** bit)) % 2 %}ADD LR11 LR11 LR12 ;;{% endif %}
     {% if not loop.last %}ADD LR12 LR12 LR12 ;;{% endif %}
     {% endfor %}
-    {% if tiles > 1 %}
-tap_chunk_{{ 'first' if first else 'next' }}:
-    BLT.S LR9 {{ cr.fullcount }} tap_ready_{{ 'first' if first else 'next' }} ;;
-    DEC LR9 128 ; INC LR11 1 ; B tap_chunk_{{ 'first' if first else 'next' }} ;;
-tap_ready_{{ 'first' if first else 'next' }}:
-    {% endif %}
+{% endmacro %}
+{% macro address() %}
+    SET LR11 LR1 ;;
+    {{ add_scaled('LR7', blocks) }}
+    {{ add_scaled('LR10', in0_d3 * blocks) }}
+{% endmacro %}
+{% macro tap(first=false) %}
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR6 {{ cr.one }}.L ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX{{ '.FIRST' if first else '' }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    DEC LR3 1 ; SET LR14 CR0 ;;
-channel:
-    SET LR5 CR0 ; SET LR15 CR0 ;;
+    DEC LR3 1 ; SET LR5 CR0 ; SET LR15 CR0 ;;
     {% if padding %}DEC LR5 {{ padding }} ;;{% endif %}
 column:
-    SET LR2 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+    SET LR2 CR0 ; SET LR4 CR0 ;;
     {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
 row:
+    SET LR1 CR0 ; SET LR14 CR0 ;;
+channel:
     SET LR7 LR5 ; SET LR8 LR5 ; SET LR10 LR2 ;;
     INC LR8 {{ k }} ; SET LR13 LR2 ;;
     INC LR13 {{ k }} ;;
@@ -58,27 +39,35 @@ y_start_ok:
     BGE.S {{ cr.height }} LR13 y_end_ok ;;
     SET LR13 {{ cr.height }} ;;
 y_end_ok:
+    {{ address() }}
     {{ tap(true) }}
-    INC LR10 1 ;;
+    INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ;;
 tap_y_check:
     BLT.S LR10 LR13 tap_next ;;
     INC LR7 1 ;;
     BGE.S LR7 LR8 pixel_done ;;
     SET LR10 LR2 ;;
-    BGE.S LR10 LR0 tap_next ;;
+    BGE.S LR10 LR0 reset_address ;;
     SET LR10 CR0 ;;
+reset_address:
+    {{ address() }}
 tap_next:
     {{ tap(false) }}
-    INC LR10 1 ; B tap_y_check ;;
+    INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ; B tap_y_check ;;
 pixel_done:
-    INC LR4 1 ; INC LR6 1 ; INC LR2 {{ stride }} ;;
-    BGE.S LR4 {{ cr.outheight }} row_end ;;
-    BLT.S LR6 {{ cr.fullcount }} row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR6 CR0 ; B row ;;
-row_end:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR15 1 ; INC LR5 {{ stride }} ;;
+    INC LR14 1 ;;
+    {% if blocks > 1 %}BLT.S LR14 {{ cr.channel_count }} full_store ;;{% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; B stored ;;
+    {% if blocks > 1 %}
+full_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+stored:
+    INC LR1 1 ; BLT.S LR14 {{ cr.channel_count }} channel ;;
+    {% else %}
+stored:
+    {% endif %}
+    INC LR4 1 ; INC LR2 {{ stride }} ;;
+    BLT.S LR4 {{ cr.outheight }} row ;;
+    INC LR15 1 ; INC LR5 {{ stride }} ;;
     BLT.S LR15 {{ cr.outwidth }} column ;;
-    ADD LR1 LR1 {{ cr.plane }} ; INC LR14 1 ;;
-    BLT.S LR14 {{ cr.channel_count }} channel ;;
     HALT ;;
-{% endif %}
