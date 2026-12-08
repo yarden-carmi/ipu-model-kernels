@@ -16,9 +16,11 @@ stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
 in0_d1 = {type="int", min=1, max=640, default=120}
 in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
 out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d1 / 128)"
