@@ -74,16 +74,23 @@ next_line:
 {% if pad_rows %}
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     SET LR7 CR0 ;;
+{% if pad_rows <= 3968 %}
+{% for i in range(pad_rows // 128) %}
+    INC LR7 128 ;;
+{% endfor %}
+{% if pad_rows % 128 %}
+    INC LR7 {{ pad_rows % 128 }} ;;
+{% endif %}
+{% else %}
 {% for bit in range(31, -1, -1) %}
     ADD LR7 LR7 LR7 ;;
 {% if (pad_rows // (2 ** bit)) % 2 %}
     INC LR7 1 ;;
 {% endif %}
 {% endfor %}
-    SET LR3 CR0 ;;
-{% else %}
-    SET LR3 CR0 ;;
 {% endif %}
+{% endif %}
+    SET LR3 CR0 ;;
 clear_padding:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; INC LR3 1 ;;
