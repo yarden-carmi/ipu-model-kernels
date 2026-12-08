@@ -82,34 +82,33 @@ default = 112
 shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d3 // opack", "ceil(out0_d2 * opack / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2 // (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3))))", 128]
 [scratch.window]
-shape = [1, 128]
-[scratch.pooled]
-shape = ["out0_d1", "out0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["opack", 128]
 [derived]
-plane = "out0_d2 * ceil(in0_d3 / 128)"
-pool_rows = "out0_d1 * plane - 1"
-total = "out0_d1 * plane"
-opack = "1 + (1 - min(1, out0_d3 % 2)) * (1 - min(1, out0_d2 // 65)) + 2 * (1 - min(1, out0_d3 % 4)) * (1 - min(1, out0_d2 // 33))"
-up = "2 * 65536 + 135 * 256"
-down = "2 * 65536 + 119 * 256"
+opack = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
+src_lo = "0x06040200"
+src_hi = "0x0e0c0a08"
+dst_lo = "0x03020100"
+dst_hi = "0x07060504"
+rows = "out0_d0 * out0_d1 * out0_d2 // opack"
 full = "ds(128)"
 one = "ds(1)"
-outds = "ds(1 + (out0_d2 * opack - 1) % 128)"
+outds = "ds(out0_d3 * opack)"
+window_ds = "ds(min(128, in0_d3))"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 window = "CR4"
-pool_rows = "CR5"
+rows = "CR5"
 full = "CR6"
 one = "CR7"
 outds = "CR8"
-pooled = "CR9"
-plane = "CR10"
-total = "CR12"
-up = "CR11"
-down = "CR13"
+src_lo = "CR9"
+src_hi = "CR10"
+window_ds = "CR11"
+dst_lo = "CR12"
+dst_hi = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
