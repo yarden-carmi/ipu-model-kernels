@@ -1,68 +1,70 @@
 [kernel]
-op = "bmm__binary_mul_scalar__row_softmax"
-formats = ["e2", "e3"]
+op = "bmm__binary_mul_scalar__binary_add_row__row_softmax"
+formats = ["e2"]
 
 [params]
-s0_b = {type="int", min=1, max=128, default=12}
-s0_k = {type="int", min=32, max=64, multiple_of=32, default=64}
-s0_m = {type="int", min=1, max=4096, default=256}
-s0_n = {type="int", min=1, max=256, default=256}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=0, default=0}
-s1_numel = {type="int", min=1, default=786432}
-s1_op = {type="str", choices=["mul"], default="mul"}
-s2_n = {type="int", min=1, max=256, default=256}
-s2_rows = {type="int", min=1, default=3072}
-in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, max=4096, default=256}
-in0_d2 = {type="int", min=1, max=8192, default=768}
-in1_d0 = {type="int", min=1, max=1, default=1}
-in1_d1 = {type="int", min=1, max=256, default=256}
-in1_d2 = {type="int", min=1, max=8192, default=768}
-out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, max=128, default=12}
-out0_d2 = {type="int", min=1, max=4096, default=256}
-out0_d3 = {type="int", min=1, max=256, default=256}
-
-[derived]
-tiles = "24*65536+328"
-work = "ds(128)+296*65536"
-weights = "ds((s0_n-1)%128+1)+56*65536"
-single = "ds(1)+328*65536"
-coeff = "65536+123*256+57"
-peel = "65536+126*256+126"
+s0_b = {type="int", default=12}
+s0_k = {type="int", default=64}
+s0_m = {type="int", default=128}
+s0_n = {type="int", default=128}
+s1_broadcast = {type="str", default="scalar"}
+s1_const = {type="int", default=1}
+s1_inner = {type="int", default=0}
+s1_numel = {type="int", default=196608}
+s1_op = {type="str", default="mul"}
+s2_broadcast = {type="str", default="row"}
+s2_const = {type="int", default=1}
+s2_inner = {type="int", default=16384}
+s2_numel = {type="int", default=196608}
+s2_op = {type="str", default="add"}
+s3_n = {type="int", default=128}
+s3_rows = {type="int", default=1536}
+in0_d0 = {type="int", default=1}
+in0_d1 = {type="int", default=128}
+in0_d2 = {type="int", default=2304}
+out0_d0 = {type="int", default=1}
+out0_d1 = {type="int", default=12}
+out0_d2 = {type="int", default=128}
+out0_d3 = {type="int", default=128}
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
+shape = ["in0_d0", "in0_d1", "stride*128"]
 range = [-1, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
-range = [-1, 1]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+[inputs.bias]
+shape = ["2*(s2_inner//s3_n)+1", "s3_n"]
+range = [-8, 8]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [scratch.tmp]
-shape = [128, 128]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+
+[derived]
+stride = "ceil(in0_d2/128)"
+steps = "stride+65536*((out0_d1*s0_k)//128)"
+ds_dot = "ds(s0_n)+65536*ds(s0_k)"
+soft = "40+65536*ds(1)"
+shift_qf = "312+65536*328"
+# Unsigned e1 scalar, nearest representation of log2(e)/8.
+scale = "65536+124*256+57"
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "LR15"
-peel = "CR6"
-qf_out0 = "CR7"
-tmp = "CR8"
-lut_exp2 = "CR9"
-lut_reciprocal = "CR10"
-work = "CR11"
-weights = "CR12"
-coeff = "CR13"
-tiles = "CR14"
-single = "CR15"
+out0 = "CR3"
+bias = "CR4"
+tmp = "CR5"
+lut_exp2 = "CR6"
+lut_reciprocal = "CR7"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
+shift_qf = "CR10"
+ds_dot = "CR11"
+qf_bias = "CR12"
+steps = "CR13"
+scale = "CR14"
+soft = "CR15"
 
 [cases.default]
