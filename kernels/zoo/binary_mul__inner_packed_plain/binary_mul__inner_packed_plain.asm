@@ -13,8 +13,7 @@
 group_{{ name }}:
     SET LR4 CR0 ;;
 chunk_{{ name }}:
-    INC LR4 1 ;;
-    BNE LR5 LR8 normal_{{ name }} ;;
+    INC LR4 1 ; BNE LR5 LR8 normal_{{ name }} ;;
     BLT.S LR4 LR11 normal_{{ name }} ;;
     BEQ LR4 LR11 partial_{{ name }} ;;
     {{ row(cr.tail_mask ~ '.H', one) }}
