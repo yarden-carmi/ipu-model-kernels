@@ -1,4 +1,4 @@
-{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
+{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
 {% macro copies(n, bound, ds, label) %}
 {% if n <= 32 %}
 {% for i in range(n) %}
@@ -31,7 +31,17 @@ group:
 final_group:
 {% endif %}
     {{ copies(final_full, cr.final_full_last, cr.active, 'final_full') }}
+{% if final_zero == 0 %}
+    {{ copy(cr.final_tail) }} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
+{% else %}
     {{ copy(cr.final_tail) }} ;;
+{% if final_zero <= 32 %}
+{% for i in range(final_zero) %}
+    {{ copy(cr.zero) }}{% if i == final_zero - 1 %} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane{% endif %} ;;
+{% endfor %}
+{% else %}
     {{ copies(final_zero, cr.final_zero_last, cr.zero, 'final_zero') }}
     INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
+{% endif %}
+{% endif %}
     HALT ;;

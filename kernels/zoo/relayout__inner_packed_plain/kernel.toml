@@ -68,6 +68,15 @@ pixelstep = "(in0_d2 - 1) * chunks"
 outstep = "pixelstep + 1"
 batchstep = "(in0_d3 - 1) * in0_d2 * chunks"
 xlast = "in0_d3 - 1"
+ichunks = "ceil(in0_d3 / 128)"
+channelstride = "in0_d2 * ichunks"
+planestride = "in0_d1 * channelstride"
+planes = "in0_d0 - 1"
+channels = "in0_d1 - 1"
+ys = "in0_d2 - 1"
+xs = "in0_d3 - 1"
+ytail = "ds((in0_d2 - 1) % 128 + 1)"
+limit128 = "127"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
