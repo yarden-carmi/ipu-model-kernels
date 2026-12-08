@@ -126,6 +126,9 @@ outer_setup:
  BLT.S LR8 CR0 skip ;;
  BGE.S LR8 {{ cr.input_hw }}.H skip ;;
  {% endif %}
+ {% if kh == 1 and kw == 1 and padding == 0 %}
+ SET LR9 LR1 ;;
+ {% else %}
  ADD LR8 LR0 LR5 ; ADD LR10 LR2 LR6 ; SET LR9 CR0 ;;
  input_y:
  BEQ LR8 CR0 input_x ;;
@@ -133,6 +136,7 @@ outer_setup:
  input_x:
  BEQ LR10 CR0 input_load ;;
  INC LR9 {{ chunks }} ; DEC LR10 1 ; B input_x ;;
+ {% endif %}
  input_load:
  {% if chunks > 1 %}SET LR7 CR0 ;; INC LR7 {{ chunks }} ;; chunk:{% endif %}
  {% if chunks > 1 and cin % 128 != 0 %}
@@ -198,8 +202,11 @@ outer_setup:
  ADD LR8 LR0 CR1 ;;
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
   {% else %}
-  BLT.S LR2 {{ cr.xend }} ox ;;
-  INC LR0 {{ stride }} ;;
+   BLT.S LR2 {{ cr.xend }} ox ;;
+ {% if kh == 1 and kw == 1 and padding == 0 %}
+ {{ step('LR1', stride * (in0_d3 - out0_d3) * chunks) }}
+ {% endif %}
+   INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
  HALT ;;
