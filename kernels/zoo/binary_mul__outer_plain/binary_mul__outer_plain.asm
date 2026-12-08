@@ -60,7 +60,7 @@ dense_select:
     {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'dense_select') }}
     HALT ;;
 attention:
-    {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, '', cr.rows, 'attention') }}
+    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'attention') }}
     HALT ;;
 long_init:
     SUB LR4 LR0 CR1 ; SET LR5 {{ cr.groups }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
