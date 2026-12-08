@@ -75,6 +75,7 @@ operand_rows = "in0_d2 * chunks"
 channels = "operand_rows - 1"
 columns = "operand_rows"
 last_chunk = "chunks - 1"
+fast_limit = "operand_rows - 2"
 
 [inputs.in0]
 shape = ["input_rows", 128]
@@ -95,7 +96,7 @@ qf_out0 = "CR7"
 rows = "CR8"
 tail = "CR10"
 channels = "CR9"
-last_chunk = "CR11"
+fast_limit = "CR11"
 columns = "CR12"
 chunks = "CR13"
 
