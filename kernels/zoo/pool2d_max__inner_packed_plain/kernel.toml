@@ -4,34 +4,34 @@ formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.h]
 type = "int"
-min = 98
-max = 128
+min = 2
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.w]
 type = "int"
-min = 66
+min = 2
 max = 128
 multiple_of = 2
 default = 112
 [params.k]
 type = "int"
-min = 3
-max = 3
-default = 3
+min = 2
+max = 2
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.stride]
 type = "int"
 min = 2
@@ -45,17 +45,17 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.in0_d2]
 type = "int"
-min = 98
-max = 128
+min = 2
+max = 256
 multiple_of = 2
-default = 112
+default = 224
 [params.in0_d3]
 type = "int"
-min = 66
+min = 2
 max = 128
 multiple_of = 2
 default = 112
@@ -67,46 +67,52 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.out0_d2]
 type = "int"
-min = 49
-max = 64
-default = 56
+min = 1
+max = 128
+default = 112
 [params.out0_d3]
 type = "int"
-min = 33
+min = 1
 max = 64
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2 // min(2, 128 // in0_d3)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", 128]
+shape = ["out0_d1", "out0_d0", "out0_d3", 128]
 [scratch.pooled]
-shape = ["out0_d2", 128]
+shape = ["ceil(out0_d2 / 8) * 8", 128]
 [scratch.tiles]
-shape = [32, 128]
-[scratch.merge]
-shape = [32, 128]
+shape = ["ceil(out0_d3 / 8) * ceil(out0_d2 / 8)", 128]
+[scratch.temp]
+shape = [1, 128]
 [derived]
-ds = "ds(128, 1, 1, 2) + 65536 * ds(in0_d3)"
-outds = "ds(out0_d2)"
-rows = "in0_d0 * in0_d1 - 1 + 65536 * (out0_d2 - 2)"
-limits = "out0_d2 - 1"
-passes = "((out0_d2 - 1) // 4 - 1) + 65536 * ((out0_d2 - 1) // 16 - 1)"
+poolds = "ds(128) + 65536 * ds(out0_d3)"
+outds = "ds(out0_d2) + 65536 * ds(in0_d3)"
+pitch_y = "in0_d1 * out0_d3 + 65536 * out0_d2"
+padded_height = "ceil(out0_d2 / 8) * 8"
+seqlo = "50462976"
+seqhi = "117835012"
+up = "65536 + 135 * 256"
+down = "65536 + 119 * 256"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-ds = "CR4"
-pooled = "CR5"
-outds = "CR6"
-rows = "CR7"
-tiles = "CR8"
-merge = "CR9"
-passes = "CR10"
-limits = "CR11"
+pooled = "CR4"
+tiles = "CR5"
+seqlo = "CR6"
+seqhi = "CR7"
+up = "CR8"
+down = "CR9"
+temp = "CR10"
+poolds = "CR11"
+pitch_y = "CR12"
+outds = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
+padded_height = "LR13"
 [cases.default]
