@@ -2,7 +2,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set pipelined = channels == 384 or channels == 768 %}
+{% set pipelined = channels == 384 or channels == 512 or channels == 768 %}
 {% set chunks = (channels + 127) // 128 %}
 {% set rem = in0_d1 % 128 %}
 {% set flat_step = in0_d1 // 128 %}
@@ -188,8 +188,8 @@ gather_tile_next_batch:
   {{ transpose_pass(6, cr.tmp, cr.out0, true) }}
   {% elif in0_d1 == 128 and channels % 128 == 0 %}
  {{ tiled_gather() }}
- {% else %}
- {# Gather one view row at a time; the final output overwrites this staging. #}
+  {% else %}
+  {# Gather one view row at a time; the final output overwrites this staging. #}
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR9 CR0 ;;
  SET LR13 CR0 ;;
 gather_batch:
