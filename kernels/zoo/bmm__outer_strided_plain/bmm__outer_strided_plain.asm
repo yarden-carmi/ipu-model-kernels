@@ -1,4 +1,6 @@
-{# Stream A features as token vectors and broadcast the corresponding B feature. #}
+{# Stream A features as token vectors and broadcast the corresponding B feature.
+   The alternate A layout makes each multiply produce up to 128 output rows,
+   avoiding a horizontal reduction for each output element. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
     DEC LR14 1 ;;
