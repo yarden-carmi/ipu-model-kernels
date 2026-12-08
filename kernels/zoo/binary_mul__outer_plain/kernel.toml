@@ -1,139 +1,68 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
-
-[params.broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d1", "ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128)", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-
-[scratch.scalar]
-shape = [1, 128]
-
+[params]
+broadcast = { type = "str", choices = ["col"], default = "col" }
+op = { type = "str", choices = ["mul"], default = "mul" }
+inner = { type = "int", min = 1, default = 96 }
+numel = { type = "int", min = 1, default = 18816 }
+in0_d0 = { type = "int", min = 1, default = 1 }
+in0_d1 = { type = "int", min = 1, default = 96 }
+in0_d2 = { type = "int", min = 1, default = 14 }
+in0_d3 = { type = "int", min = 1, default = 14 }
+in1_d0 = { type = "int", min = 1, default = 1 }
+in1_d1 = { type = "int", min = 1, default = 96 }
+in1_d2 = { type = "int", min = 1, default = 1 }
+in1_d3 = { type = "int", min = 1, default = 1 }
+out0_d0 = { type = "int", min = 1, default = 1 }
+out0_d1 = { type = "int", min = 1, default = 96 }
+out0_d2 = { type = "int", min = 1, default = 14 }
+out0_d3 = { type = "int", min = 1, default = 14 }
 [derived]
-rowgroups = "in0_d0 * in0_d3 * in0_d1 - 1"
-chunks = "ceil(in0_d2 / 128)"
-tail_ds = "ds((in0_d2 - 1) % 128 + 1)"
-ic = "ceil(in0_d3 / 128) + in0_d1 * 65536"
-blocks = "ceil(out0_d2 * out0_d3 / 128)"
-plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
-total_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
-penultimate_rows = "total_rows - 2"
-last = "(out0_d2 * out0_d3 - 1) % 128 + 1"
-tail_count = "last"
-tail_limit = "last - 1 + 128 * 65536"
-full_count = "128"
-last_chunk = "ceil(((in0_d2 - 1) % 32 + 1) * in0_d3 / 128)"
-width = "in0_d3"
-channels = "in0_d1"
-column_skip = "(out0_d1 - 1) * blocks"
-batch_skip = "(out0_d3 - 1) * out0_d1 * blocks"
-ds_pair = "ds(128) + ds(128) * 65536"
-store_ds = "ds((4 * in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-tail50 = "ds(100)"
-planes50 = "in0_d0 * in0_d1 - 1"
-zero50 = "ds(0)"
-penultimate = "total_rows - 1"
-stream_limit = "ceil(in0_d2 / 128)"
-out_blocks = "ceil(out0_d2 / 128)"
-planes = "in0_d0 * in0_d1 * in0_d3"
-planes_minus_one = "planes - 2"
-plane_last = "planes - 1"
-groups = "ceil(in0_d2 / 32)"
-group_ds = "ds(128) + ds((in0_d2 - 1) % 128 + 1) * 65536"
-zero_ds = "ds(0)"
-height_tail = "(in0_d2 - 1) % 128 + 1"
-height_ds = "ds(height_tail) + ds(128) * 65536"
-one_ds = "ds(1)"
-chunk_step = "128 * blocks"
-width_compare = "in0_d3 + 224 * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
-
+pack = "1"
+blocks = "(in0_d1 + 127) // 128"
+rows = "in0_d0 * in0_d2 * ((in0_d3 + pack - 1) // pack) * blocks"
+end = "rows - 1"
+stream_end = "rows - 2"
+block_end = "blocks - 1"
+block_loop_end = "blocks - 2"
+pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+mask = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+zero = "0"
+start = "-1"
+input_start = "-1"
+src_lo = "50462976"
+src_hi = "117835012"
+dst_lo = "50462976"
+dst_hi = "117835012"
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["blocks", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-zero50 = "CR13"
-scalar = "CR10"
-ds_pair = "CR11"
- lut_exp2 = "CR15"
-store_ds = "CR6"
-penultimate_rows = "CR12"
- total_rows = "CR14"
-rowgroups = "CR7"
-chunks = "CR9"
-tail_ds = "CR8"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+end = "CR8"
+block_end = "CR9"
+pixel_end = "CR10"
+tail = "CR11"
+block_loop_end = "CR12"
+stream_end = "CR13"
+mask = "CR15"
+src_lo = "LR8"
+src_hi = "LR9"
+dst_lo = "LR10"
+dst_hi = "LR11"
+zero = "LR0"
+start = "LR3"
+input_start = "LR1"
 [cases.default]
