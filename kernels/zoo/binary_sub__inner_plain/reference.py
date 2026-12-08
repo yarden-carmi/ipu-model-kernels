@@ -56,7 +56,9 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    if params.get("broadcast") == "none":
-        x = module.op0_const0.reshape(-1, params["in0_d1"])
-        return {"constant": torch.nn.functional.pad(x, (0, (-x.shape[-1]) % 128)).reshape(-1, 128)}
-    return {"constant": torch.zeros((params["numel"] // params["in0_d1"] * ((params["in0_d1"] + 127) // 128), 128))}
+    if params.get("broadcast") == "scalar":
+        x = module.op0_const0.reshape(-1)[:1].expand(params["numel"])
+    else:
+        x = module.op0_const0
+    x = x.reshape(-1, params["in0_d1"])
+    return {"constant": torch.nn.functional.pad(x, (0, (-x.shape[-1]) % 128)).reshape(-1, 128)}
