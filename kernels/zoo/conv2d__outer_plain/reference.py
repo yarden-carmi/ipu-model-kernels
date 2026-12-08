@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 32, 32])}
+    return {"out0": _out(op0, [1, 32, 16, 16])}
 # ---- end of the frozen reference ----
 
 
@@ -168,15 +168,18 @@ def fold(module, **params):
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     cout, cin, kh, kw = weight.shape
-    blocks = (cout + 127) // 128
-    panel = (cin + 15) // 16 * 16
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    rows = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
-    rows[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - cout)).view(blocks, 128)
-    rows[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :cin] = padded.view(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1)
+    blocks = (cin + 127) // 128
+    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
+    padded[:, :cin] = weight
+    parts = []
+    for channel in range(cout):
+        b = weight.new_zeros((1, 128))
+        b[0, 0] = bias[channel]
+        parts.append(b)
+        parts.append(padded[channel].permute(1, 2, 0).reshape(-1, 128))
+    rows = torch.cat(parts)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    result = torch.stack((high, rows - high), dim=-2).reshape(-1, 128)
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
