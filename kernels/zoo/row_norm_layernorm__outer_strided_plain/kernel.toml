@@ -1,22 +1,20 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 16
-max = 256
-multiple_of = 16
-default = 144
+min = 1
+max = 1024
+default = 384
 [params.rows]
 type = "int"
-min = 16
-max = 2048
-multiple_of = 16
-default = 1024
+min = 1
+max = 4096
+default = 256
 [params.eps]
 type = "float"
 min = 0.0
@@ -25,72 +23,67 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 256
-default = 4
+max = 4096
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 256
+max = 4096
 default = 256
 [params.in0_d2]
 type = "int"
-min = 16
-max = 256
-multiple_of = 16
-default = 144
+min = 1
+max = 4096
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 256
-default = 4
+max = 4096
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 256
+max = 4096
 default = 256
-[params.out0_d2]
-type = "int"
-min = 16
-max = 256
-multiple_of = 16
-default = 144
 [derived]
+stride = "(in0_d1 + 127) // 128"
 K = "(channels + 127) // 128"
 M = "rows * K"
-tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-half = "1277440"
+tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels % 128))) + 65536 * ds(128)"
+# Unsigned E1 constants: Newton correction factor 1/2, centering scale 1/32.
+norm_scalar = "1277440"
+center_scale = "1276416"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ((in0_d1 + 127) // 128)", 128]
+shape = ["in0_d0 * in0_d2 * stride", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["2 * K + 3", 128]
 [inputs.beta]
 shape = ["2 * K", 128]
-[inputs.crow]
-shape = [3, 128]
 [inputs.epsilon]
-shape = [2, 128]
+# Epsilon, one, eight transpose masks, and the mask lookahead row.
+shape = [11, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * K", 128]
-[scratch.flat]
-shape = ["in0_d0 * in0_d1 * (in0_d2 // 16)", 128]
+# Includes 32 rows for the blocked transpose and its lookahead.
+shape = ["65 + 7 * K + 3 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+center_scale = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-flat = "CR10"
+K = "CR10"
 M = "LR12"
 epsilon = "CR12"
-half = "CR13"
+norm_scalar = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 lut_rsqrt = "CR11"
+stride = "LR14"
 [cases.default]
