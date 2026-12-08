@@ -160,7 +160,11 @@ pixel:
  {{ step('LR13',cin) }}
  line_end{{ x }}:
  {% endif %}
+ {% if not loop.last %}
  INC LR9 1 ;;
+ {% else %}
+ INC LR11 {{ stride }} ;;
+ {% endif %}
  {% endfor %}
 {% elif direct %}
  {% if 0 < cout % 128 <= 32 %}
@@ -248,7 +252,6 @@ kernel_y:
  {% endif %}
  dense_finish:
   MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.MAX ;;
- {% if line %}INC LR11 {{ stride }} ;;{% endif %}
  ACTIVATE.QUANTIZE generic {{ ds }} {{ qo }} {{ cr.out0 }} LR8 ; INC LR8 {{ oc }} ; INC LR5 {{ stride*pc }} ; INC LR6 1 ; BLT.S LR6 LR10 pixel ;;
  INC LR7 1 ; SET LR6 CR0 ;;
  {% if not direct and not line %}{{ step('LR5',stride*(wp-ow)*pc) }}{% endif %}
