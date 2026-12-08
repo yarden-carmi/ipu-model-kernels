@@ -6,7 +6,8 @@ type = "bool"
 default = true
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.cin]
 type = "int"
@@ -45,11 +46,13 @@ max = 3
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
+min = 1
+max = 2
 default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -68,7 +71,8 @@ max = 224
 default = 28
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
