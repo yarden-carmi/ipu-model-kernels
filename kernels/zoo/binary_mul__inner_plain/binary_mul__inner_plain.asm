@@ -1,26 +1,38 @@
-{% macro product() %}
-{% if in0_d3 == 2 %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;
-{% elif in0_d3 != 32 %}
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SUB LR2 LR2 CR1 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR11 CR0 ; SET LR12 CR0 ;;
+batch_loop:
+    SET LR4 CR0 ;;
+height_loop:
+    SET LR5 CR0 ; SET LR6 LR11 ; SET LR7 CR0 ;;
+channel_loop:
+{% if in0_d3 <= 128 %}
+    LD.MULT R0 LR6 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR3 ;;
+    MULT.RC.VE LR3 LR7 0 LR3 {{ cr.spec }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.spec }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR0 1 ; INC LR2 1 ; INC LR5 1 ;;
+    INC LR7 1 ;;
 {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;
+    LD.MULT R0 LR6 {{ cr.in1 }} ; SET LR8 CR0 ;;
+chunk_loop:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR3 ;;
+    MULT.RC.VE LR3 LR7 0 LR3 {{ cr.spec }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; INC LR0 1 ;;
+    BEQ LR8 {{ cr.chunks }} last_chunk ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.spec }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B chunk_loop ;;
+last_chunk:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.spec }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR5 1 ; INC LR7 1 ;;
 {% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SUB LR2 LR0 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in0_d3 % 128 == 0 or in0_d3 <= 128 %}
-loop:
-    {{ product() }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 {{ cr.penultimate }} loop ;;
+    BLT.S LR5 {{ cr.channels }} channel_next ;;
+    INC LR4 1 ;;
+    BLT.S LR4 {{ cr.height }} height_loop ;;
+    ADD LR11 LR11 {{ cr.blocks }} ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.batch }} batch_loop ;;
     HALT ;;
+channel_next:
+{% if in0_d1 > 128 %}
+    {% if in0_d1 > 128 %}
+    BLT.S LR7 {{ cr.lanes }} channel_loop ;;
+    SET LR7 CR0 ; INC LR6 1 ; B channel_loop ;;
+    {% endif %}
 {% else %}
-    SET LR3 {{ cr.group_rows }} ;;
-loop:
-    {{ product() }} LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR3 1 ; BNE LR3 CR0 full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR3 {{ cr.group_rows }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 {{ cr.penultimate }} loop ;;
-    HALT ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 {{ cr.penultimate }} loop ;;
-    HALT ;;
+    B channel_loop ;;
 {% endif %}
