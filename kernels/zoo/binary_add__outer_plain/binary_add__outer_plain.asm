@@ -4,11 +4,19 @@
 {% endmacro %}
 {% if out0_d1 > 128 and out0_d1 % 128 %}
 group:
+{% if (out0_d1 - 1) // 128 > 32 %}
     SET LR2 CR0 ;;
 full:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; BLT.S LR2 {{ cr.full_chunks }} full ;;
+{% else %}
+{% for chunk in range((out0_d1 - 1) // 128) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+{% endfor %}
+{% endif %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     {{ add_row(false, 'tail') }}
     INC LR1 1 ; BLT.S LR1 {{ cr.last_row }} group ;;
