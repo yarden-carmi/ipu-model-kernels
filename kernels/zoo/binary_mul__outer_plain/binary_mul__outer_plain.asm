@@ -11,6 +11,7 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.long_groups }} CR0 long_init ;;
     SUB LR4 LR0 CR1 ; BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense_init ;;
+    BEQ {{ cr.chunks }} CR1 partial_init ;;
     SET LR3 CR1 ;; 
     INC LR3 1 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ; BNE {{ cr.chunks }} LR3 check_triple ;;
@@ -37,6 +38,11 @@ chunk:
 tail:
     {{ row(cr.ds_pair ~ '.L', cr.top, cr.base, 'LR2', cr.groups, 'group') }}
     HALT ;;
+partial_init:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+partial_loop:
+    {{ row(cr.ds_pair ~ '.L', cr.top, cr.base, '', cr.rows, 'partial_loop') }}
+    HALT ;;
 check_triple:
     INC LR3 1 ;;
     BNE {{ cr.chunks }} LR3 group ;;
@@ -59,10 +65,12 @@ attention:
 long_init:
     SUB LR4 LR0 CR1 ; SET LR5 {{ cr.groups }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     DEC LR5 1 ;;
+    SET LR6 {{ cr.chunks }} ;;
+    DEC LR6 1 ;;
 long_group:
     SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 long_tail ;;
 long_chunk:
-    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1 ; INC LR3 1 ; BLT.S LR3 ' ~ cr.chunks ~ ' long_chunk') }}
+    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR6 long_chunk') }}
 long_tail:
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR4 1 ; INC LR2 1 ; BLT.S LR2 LR5 long_group') }}
     HALT ;;
