@@ -1,41 +1,50 @@
-{# Stream feature rows from both operands; A supplies the selected query lane. #}
-{% macro mac(first) %}
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{# Dot products use the handed K-lane layouts directly. #}
+{% macro columns(tag, half, first) %}
+{{ tag }}:
+    SET LR8 CR0 ; SET LR9 LR12 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
+    DEC LR8 1 ;;
+{{ tag }}_loop:
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR8 {{ cr.widths }}.{{ half }} ; INC LR8 1 ; ADD LR9 LR9 {{ cr.strides }}.H ;;
+    BLT.S LR8 LR15 {{ tag }}_loop ;;
+    INC LR7 1 ; INC LR12 1 ; DEC LR11 1 ;
+    {% if first %} B more_dispatch {% elif half == 'L' %} B more_dispatch {% else %} B store {% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ;;
+group:
+    SET LR2 LR1 ; SET LR3 {{ cr.mh }}.H ;;
 head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
+    SET LR4 {{ cr.mh }}.L ;;
 row:
-    SET LR10 CR0 ;;
+    SET LR10 LR2 ; SET LR13 {{ cr.n }} ;;
 tile:
-    SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR15 CR0 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BEQ LR12 CR0 store_tile ;;
-reduce:
-    INC.MODP2 LR15 CR1 7 ;;
-    BNE LR15 CR0 have_a ;;
-    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
-have_a:
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; DEC LR12 1 ;;
-    {{ mac(false) }} ADD LR9 LR9 {{ cr.tiles }} ; BNE LR12 CR0 reduce ;;
-store_tile:
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.m }} next_row ;;
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.b }} done ;;
-    ADD LR1 LR1 {{ cr.astep }} ; ADD LR3 LR3 {{ cr.bstep }} ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.out0_d1 }} head ;;
-    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ; B head ;;
-next_row:
-    ADD LR7 LR7 {{ cr.arows }} ; B row ;;
-full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B tile ;;
-done:
+    SET LR15 LR13 ; SET LR7 LR5 ; SET LR12 LR10 ;;
+    SET LR11 {{ cr.chunks }} ;;
+    BLE.S LR15 LR14 tile_width ;;
+    SET LR15 LR14 ;;
+tile_width:
+    DEC LR15 1 ;;
+    BEQ LR11 CR1 first_tail ;;
+    {{ columns('first_full', 'L', true) }}
+    {{ columns('first_tail', 'H', true) }}
+more_dispatch:
+    BEQ LR11 CR0 store ;;
+    BEQ LR11 CR1 more_tail ;;
+    {{ columns('more_full', 'L', false) }}
+    {{ columns('more_tail', 'H', false) }}
+store:
+    BGT.S LR13 LR14 store_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outwidth }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ;;
+    ADD LR5 LR5 {{ cr.strides }}.L ; DEC LR4 1 ;;
+    BNE LR4 CR0 row ;;
+    SUB LR2 LR9 {{ cr.chunks }} ; DEC LR3 1 ;;
+    INC LR2 1 ; BNE LR3 CR0 head ;;
+    ADD LR1 LR1 {{ cr.groupstride }} ;;
+    BNE LR1 {{ cr.rhsend }} group ;;
     HALT ;;
+store_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outwidth }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; DEC LR13 128 ; SUB LR10 LR9 {{ cr.chunks }} ;;
+    INC LR6 1 ;;
+    INC LR10 1 ; B tile ;;
