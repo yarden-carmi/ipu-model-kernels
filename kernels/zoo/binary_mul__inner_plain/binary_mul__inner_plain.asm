@@ -1,45 +1,31 @@
-{% macro row(ds) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
+{% macro row(ds, name) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR2 1 ; BEQ {{ cr.scale_one }} CR0 eighth_{{ name }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    BEQ CR0 CR0 store_{{ name }} ;;
+eighth_{{ name }}:
+    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+store_{{ name }}:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    SET LR2 CR0 ; DEC LR5 1 ;;
-    BEQ {{ cr.partial_ds }}.L {{ cr.full_ds }}.L full_init ;;
-    BEQ {{ cr.partial_chunks }} CR1 single_init ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; DEC LR2 1 ;;
 outer:
     SET LR4 CR0 ;;
-inner:
+group:
+    SET LR5 CR0 ; BEQ LR6 CR0 chunk_done ;;
+chunk:
+    {{ row(cr.full_ds ~ '.H', 'chunk') }}
+    INC LR5 1 ;;
+    BLT.S LR5 LR6 chunk ;;
+chunk_done:
     INC LR4 1 ;;
-    BEQ LR4 {{ cr.partial_chunks }} last ;;
-    {{ row(cr.full_ds ~ '.L') }}
-    B inner ;;
-last:
-    {{ row(cr.partial_ds ~ '.L') }}
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.group_count }} outer ;;
-    HALT ;;
-single_init:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-single:
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR2 1 ;;
-    BEQ LR2 {{ cr.group_count }} single_last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.partial_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR5 1 ; B single ;;
-single_last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.partial_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-    HALT ;;
-full_init:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-full_loop:
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.full_ds }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR2 1 ;;
-    BEQ LR2 {{ cr.total_rows }} full_last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR5 1 ; B full_loop ;;
-full_last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    BEQ LR4 {{ cr.groups_per_outer }} last_group ;;
+    {{ row(cr.packed_ds ~ '.L', 'normal') }}
+    BLT.S LR4 {{ cr.groups_per_outer }} group ;;
+last_group:
+    {{ row(cr.tail_mask ~ '.L', 'tail') }}
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.outer_count }} outer ;;
     HALT ;;
