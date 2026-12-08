@@ -1,25 +1,25 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 127
-default = 64
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 1024
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
 [params.n]
 type = "int"
 min = 1
 max = 65536
-default = 64
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,20 +28,13 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 127
-default = 64
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
-min = 16
-max = 128
-multiple_of = 16
-default = 32
-[params.in0_d3]
-type = "int"
-min = 8
-max = 65536
-multiple_of = 8
-default = 32
+min = 1
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
@@ -51,33 +44,33 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
+default = 257
 [params.out0_d2]
 type = "int"
-min = 16
-max = 128
-multiple_of = 16
-default = 32
-[params.out0_d3]
-type = "int"
-min = 8
+min = 1
 max = 65536
-multiple_of = 8
-default = 32
+default = 384
 
 [derived]
-spatial = "in0_d0 * in0_d3 * in0_d2 / 128"
+pitch = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-last = "k - 3"
-spatial_last = "spatial - 1"
-n_last = "n - 1"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+tlast = "pitch - 1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "ceil(in0_d2 / max(1, 2 - max(in0_d1 - 64, 64 - in0_d1))) * pitch"
+inrows = "in0_d0 * ceil(in0_d2 / max(1, 2 - max(in0_d1 - 64, 64 - in0_d1))) * ceil(in0_d1 * max(1, 2 - max(in0_d1 - 64, 64 - in0_d1)) / 128)"
 
 [inputs.in0]
-shape = ["in0_d1 * spatial", 128]
+shape = ["inrows", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["n * 2", 128]
+shape = ["2 + n * wrows", 128]
 [outputs.out0]
-shape = ["out0_d1 * out0_d0 * out0_d3 * out0_d2 / 128", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -85,12 +78,21 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-spatial = "CR7"
+pitch = "CR7"
 full = "CR8"
-last = "CR9"
-n_last = "CR10"
-spatial_last = "CR11"
+tail = "CR9"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
+batch = "LR14"
+kend = "CR14"
+d0m1 = "CR15"
 
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
