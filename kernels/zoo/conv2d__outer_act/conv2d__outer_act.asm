@@ -37,10 +37,18 @@ kx_{{b}}:
     SET LR15 CR0 ;;
     {{ offset('LR15', ([128, in0_d1 - c * 128] | min) - 1) }}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% if [128, in0_d1 - c * 128] | min <= 32 %}
+{% for channel in range([128, in0_d1 - c * 128] | min) %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ;;
+{% endfor %}
+{% else %}
 ic_{{b}}_{{c}}:
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
+{% endif %}
 {% if not loop.last %}    INC LR9 1 ;;{% endif %}
 {% endfor %}
     {{ offset('LR9', 1 - ib) }}
