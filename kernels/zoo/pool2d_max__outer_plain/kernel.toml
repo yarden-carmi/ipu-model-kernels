@@ -50,7 +50,6 @@ default = 64
 type = "int"
 min = 2
 max = 4096
-multiple_of = 2
 default = 224
 [params.in0_d3]
 type = "int"
