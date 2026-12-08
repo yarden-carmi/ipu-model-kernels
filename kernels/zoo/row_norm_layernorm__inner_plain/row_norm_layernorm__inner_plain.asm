@@ -115,11 +115,7 @@ gather_tile_next_batch:
  SET LR5 LR2 ; SET LR9 LR15 ;;
 {% endmacro %}
 {% macro store(ds) %}
- ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.out0 }} LR5 ;;
- SET LR10 LR5 ; LD.MULT R0 LR5 {{ cr.out0 }} ;;
- INC LR10 {{ 65 + 4 * chunks }} ;;
- ADD LR10 LR10 LR12 ;;
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR10 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 {% endmacro %}
 {% macro next_tile() %}
   SET LR2 LR13 ; SET LR15 CR0 ; SET LR14 CR0 ;;
@@ -436,8 +432,7 @@ sum_done:
     {% if loop.first %}MULT.RC.VV LR8 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;{% endif %}
     {% endfor %}
     {{ scalar() }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }} ; INC LR11 1 ;;
-    {{ scalar() }} ;;
-    {{ store(full) }}
+    {{ scalar() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     {% if chunk + 1 < chunks %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
  {% else %}
   SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
@@ -479,6 +474,8 @@ sum_done:
   ADD LR2 LR6 CR1 ;;
   BLT.S LR2 LR12 row_loop ;;
   {% endif %}
+ HALT ;;
+ {% if false %}
  SET LR1 CR0 ; SET LR2 CR0 ; SET LR11 LR12 ;;
  DEC LR11 1 ;;
  INC LR2 {{ 65 + 4 * chunks }} ;;
@@ -516,7 +513,8 @@ transpose_output_row:
 transpose_no_chunk:
  BLT.S LR3 LR4 transpose_output_channel ;;
  HALT ;;
-{% if false %}
+ {% endif %}
+ {% if false %}
 tile_check:
  {# LR13 is the first input row in this tile. #}
  SET LR9 {{ cr.K }} ;;
