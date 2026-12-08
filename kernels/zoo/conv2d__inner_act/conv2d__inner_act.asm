@@ -6,11 +6,45 @@
 {% set ci = cin // groups %}
 {% set co = cout // groups %}
 {% set panel = 128 // kw %}
+{% set pipelined = narrow and stride == 1 and kh == 3 and kw == 3 and padding == 1 and ci <= 128 and in0_d3 < 128 %}
 {% set weight_span = 2 + (1 + stride) * kh * ((ci + panel - 1) // panel) %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
+{% endmacro %}
+
+{# Keep both weight digits resident and issue the next channel's load with
+   the final MAC. Peel the last channel to avoid an out-of-bounds prefetch. #}
+{% macro channel_macs(prefetch, tag) %}
+{% for x in range(3) %}
+{% for digit in range(2) %}
+    MULT.RC.VE {{ ['LR9', 'LR0', 'LR11'][x] }} {{ ['LR7', 'LR8'][digit] }} {{ x+1 }} LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC {{ ['LR7', 'LR8'][digit] }} 1 {% if x == 2 and digit == 1 %}; ADD LR1 LR1 {{ cr.scan_rows }} {% if prefetch %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; DEC LR4 1 ; BLT.S CR1 LR4 pipe_{{tag}}{% endif %}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+
+{% macro scan_pipelined(ky) %}
+    SET LR4 LR3 ; SET LR1 LR13 ;;
+    {% if ky %}INC LR4 {{ky}} ;;{% endif %}
+    BLT.S LR4 CR0 pipe_skip_{{ky}} ;;
+    BGE.S LR4 {{ cr.scan_height }} pipe_skip_{{ky}} ; ADD LR1 LR1 LR4 ;;
+{% for p in range((ci + panel - 1) // panel) %}
+{% set n = [panel, ci - p * panel] | min %}
+{% set tag = ky ~ '_' ~ p %}
+    LD.MULT R0 LR5 {{ cr.weights }} ; SET LR7 CR0 ; SET LR8 LR10 ; SET LR4 CR0 ;;
+    LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 ; DEC LR7 1 ; DEC LR8 1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR5 1 {% if n > 1 %}; INC LR4 {{n-1}}{% endif %} ;;
+{% if n > 1 %}
+pipe_{{tag}}:
+    {{ channel_macs(true, tag) }}
+{% endif %}
+    {{ channel_macs(false, tag) }}
+{% endfor %}
+    B pipe_done_{{ky}} ;;
+pipe_skip_{{ky}}:
+    INC LR5 {{ 2 * ((ci + panel - 1) // panel) }} ;;
+pipe_done_{{ky}}:
 {% endmacro %}
 
 {# Keep the tap coefficients in R0/R1 while walking input channels.
@@ -105,7 +139,7 @@ output_y:
     MULT.EE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     MULT.EE LR10 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ;;
 {% for ky in range(kh) %}
-    {{ scan_taps(tile, ky) }}
+    {% if pipelined %}{{ scan_pipelined(ky) }}{% else %}{{ scan_taps(tile, ky) }}{% endif %}
     {% if stride == 2 %}{{ scan_taps(tile, ky, true) }}{% endif %}
 {% endfor %}
 {% if stride == 1 %}
