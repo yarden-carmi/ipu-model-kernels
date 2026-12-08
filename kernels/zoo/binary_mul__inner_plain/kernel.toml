@@ -86,7 +86,7 @@ top = "0x43017c00"
 base = "top - 8192"
 attention_top = "top + 53"
 attention_base = "attention_top - 11585"
-long_groups = "max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+long_groups = "1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500))"
 
 [abi]
 in0 = "CR2"
