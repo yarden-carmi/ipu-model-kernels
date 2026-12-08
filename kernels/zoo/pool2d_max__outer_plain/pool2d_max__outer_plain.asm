@@ -1,6 +1,45 @@
 {% set blocks = (in0_d1 + 127) // 128 %}
 {% set pack0 = [1, 128 // out0_d3] | max %}
 {% set pack = pack0 if out0_d2 % pack0 == 0 else 1 %}
+{% if k == 2 and padding == 0 and stride == 2 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR14 CR0 ; SET LR5 {{ cr.outwidth }} ;;
+    DEC LR5 1 ;;
+fast_channel:
+    SET LR11 LR1 ; SET LR4 CR0 ; SET LR9 CR0 ;;
+    SET LR6 CR0 ;;
+    DEC LR6 1 ;;
+fast_row:
+    ADD LR10 LR11 {{ cr.pitch }} ; SET LR15 CR0 ;;
+fast_column:
+    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR11 {{ blocks }} ; INC LR6 1 ;;
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR10 {{ blocks }} ;;
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR11 {{ blocks }} ;;
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; INC LR10 {{ blocks }} ; INC LR15 1 ; BLT.S LR15 LR5 fast_column ;;
+    ADD LR11 LR11 {{ cr.pitch }} ; INC LR9 1 ; INC LR4 1 ;;
+    {% if pack > 1 %}BLT.S LR9 {{ cr.packcount }} fast_next_row ;;{% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; SET LR9 CR0 ;;
+    SET LR6 CR0 ; INC LR3 1 ;;
+    DEC LR6 1 ;;
+fast_next_row:
+    BLT.S LR4 {{ cr.outheight }} fast_row ;;
+    INC LR14 1 ;;
+    {% if blocks > 1 %}
+    SET LR7 CR0 ; INC LR7 128 ;;
+    BGE.S LR14 LR7 fast_next_block ;;
+    SET LR7 CR0 ; INC LR7 {{ blocks - 1 }} ;;
+    BLT.S LR1 LR7 fast_channel ;;
+    {% endif %}
+    BLT.S LR14 {{ cr.plane }} fast_channel ;;
+    HALT ;;
+    {% if blocks > 1 %}
+fast_next_block:
+    INC LR1 1 ; SET LR14 CR0 ;;
+    BLT.S LR1 {{ cr.channel_count }} fast_channel ;;
+    HALT ;;
+    {% endif %}
+{% else %}
 {% macro add_scaled(src, factor) %}
     SET LR12 {{ src }} ;;
     {% for bit in range(factor.bit_length()) %}
@@ -98,4 +137,5 @@ next_block:
     INC LR1 1 ; SET LR14 CR0 ;;
     BLT.S LR1 {{ cr.channel_count }} channel ;;
     HALT ;;
+{% endif %}
 {% endif %}
