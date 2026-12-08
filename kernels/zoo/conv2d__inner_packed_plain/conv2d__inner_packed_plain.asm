@@ -1,12 +1,24 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
-{% set pack = 2 %}
+{% set pack = in0_d2 %}
 {% macro tap(y, x) %}
 {% set tag = y ~ '_' ~ x %}
     BLT.S LR11 CR0 skip_{{ tag }} ;;
     BGE.S LR11 {{ cr.input_hw }}.L skip_{{ tag }} ;;
     SET LR12 CR0 ; SET LR10 LR8 ; SET LR13 LR11 ;;
+{% if kh == 1 and in0_d3 <= 128 %}
+{% for bit in [64, 32, 16, 8, 4, 2, 1] %}
+{% if bit < in0_d2 %}
+    SET LR14 CR0 ;;
+    INC LR14 {{ bit }} ;;
+    BLT.S LR10 LR14 rem_{{ tag }}_{{ bit }} ;;
+    DEC LR10 {{ bit }} ;;
+{% for step in range(0, bit * in0_d3, 255) %}    INC LR13 {{ [255, bit * in0_d3 - step] | min }} ;;{% endfor %}
+rem_{{ tag }}_{{ bit }}:
+{% endif %}
+{% endfor %}
+{% else %}
 divide_{{ tag }}:
     BLT.S LR10 {{ cr.pack }} remainder_{{ tag }} ;;
     DEC LR10 {{ pack }} ; INC LR12 {{ (2 * in0_d3 + 127) // 128 }} ; B divide_{{ tag }} ;;
@@ -14,6 +26,8 @@ remainder_{{ tag }}:
     BEQ LR10 CR0 lane_divide_{{ tag }} ;;
 {% for step in range(0, in0_d3, 255) %}    INC LR13 {{ [255, in0_d3 - step] | min }} ;;{% endfor %}
     DEC LR10 1 ; B remainder_{{ tag }} ;;
+{% endif %}
+{% if kh == 1 and in0_d3 <= 128 %}    SET LR14 CR0 ;;{% endif %}
 lane_divide_{{ tag }}:
     BLT.S LR13 LR15 lane_done_{{ tag }} ;;
     DEC LR13 128 ; INC LR12 1 ; B lane_divide_{{ tag }} ;;
