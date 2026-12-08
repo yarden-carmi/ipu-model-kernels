@@ -1,0 +1,85 @@
+[kernel]
+op = "reflected_corner_contract"
+formats = ["e2"]
+
+[params.oh]
+type = "int"
+min = 1
+max = 65536
+default = 16
+[params.ow]
+type = "int"
+min = 1
+max = 65536
+default = 16
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 8
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 8
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 16
+
+[derived]
+inrows = "in0_d0 * in0_d2 * in0_d3"
+outrows = "out0_d0 * out0_d2 * out0_d3"
+inplane = "in0_d2 * in0_d3"
+outplane = "out0_d2 * out0_d3"
+tail = "ds(out0_d1)"
+k9 = "constant(16, 126, 1, 0)"
+k3 = "constant(64, 124, 1, 0)"
+k1 = "constant(0, 123, 1, 0)"
+[inputs.in0]
+shape = ["inrows", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["outrows", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+k9 = "CR6"
+k3 = "CR7"
+k1 = "CR8"
+in0_d3 = "CR9"
+oh = "CR10"
+ow = "CR11"
+inplane = "CR12"
+outplane = "CR13"
+tail = "CR14"
+outrows = "LR15"
+[cases.default]
