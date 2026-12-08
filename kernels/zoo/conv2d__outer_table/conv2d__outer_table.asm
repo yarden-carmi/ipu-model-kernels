@@ -30,7 +30,8 @@
 {% macro advance_channel(bound, label) %}
     SET LR11 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ bound }} {{ label }} ;;
 {% endmacro %}
-{% if compact and ib == 1 and kw == 3 and padding == 1 and stride == 1 and w >= 3 %}
+{% if compact and kw == 3 and padding == 1 and out0_d3 >= 3 %}
+{% set right_pad = (out0_d3 - 1) * stride + 1 >= w %}
 {# One input row and one prefetched weight row feed the one-word channel loop. #}
 {% macro line_pixel(tag, taps) %}
     {# Loads see the incremented pointer. Start one row before the bias. #}
@@ -40,10 +41,21 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
 {% if taps[0] %}{{ offset('LR5', taps[0] * cin) }}{% endif %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+{% if ib > 1 %}
+    {# Consecutive taps and channel blocks occupy consecutive input rows. #}
+    SET LR9 LR2 ;;
+    {{ offset('LR9', (taps[0] - 1) * ib - 1) }}
+{% endif %}
 {% for k in taps %}
+{% for c in range(ib) %}
+{% if ib == 1 %}
     {{ ['SUB LR9 LR2 CR1', 'SET LR9 LR2', 'ADD LR9 LR2 CR1'][k] }} ; SET LR8 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
-line_{{tag}}_{{b}}_{{k}}:
-    {{ advance_channel(cr.v13, 'line_' ~ tag ~ '_' ~ b ~ '_' ~ k) }}
+{% else %}
+    SET LR8 CR0 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% endif %}
+line_{{tag}}_{{b}}_{{k}}_{{c}}:
+    {{ advance_channel(cr.v12 if loop.last else cr.v13, 'line_' ~ tag ~ '_' ~ b ~ '_' ~ k ~ '_' ~ c) }}
+{% endfor %}
 {% endfor %}
     MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
     ACTIVATE.QUANTIZE generic {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
@@ -55,15 +67,21 @@ line_{{tag}}_{{b}}_{{k}}:
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR15 CR0 ;; INC LR15 128 ; SET LR14 {{ cr.offsets }} ;;
-    LD.MULT.CYCLIC LR14 {{ cr.weights }} LR15 ; SET LR13 {{ cr.v10 }} ; SET LR12 CR0 ;;
-    SET LR14 CR0 ; DEC LR13 2 ; DEC LR12 1 ;;
+    LD.MULT.CYCLIC LR14 {{ cr.weights }} LR15 ; SET LR12 CR0 ;;
+    SET LR14 CR0 ; SET LR13 {{ cr.v11 }} ; DEC LR12 1 ;;
+{% for i in range(stride * ib - 1) %}
+    ADD LR13 LR13 {{ cr.v11 }} ;;
+{% endfor %}
+    {{ offset('LR13', -(1 + right_pad) * stride * ib) }}
     DEC LR1 1 ;;
     {{ line_pixel('left', [1, 2]) }}
-    INC LR2 1 ;;
+    INC LR2 {{ stride * ib }} ;;
 line_middle:
     {{ line_pixel('mid', [0, 1, 2]) }}
-    INC LR2 1 ; BLT.S LR2 LR13 line_middle ;;
+    INC LR2 {{ stride * ib }} ; BLT.S LR2 LR13 line_middle ;;
+{% if right_pad %}
     {{ line_pixel('right', [0, 1]) }}
+{% endif %}
     HALT ;;
 {% elif false %}
 {% macro loadtap(tap, slot) %}
