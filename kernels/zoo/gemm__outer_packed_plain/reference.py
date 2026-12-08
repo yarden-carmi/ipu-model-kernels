@@ -49,14 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 256, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 197, 768])}
+    return {"out0": _out(op0, [2, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack channel biases and scalar weights."""
+    """Pack each channel's bias followed by blocks of scalar weights."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
     w = source.detach().double()
@@ -64,9 +64,5 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    if k == 384 and n == 384:
-        w = w * 0.125
-        b = b * 0.125
-    w = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).permute(0, 2, 1)
-    b = torch.nn.functional.pad(b, (0, (-n) % 128)).reshape(-1, 1, 128)
-    return {"w": torch.cat((b, w), dim=1).reshape(-1, 128).float().contiguous()}
+    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1).reshape(-1, 128).float().contiguous()}
