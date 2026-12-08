@@ -26,12 +26,19 @@ stream:
 {% endmacro %}
 pixel:
     SET LR4 CR0 ;;
+{% if blocks <= 32 %}
+{% for b in range(blocks) %}
+    {{ row(cr.tail if loop.last else cr.mask) }}
+{% if not loop.last %}    INC LR4 1 ;;{% endif %}
+{% endfor %}
+{% else %}
     BGE.S LR4 {{ cr.block_end }} last ;;
 block:
     {{ row(cr.mask) }}
     INC LR4 1 ; BLT.S LR4 {{ cr.block_loop_end }} block ;;
 last:
     {{ row(cr.tail) }}
+{% endif %}
     INC LR5 1 ; BLT.S LR5 {{ cr.pixel_end }} pixel ;;
     HALT ;;
 {% endif %}
