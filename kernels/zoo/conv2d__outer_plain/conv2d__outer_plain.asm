@@ -1,3 +1,4 @@
+{% set chunks = (in0_d1 + 127) // 128 %}
 {% macro step(r,n) %}
 {% for i in range(0,n|abs,255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-i]|min }} ;;
@@ -17,9 +18,9 @@ chunk_{{y}}_{{x}}:
     LD.MULT R0 LR13 {{cr.in0}} ;;
     LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
     MULT.RC.VV LR15 R0 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.full}}.L ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
-    MULT.RC.VV LR15 R0 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.full}}.L ; INC LR9 1 {% if chunks > 1 %}; INC LR13 1 ; INC LR14 1{% endif %} ;;
+    MULT.RC.VV LR15 R0 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.full}}.L ; INC LR9 1 {% if chunks > 1 %}; INC LR13 1 ; INC LR14 1{% else %}; B end_{{y}}_{{x}}{% endif %} ;;
 {% if chunks > 1 %}    BLT.S LR14 {{cr.chunks}} chunk_{{y}}_{{x}} ;;{% endif %}
-    B end_{{y}}_{{x}} ;;
+{% if chunks > 1 %}    B end_{{y}}_{{x}} ;;{% endif %}
 skip_{{y}}_{{x}}:
     {{ step('LR9',2*chunks) }}
 end_{{y}}_{{x}}:
