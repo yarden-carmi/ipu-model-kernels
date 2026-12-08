@@ -92,16 +92,16 @@ gather_next_{{ ky }}:
 {% endif %}
     LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
 {% if precise %}
-    SET LR10 LR0 ;;
-    DEC LR10 {{ kw }} ;;
-mac_{{ ky }}_{{ src }}:
+{% for kx in range(kw) %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ;;
-    MULT.RC.VE LR14 LR9 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 ; INC LR12 1 ; INC LR10 1 ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ; BLT.S LR10 LR6 mac_{{ ky }}_{{ src }} ;;
+    MULT.RC.VE LR14 LR9 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
+{% endfor %}
     SET LR13 LR5 ; DEC LR12 {{ kw }} ; DEC LR8 {{ kw }} ;;
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 1 ; SET LR10 LR0 ;;
-    DEC LR10 {{ kw }} ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
-residual_{{ ky }}_{{ src }}:
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 ; INC LR10 1 ; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ; BLT.S LR10 LR6 residual_{{ ky }}_{{ src }} ;;
+    LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14 ;;
+{% for kx in range(kw) %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; INC LR12 1 {% if not loop.last %}; LD.MULT.CYCLIC LR12 {{ cr.edge }} LR14{% endif %} ;;
+{% endfor %}
     LD.MULT R0 LR13 {{ cr.weights }} ; DEC LR13 2 ;;
 {% else %}
 {% for kx in range(kw) %}
