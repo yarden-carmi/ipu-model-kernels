@@ -86,23 +86,30 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d1", "out0_d3", 128]
 [scratch.pooled]
 shape = ["out0_d2", 128]
+[scratch.tiles]
+shape = ["ceil(out0_d2 / 16)", 128]
 [derived]
-full = "ds(128) + 65536 * ds(out0_d2)"
-rows = "in0_d0 * in0_d1 + 65536 * out0_d3"
-mask = "ds(128, 1, 1, 2) + 65536 * (out0_d2 - 1)"
-up = "2 * 65536 + 135 * 256"
-down = "2 * 65536 + 119 * 256"
-one = "ds(1)"
+full = "ds(128, 1, 1, 2) + 65536 * ds(in0_d3)"
+outds = "ds(out0_d2) + 65536 * ds((out0_d2 - 1) % 16 + 1, 8)"
+rows = "in0_d0 * in0_d1 + 65536 * (out0_d2 - 2)"
+limits = "out0_d2 - 1 + 65536 * (out0_d3 // 8 * 16)"
+seq_lo = "256 + 2 * 65536 + 3 * 16777216"
+seq_hi = "4 + 5 * 256 + 6 * 65536 + 7 * 16777216"
+dst_lo = "16 * 256 + 32 * 65536 + 48 * 16777216"
+dst_hi = "64 + 80 * 256 + 96 * 65536 + 112 * 16777216"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 full = "CR4"
-one = "CR5"
+pooled = "CR5"
+outds = "CR6"
 rows = "CR7"
-pooled = "CR8"
-mask = "CR9"
-up = "CR11"
-down = "CR12"
+tiles = "CR8"
+seq_lo = "CR9"
+seq_hi = "CR10"
+limits = "CR11"
+dst_lo = "CR12"
+dst_hi = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
