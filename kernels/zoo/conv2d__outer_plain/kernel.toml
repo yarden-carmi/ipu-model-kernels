@@ -6,8 +6,7 @@ type = "bool"
 default = true
 [params.groups]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.cin]
 type = "int"
@@ -46,13 +45,11 @@ max = 3
 default = 1
 [params.stride]
 type = "int"
-min = 1
-max = 2
+choices = [1, 2]
 default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
@@ -71,8 +68,7 @@ max = 224
 default = 28
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
@@ -91,46 +87,39 @@ max = 224
 default = 28
 [derived]
 ib = "ceil(in0_d1 / 128)"
-blocks = "ceil(out0_d1 / 128)"
-panel = "32 * ceil(cin / 16)"
-row_delta = "ib * stride * (1 - in0_d2 * out0_d3)"
-pack = "max(1, 128 // in0_d3)"
-plane = "ceil(in0_d2 / pack) * ceil(in0_d3 * pack / 128)"
-channel_step = "in0_d0 * plane"
-cinlast = "cin - 1"
-panel_tail = "panel + 65536 * (ceil(cin / 16) * 16 - (ib - 1) * 128)"
-kernel_last = "kw + 65536 * kh"
-yend = "out0_d2 * stride - padding"
-xend = "out0_d3 * stride - padding"
-full = "ds(128) + 65536 * ds(min(128, out0_d3 * max(1, 128 // out0_d3)))"
-full_count = "128"
-group_size = "out0_d3 * max(1, 128 // out0_d3) + 65536 * ds(min(128, max(1, out0_d2 % max(1, 128 // out0_d3)) * out0_d3) - (128 - out0_d3 % 128) * min(1, out0_d3 // 129))"
-out_width = "out0_d3"
-out_height = "out0_d2"
-out_channels = "out0_d1"
-input_hw = "in0_d2 + 65536 * in0_d3"
-tail = "ds(out0_d1 - (blocks - 1) * 128)"
+filter_step = "2 + 2 * kh * kw * ib"
+filter_end = "out0_d1 * filter_step + 1"
+full = "ds(128)"
+input_hw = "in0_d2 * 65536 + in0_d3"
+kernel_hw = "kh * 65536 + kw"
+special_limit = "128 * 65536 + in0_d3 - 1"
+input_steps = "in0_d3 * ib * (stride * 65536 + 1)"
+output_ends = "(out0_d2 * stride - padding) * 65536 + out0_d3 * stride - padding"
+tail = "ds(((out0_d3 % max(1, 128 // out0_d2)) * out0_d2 - 1) % 128 + 1)"
+packed_tail = "ds((max(1, 128 // out0_d2) * out0_d2 - 1) % 128 + 1)"
+row_end = "min(128, in0_d1) - 1"
+interior_yend = "max(0, in0_d2 - 2)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ib", 128]
+shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["1 + cout * 2 * (1 + kh * kw * ib)", 128]
+shape = ["filter_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / max(1, 128 // out0_d2))", "ceil(out0_d2 * max(1, 128 // out0_d2) / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
-ib = "CR8"
+full = "CR7"
+tail = "CR8"
 input_hw = "CR9"
-kernel_last = "CR10"
-group_size = "CR11"
-out_height = "CR12"
-out_width = "CR13"
-out_channels = "CR14"
-full = "CR15"
+kernel_hw = "CR10"
+input_steps = "CR11"
+special_limit = "CR12"
+interior_yend = "CR13"
+filter_end = "CR14"
+packed_tail = "CR15"
 [cases.default]
