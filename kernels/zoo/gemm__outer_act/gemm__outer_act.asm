@@ -1,4 +1,5 @@
-{# One input row supplies up to 128 consecutive channel scalars. The
+{# Channel-major lanes pack the short single-pixel inputs, avoiding the
+   mostly empty rows of the predecessor's spatial-lane layout. The
    coefficient stream is pipelined through the cyclic register. #}
 {% macro coeff_load() -%}
 LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1
