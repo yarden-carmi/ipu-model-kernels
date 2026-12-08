@@ -6,9 +6,9 @@
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  {% if in0_d3 != 32 %}
  {{ product('CR0', 'ADD.FIRST') }}
+ DEC LR0 1 ;;
  {% for i in range(5) %}
- LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
- INC LR0 1 ;;
+ LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
  {% endfor %}
  SET LR0 CR0 ;;
  {{ product('CR0', 'ADD.FIRST') }}
