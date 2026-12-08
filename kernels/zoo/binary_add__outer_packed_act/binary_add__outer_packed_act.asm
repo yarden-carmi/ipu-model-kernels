@@ -1,32 +1,36 @@
-{% set pack = [1, 128 // out0_d2] | max %}
-{% set groups = (out0_d3 + pack - 1) // pack %}
-{% macro row(mask, next=false, branch=false) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; INC LR6 1 {% if next %}; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %}{% if branch %} ; INC LR8 1 ; BLT.S LR8 {{ cr.unrolled_channel_bound }} fast_channel{% endif %} ;;
+{% set pairs = out0_d3 // 2 %}
+{% set groups = pairs + out0_d3 % 2 %}
+{% set direct = in0_d2 % 16 <= 3 or in0_d2 % 16 >= 13 %}
+{% macro first() %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 {% if not direct %}; SET LR10 {{ cr.lanes_lo }} ; SET LR11 {{ cr.lanes_hi }}{% endif %} ;;
 {% endmacro %}
-{% if groups <= 32 and out0_d2 <= 128 %}
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR6 {{ cr.store_start }} ;;
-{% if out0_d0 * out0_d1 > 1 %}
-fast_channel:
-{% for g in range(groups) %}
-    {{ row(cr.tail_mask if g == groups - 1 else cr.store_mask, true, g == groups - 1) }}
-{% endfor %}
-{% endif %}
-{% for g in range(groups) %}
-    {{ row(cr.tail_mask if g == groups - 1 else cr.store_mask, g != groups - 1) }}
-{% endfor %}
-    HALT ;;
+{% macro finish(prepare=false, prefetch=false, branch=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.store_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 {% if prepare and not direct %}; SET LR12 {{ cr.lanes_lo }} ; SET LR13 {{ cr.lanes_hi }}{% endif %}{% if prefetch %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0{% endif %}{% if branch %}; INC LR8 1 ; BLT.S LR8 {{ cr.loop_bound }} channel{% endif %} ;;
+{% endmacro %}
+{% macro second() %}
+{% if direct %}
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
 {% else %}
-    SET LR6 {{ cr.store_start }} ;;
+    # The packed lane offset is not a legal cyclic window. Gather from the aligned window.
+{% for chunk in range((in0_d2 + 7) // 8) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 0 ; {% if chunk == 0 %}ADDB LRD10 {{ cr.packed_offset }} ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1{% else %}ADDBI LRD10 8 ; ADDBI LRD12 8{% endif %} ;;
+{% endfor %}
+{% endif %}
+{% endmacro %}
+    SET LR6 {{ cr.store_start }} ; SET LR4 {{ cr.store_start }} ; SET LR5 {{ cr.store_start }} ;;
+{% if direct %}
+    SET LR1 {{ cr.packed_offset }} ;;
+{% endif %}
 channel:
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% if groups > 1 %}
-    SET LR7 CR0 ;;
-group:
-    {{ row(cr.store_mask, true) }}
-    INC LR7 1 ; BLT.S LR7 {{ cr.group_bound }} group ;;
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR4 1 ;;
+{% for g in range(groups) %}
+    {{ first() }}
+{% if g < pairs %}
+    {{ finish(true) }}
+    {{ second() }}
+    {{ finish(false, g + 1 < groups, g + 1 == groups) }}
+{% else %}
+    {{ finish(false, false, true) }}
 {% endif %}
-    {{ row(cr.tail_mask) }}
-    INC LR8 1 ; BLT.S LR8 {{ cr.channel_bound }} channel ;;
+{% endfor %}
     HALT ;;
-{% endif %}
