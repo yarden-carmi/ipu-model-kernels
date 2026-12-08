@@ -15,10 +15,10 @@ tile:
     {{ mac(true) }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
     BEQ LR12 CR0 store_tile ;;
 reduce:
-    INC.MODP2 LR15 CR1 7 ; BNE LR15 {{ lr.lane_last }} have_a ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC.MODP2 LR15 CR1 7 ; DEC LR12 1 ;;
+    BNE LR15 CR0 have_a ;;
     INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
 have_a:
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; DEC LR12 1 ;;
     {{ mac(false) }} ADD LR9 LR9 {{ cr.tiles }} ; BNE LR12 CR0 reduce ;;
 store_tile:
     INC LR10 1 ;;

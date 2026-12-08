@@ -34,7 +34,6 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [derived]
 k_tail16 = "k%16"
 fast_k = "64"
-lane_last = "127"
 dsfull = "ds(128) + ds((n-1)%128+1)*65536"
 arows = "ceil(in0_d3/128)"
 tiles = "ceil(n/128)"
@@ -62,7 +61,6 @@ out0_d1 = "CR15"
 agap = "LR14"
 bgap = "LR13"
 astep = "CR12"
-lane_last = "LR2"
 
 [cases.default]
 b = 12
