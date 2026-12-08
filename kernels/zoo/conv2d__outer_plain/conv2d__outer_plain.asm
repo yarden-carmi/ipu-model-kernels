@@ -50,8 +50,8 @@
  {% endif %}
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  channels:
- {{ channel(true) }}
- {{ channel(false) }}
+  {{ channel(true) }}
+  {{ channel(false) }}
  {% if chunks > 1 %}DEC LR7 1 ; INC LR9 1 ; BNE LR7 CR1 chunk ;;{% endif %}
  {% if padding and kw > 1 %}next:{% endif %}
  {% if kw > 1 %}INC LR6 1 {% if chunks == 1 %}; INC LR9 1{% endif %} ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
@@ -64,13 +64,17 @@
  INC LR5 1 ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
  {% endif %}
  {% endif %}
- INC LR3 1 ;;
- BLT.S LR3 {{ cr.blocks }} fullstore ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 1 ; B advance ;;
- fullstore:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 1 ; B block ;;
+  {% if out0_d1 > 128 %}
+  INC LR3 1 ;;
+  BLT.S LR3 {{ cr.blocks }} fullstore ;;
+  {% endif %}
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+  INC LR13 1 ; B advance ;;
+  {% if out0_d1 > 128 %}
+  fullstore:
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+  INC LR13 1 ; B block ;;
+  {% endif %}
  advance:
  INC LR1 {{ stride * chunks }} ; INC LR2 {{ stride }} ;;
  BLT.S LR2 {{ cr.xend }} ox ;;
