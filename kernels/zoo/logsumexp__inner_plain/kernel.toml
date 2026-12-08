@@ -1,6 +1,7 @@
 [kernel]
 op = "fused_lse_tiles"
 formats = ["e1"]
+
 [params.cols]
 type = "int"
 min = 1
@@ -25,6 +26,7 @@ default = 1
 type = "int"
 min = 1
 default = 513
+
 [derived]
 width = "in0_d0 * in0_d1"
 tiles = "ceil(cols / 128)"
