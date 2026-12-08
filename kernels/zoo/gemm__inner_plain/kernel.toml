@@ -1,90 +1,75 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 128
 [params.m]
 type = "int"
 min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
 max = 16384
-default = 256
+default = 1536
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 768
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.in0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.out0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 65536
+default = 384
 
 [derived]
-block_size = "1"
-reduction = "ceil(k / block_size) - 1"
-channels = "n"
-width = "in0_d2"
-batches = "in0_d0"
+pitch = "ceil(in0_d2 / 128)"
 full = "ds(128)"
-tail_lanes = "out0_d3"
-tail = "ds(tail_lanes)"
-odd_tail = "ds(0)"
-group_tail = "ds((9 * out0_d3 - 1) % 128 + 1)"
-wrows = "reduction + 2"
-batch = "in0_d1 * width"
-channel_step = "1"
-channels_in = "in0_d1"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+tlast = "ceil(n / 128)"
+nm1 = "n"
+d0m1 = "in0_d0 * in0_d1 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "(k - 1) % 128 + 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * width", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * wrows", 128]
-range = [-1, 1]
+shape = ["2 + n * wrows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,16 +77,21 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-reduction = "CR7"
+pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-width = "CR10"
-channels = "CR11"
+tlast = "CR10"
+nm1 = "CR11"
+Cm1 = "CR12"
 batch = "LR14"
-batches = "CR15"
-channel_step = "CR13"
-odd_tail = "CR14"
-group_tail = "CR12"
-channels_in = "LR9"
+kend = "CR14"
+d0m1 = "CR15"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
