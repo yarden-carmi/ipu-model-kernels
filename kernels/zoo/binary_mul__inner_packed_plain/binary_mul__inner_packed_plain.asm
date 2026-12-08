@@ -63,9 +63,9 @@ long_init:
     SET LR6 {{ cr.chunks }} ;;
     DEC LR6 1 ;;
 long_group:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 long_tail ;;
-long_chunk:
-    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR6 long_chunk') }}
+{% for i in range(11) %}
+    {{ copyrow(cr.ds_pair ~ '.H', 'INC LR4 1') }}
+{% endfor %}
 long_tail:
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR4 1 ; INC LR2 1 ; BLT.S LR2 LR5 long_group') }}
     HALT ;;
