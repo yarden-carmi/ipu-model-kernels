@@ -67,10 +67,10 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 4)", "ceil(in0_d3 * 4 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / max(1, 128 // out0_d3))", "ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(out0_d3 * 4 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 
@@ -93,12 +93,13 @@ column_skip = "(out0_d1 - 1) * blocks"
 batch_skip = "(out0_d3 - 1) * out0_d1 * blocks"
 ds_pair = "ds(128) + ds(128) * 65536"
 penultimate = "total_rows - 1"
-stream_limit = "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)"
+stream_limit = "ceil(in0_d2 / 128)"
 out_blocks = "ceil(out0_d2 / 128)"
-planes = "in0_d0 * in0_d1 * ceil(in0_d2 / max(1, 128 // in0_d3))"
+planes = "in0_d0 * in0_d1 * in0_d3"
 planes_minus_one = "planes - 2"
+plane_last = "planes - 1"
 groups = "ceil(in0_d2 / 32)"
-group_ds = "ds(128) + ds((in0_d3 * max(1, 128 // in0_d3) - 1) % 128 + 1) * 65536"
+group_ds = "ds(128) + ds((in0_d2 - 1) % 128 + 1) * 65536"
 zero_ds = "ds(0)"
 height_tail = "(in0_d2 - 1) % 128 + 1"
 height_ds = "ds(height_tail) + ds(128) * 65536"
@@ -110,21 +111,31 @@ fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
 nx_scale = "0x00017c00"
+row_count = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(in0_d3 * 4 / 128) - 1"
+row_tail_ds = "ds((in0_d3 * 4 - 1) % 128 + 1)"
+group_rows = "ceil(in0_d3 * 4 / 128)"
+group_count = "in0_d0 * in0_d1 * ceil(in0_d2 / 4)"
+last_group_valid = "((in0_d2 - 1) % 4 + 1) * in0_d3"
+partial_ds = "ds((last_group_valid - 1) % 128 + 1)"
+groups_per_plane = "ceil(in0_d2 / 4) - 2"
+plane_count = "in0_d0 * in0_d1 - 1"
+full_end = "ceil(in0_d3 * 4 / 128) - 1"
+partial_end = "ceil(last_group_valid / 128) - 1"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-group_ds = "CR7"
-zero_ds = "CR9"
 scalar = "CR10"
 ds_pair = "CR11"
- width_compare = "CR13"
+full_end = "CR13"
  lut_exp2 = "CR15"
-planes_minus_one = "CR14"
-stream_limit = "CR6"
-planes = "CR8"
-groups = "CR12"
+row_tail_ds = "CR6"
+partial_ds = "CR7"
+groups_per_plane = "CR8"
+plane_count = "CR9"
+zero_ds = "CR12"
+partial_end = "CR14"
 
 [cases.default]
