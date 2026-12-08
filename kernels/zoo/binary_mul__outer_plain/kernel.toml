@@ -47,6 +47,10 @@ blocks = "ceil(in0_d1 / 128)"
 spatial = "in0_d2 * in0_d3"
 batch = "in0_d0"
 spec = "ds(128) + 65536 * ds((in0_d1 - 1) % 128 + 1)"
+channels = "in0_d1"
+height = "in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+lanes = "128"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -68,5 +72,8 @@ spec = "CR8"
 spatial = "CR12"
 blocks = "CR9"
 batch = "CR10"
+channels = "CR11"
+height = "CR13"
+chunks = "CR14"
 
 [cases.default]
