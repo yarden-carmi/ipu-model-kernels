@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "gelu", "gelu_tanh", "quick_gelu"]
+choices = ["gelu", "gelu_tanh", "quick_gelu"]
 default = "gelu"
 [params.bias]
 type = "bool"
@@ -12,7 +12,7 @@ default = true
 type = "int"
 min = 1
 max = 16384
-default = 257
+default = 256
 [params.k]
 type = "int"
 min = 1
@@ -32,7 +32,7 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 257
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
@@ -47,7 +47,7 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 257
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
@@ -59,14 +59,15 @@ tiles = "ceil(n / 128)"
 pixels = "in0_d0 * in0_d1"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
+d0 = "in0_d0"
 lane_last = "128"
-mac_limit = "125"
+pair_limit = "126"
 tiles_offset = "2 * tiles"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k", 128]
+shape = ["2 * tiles * k", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["2 * tiles + 5", 128]
@@ -88,7 +89,7 @@ qf_out0 = "CR7"
 pitch = "CR8"
 tiles = "CR9"
 guard = "CR10"
-mac_limit = "CR11"
+pair_limit = "CR11"
 full = "CR12"
 tail = "CR13"
 pixels = "CR14"
