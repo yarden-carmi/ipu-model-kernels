@@ -1,5 +1,7 @@
-{# Each A row supplies 128 successive K scalars. Stream B vectors into
-   the cyclic register, loading a second row only for a straddling tile. #}
+{# Each A row supplies up to 128 successive K scalars per physical row.
+   Stream B vectors into the cyclic register, loading a second row only
+   for a straddling tile. The final K chunk may contain any number of
+   scalars; only the aligned one-element tail takes the specialized path. #}
     SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
     INC LR15 128 ; SET LR13 CR0 ; SET LR14 CR0 ;;
 group:
