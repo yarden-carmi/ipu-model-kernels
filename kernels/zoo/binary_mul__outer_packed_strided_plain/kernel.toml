@@ -94,9 +94,6 @@ range = [-2.0, 2.0]
 [inputs.c2]
 shape = ["channels", 128]
 range = [-2.0, 2.0]
-[inputs.c3]
-shape = ["channels", 128]
-range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d1 * ceil(out0_d0 * out0_d2 / 128)", 128]
 [abi]
@@ -110,7 +107,5 @@ qf_out0 = "CR9"
 channels = "CR10"
 active = "CR11"
 c2 = "CR14"
-c3 = "CR15"
-qf_c3 = "CR13"
 [cases.default]
 formats = ["e1", "e2"]
