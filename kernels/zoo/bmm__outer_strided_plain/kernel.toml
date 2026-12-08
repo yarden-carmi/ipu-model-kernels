@@ -30,14 +30,11 @@ range = [-1, 1]
 shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 
 [derived]
-k_tail16 = "k%16"
-dsfull = "ds(128) + ds((m-1)%128+1)*65536"
-dotds = "ds(min(k,128))"
-arows = "ceil(in1_d2/128)"
+ds = "ds(128) + ds((m-1)%128+1)*65536"
 tiles = "ceil(m/128)"
-features = "out0_d1*k"
-agap = "min(1,in1_d0-1)*in1_d1*arows-features//128"
-bgap = "(min(1,in0_d0-1)*in0_d2-features)*tiles"
+arows = "ceil(in0_d2/128)"
+brows = "ceil(in1_d2/128)"
+dotds = "ds(k)"
 
 [abi]
 in0 = "CR2"
@@ -46,16 +43,14 @@ out0 = "CR4"
 b = "CR5"
 k = "CR6"
 n = "CR7"
-arows = "CR9"
-dsfull = "CR10"
-qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-k_tail16 = "CR14"
-out0_d1 = "CR15"
-agap = "LR14"
-bgap = "LR13"
-tiles = "CR8"
+m = "CR8"
+tiles = "CR9"
+brows = "CR10"
+ds = "CR11"
+qf_in0 = "CR12"
+qf_in1 = "CR13"
+qf_out0 = "CR14"
+dotds = "CR15"
 
 [cases.default]
 b = 12
