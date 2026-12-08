@@ -42,11 +42,11 @@ max = 2147483647
 default = 14
 
 [derived]
-pack = "1"
-plane = "in0_d3 * ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1 * plane"
-limit = "plane"
-spec = "ds(min(128, in0_d2)) + 65536 * ds(min(128, in0_d2))"
+blocks = "ceil(in0_d1 / 128)"
+rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
+limit = "rows"
+block_limit = "blocks"
+spec = "ds(128) + 65536 * ds(1 + (in0_d1 - 1) % 128)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -66,5 +66,6 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 spec = "CR8"
 limit = "CR12"
+block_limit = "CR9"
 
 [cases.default]
