@@ -39,7 +39,7 @@
 {% endif %}
     LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
     LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
-{% if stage == 1 and n < 128 and n % 2 == 0 %}
+{% if stage == 1 and n < 128 and n % 2 == 0 and n // 2 > 32 %}
 {{ imm('LR8',n // 2) }}
 {% endif %}
 s{{ stage }}:
@@ -51,23 +51,26 @@ s{{ stage }}:
 {% endfor %}
 {% endfor %}
 {% endfor %}
-{% elif stage == 2 and n == 50 %}
-{% for group in range(2) %}
+{% elif stage in [2,3,4] and n == 50 %}
+{% set active = {2:13, 3:7, 4:4}[stage] %}
+{% set groups = 2 ** (stage - 1) %}
+{% set halfgroup = 64 // groups %}
+{% for group in range(groups) %}
     SET LR8 CR0 ; SET LR11 CR1 ;;
-    INC LR8 13 ;;
-s2_active_{{ group }}:
+    INC LR8 {{ active }} ;;
+s{{ stage }}_active_{{ group }}:
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
-    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR8 s2_active_{{ group }}{% endif %}{% endif %} ;;
+    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR8 s{{ stage }}_active_{{ group }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
-    INC LR8 19 ; SET LR11 CR1 ;;
-s2_zero_{{ group }}:
+    INC LR8 {{ halfgroup-active }} ; SET LR11 CR1 ;;
+s{{ stage }}_zero_{{ group }}:
     ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
-    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 1 ; BLT.S LR11 LR8 s2_zero_{{ group }} ;;
-{% if group == 0 %}
-    INC LR4 36 ;;
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 1 ; BLT.S LR11 LR8 s{{ stage }}_zero_{{ group }} ;;
+{% if not loop.last %}
+    INC LR4 {{ 2*(halfgroup-active)-2 }} ;;
     LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
     LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
 {% endif %}
