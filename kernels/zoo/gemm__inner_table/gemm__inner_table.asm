@@ -38,19 +38,19 @@ channel:
 {% endfor %}
 {% endif %}
     SET LR15 CR0 ;;
-{% for i in range(((in0_d1 + 63) // 64 + 99) // 100) %}
-    INC LR15 {{ [100, (in0_d1 + 63) // 64 - i * 100] | min }} ;;
+{% for i in range(((in0_d1 + 127) // 128 + 99) // 100) %}
+    INC LR15 {{ [100, (in0_d1 + 127) // 128 - i * 100] | min }} ;;
 {% endfor %}
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
 {% if not cached and chunks <= 32 %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
 {% endif %}
-    INC LR3 {{ [in0_d1, 64] | min }} ;;
-{% if in0_d1 > 64 and in0_d1 % 64 %}
+    INC LR3 {{ [in0_d1, 128] | min }} ;;
+{% if in0_d1 > 128 and in0_d1 % 128 %}
     BNE LR15 CR1 dot_pixel ;;
     SET LR3 CR0 ;;
-    INC LR3 {{ in0_d1 % 64 }} ;;
+    INC LR3 {{ in0_d1 % 128 }} ;;
 {% endif %}
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
