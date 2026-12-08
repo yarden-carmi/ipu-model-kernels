@@ -88,14 +88,14 @@ def fold(module, **params):
         step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
         coarse = torch.round(weights / step) * step
         parts = []
-        compact = 9 * w > 64 and n <= 80 and k >= 8
+        compact = False
         resident = rows.new_zeros(384) if compact else None
         for i in range(k):
             if compact and i in (0, 4, 6, 8) and i != k - 1:
                 start = (0, 4, 6, 8).index(i) * 80
                 resident[start:start + n] = coarse[i, :n]
                 parts.append(weights[i] - coarse[i])
-            elif i == k - 1 or (compact and i % 4 == 0) or (not compact and i % 2 == 0 and i != 2):
+            elif True:
                 parts.extend((coarse[i], weights[i] - coarse[i]))
             else:
                 parts.append(weights[i])

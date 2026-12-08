@@ -23,13 +23,13 @@
     SET LR15 {{ cr.group }} ; B {{ tag }}_row ;;
 {% endmacro %}
 {% macro coeff_mac(src, acc, ctrl='') %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ ctrl }} ;;
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.last if paired else cr.full }}.L {{ cr.qf_coeff }}.L ; {{ acc }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 {{ ctrl }} ;;
 {% endmacro %}
 {% macro spatial_channel(last, split) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
     {{ coeff_mac('LR1', 'ACC.ADD') }}
     {% if last %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR11 LR1 ; INC LR1 1 ; BLT.S LR1 LR7 packed_pixel ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.last }}.L {{ cr.qf_coeff }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR11 LR1 ; INC LR1 1 ; BLT.S LR1 LR7 packed_pixel ;;
     {% elif split %}
     {{ coeff_mac('LR1', 'ACC.ADD') }}
     {% endif %}
@@ -81,9 +81,9 @@ cached_pixel:
     INC LR9 128 ; DEC LR3 1 ; LD.MULT.CYCLIC LR0 {{ cr.coeff }} LR9 ;;
     {{ row_begin('packed') }}
 packed_pixel:
-    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_coeff }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR8 CR1 ; SUB LR5 LR2 {{ cr.pitch }} ;;
+    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.last }}.L {{ cr.qf_coeff }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; SET LR8 CR1 ; SUB LR5 LR2 {{ cr.pitch }} ;;
     {% for channel in range(k) %}
-    {{ spatial_channel(loop.last, channel % 2 == 0 and channel != 2) }}
+    {{ spatial_channel(loop.last, true) }}
     {% endfor %}
     {{ row_end('packed') }}
 {% else %}
