@@ -11,8 +11,10 @@
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = false %}
-{% set short = 176 if groups == 1 and in0_d1 == 256 and out0_d1 == 128 else 0 %}
-{% set single = groups == 1 and cin == 192 and in0_d3 == 32 %}
+{% set hybrid = groups == 1 and cin == 192 and in0_d3 == 32 and cout <= 128 %}
+{% set same = hybrid and stride == 1 and out0_d3 == in0_d3 and out0_d2 == in0_d2 and in0_d2 == in0_d3 %}
+{% set tail_single = 2 %}
+{% macro tap_rows(ky) %}{{ 128 - tail_single + cout * (1 + (ky == kh // 2)) }}{% endmacro %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -229,28 +231,31 @@ dw_next_row:
     {% endif %}
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    {% if hybrid %}SET LR13 CR0 ; SET LR15 {{ cr.offsets }} ;; INC LR13 {{ 63 - tail_single }} ; LD.MULT R1 LR15 {{ cr.weights }} ;;{% endif %}
+    {% if same %}SET LR15 CR0 ;; INC LR15 128 ; SET LR14 {{ cr.v9 }} ;; {{ offset('LR14', -padding - 1) }}SET LR10 LR14 ;;{% endif %}
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding) }}
     {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
 out_y:
-    SET LR3 CR0 ; SET LR10 CR0 ;;
+    SET LR3 CR0 {% if not same %}; SET LR10 CR0 {% endif %};;
     {{ offset('LR3', -padding) }}
 out_x:
     SET LR5 CR0 ; SET LR14 CR0 ;;
 {% for b in range(ob) %}
     {% if b > 0 %}SET LR14 CR0 ;;{% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
-    SET LR6 LR2 ; SET LR4 LR12 ;;
+     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST {% if hybrid %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 {% endif %};;
+     {% if not hybrid %}LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;{% endif %}
+     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if hybrid %}; SET LR6 LR2 ; SET LR4 LR12 {% endif %};;
+     {% if not hybrid %}SET LR6 LR2 ; SET LR4 LR12 ;;{% endif %}
 {% for ky in range(kh) %}
     SET LR7 LR3 ; SET LR9 LR4 ;;
 {% for kx in range(kw) %}
-    BLT.S LR6 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;
-    BGE.S LR6 {{ cr.v9 }} skip_{{b}}_{{ky}}_{{kx}} ;;
-    BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;
-    BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;
+     {% set residual = hybrid and ky == kh // 2 %}
+     {% if not hybrid or (loop.first and ky < padding) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if not hybrid or (loop.first and (out0_d2 - 1) * stride + ky - padding >= in0_d2) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if not hybrid or kx < padding %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
+     {% if not hybrid or (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
 {% if depthwise %}
     {{ offset('LR9', b) }}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
@@ -261,65 +266,65 @@ out_x:
     {{ offset('LR9', -b) }}
 {% else %}
 {% for c in range(ib) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if c > 0 and in0_d1 - c * 128 < 128 %}
-    SET LR15 CR0 ;; {{ offset('LR15', 15 if single and c == 1 else in0_d1 - c * 128 - 1) }}
+{% if hybrid and c == 0 %}
+     {# Reduce each input block directly into consecutive output lanes. #}
+     LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; SET LR8 CR0 ;;
+     LD.MULT R0 LR5 {{ cr.weights }} ; INC LR9 1 ;;
+dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
+{% if residual and c == 0 %}
+     INC LR5 1 ; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+{% endif %}
+     SET LR11 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR11 {{ full }} ; LD.MULT R0 LR5 {{ cr.weights }} ; BLT.S LR8 {{ cr.v11 }} dot_{{b}}_{{ky}}_{{kx}}_{{c}} ;;
+{% else %}
+     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
+{% if not hybrid and c > 0 and in0_d1 - c * 128 < 128 %}
+     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-{% if short and c == 0 %}
-    {# This prefix has one weight row per channel; continue from the
-       same counters and prefetched weight into the split-row loop. #}
-    SET LR15 CR0 ;; INC LR15 127 ;;
-ic_short_{{b}}_{{ky}}_{{kx}}:
-    {{ advance_channel('LR15', 'ic_short_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
-{% endif %}
-{% if short and c == 1 %}
-    SET LR15 CR0 ;; INC LR15 47 ;;
-ic_short_second_{{b}}_{{ky}}_{{kx}}:
-    {{ advance_channel('LR15', 'ic_short_second_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
-    INC LR15 80 ;;
-{% endif %}
-{% if not (short and c == 0) %}
-ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
-{% if not compact and not (single and c == 1) %}
+ ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
+ {% if not compact %}
     MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
 {% endif %}
-{% if short and c == 1 %}
-    {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-{% elif c > 0 and in0_d1 - c * 128 < 128 %}
-    {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-{% if single and c == 1 %}
-    INC LR15 48 ;;
-ic_double_{{b}}_{{ky}}_{{kx}}:
-    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
-    {{ advance_channel('LR15', 'ic_double_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
-{% endif %}
+ {% if hybrid %}
+      {{ advance_channel('LR13', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+ tail_{{b}}_{{ky}}_{{kx}}:
+      {{ advance_channel(cr.v12, 'tail_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
+ {% elif c > 0 and in0_d1 - c * 128 < 128 %}
+     {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
 {% else %}
     {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+ {% endif %}
 {% endif %}
-{% endif %}
-{% if not loop.last %}
+{% if not loop.last and not hybrid %}
     INC LR9 1 ;;
 {% endif %}
 {% endfor %}
-    {{ offset('LR9', 1 - ib) }}
+    {% if not hybrid %}{{ offset('LR9', 1 - ib) }}{% endif %}
 {% endif %}
-    B tap_end_{{b}}_{{ky}}_{{kx}} ;;
+    {% if not hybrid %}B tap_end_{{b}}_{{ky}}_{{kx}} ;;
 skip_{{b}}_{{ky}}_{{kx}}:
-    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1) - (16 if single else 0) - short) }}
+       {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
+    {% endif %}
 tap_end_{{b}}_{{ky}}_{{kx}}:
-    INC LR7 1 ; {{ offset('LR9', ib) }}
+    INC LR7 1 ; {{ offset('LR9', ib - (1 if hybrid else 0)) }}
 {% endfor %}
+row_end_{{b}}_{{ky}}:
     INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
 {% endfor %}
-    SET LR15 {{ cr.offsets }} ;;
+     {% if not hybrid %}SET LR15 {{ cr.offsets }} ;;
     LD.MULT R1 LR15 {{ cr.weights }} ;;
     SET LR15 CR0 ;;
-    INC LR15 128 ;;
+     INC LR15 128 ;;
+     {% elif not same %}SET LR15 CR0 ;; INC LR15 128 ;;{% endif %}
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
     ACTIVATE.QUANTIZE generic {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
+    {% if same %}
+    INC LR12 {{ ib }} ;;
+    INC LR3 1 ; BLT.S LR3 LR10 out_x ;;
+    INC LR2 1 ; BLT.S LR2 LR10 out_y ;;
+    {% else %}
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
@@ -327,5 +332,20 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
+    {% endif %}
     HALT ;;
+{% if hybrid %}
+{% for ky in range(kh) %}
+{% if ky < padding or (out0_d2 - 1) * stride + ky - padding >= in0_d2 %}
+skip_row_0_{{ky}}:
+    {{ offset('LR5', kw * (tap_rows(ky) | int)) }}
+    B row_end_0_{{ky}} ;;
+{% endif %}
+{% for kx in range(kw) if kx < padding or (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}
+skip_0_{{ky}}_{{kx}}:
+    {{ offset('LR5', tap_rows(ky) | int) }}
+    INC LR9 1 ; B tap_end_0_{{ky}}_{{kx}} ;;
+{% endfor %}
+{% endfor %}
+{% endif %}
 {% endif %}

@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 16, 16], [65536, 256, 16, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 32, 32], [196608, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 16, 16], [32768, 256, 16, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 128, 16, 16], [32768, 256, 16, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 128, 16, 16])}
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -107,24 +107,23 @@ def fold(module, **params):
             parts.extend((high[start:start+1], rows[start:start+1]-high[start:start+1], rows[start+1:start+count]))
         return {'weights': torch.cat((*parts, rows.new_zeros((1,128)), rows.new_full((1,128), -3.96875)))}
     result = torch.stack((high, rows-high), dim=1).reshape(-1,128)
-    if groups == 1 and cin == 256 and cout == 128:
-        # Keep split precision for the bias and final 80 channels of each tap.
-        parts = [result[:2]]
-        for tap in range(kh * kw):
-            pos = 1 + tap * cin
-            parts.append(rows[pos:pos+176])
-            parts.append(result[2*(pos+176):2*(pos+cin)])
-        result = torch.cat(parts)
-    if not depthwise and cin == 192 and params['in0_d3'] == 32:
+    if groups == 1 and cin == 192 and params['in0_d3'] == 32 and cout <= 128:
         parts = []
         for block in range(blocks):
             start = block * (1 + kh * kw * cin)
             parts.append(result[2*start:2*start+2])
             for tap in range(kh * kw):
                 pos = start + 1 + tap * cin
-                parts.append(result[2*pos:2*(pos+128)])
-                parts.append(rows[pos+128:pos+144])
-                parts.append(result[2*(pos+144):2*(pos+cin)])
+                active = min(128, cout - 128 * block)
+                dot = rows[pos:pos+128, :active].T
+                if tap // kw == kh // 2:
+                    _, dot_exp = torch.frexp(dot.abs().amax(dim=-1, keepdim=True))
+                    dot_step = torch.exp2(dot_exp.double() - 6)
+                    dot_hi = (dot / dot_step).round().clamp(-63, 63) * dot_step
+                    dot = torch.stack((dot_hi, dot - dot_hi), dim=1).reshape(-1, 128)
+                parts.append(dot)
+                parts.append(result[2*(pos+128):2*(pos+190)])
+                parts.append(rows[pos+190:pos+cin])
         result = torch.cat(parts)
     if not depthwise:
         result = torch.cat((result, result.new_zeros((1,128))))
