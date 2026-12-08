@@ -21,8 +21,13 @@ tile:
     {{ mac('LR0', 'CR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
 channel:
     {% if k <= 128 %}
+    {% if k <= 32 %}{% for channel in range(k) %}
+    {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR1 1 ;;
+    {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
+    {% endfor %}{% else %}
     {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR7 1 ; INC LR1 1 ;;
     {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; BLT.S LR7 {{ cr.k }} channel ;;
+    {% endif %}
     {% else %}
     {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR7 1 ;;
     {{ mac('LR0', 'LR1') }} ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
