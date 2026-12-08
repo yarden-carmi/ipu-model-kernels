@@ -85,7 +85,7 @@ batch_sum:
        read lands in unused scratch (at most slot 16). #}
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
-{% elif n == 256 and in0_d2 % 4 == 0 %}
+{% elif n in [256, 512] and in0_d2 % 4 == 0 %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
 batch256:
 {{ lut(cr.lut_exp2) }}
@@ -97,9 +97,13 @@ batch256_exp:
     LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 LR1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} {% if n == 512 %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }}{% else %}; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0{% endif %} ;;
+{% if n == 512 %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% endif %}
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
-{% for i in range(2) %}
+{% for i in range(n // 128) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
@@ -116,10 +120,12 @@ batch256_sum_setup:
 batch256_sum:
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM.FIRST LR0 {{ full }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ; DEC LR6 1 ;;
+{% for i in range(n // 128 - 1) %}
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} {% if not loop.last %}; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0{% else %}; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ; DEC LR6 {{ n // 128 - 1 }}{% endif %} ;;
+{% endfor %}
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
-{% for i in range(2) %}
+{% for i in range(n // 128) %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
