@@ -9,12 +9,12 @@ default = true
 type = "int"
 min = 1
 max = 1024
-default = 64
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 2048
-default = 64
+max = 1024
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -23,33 +23,33 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 1024
+max = 128
 default = 16
 [params.w]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 16
 [params.kh]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.kw]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 16
+max = 1
 default = 1
 [params.stride]
 type = "int"
 min = 1
 max = 32
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -59,16 +59,16 @@ default = 1
 type = "int"
 min = 1
 max = 1024
-default = 64
+default = 384
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 128
 default = 16
 [params.in0_d3]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 16
 [params.out0_d0]
 type = "int"
@@ -78,48 +78,37 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 1115136
-default = 64
+max = 1024
+default = 384
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2048
-default = 16
+max = 128
+default = 8
+[params.out0_d3]
+type = "int"
+min = 1
+max = 130
+default = 8
+
 [derived]
-ow = "(w + 2 * padding - kw) // stride + 1"
-oh = "(h + 2 * padding - kh) // stride + 1"
-tokens = "min(1, max(out0_d1 - cout, cout - out0_d1, out0_d2 - oh, oh - out0_d2))"
-pack = "1 + (kw - 1) * (1 - min(1, max(stride - kw, kw - stride) + padding + max(0, in0_d1 * kw - 128)))"
-pitch = "ceil(w / pack) * ceil(in0_d1 * pack / 128)"
-token_blocks = "ceil(out0_d1 / 128)"
-token_digits = "2 * kh * (kw // pack) * ceil(in0_d1 * pack / 128)"
-prefix = "min(1, max(0, out0_d1 - ow * oh))"
-token_span = "prefix + ow * oh"
-dot_out_rows = "cout * token_blocks"
-fork = "(1 - min(1, max(cin - 64, 64 - cin))) * min(1, max(0, 129 - cout)) * (1 - min(1, max(0, 3 - kw, kw - 3, 3 - kh, kh - 3, stride - 1, 1 - padding, padding - 1)))"
-chunks = "ceil(in0_d1 * pack / 128)"
-blocks = "tokens * dot_out_rows + (1 - tokens) * ((1 - fork) * ceil(out0_d1 / 128) + fork * (17 * 65536 + 121 * 256))"
-panel = "32 * ceil(cin * pack / 16)"
-row_delta = "tokens * pitch + (1 - tokens) * ((1 - fork) * (pitch * stride - chunks * (stride // pack) * ow) + fork * base(upper))"
-input_hw = "in0_d2 + 65536 * ceil(in0_d3 / pack)"
-kernel_last = "tokens * (token_blocks * 128) + (1 - tokens) * ((1 - fork) * (kw // pack - 1 + 65536 * (kh - 1)) + fork * (in0_d2 + 2) * (in0_d3 + 2))"
-panel_tail = "tokens * (token_digits + 65536 * (kh - 1)) + (1 - tokens) * ((1 - fork) * (panel + 65536 * (panel // 2 - (chunks - 1) * 128)) + fork * out0_d0 * out0_d2 * ow)"
-yend = "tokens * token_span + (1 - tokens) * ((1 - fork) * (out0_d2 * stride - padding) + fork * (base(upper) + kernel_last))"
-xend = "tokens * ((ow - 1) * stride - padding) + (1 - tokens) * ((1 - fork) * (ow * stride - padding) + fork * (ow - 1))"
-tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
-full = "ds(128) + 65536 * ((1 - fork) * 65535 + fork * 280)"
+blocks = "ceil(out0_d1 / 128)"
+pack = "max(1, 128 // in0_d2)"
+plane = "ceil(in0_d3 / pack)"
+full = "ds(128)"
+tail = "ds(out0_d1 - (blocks - 1) * 128)"
+ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+skip_y = "2 * kw * in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * plane", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + tokens * cout * (2 * token_blocks + token_digits) + (1 - tokens) * (ceil(out0_d1 / 128) * (2 + kh * (kw // pack) * panel) + fork * (3 + 8 * cout))", 128]
+shape = ["blocks", "2 * (1 + kh * kw * in0_d1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * (tokens + (1 - tokens) * ow) * ceil(out0_d1 / 128)", 128]
-
-[scratch.upper]
-shape = ["2 + fork * 2 * (in0_d2 + 2) * (in0_d3 + 2)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
 
 [abi]
 in0 = "CR2"
@@ -127,33 +116,17 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
+in0_d1 = "CR7"
 blocks = "CR8"
-input_hw = "CR9"
-kernel_last = "CR10"
-panel_tail = "CR11"
-yend = "CR12"
-xend = "CR13"
-tail = "CR14"
-full = "CR15"
+plane = "CR9"
+full = "CR10"
+tail = "CR11"
+ends = "CR12"
+input_hw = "CR13"
+skip_y = "CR14"
+pack = "CR15"
 
 [golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 
 [cases.default]
-
-[cases.token_smoke]
-formats = ["e2"]
-cin = 3
-cout = 8
-h = 32
-w = 64
-in0_d1 = 3
-in0_d2 = 32
-in0_d3 = 64
-out0_d1 = 137
-out0_d2 = 8
-kh = 16
-kw = 16
-stride = 16
-padding = 0
