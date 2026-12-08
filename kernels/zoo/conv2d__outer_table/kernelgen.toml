@@ -4,12 +4,12 @@ chain_out = ["out0"]
 notes = "The unpacked output layout stores each computed channel vector directly, avoiding repacking output pixels."
 [layout.in0]
 lanes = 1
-rows = [0, 2]
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 1
-rows = [0, 2]
+rows = [0, 2, 3]
 [lut.out0]
 range_mode = 2
 range_exp = 2
