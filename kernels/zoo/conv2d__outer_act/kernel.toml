@@ -114,7 +114,7 @@ middle_left = "7 * cout * (1 + interleaved)"
 middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
