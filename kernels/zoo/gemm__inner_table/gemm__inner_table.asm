@@ -104,8 +104,7 @@ dot_more:
 dot_last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; SET LR11 LR5 ; INC LR7 1 ;;
-    INC LR11 1 ;;
-    DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
+    INC LR11 1 ; DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
     BLT.S CR0 LR12 channel ;;
     SET LR11 CR0 ; SET LR7 CR0 ; ADD LR2 LR2 {{ cr.batch_span }} ;;
     DEC LR9 1 ;;
