@@ -92,12 +92,11 @@ filter_end = "out0_d1 * filter_step + 1"
 full = "ds(128)"
 input_hw = "in0_d2 * 65536 + in0_d3"
 kernel_hw = "kh * 65536 + kw"
-special_limit = "128 * 65536 + in0_d3 - 1"
 input_steps = "in0_d3 * ib * (stride * 65536 + 1)"
 output_ends = "(out0_d2 * stride - padding) * 65536 + out0_d3 * stride - padding"
-tail = "ds(((out0_d2 % max(1, 128 // out0_d3)) * out0_d3 - 1) % 128 + 1)"
-packed_tail = "ds((max(1, 128 // out0_d3) * out0_d3 - 1) % 128 + 1)"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
 row_end = "min(128, in0_d1) - 1"
+special_limit = "128 * 65536 + in0_d3 - 1"
 interior_yend = "max(0, in0_d2 - 2)"
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ib", 128]
@@ -106,7 +105,7 @@ range = [-1, 1]
 shape = ["filter_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / max(1, 128 // out0_d3))", "ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -118,8 +117,8 @@ tail = "CR8"
 input_hw = "CR9"
 kernel_hw = "CR10"
 input_steps = "CR11"
-special_limit = "CR12"
+output_ends = "CR12"
 interior_yend = "CR13"
 filter_end = "CR14"
-packed_tail = "CR15"
+special_limit = "CR15"
 [cases.default]
