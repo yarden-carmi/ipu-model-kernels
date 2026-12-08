@@ -49,33 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 915, 384], [351360, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), module.op1_const0)
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op0, [1, 915, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    def split(tensor, pieces):
-        residual = tensor.reshape(-1, 128)
-        result = []
-        for _ in range(pieces - 1):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            result.append(part)
-            residual = residual - part
-        return [*result, residual]
-
-    return {"coeff": torch.cat([
-        *split(module.op0_const0 + module.op1_const0, 2),
-        *split(module.weight, 2), *split(module.bias, 2),
-        *split(torch.full((128,), 1 / params["s2_channels"]), 3),
-        torch.full((1, 128), params["s2_eps"]), torch.ones((1, 128)),
-    ])}
+    import torch.nn.functional as F
+    shape = tuple(params[f"out0_d{i}"] for i in range(3))
+    value = module.op0_const0.expand(shape).contiguous()
+    return {"in1": F.pad(value, (0, (-value.shape[-1]) % 128))}
