@@ -73,6 +73,8 @@ default = 512
 [derived]
 operand_rows = "in0_d2 * in0_d3 / 128"
 rows = "in0_d0 * in0_d1 * operand_rows"
+last_row = "operand_rows - 1"
+penultimate_row = "operand_rows - 2"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -92,5 +94,7 @@ qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 operand_rows = "CR9"
+last_row = "CR10"
+penultimate_row = "CR11"
 
 [cases.default]
