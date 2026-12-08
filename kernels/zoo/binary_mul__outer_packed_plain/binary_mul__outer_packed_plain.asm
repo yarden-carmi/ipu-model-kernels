@@ -1,49 +1,36 @@
-{% macro half(index, dest) %}
-    MULT.RC.VE {{ index }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on {{ dest }} ;
+{# Keep the input stream primed across channel and weight-row boundaries. #}
+{% macro row(load=true, control='') %}
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 {% if load %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 {% endif %}{{ control }} ;;
 {% endmacro %}
-{# An all-zero NX8 row decodes to tiny values. Remove that baseline before
-   re-encoding each coefficient phase so those values do not grow. #}
-{% macro save_phase(store) %}
-    MULT.RC.VE LR11 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.phase }} {{ store }} ;
-{% endmacro %}
-{% macro product(index, ds) %}
-    MULT.RC.VV {{ index }} R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; LD.MULT R0 LR15 {{ cr.in0 }} ; INC LR14 1 ; INC LR15 1 ;
-{% endmacro %}
-    LD.MULT.CYCLIC LR0 {{ cr.in1 }} LR0 ; BNE LR12 {{ cr.inner }} plain ;;
-    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.phase }} LR3 ;;
 
-{# Phase 1 has two contiguous halves. Its middle 64 lanes supply the
-   coefficient wraparound needed by phases 0 and 2, with no padding arithmetic. #}
-    {{ half('LR4', 'LR0') | trim }} LD.MULT.CYCLIC LR3 {{ cr.phase }} LR11 ;;
-    {{ half('LR0', 'LR2') | trim }} ;;
-    {{ save_phase('LR1') | trim }} ;;
-    {{ half('LR0', 'LR0') | trim }} LD.MULT.CYCLIC LR1 {{ cr.phase }} LR9 ;;
-    {{ half('LR5', 'LR2') | trim }} ;;
-    {{ save_phase('LR0') | trim }} ;;
-    {{ half('LR5', 'LR0') | trim }} LD.MULT.CYCLIC LR0 {{ cr.phase }} LR10 ;;
-    {{ half('LR4', 'LR2') | trim }} ;;
-    {{ save_phase('LR2') | trim }} LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR2 {{ cr.phase }} LR11 ;;
-
-{% set rem = in0_d3 % 4 %}
-{% set phases = ['LR10', 'LR9', 'LR11'] %}
-packed_loop:
-{% if in0_d3 >= 4 %}
-    {{ product(phases[0], cr.full) | trim }} ;;
-    {{ product(phases[1], cr.full) | trim }} ;;
-    {{ product(phases[2], cr.full) | trim }} INC LR13 1 ; BLT.S LR13 {{ cr.trip_end }} packed_loop ;;
-{% endif %}
-{% if rem %}
-{% for i in range(rem) %}
-    {{ product(phases[i], cr.tail if loop.last else cr.full) | trim }} {% if loop.last %}SET LR13 CR0 ; BLT.S LR15 {{ cr.last }} packed_loop {% endif %};;
+{% macro prefix(label) %}
+{{ row(true, '; INC.MODP2 LR1 LR13 7') }}
+{% if width <= 32 %}
+{% for i in range(width - 2) %}
+{{ row() }}
 {% endfor %}
 {% else %}
-    SET LR13 CR0 ; BLT.S LR15 {{ cr.last }} packed_loop ;;
+{{ label }}:
+{{ row(true, '; INC LR3 1 ; BLT.S LR3 ' ~ cr.width_end ~ ' ' ~ label) }}
 {% endif %}
-    HALT ;;
+{% endmacro %}
 
-plain:
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-plain_loop:
-    {{ product('LR0', cr.valid) | trim }} BLT.S LR15 {{ cr.last }} plain_loop ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+
+{% set reset = '; SET LR3 CR0' if width > 32 else '' %}
+{% if full_blocks > 0 %}
+full_channel:
+{{ prefix('full_pixel') }}
+{{ row(true, reset ~ '; BLT.S LR1 ' ~ cr.full_block_end ~ ' full_channel') }}
+    INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ; BLT.S LR5 {{ cr.full_blocks_end }} full_channel ;;
+{% endif %}
+{% if tail_loop_end >= 0 %}
+tail_channel:
+{{ prefix('tail_pixel') }}
+{{ row(true, reset ~ '; BLT.S LR1 ' ~ cr.tail_loop_end ~ ' tail_channel') }}
+{% endif %}
+last_channel:
+{{ prefix('last_pixel') }}
+{{ row(false) }}
     HALT ;;
