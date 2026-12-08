@@ -66,10 +66,11 @@ max = 65536
 default = 28
 
 [derived]
-plane = "ceil(in0_d2 * in0_d3 / 128)"
+plane = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
 batch = "in0_d1 * plane"
 full = "ds(128)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
+tail = "ds(((out0_d2 - 1) % 2 + 1) * out0_d3 % 128 + 128 * (1 - min(1, (((out0_d2 - 1) % 2 + 1) * out0_d3) % 128)))"
+rowtail = "ds((2 * out0_d3 - 1) % 128 + 1)"
 chunks = "ceil(k / 128)"
 coeff_stride = "2 + 2 * k"
 
@@ -78,7 +79,7 @@ shape = ["in0_d0 * batch", 128]
 [inputs.coeff]
 shape = ["n * coeff_stride", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,5 +95,6 @@ n = "CR13"
 k = "CR14"
 in0_d0 = "CR15"
 coeff_stride = "CR12"
+rowtail = "CR11"
 
 [cases.default]

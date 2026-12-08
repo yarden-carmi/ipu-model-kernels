@@ -29,7 +29,7 @@ mac:
     LD.MULT R0 LR1 {{ cr.coeff }} ; INC LR1 1 ; DEC LR6 1 ; BNE LR6 CR1 mac ;;
 {% endif %}
     BEQ LR14 CR1 last_width ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; INC LR7 1 ; DEC LR14 1 ; B pixel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.rowtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; INC LR7 1 ; DEC LR14 1 ; B pixel ;;
 last_width:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; INC LR7 1 ;;
     SUB LR7 LR7 {{ cr.plane }} ; ADD LR11 LR11 {{ cr.coeff_stride }} ; DEC LR10 1 ; BNE LR10 CR1 channel ;;

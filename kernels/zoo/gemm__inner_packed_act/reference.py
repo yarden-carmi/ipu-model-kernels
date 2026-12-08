@@ -49,34 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 224, 224], [50176, 50176, 224, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 224, 224])}
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fuse batch normalization and pack each coefficient as high plus residual."""
-    n, k = params['n'], params['k']
+    k, n = int(params['k']), int(params['n'])
     source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weights = source.detach().double().reshape(n, k)
+    weight = source.detach().reshape(n, k).double()
     source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
+    bias = weight.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
     if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
+        weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     if not params['bias']:
-        bias = weights.new_zeros(n)
-
+        bias = weight.new_zeros(n)
     b = bias[:, None, None].expand(n, 1, 128)
     exponent = torch.frexp(b.abs())[1]
     step = torch.ldexp(torch.ones_like(b), exponent - 5)
     coarse = torch.round(b / step) * step
-    _, exp = torch.frexp(weights.abs())
-    step_w = torch.ldexp(torch.ones_like(weights), exp - 4)
-    hi = torch.round(weights / step_w) * step_w
-    w = torch.stack((hi, weights - hi), dim=-1).reshape(n, 2 * k, 1).expand(n, 2 * k, 128)
+    _, exp = torch.frexp(weight.abs())
+    step_w = torch.ldexp(torch.ones_like(weight), exp - 4)
+    hi = torch.round(weight / step_w) * step_w
+    w = torch.stack((hi, weight - hi), dim=-1).reshape(n, 2 * k, 1).expand(n, 2 * k, 128)
     return {'coeff': torch.cat((coarse, b - coarse, w), dim=1).reshape(-1, 128)}
