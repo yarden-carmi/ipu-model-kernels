@@ -78,7 +78,7 @@ min = 1
 max = 65535
 default = 512
 [derived]
-blocks = "ceil(in0_d1 / (128 // in0_d0))"
+blocks = "ceil(in0_d0 * in0_d1 / 128)"
 active = "ds(128)"
 channels = "in0_d2"
 total_rows = "channels * blocks"
@@ -94,8 +94,11 @@ range = [-2.0, 2.0]
 [inputs.c2]
 shape = ["channels", 128]
 range = [-2.0, 2.0]
+[inputs.c3]
+shape = ["channels", 128]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 / (128 // out0_d0))", 128]
+shape = ["out0_d1 * ceil(out0_d0 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -104,8 +107,10 @@ out0 = "CR5"
 qf_in0 = "CR6"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
+channels = "CR10"
 active = "CR11"
-channels = "CR12"
 c2 = "CR14"
+c3 = "CR15"
+qf_c3 = "CR13"
 [cases.default]
 formats = ["e1", "e2"]
