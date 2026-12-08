@@ -75,7 +75,7 @@ row:
 {{ lut(cr.lut_exp2) }}
 {{ imm('LR6',5) }}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-{{ imm('LR6',8) }}
+    INC LR6 3 ;;
 {{ clear() }}
     SET LR4 LR2 ; BEQ LR8 CR0 max_single ;;
 {{ maximum(full,true) }}
