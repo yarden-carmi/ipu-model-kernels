@@ -565,7 +565,7 @@ lane_{{b}}_{{kx}}:
 {% for c in range(in0_d1) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {% for digit in range(3 if in0_d3 > 128 else 2) %}
-    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if digit == 0 and in0_d3 > 128 %}; ADD LR9 LR9 {{ cr.offsets }} ;;{% elif digit == 0 %}; {{ offset('LR9', in0_d2 * chunks) }}{% else %};;{% endif %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if digit == 0 and c < in0_d1 - 1 and in0_d3 > 128 %}; ADD LR9 LR9 {{ cr.offsets }} ;;{% elif digit == 0 and c < in0_d1 - 1 %}; {{ offset('LR9', in0_d2 * chunks) }}{% else %};;{% endif %}
 {% endfor %}
 {% endfor %}
 {% else %}
