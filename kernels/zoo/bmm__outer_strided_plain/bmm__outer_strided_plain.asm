@@ -1,3 +1,7 @@
+{# Both inputs put the token dimension on lanes.  This makes each product
+   a vector of output rows and avoids transposing either heads view.  The
+   reduction streams the next in0 row in the MULT word; in1 needs the
+   preceding load word because the machine has one load slot per word. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR14 CR0 ; SET LR15 CR0 ; SET LR10 CR1 ;;
     INC LR10 1 ;;
