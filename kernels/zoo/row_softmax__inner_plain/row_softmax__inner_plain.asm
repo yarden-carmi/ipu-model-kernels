@@ -83,7 +83,8 @@ row:
 {{ imm('LR6',5) }}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     INC LR6 3 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR4 LR2 ; BEQ LR8 CR0 max_single ;;
+{{ clear() }}
+    SET LR4 LR2 ; BEQ LR8 CR0 max_single ;;
 {{ maximum(full,true) }}
     SET LR3 CR1 ;;
     BEQ LR3 LR8 max_tail ;;
@@ -123,7 +124,7 @@ max_ready:
     SUB LR5 LR3 {{ cr.K }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 LR5 {{ cr.K }} ;;
 {% for phase in range(4) %}
-    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if loop.last and last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% elif not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 LR5 {{ cr.K }}{% endif %}{% if loop.last and advance %} ; INC LR3 1{% endif %} ;;
+    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if loop.last and last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% elif not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 LR5 {{ cr.K }}{% elif not reduce %} ; SET LR5 LR3{% endif %}{% if loop.last and advance %} ; INC LR3 1{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 {{ clear() }}
@@ -153,7 +154,6 @@ max_ready:
 
 {% call(ds,last,advance) scan('normalize') %}
 {{ weights(ds) }}
-    SET LR5 LR3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR5 ; INC LR5 11 ;;
     LD.MULT R0 LR5 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR12 ;;
