@@ -8,6 +8,13 @@
  MULT.RC.VV {{ 'LR12' if compact else 'LR15' }} R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.weights }} {% if bump %}; INC LR11 1{% endif %}{% if branch %}; BLT.S LR11 LR10 dots{% endif %} ;;
 {% endmacro %}
 {% set width = [cout,128]|min %}
+{% set interior = compact and width == 32 and kh == 3 and kw == 3 and stride == 1 and padding == 1 %}
+{% macro interior_tap(x) %}
+ LD.MULT.CYCLIC LR9 {{ cr.row_delta }} LR15 ; SET LR11 {{ cr.full }}.H ;;
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR8 ;;
+ LD.MULT R0 LR4 {{ cr.weights }} {% if x < 2 %}; INC LR9 1 {% endif %} ;;
+ {% for c in range(32) %}{{ dot(true) }}{% endfor %}
+{% endmacro %}
 {% set unroll = 8 if compact else (32 if width % 32 == 0 else (8 if width % 8 == 0 else (4 if width % 4 == 0 else 1))) %}
 {% if compact %}
  INC LR12 64 ; INC LR14 128 ;;
@@ -28,6 +35,23 @@ oy:
  SET LR2 CR0 ;;
  {{ step('LR2', -padding) }}
 ox:
+ {% if interior %}
+ BLT.S LR0 CR0 edge ;;
+ ADD LR7 LR0 CR1 ;;
+ BGE.S LR7 {{ cr.yend }} edge ;;
+ BLT.S LR2 CR0 edge ;;
+ ADD LR7 LR2 CR1 ;;
+ BGE.S LR7 {{ cr.xend }} edge ;;
+ SET LR4 CR0 ; SET LR14 LR1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; SET LR9 LR14 ; ADD LR8 LR12 LR12 ;;
+ {% for y in range(3) %}
+ {% if y > 0 %}ADD LR14 LR14 {{ cr.input_hw }}.H ;; SET LR9 LR14 ;;{% endif %}
+ {% for x in range(3) %}{{ interior_tap(x) }}{% endfor %}
+ {% endfor %}
+ B tailstore ;;
+ edge:
+ {% endif %}
  SET LR3 CR0 ; SET LR4 CR0 ;;
 block:
  SET LR10 {{ cr.panel_tail }}.H ;;
@@ -74,6 +98,7 @@ dots:
  {% endif %}{% endif %}
  INC LR3 1 ;;
  BLT.S LR3 {{ cr.blocks }} fullstore ;;
+ {% if interior %}tailstore:{% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
  INC LR13 1 ; B advance ;;
 fullstore:

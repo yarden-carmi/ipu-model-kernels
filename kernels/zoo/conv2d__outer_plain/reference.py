@@ -79,7 +79,7 @@ def fold(module, **params):
 
     chunks = (cin + 127) // 128
     width = min(cout, 128)
-    compact = cin == 64 and cout <= 128 and cout % 8 == 0 and params['h'] * params['w'] <= 256
+    compact = cin == 64 and cout <= 128 and cout % 8 == 0
     rows = []
     for block in range(blocks):
         b = bias[block * 128:(block + 1) * 128].view(1, 128)
