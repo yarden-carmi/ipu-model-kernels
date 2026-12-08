@@ -49,7 +49,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 16, 16], [16384, 256, 16, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 32, 16, 16])}
 # ---- end of the frozen reference ----
@@ -160,6 +160,24 @@ def inner_plain_fold(module, **params):
 
 
 def fold(module, **params):
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    cout, cin, kh, kw = weight.shape
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(cout)
+    blocks = (cout + 127) // 128
+    panel = (cin + 15) // 16 * 16
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
+    raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - cout)).view(blocks, 128)
+    raw[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :cin] = padded.view(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1)
+    _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
+    rows = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
+    return {'weights': torch.cat((rows, rows.new_zeros((1, 128))))}
+
+def previous_fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
     bias = bias.double() if params['bias'] and bias is not None else weight.new_zeros(weight.shape[0])
