@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.broadcast]
 type = "str"
@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 147456
+default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
