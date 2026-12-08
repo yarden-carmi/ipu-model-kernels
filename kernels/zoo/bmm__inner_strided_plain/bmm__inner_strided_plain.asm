@@ -94,11 +94,10 @@ fast_head:
 fast_regular:
     SET LR7 LR1 ; SET LR8 CR0 ;;
 fast_row:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ;;
 fast_tile:
-    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ;;
-    DEC LR9 1 ; DEC LR12 4 ; {{ load_b() }} ;;
-    {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ;;
+    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ; {{ load_b() }} ;;
+    {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 4 ; INC LR10 1 ;;
 fast_reduce:
     {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
     {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce ;;
@@ -109,7 +108,7 @@ fast_reduce:
     {{ next_head('fast_head') }}
 fast_more:
     {{ store('L') }}
-    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+    INC LR4 1 ; B fast_tile ;;
 
 {# Two output tiles: retain their first B rows in separate cyclic slots.
    This lets the last MAC prefetch the next A row, and the following
