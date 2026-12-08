@@ -88,7 +88,7 @@ outer_setup:
  INC LR12 2 ;;
 {% endif %}
  {{ step('LR0', -padding) }}
- {{ step('LR1', -padding * (in0_d3 + 1) * chunks) }}
+ {{ step('LR1', -padding * (in0_d2 + 1) * chunks) }}
  oy:
  {% if pack > 1 %}SET LR12 CR0 ;;{% endif %}
  SET LR2 CR0 ;;
@@ -147,19 +147,15 @@ outer_setup:
  {% if fork %}
  INC LR6 1 ; INC LR9 1 ; BLT.S LR6 LR12 kx ;;
  {% else %}
- {% if kw > 1 %}INC LR6 1 {% if chunks == 1 %}; INC LR9 1{% endif %} ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
+ {% if kw > 1 %}{{ step('LR9', in0_d2 * chunks - (chunks if chunks > 1 else 0)) }} INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
  {% endif %}
  {% if padding %}next_row:{% endif %}
  {% if fork %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 LR12 ky ;;
  {% else %}
  {% if kh > 1 %}
- {% if chunks == 1 %}
- INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
- {% else %}
- {{ step('LR14', in0_d3 * chunks) }}
+ {{ step('LR14', chunks) }}
  INC LR5 1 ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
- {% endif %}
  {% endif %}
  {% endif %}
  {% if not fork and pack == 1 %}
@@ -187,8 +183,8 @@ outer_setup:
  {% endif %}
   advance:
  {{ step('LR13', (out0_d2 - 1) * ((out0_d1 + 127) // 128)) }}
- {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
- INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
+ {% if stride * chunks * in0_d2 > 255 %}{{ step('LR1', stride * chunks * in0_d2 - 255) }}{% endif %}
+ INC LR1 {{ [stride * chunks * in0_d2, 255] | min }} ; INC LR2 {{ stride }} ;;
  {% if fork %}
   BLT.S LR2 {{ cr.xend }} ox ;;
  INC LR0 1 ;;
