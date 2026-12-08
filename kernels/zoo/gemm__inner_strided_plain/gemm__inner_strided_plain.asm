@@ -12,13 +12,13 @@ tile:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
     {{ planes('CR1', true) }}
     SET LR10 {{ cr.k }} ; SET LR11 LR6 ; SET LR3 LR8 ;;
-dot:
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
+dot:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
     {{ planes('LR3', advance=true) }}
     SET LR3 CR0 ; INC LR11 1 ;;
 no_wrap:
-    BNE LR10 CR0 dot ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ; BNE LR10 CR0 dot ;;
     DEC LR9 1 ; BEQ LR9 CR1 last_tile ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
 last_tile:
