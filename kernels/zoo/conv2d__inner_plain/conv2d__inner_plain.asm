@@ -159,7 +159,7 @@ outer_setup:
  {% if fork %}
  INC LR6 1 ; INC LR9 1 ; BLT.S LR6 LR12 kx ;;
  {% else %}
- {% if kw > 1 %}{{ step('LR9', chunks - (chunks if chunks > 1 else 0)) }} INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
+ {% if kw > 1 %}INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
  {% endif %}
  {% if padding %}next_row:{% endif %}
  {% if fork %}
