@@ -5,7 +5,8 @@
 {% set slots = ['LR6', 'LR8', 'LR14'] %}
 {# The longer-dot path retains three weight rows; the remaining weight and
    input loads occupy separate words because a bundle has one load slot.
-   Pixel lanes in the output avoid a separate transpose of the aggregated dots. #}
+   The dot-product reduction produces pixel lanes directly: retaining that
+   output layout avoids a separate transpose and its staging traffic. #}
 {% macro dot_chunk(next_input, repeat=false, last=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
