@@ -1,27 +1,32 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    INC LR2 128 ; SET LR3 CR0 ; BEQ {{ cr.chunks }} CR1 fast_plane ;;
-plane:
-    SET LR3 CR0 ; SET LR4 CR0 ;;
-row:
+{# The input view and output layout have the same physical row order. #}
+{% macro add_row(mask, prefetch, branch) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} {% endif %} {{ branch }} ;;
+{% endmacro %}
+{% if out0_d2 % 128 == 0 %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ;;
-    INC LR4 1 ; SET LR8 LR1 ;;
-    BEQ LR4 {{ cr.chunks }} tail ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR1 1 ; INC LR3 1 ;;
-    BEQ CR0 CR0 row ;;
-tail:
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR1 1 ; INC LR3 1 ; SET LR4 CR0 ;;
-    BLT.S LR3 {{ cr.columns }} row ;;
-    BLT.S LR1 {{ cr.rows }} plane ;;
-    HALT ;;
-fast_plane:
-    SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    BEQ {{ cr.channels }} CR0 fast_last ;;
-fast_row:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; SET LR8 LR1 ; INC LR1 1 ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR3 1 ; BLT.S LR3 {{ cr.fast_limit }} fast_row ;;
-fast_last:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; SET LR8 LR1 ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR1 1 ;;
-    BLT.S LR1 {{ cr.rows }} fast_plane ;;
+{% if active_rows > 1 %}
+loop:
+    {{ add_row(cr.packed_mask, true, '; BLT.S LR1 ' ~ cr.penultimate ~ ' loop') }}
+{% endif %}
+    {{ add_row(cr.packed_mask, false, '') }}
+{% else %}
+    SET LR2 CR0 ;;
+outer:
+    SET LR3 CR0 ;;
+{% if width_rows > 1 %}
+inner:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ add_row(cr.packed_mask, false, '') }}
+    INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ width_rows - 1 }} inner ;;
+{% endif %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ add_row(cr.tail, false, '') }}
+    INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.outer_rows }} outer ;;
+{% endif %}
+{% if pad_rows > 0 %}
+    SET LR2 CR0 ; INC LR1 1 ;;
+clear_padding:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR7 clear_padding ;;
+{% endif %}
     HALT ;;
