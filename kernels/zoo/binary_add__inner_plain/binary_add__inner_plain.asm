@@ -12,9 +12,15 @@ loop:
 {% else %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
 outer:
+{% if (out0_d2 + 127) // 128 <= 32 %}
+{% for chunk in range((out0_d2 - 1) // 128) %}
+    {{ add_row('CR15', true, '') }}
+{% endfor %}
+{% else %}
     SET LR2 CR0 ;;
 full:
     {{ add_row('CR15', true, '; INC LR2 1 ; BLT.S LR2 ' ~ cr.chunk_penultimate ~ ' full') }}
+{% endif %}
     {{ add_row(cr.tail, true, '; INC LR3 1 ; BLT.S LR3 ' ~ cr.logical_penultimate ~ ' outer') }}
 {% endif %}
     HALT ;;
