@@ -1,5 +1,5 @@
-{# A has rows along lanes; B has columns along lanes.  Keeping output rows
-   in the same lane order avoids a transpose after the reduction. #}
+{# A has rows along lanes; B has columns along lanes. This input layout avoids
+   transposing A and keeps the result in its output lane order. #}
 {% macro mac(first) %}
     MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {% endmacro %}
@@ -11,8 +11,7 @@ column:
     SET LR10 CR0 ;;
 chunk:
     ADD LR11 LR1 LR10 ; ADD LR9 LR3 LR7 ; SET LR12 {{ cr.k }} ;;
-    SET LR15 LR8 ;;
-    LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ; SET LR15 LR8 ;;
     LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; BEQ LR12 CR1 single ;;
     {{ mac(true) }} LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
 reduce:
