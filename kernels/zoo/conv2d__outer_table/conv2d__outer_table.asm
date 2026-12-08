@@ -3,6 +3,13 @@
 {% set ib = (in0_d1 + 127) // 128 %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
+{# Normalize the spatial indexing of both stored ranks. #}
+{% set out0_d3 = (w + 2 * padding - kw) // stride + 1 %}
+{% set rank3 = h == 1 and kh == 1 and in0_d2 == w and out0_d2 == out0_d3 %}
+{% set in0_d2, in0_d3 = h, w %}
+{% set out0_d2 = 1 if rank3 else out0_d2 %}
+{% set padding_y = 0 if rank3 else padding %}
+{% set hybrid = groups == 1 and cin == 192 and w == 32 and cout <= 128 %}
     SET LR11 CR0 ;; DEC LR11 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR11 ; INC LR11 1 ;;
@@ -11,7 +18,6 @@
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = false %}
-{% set hybrid = groups == 1 and cin == 192 and in0_d3 == 32 and cout <= 128 %}
 {% set same = hybrid and stride == 1 and out0_d3 == in0_d3 and out0_d2 == in0_d2 and in0_d2 == in0_d3 %}
 {% set tail_single = 2 %}
 {% macro tap_rows(ky) %}{{ 128 - tail_single + cout * (1 + (ky == kh // 2)) }}{% endmacro %}
@@ -234,8 +240,11 @@ dw_next_row:
     {% if hybrid %}SET LR13 CR0 ; SET LR15 {{ cr.offsets }} ;; INC LR13 {{ 63 - tail_single }} ; LD.MULT R1 LR15 {{ cr.weights }} ;;{% endif %}
     {% if same %}SET LR15 CR0 ;; INC LR15 128 ; SET LR14 {{ cr.v9 }} ;; {{ offset('LR14', -padding - 1) }}SET LR10 LR14 ;;{% endif %}
     SET LR12 CR0 ;;
-    {{ offset('LR2', -padding) }}
-    {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+    {{ offset('LR2', -padding_y) }}
+    {% if hybrid %}{{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+    {% else %}{% for p in range(padding_y) %}
+    SUB LR12 LR12 LR13 ;;
+    {% endfor %}{{ offset('LR12', -padding * ib) }}{% endif %}
 out_y:
     SET LR3 CR0 {% if not same %}; SET LR10 CR0 {% endif %};;
     {{ offset('LR3', -padding) }}
@@ -309,7 +318,8 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib - (1 if hybrid else 0)) }}
 {% endfor %}
 row_end_{{b}}_{{ky}}:
-    INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
+    {% if hybrid %}INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
+    {% else %}INC LR6 1 ; ADD LR4 LR4 LR13 ;;{% endif %}
 {% endfor %}
      {% if not hybrid %}SET LR15 {{ cr.offsets }} ;;
     LD.MULT R1 LR15 {{ cr.weights }} ;;
@@ -326,11 +336,16 @@ row_end_{{b}}_{{ky}}:
     INC LR2 1 ; BLT.S LR2 LR10 out_y ;;
     {% else %}
     INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
-    SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
+    {% if hybrid %}SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
-    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    {% else %}BLT.S LR10 {{ cr.v11 }} out_x ;;{% endif %}
+    {% if hybrid %}{{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    {% else %}
+    {% for i in range(stride) %}ADD LR12 LR12 LR13 ;;{% endfor %}
+    {% for i in range(stride * ib) %}SUB LR12 LR12 LR10 ;;{% endfor %}
+    {% endif %}
     {{ offset('LR2', stride) }}
-    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding_y) }}
     BLT.S LR2 LR15 out_y ;;
     {% endif %}
     HALT ;;
