@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 14, 14], [25088, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 32, 56, 56], [100352, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 14, 14])}
+    return {"out0": _out(op1, [1, 32, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -63,20 +63,34 @@ def fold(module, **params):
     )
     weight = module.op0_weight.to(torch.float64) * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
-    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, kh * kw * blocks, 128)
-    rows[:, 0] = (module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale)[:, None]
-    maximum = rows.abs().amax(dim=-1, keepdim=True)
-    step = torch.where(maximum > 0, torch.pow(2.0, torch.floor(torch.log2(maximum.clamp_min(1e-300))) - 1), 1.0)
-    high = torch.round(rows / step) * step
-    if (blocks == 2 and params['stride'] == params['padding'] == 1
-            and kh == kw == 3 and params['in0_d2'] == params['out0_d2']
-            and params['in0_d3'] == params['out0_d3']
-            and 3 <= params['out0_d2'] <= 128 and params['out0_d3'] >= 3):
-        # Quantize these taps directly to NX8 rather than rounding to the
-        # coarser first digit of the two-row expansion.
-        high[:, 1:1 + kw * blocks] = rows[:, 1:1 + kw * blocks]
-    return {"weights": torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)}
+    blocks = (cout + 127) // 128
+    bias = weight.new_zeros(blocks * 128)
+    bias[:cout] = module.op1_bias - module.op1_running_mean * scale
+    def high(rows):
+        _, exp = torch.frexp(rows.abs().amax(-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        return (rows / step).round().clamp(-63, 63) * step
+
+    chunks = (cin + 127) // 128
+    width = min(cout, 128)
+    compact = cin == 64 and cout == 32 and kh == kw == 3 and params['stride'] == params['padding'] == 1
+    rows = []
+    for block in range(blocks):
+        b = bias[block * 128:(block + 1) * 128].view(1, 128)
+        bh = high(b)
+        rows.extend((bh, b - bh))
+        taps = weight[block * 128:(block + 1) * 128]
+        taps = torch.nn.functional.pad(taps, (0, 0, 0, 0, 0, chunks * 128 - cin, 0, width - taps.shape[0]))
+        taps = taps.view(width, chunks, 128, kh, kw).permute(3, 4, 1, 0, 2)
+        if compact:
+            raw = taps[..., :64]
+            hi = high(raw)
+            packed = torch.cat((64 * (raw - hi), hi), -1)
+        else:
+            hi = high(taps)
+            packed = torch.stack((hi, taps - hi), -2)
+        rows.append(packed.reshape(-1, 128))
+    rows.append(weight.new_zeros((1, 128)))
+    if compact:
+        rows.append(weight.new_full((1, 128), 1 / 64))
+    return {"weights": torch.cat(rows)}
