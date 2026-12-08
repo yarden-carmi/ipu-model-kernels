@@ -80,26 +80,26 @@ min = 1
 max = 128
 default = 16
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)"
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / (128 // out0_d3))"
 limit = "rows - 1"
-width = "ceil(out0_d1 / 128)"
-tail = "ds(out0_d1 - (width - 1) * 128)"
+width = "ceil(out0_d2 / (128 // out0_d3))"
+tail = "ds((out0_d2 - (width - 1) * (128 // out0_d3)) * out0_d3)"
 full = "ds(128)"
 minus_one = "-1"
 fast_limit = "rows - 2"
 pair_limit = "rows - 3"
-m0 = "ds(128)"
+m0 = "ds((128 // out0_d3) * out0_d3)"
 m1 = "ds((9 * out0_d3 - 1) % 128 + 1)"
 n0 = "ds(((((out0_d2 - 1) % 9 + 1) * out0_d3) - 1) % 128 + 1)"
 n1 = "ds(0)"
-groups = "ceil(out0_d2 / 9) - 1"
-planes = "out0_d0 * out0_d1 - 1"
+groups = "ceil(out0_d2 / (128 // out0_d3)) - 2"
+planes = "out0_d0 * out0_d1 - 2"
 fast_planes = "out0_d0 * out0_d1 - 2"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / (128 // in0_d3))", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 9) * ceil(9 * in1_d3 / 128)", 128]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / (128 // in1_d3))", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -111,10 +111,11 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 m0 = "CR8"
-m1 = "CR9"
-n0 = "CR10"
-n1 = "CR11"
-groups = "CR14"
+rows = "CR11"
+groups = "CR12"
 planes = "CR15"
-fast_planes = "CR12"
+tail = "CR13"
+width = "CR10"
+fast_limit = "CR9"
+minus_one = "CR14"
 [cases.default]

@@ -1,39 +1,36 @@
-{% macro group(last, pipelined=false, next_plane=false) %}
-{% for chunk in range((9 * out0_d3 + 127) // 128) %}
-{% set valid = (((out0_d2 - 1) % 9 + 1) if last else 9) * out0_d3 - 128 * chunk %}
-{% set mask = cr.n1 if valid <= 0 else (cr.m0 if valid >= 128 else (cr.n0 if last else cr.m1)) %}
-{% if not pipelined %}
+{% macro add(mask) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR4 LR1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 {% if pipelined and (not last or chunk < (9 * out0_d3 + 127) // 128 - 1 or next_plane) %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if next_plane and last and chunk == (9 * out0_d3 + 127) // 128 - 1 %} ; INC LR8 1 ; BLT.S LR8 {{ cr.fast_planes }} plane{% endif %} ;;
-{% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-{% if (out0_d2 + 8) // 9 <= 32 and ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128) <= 120 and out0_d0 * out0_d1 > 1 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-plane:
-{% for g in range((out0_d2 + 8) // 9) %}
-    {{ group(g == (out0_d2 + 8) // 9 - 1, true, true) }}
-{% endfor %}
-{% for g in range((out0_d2 + 8) // 9) %}
-    {{ group(g == (out0_d2 + 8) // 9 - 1, true) }}
-{% endfor %}
-    HALT ;;
-{% else %}
-plane:
-{% if (out0_d2 + 8) // 9 <= 32 and ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128) <= 240 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% for g in range((out0_d2 + 8) // 9) %}
-    {{ group(g == (out0_d2 + 8) // 9 - 1, true) }}
+{% macro body(tag) %}
+{% if (out0_d2 + (128 // out0_d3) - 1) // (128 // out0_d3) <= 32 %}
+{% for i in range((out0_d2 - 1) // (128 // out0_d3)) %}
+    {{ add(cr.m0) }}
 {% endfor %}
 {% else %}
-    SET LR7 CR1 ;;
-group:
-    {{ group(false) }}
-    INC LR7 1 ; BLT.S LR7 {{ cr.groups }} group ;;
-    {{ group(true) }}
+    SET LR3 CR0 ;;
+chunk_{{ tag }}:
+    {{ add(cr.m0) }}
+    INC LR3 1 ; BLT.S LR3 {{ cr.groups }} chunk_{{ tag }} ;;
 {% endif %}
-    INC LR8 1 ; BLT.S LR8 {{ cr.planes }} plane ;;
+    {{ add(cr.tail) }}
+{% endmacro %}
+{% if out0_d2 <= 128 // out0_d3 and out0_d0 * out0_d1 > 1 %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+fast:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ cr.fast_limit }} fast ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.m0 }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+{% if out0_d0 * out0_d1 > 1 %}
+plane:
+    {{ body('loop') }}
+    INC LR2 1 ; BLT.S LR2 {{ cr.planes }} plane ;;
+{% endif %}
+    {{ body('final') }}
+{% endif %}
     HALT ;;
-{% endif %}
