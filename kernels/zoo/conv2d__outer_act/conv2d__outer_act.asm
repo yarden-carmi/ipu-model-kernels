@@ -56,20 +56,20 @@ ic_{{b}}_{{c}}:
 skip_{{b}}:
     {{ offset('LR5', 3 * in0_d1) }}
 tap_end_{{b}}:
-    INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', in0_d2 * ib) }}
+    INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
-    INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', ib) }}
+    INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
-    INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * in0_d2 * ib) }}
+    INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
 rewind_x:
-    {{ offset('LR12', -stride * in0_d2 * ib) }}
+    {{ offset('LR12', -stride * ib) }}
     DEC LR10 1 ; BLT.S CR1 LR10 rewind_x ;;
-    {{ offset('LR12', stride * ib) }}
+    {{ offset('LR12', stride * in0_d3 * ib) }}
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
