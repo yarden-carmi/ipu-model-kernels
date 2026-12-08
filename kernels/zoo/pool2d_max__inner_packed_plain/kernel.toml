@@ -4,34 +4,34 @@ formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 128
+default = 128
 [params.h]
 type = "int"
-min = 4
+min = 2
 max = 128
 multiple_of = 2
-default = 112
+default = 56
 [params.w]
 type = "int"
-min = 66
+min = 2
 max = 128
 multiple_of = 2
-default = 112
+default = 56
 [params.k]
 type = "int"
-min = 3
-max = 3
-default = 3
+min = 2
+max = 2
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.stride]
 type = "int"
 min = 2
@@ -45,20 +45,20 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 128
+default = 128
 [params.in0_d2]
 type = "int"
-min = 4
+min = 2
 max = 128
 multiple_of = 2
-default = 112
+default = 56
 [params.in0_d3]
 type = "int"
-min = 66
+min = 2
 max = 128
 multiple_of = 2
-default = 112
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
@@ -67,49 +67,49 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 128
+default = 128
 [params.out0_d2]
 type = "int"
-min = 2
+min = 1
 max = 64
-default = 56
+default = 28
 [params.out0_d3]
 type = "int"
-min = 2
+min = 1
 max = 64
-default = 56
+default = 28
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2 // max(1, min(2, 128 // in0_d3))", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d3", 128]
 [scratch.pooled]
 shape = ["out0_d2", 128]
 [scratch.tiles]
-shape = ["ceil(out0_d2 / 16)", 128]
+shape = ["(out0_d2 + 7) // 8", 128]
 [derived]
-full = "ds(128, 1, 1, 2) + 65536 * ds(in0_d3)"
-outds = "ds(out0_d2) + 65536 * ds((out0_d2 - 1) % 16 + 1, 8)"
-rows = "in0_d0 * in0_d1 + 65536 * (out0_d2 - 2)"
-limits = "out0_d2 - 1 + 65536 * (out0_d3 // 8 * 16)"
+valid = "ds(128) + 65536 * ds(out0_d2)"
+limits = "(in0_d1 - 1) + 65536 * max(0, out0_d2 - 2)"
 seq_lo = "256 + 2 * 65536 + 3 * 16777216"
 seq_hi = "4 + 5 * 256 + 6 * 65536 + 7 * 16777216"
-dst_lo = "16 * 256 + 32 * 65536 + 48 * 16777216"
-dst_hi = "64 + 80 * 256 + 96 * 65536 + 112 * 16777216"
+step_lo = "2 * 256 + 4 * 65536 + 6 * 16777216"
+step_hi = "8 + 10 * 256 + 12 * 65536 + 14 * 16777216"
+tile_lo = "16 * 256 + 32 * 65536 + 48 * 16777216"
+tile_hi = "64 + 80 * 256 + 96 * 65536 + 112 * 16777216"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-full = "CR4"
-pooled = "CR5"
-outds = "CR6"
-rows = "CR7"
-tiles = "CR8"
-seq_lo = "CR9"
-seq_hi = "CR10"
-limits = "CR11"
-dst_lo = "CR12"
-dst_hi = "CR13"
+pooled = "CR4"
+tiles = "CR5"
+limits = "CR6"
+seq_lo = "CR7"
+seq_hi = "CR8"
+step_lo = "CR9"
+step_hi = "CR10"
+tile_lo = "CR11"
+tile_hi = "CR12"
+valid = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]

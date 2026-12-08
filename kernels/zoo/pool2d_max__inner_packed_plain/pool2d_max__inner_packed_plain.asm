@@ -1,106 +1,90 @@
+{% set packed = in0_d3 <= 64 %}
+{% set height = out0_d2 %}
+{% set width = out0_d3 %}
+{% set tiles = (height + 7) // 8 %}
 {% set q = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
-{% set ht = out0_d2 %}
-{% set wt = out0_d3 %}
-{% macro load(slot) -%}
-LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR{{ slot }} ; INC LR0 1
+{% set ds = cr.valid ~ '.L' %}
+{% macro tap(index, first=false) -%}
+MULT.RC.VE LR{{ index }} CR1 0 LR11 {{ ds }} {{ q }} ; ACC.MAX{{ '.FIRST' if first else '' }}
 {%- endmacro %}
-{% macro tap(slot, first, tail='', mask=8) %}
-    MULT.RC.VE LR{{ slot }} CR1 0 LR{{ mask }} {{ full }} {{ q }} ; ACC.MAX{{ '.FIRST' if first else '' }} {{ tail }} ;;
-{% endmacro %}
-{% macro store_pooled(row) -%}
-; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ q }} {{ cr.pooled }} LR{{ row }}
+{% macro reshape() -%}
+MULT.VE LR11 CR1 0 LR11 {{ ds }} {{ q }} ; ACC.RESHAPE LRD2 LRD4 0
 {%- endmacro %}
-{% macro horizontal(tail='') %}
-    {{ tap(15, true, '; SET LR4 LR14') }}
-    {{ tap(6, false, mask=9) }}
-    {{ tap(7, false, store_pooled(4) ~ ' ; INC LR14 1' ~ tail) }}
-{% endmacro %}
-{% macro window(previous, odd, tail='') %}
-    {# Keep the overlapping odd input row and fetch the previous vertical
-       result while committing the current one to a different scratch row. #}
-    {% if previous is not none %}
-    {{ tap(previous, true, '; ' ~ load(3)) }}
-    {% endif %}
-    {{ tap(3, previous is none, '; ' ~ load(odd) ~ (' ; INC LR2 1' if previous is not none else '')) }}
-    {{ tap(odd, false, store_pooled(2) ~ (' ; LD.MULT.CYCLIC LR14 ' ~ cr.pooled ~ ' LR15' if previous is not none else '')) }}
-    {% if previous is not none %}
-    {{ horizontal(tail) }}
-    {% endif %}
-{% endmacro %}
-{% macro put_tile(count, last_tile) %}
-    {% for j in range(count) %}
-    MULT.VE LR8 CR1 0 LR8 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD4 0
-    {% if loop.first %}; SET LR4 {{ cr.dst_lo }} ; SET LR5 {{ cr.dst_hi }} {% else %}; ADDBI LRD4 1 {% endif %}
-    {% if loop.last %}; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.outds ~ '.H' if count < 16 else full }} {{ q }} {{ cr.tiles }} LR1 {% endif %}
-    {% if not (loop.last and last_tile) %}; LD.MULT R0 LR7 {{ cr.pooled }} ; INC LR7 1 {% endif %} ;;
-    {% endfor %}
-{% endmacro %}
-{% macro transpose(columns) %}
-    {# Transpose eight decimated columns into 16-row tiles, then gather each column. #}
-    SET LR2 {{ cr.seq_lo }} ; SET LR3 {{ cr.seq_hi }} ; SET LR1 CR0 ;;
-    ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ; SET LR7 CR0 ;;
-    ADDB LRD2 LR11 ; DEC LR1 1 ; LD.MULT R0 LR7 {{ cr.pooled }} ;;
-    {% for y in range((ht + 15) // 16) %}
-    {{ put_tile([16, ht - y * 16] | min, loop.last) }}
-    {% endfor %}
+{% macro scratch_store(base, ptr) -%}
+ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ base }} LR{{ ptr }}
+{%- endmacro %}
 
-    SET LR6 CR1 ; SET LR7 CR1 ; SET LR10 CR1 ;;
-    INC LR7 1 ; INC LR10 2 ;;
-    SET LR2 {{ cr.seq_lo }} ; SET LR3 {{ cr.seq_hi }} ; LD.MULT R0 LR8 {{ cr.tiles }} ;;
-    {% set blocks = (ht + 7) // 8 %}
-    {% for x in range(columns) %}
-    {% set first_col, last_col = loop.first, loop.last %}
-    {% for y in range(blocks) %}
-    MULT.VE LR8 CR1 0 LR8 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD4 0
-    {% if y == 0 %}
-        ; SET LR4 {{ cr.seq_lo }} ; SET LR5 {{ cr.seq_hi }}
-        {% if not first_col %}; ADDBI LRD2 {{ 8 if blocks % 2 == 0 else 16 }}{% endif %}
-    {% else %}
-        ; ADDBI LRD2 {{ 8 if y % 2 else -8 }} ; ADDBI LRD4 8
+{# Each tile has eight columns, with sixteen slots per column. In the
+   packed path two reshapes put the input rows into even and odd slots;
+   a single shifted MAX then pools all eight columns of the tile. #}
+{% macro transpose_tile(count, last) %}
+    SET LR4 {{ cr.tile_lo }} ; SET LR5 {{ cr.tile_hi }} ; LD.MULT R0 LR6 {{ cr.pooled }} ; INC LR6 1 ;;
+    {% for y in range(count) %}
+    {{ reshape() }}{% if not loop.first %} ; ADDBI LRD4 {{ 1 if packed else 2 }}{% if packed %} ; ADDBI LRD2 -{{ in0_d3 }}{% endif %}{% endif %}
+    {% if not packed %}
+    {% if not loop.last %} ; LD.MULT R0 LR6 {{ cr.pooled }} ; INC LR6 1
+    {% else %} ; {{ scratch_store(cr.tiles, 7) }} ; INC LR7 1{% endif %}
+    {% endif %} ;;
+    {% if packed %}
+    {{ reshape() }} ; ADDBI LRD2 {{ in0_d3 }} ; ADDBI LRD4 1
+    {% if not loop.last %} ; LD.MULT R0 LR6 {{ cr.pooled }} ; INC LR6 1
+    {% else %} ; {{ scratch_store(cr.tiles, 7) }}{% endif %} ;;
+    {% if loop.last %}ADDBI LRD2 -{{ in0_d3 }} ;;{% endif %}
     {% endif %}
-    {% if loop.last %}
-        ; INC LR12 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12
-        {% if not last_col %}; LD.MULT R0 LR8 {{ cr.tiles }}{% endif %}
-    {% elif y % 2 %}
-        ; LD.MULT R0 LR{{ [6, 7, 10][y // 2] }} {{ cr.tiles }}
-    {% endif %}
-    ;;
     {% endfor %}
+    {% if packed %}
+    LD.MULT.CYCLIC LR7 {{ cr.tiles }} LR11 ;;
+    {{ tap(11, true) }} ;;
+    {{ tap(13) }} ; {{ scratch_store(cr.tiles, 7) }} ;;
+    {% if not last %}INC LR7 1 ;;{% endif %}
+    {% endif %}
+{% endmacro %}
+
+{% macro group(columns, label) %}
+    SET LR2 {{ cr.step_lo }} ; SET LR3 {{ cr.step_hi }} ; SET LR6 CR0 ;;
+    ADDB LRD2 LR8 ; SET LR7 CR0 ;;
+    DEC LR6 1 {% if not packed %}; DEC LR7 1{% endif %} ;;
+    {% for t in range(tiles) %}
+    {{ transpose_tile([8, height - t * 8] | min, loop.last) }}
+    {% endfor %}
+    SET LR9 CR0 ; SET LR15 CR0 ;;
+    INC LR15 {{ 16 * (columns - 1) }} ;;
+gather_{{ label }}:
+    SET LR2 {{ cr.step_lo }} ; SET LR3 {{ cr.step_hi }} ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+    ADDB LRD2 LR9 ; SET LR4 {{ cr.seq_lo }} ; LD.MULT R0 LR7 {{ cr.tiles }} ; INC LR7 1 ;;
+    SET LR5 {{ cr.seq_hi }} ;;
+    {% for t in range(tiles) %}
+    {{ reshape() }}{% if not loop.first %} ; ADDBI LRD4 8{% endif %}
+    {% if not loop.last %} ; LD.MULT R0 LR7 {{ cr.tiles }} ; INC LR7 1
+    {% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR9 16 ; BLT.S LR9 LR15 gather_{{ label }}{% endif %} ;;
     {% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR1 ; DEC LR0 1 ;;
-    DEC LR12 1 ;;
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
+    SET LR10 CR0 ; SET LR12 CR0 ; SET LR13 CR1 ;;
+    INC LR12 128 ; DEC LR10 1 ; SET LR14 CR0 ;;
+    INC LR14 129 ; DEC LR0 1 ;;
 channel:
-    {# Slot 128 holds each even row; slots 0 and 256 alternate odd rows. #}
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
-    INC LR3 128 ;;
-    ADD LR10 LR3 LR3 ;;
-    ADD LR15 LR10 LR3 ;;
-    SET LR6 LR15 ; SET LR7 LR15 ;;
-    DEC LR6 1 ; INC LR7 1 ;;
-    {{ load(3) }} ;;
-    {{ window(none, 8) }}
-    {% if ht >= 3 %}
-pool_pair:
-    {{ window(8, 10) }}
-    {% set pair_limit = cr.limits ~ '.L' if ht % 2 else cr.rows ~ '.H' %}
-    {{ window(10, 8, '; BLT.S LR2 ' ~ pair_limit ~ ' pool_pair' if ht >= 5 else '') }}
+    SET LR6 CR0 ; SET LR8 CR0 ;;
+    DEC LR6 1 ;;
+pool:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR11 ; INC LR0 1 ;;
+    {{ tap(11, true) }}{% if not packed %} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR12 ; INC LR0 1{% endif %} ;;
+    {{ tap(13) }}{% if packed %} ; {{ scratch_store(cr.pooled, 6) }} ; INC LR6 1{% if height > 1 %} ; BLT.S LR6 {{ cr.limits }}.H pool{% endif %}{% endif %} ;;
+    {% if not packed %}
+    {{ tap(12) }} ;;
+    {{ tap(14) }} ; {{ scratch_store(cr.pooled, 6) }} ; INC LR6 1{% if height > 1 %} ; BLT.S LR6 {{ cr.limits }}.H pool{% endif %} ;;
     {% endif %}
-    {% if ht % 2 == 0 %}
-    {{ window(8, 10) }}
+    {% if width >= 8 %}
+full_group:
+    {{ group(8, 'full') }}
+    INC LR8 16 ; SET LR15 CR0 ;;
+    INC LR15 {{ width // 8 * 16 }} ;;
+    BLT.S LR8 LR15 full_group ;;
     {% endif %}
-    LD.MULT.CYCLIC LR14 {{ cr.pooled }} LR15 ;;
-    {{ horizontal(' ; SET LR11 CR0') }}
-
-x_group:
-    {{ transpose(8) }}
-    INC LR11 16 ;;
-    BLT.S LR11 {{ cr.limits }}.H x_group ;;
-    {% if wt % 8 %}
-    {{ transpose(wt % 8) }}
+    {% if width % 8 %}
+    {{ group(width % 8, 'tail') }}
     {% endif %}
-    INC LR13 1 ;;
-    BLT.S LR13 {{ cr.rows }}.L channel ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.limits }}.L channel ;;
     HALT ;;
