@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 7, 7], [12544, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 7, 7])}
+    return {"out0": _out(op0, [1, 16, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -79,7 +77,7 @@ def fold(module, **params):
 
     chunks = (cin + 127) // 128
     width = min(cout, 128)
-    compact = cin == 64 and cout <= 128 and cout % 8 == 0
+    compact = cin == 64 and cout <= 128 and cout % 8 == 0 and params['h'] * params['w'] <= 256
     rows = []
     for block in range(blocks):
         b = bias[block * 128:(block + 1) * 128].view(1, 128)
