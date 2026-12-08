@@ -53,62 +53,45 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 32, 112, 112], [401408, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 32, 112, 112], [401408, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 32, 112, 112])}
 # ---- end of the frozen reference ----
-
-
-def _packed_dot_weights(weight, bias, params):
-    cout, cin_per_group, kh, kw = weight.shape
-    if not (cin_per_group == 1 and params['cin'] == params['groups'] == cout):
-        raise ValueError('packed dot requires depthwise convolution with multiplier one')
-    h = params['in0_d2']
-    stride = params['stride']
-    pack = 128 // h
-    period = pack * (2 if stride == 2 and pack % 2 else 1)
-    slots = [x % pack for x in range(0, period, stride)]
-
-    def split(rows):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        _, individual = torch.frexp(rows.abs())
-        step = torch.exp2(torch.maximum(individual, exponent - 6).double() - 5)
-        high = (rows / step).round() * step
-        return torch.stack((high, rows - high), dim=-2).reshape(-1, 128)
-
-    bias_row = weight.new_zeros((1, 128))
-    bias_row[0, :cout] = bias
-    result = [split(bias_row)]
-    for center in (3, 10, 14, 0, h - 1):
-        for slot in slots:
-            neighbor = -1 if slot == 0 else 1 if slot == pack - 1 else 0
-            rows = weight.new_zeros((cout, 1 + bool(neighbor), 128))
-            for ky in range(kh):
-                iy = center + ky - params['padding']
-                if not 0 <= iy < h:
-                    continue
-                for kx in range(kw):
-                    group, column = divmod(slot + kx - params['padding'], pack)
-                    rows[:, int(group != 0), column * h + iy] = weight[:, 0, ky, kx]
-            result.append(split(rows))
-    result.append(weight.new_zeros((1, 128)))
-    return {'weights': torch.cat(result)}
 
 
 def fold(module, **params):
     if hasattr(module, "weight"):
-        weight = module.weight
-        bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
+        weight = module.weight.double()
+        bias = module.bias.double() if params["bias"] else weight.new_zeros(weight.shape[0])
     else:
-        weight = module.op0_weight.double()
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double() * scale[:, None, None, None]
         bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
         conv_bias = getattr(module, "op0_bias", None)
         if params["bias"] and conv_bias is not None:
-            bias = bias + conv_bias.double() * scale
-        weight = weight * scale[:, None, None, None]
-    return _packed_dot_weights(weight, bias, params)
+            bias += conv_bias.double() * scale
+
+    cout, group_cin, kh, kw = weight.shape
+    cin, groups = params["cin"], params["groups"]
+    depthwise = groups == cin == cout and params["in0_d1"] > 16
+    if groups != 1 and not depthwise:
+        expanded = weight.new_zeros((cout, cin, kh, kw))
+        for g in range(groups):
+            oc = slice(g * (cout // groups), (g + 1) * (cout // groups))
+            expanded[oc, g * group_cin:(g + 1) * group_cin] = weight[oc]
+        weight = expanded
+
+    taps = weight.permute(2, 3, 1, 0).reshape(-1, cout)
+    rows = torch.cat((bias.reshape(1, cout), taps))
+    rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
+    rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1).reshape(-1, 128)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    # Each tap uses two consecutive loads, each spanning all 128 output lanes.
+    digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    return {"weights": torch.cat((digits, digits.new_zeros((1, 128))))}

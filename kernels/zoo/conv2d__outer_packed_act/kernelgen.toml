@@ -1,11 +1,12 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Channel rows feed the channel-row output directly without staging or transposing pixels."
 
 [layout.in0]
-lanes = 2
-rows = [1, 0, 3]
-pack = "max(1, 128 // d2)"
+lanes = 1
+rows = [0, 2, 3]
+pack = "1 + 7 * min(1, max(0, 17 - d1)) + 24 * min(1, max(0, 5 - d1))"
 
 [view.in0]
 kind = "whole"

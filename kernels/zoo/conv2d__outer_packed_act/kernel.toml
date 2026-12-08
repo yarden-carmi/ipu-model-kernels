@@ -12,22 +12,22 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 128
-default = 88
+max = 512
+default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 128
-default = 88
+max = 512
+default = 128
 [params.groups]
 type = "int"
 min = 1
-max = 128
-default = 88
+max = 512
+default = 1
 [params.h]
 type = "int"
-min = 16
-max = 64
+min = 1
+max = 224
 default = 28
 [params.w]
 type = "int"
@@ -36,20 +36,23 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -57,12 +60,12 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 88
+max = 512
+default = 128
 [params.in0_d2]
 type = "int"
-min = 16
-max = 64
+min = 1
+max = 224
 default = 28
 [params.in0_d3]
 type = "int"
@@ -76,41 +79,42 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
-default = 88
+max = 512
+default = 128
 [params.out0_d2]
 type = "int"
-min = 8
-max = 64
-default = 28
+min = 1
+max = 224
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
 max = 224
-default = 28
+default = 14
 
 [derived]
-pack = "128 // in0_d2"
-plane_rows = "ceil(in0_d3 / pack)"
-y_weights = "(2 * pack + 4 - (stride - 1) * (1 - pack % 2) * (pack + 2)) * cout"
-wr = "3 + 5 * y_weights"
-zero_row = "base(weights) + wr - 1"
-channels = "cout - 1"
-width = "in0_d3 - stride"
-last_x = "in0_d3 - 1"
-out_height = "(out0_d2 - 1) * stride"
-last_y = "in0_d2 - 1"
-full = "ds(128)"
-tail = "ds(out0_d1)"
+ib = "ceil(in0_d1 / 128)"
+ob = "ceil(out0_d1 / 128)"
+ipack = "1 + 7 * min(1, max(0, 17 - in0_d1)) + 24 * min(1, max(0, 5 - in0_d1))"
+iwidth = "ceil(in0_d3 / ipack) * ib"
+depthwise = "1 - min(1, max(ipack - 1, groups - cin, cin - groups, groups - cout, cout - groups))"
+tap_channels = "cin - depthwise * (cin - 1)"
+weight_rows = "1 + ob * 2 * (1 + kh * kw * tap_channels)"
+weight_steps = "halves(2 * tap_channels, 2 * kw * tap_channels)"
+image = "halves(in0_d2, in0_d3)"
+window = "halves(kh - 1, kw - 1)"
+input_steps = "halves(iwidth, stride * iwidth - ib * ((stride * out0_d3 - padding) // ipack - (-padding) // ipack))"
+output_ends = "halves(stride * (out0_d2 - 1) - padding, stride * (out0_d3 - 1) - padding)"
+full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
 
 [inputs.in0]
-shape = ["in0_d1", "plane_rows", 128]
+shape = ["in0_d2", "iwidth", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
 
 [abi]
 in0 = "CR2"
@@ -119,14 +123,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
-plane_rows = "CR9"
-y_weights = "CR10"
-channels = "CR11"
-width = "CR12"
-last_x = "CR13"
-out_height = "CR14"
-last_y = "CR15"
-zero_row = "LR10"
+image = "CR8"
+window = "CR9"
+input_steps = "CR10"
+weight_steps = "CR11"
+output_ends = "CR12"
 
 [cases.default]
