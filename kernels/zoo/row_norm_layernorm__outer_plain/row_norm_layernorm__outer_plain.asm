@@ -23,50 +23,52 @@
  ADD LR4 LR4 LR14 ; ACTIVATE.QUANTIZE identity {{ full if count == 128 else tail }} {{ iq }} {{ cr.out0 }} LR9 ;;
  INC LR9 1 ;;
 {% endmacro %}
-{% macro byte_pattern(reg, start, step) %}
- SET {{ reg }} CR0 ;;
- INC {{ reg }} {{ start + 3 * step }} ;;
+{% macro byte_pattern(lo, hi, step) %}
+ SET {{ lo }} CR0 ; SET {{ hi }} CR0 ;;
+ INC {{ lo }} {{ 3 * step }} ; INC {{ hi }} {{ 7 * step }} ;;
  {% for i in range(2, -1, -1) %}
-  {% for bit in range(8) %}ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endfor %}
-  {% if start + i * step %}INC {{ reg }} {{ start + i * step }} ;;{% endif %}
+  {% for bit in range(8) %}ADD {{ lo }} {{ lo }} {{ lo }} ; ADD {{ hi }} {{ hi }} {{ hi }} ;;{% endfor %}
+  {% if i %}INC {{ lo }} {{ i * step }} ; {% endif %}INC {{ hi }} {{ (i + 4) * step }} ;;
+ {% endfor %}
+{% endmacro %}
+{% macro pack_eight(last) %}
+ {% for c in range(8) %}
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD6 LRD4 0{% if c == 0 %} ; ADDBI LRD4 -7{% else %} ; ADDBI LRD4 1{% endif %}{% if c != 7 or not last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if c == 7 %} ; INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ tail }} {{ iq }} {{ cr.tmp }} LR10{% if not last %} ; BLT.S LR10 LR11 gather_pack{% endif %}{% endif %} ;;
  {% endfor %}
 {% endmacro %}
 {% macro tiled_gather() %}
  {# Pack 8 tokens x 8 channels per scratch row. In the second pass,
     scatter eight adjacent channels at once into each output-layout row. #}
  SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
- SET LR13 CR0 ;;
+ SET LR13 CR0 ; DEC LR9 1 ;;
 gather_tile_batch:
  SET LR14 {{ cr.geometry }}.L ;;
- {{ byte_pattern('LR6', 0, 1) }}
- {{ byte_pattern('LR7', 4, 1) }}
+ {{ byte_pattern('LR6', 'LR7', 1) }}
+ {{ byte_pattern('LR2', 'LR3', 1) }}
 gather_tile:
  SET LR1 LR8 ; SET LR10 CR0 ; SET LR11 CR0 ;;
- INC LR11 {{ chunks * 16 - 1 }} ;;
- {{ byte_pattern('LR4', 0, 8) }}
- {{ byte_pattern('LR5', 32, 8) }}
+  INC LR11 {{ chunks * 16 - 3 }} ; DEC LR10 1 ;;
+ {# Multiplying the byte pattern by eight cannot carry across bytes. #}
+ SET LR4 LR2 ; SET LR5 LR3 ;;
+ {% for bit in range(3) %}ADD LR4 LR4 LR4 ; ADD LR5 LR5 LR5 ;;{% endfor %}
+  ADDBI LRD4 7 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 gather_pack:
- LD.MULT R0 LR1 {{ cr.in0 }} ;;
- {% for c in range(8) %}
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD6 LRD4 0 ; INC LR1 1{% if not loop.first %} ; ADDBI LRD4 1{% endif %}{% if not loop.last %} ; LD.MULT R0 LR1 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ tail }} {{ iq }} {{ cr.tmp }} LR10{% endif %} ;;
- {% endfor %}
- INC LR10 1 ; ADDBI LRD4 -7 ; BLT.S LR10 LR11 gather_pack ;;
- {{ byte_pattern('LR2', 0, 1) }}
- {{ byte_pattern('LR3', 4, 1) }}
- SET LR4 LR2 ; SET LR5 LR3 ; SET LR1 CR0 ;;
+  {{ pack_eight(false) }}
+  {{ pack_eight(true) }}
+  INC LR11 2 ;;
+   SET LR4 LR2 ; SET LR5 LR3 ; SET LR1 CR0 ;;
+  ADDBI LRD4 120 ;;
  INC LR1 7 ;;
 gather_unpack_token:
- SET LR10 CR0 ;;
+  SET LR10 CR0 ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
 gather_unpack_chunk:
- LD.MULT R0 LR10 {{ cr.tmp }} ;;
  {% for c in range(16) %}
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 0{% if not loop.first %} ; ADDBI LRD4 8{% endif %}{% if not loop.last %} ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR9{% endif %} ;;
+  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD2 LRD4 0 ; ADDBI LRD4 {{ -120 if loop.first else 8 }} ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.tmp }}{% if loop.first %} ; INC LR9 1{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR9 ; BLT.S LR10 LR11 gather_unpack_chunk{% endif %} ;;
  {% endfor %}
- INC LR9 1 ; INC LR10 1 ; ADDBI LRD4 -120 ; BLT.S LR10 LR11 gather_unpack_chunk ;;
  DEC LR14 1 ;;
  BEQ LR14 CR0 gather_tile_next_batch ;;
  ADDBI LRD2 8 ; DEC LR1 1 ; BLT.S CR0 LR1 gather_unpack_token ;;
- ADDBI LRD6 8 ; B gather_tile ;;
+ ADDBI LRD6 8 ; ADDBI LRD2 -64 ; B gather_tile ;;
 gather_tile_next_batch:
  ADD LR8 LR8 LR15 ; INC LR13 1 ;;
  BLT.S LR13 {{ cr.geometry }}.H gather_tile_batch ;;
