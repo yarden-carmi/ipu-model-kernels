@@ -7,7 +7,14 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
+
 [layout.in1]
+lanes = 2
+rows = [0, 1]
+[view.in1]
+kind = "other"
+
+[layout.out0]
 lanes = 2
 rows = [0, 1]
 
@@ -17,8 +24,3 @@ format = "e4"
 format = "e4"
 [format.out0]
 format = "e6"
-[view.in1]
-kind = "other"
-[layout.out0]
-lanes = 2
-rows = [0, 1]

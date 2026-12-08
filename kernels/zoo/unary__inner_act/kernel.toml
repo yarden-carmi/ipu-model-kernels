@@ -88,7 +88,7 @@ default = 512
 
 [derived]
 chunks = "ceil(out0_d2 / 128)"
-rows = "out0_d1 * chunks"
+penultimate = "(out0_d1 - 2) * chunks"
 full = "ds(128) + 65536 * ds(128, 1, 1, 1)"
 tail = "ds(1 + (out0_d2 - 1) % 128)"
 big = "1048576 + 65536 + 251 * 256"
@@ -118,7 +118,7 @@ lut_reciprocal = "CR8"
 recip = "CR9"
 full = "CR10"
 tail = "CR11"
-rows = "LR6"
+penultimate = "LR6"
 big = "CR12"
 neg_one = "CR13"
 mask_scale = "CR14"
