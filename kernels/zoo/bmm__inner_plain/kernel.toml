@@ -43,4 +43,5 @@ b = "CR10"
 m = "CR11"
 n = "CR12"
 k = "CR13"
+qf_in1 = "CR14"
 [cases.default]
