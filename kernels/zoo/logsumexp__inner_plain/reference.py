@@ -47,29 +47,19 @@ def _sub(module, prefix):
 
 
 # the replacement's recorded code (§4.6), the operation of op0
-import torch
 def forward(module, x0):
-    _, rows, cols = x0.shape
-    block = 32
-    full = rows // block
-    groups = []
-    if full:
-        groups.append(x0[:, :full*block].reshape(1, full, block, cols))
-    if rows % block:
-        groups.append(x0[:, full*block:].unsqueeze(1))
-    maxima, masses = [], []
-    for g in groups:
-        m = g.amax(dim=2)
-        shift = torch.where(m.isinf(), 0., m)
-        maxima.append(m)
-        masses.append((g - shift.unsqueeze(2)).exp().sum(dim=2))
-    m = torch.cat(maxima, dim=1)
-    s = torch.cat(masses, dim=1)
-    M = m.amax(dim=1, keepdim=True)
-    safe = torch.where(M.isinf(), 0., M)
-    d = torch.where(M.isinf(), 0., m - safe)
-    out = safe + (s * d.exp()).sum(dim=1, keepdim=True).log()
-    return torch.where(M.isinf(), M, out).squeeze(1)
+    import torch
+    import torch.nn.functional as F
+    cols = x0.shape[-1]
+    x = x0.reshape(-1, cols)
+    t = F.pad(x, (0, 0, 0, (-x.shape[0]) % 64), value=float('-inf')).reshape(-1, 64, cols)
+    m = t.amax(dim=1)
+    s = torch.exp(t - torch.where(torch.isfinite(m), m, 0.)[:, None, :]).sum(dim=1)
+    M = m.amax(dim=0, keepdim=True)
+    f = torch.isfinite(M)
+    d = torch.where(f, m, 0.) - torch.where(f, M, 0.)
+    total = (torch.where(f, s, 0.) * torch.exp(d)).sum(dim=0, keepdim=True)
+    return torch.where(f, M + total.log(), M)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
