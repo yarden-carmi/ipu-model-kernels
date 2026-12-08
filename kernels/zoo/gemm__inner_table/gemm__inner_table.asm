@@ -33,9 +33,12 @@ chunk_{{ label }}_full:
     DEC LR10 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
+{% if i < 4 %}
     INC LR0 1 ;;
-{% endfor %}
+{% else %}
     SET LR0 CR0 ; SET LR12 {{ cr.pixels }} ;;
+{% endif %}
+{% endfor %}
 pixel:
     SET LR5 CR0 ; SET LR11 CR0 ; SET LR7 {{ cr.tiles }} ;;
     DEC LR5 1 ;;
