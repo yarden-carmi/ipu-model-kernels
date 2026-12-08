@@ -15,7 +15,12 @@ default = 784
 [params.in0_d2]
 type = "int"
 min = 1
-default = 512
+default = 28
+
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
 
 [derived]
 rows = "numel // in0_d2 * ((in0_d2 + 127) // 128)"
