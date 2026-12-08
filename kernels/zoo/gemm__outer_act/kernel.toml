@@ -14,7 +14,6 @@ default = true
 type = "int"
 min = 1
 max = 65536
-multiple_of = 128
 default = 384
 [params.m]
 type = "int"
@@ -57,25 +56,38 @@ min = 1
 max = 65536
 default = 384
 
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
 [derived]
-pitch = "ceil(in0_d1 / 128)"
+pitch = "ceil(k / 128)"
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "k / 128 - 1"
-wrows = "k / 128 + 1"
-batch = "in0_d2 * pitch"
+tiles = "ceil(n / 128)"
+pixels = "in0_d0 * in0_d2 * in0_d3"
+wrows = "2 * k + 2"
+rem = "(k - 1) % 128 - 1"
+full_tiles = "(n - 1) // 128 - 1"
+dot_mode = "min(1, max(0, k - 128)) * (1 - min(1, m - 1))"
+dot_start = "tiles * wrows - 1"
+tail_count = "(n - 1) % 128 - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["pixels * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["1 + n * wrows", 128]
+shape = ["tiles * wrows + dot_mode * 2 * n * pitch", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * pitch", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -86,12 +98,13 @@ qf_out0 = "CR6"
 pitch = "CR7"
 full = "CR8"
 tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-batch = "CR13"
+tiles = "CR10"
+pixels = "CR11"
+rem = "CR12"
+full_tiles = "CR13"
 wrows = "CR14"
-d0m1 = "CR15"
+dot_start = "CR15"
+tail_count = "LR14"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
