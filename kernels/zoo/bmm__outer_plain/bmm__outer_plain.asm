@@ -13,10 +13,15 @@ tile:
 {% if k <= 32 %}
     DEC LR11 1 ;;
 {% for i in range(k) %}
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; INC LR11 1{% if not loop.last %} ; ADD LR8 LR8 {{ cr.tiles }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3{% endif %} ;;
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; INC LR11 1{% if not loop.last %} ; ADD LR8 LR8 {{ cr.ahead }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3{% endif %} ;;
 {% endfor %}
+{% elif k <= 128 %}
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ;;
+inner_short:
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ; INC LR11 1 ;;
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ; BNE LR10 CR1 inner_short ;;
 {% else %}
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR10 1 ;;
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ;;
     BEQ LR10 CR0 store ;;
 inner:
     INC.MODP2 LR11 CR1 7 ;;
@@ -24,15 +29,15 @@ inner:
     INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
 loaded:
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;
+    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;
 {% endif %}
 store:
     INC LR7 1 ;;
     BLT.S LR7 {{ cr.tiles }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; ADD LR5 LR5 LR13 ; DEC LR6 1 ; BNE LR6 CR1 column ;;
-    ADD LR0 LR0 {{ cr.ahead }} ; ADD LR1 LR1 {{ cr.head_stride }} ; DEC LR4 1 ; BNE LR4 CR1 head ;;
-    ADD LR1 LR1 LR15 ;;
+    ADD LR0 LR0 {{ cr.tiles }} ; ADD LR1 LR1 {{ cr.head_stride }} ; DEC LR4 1 ; BNE LR4 CR1 head ;;
+    ADD LR0 LR0 LR12 ; ADD LR1 LR1 LR15 ;;
     BNE LR1 {{ cr.all_group_rows }} group ;;
     HALT ;;
 full:
