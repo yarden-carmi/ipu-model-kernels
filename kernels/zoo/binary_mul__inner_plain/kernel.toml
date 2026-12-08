@@ -16,9 +16,6 @@ type = "int"
 min = 0
 max = 1
 default = 0
-[params.reciprocal]
-type = "bool"
-default = true
 [params.op]
 type = "str"
 choices = ["mul"]
