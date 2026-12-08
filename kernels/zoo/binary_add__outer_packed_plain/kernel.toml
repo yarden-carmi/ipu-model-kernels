@@ -73,9 +73,9 @@ max = 16384
 default = 256
 
 [derived]
-rows = "out0_d2 * (out0_d1 // 64) * ceil(out0_d0 * 64 / 128)"
+rows = "out0_d0 * out0_d2 * (out0_d1 // 128)"
 penultimate = "rows - 2"
-active = "ds(min(out0_d0 * 64, 128))"
+active = "ds(128)"
 
 [inputs.in0]
 shape = ["rows", 128]
