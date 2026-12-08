@@ -1,75 +1,90 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
+max = 65536
+default = 128
+[params.m]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 
 [derived]
-precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
-tiles = "ceil(out0_d2 / 128) - precise"
-rows = "out0_d0 * out0_d1 - precise"
-split = "(1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)) + precise * ceil(in0_d2 / 128)"
-chunks = "ceil(in0_d2 / 128) - precise"
-end = "(k - 1) % 128 - precise"
+block_size = "1"
+reduction = "ceil(k / block_size) - 1"
+channels = "n"
+width = "in0_d2"
+batches = "in0_d0"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-width = "128"
-full_end = "127 - precise"
+tail_lanes = "out0_d3"
+tail = "ds(tail_lanes)"
+odd_tail = "ds(0)"
+group_tail = "ds((9 * out0_d3 - 1) % 128 + 1)"
+wrows = "reduction + 2"
+batch = "in0_d1 * width"
+channel_step = "1"
+channels_in = "in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]
+shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["(tiles + precise) * (k + 1) * (1 + precise)", 128]
+shape = ["n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["(rows + precise) * (tiles + precise)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 
 [abi]
 in0 = "CR2"
@@ -77,21 +92,16 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+reduction = "CR7"
 full = "CR8"
 tail = "CR9"
-chunks = "CR10"
-end = "CR11"
-width = "CR12"
-full_end = "CR13"
-rows = "CR14"
-split = "CR15"
+width = "CR10"
+channels = "CR11"
+batch = "LR14"
+batches = "CR15"
+channel_step = "CR13"
+odd_tail = "CR14"
+group_tail = "CR12"
+channels_in = "LR9"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
