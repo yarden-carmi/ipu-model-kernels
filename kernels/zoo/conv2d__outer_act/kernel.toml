@@ -1,137 +1,174 @@
 [kernel]
-op = "conv2d_builtin"
+op = "conv2d__binary_add_none_builtin"
 formats = ["e1", "e2"]
 
+[params.s0_bias]
+type = "bool"
+default = true
+[params.s0_cin]
+type = "int"
+min = 1
+max = 256
+default = 128
+[params.s0_cout]
+type = "int"
+min = 1
+max = 512
+default = 256
+[params.s0_groups]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_h]
+type = "int"
+min = 1
+max = 56
+default = 28
+[params.s0_w]
+type = "int"
+min = 1
+max = 56
+default = 28
+[params.s0_kh]
+type = "int"
+min = 1
+max = 3
+default = 1
+[params.s0_kw]
+type = "int"
+min = 1
+max = 3
+default = 1
+[params.s0_padding]
+type = "int"
+min = 0
+max = 1
+default = 0
+[params.s0_stride]
+type = "int"
+min = 1
+max = 2
+default = 2
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 200704
+default = 50176
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
-[params.bias]
-type = "bool"
-choices = [true]
-default = true
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
-[params.cin]
-type = "int"
-min = 1
-max = 512
-default = 64
-[params.cout]
-type = "int"
-min = 1
-max = 128
-default = 32
-[params.kh]
-type = "int"
-choices = [3, 7]
-default = 3
-[params.kw]
-type = "int"
-choices = [3, 7]
-default = 3
-[params.padding]
-type = "int"
-choices = [1, 3]
-default = 1
-[params.stride]
-type = "int"
-choices = [1, 2]
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 512
-default = 64
-[params.w]
-type = "int"
-min = 1
-max = 256
-default = 64
+
 [params.in0_d0]
 type = "int"
-choices = [1]
-default = 1
-[params.out0_d0]
-type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 64
-[params.out0_d1]
-type = "int"
-min = 1
-max = 128
-default = 32
+max = 256
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 512
-default = 64
+max = 56
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 256
-default = 64
+max = 56
+default = 28
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 512
+default = 256
+[params.in1_d2]
+type = "int"
+min = 1
+max = 56
+default = 14
+[params.in1_d3]
+type = "int"
+min = 1
+max = 56
+default = 14
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+max = 56
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 64
+max = 56
+default = 14
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-input_tiles = "in0_d3 * chunks"
-input_rows = "cin * input_tiles"
-last_channel = "(cin - 1) * input_tiles"
-tap_rows = "3 * kh"
-weight_rows = "ceil(cout / 128) * (3 + tap_rows * kw * cin) + 2"
+chunks = "ceil(in0_d1 / 128)"
 full = "ds(128)"
-tail = "ds(min(128, out0_d3))"
-structures = "full + 65536 * tail"
-width = "in0_d3 + 65536 * ds(1)"
+pack = "128 // out0_d3"
+width = "ds(pack * out0_d3)"
+tail = "ds(((out0_d2 - 1) % pack + 1) * out0_d3)"
 height = "in0_d2"
-end_x = "(out0_d3 - 1) * stride"
-x_config = "end_x + 65536 * 296"
-end_y = "(out0_d2 - 1) * stride"
-skip_x = "tap_rows * cin"
+yend = "(out0_d2 - 1) * s0_stride"
+channels = "out0_d1 - 1"
 
 [inputs.in0]
-shape = ["input_rows", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / pack)", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["out0_d1", "2 * (1 + s0_kh * s0_kw * chunks)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["cout * out0_d2 * ceil(out0_d3 / 128)", 128]
-
-[scratch.pixels]
-shape = ["2 * (end_x + 1)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / pack)", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
+in1 = "CR3"
 weights = "CR4"
-width = "CR5"
-height = "CR6"
-qf_in0 = "CR7"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
 qf_out0 = "CR8"
-structures = "CR9"
-pixels = "CR10"
-input_tiles = "CR11"
-last_channel = "CR12"
-x_config = "CR13"
-end_y = "CR14"
-skip_x = "CR15"
+full = "CR9"
+width = "CR10"
+height = "CR11"
+yend = "CR12"
+channels = "CR13"
+tail = "CR14"
 
 [cases.default]
