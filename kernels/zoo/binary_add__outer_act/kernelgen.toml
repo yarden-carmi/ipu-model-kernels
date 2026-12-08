@@ -8,7 +8,6 @@ rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.in1]
-# Match in0 so the add can stream aligned rows without lane rearrangement.
 lanes = 1
 rows = [0, 2, 3]
 [view.in1]
