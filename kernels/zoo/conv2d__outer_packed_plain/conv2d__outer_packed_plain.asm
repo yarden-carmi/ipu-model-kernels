@@ -3,10 +3,15 @@
 {% set ds = cr.full ~ '.L' %}
 {% set pack = [1, 128 // in0_d2] | max %}
 {# The low-weight multiply consumes the old R0 while loading the next channel. #}
-{% macro channel(loop='') %}
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop %}; ADD LR12 LR12 {{ cr.channel_step }}{% endif %} ;;
+{% macro channel(loop='', short=false, advance=false) %}
+{% if short %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop or advance %}; ADD LR12 LR12 {{ cr.channel_step }}{% endif %} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 2 {% if loop or advance %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} {% if loop %}; INC LR14 3 ; BLT.S LR14 LR15 {{ loop }}{% endif %} ;;
+{% else %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop or advance %}; ADD LR12 LR12 {{ cr.channel_step }}{% endif %} ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 {% if loop %}; LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR14 1 ; BLT.S LR14 {{ cr.channel_counts }}.H {{ loop }}{% endif %} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 {% if loop or advance %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} {% if loop %}; INC LR14 1 ; BLT.S LR14 {{ cr.channel_counts }}.H {{ loop }}{% endif %} ;;
+{% endif %}
 {% endmacro %}
 {% macro tap(y, x) %}
 {% set tag = y ~ '_' ~ x %}
@@ -21,12 +26,25 @@ remainder_{{ tag }}:
     INC LR13 {{ in0_d2 }} ; DEC LR10 1 ; B remainder_{{ tag }} ;;
 channels_{{ tag }}:
     LD.MULT R0 LR12 {{ cr.in0 }} ; SET LR14 CR0 ;;
+{% if kh == 1 and kw == 1 and in0_d1 >= 6 %}
+channel_loop_{{ tag }}:
+    {{ channel(advance=true) }}
+    {{ channel(advance=true) }}
+    {{ channel('channel_loop_' ~ tag, short=true) }}
+    {{ channel(advance=true) }}
+    {{ channel(advance=true) }}
+    {{ channel(short=true, advance=(in0_d1 % 3 > 0)) }}
+{% for i in range(in0_d1 % 3) %}
+    {{ channel(advance=(i + 1 < in0_d1 % 3)) }}
+{% endfor %}
+{% else %}
 {% if in0_d1 > 1 %}
 channel_loop_{{ tag }}:
     {{ channel('channel_loop_' ~ tag) }}
 {% endif %}
     {# Peel the final channel so the prefetch never crosses the input boundary. #}
     {{ channel() }}
+{% endif %}
     B end_{{ tag }} ;;
 skip_{{ tag }}:
     ADD LR5 LR5 {{ cr.channel_counts }}.L ;;
@@ -46,6 +64,10 @@ end_y_{{ y }}:
 {% if y + 1 < kh %}    INC LR8 1 ;;{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+{% if kh == 1 and kw == 1 and in0_d1 >= 6 %}
+    SET LR15 {{ cr.channel_counts }}.H ;;
+    DEC LR15 {{ 4 + in0_d1 % 3 }} ;;
+{% endif %}
 {% if padding %}    DEC LR1 {{ padding }} ;;{% endif %}
 oy:
     SET LR2 CR0 ;;
