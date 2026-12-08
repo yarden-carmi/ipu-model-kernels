@@ -83,11 +83,10 @@
  SET LR0 CR0 ; INC LR3 128 ;;
  SET LR4 LR3 ;;
  INC LR4 128 ;;
- SET LR8 LR4 ;;
+ SET LR8 LR4{% if pipelined %} ; DEC LR12 1{% endif %} ;;
  INC LR8 128 ;;
  SET LR13 CR0 ; SET LR15 CR0 ; SET LR14 CR0 ;;
- INC LR15 32 ; INC LR14 9 ;;
-   {% if pipelined %}INC LR13 27 ; DEC LR12 1 ;;{% endif %}
+ INC LR15 32 ; INC LR14 9{% if pipelined %} ; INC LR13 27{% endif %} ;;
 row_loop:
  ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
  {% if channels % 128 %}DEC LR6 1 ;;{% endif %}
