@@ -1,105 +1,38 @@
-{% if m == 257 and k == 384 %}
-{# LR8:LR9 is the merge cursor (physical row, logical lane minus one).
-   Restart each output tile from that cursor and skip physical padding. #}
-{% macro load_weight(slot) -%}
-LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1
-{%- endmacro %}
-{% macro mac(slot, scalar, first=false) -%}
-MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro dot(scalar, first=false) %}
-{# The first plane is already loaded. Each MAC loads the following plane;
-   the last MAC may overwrite its own slot because MULT reads before LOAD. #}
-{% for p in range(3) %}
-    {{ mac('LR1' if p % 2 else 'LR0', scalar, first and p == 0) }} ; {{ load_weight('LR1' if p == 0 else 'LR0') }}{% if not first and p == 0 %} ; INC LR3 1 ; DEC LR7 1{% elif not first and p == 2 %} ; BNE LR3 LR11 lane{% endif %} ;;
-{% endfor %}
-{% endmacro %}
+{# One accumulator row per channel/tile. Keep each weight block resident
+   while traversing the tile in physical output lane order (token, batch). #}
 {% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR4 LR9 ; DEC LR5 1 ; BNE LR5 CR1 tile ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 {{ cr.slot }} ; SET LR5 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 {{ cr.rows }} ;;
-    DEC LR9 1 ;;
-row:
-    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
-    DEC LR4 1 ;;
-    {{ load_weight('LR0') }} ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    DEC LR1 1 ; SET LR2 {{ cr.n }} ;;
+channel:
+    SET LR4 CR0 ; SET LR5 {{ cr.tiles }} ;;
 tile:
-    SET LR2 LR8 ; SET LR3 LR9 ; SET LR7 {{ cr.k }} ;;
-    {{ dot('CR1', true) }}
-load_input:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR11 LR3 LR7 ;;
-    BLT.S LR11 {{ cr.last_lane }} lane ;;
-    SET LR11 {{ cr.last_lane }} ;;
-lane:
-    {{ dot('LR3') }}
-    BEQ LR3 {{ cr.last_lane }} next_input ;;
-    B store_tile ;;
-next_input:
-    INC LR2 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ; BNE LR7 CR0 load_input ;;
-store_tile:
-    DEC LR6 1 ;;
-    BEQ LR6 CR0 last_tile ;;
+    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; SET LR7 LR3 ; SET LR6 LR4 ; SET LR8 {{ cr.blocks }} ;;
+    MULT.RC.VE LR0 {% if bias %}CR1{% else %}CR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+block:
+    INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ; SET LR9 LR6 ; SET LR11 CR0 ;;
+    SET LR10 {{ cr.tokens }} ; DEC LR11 1 ; BNE LR5 CR1 token ;;
+    SET LR10 LR15 ;;
+token:
+{% if out0_d0 <= 32 %}
+    SET LR13 LR9 ;;
+    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ;;
+{% for b in range(out0_d0) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.dot_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.dot_ds }}.L ; INC LR11 1 {% if not loop.last %}; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ; ADD LR13 LR13 LR14 {% endif %};;
+{% endfor %}
+{% else %}
+    SET LR13 LR9 ; SET LR12 {{ cr.out0_d0 }} ;;
+batch:
+    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.dot_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.dot_ds }}.L ; INC LR11 1 ; ADD LR13 LR13 LR14 ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+{% endif %}
+    ADD LR9 LR9 {{ cr.blocks }} ; DEC LR10 1 ; BNE LR10 CR1 token ;;
+    INC LR6 1 ; DEC LR8 1 ; BNE LR8 CR1 block ;;
+    SUB LR9 LR9 {{ cr.blocks }} ; BEQ LR5 CR1 tail ;;
+    INC LR9 1 ;;
     {{ store(cr.full) }}
-    INC LR5 1 ; B tile ;;
-last_tile:
+tail:
     {{ store(cr.tail) }}
-    INC LR5 1 ; SET LR8 LR2 ; SET LR9 LR3 ;;
-    DEC LR10 1 ;;
-    BNE LR10 CR0 row ;;
+    ADD LR3 LR7 CR1 ; DEC LR2 1 ; BNE LR2 CR1 channel ;;
     HALT ;;
-{% else %}
-{% set fast = k % in0_d3 == 0 and in0_d3 in [32, 64] %}
-{% macro load_weight() %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1
-{%- endmacro %}
-{% macro store(ds, end_row=false) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% if end_row and fast %} ; SET LR8 LR2 ; DEC LR10 1{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    DEC LR5 1 ; SET LR10 {{ cr.rows }} ; SET LR11 CR0 ;;
-row:
-    SET LR4 {{ cr.minusone }} ; SET LR6 {{ cr.tiles }} ;;
-    {{ load_weight() }} ;;
-tile:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; {% if fast %}SET LR7 {{ cr.k }}{% else %}SET LR3 LR11{% endif %} ;;
-{% if not fast %}
-    SET LR7 {{ cr.k }} ;;
-{% endif %}
-chunk:
-{% if fast %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 {{ cr.minusone }} ;;
-{% else %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR3 1 ;;
-{% endif %}
-{% if fast %}
-{% macro fastmac(i) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_weight() }} ; INC LR3 1 {% if i == in0_d3 - 3 %}; SUB LR7 LR7 {{ cr.in0_d3 }}{% elif i == in0_d3 - 2 %}; INC LR2 1{% elif i == in0_d3 - 1 %}; BNE LR7 CR0 chunk{% endif %} ;;
-{% endmacro %}
-{% for i in range(in0_d3 // 2) %}{{ fastmac(i * 2) }}{{ fastmac(i * 2 + 1) }}{% endfor %}
-{% else %}
-lane:
-{% if k % in0_d3 == 0 and in0_d3 % 2 == 0 %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_weight() }} ; INC LR3 1 ;;
-{% endif %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_weight() }} ; INC LR3 1 {% if k % in0_d3 == 0 %}; BNE LR3 {{ cr.last_lane }} lane{% else %}; DEC LR7 1 ; BEQ LR3 {{ cr.last_lane }} advance{% endif %} ;;
-{% if k % in0_d3 != 0 %}
-    BNE LR7 CR0 lane ;;
-    INC LR3 1 ; B finish ;;
-advance:
-{% endif %}
-    INC LR2 1 ; SET LR3 CR0 {% if k % in0_d3 == 0 %}; SUB LR7 LR7 {{ cr.in0_d3 }}{% endif %} ;;
-    BNE LR7 CR0 chunk ;;
-{% endif %}
-finish:
-    DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
-last_tile:
-    {{ store(cr.tail, true) }}
-{% if not fast %}
-    SET LR8 LR2 ; SET LR11 LR3 ; DEC LR10 1 ;;
-{% endif %}
-    BNE LR10 CR0 row ;;
-    HALT ;;
-{% endif %}
