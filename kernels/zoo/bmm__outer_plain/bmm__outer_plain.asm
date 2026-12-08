@@ -1,4 +1,5 @@
-{# A has rows along lanes; B has columns along lanes. #}
+{# A has rows along lanes; B has columns along lanes.  Keeping output rows
+   in the same lane order avoids a transpose after the reduction. #}
 {% macro mac(first) %}
     MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {% endmacro %}
