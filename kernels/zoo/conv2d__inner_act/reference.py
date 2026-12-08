@@ -53,27 +53,44 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
+def _old_fold(module, **params):
     """Build scalar coefficient panels and masks for the packed spatial taps."""
+    if params['kh'] == 7:
+        scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        w = (module.op0_weight.detach().double().transpose(2, 3) * scale[:, None, None, None]).flatten(1).repeat_interleave(2, dim=1)
+        panels = torch.nn.functional.pad(w, (0, -w.shape[1] % 128)).reshape(w.shape[0], -1, 128)
+        bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None, None].expand(-1, 1, 128)
+        def split(rows, residuals=2, bits=5):
+            parts = []
+            for _ in range(residuals):
+                _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+                step = torch.exp2(e.double() - bits)
+                part = (rows / step).round().clamp(-(1 << bits), 1 << bits) * step
+                parts.append(part)
+                rows = rows - part
+            return torch.stack((*parts, rows), dim=2).flatten(1, 2)
+        masks = [torch.zeros(128)]
+        for chunk in range(2):
+            y = torch.arange(128) + chunk * 128
+            for delta in range(-3, 4):
+                masks.append(((y < params['in0_d2']) & (y + delta >= 0) & (y + delta < params['in0_d2'])).float())
+        short = params['cin'] <= 64 or (params['cin'] <= 128 and params['stride'] == 2)
+        coefficients = split(panels, 1, 6) if short else split(panels)
+        return {'weights': torch.cat((split(bias), coefficients), dim=1).reshape(-1, 128), 'masks': torch.stack(masks)}
     width, height = params['in0_d3'], params['in0_d2']
-    pack = max(1, 128 // width)
-    if height % pack:
-        pack = 1
+    pack = 1
     chunks = (width + 127) // 128
     dense = pack > 1 and pack * width == 128
-    scale = module.op1_weight.detach().double() / (module.op1_running_var.detach().double() + 1e-5).sqrt()
-    w = module.op0_weight.detach().double() * scale[:, None, None, None]
-    folded_bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    w = module.op0_weight.detach().double().transpose(2, 3) * scale[:, None, None, None]
     indices = []
     masks = [w.new_zeros(128)]
     lanes = torch.arange(128)
@@ -102,45 +119,56 @@ def fold(module, **params):
     taps = w.flatten(2)[:, :, indices].flatten(1)
     panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128))
     panels = panels.reshape(w.shape[0], -1, 128)
-    bias = folded_bias[:, None, None].expand(-1, 1, 128)
+    bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)[:, None, None].expand(-1, 1, 128)
 
-    def split(rows):
+    def split(rows, residuals=2, bits=5):
         parts = []
-        for _ in range(1):
+        for _ in range(residuals):
             _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(e.double() - 5)
-            part = (rows / step).round().clamp(-32, 32) * step
+            step = torch.exp2(e.double() - bits)
+            part = (rows / step).round().clamp(-(1 << bits), 1 << bits) * step
             parts.append(part)
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    weights = torch.cat((split(bias), panels if dense else split(panels)), dim=1)
+    # Short reductions need fewer residuals. Use the finer leading grid
+    # so the second row starts with a smaller quantization residual.
+    short = params['cin'] <= 64 or (params['cin'] <= 128 and params['stride'] == 2)
+    if short:
+        coefficients = split(panels, 1, 6)
+    elif params['stride'] == 1:
+        coefficients = torch.cat((split(panels[:, :2], 1, 6), split(panels[:, 2:])), dim=1)
+    else:
+        coefficients = split(panels)
+    weights = torch.cat((split(bias), panels if dense else coefficients), dim=1)
     return {'weights': weights.reshape(-1, 128), 'masks': torch.stack(masks)}
 
 
 def fold(module, **params):
-    import numpy as np
-    weight = module.op0_weight.double()
-    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    weight = (weight * scale[:, None, None, None]).numpy()
-    channels = weight.shape[0]
-    width = params['out0_d3']
-    rows = np.zeros((channels, 10, 128))
-    rows[:, 0, :width] = bias.numpy()[:, None]
-    for y in range(3):
-        for x in range(3):
-            positions = np.arange(width) * params['stride'] + x - 1
-            rows[:, 1 + 3*y + x, :width] = weight[:, 0, y, x, None] * ((positions >= 0) & (positions < params['w']))
-    exponent = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-    step = np.exp2(exponent.astype(float) - 5)
-    high = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5), 63) * step
-    residual = rows - high
-    exponent = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
-    step = np.exp2(exponent.astype(float) - 5)
-    mid = np.sign(residual) * np.minimum(np.floor(np.abs(residual) / step + 0.5), 63) * step
-    pack = max(1, 128 // width)
-    masks = np.zeros((pack + 1, 128))
-    for p in range(pack):
-        masks[p, p*width:(p+1)*width] = 1
-    return {'weights': torch.from_numpy(np.stack((high, mid, residual-mid), axis=2).reshape(-1, 128)), 'masks': torch.from_numpy(masks)}
+    """Fold batch norm and lay out one output-channel vector per tap."""
+    if hasattr(module, 'weight'):
+        weight = module.weight.detach().double()
+        bias = module.bias.detach().double()
+    else:
+        scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        weight = module.op0_weight.detach().double() * scale[:, None, None, None]
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    cout = weight.shape[0]
+    pad = (-cout) % 128
+    weight = torch.nn.functional.pad(weight.permute(3, 2, 1, 0), (0, pad))
+    weight = weight.reshape(-1, (cout + 127) // 128, 128).transpose(0, 1)
+    bias = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
+
+    def split(rows, bits):
+        components = []
+        for n in bits:
+            _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+            step = torch.exp2(exponent.double() - n)
+            part = (rows / step).round() * step
+            components.append(part)
+            rows = rows - part
+        return torch.stack((*components, rows), dim=2).flatten(1, 2)
+
+    coefficients = split(weight, (6, 6))
+    rows = torch.cat((split(bias, (5, 5)), coefficients), dim=1).reshape(-1, 128)
+    return {'weights': torch.nn.functional.pad(rows, (0, 0, 1, 1))}
