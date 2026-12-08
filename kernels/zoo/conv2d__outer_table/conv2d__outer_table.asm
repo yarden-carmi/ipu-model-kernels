@@ -9,7 +9,7 @@
 {% set in0_d2, in0_d3 = h, w %}
 {% set out0_d2 = 1 if rank3 else out0_d2 %}
 {% set padding_y = 0 if rank3 else padding %}
-{% set hybrid = groups == 1 and cin == 192 and w == 32 and cout <= 128 %}
+{% set hybrid = not rank3 and groups == 1 and cin == 192 and w == 32 and cout <= 128 %}
     SET LR11 CR0 ;; DEC LR11 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR11 ; INC LR11 1 ;;
@@ -238,6 +238,7 @@ dw_next_row:
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     {% if hybrid %}SET LR13 CR0 ; SET LR15 {{ cr.offsets }} ;; INC LR13 {{ 63 - tail_single }} ; LD.MULT R1 LR15 {{ cr.weights }} ;;{% endif %}
+    {% if not hybrid %}SET LR15 {{ cr.offsets }} ;; LD.MULT R1 LR15 {{ cr.weights }} ;;{% endif %}
     {% if same %}SET LR15 CR0 ;; INC LR15 128 ; SET LR14 {{ cr.v9 }} ;; {{ offset('LR14', -padding - 1) }}SET LR10 LR14 ;;{% endif %}
     SET LR12 CR0 ;;
     {{ offset('LR2', -padding_y) }}
@@ -263,8 +264,8 @@ out_x:
      {% set residual = hybrid and ky == kh // 2 %}
      {% if (not hybrid and ky < padding_y) or (hybrid and loop.first and ky < padding) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
      {% if (not hybrid and (out0_d2 - 1) * stride + ky - padding_y >= in0_d2) or (hybrid and loop.first and (out0_d2 - 1) * stride + ky - padding >= in0_d2) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
-     {% if not hybrid or kx < padding %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
-     {% if not hybrid or (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
+     {% if kx < padding %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
+     {% if (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
 {% if depthwise %}
     {{ offset('LR9', b) }}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
@@ -321,11 +322,7 @@ row_end_{{b}}_{{ky}}:
     {% if hybrid %}INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
     {% else %}INC LR6 1 ; ADD LR4 LR4 LR13 ;;{% endif %}
 {% endfor %}
-     {% if not hybrid %}SET LR15 {{ cr.offsets }} ;;
-    LD.MULT R1 LR15 {{ cr.weights }} ;;
-    SET LR15 CR0 ;;
-     INC LR15 128 ;;
-     {% elif not same %}SET LR15 CR0 ;; INC LR15 128 ;;{% endif %}
+     {% if not same %}SET LR15 CR0 ;; INC LR15 128 ;;{% endif %}
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
     ACTIVATE.QUANTIZE generic {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;

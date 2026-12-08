@@ -70,7 +70,8 @@ def fold(module, **params):
         if conv_bias is not None and params['bias']:
             bias += conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    if weight.ndim == 3:
+    rank3 = weight.ndim == 3
+    if rank3:
         weight = weight.unsqueeze(-2)
     cout, cin, kh, kw = weight.shape
     groups = params['groups']
@@ -103,7 +104,7 @@ def fold(module, **params):
             parts.extend((high[start:start+1], rows[start:start+1]-high[start:start+1], rows[start+1:start+count]))
         return {'weights': torch.cat((*parts, rows.new_zeros((1,128)), rows.new_full((1,128), -3.96875)))}
     result = torch.stack((high, rows-high), dim=1).reshape(-1,128)
-    if groups == 1 and cin == 192 and params['w'] == 32 and cout <= 128:
+    if not rank3 and groups == 1 and cin == 192 and params['w'] == 32 and cout <= 128:
         parts = []
         for block in range(blocks):
             start = block * (1 + kh * kw * cin)
