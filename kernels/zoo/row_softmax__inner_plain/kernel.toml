@@ -6,62 +6,69 @@ formats = ["e2"]
 type = "int"
 min = 1
 max = 4096
-default = 50
+default = 256
 [params.rows]
 type = "int"
 min = 1
-default = 600
+default = 3072
 [params.in0_d0]
 type = "int"
+min = 1
 default = 1
 [params.in0_d1]
 type = "int"
+min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-default = 50
+min = 1
+default = 256
 [params.in0_d3]
 type = "int"
-default = 50
+min = 1
+default = 256
 [params.out0_d0]
 type = "int"
+min = 1
 default = 1
 [params.out0_d1]
 type = "int"
+min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-default = 50
+min = 1
+default = 256
 [params.out0_d3]
 type = "int"
-default = 50
+min = 1
+default = 256
 
 [derived]
 K = "ceil(n / 128)"
 M = "rows * K"
-full = "ds(128) + ds(1) * 65536"
+row_group = "out0_d2 * K"
+out_k = "ceil(out0_d2 / 128)"
+full = "ds(1) * 65536 + ds(128)"
 tail = "ds(n - (K - 1) * 128)"
-# Unsigned e2 scratch format.
-scratch_qf = "40 + 56 * 65536"
-# Low half: signed e1 dispatch tag. High half: one active lane.
-# Unsigned e1 constant: (185/128) * 2^-1.
-log2e = "98104"
+out_tail = "ds(out0_d2 - (out_k - 1) * 128)"
+scratch_qf = "328 * 65536 + 40"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d1", "in0_d0", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
+[outputs.out0]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = [12, 128]
+shape = ["11 + K", 128]
 [scratch.roots]
-shape = ["max(K, 64)", 128]
-[scratch.exps]
-shape = ["max(K, 2)", 128]
+shape = [128, "K", 128]
+[scratch.probs]
+shape = ["M", 128]
 
 [abi]
 in0 = "CR2"
@@ -71,12 +78,15 @@ tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
 M = "CR8"
-exps = "CR9"
+lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
-lut_exp2 = "CR12"
-lut_reciprocal = "CR13"
+lut_reciprocal = "CR12"
+out_tail = "CR13"
 tail = "CR14"
 full = "CR15"
+out0_d2 = "LR14"
+n = "LR15"
+probs = "LR7"
 
 [cases.default]
