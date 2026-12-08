@@ -9,4 +9,4 @@ pack = "max(1, min(2, 128 // d3))"
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1, 3]
+rows = [1, 0, 3]
