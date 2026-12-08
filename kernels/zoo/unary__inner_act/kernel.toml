@@ -89,7 +89,7 @@ chunks = "ceil(out0_d2 / 128)"
 rows = "(out0_d0 * out0_d1 - 1) * chunks"
 scale_up = "131072 + 254 * 256"
 scale_down = "131072"
-gain_scale = "131072 + 125 * 256 + 8"
+gain_scale = "131072 + 125 * 256 + 20"
 two = "131072 + 128 * 256"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]

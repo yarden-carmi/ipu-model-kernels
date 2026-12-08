@@ -1,7 +1,6 @@
 chain = ["unary", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
@@ -15,5 +14,3 @@ kind = "other"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[format.out0]
-format = "e4"
