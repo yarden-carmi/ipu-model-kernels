@@ -1,29 +1,26 @@
-{% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
-{% macro step(scalar, first=false) %}MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %} ; {{ load() }}{% endmacro %}
+{# Broadcast lane zero from each input row across output channels. #}
+{% macro load(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro mac(scalar, first=false) %}MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
+{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    SET LR10 {{ cr.rows }} ; SET LR14 CR0 ;;
-    DEC LR14 1 ;;
+    SET LR10 {{ cr.rows }} ; DEC LR5 1 ; SET LR3 CR0 ;;
 row:
     SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
     DEC LR4 1 ;;
-    {{ load() }} ;;
 tile:
-    SET LR2 LR8 ; SET LR9 {{ cr.k }} ;;
-    {{ step('CR1', true) }} ;;
-loop_k:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 LR14 ;;
-{% for i in range(32) %}
-{% for j in range(4) %}
-    {{ step('LR3') }} ; INC LR3 1 ; DEC LR9 1 ; BEQ LR9 CR1 end_k ;;
-{% endfor %}
-{% endfor %}
-    INC LR2 1 ; B loop_k ;;
-end_k:
+    SET LR2 LR8 ; ADD LR7 LR8 LR14 ; {{ load('LR0') }} ;;
+    DEC LR2 1 ; DEC LR7 2 ;;
+    {{ mac('CR1', true) }} ; {{ load('LR0') }} ; BEQ LR14 CR1 scalar_last ;;
+scalar:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    {{ mac('LR3') }} ; {{ load('LR0') }} ; BLT.S LR2 LR7 scalar ;;
+scalar_last:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    {{ mac('LR3') }} ;;
     DEC LR6 1 ;;
     BEQ LR6 CR0 last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ; B tile ;;
+    {{ store(cr.full) }} ; B tile ;;
 last_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; DEC LR10 1 ;;
-    INC LR5 1 ; ADD LR8 LR8 {{ cr.chunks }} ; BNE LR10 CR0 row ;;
+    {{ store(cr.tail) }} ; SET LR8 LR2 ; DEC LR10 1 ;;
+    INC LR8 1 ; BNE LR10 CR0 row ;;
     HALT ;;
