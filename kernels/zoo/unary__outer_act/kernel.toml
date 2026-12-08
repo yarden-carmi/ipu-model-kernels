@@ -1,64 +1,78 @@
 [kernel]
-op = "unary_builtin__binary_mul_none"
-formats = ["e4"]
+op = "unary_builtin"
+formats = ["e1", "e2"]
 
-[params]
-act_s0 = {type="str", choices=["reciprocal"], default="reciprocal"}
-s0_numel = {type="int", min=1, default=131072}
-s0_operand = {type="int", min=1, max=1, default=1}
-s1_broadcast = {type="str", choices=["none"], default="none"}
-s1_inner = {type="int", min=0, default=0}
-s1_numel = {type="int", min=1, default=131072}
-s1_op = {type="str", choices=["mul"], default="mul"}
-in0_d0 = {type="int", min=1, default=1}
-in0_d1 = {type="int", min=1, default=256}
-in0_d2 = {type="int", min=1, default=1}
-in0_d3 = {type="int", min=1, default=512}
-in1_d0 = {type="int", min=1, max=1, default=1}
-in1_d1 = {type="int", min=1, max=1, default=1}
-in1_d2 = {type="int", min=1, default=512}
-out0_d0 = {type="int", min=1, default=1}
-out0_d1 = {type="int", min=1, default=256}
-out0_d2 = {type="int", min=1, default=512}
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.numel]
+type = "int"
+min = 1
+default = 262144
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 64
+[params.in0_d2]
+type = "int"
+min = 8
+max = 512
+multiple_of = 8
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 64
+[params.out0_d2]
+type = "int"
+min = 8
+max = 512
+multiple_of = 8
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
 
 [derived]
-tiles = "ceil(in0_d1 / 128)"
-active = "ds(128) + (tiles - 1) * 65536"
-lift = "17 * 65536 + 151 * 256"
-last_feature = "in1_d2 - 1 + (in0_d0 - 1) * 65536"
-qf_precise = "280"
+in_rows = "in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ((out0_d2 + 127) // 128)"
+active = "ds(128) + 65536 * ds(128)"
+pack = "max(1, 128 // out0_d3)"
+out_ds = "ds(min(out0_d2, 128))"
+tail_ds = "ds(out0_d3 * ((out0_d2 - 1) % pack + 1))"
+full_limit = "out0_d2 // pack - 1"
+plane_limit = "out0_d0 * out0_d1 - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "tiles * 128"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1 / 128) * 128"]
-range = [0.5, 2]
-[inputs.lut_reciprocal]
-shape = [5, 128]
+shape = ["in_rows", 128]
+range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
-[scratch.recip]
-shape = [1, 128]
-[scratch.delta]
-shape = [1, 128]
-[scratch.residual]
-shape = [1, 128]
-
+shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-recip = "CR5"
-lut_reciprocal = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-active = "CR10"
-lift = "CR11"
-last_feature = "CR12"
-qf_precise = "CR13"
-delta = "CR14"
-residual = "CR15"
-
+out0 = "CR3"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+active = "CR7"
+out_ds = "CR8"
+tail_ds = "CR9"
+full_limit = "CR10"
+plane_limit = "CR11"
+out_rows = "LR9"
 [cases.default]
