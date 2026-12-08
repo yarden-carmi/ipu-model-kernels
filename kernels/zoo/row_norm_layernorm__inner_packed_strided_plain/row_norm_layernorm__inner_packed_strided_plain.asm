@@ -380,11 +380,11 @@ sum_done:
  {# Split the exact scaled sum before broadcasting, so rounding its
     first piece does not discard the mean's residual. #}
  ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR0 ; SET LR9 LR15 ; SET LR7 LR15 ; SET LR1 CR1 ;;
- LD.MULT R0 LR0 {{ cr.tmp }} ;;
- {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR1 ;;
+  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR5 LR2 ;;
+  {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR1 ;;
  MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
-  MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; DEC LR7 1 ; SET LR5 LR2 ; SET LR11 CR0 ;;
- LD.MULT R0 LR5 {{ cr.out0 }} ;;
+   MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; DEC LR7 1 ; SET LR11 CR0 ;;
+  LD.MULT R0 LR5 {{ cr.out0 }} ;;
  {% else %}{{ average() }}
  {% if channels == 384 %}
  {# Two mean pieces suffice for the 384-channel path. #}
@@ -480,7 +480,7 @@ sum_done:
   {{ average() }}
   LD.MULT R0 LR0 {{ cr.epsilon }} ;;
   {% endif %}
-  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %} ;;
+  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% if scaled %} ; SET LR10 CR0{% endif %} ;;
   {% if channels == 384 %}
    {# AAQ already rounded the seed to q; re-encoding it gives a zero residual. #}
      SET LR5 LR2 ; SET LR9 LR15 ; SET LR10 LR11 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ;;
@@ -488,7 +488,7 @@ sum_done:
      {% if scaled %}BEQ LR11 CR1 refine_seed ;;{% endif %}
      SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
     {% endif %}
-    {% if scaled %}B output_fast ;;
+    {% if scaled %}B output_fast ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
     refine_seed:
     {% endif %}
     {% if scaled or not compact and channels != 384 %}
@@ -522,7 +522,6 @@ sum_done:
    {% macro output_body(chunk=0,precise=false) %}
  {% if scaled and not precise %}
  {# Keep both factor pieces in Ra; stage the centered chunks in LR8. #}
- {% if chunk == 0 %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
  {{ mac('LR0',true) }} ; INC LR10 {{ channels // 128 }} ; LD.MULT R0 LR10 {{ cr.gamma }} ; SET LR1 LR14 ;;
  {{ mac('LR0') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
