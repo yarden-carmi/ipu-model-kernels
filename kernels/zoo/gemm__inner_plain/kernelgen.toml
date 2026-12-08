@@ -8,5 +8,6 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [2, 1]
+pack = "max(1, min(64, 128 // d0))"

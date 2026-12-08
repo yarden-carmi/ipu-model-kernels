@@ -49,16 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 32, 768], [24576, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [32, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [32, 2304], [2304, 1], 0), [1, 32, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 2304])}
+    r0 = aten.linear.default(_v(ins[0], [1, 59, 384], [22656, 384, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 59, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and transposed weights into output-channel tiles."""
+    """Place each channel's bias before its contiguous K blocks."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
     w = source.detach().double()
@@ -66,6 +64,6 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float().contiguous()}
+    blocks = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    seed = b[:, None, None].expand(n, 1, 128)
+    return {"w": torch.cat((seed, blocks), dim=1).reshape(-1, 128).float().contiguous()}
