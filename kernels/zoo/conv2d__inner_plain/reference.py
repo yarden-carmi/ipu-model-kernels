@@ -159,24 +159,7 @@ def inner_plain_fold(module, **params):
     return {'weights': torch.cat((result,result.new_zeros((1,128))))}
 
 
-def fold(module, **params):
-    weight = module.weight.double()
-    cout, cin, kh, kw = weight.shape
-    bias = module.bias.double() if params['bias'] and module.bias is not None else weight.new_zeros(cout)
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:cout] = bias
-    rows = []
-    for block in range(blocks):
-        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        rows.append(padded[block * 128:(block + 1) * 128].permute(2, 3, 1, 0).reshape(-1, 128))
-    rows = torch.cat(rows)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    return {'weights': torch.stack((high, rows - high), dim=1).reshape(blocks, -1, 128)}
+def outer_fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
     bias = bias.double() if params['bias'] and bias is not None else weight.new_zeros(weight.shape[0])
@@ -186,17 +169,33 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     cout, cin, kh, kw = weight.shape
     blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    parts = []
-    for channel in range(cout):
-        b = weight.new_zeros((1, 128))
-        b[0, 0] = bias[channel]
-        parts.append(b)
-        parts.append(padded[channel].permute(1, 2, 0).reshape(-1, 128))
-    rows = torch.cat(parts)
+    taps = torch.nn.functional.pad(weight.permute(0, 2, 3, 1), (0, blocks * 128 - cin))
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), taps.reshape(cout, -1, 128)), dim=1)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
+    result = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
+    return {'weights': result}
+
+
+def fold(module, **params):
+    weight = module.weight.double()
+    cout = weight.shape[0]
+    bias = module.bias.double() if params['bias'] and module.bias is not None else weight.new_zeros(cout)
+    panels = [torch.nn.functional.pad(chunk, (0, 128 - chunk.shape[1]))
+              for chunk in weight.flatten(1).split(126, dim=1)]
+    panels[0][:, 127] = bias
+    rows = torch.stack(panels, dim=1)
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6).double()
+    high = (rows / step).round().clamp(-63, 63) * step
+    width = params['in0_d3']
+    masks = weight.new_zeros((5 + 128 // width, 128))
+    masks[0] = 1
+    for row in range(128 // width):
+        masks[5 + row, row * width:(row + 1) * width] = 1
+    if width == 8:
+        x = torch.arange(128, device=weight.device) % 8
+        for tap in range(3):
+            masks[tap + 1] = (x + tap - 1 >= 0) & (x + tap - 1 < 8)
+    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128), 'masks': masks}
