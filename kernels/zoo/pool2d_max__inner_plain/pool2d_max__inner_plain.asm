@@ -1,12 +1,44 @@
 {% macro scan(ptr, first, label) %}
+{% if out0_d3 == 56 %}
+    LD.MULT R0 LR{{ ptr }} {{ cr.in0 }} ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
+    LD.MULT.CYCLIC LR{{ ptr }} {{ cr.in0 }} LR15 ; INC LR11 1 ; SET LR10 CR0 ;;
+    MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ; INC LR10 1 ;;
+    MULT.EE LR11 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 1 ; INC LR10 1 ; SET LR12 CR0 ;;
+    INC LR11 2 ;;
+scan_{{ label }}:
+    {% for x in range(8) %}
+    {% if x in [0, 1, 6, 7] %}
+    INC LR9 1 ; SET LR13 LR8 ;;
+    MULT.RC.VE LR13 CR1 0 LR15 {{ cr.three }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.three }}.L ; INC LR8 2 ; INC LR10 2 ; INC LR11 2 ;;
+    {% else %}
+    MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ; INC LR9 1 ; SET LR13 LR11 ;;
+    MULT.EE LR10 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR11 2 ;;
+    MULT.EE LR13 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 2 ; INC LR10 2 ;;
+    {% endif %}
+    {% endfor %}
+    INC LR12 1 ; BLT.S LR12 {{ cr.six }} scan_{{ label }} ;;
+    {% for x in range(7) %}
+    {% if x in [0, 1, 6] %}
+    INC LR9 1 ; SET LR13 LR8 ;;
+    MULT.RC.VE LR13 CR1 0 LR15 {{ cr.three }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.three }}.L ; INC LR8 2 ; INC LR10 2 ; INC LR11 2 ;;
+    {% else %}
+    MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ; INC LR9 1 ; SET LR13 LR11 ;;
+    MULT.EE LR10 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR11 2 ;;
+    MULT.EE LR13 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 2 ; INC LR10 2 ;;
+    {% endif %}
+    {% endfor %}
+{% else %}
     LD.MULT R0 LR{{ ptr }} {{ cr.in0 }} ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
     MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ; INC LR11 1 ; SET LR10 CR0 ;;
     MULT.EE LR11 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 2 ; INC LR10 1 ;;
 {% if out0_d3 > 1 %}
 scan_{{ label }}:
+{% for i in range(5 if (out0_d3 - 1) % 5 == 0 else 1) %}
     MULT.EE LR10 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX{{ '.FIRST' if first else '' }} LR9 {{ cr.one }}.L ; INC LR9 1 ; INC LR11 2 ;;
     MULT.EE LR8 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR10 2 ;;
-    MULT.EE LR11 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 2 ; BLT.S LR9 {{ cr.endcol }} scan_{{ label }} ;;
+    MULT.EE LR11 CR1 0 LR15 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR9 {{ cr.one }}.L ; INC LR8 2 {% if loop.last %}; BLT.S LR9 {{ cr.endcol }} scan_{{ label }}{% endif %} ;;
+{% endfor %}
+{% endif %}
 {% endif %}
 {% endmacro %}
 {% macro output_row(rows, label) %}
