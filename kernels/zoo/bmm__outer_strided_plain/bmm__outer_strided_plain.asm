@@ -1,7 +1,4 @@
-{# Both inputs put the token dimension on lanes.  This makes each product
-   a vector of output rows and avoids transposing either heads view.  The
-   reduction streams the next in0 row in the MULT word; in1 needs the
-   preceding load word because the machine has one load slot per word. #}
+{# Stream both token-lane operands; advance the query one feature ahead. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR14 CR0 ; SET LR15 CR0 ; SET LR10 CR1 ;;
     INC LR10 1 ;;
@@ -15,6 +12,15 @@ tile:
     ADD LR7 LR15 LR12 ; ADD LR8 LR1 LR6 ; SET LR9 {{ cr.k }} ;;
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR7 {{ cr.in1 }} ;;
+    {% if k <= 32 %}
+    {% for i in range(k) %}
+    {% if i > 0 %}
+    LD.MULT R0 LR7 {{ cr.in1 }} ;;
+    {% endif %}
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }}{% if i + 1 < k %} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.steps }}.H ; ADD LR8 LR8 {{ cr.steps }}.L{% endif %} ;;
+    {% endfor %}
+    B store ;;
+    {% else %}
     BEQ LR9 CR1 single ;;
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.steps }}.H ; ADD LR8 LR8 {{ cr.steps }}.L ; DEC LR9 1 ;;
     BEQ LR9 CR1 last ;;
@@ -26,6 +32,7 @@ last:
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B store ;;
 single:
     MULT.RC.VE LR0 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {% endif %}
 store:
     INC LR6 1 ;;
     BLT.S LR6 {{ cr.tiles }} full ;;
