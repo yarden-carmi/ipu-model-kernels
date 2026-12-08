@@ -24,4 +24,9 @@ inner:
     {{ add_row(cr.tail, false, '') }}
     INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.outer_rows }} outer ;;
 {% endif %}
+{% if pad_rows > 0 %}
+    SET LR2 CR0 ; INC LR1 1 ;;
+clear_padding:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR7 clear_padding ;;
+{% endif %}
     HALT ;;

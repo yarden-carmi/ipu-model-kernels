@@ -57,9 +57,9 @@ max = 16384
 default = 384
 
 [derived]
-output_rows = "out0_d1 * ((out0_d2 + 127) // 128)"
-active_rows = "out0_d0 * output_rows"
-pad_rows = "output_rows - active_rows - 1"
+output_rows = "((out0_d1 + 1023) // 1024) * ((out0_d2 * 1024 + 127) // 128)"
+active_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
+pad_rows = "output_rows - ((out0_d1 * out0_d2 + 127) // 128)"
 rows = "out0_d0 * ((out0_d2 + 1) // 2)"
 penultimate = "active_rows - 2"
 active = "ds(min(out0_d1, 128))"
