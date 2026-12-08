@@ -31,17 +31,18 @@ gather_load:
     BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
-    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    ADD LR6 LR6 {{ cr.source_step }} ;;
+    ADD LR6 LR6 {{ cr.source_step }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
     BGE.S LR6 {{ cr.source_plane }} normalize ;;
 {% if step_rows %}
 {% for i in range(step_rows // 32768) %}
     INC LR1 32768 ;;
 {% endfor %}
-    INC LR1 {{ step_rows % 32768 }} ;;
+    INC LR1 {{ step_rows % 32768 }} {% if step_lane %}; ADD LR9 LR9 LR14{% endif %} ;;
 {% endif %}
 {% if step_lane %}
+{% if not step_rows %}
     ADD LR9 LR9 LR14 ;;
+{% endif %}
     BGE.S LR9 CR0 gather_load ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
