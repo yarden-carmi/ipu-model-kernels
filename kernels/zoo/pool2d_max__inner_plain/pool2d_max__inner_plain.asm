@@ -1,5 +1,32 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
-{% if k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
+{% if k == 2 and padding == 0 and stride == 2 and tiles == 2 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
+    DEC LR1 1 ;;
+wide_channel:
+    SET LR3 LR15 ; SET LR13 CR0 ;;
+wide_row:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR6 CR0 ; SET LR9 CR0 ;;
+    LD.MULT R1 LR1 {{ cr.in0 }} ; INC LR1 2 ; DEC LR6 1 ; INC LR9 127 ;;
+wide_column:
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ; INC LR6 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ; BLT.S LR6 {{ cr.halflast }} wide_column ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR1 1 ; SET LR9 CR0 ;;
+    LD.MULT R1 LR1 {{ cr.in0 }} ; INC LR1 2 ; INC LR9 127 ;;
+wide_column2:
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ; INC LR6 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ; BLT.S LR6 {{ cr.outlast }} wide_column2 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    ADD LR3 LR3 {{ cr.rows }} ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.outheight }} wide_row ;;
+    {% if in0_d2 % 2 %}INC LR1 2 ;;{% endif %}
+    INC LR15 1 ;;
+    BLT.S LR15 {{ cr.rows }} wide_channel ;;
+    HALT ;;
+{% elif k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
 {% macro fast_pixel() %}
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ;;
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
