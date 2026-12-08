@@ -301,8 +301,10 @@ sum_done:
    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR5 LR2 ;;
  {% else %}
   {% if pipelined %}
- {{ average(true) }}
-   SET LR1 LR13 ; SET LR5 LR2 ; SET LR9 LR15 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+  {{ average() }}
+  {{ save(27,2) }}
+  {{ reset_chunks() }}
+  {{ load_parts(27,2) }}
  {% else %}
  {{ average() }}
  {{ save(27,3) }}
@@ -326,7 +328,7 @@ sum_done:
    {% if channels == 768 or channels == 512 or channels == 384 %}{% for chunk in range((channels + 127) // 128) %}
     {% if loop.first %}{% if pipelined %}SUB LR7 LR15 CR1 ; {% endif %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
     {{ scalar(first=true,fmt=iq) }} {% if vector_stats and loop.first %}; SET LR1 LR15 ; SUB LR10 LR13 LR3 {% endif %}; INC LR7 2 ;;
-   {% for slot in (slots[:1] if pipelined else slots) %}
+   {% for slot in (slots[:2] if pipelined else slots) %}
   {% if vector_stats %}MULT.EE LR13 CR1 0 LR0 {{ full }} {{ q }}{% else %}MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }}{% endif %} ; ACC.SUB{% if vector_stats and chunk == 0 %} ; DEC LR1 6{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
   {% endfor %}
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
