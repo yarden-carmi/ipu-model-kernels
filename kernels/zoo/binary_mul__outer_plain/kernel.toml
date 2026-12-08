@@ -24,7 +24,7 @@ default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 14
+max = 128
 default = 14
 
 [derived]
@@ -32,10 +32,11 @@ plane = "in0_d2 * in0_d3"
 blocks = "(inner + 127) // 128"
 last_block = "blocks - 1"
 last_pixel = "(plane - 1) * blocks"
-groups = "(in0_d2 + 8) // 9"
+pack = "128 // in0_d3"
+groups = "(in0_d2 + pack - 1) // pack"
 last_output = "inner * groups - 1"
-full_pixels = "9 * in0_d3"
-tail_pixels = "((in0_d2 - 1) % 9 + 1) * in0_d3"
+full_pixels = "pack * in0_d3"
+tail_pixels = "((in0_d2 - 1) % pack + 1) * in0_d3"
 full_ds = "ds(full_pixels)"
 tail_ds = "ds(tail_pixels)"
 valid = "ds(128)"

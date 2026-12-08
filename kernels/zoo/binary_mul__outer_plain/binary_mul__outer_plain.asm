@@ -23,7 +23,8 @@ more_{{ name }}:
     {{ product() }} ; {% if last %}ADD LR3 LR1 {{ cr.last_pixel }}{% else %}SUB LR3 LR3 {{ cr.blocks }}{% endif %} ; DEC LR4 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
 
-{% set fast = in0_d2 <= 18 and in0_d3 >= 2 %}
+{% set pack = 128 // in0_d3 %}
+{% set fast = in0_d2 <= 2 * pack and in0_d3 >= 2 %}
     SET LR0 CR0 ; SET LR1 {{ cr.last_block }} ; SET LR2 LR14 ;;
     SET LR4 {{ cr.last_output }} ; SET LR15 CR1 ; SET LR10 CR0 ;;
     INC LR4 1 ; INC LR15 {{ 2 if fast else 1 }} ; SET LR11 CR0 ;;
@@ -32,9 +33,9 @@ block:
 {% if fast %}
     ADDB LRD8 LR2 ; ADD LR3 LR1 {{ cr.last_pixel }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
 channel:
-    {{ pipelined_group('tail', ((in0_d2 - 1) % 9 + 1) * in0_d3, 'LR13', cr.tail_ds, in0_d2 <= 9) }}
-    {% if in0_d2 > 9 %}
-    {{ pipelined_group('full', 9 * in0_d3, 'LR12', cr.full_ds, true) }}
+    {{ pipelined_group('tail', ((in0_d2 - 1) % pack + 1) * in0_d3, 'LR13', cr.tail_ds, in0_d2 <= pack) }}
+    {% if in0_d2 > pack %}
+    {{ pipelined_group('full', pack * in0_d3, 'LR12', cr.full_ds, true) }}
     {% endif %}
 {% else %}
     ADDB LRD8 LR2 ;;

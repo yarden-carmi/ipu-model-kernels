@@ -19,4 +19,4 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
+pack = "128 // d3"
