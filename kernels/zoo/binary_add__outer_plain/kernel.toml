@@ -68,13 +68,16 @@ default = 512
 
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
-tail = "ds(in0_d2 - (chunks - 1) * 128)"
+input_rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
+rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 operand_rows = "in0_d3 * chunks"
-width = "in0_d3"
+channels = "in0_d1 - 1"
+columns = "in0_d3 - 1"
+last_chunk = "chunks - 1"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.operand]
 shape = ["operand_rows", 128]
@@ -91,7 +94,9 @@ qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 tail = "CR10"
-chunks = "CR12"
-width = "CR13"
+channels = "CR9"
+last_chunk = "CR11"
+columns = "CR12"
+chunks = "CR13"
 
 [cases.default]
