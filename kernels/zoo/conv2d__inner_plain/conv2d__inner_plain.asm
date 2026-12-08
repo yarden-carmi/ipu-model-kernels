@@ -6,6 +6,12 @@
     BLT.S LR11 CR0 skip_{{ tag }} ;;
     BGE.S LR11 {{ cr.input_hw }}.L skip_{{ tag }} ;;
     SET LR12 LR8 ; SET LR13 LR11 ; SET LR14 CR0 ;;
+{% if in0_d3 > 128 %}
+    SET LR15 CR0 ;; INC LR15 128 ;;
+    BLT.S LR13 LR15 lane_{{ tag }} ;;
+    DEC LR13 128 ; INC LR12 1 ;;
+lane_{{ tag }}:
+{% endif %}
 channels_{{ tag }}:
     LD.MULT R0 LR12 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; INC LR14 1 ;;
@@ -22,7 +28,9 @@ end_{{ tag }}:
     BLT.S LR8 CR0 skip_y_{{ y }} ;;
     BGE.S LR8 {{ cr.input_hw }}.H skip_y_{{ y }} ;;
     SET LR11 LR2 ;;
+{% if in0_d3 > 128 %}    ADD LR8 LR8 LR8 ;;{% endif %}
 {% for x in range(kw) %}{{ tap(y, x) }}{% endfor %}
+{% if in0_d3 > 128 %}    SET LR8 LR1 ;; {% for i in range(y) %}INC LR8 1 ;;{% endfor %}{% endif %}
     B end_y_{{ y }} ;;
 skip_y_{{ y }}:
     ADD LR5 LR5 {{ cr.skip_y }} ;;
