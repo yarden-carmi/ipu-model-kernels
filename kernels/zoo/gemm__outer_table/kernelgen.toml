@@ -11,6 +11,4 @@ lanes = 2
 rows = [0, 1]
 [lut.out0]
 range_mode = 2
-range_exp = "1 + min(1, max(0, ceil((384 - k) / 144)))"
-[format.out0]
-format = "e1"
+range_exp = 1
