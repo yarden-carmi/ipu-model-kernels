@@ -23,7 +23,6 @@
 {% for chunk in range(chunks) %}
     LD.MULT R0 LR5 {{ cr.weights }} ; INC LR12 1 ;;
     {{ dot('; LD.MULT R0 LR5 ' ~ cr.weights) }}
-    {{ dot('; LD.MULT R0 LR5 ' ~ cr.weights) }}
     {{ dot('; LD.MULT.CYCLIC LR12 ' ~ cr.in0 ~ ' LR0' if chunk + 1 < chunks else '') }}
 {% endfor %}
 {% if x + 1 < kw %}
@@ -52,7 +51,6 @@ ox:
     SET LR5 LR6 ; SET LR8 LR1 ; SET LR15 LR10 ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ ds }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; AGG.SUM LR7 {{ ds }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; AGG.SUM LR7 {{ ds }} ; INC LR5 1 ;;
 {% for y in range(kh) %}{{ tap_row(y) }}{% endfor %}
     INC LR2 {{ stride }} ; INC LR7 1 ;;
