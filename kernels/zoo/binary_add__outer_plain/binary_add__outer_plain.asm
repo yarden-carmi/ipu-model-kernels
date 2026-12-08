@@ -1,47 +1,27 @@
-{% macro fast(mask, final=false, label='fast_row', limit=cr.fast_limit) %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if final %}; HALT{% else %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ limit }} {{ label }}{% endif %} ;;
+{# Read the input in output-row order: this avoids a lane transpose.  The
+   folded operand follows the same row order and repeats across planes. #}
+{% macro row(final=false, mask=cr.tail, branch=true) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if final %}; HALT{% else %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} {% if branch %}; BLT.S LR1 {{ cr.penultimate_row }} loop{% endif %}{% endif %} ;;
 {% endmacro %}
-{% macro pair_first() %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% endmacro %}
-{% macro row(mask) %}
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-{% endmacro %}
-{% set pack = 128 %}
-{% set width = (out0_d1 + pack - 1) // pack %}
-{% if width == 2 and out0_d1 % pack != 0 and out0_d0 * out0_d2 * out0_d3 > 1 %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-pair_row:
-    {{ pair_first() }}
-    {{ fast(cr.tail, false, 'pair_row', cr.pair_limit) }}
-    {{ pair_first() }}
-    {{ fast(cr.tail, true) }}
-{% elif (out0_d1 % pack == 0 or out0_d1 <= pack) and out0_d0 * out0_d2 * out0_d3 * width > 1 %}
-{% set mask = cr.full if out0_d1 % pack == 0 else cr.tail %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-fast_row:
-    {{ fast(mask) }}
-    {{ fast(mask, true) }}
-{% else %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR3 {{ cr.width }} ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
+    SET LR3 {{ cr.chunks }} ;;
 loop:
-{% if out0_d1 % pack == 0 %}
-    {{ row(cr.full) }}
-{% elif out0_d1 <= pack %}
-    {{ row(cr.tail) }}
+    DEC LR3 1 ; BEQ LR3 CR0 partial ;;
+    {{ row(false, cr.full, false) }}
+    B check ;;
+partial:
+    SET LR3 {{ cr.chunks }} ;;
+    {{ row(false, cr.tail, false) }}
+check:
+    BLT.S LR1 {{ cr.penultimate_row }} loop ;;
+    {{ row(true) }}
 {% else %}
-    DEC LR3 1 ; BEQ LR3 CR0 last ;;
-    {{ row(cr.full) }}
-    B next ;;
-last:
-    {{ row(cr.tail) }}
-    SET LR3 {{ cr.width }} ;;
-next:
+{% if in0_d0 * in0_d1 * in0_d3 * ((in0_d2 + 127) // 128) > 1 %}
+loop:
+    {{ row() }}
 {% endif %}
-    BLT.S LR5 {{ cr.rows }} loop ;;
-    HALT ;;
+    {{ row(true) }}
 {% endif %}
