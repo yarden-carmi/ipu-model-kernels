@@ -95,13 +95,18 @@
 
 {% else %}
 
-{# The cyclic window is [previous, current, next]. Missing rows are zero. #}
+ {# Wide rows use only the other chunk of the same image row. The
+    vertical tap has already selected and bounds-checked that row. #}
 {% macro neighbors(tag) %}
- LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ; SET LR6 LR9 ; SET LR7 LR9 ; SET LR8 LR5 ;;
+ LD.MULT.CYCLIC LR0 {{ cr.masks }} LR0 ; SET LR6 LR9 ; SET LR7 LR9 {% if dense %}; SET LR8 LR5{% endif %} ;;
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ; DEC LR6 1 ; INC LR7 1 ;;
- {% if pack == 1 %}
- {% if tag == 'top' %}DEC LR8 {{ chunks }} ;;{% elif tag == 'bottom' %}INC LR8 {{ chunks }} ;;{% endif %}
- {% endif %}
+ {% if chunks == 2 %}
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR11 ; BEQ LR13 CR0 next_chunk_{{ tag }} ;;
+ LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; B ready_{{ tag }} ;;
+ next_chunk_{{ tag }}:
+ LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ;;
+ ready_{{ tag }}:
+ {% elif dense %}
  LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR11 ; BEQ LR8 CR0 no_prev_{{ tag }} ;;
  LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
  no_prev_{{ tag }}:
@@ -109,6 +114,9 @@
  BGE.S LR8 {{ cr.tiles }} no_next_{{ tag }} ;;
  LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ;;
  no_next_{{ tag }}:
+ {% else %}
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR11 ;;
+ {% endif %}
 {% endmacro %}
 
 {% macro sample(delta) %}
