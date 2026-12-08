@@ -1,61 +1,4 @@
 {% set nc = (out0_d2 + 127) // 128 %}
-{% if out0_d2 <= 64 %}
-{% set pack = 128 // out0_d2 %}
-{% if out0_d2 == 32 %}
-    SET LR0 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    SET LR14 CR0 ; SET LR15 CR0 ; DEC LR13 1 ;;
-    SET LR9 {{ cr.up }} ; SET LR11 {{ cr.down }} ;;
-batch32:
-    SET LR14 CR0 ;;
-block32:
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 CR0 ;;
-    ADD LR5 LR12 LR14 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-pixel32:
-    ADDB LRD8 LR7 ; SET LR10 CR0 ; SET LR11 {{ cr.down }} ;;
-{% for channel in range(32) %}
-{% if channel == 0 %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR5 {{ cr.in_step }}.L ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% elif channel == 31 %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR12 LR14 ; ADDBI LRD10 1 ; INC LR13 1 ;;
-{% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR5 {{ cr.in_step }}.L ; ADDBI LRD10 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% endif %}
-{% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR7 {{pack}} ; SET LR8 CR0 ; SET LR9 {{ cr.up }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR7 {{ cr.batch_skip }} pixel32 ;;
-    INC LR14 1 ; BLT.S LR14 {{ cr.tile_step }} block32 ;;
-    ADD LR12 LR12 {{ cr.batch_skip }} ; INC LR15 1 ;;
-    INC LR12 {{pack}} ; BLT.S LR15 {{ cr.tile_dims }} batch32 ;;
-    HALT ;;
-{% else %}
-    SET LR0 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    SET LR14 CR0 ; SET LR15 CR0 ; DEC LR13 1 ;;
-batch_packed:
-    SET LR14 CR0 ;;
-block_packed:
-    SET LR7 CR0 ;;
-pixel_packed:
-    SET LR5 LR12 ; SET LR6 CR0 ;;
-    ADD LR5 LR5 LR14 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
-    SET LR9 {{ cr.up }} ; SET LR11 {{ cr.down }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    ADDB LRD8 LR7 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR5 {{ cr.in_step }}.L ; INC LR6 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-channel_packed:
-{% if out0_d2 == 32 %}
-{% for channel in range(31) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR5 {{ cr.in_step }}.L ; ADDBI LRD10 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% endfor %}
-{% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-pack }} ; ADD LR5 LR5 {{ cr.in_step }}.L ; INC LR6 1 ; ADDBI LRD10 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR6 {{ cr.half }} channel_packed ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; INC LR7 {{pack}} ; BLT.S LR7 {{ cr.batch_skip }} pixel_packed ;;
-    INC LR14 1 ; BLT.S LR14 {{ cr.tile_step }} block_packed ;;
-    SUB LR12 LR5 LR14 ; INC LR15 1 ;;
-    INC LR12 1 ; BLT.S LR15 {{ cr.tile_dims }} batch_packed ;;
-    HALT ;;
-{% endif %}
-{% else %}
 # Exchange one bit of the channel row index with the low pixel lane bit
 # per pass. The selected pixel bit replaces the channel bit in the row
 # index, while the channel bit is appended at the top of the lane index.
@@ -129,20 +72,21 @@ pair_{{tag}}_{{bit}}_{{group}}:
 {% set start = full_groups * 2*step %}
 {% set count = [width-start,step]|min if start else step %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR6 CR0 ;;
-    INC LR2 {{start}} ; INC LR3 {{start+step}} ; INC LR6 {{count-1}} ;;
+    INC LR2 {{start}} ; INC LR3 {{start+step}} ; INC LR6 {{count if last else count-1}} ;;
 {% if last %}
     SET LR4 LR13 ; SET LR5 LR13 ;;
     INC LR5 {{63*nc}} ;;
     INC LR5 {{nc}} ;;
 {% endif %}
-single_{{tag}}_{{bit}}:
     LD.MULT R0 LR2 {{src}} ;;
+single_{{tag}}_{{bit}}:
     {{ mult(0,last=last) }} ; ACC.STRIDE 16 on off LR0 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.half ~ '.L'}} {{qf}} {{dest}} LR{{4 if last else 2}} ;;
-    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on_inv off LR0 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.half ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} ;;
+    {{ mult(0,last=last) }} ; ACC.STRIDE 16 on_inv off LR0 ; ACTIVATE.QUANTIZE {{act}} {{ds if last else cr.half ~ '.L'}} {{qf}} {{dest}} LR{{5 if last else 3}} {% if last %}; DEC LR6 1{% endif %} ;;
 {% if last %}
-    INC LR4 {{nc}} ; INC LR5 {{nc}} ;;
+    INC LR4 {{nc}} ; INC LR5 {{nc}} ; INC LR2 1 ; LD.MULT R0 LR2 {{src}} ; BLT.S LR0 LR6 single_{{tag}}_{{bit}} ;;
+{% else %}
+    INC LR2 1 ; INC LR3 1 ; DEC LR6 1 ; LD.MULT R0 LR2 {{src}} ; BLT.S LR0 LR6 single_{{tag}}_{{bit}} ;;
 {% endif %}
-    INC LR2 1 ; INC LR3 1 ; DEC LR6 1 ; BLT.S LR0 LR6 single_{{tag}}_{{bit}} ;;
 {% endif %}
 {% endfor %}
 {% endmacro %}
@@ -162,4 +106,3 @@ full:
     SET LR14 CR0 ; ADD LR10 LR10 {{ cr.batch_skip }} ; BEQ LR0 CR0 tile ;;
 done:
     HALT ;;
-{% endif %}
