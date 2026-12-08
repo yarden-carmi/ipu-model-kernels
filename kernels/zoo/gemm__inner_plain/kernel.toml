@@ -55,7 +55,7 @@ default = 384
 width = "ceil(in0_d2 / 128)"
 chunks = "(k - k % 128) / 128"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 rows = "in0_d0 * in0_d1"
 blocks = "ceil(n / 128)"
 lane_end = "127"
@@ -63,6 +63,9 @@ last_tail = "(k - 1) % 128 - 2"
 minusone = "-1"
 batch_stride = "in0_d1 * width"
 batch_count = "in0_d0"
+tiles = "ceil(in0_d1 / 128)"
+tile_rows = "128"
+row_tail = "(in0_d1 - 1) % 128 + 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
@@ -70,7 +73,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["2 + n * (1 + ceil(k / 128))", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -78,15 +81,16 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-n = "CR7"
 full = "CR8"
 tail = "CR9"
 width = "CR10"
-blocks = "CR11"
-rows = "CR13"
+n = "LR11"
 minusone = "CR14"
 batch_stride = "CR12"
 batch_count = "CR15"
+tiles = "CR11"
+tile_rows = "CR13"
+row_tail = "CR7"
 
 [cases.default]
 m = 2
