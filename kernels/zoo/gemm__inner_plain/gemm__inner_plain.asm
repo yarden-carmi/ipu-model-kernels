@@ -14,21 +14,24 @@ tile:
     {% if m == 1 or k < 4 %}
     {{ step('CR1') }} ;;
     {% endif %}
-chunk:
+    {% set unroll_chunks = k % 128 == 0 and (k // 128) <= 32 %}
+    {% for c in range(k // 128 if unroll_chunks else 1) %}
+chunk_{{ c }}:
     LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR7 LR9 ; SET LR3 CR0 ;;
-    BLT.S LR7 LR1 chunk_end {% if not (m == 1 or k < 4) %}; DEC LR3 1{% endif %} ;;
+    BLT.S LR7 LR1 chunk_end_{{ c }} {% if not (m == 1 or k < 4) %}; DEC LR3 1{% endif %} ;;
     SET LR7 LR1 ;;
-chunk_end:
+chunk_end_{{ c }}:
     SUB LR9 LR9 LR7 ; DEC LR7 {% if m == 1 or k < 4 %}1{% else %}2{% endif %} ; INC LR2 1 ;;
-lane:
+lane_{{ c }}:
     {% if m == 1 or k < 4 %}
     {{ step('LR3') }} ;;
     {{ step('LR3') }} ;;
-    INC LR3 1 ; BLT.S LR3 LR7 lane ;;
+    INC LR3 1 ; BLT.S LR3 LR7 lane_{{ c }} ;;
     {% else %}
-    {{ step('LR3') }} ; INC LR3 1 ; BLT.S LR3 LR7 lane ;;
+    {{ step('LR3') }} ; INC LR3 1 ; BLT.S LR3 LR7 lane_{{ c }} ;;
     {% endif %}
-    BNE LR9 CR0 chunk ;;
+    {% if not unroll_chunks %}BNE LR9 CR0 chunk_{{ c }} ;;{% endif %}
+    {% endfor %}
     DEC LR6 1 ;;
     BEQ LR6 CR0 last_tile ;;
     {{ store(cr.full) }}
