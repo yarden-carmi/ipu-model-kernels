@@ -13,7 +13,7 @@
  MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if first %}.FIRST{% endif %}
 {% endmacro %}
  {% set slots = ['LR0','LR3','LR4'] %}
- {% set compact = in0_d0 == 1 and channels % 128 == 0 %}
+ {% set compact = in0_d0 == 1 and channels % 128 == 0 and channels != 768 %}
  {% set scaled = compact and channels == 512 %}
  {% set sum_scale = cr.half if scaled else 'CR1' %}
 {% macro load_parts(n,count=3) %}
@@ -35,12 +35,17 @@
 {% macro average(epsilon=false) %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{ cr.crow }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR1 CR1 ;;
- {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.crow }} LR3 ;;
+ {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels != 128 %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.crow }} LR3{% endif %} ;;
+ {% if channels == 128 %}
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if epsilon %} ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
+ {% else %}
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.crow }} LR4 ;;
  MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if epsilon and channels == 384 %} ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;
  {% if channels != 384 %}MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if epsilon %} ; LD.MULT R0 LR0 {{ cr.epsilon }}{% endif %} ;;{% endif %}
+ {% endif %}
 {% endmacro %}
 {% macro reset_chunks() %}
  SET LR5 LR2 ; SET LR9 LR15 ;;
