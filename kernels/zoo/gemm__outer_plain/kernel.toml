@@ -1,76 +1,88 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
+max = 65536
+default = 128
+[params.m]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 
 [derived]
-width = "ceil(in0_d1 / 128)"
-batch_stride = "in0_d2 * width"
-batch_count = "in0_d0"
-chunks = "(k - k % 128) / 128"
+chunks = "ceil(k / 128)"
+channels = "n"
+pixels = "in0_d2 * in0_d3"
+batches = "in0_d0"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-rows = "in0_d1"
-blocks = "ceil(n / 128)"
-lane_end = "127"
-last_tail = "(k - 1) % 128 - 2"
-minusone = "-1"
+tail = "ds((2 * n - 1) % 128 + 1)"
+odd_tail = "ds((n - 1) % 128 + 1)"
+empty = "ds(0)"
+row_width = "in0_d3"
+lanes = "128"
+two = "2"
+wrows = "chunks + 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * width", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * (1 + k) + 1", 128]
+shape = ["n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -78,21 +90,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-k = "CR7"
+chunks = "CR7"
 full = "CR8"
 tail = "CR9"
-width = "CR10"
-blocks = "CR11"
-rows = "CR13"
-minusone = "CR14"
-batch_stride = "CR12"
-batch_count = "CR15"
+pixels = "CR10"
+channels = "CR11"
+batches = "CR15"
+lanes = "CR13"
+odd_tail = "CR12"
+row_width = "LR15"
+empty = "CR14"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
