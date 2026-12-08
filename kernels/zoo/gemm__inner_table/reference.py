@@ -60,7 +60,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
     weight = module.weight.detach()
-    if tuple(weight.shape) == (k, n):
+    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
         weight = weight.transpose(0, 1)
     weight = weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
