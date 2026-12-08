@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 56, 56])}
+    return {"out0": _out(op1, [1, 8, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -82,7 +80,7 @@ def fold(module, **params):
             rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
         rows[tile, 1:, :hi - lo] = weight[lo:hi].T
     h = int(params["in0_d2"])
-    if int(params["m"]) > 1 and 2 <= k <= 32 and n <= 80 and h <= 128:
+    if False:
         groups = []
         for g, group in enumerate(rows[0].split(3)):
             weights = group[int(g == 0):].clone()
@@ -111,5 +109,13 @@ def fold(module, **params):
         groups, tail = divmod(k + 1, 3)
         capacity = 2 * groups + min(2, tail) + k
         return {"coeff": torch.cat((coeff, rows.new_zeros((capacity - len(coeff), 128)))).numpy()}
-    rows = rows.reshape(-1, 128)
-    return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
+    weights = rows[:, 1:, :]
+    _, exponent = torch.frexp(weights.abs().amax(dim=2, keepdim=True))
+    step = torch.ldexp(torch.ones_like(weights), exponent - 4)
+    coarse = torch.round(weights / step) * step
+    combined = rows.new_zeros((tiles, 2 * k + 1, 128))
+    combined[:, 0] = rows[:, 0]
+    combined[:, 1::2] = coarse
+    combined[:, 2::2] = weights - coarse
+    combined = combined.reshape(-1, 128)
+    return {"coeff": torch.cat((combined, rows.new_zeros((1, 128)))).numpy()}
