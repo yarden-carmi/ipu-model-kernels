@@ -66,14 +66,18 @@ batch_count = "in0_d0"
 tiles = "ceil(in0_d1 / 128)"
 tile_rows = "128"
 row_tail = "(in0_d1 - 1) % 128 + 1"
+out_rows = "ceil(out0_d1 * out0_d2 / 128)"
+last_count = "(out0_d1 * out0_d2 - 1) % 128 + 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * (k + 1) + 1", 128]
+shape = ["n * width", 128]
+[inputs.b]
+shape = ["ceil(out0_d1 * out0_d2 / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -81,14 +85,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
+b = "CR7"
 full = "CR8"
-tail = "CR9"
+row_tail = "CR9"
 width = "CR10"
-rows = "LR11"
-minusone = "CR14"
-blocks = "CR12"
-chunks = "CR15"
-last_tail = "CR11"
+batch_stride = "CR11"
+batch_count = "CR12"
+out_rows = "CR13"
+in0_d1 = "CR14"
+last_count = "CR15"
 
 [cases.default]
 m = 2
