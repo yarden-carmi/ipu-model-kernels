@@ -1,3 +1,5 @@
+{# Each output row consumes one distinct bias row and one distinct input row;
+   neither load can be reused across output rows. #}
 {% macro bias_load() %}
 LD.MULT R0 LR1 {{ cr.bias }}
 {% endmacro %}
