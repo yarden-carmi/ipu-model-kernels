@@ -47,18 +47,19 @@ y_end_ok:
     INC LR6 1 ;;
     {{ tap(true) }}
     INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ;;
-tap_y_check:
-    BLT.S LR10 LR13 tap_next ;;
+    {% for n in range(k * k - 1) %}
+    BLT.S LR10 LR13 tap_next_{{ n }} ;;
     INC LR7 1 ;;
     BGE.S LR7 LR8 pixel_done ;;
     SET LR10 LR2 ;;
-    BGE.S LR10 LR0 reset_address ;;
+    BGE.S LR10 LR0 reset_address_{{ n }} ;;
     SET LR10 CR0 ;;
-reset_address:
+reset_address_{{ n }}:
     {{ address() }}
-tap_next:
+tap_next_{{ n }}:
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ; B tap_y_check ;;
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; INC LR10 1 ; ADD LR11 LR11 {{ cr.pitch }} ;;
+    {% endfor %}
 pixel_done:
     INC LR15 1 ; INC LR5 {{ stride }} ;;
     BLT.S LR15 {{ cr.outwidth }} column ;;
