@@ -10,7 +10,7 @@ pack = "min(d2, max(1, 128 // d3))"
 kind = "patches"
 [layout.out0]
 lanes = 0
-rows = [2, 1]
+rows = [1, 2]
 pack = "32"
 [format.crow]
 format = "e1"

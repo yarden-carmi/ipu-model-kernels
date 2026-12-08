@@ -62,7 +62,7 @@ def fold(module, **params):
         parts = []
         for _ in range(rounds):
             peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
