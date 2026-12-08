@@ -1,7 +1,7 @@
 {# Walk the merged logical view in physical row-major order. #}
-{% macro planes(scalar, first=false) %}
+{% macro planes(scalar, first=false, advance=false) %}
 {% for p in range(4) %}
-    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 3 %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1 ;;
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 3 %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1{% if advance and p == 3 %} ; INC LR3 1 ; DEC LR10 1 ; BNE LR3 {{ cr.width }} no_wrap{% endif %} ;;
 {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
@@ -15,8 +15,7 @@ tile:
 dot:
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
-    {{ planes('LR3') }}
-    INC LR3 1 ; DEC LR10 1 ; BNE LR3 {{ cr.width }} no_wrap ;;
+    {{ planes('LR3', advance=true) }}
     SET LR3 CR0 ; INC LR11 1 ;;
 no_wrap:
     BNE LR10 CR0 dot ;;
