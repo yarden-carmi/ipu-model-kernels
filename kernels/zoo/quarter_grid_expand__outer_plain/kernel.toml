@@ -1,6 +1,6 @@
 [kernel]
 op = "quarter_grid_expand"
-formats = ["e2"]
+formats = ["e2", "e1"]
 
 [params.channels]
 type = "int"
@@ -49,39 +49,27 @@ type = "int"
 default = 66
 min = 1
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d3 / 8)", "ceil(8 * out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", 128]
 
 [derived]
-middle_y = "h - 2"
-width = "w"
-row_lanes = "128"
-group_rows = "ceil(8 * out0_d2 / 128)"
-batch_step = "in0_d2 * in0_d3 - w + 1"
+middle_y = "in0_d2 - 2"
+middle_x = "in0_d3 - 2"
 input_rows = "in0_d0 * in0_d2 * in0_d3"
-# Destination offsets, low byte first: 7,6,5,4,3,2,1,0.
-dst_lo = "67569159"
-dst_hi = "66051"
-partial_ds = "ds((8 * out0_d2) % 128) + 65536 * ds(((out0_d3 % 8) * out0_d2) % 128)"
-full_empty_ds = "ds(128) + 65536 * ds(0)"
+out_stride = "out0_d3"
+ds = "ds(128) + 65536 * ds(out0_d1 % 128)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-width = "CR6"
-row_lanes = "CR7"
+middle_x = "CR6"
 middle_y = "CR8"
-batch_step = "CR9"
-input_rows = "CR10"
-group_rows = "CR11"
-dst_lo = "CR12"
-dst_hi = "CR13"
-partial_ds = "CR14"
-full_empty_ds = "CR15"
-in0_d1 = "LR1"
+out_stride = "CR11"
+ds = "CR14"
+input_rows = "CR15"
 
 [cases.default]
