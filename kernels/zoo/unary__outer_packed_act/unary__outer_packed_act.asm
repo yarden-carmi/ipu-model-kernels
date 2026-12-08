@@ -1,4 +1,4 @@
-{% set pack = [1, 128 // out0_d2] | max %}
+{% set pack = 2 %}
 {% if out0_d3 % pack != 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; DEC LR2 1 ;;
