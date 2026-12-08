@@ -113,7 +113,7 @@ gather_tile_next_batch:
   {% if not save_mean %}MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
   MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
-  {% else %}MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 LR13 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;{% endif %}
+  {% else %}MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 LR13{% if channels % 128 == 0 %} ; SUB LR7 LR15 CR1{% endif %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;{% endif %}
 {% endmacro %}
 {% macro reset_chunks() %}
  SET LR5 LR2 ; SET LR9 LR15 ;;
@@ -145,17 +145,20 @@ gather_tile_next_batch:
  {% if not final %}SET LR8 LR15 ; DEC LR4 1 ;; DEC LR8 1 ;;{% endif %}
  transpose_chunk_{{ id }}:
  INC LR5 1 ; LD.MULT R0 LR3 {{ src }} ;;
- LD.MULT R1 LR5 {{ src }} ; DEC LR7 4 ;;
- {% macro pair(prefetch) %}
+  LD.MULT R1 LR5 {{ src }} ; DEC LR7 8 ;;
+  {% macro pair(prefetch, branch=false) %}
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ input_fmt }} ; ACC.STRIDE 64 on off LR0 ; INC LR3 2 {% if not final %} ; INC LR4 1 ; INC LR8 1{% endif %} ;;
  MULT.VE LR2 CR1 0 LR0 {{ full }} {{ input_fmt }} ; ACC.STRIDE 64 on off LR6 ; ACTIVATE.QUANTIZE identity {{ full }} {{ output_fmt }} {{ dst }} LR4 ; INC LR5 2 ;;
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ input_fmt }} ; ACC.STRIDE 64 on_inv off LR0{% if prefetch %} ; LD.MULT R0 LR3 {{ src }}{% endif %}{% if final %} ; ADD LR8 LR4 LR14{% endif %} ;;
  MULT.VE LR2 CR1 0 LR0 {{ full }} {{ input_fmt }} ; ACC.STRIDE 64 on_inv off LR6 ; ACTIVATE.QUANTIZE identity {{ full }} {{ output_fmt }} {{ dst }} LR8
- {% if final %} ; ADD LR4 LR4 {{ cr.K }}{% endif %}{% if prefetch %} ; LD.MULT R1 LR5 {{ src }} ; DEC LR7 2 ; BLT.S CR0 LR7 transpose_pair_{{ id }}{% endif %} ;;
+  {% if final %} ; ADD LR4 LR4 {{ cr.K }}{% endif %}{% if prefetch %} ; LD.MULT R1 LR5 {{ src }}{% endif %}{% if branch %} ; DEC LR7 4 ; BLT.S CR0 LR7 transpose_pair_{{ id }}{% endif %} ;;
  {% endmacro %}
- transpose_pair_{{ id }}:
- {{ pair(true) }}
- {{ pair(false) }}
+  {# Two pairs per branch; the final two pairs drain the prefetch. #}
+  transpose_pair_{{ id }}:
+  {{ pair(true) }}
+  {{ pair(true, true) }}
+  {{ pair(true) }}
+  {{ pair(false) }}
  {% if final %}SUB LR4 LR4 LR14 ;; INC LR4 1 ;{% else %}ADD LR4 LR4 LR15 ; ADD LR8 LR8 LR15 ;{% endif %} SET LR7 LR2 ; BLT.S LR3 LR12 transpose_next_{{ id }} ;;
  B transpose_done_{{ id }} ;;
  transpose_next_{{ id }}:
@@ -254,9 +257,8 @@ row_loop{{ suffix }}:
  {{ reset_chunks() }}
  {{ load_parts(27) }}
  {% endif %}
- {% if channels % 128 == 0 %}
- SET LR7 LR15 ;;
- DEC LR7 1 ;;
+  {% if channels % 128 == 0 and not pipelined %}
+  SUB LR7 LR15 CR1 ;;
  {% endif %}
  {% endif %}
   {% if false %}{% for chunk in range(3) %}
@@ -422,11 +424,16 @@ row_loop{{ suffix }}:
    {% if chunks > 6 %}output_loop:{% endif %}
    {% if pipelined %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
   {% if (channels + 127) // 128 <= 6 %}{% for chunk in range((channels + 127) // 128) %}{{ output_body(chunk) }}{% endfor %}{% else %}{{ output_body() }}{% endif %}
- ADD LR2 LR6 CR1 ;;
- BLT.S LR2 LR12 row_loop{{ suffix }} ;;
+  {% if channels % 128 == 0 %}
+  ADD LR2 LR6 CR1 ; BLT.S LR6 LR12 row_loop{{ suffix }} ;;
+  {% else %}
+  ADD LR2 LR6 CR1 ;;
+  BLT.S LR2 LR12 row_loop{{ suffix }} ;;
+  {% endif %}
  HALT ;;
  {% endmacro %}
- {% if pipelined %}
+  {% if channels % 128 == 0 %}DEC LR12 1 ;;{% endif %}
+  {% if pipelined %}
  {# Dispatch by the output exponent width. #}
  SET LR1 CR0 ;;
  INC LR1 148 ;;
