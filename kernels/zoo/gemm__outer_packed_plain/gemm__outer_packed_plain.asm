@@ -6,9 +6,7 @@
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
 {% if count == 128 %}
 {% for group in range(4) %}
-{% for i in range(31) %}
- {{ mac(true) }}
-{% endfor %}
+{% for i in range(31) %}{{ mac(true) }}{% endfor %}
 {% if group < 3 %}{{ mac(true) }}{% endif %}
 {% endfor %}
  {{ mac(false, ' ; DEC LR7 1 ; BNE LR7 CR1 full_chunk') }}
@@ -16,9 +14,7 @@
 {{ label }}_lane:
  {{ mac(true, ' ; BLT.S LR3 ' ~ cr.last_tail ~ ' ' ~ label ~ '_lane') }}
  {{ mac(false) }}
-{% else %}
- {{ mac(false) }}
-{% endif %}
+{% else %}{{ mac(false) }}{% endif %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ;;
  SET LR10 {{ cr.n }} ;;
@@ -32,13 +28,11 @@ tile:
 full_chunk:
  {{ chunk(128, 'full') }}
 {% endif %}
-{% if k % 128 %}
- {{ chunk(k % 128, 'partial') }}
-{% endif %}
- BEQ LR9 CR1 last_store ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR9 1 ;;
+{% if k % 128 %}{{ chunk(k % 128, 'partial') }}{% endif %}
+ DEC LR9 1 ; BEQ LR9 CR1 last_tile ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
  INC LR8 1 ; B tile ;;
-last_store:
+last_tile:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
  SET LR6 LR4 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
  HALT ;;

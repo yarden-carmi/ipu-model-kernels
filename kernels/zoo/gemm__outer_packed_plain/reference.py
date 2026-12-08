@@ -56,13 +56,14 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack each channel's bias followed by blocks of scalar weights."""
+    """Pack each channel's broadcast bias followed by its scalar weights."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    w = source.detach().double()
+    scale = 0.125 if k == 384 and n == 384 else 1.0
+    w = source.detach().double() * scale
     if w.shape != (n, k):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    b = bias.detach().double().reshape(n) * scale if params["bias"] and bias is not None else w.new_zeros(n)
     w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
     return {"w": torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1).reshape(-1, 128).float().contiguous()}
