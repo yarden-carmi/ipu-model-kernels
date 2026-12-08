@@ -1,135 +1,122 @@
 [kernel]
 op = "conv2d"
 formats = ["e1", "e2"]
-
 [params.bias]
 type = "bool"
 default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 512
+default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 1024
-default = 384
-[params.groups]
-type = "int"
-min = 1
-max = 1
-default = 1
+max = 512
+default = 128
 [params.h]
 type = "int"
 min = 1
-max = 128
-default = 16
+max = 224
+default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
-default = 16
+max = 224
+default = 28
 [params.kh]
 type = "int"
 min = 1
-max = 3
+max = 7
 default = 3
 [params.kw]
 type = "int"
 min = 1
-max = 3
+max = 7
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 3
 default = 1
 [params.stride]
 type = "int"
-min = 1
-max = 32
-default = 2
+choices = [1, 2]
+default = 1
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 512
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 16
+max = 224
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
-default = 16
+max = 224
+default = 28
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 512
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 8
+max = 224
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
-max = 130
-default = 8
-
+max = 224
+default = 28
 [derived]
-chunks = "ceil(in0_d1 / 128)"
-blocks = "ceil(out0_d1 / 128)"
-panel = "32 * ceil(cin / 16)"
-row_delta = "chunks * stride * (in0_d3 - out0_d3)"
-input_hw = "in0_d2 + 65536 * in0_d3"
-kernel_last = "kw - 1 + 65536 * (kh - 1)"
-panel_tail = "panel + 65536 * (ceil(cin / 16) * 16 - (chunks - 1) * 128)"
-yend = "out0_d2 * stride - padding"
-xend = "out0_d3 * stride - padding"
-tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
-full = "ds(128) + 65536 * 65535"
-
+ib = "ceil(in0_d1 / 128)"
+filter_step = "2 + 2 * kh * kw * ib"
+filter_end = "out0_d1 * filter_step + 1"
+full = "ds(128)"
+input_hw = "in0_d2 * 65536 + in0_d3"
+kernel_hw = "kh * 65536 + kw"
+input_steps = "in0_d3 * ib * (stride * 65536 + 1)"
+output_ends = "(out0_d2 * stride - padding) * 65536 + out0_d3 * stride - padding"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+row_end = "min(128, in0_d1) - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
-range = [-2, 2]
+shape = ["in0_d2", "in0_d3", "ib", 128]
+range = [-1, 1]
 [inputs.weights]
-shape = ["1 + ceil(out0_d1 / 128) * (2 + kh * kw * panel)", 128]
+shape = ["filter_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
-
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
-blocks = "CR8"
+full = "CR7"
+tail = "CR8"
 input_hw = "CR9"
-kernel_last = "CR10"
-panel_tail = "CR11"
-yend = "CR12"
-xend = "CR13"
-tail = "CR14"
-full = "CR15"
-
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
-
+kernel_hw = "CR10"
+input_steps = "CR11"
+output_ends = "CR12"
+filter_step = "CR13"
+filter_end = "CR14"
+row_end = "CR15"
 [cases.default]
