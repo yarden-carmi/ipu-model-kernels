@@ -9,11 +9,11 @@ min = 1
 [params.h]
 type = "int"
 default = 16
-min = 2
+min = 1
 [params.w]
 type = "int"
 default = 16
-min = 2
+min = 1
 [params.in0_d0]
 type = "int"
 default = 1
@@ -26,11 +26,11 @@ max = 128
 [params.in0_d2]
 type = "int"
 default = 16
-min = 2
+min = 1
 [params.in0_d3]
 type = "int"
 default = 16
-min = 2
+min = 1
 [params.out0_d0]
 type = "int"
 default = 1
@@ -55,8 +55,8 @@ range = [-1, 1]
 shape = ["out0_d0", "out0_d2", "out0_d3", 128]
 
 [derived]
-middle_y = "in0_d2 - 2"
-middle_x = "in0_d3 - 2"
+middle_y = "max(0, in0_d2 - 2)"
+middle_x = "max(0, in0_d3 - 2)"
 input_rows = "in0_d0 * in0_d2 * in0_d3"
 out_stride = "out0_d3"
 ds = "ds(128) + 65536 * ds(out0_d1 % 128)"

@@ -19,6 +19,9 @@
 {% endmacro %}
 
 {% macro input_y(tag, repeats) %}
+    {% if in0_d3 == 1 %}
+    {{ pixel(6, repeats) }}
+    {% else %}
     {{ pixel(5, repeats) }}
     SET LR4 {{ cr.middle_x }} ;;
     BEQ LR4 CR0 last_x_{{ tag }} ;;
@@ -28,6 +31,7 @@ middle_x_{{ tag }}:
     BLT.S CR0 LR4 middle_x_{{ tag }} ;;
 last_x_{{ tag }}:
     {{ pixel(5, repeats) }}
+    {% endif %}
     {% for r in range(repeats - 1) %}
     ADD LR2 LR2 {{ cr.out_stride }} ;;
     {% endfor %}
@@ -35,6 +39,9 @@ last_x_{{ tag }}:
 
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
 plane:
+    {% if in0_d2 == 1 %}
+    {{ input_y('single', 6) }}
+    {% else %}
     SET LR1 {{ cr.middle_y }} ;;
     {{ input_y('top', 5) }}
     BEQ LR1 CR0 bottom ;;
@@ -44,5 +51,6 @@ middle_y:
     BLT.S CR0 LR1 middle_y ;;
 bottom:
     {{ input_y('bottom', 5) }}
+    {% endif %}
     BLT.S LR6 {{ cr.input_rows }} plane ;;
     HALT ;;
