@@ -35,12 +35,12 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 k_tail16 = "k%16"
 fast_k = "64"
 dsfull = "ds(128) + ds((n-1)%128+1)*65536"
-arows = "ceil(in0_d2/128)"
+arows = "in0_d1*ceil(in0_d2/128)"
 tiles = "ceil(n/128)"
 features = "out0_d1*k"
-astep = "k*arows"
+astep = "ceil(in0_d2/128)"
 bstep = "k*tiles"
-agap = "0"
+agap = "(k-1)*arows"
 bgap = "0"
 
 [abi]
