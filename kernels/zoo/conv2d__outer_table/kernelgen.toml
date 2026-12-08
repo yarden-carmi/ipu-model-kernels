@@ -7,8 +7,6 @@ lanes = 1
 kind = "whole"
 [layout.out0]
 lanes = 1
-[format.out0]
-format = "e1"
 [lut.out0]
 range_mode = 2
 range_exp = 2

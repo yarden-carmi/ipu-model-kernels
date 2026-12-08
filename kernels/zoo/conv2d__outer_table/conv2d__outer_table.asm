@@ -110,7 +110,7 @@ pixel:
 {% for t in range(kh*kw) %}{{ depth_tap(t,loop.last) }}{% endfor %}
 {% else %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD.FIRST ; INC LR13 1 ;;
-{% if line %}
+ {% if line %}
  MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ qw }} ; ACC.ADD ; SET LR9 LR11 ;;
  {% for x in range(kw) %}
  BLT.S LR9 CR0 line_skip{{ x }} ;;
