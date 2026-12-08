@@ -14,11 +14,8 @@ head:
 row:
     SET LR10 CR0 ;;
 tile:
-    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR12 {{ cr.k }} ;;
-    SET LR15 LR2 ;;
-    LD.MULT R0 LR11 {{ cr.in1 }} ;;
-    SET LR12 CR0 ;;
-    INC LR12 64 ;;
+    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR12 CR0 ;;
+    SET LR15 LR2 ; INC LR12 64 ; LD.MULT R0 LR11 {{ cr.in1 }} ;;
     BEQ {{ cr.k }} LR12 fast64 ;;
     SET LR12 {{ cr.k }} ;;
     BNE {{ cr.k_tail16 }} CR0 generic ;;
