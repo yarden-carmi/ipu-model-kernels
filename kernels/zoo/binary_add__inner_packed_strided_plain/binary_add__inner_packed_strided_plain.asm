@@ -23,13 +23,12 @@ normalize:
     SUB LR6 LR6 {{ cr.source_plane }} ; ADD LR10 LR10 LR15 ; BEQ LR0 LR0 normalize ;;
 seek:
     SET LR1 LR10 ; SET LR9 LR6 ; INC LR0 128 ;;
-    BEQ LR0 LR0 seek_row ;;
 seek_row:
     BLT.S LR9 LR0 encode_lane ;;
     DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
 encode_lane:
-    SET LR0 CR0 ;;
-{% for i in range(24) %}
+    SET LR0 CR0 ; ADD LR9 LR9 LR9 ;;
+{% for i in range(23) %}
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
 gather_load:
