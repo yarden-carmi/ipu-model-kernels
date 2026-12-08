@@ -25,15 +25,14 @@
 {% macro gather_taps(ky, source) %}
     {% set slot = 'LR14' if source == 0 else 'LR6' %}
     SET LR13 LR10 ; SET LR8 LR14 {% if chunks == 2 %}; SET LR4 LR6{% endif %} ;;
-    LD.MULT.CYCLIC LR13 {{ cr.edge if edge and source == chunks-1 else cr.in0 }} {{ slot }} {% if source or edge and chunks == 1 %}; INC LR13 {{ source + (2 if edge and source == chunks-1 else 0) }}{% endif %} ; SET LR15 CR0 ;;
-    DEC LR15 {{ kw }} ;;
+    LD.MULT.CYCLIC LR13 {{ cr.edge if edge and source == chunks-1 else cr.in0 }} {{ slot }} {% if source or edge and chunks == 1 %}; INC LR13 {{ source + (2 if edge and source == chunks-1 else 0) }}{% endif %} ;;
 {% if chunks == 2 %}
     LD.MULT.CYCLIC LR0 {{ cr.weights }} {{ 'LR6' if source == 0 else 'LR14' }} ;;
 {% endif %}
 {% if padding + 1 %}
     DEC LR8 {{ padding + 1 }} {% if chunks == 2 %}; DEC LR4 {{ padding + 1 }}{% endif %} ;;
 {% endif %}
-gather_x_{{ ky }}_{{ source }}:
+{% for x in range(kw) %}
     MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR0 ; INC LR8 1 ; SET LR13 LR0 ;;
 {% if chunks == 2 %}
     MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.STRIDE 64 on off LR9 ; INC LR4 1 ;;
@@ -42,8 +41,9 @@ gather_x_{{ ky }}_{{ source }}:
 {% endif %}
     MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ qi }} ; AGG.MAX.FIRST LR13 {{ full }} ; INC LR13 126 ;;
     MULT.RC.VE {{ slot }} {{ cr.row_reset }} 0 LR0 {{ full }} {{ qi }} ; AGG.MAX.FIRST LR13 {{ full }} ; INC LR13 1 ;;
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.edge }} LR5 ; INC LR15 1 ;;
-    INC LR5 1 ; BLT.S LR15 CR0 gather_x_{{ ky }}_{{ source }} ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.edge }} LR5 ;;
+    INC LR5 1 ;;
+{% endfor %}
 {% endmacro %}
 
 {% macro gather() %}
