@@ -319,8 +319,8 @@ tap_end_{{b}}_{{ky}}_{{kx}}:
     INC LR7 1 ; {{ offset('LR9', ib - (1 if hybrid else 0)) }}
 {% endfor %}
 row_end_{{b}}_{{ky}}:
-    {% if hybrid %}INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
-    {% else %}INC LR6 1 ; ADD LR4 LR4 LR13 ;;{% endif %}
+     {% if hybrid %}INC LR6 1 ; {{ offset('LR4', in0_d3 * ib) }}
+     {% elif not rank3 %}INC LR6 1 ; ADD LR4 LR4 LR13 ;;{% endif %}
 {% endfor %}
      {% if not same %}SET LR15 CR0 ;; INC LR15 128 ;;{% endif %}
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
@@ -336,14 +336,18 @@ row_end_{{b}}_{{ky}}:
     {% if hybrid %}SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
     {% else %}BLT.S LR10 {{ cr.v11 }} out_x ;;{% endif %}
-    {% if hybrid %}{{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+     {% if rank3 %}
+     {# The sole spatial row is complete; no vertical pointer update. #}
+     {% else %}
+     {% if hybrid %}{{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
     {% else %}
     {% for i in range(stride) %}ADD LR12 LR12 LR13 ;;{% endfor %}
     {% for i in range(stride * ib) %}SUB LR12 LR12 LR10 ;;{% endfor %}
     {% endif %}
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding_y) }}
-    BLT.S LR2 LR15 out_y ;;
+     BLT.S LR2 LR15 out_y ;;
+     {% endif %}
     {% endif %}
     HALT ;;
 {% if hybrid %}
