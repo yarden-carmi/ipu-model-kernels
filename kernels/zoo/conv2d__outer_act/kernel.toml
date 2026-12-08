@@ -1,129 +1,177 @@
 [kernel]
-op = "conv2d_builtin"
+op = "conv2d__binary_add_none_builtin"
 formats = ["e1", "e2"]
 
+[params.s0_bias]
+type = "bool"
+default = true
+[params.s0_cin]
+type = "int"
+min = 1
+max = 256
+default = 64
+[params.s0_cout]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.s0_groups]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_h]
+type = "int"
+min = 1
+max = 256
+default = 56
+[params.s0_w]
+type = "int"
+min = 1
+max = 256
+default = 56
+[params.s0_kh]
+type = "int"
+min = 1
+max = 3
+default = 3
+[params.s0_kw]
+type = "int"
+min = 1
+max = 3
+default = 3
+[params.s0_padding]
+type = "int"
+min = 0
+max = 1
+default = 1
+[params.s0_stride]
+type = "int"
+min = 1
+max = 2
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 1000000
+default = 200704
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
-[params.bias]
-type = "bool"
-default = true
-[params.cin]
-type = "int"
-min = 1
-max = 255
-default = 128
-[params.cout]
-type = "int"
-min = 1
-max = 255
-default = 128
-[params.groups]
-type = "int"
-min = 1
-max = 255
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 128
-default = 28
-[params.w]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.kh]
-type = "int"
-choices = [3]
-default = 3
-[params.kw]
-type = "int"
-choices = [3]
-default = 3
-[params.padding]
-type = "int"
-choices = [1]
-default = 1
-[params.stride]
-type = "int"
-choices = [1, 2]
-default = 2
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 255
-default = 128
+max = 256
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 28
+max = 256
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 224
-default = 28
+max = 256
+default = 56
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 256
+default = 56
+[params.in1_d3]
+type = "int"
+min = 1
+max = 256
+default = 56
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 255
-default = 128
+max = 512
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 14
+max = 256
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 256
+default = 56
 
 [derived]
-full = "ds(128)"
-width = "ds(out0_d2)"
-right = "ds(max(1, min(out0_d2, in0_d2 // stride - (2 - stride))))"
-plane = "3 * (in0_d3 + 2)"
-next_plane = "plane - 9"
-group_plane = "plane * (cin // groups)"
-batch_jump = "(in0_d3 - 1) * in0_d1"
-weight_rows = "1 + cout * (2 + 18 * (cin // groups))"
+chunks = "ceil(in0_d1 / 128)"
+blocks = "ceil(out0_d1 / 128)"
+panel = "32 * ceil(s0_cin / 16)"
+row_delta = "chunks * s0_stride * (in0_d3 - out0_d3)"
+input_hw = "in0_d2 + 65536 * in0_d3"
+kernel_last = "s0_kw - 1 + 65536 * (s0_kh - 1)"
+panel_tail = "panel + 65536 * (ceil(s0_cin / 16) * 16 - (chunks - 1) * 128)"
+yend = "out0_d2 * s0_stride - s0_padding"
+xend = "out0_d3 * s0_stride - s0_padding"
+tail = "ds(out0_d1 - (blocks - 1) * 128)"
+full = "ds(128) + 65536 * 65535"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d1", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["1 + blocks * (2 + s0_kh * s0_kw * panel)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", 128]
-[scratch.windows]
-shape = ["in0_d1 * plane", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-windows = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-width = "CR9"
-next_plane = "CR11"
-right = "CR12"
-batch_jump = "CR13"
-group_plane = "CR14"
-weight_rows = "CR15"
-in0_d0 = "LR15"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+qf_in1 = "CR7"
+in1 = "CR8"
+input_hw = "CR9"
+kernel_last = "CR10"
+panel_tail = "CR11"
+yend = "CR12"
+xend = "CR13"
+tail = "CR14"
+full = "CR15"
 
 [cases.default]
