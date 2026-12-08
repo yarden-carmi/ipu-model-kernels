@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,20 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 1536], [1536, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 384])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1, 384], [384, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1, 384])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     k, n = int(params['k']), int(params['n'])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params['bias'] else weight.new_zeros(n)
+    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weight = source.detach().reshape(n, k).double()
+    b = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = b.detach().reshape(n).double() if params['bias'] and b is not None else weight.new_zeros(n)
+    if hasattr(module, 'op1_lambda1'):
+        weight = weight * module.op1_lambda1.detach().reshape(n, 1).double()
+        bias = bias * module.op1_lambda1.detach().reshape(n).double()
     blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
     peak = bias.abs().max()
     exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
     scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
+    exp = torch.frexp(blocks.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(blocks, 4 - exp).round(), exp - 4)
+    blocks = torch.stack((high, blocks - high), dim=2)
+    blocks = torch.nn.functional.pad(blocks, (0, 0, 0, 0, 0, 0, 0, (-n) % 128)).reshape(-1, 256 * blocks.shape[1], 128)
+    bias_rows = torch.nn.functional.pad(bias / scale, (0, (-n) % 128)).reshape(-1, 128)
+    exp = torch.frexp(bias_rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(bias_rows, 4 - exp).round(), exp - 4)
+    bias_rows = torch.stack((high, bias_rows - high), dim=1)
     rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    return {'w': torch.cat((weight.new_full((1, 128), scale), rows, weight.new_zeros(1, 128))).float()}
+    return {'w': torch.cat((weight.new_full((1, 128), scale), rows)).float()}
