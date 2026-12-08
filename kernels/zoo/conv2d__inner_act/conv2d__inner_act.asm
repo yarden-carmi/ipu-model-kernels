@@ -5,7 +5,7 @@
 {% set ic = (in0_d3 + 127) // 128 %}
 {% set oc = (out0_d3 + 127) // 128 %}
 {% set work = (stride*out0_d3 + 127) // 128 %}
-{% set packed = out0_d3 <= 64 %}
+{% set packed = false %}
 {% set dest = cr.tmp if packed else cr.out0 %}
 {% set dstrow = 'LR7' if packed else 'LR6' %}
 {# Read complete chunks in place. A positive horizontal tap on a partial
@@ -152,17 +152,15 @@ channel_{{b}}:
 {% if decimate %}
     SET LR3 LR9 ; SET LR2 LR11 ;;
 {% elif b < ic %}
-    LD.MULT.CYCLIC LR9 {{ cr.tmp if stage else cr.in0 }} LR1 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp if stage else cr.in0 }} LR1 ; SET LR3 LR1 ;;
 {% else %}
-    LD.MULT.CYCLIC LR0 {{ cr.weights }} LR1 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.weights }} LR1 ; SET LR3 LR1 ;;
 {% endif %}
 {% if b > 0 and b-1 < ic %}
     SET LR3 LR9 ;; DEC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.tmp if stage else cr.in0 }} LR0 ;;
 {% endif %}
 {% if b+1 < ic %}
     SET LR3 LR9 ;; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.tmp if stage else cr.in0 }} LR2 ;;
-{% endif %}
-{% if not decimate %}    SET LR3 LR1 ;;
 {% endif %}
 {% for k in range(kw) %}
 {% set dx = k-padding %}
