@@ -5,12 +5,11 @@ notes = "Spatial input lanes let each multiply operate on independent pixels wit
 
 [layout.in0]
 lanes = 3
-rows = [0, 1, 2]
+rows = [0, 2, 1]
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "1 + 8 * (1 - min(1, max(d3 - 28, 28 - d3)))"
+lanes = 1
+rows = [0, 2, 3]

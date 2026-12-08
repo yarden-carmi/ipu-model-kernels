@@ -96,29 +96,29 @@ default = 14
 wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
 ntaps = "cin * kh * kw"
 panel_size = "128 - wide * (128 % (2 * kw))"
-pack = "1 + 8 * (1 - min(1, max(out0_d3 - 28, 28 - out0_d3)))"
-reshape_lanes = "50462976"
-height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64) * (1 - min(1, pack - 1)) + 124 * min(1, pack - 1))"
-channels = "cin + 65536 * ds(max(1, ceil(in0_d3 / 2) - 64) * (1 - min(1, pack - 1)) + min(1, pack - 1) * (28 * (out0_d2 % 9) - 128 * min(1, max(0, out0_d2 % 9 - 4))))"
+pack = "1"
+reshape_lanes = "halves(cin * ceil(in0_d3 / 128), ds((cout - 1) % 128 + 1))"
+height = "in0_d2 + 65536 * (out0_d3 - 1)"
+channels = "cin + 65536 * (out0_d2 - 1)"
 out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
-scan_steps = "halves(out_tiles, (in0_d2 - 1) * ceil(in0_d3 / 128) + 1)"
+scan_steps = "halves(out_tiles, ceil(in0_d3 / 128))"
 weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
-full_taps = "ntaps // panel_size * panel_size * (1 + wide) + 65536 * ((1 + wide) * ntaps + 1) * min(1, pack - 1)"
+full_taps = "ntaps // panel_size * panel_size * (1 + wide) + 65536 * ((1 + wide) * ntaps + 1)"
 full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d2", "in0_d1", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = ["ceil(out0_d3 / 128) * kw", 128]
+shape = ["ceil(out0_d3 / 128) * kw + 128", 128]
 range = [0, 1]
 [outputs.out0]
-shape = ["cout", "ceil(out0_d2 / pack)", "ceil(out0_d3 * pack / 128)", 128]
+shape = ["out0_d2", "out0_d3", "ceil(cout / 128)", 128]
 [scratch.staged]
-shape = ["(1 + wide) * ntaps + 1 + min(1, pack - 1) * cout * out_tiles", 128]
+shape = ["(1 + wide) * ntaps + 1 + cout * out_tiles", 128]
 
 [abi]
 in0 = "CR2"

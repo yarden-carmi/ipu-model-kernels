@@ -7,16 +7,16 @@
 {% set wide = stride == 2 and chunks == 2 %}
 {% set psz = 128 - (128 % (2 * kw) if wide else 0) %}
 {% set paired = stride == 1 and kh == 3 and kw == 3 and padding == 1 and in0_d3 < 64 and out0_d3 == in0_d3 and out0_d2 == in0_d2 and out0_d2 % 2 == 0 %}
-{% set packed = out0_d3 == 28 %}
+{% set packed = true %}
 {% set dst = cr.staged if packed else cr.out0 %}
-{% set scan_qf = cr.qf_out0 ~ '.L' %}
+{% set scan_qf = cr.qf_in0 ~ '.L' %}
 
 {# Stage two output scanlines' taps in the two 64-lane halves. The
    vertical edge cases substitute a zero register, not a padded plane. #}
 {% macro gather_pair(tag, top, bottom) %}
 pair_{{ tag }}:
     LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if top else 'LR10 ' ~ cr.in0 }} LR1 ; SET LR3 LR10 ; SET LR12 LR1 ; INC LR13 1 ;;
-    INC LR3 1 ; LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if bottom else 'LR3 ' ~ cr.in0 }} LR0 {% if padding %}; DEC LR12 {{ padding }}{% endif %} ;;
+    ADD LR3 LR3 {{ cr.reshape_lanes }}.L ; LD.MULT.CYCLIC {{ 'LR0 ' ~ cr.weights if bottom else 'LR3 ' ~ cr.in0 }} LR0 {% if padding %}; DEC LR12 {{ padding }}{% endif %} ;;
     LD.MULT R0 LR0 {{ cr.masks }} ; SET LR3 LR0 ; SET LR11 LR0 ;;
 {% if padding %}    DEC LR3 {{ padding }} ;;{% endif %}
 {% for kx in range(kw) %}
@@ -83,7 +83,7 @@ pair_{{ tag }}:
     INC LR2 128 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR0 {% if packed %}; SET LR4 {{ cr.full_taps }}.H{% endif %} ;;
     SET LR15 CR0 {% if padding %}; DEC LR6 {{ padding }}{% endif %} ;;
-{% if padding %}    DEC LR5 {{ padding * chunks }} ;;
+{% if padding %}{% for i in range(padding) %}    SUB LR5 LR5 {{ cr.reshape_lanes }}.L ;;{% endfor %}
 {% endif %}
 {% if paired %}INC LR15 2 ;;{% endif %}
 scanline:
@@ -157,7 +157,7 @@ blank_c:
     BLT.S LR13 {{ cr.channels }}.L blank_c ;;
 {% endif %}
 gather_next:
-    INC LR8 {{ chunks }} ; INC LR9 1 ; BLT.S LR9 LR14 gather_y ;;
+    ADD LR8 LR8 {{ cr.reshape_lanes }}.L ; INC LR9 1 ; BLT.S LR9 LR14 gather_y ;;
 
     SET LR11 CR1 ; SET LR7 LR4 ;;
 channel:
@@ -200,12 +200,12 @@ stored:
     INC LR15 1 ; BLT.S LR15 CR1 scanline ;;
     SET LR15 LR0 ;;
 {% endif %}
-    INC LR5 {{ (2 if paired else stride) * chunks }} ;;
+{% for i in range(2 if paired else stride) %}    ADD LR5 LR5 {{ cr.reshape_lanes }}.L ;;{% endfor %}
 {% if packed %}    SUB LR3 LR4 {{ cr.full_taps }}.H ;;
 {% endif %}
     INC LR6 {{ 2 if paired else stride }} ; BLT.S {{ 'LR3' if packed else 'LR4' }} {{ cr.scan_steps }}.L scanline ;;
 
-{% if packed %}
+{% if false %}
 {# Pack nine 28-lane scanlines into two physical rows. The fifth
    scanline straddles the boundary; keep its cyclic row loaded. #}
 {% macro pack_row(half, count) %}
@@ -251,4 +251,26 @@ pack_empty_half:
 pack_channel_end:
     BLT.S LR9 LR7 pack_channel ;;
 {% endif %}
+    SET LR1 CR0 ; SET LR2 {{ cr.full_taps }}.H ; SET LR3 CR0 ;;
+    DEC LR1 1 ;;
+transpose_y:
+    SET LR4 CR0 ;;
+transpose_x:
+    SET LR5 LR4 ;;
+    INC LR5 {{ (out0_d3 + 127) // 128 * kw }} ;;
+    LD.MULT R0 LR5 {{ cr.masks }} ; SET LR6 LR2 ; SET LR7 CR0 ;;
+{% for b in range((cout + 127) // 128) %}
+    LD.MULT.CYCLIC LR6 {{ cr.staged }} LR0 ; SET LR8 CR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ full }} ; ADD LR6 LR6 {{ cr.scan_steps }}.L ;;
+{% if [128, cout - b*128]|min > 1 %}
+    SET LR9 CR0 ;;
+    INC LR9 {{ [128, cout - b*128]|min - 2 }} ;;
+transpose_c_{{ b }}:
+    LD.MULT.CYCLIC LR6 {{ cr.staged }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ full }} ; ADD LR6 LR6 {{ cr.scan_steps }}.L ; INC LR8 1 ; BLT.S LR8 LR9 transpose_c_{{ b }} ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.reshape_lanes ~ '.H' if b == (cout + 127) // 128 - 1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endfor %}
+    INC LR4 1 ; BLT.S LR4 {{ cr.height }}.H transpose_x ;;
+    INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.channels }}.H transpose_y ;;
     HALT ;;
