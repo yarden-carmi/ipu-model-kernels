@@ -18,37 +18,41 @@ default = 128
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 28
 [params.w]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
+choices = [1, 2]
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -61,13 +65,13 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 28
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -76,38 +80,43 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 224
+default = 14
 
 [derived]
-part = "1 + min(1, max(0, 65 - w))"
-full = "ds(128) + 65536 * ds(128 // part, part)"
-tail = "ds(w) + 65536 * ds(min(w, 64), 2)"
-end_y = "h - 1"
-taprows = "3 * cin"
-single = "min(1, max(0, min(w - 32, 65 - w, cin - 127)))"
-weight_end = "1 + cout * (2 + (2 - single) * ceil(taprows / 42))"
-panel_end = "taprows // 42 - 1"
+wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
+ntaps = "cin * kh * kw"
+panel_size = "128 - wide * (128 % (2 * kw))"
+channel_step = "1"
+height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64))"
+channels = "cin + 65536 * (ds(min(64, in0_d3), 2) * (1 - min(1, max(0, in0_d3 - 63))) + ds(max(1, ceil(in0_d3 / 2) - 64)) * min(1, max(0, in0_d3 - 63)))"
+out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
+weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
+full_taps = "ntaps // panel_size * panel_size * (1 + wide)"
+channel_and_taps = "channel_step + 65536 * ntaps"
+full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
+pack_size = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
+pack_ds = "ds(1) + 65536 * ds((out0_d3 * pack_size - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["cin", "h", 128]
+shape = ["in0_d2", "in0_d1", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_end", 128]
+shape = ["weight_rows + 1 + ceil(out0_d3 / 128) * kw", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["cout", "h", 128]
+shape = ["cout", "ceil(out0_d2 / pack_size)", "ceil(out0_d3 * pack_size / 128)", 128]
 [scratch.staged]
-shape = ["2 * taprows + 2", 128]
+shape = ["2 * ntaps + 1 + cout * out_tiles * (1 + (stride - 1) * (1 - wide))", 128]
 
 [abi]
 in0 = "CR2"
@@ -116,11 +125,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
-end_y = "CR9"
-taprows = "CR10"
-weight_end = "CR11"
-panel_end = "CR12"
+channels = "CR8"
+height = "CR9"
+channel_and_taps = "CR10"
+out_tiles = "CR11"
+weight_rows = "CR12"
+full_taps = "CR13"
+pack_ds = "CR14"
 staged = "CR15"
 
 [cases.default]
