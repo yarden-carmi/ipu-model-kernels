@@ -68,22 +68,26 @@ default = 384
 
 [derived]
 source_plane = "in0_d1 * in0_d2"
-source_plane_rows = "((in0_d1 + 255) // 256) * in0_d2 * 2"
+source_plane_rows = "((in0_d1 + 1023) // 1024) * ((in0_d2 * 1024 + 127) // 128)"
 source_step = "out0_d0 * out0_d1"
 step_rows = "source_step // 128"
 step_lane = "(source_step % 128) * 16777216"
 lane_unit = "16777216"
 lane_wrap = "-2147483648"
-out_plane_rows = "((out0_d1 + 1023) // 1024) * out0_d2 * 8"
+out_plane_rows = "((out0_d1 + 255) // 256) * ((out0_d2 * 256 + 127) // 128)"
 pad_rows = "out_plane_rows - ((out0_d1 * out0_d2 + 127) // 128)"
 tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
 zero_mask = "ds(0)"
+source_width_rows = "(in0_d2 + 127) // 128"
+source_width_block = "in0_d2 * 128"
+source_rows_block = "-2147483648"
+source_step_lane = "(source_step % 128) * 16777216"
 
 [inputs.in0]
 shape = ["in0_d0", "source_plane_rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "((in1_d1 + 1023) // 1024) * in1_d2 * 8", 128]
+shape = ["in1_d0", "in1_d1 * ((in1_d2 + 127) // 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out_plane_rows", 128]
@@ -103,9 +107,9 @@ zero_mask = "CR12"
 tail = "CR13"
 source_plane = "CR14"
 pad_rows = "LR7"
-lane_wrap = "LR8"
+source_rows_block = "LR8"
 lane_unit = "LR13"
-step_lane = "LR14"
+source_step_lane = "LR14"
 source_plane_rows = "LR15"
 
 [cases.default]
