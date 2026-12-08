@@ -23,6 +23,14 @@
 scalar_ready:
  SET LR1 CR0 ; SET LR3 CR0 ;;
 plane:
+ {% if (in0_d2 + 127) // 128 <= 32 %}
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR5 LR1 ;;
+ INC LR5 1 ;;
+ {% for i in range((in0_d2 + 127) // 128 - 1) %}
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; INC LR5 1 ;;
+ {% endfor %}
+ {% else %}
  SET LR4 {{ cr.stream_limit }} ;;
  LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR5 LR1 ;;
  INC LR5 1 ; DEC LR4 1 ;;
@@ -31,7 +39,8 @@ row:
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  INC LR1 1 ; INC LR5 1 ; DEC LR4 1 ;;
  BNE LR4 CR0 row ;;
-tail:
+ tail:
+ {% endif %}
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  INC LR1 1 ; INC LR3 1 ;;
