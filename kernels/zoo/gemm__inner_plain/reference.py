@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 1536], [1536, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1, 384], [384, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -71,6 +73,7 @@ def fold(module, **params):
         lo, hi = tile * 128, min((tile + 1) * 128, n)
         packed[tile, 0, :hi-lo] = bias[lo:hi]
         packed[tile, 1:, :hi-lo] = weight[:, lo:hi]
+    # Two weight components preserve accuracy for the single-row and short-dot paths.
     if int(params['m']) == 1 or k < 4:
         exp = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))[1]
         high = torch.ldexp(torch.ldexp(packed, 4 - exp).round(), exp - 4)
