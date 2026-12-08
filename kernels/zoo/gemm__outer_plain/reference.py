@@ -49,23 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 512], [512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    return {"out0": _out(op0, [1, 1000])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold optional batch normalization and quantize short tap groups independently."""
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "op1_running_var"):
-        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
-        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias_rows = torch.nn.functional.pad(bias[:, None], (0, 127))[:, None, :]
-    rows = torch.cat((blocks, bias_rows), dim=1)
+    """Pack the bias and transposed weights in 128-output tiles, two digits per row."""
+    k, n = int(params["k"]), int(params["n"])
+    w = module.weight.detach().reshape(n, k).double()
+    b = module.bias.detach().reshape(n).double() if params["bias"] else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
     return {"w": rows.reshape(-1, 128).float()}

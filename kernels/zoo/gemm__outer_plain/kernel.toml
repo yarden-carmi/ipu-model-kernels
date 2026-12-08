@@ -1,88 +1,75 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 128
 [params.m]
 type = "int"
 min = 1
+max = 65536
+default = 1
+[params.k]
+type = "int"
+min = 1
 max = 16384
-default = 256
+default = 1024
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 1000
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 1024
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
+max = 65536
+default = 1
 [params.in0_d3]
 type = "int"
 min = 1
-max = 64
-default = 56
+max = 65536
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
-max = 128
-default = 128
-[params.out0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 65536
+default = 1000
 
 [derived]
 chunks = "ceil(k / 128)"
-channels = "n"
-pixels = "in0_d2 * in0_d3"
-batches = "in0_d0"
+tiles = "ceil(out0_d1 / 128)"
+rows = "out0_d0"
+last = "(k - 1) % 128"
+width = "128"
 full = "ds(128)"
-tail = "ds((2 * n - 1) % 128 + 1)"
-odd_tail = "ds((n - 1) % 128 + 1)"
-empty = "ds(0)"
-row_width = "in0_d3"
-lanes = "128"
-two = "2"
-wrows = "chunks + 1"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+block_width = "in0_d1"
+block_rows = "ceil(block_width / 128)"
+block_last_row = "block_rows - 1"
+block_last_lane = "(block_width - 1) % 128"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d2 * in0_d3 * block_rows", 128]
 [inputs.w]
-shape = ["n * wrows", 128]
-range = [-1, 1]
+shape = ["tiles * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)", 128]
+shape = ["rows * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -91,14 +78,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-full = "CR8"
-tail = "CR9"
-pixels = "CR10"
-channels = "CR11"
-batches = "CR15"
-lanes = "CR13"
-odd_tail = "CR12"
-row_width = "LR15"
-empty = "CR14"
+tiles = "CR8"
+rows = "CR9"
+last = "CR10"
+width = "CR11"
+full = "CR12"
+tail = "CR13"
+block_last_row = "CR14"
+block_last_lane = "CR15"
+k = "LR14"
 
 [cases.default]
