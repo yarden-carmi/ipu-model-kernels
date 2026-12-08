@@ -12,7 +12,7 @@ default = true
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 257
 [params.k]
 type = "int"
 min = 1
@@ -32,7 +32,7 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
@@ -47,7 +47,7 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
@@ -66,7 +66,7 @@ tiles_offset = "tiles"
 shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k", 128]
+shape = ["tiles * max(k, 512)", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles + 1", 128]
@@ -76,6 +76,8 @@ shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[scratch.transpose]
+shape = [512, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -84,7 +86,7 @@ lut = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR7"
 pitch = "CR8"
-tiles = "CR9"
+transpose = "CR9"
 batch_step = "CR10"
 k = "CR11"
 full = "CR12"
