@@ -49,24 +49,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 943])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Absorb the recorded scalar post-op and pack bias followed by K blocks."""
-    k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    w = source.detach().double()
-    if w.shape != (n, k):
-        w = w.reshape(k, n).T
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    tiles = (n + 127) // 128
-    packed = w.new_zeros((tiles * (k + 1) + 1, 128))
-    for tile in range(tiles):
-        lo, hi = tile * 128, min((tile + 1) * 128, n)
-        packed[tile * (k + 1):(tile + 1) * (k + 1), :hi - lo] = torch.cat((b[None, lo:hi], w[lo:hi].T), dim=0)
-    return {"w": packed.float().contiguous()}
+    """Fold optional batch normalization and quantize short tap groups independently."""
+    n, k = int(params["n"]), int(params["k"])
+    if hasattr(module, "op1_running_var"):
+        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
+    else:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    block = 16
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
+    peak = blocks.abs().amax(dim=-1, keepdim=True)
+    exponent = torch.frexp(peak)[1]
+    step = torch.ldexp(torch.ones_like(peak), exponent - 5)
+    coarse = torch.round(blocks / step) * step
+    blocks = torch.stack((coarse, blocks - coarse), dim=2).reshape(n, -1, block)
+    blocks = torch.nn.functional.pad(blocks, (0, 128 - block))
+    bias_rows = bias[:, None, None].expand(n, 1, 128)
+    rows = torch.cat((bias_rows, blocks) if params["bias"] else (blocks, bias_rows), dim=1)
+    return {"w": rows.reshape(-1, 128).float()}
