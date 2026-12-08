@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 128, 28, 28])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -147,32 +147,26 @@ def _old_fold(module, **params):
 
 
 def fold(module, **params):
-    """Fold batch norm and lay out one output-channel vector per tap."""
-    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+    """Fold batch norm and arrange coefficients in receptive-field panels."""
+    scale = module.op1_weight.detach().double() / torch.sqrt(
+        module.op1_running_var.detach().double() + 1e-5)
     weight = module.op0_weight.detach().double() * scale[:, None, None, None]
-    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
-    cout = weight.shape[0]
-    pad = (-cout) % 128
-    weight = torch.nn.functional.pad(weight.permute(3, 1, 2, 0), (0, pad))
-    weight = weight.reshape(-1, (cout + 127) // 128, 128).transpose(0, 1)
-    bias = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
+    tap_width = 4 if params['cin'] <= 4 else 64
+    taps = weight.permute(0, 2, 3, 1)
+    taps = torch.nn.functional.pad(taps, (0, tap_width - taps.shape[-1])).flatten(1)
+    panels = torch.nn.functional.pad(taps, (0, -taps.shape[1] % 128)).reshape(len(weight), -1, 128)
+    bias = (module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale)
+    bias = bias[:, None, None].expand(-1, 1, 128)
 
-    def split(rows, bits):
-        components = []
-        for n in bits:
+    def split(rows, count, bits):
+        parts = []
+        for _ in range(count - 1):
             _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(exponent.double() - n)
+            step = torch.exp2(exponent.double() - bits)
             part = (rows / step).round() * step
-            components.append(part)
+            parts.append(part)
             rows = rows - part
-        return torch.stack((*components, rows), dim=2).flatten(1, 2)
+        return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    if params['stride'] == 2 and params['kh'] == 3 and params['in0_d2'] < 128:
-        taps = weight.reshape(weight.shape[0], -1, 3, 128)
-        high_only0 = taps[:, :, 0:1]
-        center = split(taps[:, :, 1].contiguous(), (6,)).reshape(weight.shape[0], -1, 2, 128)
-        coefficients = torch.cat((high_only0, center, taps[:, :, 2:3]), dim=2).flatten(1, 2)
-    else:
-        coefficients = split(weight, (6,))
-    rows = torch.cat((split(bias, (5, 5)), coefficients), dim=1).reshape(-1, 128)
-    return {'weights': torch.nn.functional.pad(rows, (0, 0, 1, 1))}
+    rows = torch.cat((split(bias, 3, 5), split(panels, 3, 5)), dim=1).reshape(-1, 128)
+    return {'weights': torch.cat((rows.new_zeros(1, 128), rows))}

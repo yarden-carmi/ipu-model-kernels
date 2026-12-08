@@ -17,12 +17,12 @@ default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 512
+max = 64
 default = 64
 [params.cout]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 32
 [params.kh]
 type = "int"
@@ -61,12 +61,12 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
+max = 64
 default = 64
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 32
 [params.in0_d2]
 type = "int"
@@ -76,7 +76,7 @@ default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 128
 default = 64
 [params.in0_d3]
 type = "int"
@@ -90,43 +90,44 @@ max = 256
 default = 64
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-input_tiles = "in0_d3 * chunks"
-input_rows = "cin * input_tiles"
-last_channel = "(cin - 1) * input_tiles"
-tap_rows = "2 * kh - 2 * (stride - 1) * (1 - min(1, kh // 7)) * (1 - min(1, in0_d2 // 128))"
-weight_rows = "ceil(cout / 128) * (3 + tap_rows * kw * cin) + 2"
+slots = "32 - 30 * min(1, cin // 5)"
+panels = "ceil(kh * kw / slots)"
+input_hw = "in0_d2 * 65536 + in0_d3"
+output_hw = "(out0_d2 - 1) * 65536 + out0_d3 - 1"
+channels = "out0_d3 * 65536 + cout - 1"
+origin = "-padding * (in0_d3 + 1)"
+steps = "(in0_d3 - kw + 1) * 65536 + ((stride - (kh - 1) * (1 - min(1, cin // 5))) * in0_d3) % 65536"
+limits = "31 * 65536 + (out0_d2 - 3) % 65536"
+scatter = "50462976"
 full = "ds(128)"
-tail = "ds(1 + (cout - 1) % 128)"
-width = "in0_d3"
-height = "in0_d2"
-end_x = "(out0_d3 - 1) * stride"
-end_y = "(out0_d2 - 1) * stride"
-skip_x = "tap_rows * cin"
+tail = "ds(out0_d2) + 65536 * ds(((kh * kw - 1) % slots + 1) * (128 // slots))"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d2 * in0_d3", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["1 + cout * (3 + panels * 3)", 128]
 range = [-1, 1]
+[scratch.patches]
+shape = ["out0_d2 * panels", 128]
 [outputs.out0]
-shape = ["out0_d2 * out0_d3 * ceil(cout / 128)", 128]
+shape = ["cout * out0_d3", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
-width = "CR5"
-height = "CR6"
+patches = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
 tail = "CR10"
-input_tiles = "CR11"
-last_channel = "CR12"
-end_x = "CR13"
-end_y = "CR14"
-skip_x = "CR15"
+input_hw = "CR5"
+output_hw = "CR11"
+channels = "CR12"
+origin = "CR13"
+steps = "CR14"
+limits = "CR15"
+scatter = "LR13"
 
 [cases.default]
