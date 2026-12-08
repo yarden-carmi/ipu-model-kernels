@@ -1,54 +1,47 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
-
 [params]
 b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=2147483647, default=64}
-m = {type="int", min=1, max=32767, default=128}
-n = {type="int", min=1, max=4194176, default=128}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=256}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=128}
-in0_d2 = {type="int", min=1, max=4194176, default=2304}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=256}
+in1_d2 = {type="int", min=1, max=4194176, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
-out0_d2 = {type="int", min=1, max=2147483647, default=128}
-out0_d3 = {type="int", min=1, max=4194176, default=128}
-
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
 range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "ceil(out0_d3/64)", 128]
-
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
 [derived]
-keyoff = "b*k"
-ds = "ds(64) + ds((n-1)%64+1)*65536"
-tiles = "ceil(n/64)"
-rowstep = "ceil(in0_d1/128)"
-
+ds = "ds(128) + ds((m-1)%128+1)*65536"
+tiles = "ceil(m/128)"
+steps = "ceil(in0_d1/128) + 65536*ceil(in1_d1/128)"
+headstep = "k*ceil(in0_d1/128) + 65536*k*ceil(in1_d1/128)"
+outstep = "out0_d1*tiles-tiles"
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-b = "CR4"
-k = "CR5"
-m = "CR6"
-tiles = "CR7"
-keyoff = "CR8"
-ds = "CR9"
-qf_in0 = "CR10"
-qf_out0 = "CR11"
-rowstep = "CR12"
-
+in1 = "CR3"
+out0 = "CR4"
+b = "CR5"
+k = "CR6"
+n = "CR7"
+tiles = "CR8"
+steps = "CR9"
+headstep = "CR10"
+ds = "CR11"
+qf_in0 = "CR12"
+qf_out0 = "CR13"
+outstep = "CR14"
 [cases.default]
-b = 12
-k = 64
-m = 128
-n = 128
-in0_d0 = 1
-in0_d1 = 128
-in0_d2 = 2304
-out0_d0 = 1
-out0_d1 = 12
-out0_d2 = 128
-out0_d3 = 128
