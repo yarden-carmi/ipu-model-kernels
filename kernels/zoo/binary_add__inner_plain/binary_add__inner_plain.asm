@@ -1,109 +1,67 @@
-{# Rotate the low row digit into the high lane bits, and the selected
-   lane digit into the high row bits. A radix-4 pass uses both strides. #}
-{% macro exchange(stage, radix) %}
-{% set src = 128 * (stage % 2) %}
-{% set dst = 128 - src %}
-{% set groups = 128 // radix %}
-{% set slots = ['LR0', 'LR1', 'LR2', 'LR3'] %}
-{% set quarters = ['LR0', 'LR8' if radix == 2 else 'LR4', 'LR8', 'LR15'] %}
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    INC LR5 {{ src }} ; INC LR6 {{ dst + 127 }} ; INC LR7 {{ src + 127 }} ;;
-    DEC LR5 1 ; DEC LR6 {{ groups }} ;;
-exchange_{{ stage }}:
-    LD.MULT.CYCLIC LR5 {{ cr.tile }} LR0 ; INC LR5 1 ; DEC LR6 127 ;;
-{% for digit in range(radix) %}
-{% for part in range(radix) %}
-    MULT.RC.VE {{ slots[part] }} CR1 0 LR0 CR15.L {{ cr.tile_config }}.H ; ACC.STRIDE 16 {{ 'on_inv' if digit % 2 else 'on' }} {{ 'off' if radix == 2 else ('on_inv' if digit >= 2 else 'on') }} {{ quarters[part] }}
-{% if digit == 0 and part < radix - 1 %}
-    ; LD.MULT.CYCLIC LR5 {{ cr.tile }} {{ slots[part+1] }} ; INC LR5 1
-{% endif %}
-{% if part == radix - 1 %}
-    ; INC LR6 {{ groups }} ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.tile_config }}.H {{ cr.tile }} LR6
-{% if digit == radix - 1 %}
-    ; BLT.S LR5 LR7 exchange_{{ stage }}
-{% endif %}
-{% endif %}
-    ;;
+# Transpose one 128 x 128 tile of in1. Each scratch row holds an 8 x 8
+# microtile: eight consecutive y lanes from each of eight columns spaced
+# 16 apart. The second pass gathers a full x row, then adds in0 directly.
+{% macro reset_map(lo, hi) %}
+    SET {{ hi }} {{ cr.map_lo }} ;;
+    ADDBI {{ lo | replace('LR', 'LRD') }} 4 ;;
+    SET {{ lo }} {{ cr.map_lo }} ;;
+{% endmacro %}
+{% macro unpack_row(last) %}
+{% for g in range(16) %}
+    MULT.VE LR0 {{ cr.unpack_scale }} 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD2 LRD4 0 {% if g %}; ADDBI LRD4 1{% endif %} {% if g < 15 %}; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tile }}{% else %}; SET LR9 LR11 ; ADD LR10 LR10 {{ cr.chunks }} ; LD.MULT R0 LR10 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 {% if not last %}; LD.MULT R0 LR9 {{ cr.tile }} ; ADDBI LRD4 -15 ; ADDBI LRD2 1{% else %}; INC LR11 16{% endif %} ;;
+{% endmacro %}
+
+    SET LR13 {{ cr.blocks }} ; INC LR1 255 ;;
+{% for shift in range(4) %}
+    ADD LR13 LR13 LR13 ;;
 {% endfor %}
-{% endmacro %}
-
-{% macro sum_row(prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.tile_config }}.H {{ cr.tile }} LR7
-{% if prefetch %}
-    ; ADD LR6 LR6 {{ cr.blocks }} ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 {{ cr.tile_config }}.L sum_loop
-{% endif %}
-    ;;
-{% endmacro %}
-
-{# After four exchanges the scratch row bits (low to high) are
-   t6,c0,c4,c1,c6,c2,c3. The last exchange extracts c5 and writes
-   directly to the corresponding channel's output row. #}
-{% macro final_pair(channel_step, prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.tile_config }}.H ; ACC.STRIDE 16 on off LR0 ; LD.MULT R1 LR5 {{ cr.tile }} ; INC LR5 1 ;;
-    MULT.VE LR1 CR1 0 LR0 CR15.L {{ cr.tile_config }}.H ; ACC.STRIDE 16 on off LR8 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.tile_config }}.H ; ACC.STRIDE 16 on_inv off LR0 ; ADD LR6 LR7 LR9 ;;
-    MULT.VE LR1 CR1 0 LR0 CR15.L {{ cr.tile_config }}.H ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6
-    ; {{ 'ADD' if channel_step > 0 else 'SUB' }} LR7 LR7 {{ {1: cr.chunks, 15: 'LR2', 45: 'LR3', 79: 'LR4'}[channel_step | abs] }}
-{% if prefetch %}
-    ; LD.MULT R0 LR5 {{ cr.tile }} ; INC LR5 1
-{% endif %}
-    ;;
-{% endmacro %}
-
-{# Build a call-dependent stride without using a large LR immediate. #}
-{% macro stride(reg, value) %}
-    SET {{ reg }} CR0 ;;
-{% if value >= 256 %}
-    INC {{ reg }} {{ value // 256 }} ;;
-{% for bit in range(8) %}
-    ADD {{ reg }} {{ reg }} {{ reg }} ;;
-{% endfor %}
-{% endif %}
-{% if value % 256 %}
-    INC {{ reg }} {{ value % 256 }} ;;
-{% endif %}
-{% endmacro %}
-
-    INC LR1 128 ; INC LR8 2 ; INC LR15 3 ;;
 tile:
-    SET LR6 LR13 ; SET LR7 CR0 ; SET LR4 CR1 ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ; DEC LR7 1 ;;
-sum_loop:
-    {{ sum_row(true) }}
-    INC LR7 1 ; ADD LR2 LR1 LR1 ;;
-    {{ sum_row(false) }}
-    ADD LR3 LR2 LR1 ;;
-{% for stage in range(4) %}
-    {{ exchange(stage, 4 if stage < 2 else 2) }}
+    SET LR9 CR0 ; SET LR11 CR0 ;;
+    {{ reset_map('LR2', 'LR3') }}
+    {{ reset_map('LR4', 'LR5') }}
+pack_strip:
+    SET LR10 LR7 ; INC LR11 15 ;;
+pack_group:
+    SET LR6 LR10 ; LD.MULT R0 LR6 {{ cr.in1 }} ;;
+{% for x in range(8) %}
+    MULT.VE LR0 {{ cr.pack_scale }} 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD2 LRD4 0 {% if x %}; ADDBI LRD4 8{% endif %} {% if x < 7 %}; ADD LR6 LR6 LR13 ; LD.MULT R0 LR6 {{ cr.in1 }}{% else %}; ACTIVATE.QUANTIZE identity CR15.H {{ cr.qf_in1 }}.L {{ cr.tile }} LR9{% endif %} ;;
 {% endfor %}
-    {{ stride('LR2', 15 * (out0_d1 // 128)) }}
-    {{ stride('LR3', 45 * (out0_d1 // 128)) }}
-    {{ stride('LR4', 79 * (out0_d1 // 128)) }}
-    {{ stride('LR9', 32 * (out0_d1 // 128)) }}
-    SET LR5 CR0 ; SET LR7 LR14 ;;
-    DEC LR5 1 ;;
-final_half:
-    LD.MULT R0 LR5 {{ cr.tile }} ; INC LR5 1 ;;
-{% set weights = [1, 16, 2, 64, 4] %}
-{% for group in range(32) %}
-{% set delta = namespace(value=0) %}
-{% for i in range(5) %}
-{% set delta.value = delta.value + weights[i] * (((group + 1) // (2 ** i)) % 2 - (group // (2 ** i)) % 2) %}
+    INC LR9 1 ; ADD LR10 LR10 {{ cr.blocks }} ; ADDBI LRD4 -56 ; BLT.S LR9 LR11 pack_group ;;
+    INC LR11 1 ; ADDBI LRD2 8 ; BLT.S LR11 LR1 pack_strip ;;
+
+    SET LR11 CR0 ; SUB LR10 LR8 {{ cr.chunks }} ;;
+unpack_strip:
+    {{ reset_map('LR2', 'LR3') }}
+    {{ reset_map('LR4', 'LR5') }}
+{% for shift in range(4) %}
+    ADD LR4 LR4 LR4 ; ADD LR5 LR5 LR5 {% if shift == 3 %}; SET LR9 LR11 ; LD.MULT R0 LR9 {{ cr.tile }}{% endif %} ;;
 {% endfor %}
-    {{ final_pair(delta.value + (8 if group == 31 else 0), group != 31) }}
+{% for shift in range(3) %}
+    ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;
 {% endfor %}
-    BLT.S LR5 {{ cr.tile_config }}.L final_half ;;
-    INC LR10 1 ; INC LR14 1 ; ADD LR13 LR13 {{ cr.chunkstep }} ;;
-    BLT.S LR10 {{ cr.chunks }} tile ;;
-    SET LR10 CR0 ; INC LR11 1 ; INC LR12 1 ;;
-    {{ stride('LR5', 127 * (out0_d1 // 128)) }}
-    ADD LR14 LR14 LR5 ;;
-    BGE.S LR14 {{ cr.rows }} done ;;
-    BLT.S LR11 {{ cr.blocks }} next_block ;;
-    SET LR11 CR0 ; ADD LR12 LR12 {{ cr.batchjump }} ;;
-next_block:
-    SET LR13 LR12 ; B tile ;;
-done:
+{% for y in range(8) %}
+    {{ unpack_row(y == 7) }}
+{% endfor %}
+    BLT.S LR11 LR1 unpack_strip ;;
+    ADD LR10 LR10 {{ cr.chunks }} ;;
+
+# LR7 and LR8 are the input/output offsets for this tile. Visit channel
+# chunks first, then the 128-row blocks, then the batch.
+    ADD LR6 LR13 LR13 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+    INC LR14 1 ; ADD LR7 LR7 LR6 ; INC LR8 1 ;;
+    BLT.S LR14 {{ cr.chunks }} tile ;;
+    DEC LR14 1 ;;
+    SUB LR8 LR10 LR14 ;;
+    SET LR14 CR0 ;;
+    BEQ LR8 {{ cr.rows }} finished ; INC LR15 1 ; INC LR12 1 ;;
+    BLT.S LR15 {{ cr.blocks }} next_tile ;;
+    DEC LR15 1 ;;
+    SUB LR12 LR7 LR15 ; SET LR15 CR0 ;;
+next_tile:
+    SET LR7 LR12 ; B tile ;;
+finished:
     HALT ;;
