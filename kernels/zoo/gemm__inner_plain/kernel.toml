@@ -5,72 +5,102 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 3
+max = 65536
+default = 128
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
 max = 16384
-default = 1536
+default = 256
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 1
 max = 16384
-default = 1536
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
+max = 128
+default = 128
+[params.out0_d3]
+type = "int"
+min = 1
 max = 16384
-default = 384
+default = 56
 
 [derived]
-precise = "0"
-tiles = "n"
-rows = "out0_d0 * out0_d1"
-split = "in0_d0"
-chunks = "ceil(in0_d2 / 128) - precise"
-end = "ceil(in0_d2 / 128) * in0_d1"
+pitch = "ceil(in0_d3 / 128)"
+reduction = "k"
+channels = "n"
+width = "in0_d3"
+batches = "in0_d0"
+lastlane = "127"
 full = "ds(128)"
-zero = "ds(64) + 65536 * ds(0)"
-tail = "ds((out0_d0 * ((out0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
-width = "128"
-full_end = "ceil(64 * out0_d0 / 128)"
+tail_lanes = "(out0_d3 - 1) % 128 + 1"
+tail = "ds(tail_lanes)"
+tlast = "(in0_d3 - 1) * in0_d1"
+nm1 = "n - 1"
+d0m1 = "in0_d0 - 1"
+Cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+kend = "(k - 1) % 128 - 2"
+batch = "in0_d2 * k * pitch"
+channel_step = "in0_d1"
+blocks = "ceil(k / 128)"
+groups = "ceil(out0_d2 / 4)"
+tile_pixels = "4 * out0_d3"
+last_pixels = "(out0_d2 - 4 * (groups - 1)) * out0_d3"
+tile_step = "tile_pixels * blocks"
+weight_step = "2 * wrows"
+block_size = "128"
+last_count = "(k - 1) % 128 + 1"
+spatial_rows = "in0_d2 * pitch"
+height = "in0_d2"
+row_skip = "(k - 1) * pitch"
+tile_ds = "ds(min(128, tile_pixels))"
+last_ds = "ds(min(128, last_pixels))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (ceil(k / 128) + 1)", 128]
+shape = ["2 * n * wrows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["n * ceil(64 * out0_d0 / 128) * ceil(out0_d1 / 64)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -78,21 +108,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+pitch = "CR7"
 full = "CR8"
-tail = "CR9"
-chunks = "CR10"
-end = "CR11"
-zero = "CR12"
-full_end = "CR13"
-rows = "CR14"
-split = "CR15"
+weight_step = "CR9"
+batch = "CR10"
+channels = "CR11"
+blocks = "CR12"
+height = "CR13"
+row_skip = "CR14"
+tail = "CR15"
+batches = "LR2"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
