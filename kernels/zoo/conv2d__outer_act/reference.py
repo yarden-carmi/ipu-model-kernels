@@ -53,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 28, 28])}
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -94,18 +96,13 @@ def fold(module, **params):
             and params["groups"] == 1 and params["stride"] == 1
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
         return _fast_weights(weight, bias)
-    weight = weight.transpose(2, 3)
     params = dict(params)
-    params["in0_d2"], params["in0_d3"] = params["in0_d3"], params["in0_d2"]
-    params["out0_d2"], params["out0_d3"] = params["out0_d3"], params["out0_d2"]
-    params["h"], params["w"] = params["w"], params["h"]
-    params["kh"], params["kw"] = params["kw"], params["kh"]
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
     total_cin = params["cin"]
     dw = groups == total_cin == cout
     width = params["in0_d3"]
-    if (width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
+    if (False and width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
             and params["stride"] == 2 and groups == 1 and cin <= 3 and cout <= 32 and kw >= 2):
         taps = sorted(range(kw), key=lambda k: ((k - params["padding"]) % 2, k))
         rows = torch.cat((bias.reshape(1, cout), weight[:, :, :, taps].permute(2, 1, 3, 0).reshape(-1, cout)))
@@ -117,7 +114,7 @@ def fold(module, **params):
         for slot in range(4):
             padded[:-1, slot * 32:slot * 32 + cout] = digits
         return {"weights": padded}
-    if cout <= 32 and kw - params["padding"] <= 4 and dw:
+    if False and cout <= 32 and kw - params["padding"] <= 4 and dw:
         packed = weight.new_zeros((cout, cin, 128))
         packed[:, 0, 0] = bias
         packed[:, :, 1:1 + kh * kw] = weight.flatten(2)
@@ -144,7 +141,7 @@ def fold(module, **params):
     rows = []
     width = params.get("in0_d3", params["w"])
     height = params.get("in0_d2", params["h"])
-    reuse = (width <= 128 and params["padding"] == 1 and kh == kw == 3
+    reuse = (False and width <= 128 and params["padding"] == 1 and kh == kw == 3
              and (params["stride"] == 1 or (params["stride"] == 2 and width % 2 == 0 and height % 2 == 0)))
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
@@ -156,8 +153,9 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
+    low = digit(rows - high)
+    result = torch.stack((high, low, rows - high - low), dim=1).reshape(-1, 128)
+    if False and reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
     elif reuse and params["stride"] == 1 and cin >= 64:
@@ -169,7 +167,7 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
-        if compact == 3 and blocks == 1 and width <= 61 and 3 <= height <= 127:
+        if False and compact == 3 and blocks == 1 and width <= 61 and 3 <= height <= 127:
             taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
