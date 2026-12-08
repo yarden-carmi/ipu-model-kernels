@@ -6,7 +6,7 @@
 {% set slots = ['LR6', 'LR8', 'LR14'] %}
 {% macro dot_chunk(next_input, repeat=false, last=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %};;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
     SET LR9 {{ cr.batches }} ;;
@@ -37,12 +37,13 @@ channel:
     INC {{ slots[c] }} 128 ;;
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} {{ slots[c] }} ;;
 {% endfor %}
+    LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
 {% endif %}
     SET LR15 CR0 ;;
     INC LR15 {{ (in0_d1 + 63) // 64 }} ;;
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    INC LR3 {{ [in0_d1, 64] | min }} ;;
+    INC LR3 {{ [in0_d1, 64] | min }} {% if not cached %}; SET LR5 LR11 {% endif %};;
 {% if in0_d1 > 64 and in0_d1 % 64 %}
     BNE LR15 CR1 dot_pixel ;;
     SET LR3 CR0 ;;
@@ -56,7 +57,6 @@ dot_pixel:
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
 {% endfor %}
 {% else %}
-    SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
 {% for c in range(3) %}
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -72,7 +72,7 @@ dot_more:
 {% endfor %}
 {% endif %}
 {% endif %}
-    SET LR4 LR2 ; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
+    SET LR4 LR2 {% if not cached %}; SET LR5 LR11 {% endif %}; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
@@ -95,8 +95,8 @@ dot_more:
     INC LR10 1 ; B dot_tile ;;
 dot_last:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; SET LR11 LR5 ; INC LR7 1 ;;
-    INC LR11 1 ;;
+    INC LR10 1 {% if cached %}; SET LR11 LR5 {% endif %}; INC LR7 1 ;;
+    INC LR11 {{ 1 if cached else chunks }} ;;
     DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
     BLT.S CR0 LR12 channel ;;
     SET LR11 CR0 ; SET LR7 CR0 ; ADD LR2 LR2 {{ cr.batch_span }} ;;
