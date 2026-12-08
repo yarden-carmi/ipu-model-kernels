@@ -1,24 +1,20 @@
-    SET LR0 CR0 ; SET LR2 CR0 ;;
-{% if in0_d1 <= 128 or in0_d1 % 128 == 0 %}
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-copy:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.copy_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR2 {{ cr.last }} copy ;;
-{% else %}
-    SET LR3 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-outer:
-{% if (in0_d1 + 127) // 128 > 32 %}
-    SET LR4 CR0 ;;
-{% endif %}
-{% if (in0_d1 + 127) // 128 <= 32 %}
-{% for i in range((in0_d1 + 127) // 128 - 1) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% if chunks > 1 %}
+pixel:
+{% if chunks - 1 <= 32 %}
+{% for c in range(chunks - 1) %}
+    {{ copy(cr.active) }} ;;
 {% endfor %}
 {% else %}
-{% if in0_d1 > 128 %}
-inner:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR4 {{ cr.group_last }} inner ;;
+    SET LR3 CR0 ;;
+chunk:
+    {{ copy(cr.active) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.chunklast }} chunk ;;
 {% endif %}
-{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.copy_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR3 {{ cr.dim1_last }} outer ;;
+    {{ copy(cr.tail) }} ; BLT.S LR2 {{ cr.last }} pixel ;;
+{% else %}
+pixel:
+    {{ copy(cr.tail) }} ; BLT.S LR2 {{ cr.last }} pixel ;;
 {% endif %}
     HALT ;;
