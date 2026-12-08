@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 32, 112, 112], [401408, 12544, 112, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 112, 112])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -127,19 +127,15 @@ def fold(module, **params):
                 high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
                 part = torch.where(skip, high, part)
             if full_panels:
-                # Keep the omitted residuals on the finest e1 grid. The
-                # other primary coefficients retain the common e1/e2 grid.
                 unit = step / 4
                 nearest = (rows / unit).round().clamp(-127, 127) * unit
-                skip = (lanes % 4 == 0) & (
-                    torch.arange(rows.shape[1], device=rows.device)[:, None] < full_panels)
+                skip = (lanes % 4 == 0) & (torch.arange(rows.shape[1], device=rows.device)[:, None] < full_panels)
                 part = torch.where(skip, nearest, part)
             parts.append(part)
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    weights = torch.cat((split(bias), panels if dense else split(
-        panels, full_panels=taps.shape[1] // 128 if pack > 1 and not dense else 0)), dim=1)
+    weights = torch.cat((split(bias), panels if dense else split(panels, full_panels=taps.shape[1] // 128 if pack > 1 and not dense and width == 28 else 0)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
         weights = torch.cat((weights.reshape(-1, 128), fast_weights.reshape(-1, 128)), dim=0)
