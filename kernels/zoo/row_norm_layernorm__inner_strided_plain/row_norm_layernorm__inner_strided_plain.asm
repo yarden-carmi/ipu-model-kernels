@@ -487,12 +487,11 @@ sum_done:
  variance_start:
  {# Signed E3 QF = 0x138. Its smaller steps near zero need the residual
     terms of the variance and a refined reciprocal square root. #}
- {% if scaled %}BEQ LR11 {{ cr.qf_out0 }}.L precise_variance ;;{% endif %}
  {% if channels != 384 and not scaled %}SET LR5 LR2 ; SET LR9 LR15 ; {{ scalar(first=true,imm='CR0') }} ;;{% endif %}
- {% if channels == 384 or scaled %}{% for chunk in range(channels // 128) %}
+ {% if channels == 384 %}{% for chunk in range(channels // 128) %}
  {# The residual is retained for output; only the leading piece is squared. #}
   MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }}{% if not loop.last %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0{% if scaled %} ; B variance_ready{% endif %}{% endif %} ;;
- {% endfor %}{% else %}
+ {% endfor %}{% elif not scaled %}
  variance_loop:
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  {% if compact %}
@@ -506,7 +505,6 @@ sum_done:
  {% endif %}
  {% endif %}
  {% if scaled %}
-  precise_variance:
  {% for chunk in range(channels // 128) %}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {% for term in range(2) %}MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3{% endif %} ;;{% endfor %}
@@ -526,15 +524,12 @@ sum_done:
   {{ average() }}
   LD.MULT R0 LR0 {{ cr.epsilon }} ;;
   {% endif %}
-  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; SET LR10 LR11 ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% if scaled %} ; SET LR10 CR0 ; BEQ LR11 CR1 refine_seed{% endif %} ;;
+  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; SET LR10 LR11 ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %} ;;
   {% if channels == 384 %}
    {# AAQ already rounded the seed to q; re-encoding it gives a zero residual. #}
      SET LR5 LR2 ; SET LR9 LR15 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ;;
-    {% elif compact %}
+    {% elif compact and not scaled %}
      SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-    {% endif %}
-    {% if scaled %}B output_fast ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
-    refine_seed:
     {% endif %}
     {% if scaled or not compact and channels != 384 %}
  {# Store variance and its residual while keeping the rsqrt seed resident. #}
