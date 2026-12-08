@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 56, 56], [100352, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 28, 28], [50176, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 56, 56])}
+    return {"out0": _out(op1, [1, 64, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -181,23 +181,26 @@ def outer_fold(module, **params):
 
 
 def fold(module, **params):
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    """Fuse batch norm and emit two weight digits in tap/chunk/channel order."""
+    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
     co, ci, kh, kw = weight.shape
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(co)
+    bias = bias.double() if params['bias'] and bias is not None else weight.new_zeros(co)
     if hasattr(module, 'op1_running_var'):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     blocks = (co + 127) // 128
-    panel = (ci + 15) // 16 * 16
-    padded = weight.new_zeros((blocks * 128, ci, kh, kw))
-    padded[:co] = weight
-    raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
-    raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).view(blocks, 128)
-    raw[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
+    chunks = (ci + 127) // 128
+    panel = min(128, (co + 15) // 16 * 16)
+    padded = weight.new_zeros((blocks * panel, chunks * 128, kh, kw))
+    padded[:co, :ci] = weight
+    raw = weight.new_zeros((blocks, 1 + kh * kw * chunks * panel, 128))
+    raw[:, 0, :panel] = torch.nn.functional.pad(bias, (0, blocks * panel - co)).view(blocks, panel)
+    raw[:, 1:] = padded.view(blocks, panel, chunks, 128, kh, kw).permute(
+        0, 4, 5, 2, 1, 3).reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent.double() - 6)
     high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
-    precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
-    return {'weights': torch.cat((precise, precise.new_zeros((1, 128))))}
+    digits = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
+    return {'weights': torch.cat((digits, digits.new_zeros((1, 128))))}
