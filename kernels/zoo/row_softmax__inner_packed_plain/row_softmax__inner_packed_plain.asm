@@ -85,6 +85,50 @@ batch_sum:
        read lands in unused scratch (at most slot 16). #}
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
+{% elif n == 256 %}
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+batch256:
+{{ lut(cr.lut_exp2) }}
+    SET LR5 CR0 ; SET LR10 CR0 ; SET LR7 CR0 ;;
+    INC LR5 16 ; INC LR10 32 ; INC LR7 5 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
+    INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR13 ;;
+batch256_exp:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 LR1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+{% for i in range(2) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR5 ;;
+    INC LR5 1 ;;
+{% endfor %}
+    BEQ LR1 {{ cr.M }} batch256_sum_setup ;;
+    BLT.S LR5 LR10 batch256_exp ;;
+batch256_sum_setup:
+{{ lut(cr.lut_reciprocal) }}
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 16 ; INC LR7 7 ;;
+batch256_sum:
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM.FIRST LR0 {{ full }} ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ; DEC LR6 1 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    LD.MULT R0 LR7 {{ cr.tmp }} ;;
+{% for i in range(2) %}
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR6 1 ;;
+{% endfor %}
+    BLT.S LR6 LR5 batch256_sum ;;
+    BLT.S LR1 {{ cr.M }} batch256 ;;
 {% else %}
     SET LR1 CR0 ; SET LR3 CR0 ;;
 head:
