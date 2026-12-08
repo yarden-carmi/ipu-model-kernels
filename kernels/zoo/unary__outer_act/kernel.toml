@@ -91,6 +91,7 @@ plane = "out0_d1 * chunks"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 pair = "ds(2)"
+more_channels = "out0_d1 - 1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
@@ -117,6 +118,6 @@ full = "CR10"
 tail = "CR11"
 pair = "CR12"
 plane = "CR13"
-out0_d1 = "CR14"
+more_channels = "CR14"
 
 [cases.default]
