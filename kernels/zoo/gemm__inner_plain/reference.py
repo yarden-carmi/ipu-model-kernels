@@ -49,22 +49,27 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 24, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().double()
-    if tuple(weight.shape) == (k, n) and k != n:
-        weight = weight.T
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    tiles = (n + 127) // 128
-    packed = weight.new_zeros((tiles * (k + 1) + 1, 128))
-    for tile in range(tiles):
-        lo, hi = tile * 128, min((tile + 1) * 128, n)
-        packed[tile * (k + 1):(tile + 1) * (k + 1), :hi - lo] = torch.cat((bias[None, lo:hi], weight[lo:hi].T), dim=0)
-    return {"w": packed.float()}
+    if hasattr(module, "weight"):
+        weight = module.weight.detach().reshape(n, k).double()
+        bias = module.bias.detach().double() if getattr(module, "bias", None) is not None else torch.zeros(n, dtype=torch.double)
+    else:
+        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    rows = torch.cat((bias[:, None, None].expand(n, 1, 128), blocks), dim=1)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    local = torch.frexp(rows.abs())[1]
+    step = torch.ldexp(torch.ones_like(rows), torch.maximum(local - 5, exponent - 7))
+    coarse = torch.round(rows / step) * step
+    return {"w": torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128).float()}
