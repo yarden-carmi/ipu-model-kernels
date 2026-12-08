@@ -13,6 +13,13 @@
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
+{% macro row_address() %}
+    SET LR1 LR13 ;;
+{% for bit in range((in0_d1 * chunks).bit_length()) %}
+{% if (in0_d1 * chunks) // (2 ** bit) % 2 %}    ADD LR1 LR1 LR4 ;;{% endif %}
+{% if not loop.last %}    ADD LR4 LR4 LR4 ;;{% endif %}
+{% endfor %}
+{% endmacro %}
 
 {# Keep both weight digits resident and issue the next channel's load with
    the final MAC. Peel the last channel to avoid an out-of-bounds prefetch. #}
@@ -28,7 +35,8 @@
     SET LR4 LR3 ; SET LR1 LR13 ;;
     {% if ky %}INC LR4 {{ky}} ;;{% endif %}
     BLT.S LR4 CR0 pipe_skip_{{ky}} ;;
-    BGE.S LR4 {{ cr.scan_height }} pipe_skip_{{ky}} ; ADD LR1 LR1 LR4 ;;
+    BGE.S LR4 {{ cr.scan_height }} pipe_skip_{{ky}} ;;
+    {{ row_address() }}
 {% for p in range((ci + panel - 1) // panel) %}
 {% set n = [panel, ci - p * panel] | min %}
 {% set tag = ky ~ '_' ~ p %}
@@ -56,7 +64,7 @@ pipe_done_{{ky}}:
     {{ offset('LR4', ky) }}
     BLT.S LR4 CR0 skip_{{tag}} ;;
     BGE.S LR4 {{ cr.scan_height }} skip_{{tag}} ;;
-    ADD LR1 LR1 LR4 {% if chunks == 2 %}; ADD LR1 LR1 LR4{% endif %} ;;
+    {{ row_address() }}
     {{ offset('LR1', tile) }}
     {{ offset('LR6', ci) }}
 panel_{{tag}}:

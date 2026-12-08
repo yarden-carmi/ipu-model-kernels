@@ -97,7 +97,7 @@ ci = "cin // groups"
 co = "cout // groups"
 panels = "ceil(ci / (128 // kw))"
 scan_weights = "cout * (2 + (2 + (stride - 1)) * kh * panels) + 1"
-scan_rows = "in0_d2 * ceil(in0_d3 / 128)"
+scan_rows = "ceil(in0_d3 / 128)"
 scan_group = "ci * scan_rows"
 scan_tail = "ds((out0_d3 - 1) % 128 + 1)"
 scan_width = "in0_d3"
@@ -137,7 +137,7 @@ middle_left = "7 * cout"
 middle = "10 * cout"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d2", "in0_d1", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["scan_weights", 128]
