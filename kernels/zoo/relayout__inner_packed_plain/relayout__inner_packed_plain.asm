@@ -1,4 +1,4 @@
-{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
+{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
 {% macro copies(n, bound, ds, label) %}
 {% if n <= 32 %}
 {% for i in range(n) %}
@@ -15,7 +15,7 @@
 {% set final_full = (final_valid - 1) // 128 %}
 {% set final_zero = (in0_d3 * 9 + 127) // 128 - (final_valid + 127) // 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    SET LR4 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 plane:
 {% if (in0_d2 + 8) // 9 <= 32 and regular_full <= 32 and ((in0_d2 + 8) // 9 - 1) * (regular_full + 1) <= 200 %}
 {% for group_index in range((in0_d2 + 8) // 9 - 1) %}
