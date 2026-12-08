@@ -53,11 +53,11 @@ default = 64
 in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / max(1, 128 // in0_d3))"
 out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3))"
 active = "ds(128) + 65536 * ds(128)"
-out_ds = "ds(min(128, out0_d2 * out0_d3))"
+pack = "max(1, 128 // out0_d3)"
+out_ds = "ds(out0_d3 * min(out0_d2, pack))"
+tail_ds = "ds(out0_d3 * ((out0_d2 - 1) % pack + 1))"
+full_limit = "out0_d2 // pack - 1"
 plane_limit = "out0_d0 * out0_d1 - 1"
-planes = "out0_d0 * out0_d1 - 1"
-groups = "max(0, out0_d3 // 2 - 1)"
-partial = "ds((out0_d2 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -71,9 +71,8 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
 out_ds = "CR8"
-plane_limit = "CR9"
-planes = "CR10"
-groups = "CR11"
-partial = "CR12"
+tail_ds = "CR9"
+full_limit = "CR10"
+plane_limit = "CR11"
 out_rows = "LR9"
 [cases.default]
