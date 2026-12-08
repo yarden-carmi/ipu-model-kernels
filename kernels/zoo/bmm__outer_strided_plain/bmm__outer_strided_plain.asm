@@ -12,8 +12,7 @@ tile:
     SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BEQ LR12 CR0 store_tile ;;
+    {{ mac(true) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; BEQ LR12 CR1 store_tile ;;
 reduce:
     LD.MULT R0 LR11 {{ cr.in0 }} ; DEC LR12 1 ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
