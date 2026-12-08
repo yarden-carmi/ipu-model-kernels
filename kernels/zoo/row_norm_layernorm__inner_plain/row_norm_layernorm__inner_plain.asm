@@ -445,7 +445,7 @@ transpose_next:
    HALT ;;
  {% endif %}
  transpose_packed:
-    {% if out0_d0 == 1 and out0_d1 == rows and rows % 128 == 0 %}
+    {% if out0_d0 == 1 and out0_d1 == rows and rows % 64 == 0 %}
    {# Every output block is full: pipeline the three pieces without checking
       either boundary in the lane loop. Peel the last lane to avoid a lookahead
       beyond the last scratch row. #}
@@ -455,13 +455,13 @@ transpose_next:
    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
    SET LR5 CR0 ; SET LR8 CR0 ; SET LR13 CR0 ;;
    SET LR14 CR0 ; SET LR10 {{ cr.K }} ;;
-   INC LR13 126 ; INC LR14 128 ; ADD LR10 LR10 {{ cr.K }} ;;
+    INC LR13 62 ; INC LR14 128 ; ADD LR10 LR10 {{ cr.K }} ;;
    ADD LR10 LR10 {{ cr.K }} ;;
    DEC LR10 2 ;;
  aligned_channel:
    ADD LR1 LR4 LR4 ;; ADD LR1 LR1 LR4 ;; ADD LR1 LR1 {{ cr.K }} ;;
    ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; ADD LR1 LR1 {{ cr.K }} ;; INC LR1 65 ;;
-   SET LR2 CR0 ;; INC LR2 {{ rows // 128 }} ;;
+    SET LR2 CR0 ;; INC LR2 {{ rows // 64 }} ;;
  aligned_block:
    MULT.VE LR8 CR0 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; SET LR6 CR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
    DEC LR6 1 ;;
@@ -482,7 +482,7 @@ transpose_next:
  aligned_next:
    BLT.S LR3 {{ cr.channels }} aligned_channel ;;
    HALT ;;
-    {% elif fast %}
+     {% elif false %}
   {# Two residual pieces suffice for the full output blocks. Keep the
      third for the singleton block, whose quantizer sees only one value. #}
   SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -520,7 +520,7 @@ transpose_next:
   INC LR11 {{ out0_d1 if out0_d1 <= 128 else 128 }} ;;
   {% if out0_d1 > 128 %}{% for i in range(out0_d1 // 128 - 1) %}INC LR11 128 ;;{% endfor %}{% if out0_d1 % 128 %}INC LR11 {{ out0_d1 % 128 }} ;;{% endif %}{% endif %}
   SET LR12 {{ cr.channels }} ;;
-  SET LR13 CR0 ;; INC LR13 128 ;;
+  SET LR13 CR0 ; SET LR7 CR0 ;; INC LR13 128 ; INC LR7 64 ;;
  packed_group:
   SET LR9 LR3 ;; INC LR9 1 ;;
   SET LR2 CR0 ; SET LR6 CR0 ;;
@@ -544,7 +544,7 @@ transpose_next:
   BEQ LR3 LR9 packed_finish_group ;;
   BEQ LR3 LR12 packed_finish_group ;;
  packed_check_block:
-  LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR6 LR13 packed_lane ;;
+  LD.MULT R0 LR1 {{ cr.tmp }} ; BLT.S LR6 LR7 packed_lane ;;
   ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; SET LR6 CR0 ;;
   INC LR0 1 ; B packed_block ;;
  packed_finish_group:
