@@ -10,7 +10,29 @@
 {%- endmacro %}
 {% macro bump(r,n) %}{% for i in range(0,n,255) %}INC {{r}} {{[255,n-i]|min}} ;;{% endfor %}{% endmacro %}
 {% macro load_input() %}
-    SET LR13 LR5 ; SET LR14 LR6 ;;
+    SET LR13 LR5 ; SET LR14 CR0 ; SET LR0 CR0 ;;
+    {{ bump('LR14', in0_d1 * ((in0_d2 + 127)//128)) }}
+{% if in0_d0 <= 32 %}
+{% for i in range(in0_d0 - 1) %}
+    BLT.S LR13 LR14 map_done_{{caller_id}} ;;
+    SUB LR13 LR13 LR14 ; {{ bump('LR0', (in0_d2 + 127)//128) }}
+{% endfor %}
+{% else %}
+map_loop_{{caller_id}}:
+    BLT.S LR13 LR14 map_done_{{caller_id}} ;;
+    SUB LR13 LR13 LR14 ; {{ bump('LR0', (in0_d2 + 127)//128) }} B map_loop_{{caller_id}} ;;
+{% endif %}
+map_done_{{caller_id}}:
+{% if in0_d0 <= 32 %}
+{% for i in range(in0_d0) %}
+    ADD LR0 LR0 LR13 ;;
+{% endfor %}
+{% else %}
+    SET LR14 CR0 ;; {{ bump('LR14', in0_d0) }}
+map_mul_{{caller_id}}:
+    ADD LR0 LR0 LR13 ; DEC LR14 1 ; BLT.S CR1 LR14 map_mul_{{caller_id}} ;;
+{% endif %}
+    SET LR13 LR0 ; SET LR14 LR6 ; SET LR0 CR0 ;;
 {% if in0_d2 > 128 %}
     {% for i in range(1, (in0_d2 + 127)//128) %}
     BLT.S LR14 {{ cr.pitch }} input_loaded_{{caller_id}} ;;
