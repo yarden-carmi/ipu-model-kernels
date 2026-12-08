@@ -39,8 +39,12 @@ pixel:
     MULT.RC.VE LR15 CR1 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.one}}.L ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR15 ;;
     MULT.RC.VE LR15 CR1 0 LR15 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR5 {{cr.one}}.L ; INC LR9 1 ;;
 {% for y in range(kh) %}{% for x in range(kw) %}{{ tap(y,x) }}{% endfor %}{% endfor %}
+{% if stride*chunks <= 255 %}
+    INC LR5 1 ; INC LR4 {{stride}} ; INC LR10 {{stride*chunks}} ;;
+{% else %}
     INC LR5 1 ; INC LR4 {{stride}} ;;
     {{ step('LR10',stride*chunks) }}
+{% endif %}
     BGE.S LR4 {{cr.ends}}.L last_block ;;
     BLT.S LR5 {{cr.limit}} pixel ;;
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ;;
