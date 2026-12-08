@@ -8,8 +8,10 @@
 {% endfor %}
 {% endmacro %}
 {% macro wide_row(b, y, interior=false) %}
+{% if not interior or kw != 7 %}
     BLT.S LR4 CR0 wide_skip_{{b}}_{{y}} ;;
     BGE.S LR4 {{ cr.v9 }} wide_skip_{{b}}_{{y}} ;;
+{% endif %}
     SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 {% set small_ic = in0_d1 <= 32 %}
 {% if not small_ic %}
@@ -37,14 +39,18 @@ wide_second_ready_{{b}}_{{y}}_{{ic}}:
 {% for x in range(kw) %}
     {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x + 3 - padding] %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
+    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% elif loop.last and ic == in0_d1 - 1 and interior and kw == 7 %} ; ADD LR4 LR4 {{ cr.offsets }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
+{% if not interior or kw != 7 %}
     B wide_end_{{b}}_{{y}} ;;
 wide_skip_{{b}}_{{y}}:
     ADD LR5 LR5 {{ cr.v12 }} ;;
 wide_end_{{b}}_{{y}}:
+{% endif %}
+{% if not (interior and kw == 7 and small_ic) %}
     ADD LR4 LR4 {{ cr.offsets }} ;;
+{% endif %}
 {% endmacro %}
 {% macro tap(b) %}
     BLT.S LR6 CR0 skip_{{b}} ;;
@@ -76,10 +82,13 @@ tap_end_{{b}}:
 {% if kw == 7 and kh == 7 and padding == 3 and in0_d1 == 3 %}
     BLT.S LR3 {{ cr.v11 }}.L wide_slow_{{b}} ;;
     BGE.S LR3 {{ cr.v11 }}.H wide_slow_{{b}} ;;
-    SET LR8 CR0 ;; INC LR8 6 ;;
-wide_fast_loop_{{b}}:
-    {{ wide_row(b, 'fast', true) }}
-    INC LR8 6 ; BLT.S LR8 {{ cr.v12 }} wide_fast_loop_{{b}} ;;
+    BLT.S LR4 CR0 wide_slow_{{b}} ;;
+    SET LR8 LR4 ;;
+    INC LR8 36 ;;
+    BGE.S LR8 {{ cr.v9 }} wide_slow_{{b}} ;;
+{% for y in range(7) %}
+    {{ wide_row(b, 'fast' ~ y, true) }}
+{% endfor %}
     B wide_rows_done_{{b}} ;;
 wide_slow_{{b}}:
     SET LR8 CR0 ;; INC LR8 6 ;;
@@ -129,6 +138,15 @@ out_y:
     {% if chunks == 1 %}{{ offset('LR3', -padding) }}{% endif %}
 out_x:
 {% if chunks > 1 %}
+{% if kw == 7 and padding == 3 and in0_d1 == 3 and in0_d3 >= 134 %}
+    BLT.S LR3 {{ cr.v11 }}.L selectors_edge ;;
+    BGE.S LR3 {{ cr.v11 }}.H selectors_edge ;;
+    SET LR11 LR3 ; SET LR13 LR3 ; SET LR15 LR3 ;;
+    SET LR6 LR3 ; SET LR7 LR3 ; SET LR14 LR3 ;;
+    DEC LR11 3 ; DEC LR13 2 ; DEC LR15 1 ;;
+    INC LR6 1 ; INC LR7 2 ; INC LR14 3 ; B selectors_done ;;
+selectors_edge:
+{% endif %}
 {% for reg in ['LR11', 'LR13', 'LR15', 'LR6', 'LR7', 'LR14'] %}
     SET {{ reg }} LR3 ;;
     {% if loop.index <= 3 %}
@@ -142,6 +160,10 @@ out_x:
     {% endif %}
 selector_ready_{{ loop.index }}:
 {% endfor %}
+{% if kw == 7 and padding == 3 and in0_d1 == 3 and in0_d3 >= 134 %}
+    SET LR5 CR0 ;;
+selectors_done:
+{% endif %}
 {% endif %}
     SET LR5 CR0 ;;
 {% for b in range(ob) %}
