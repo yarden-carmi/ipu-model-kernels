@@ -2,6 +2,14 @@
 {% macro mac(first) %}
     MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {% endmacro %}
+{% macro load_a() %}
+    LD.MULT R0 LR11 {{ cr.in0 }} ;
+{% endmacro %}
+{% macro load_b() %}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;
+{% endmacro %}
+{% macro advance_a() %}ADD LR11 LR11 {{ cr.arows }} ;{% endmacro %}
+{% macro advance_b() %}ADD LR9 LR9 {{ cr.tiles }} ;{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
 head:
@@ -9,17 +17,19 @@ head:
 row:
     SET LR10 CR0 ;;
 tile:
-    SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BEQ LR12 CR0 store_tile ;;
+    SET LR11 LR7 ; ADD LR9 LR3 LR10 ;;
+    {{ load_a() }} SET LR12 {{ cr.k }} ;;
+    {{ load_b() }} {{ advance_a() }} DEC LR12 1 ; BEQ LR12 CR1 single ;;
+    # Each MAC sees the old R0 while the load slot fetches the next A row.
+    {{ mac(true) }} {{ load_a() }} {{ advance_b() }} ;;
 reduce:
-    LD.MULT R0 LR11 {{ cr.in0 }} ; DEC LR12 1 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(false) }} ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; BNE LR12 CR0 reduce ;;
+    {{ load_b() }} {{ advance_a() }} DEC LR12 1 ; BEQ LR12 CR1 last ;;
+    {{ mac(false) }} {{ load_a() }} {{ advance_b() }} B reduce ;;
+last:
+    {{ mac(false) }} INC LR10 1 ; B store_tile ;;
+single:
+    {{ mac(true) }} INC LR10 1 ;;
 store_tile:
-    INC LR10 1 ;;
     BLT.S LR10 {{ cr.tiles }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     INC LR4 1 ; INC LR8 1 ; INC.MODP2 LR15 CR1 7 ;;
