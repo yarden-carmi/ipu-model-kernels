@@ -46,8 +46,8 @@ default = 257
 [derived]
 K = "ceil(in0_d2 / 128)"
 M = "in0_d0 * in0_d1 * n * K"
-row_group = "in0_d1 * K"
-batch_group = "n * in0_d1 * K"
+row_group = "K"
+batch_group = "n * K"
 steps = "row_group * 65536 + K"
 out_k = "ceil(out0_d2 / 128)"
 full = "344 * 65536 + ds(128)"
@@ -55,10 +55,10 @@ tail = "ds(in0_d2 - (K - 1) * 128)"
 scratch_qf = "312 * 65536 + 56"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d1", "K", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "out_k", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", "out_k", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
