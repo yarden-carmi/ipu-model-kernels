@@ -88,14 +88,14 @@ default = 28
 [derived]
 ib = "ceil(in0_d1 / 128)"
 filter_step = "2 + 2 * kh * kw * ib"
-filter_end = "out0_d1 * filter_step"
+filter_end = "out0_d1 * filter_step + 1"
 full = "ds(128)"
 input_hw = "in0_d2 * 65536 + in0_d3"
 kernel_hw = "kh * 65536 + kw"
 input_steps = "in0_d3 * ib * (stride * 65536 + 1)"
 output_ends = "(out0_d2 * stride - padding) * 65536 + out0_d3 * stride - padding"
-store_ds = "ds((2 * out0_d2 - 1) % 128 + 1) + 65536 * ds(((2 - out0_d3 % 2) * out0_d2 - 1) % 128 + 1)"
-row_end = "128"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+row_end = "min(128, in0_d1) - 1"
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
@@ -103,7 +103,7 @@ range = [-1, 1]
 shape = ["filter_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d3 / 2)", "ceil(2 * out0_d2 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -111,7 +111,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-store_ds = "CR8"
+tail = "CR8"
 input_hw = "CR9"
 kernel_hw = "CR10"
 input_steps = "CR11"
