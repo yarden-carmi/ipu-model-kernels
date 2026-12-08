@@ -6,13 +6,17 @@
 {% endmacro %}
 {% macro tap(y,x) %}
     SET LR11 LR4 ; SET LR12 LR0 ; SET LR13 LR10 ;;
-    {% if y != padding and x != padding %}
+    {% set delta = ((y-padding)*in0_d3+x-padding)*chunks %}
+    {% if y != padding and x != padding and delta != 0 and delta|abs <= 255 %}
+    {{ 'INC' if y > padding else 'DEC' }} LR11 {{ (y-padding)|abs }} ; {{ 'INC' if x > padding else 'DEC' }} LR12 {{ (x-padding)|abs }} ; {{ 'INC' if delta > 0 else 'DEC' }} LR13 {{ delta|abs }} ;;
+    {% elif y != padding and x != padding %}
     {{ 'INC' if y > padding else 'DEC' }} LR11 {{ (y-padding)|abs }} ; {{ 'INC' if x > padding else 'DEC' }} LR12 {{ (x-padding)|abs }} ;;
+    {{ step('LR13',delta) }}
     {% else %}
     {{ step('LR11',y-padding) }}
     {{ step('LR12',x-padding) }}
+    {{ step('LR13',delta) }}
     {% endif %}
-    {{ step('LR13',((y-padding)*in0_d3+x-padding)*chunks) }}
     BLT.S LR11 CR0 skip_{{y}}_{{x}} ;;
     BGE.S LR11 {{cr.input_hw}}.H skip_{{y}}_{{x}} ;;
     BLT.S LR12 CR0 skip_{{y}}_{{x}} ;;
