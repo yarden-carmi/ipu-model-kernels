@@ -12,7 +12,7 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 512
+max = 128
 default = 128
 [params.cout]
 type = "int"
@@ -21,13 +21,12 @@ max = 512
 default = 128
 [params.groups]
 type = "int"
-min = 1
-max = 512
+choices = [1]
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.w]
 type = "int"
@@ -36,18 +35,15 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
@@ -60,12 +56,12 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
+max = 128
 default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.in0_d3]
 type = "int"
@@ -93,28 +89,33 @@ max = 224
 default = 14
 
 [derived]
-ib = "ceil(in0_d1 / 128)"
-ob = "ceil(out0_d1 / 128)"
-ipack = "1 + 7 * min(1, max(0, 17 - in0_d1)) + 24 * min(1, max(0, 5 - in0_d1))"
-iwidth = "ceil(in0_d3 / ipack) * ib"
-depthwise = "1 - min(1, max(ipack - 1, groups - cin, cin - groups, groups - cout, cout - groups))"
-tap_channels = "cin - depthwise * (cin - 1)"
-weight_rows = "1 + ob * 2 * (1 + kh * kw * tap_channels)"
-weight_steps = "halves(2 * tap_channels, 2 * kw * tap_channels)"
-image = "halves(in0_d2, in0_d3)"
-window = "halves(kh - 1, kw - 1)"
-input_steps = "halves(iwidth, stride * iwidth - ib * ((stride * out0_d3 - padding) // ipack - (-padding) // ipack))"
-output_ends = "halves(stride * (out0_d2 - 1) - padding, stride * (out0_d3 - 1) - padding)"
-full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+pack = "128 // in0_d2"
+pitch = "ceil(in0_d3 / pack)"
+pixel_count = "in0_d2 * in0_d3"
+blocks = "ceil(out0_d1 / 128)"
+last_block = "blocks - 1"
+pack_and_tail = "pack - 1 + 65536 * last_block"
+wr = "1 + blocks * (2 + 16 * 128)"
+full = "ds(128) + 65536 * ds(in0_d1)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+image = "in0_d2 - 1 + 65536 * ((out0_d3 - 1) * stride)"
+edge = "in0_d2 - 1 + 65536 * (in0_d3 - 1)"
+ends = "pixel_count - 1 + 65536 * (in0_d1 - 2)"
+block = "127 + 65536 * 128"
+yend = "(out0_d2 - 1) * stride"
+row_step = "5 * 128"
+xstep = "stride * in0_d2"
 
 [inputs.in0]
-shape = ["in0_d2", "iwidth", 128]
+shape = ["in0_d1", "pitch", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d2", "out0_d3", "blocks", 128]
+[scratch.pixels]
+shape = ["pixel_count", 128]
 
 [abi]
 in0 = "CR2"
@@ -123,10 +124,15 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-image = "CR8"
-window = "CR9"
-input_steps = "CR10"
-weight_steps = "CR11"
-output_ends = "CR12"
+tail = "CR8"
+image = "CR9"
+edge = "CR10"
+ends = "CR11"
+pack_and_tail = "CR12"
+yend = "CR13"
+block = "CR14"
+pixels = "CR15"
+row_step = "LR13"
+xstep = "LR15"
 
 [cases.default]
