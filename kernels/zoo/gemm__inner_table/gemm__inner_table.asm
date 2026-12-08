@@ -45,7 +45,7 @@ channel:
     INC LR15 {{ [100, (in0_d1 + 127) // 128 - i * 100] | min }} ;;
 {% endfor %}
 dot_tile:
-    SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 {% if cached %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %};;
 {% if not cached and chunks <= 32 %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
 {% endif %}
@@ -61,7 +61,6 @@ dot_tile:
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
 {% if cached %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% for c in range(chunks) %}
     MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
 {% endfor %}
@@ -90,7 +89,7 @@ dot_more:
 {% endif %}
 {% endif %}
 {% endif %}
-    SET LR4 LR2 ; INC LR1 1 {% if not cached and chunks <= 32 %}; SET LR5 LR11 {% endif %}; BLT.S CR0 LR3 dot_pixel ;;
+    SET LR4 LR2 ; INC LR1 1 {% if cached %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %}{% if not cached and chunks <= 32 %}; SET LR5 LR11 {% endif %}; BLT.S CR0 LR3 dot_pixel ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
