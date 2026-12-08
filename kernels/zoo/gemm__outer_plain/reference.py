@@ -49,19 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-    weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
-    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
+    if hasattr(module, "weight"):
+        weight = module.weight.detach().reshape(n, k).double()
+        bias = module.bias.detach().double() if getattr(module, "bias", None) is not None else torch.zeros(n, dtype=torch.double)
+    else:
+        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
     blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
     rows = torch.cat((bias[:, None, None].expand(n, 1, 128), blocks), dim=1)
     exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]

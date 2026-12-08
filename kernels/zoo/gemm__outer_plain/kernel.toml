@@ -77,17 +77,25 @@ d0m1 = "in0_d0 - 1"
 Cm1 = "ceil(k / 128) - 1"
 wrows = "ceil(k / 128) + 1"
 kend = "(k - 1) % 128 - 2"
-batch = "in0_d1 * in0_d3"
+batch = "in0_d2 * in0_d3 * ceil(k / 128)"
 channel_step = "in0_d1"
+blocks = "ceil(k / 128)"
+groups = "ceil(out0_d2 / 4)"
+tile_pixels = "4 * out0_d3"
+last_pixels = "(out0_d2 - 4 * (groups - 1)) * out0_d3"
+tile_step = "tile_pixels * blocks"
+weight_step = "2 * wrows"
+tile_ds = "ds(min(128, tile_pixels))"
+last_ds = "ds(min(128, last_pixels))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["2 * n * wrows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3", 128]
+shape = ["out0_d0 * out0_d1 * groups * ceil(tile_pixels / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -95,14 +103,17 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-reduction = "CR7"
+last_ds = "CR7"
 full = "CR8"
-tail = "CR9"
-width = "CR10"
+weight_step = "CR9"
+batch = "CR10"
 channels = "CR11"
-lastlane = "CR12"
-batch = "LR14"
+blocks = "CR12"
+groups = "CR13"
+tile_ds = "CR14"
 batches = "CR15"
+last_pixels = "LR12"
+tile_step = "LR2"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
