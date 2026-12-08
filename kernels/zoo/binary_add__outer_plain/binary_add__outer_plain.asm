@@ -1,28 +1,20 @@
-{% if out0_d1 > 128 and out0_d1 % 128 != 0 %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    DEC LR6 1 ;;
-wide_loop:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; BEQ LR7 {{ cr.group_last }} wide_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR7 1 ; B wide_next ;;
-wide_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR7 CR0 ;;
-wide_next:
-    BGE.S LR5 {{ cr.last }} wide_finish ;;
-    INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    B wide_loop ;;
-wide_finish:
-    HALT ;;
-{% else %}
-{% macro step(last) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if last %}; HALT{% else %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR5 {{ cr.limit }} loop{% endif %} ;;
+{# LR1: first spatial input row, LR2: input cursor, LR3: channel.
+   LR4: channel in R1, LR5: destination lane, LR6: output row,
+   LR7: spatial group, LR0: zero. #}
+{% macro pixel(last) %}
+    MULT.EE LR3 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; LD.MULT R1 LR2 {{ cr.in1 }} {% if last %}; SET LR8 LR4{% endif %} ;;
+    MULT.EE {{ 'LR8' if last else 'LR4' }} CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR5 {{ cr.one }}.L {% if last %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; INC LR3 1 ; INC LR4 1 ; BLT.S LR3 {{ cr.channel_limit }} channel{% else %}; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    DEC LR6 1 ;;
-{% if out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128) > 1 %}
-loop:
-    {{ step(false) }}
-{% endif %}
-    {{ step(true) }}
-{% endif %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 {{ cr.minus_one }} ;;
+    SET LR7 CR0 ;;
+spatial:
+    SET LR3 CR0 ; SET LR4 {{ cr.bank }} ;;
+channel:
+    SET LR2 LR1 ; SET LR5 {{ cr.minus_one }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{% for block in range((out0_d3 + 31) // 32) %}
+{% for x in range(block * 32, [out0_d3, (block + 1) * 32] | min) %}
+    {{ pixel(x == out0_d3 - 1) }}
+{% endfor %}
+{% endfor %}
+    ADD LR1 LR1 {{ cr.width }} ; INC LR7 1 ; BLT.S LR7 {{ cr.plane_limit }} spatial ;;
+    HALT ;;
