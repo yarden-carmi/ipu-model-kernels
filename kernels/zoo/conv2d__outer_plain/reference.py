@@ -49,19 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 56, 56], [100352, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 56, 56])}
+    return {"out0": _out(op0, [1, 32, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    scale = module.op1_weight.to(torch.float64) / torch.sqrt(
-        module.op1_running_var.to(torch.float64) + 1e-5
-    )
-    weight = module.op0_weight.to(torch.float64) * scale[:, None, None, None]
+    if hasattr(module, 'weight'):
+        weight = module.weight.to(torch.float64)
+        bias = module.bias.to(torch.float64) if params['bias'] and module.bias is not None else None
+    else:
+        scale = module.op1_weight.to(torch.float64) / torch.sqrt(module.op1_running_var.to(torch.float64) + 1e-5)
+        weight = module.op0_weight.to(torch.float64) * scale[:, None, None, None]
+        bias = module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale
+        if getattr(module, 'op0_bias', None) is not None:
+            bias = bias + module.op0_bias.to(torch.float64) * scale
     cout, cin, kh, kw = weight.shape
     blocks = (cin + 127) // 128
     padded = weight.new_zeros((cout, blocks * 128, kh, kw))
@@ -70,7 +73,8 @@ def fold(module, **params):
     rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(
         0, 3, 4, 1, 2
     ).reshape(cout, kh * kw * blocks, 128)
-    rows[:, 0] = (module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale)[:, None]
+    if bias is not None:
+        rows[:, 0] = bias[:, None]
     maximum = rows.abs().amax(dim=-1, keepdim=True)
     step = torch.where(maximum > 0, torch.pow(2.0, torch.floor(torch.log2(maximum.clamp_min(1e-300))) - 1), 1.0)
     high = torch.round(rows / step) * step

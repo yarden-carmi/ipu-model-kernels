@@ -2,7 +2,7 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set blocks = (cin + 127) // 128 %}
-{% set packed = 128 // out0_d2 %}
+{% set packed = 1 %}
 {% set tail = (out0_d2 - 1) % 8 + 1 %}
 {% set split = (out0_d2 - 1) * stride + kh - 1 - padding >= in0_d2 %}
 {% macro step(r, n) %}
