@@ -17,7 +17,7 @@
     SET LR11 CR0 ;;
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = false %}
+{% set compact = rank3 and groups == 1 and not depthwise %}
 {% set same = hybrid and stride == 1 and out0_d3 == in0_d3 and out0_d2 == in0_d2 and in0_d2 == in0_d3 %}
 {% set tail_single = 2 %}
 {% macro tap_rows(ky) %}{{ 128 - tail_single + cout * (1 + (ky == kh // 2)) }}{% endmacro %}
@@ -30,7 +30,42 @@
 {% macro advance_channel(bound, label) %}
     SET LR11 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ bound }} {{ label }} ;;
 {% endmacro %}
-{% if false %}
+{% if compact and ib == 1 and kw == 3 and padding == 1 and stride == 1 and w >= 3 %}
+{# One input row and one prefetched weight row feed the one-word channel loop. #}
+{% macro line_pixel(tag, taps) %}
+    {# Loads see the incremented pointer. Start one row before the bias. #}
+    SET LR5 LR12 ;;
+{% for b in range(ob) %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+{% if taps[0] %}{{ offset('LR5', taps[0] * cin) }}{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+{% for k in taps %}
+    {{ ['SUB LR9 LR2 CR1', 'SET LR9 LR2', 'ADD LR9 LR2 CR1'][k] }} ; SET LR8 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+line_{{tag}}_{{b}}_{{k}}:
+    {{ advance_channel(cr.v13, 'line_' ~ tag ~ '_' ~ b ~ '_' ~ k) }}
+{% endfor %}
+    MULT.RC.VE LR15 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.MAX ;;
+    ACTIVATE.QUANTIZE generic {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% if not loop.last %}
+    {# Skip any unused trailing tap and back up from the prefetched row. #}
+    {{ offset('LR5', (2 - taps[-1]) * cin - 1) }}
+{% endif %}
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR15 CR0 ;; INC LR15 128 ; SET LR14 {{ cr.offsets }} ;;
+    LD.MULT.CYCLIC LR14 {{ cr.weights }} LR15 ; SET LR13 {{ cr.v10 }} ; SET LR12 CR0 ;;
+    SET LR14 CR0 ; DEC LR13 2 ; DEC LR12 1 ;;
+    DEC LR1 1 ;;
+    {{ line_pixel('left', [1, 2]) }}
+    INC LR2 1 ;;
+line_middle:
+    {{ line_pixel('mid', [0, 1, 2]) }}
+    INC LR2 1 ; BLT.S LR2 LR13 line_middle ;;
+    {{ line_pixel('right', [0, 1]) }}
+    HALT ;;
+{% elif false %}
 {% macro loadtap(tap, slot) %}
  {% set dy, dx = tap %}
  {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
@@ -291,12 +326,8 @@ dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
      SET LR11 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR11 {{ full }} ; LD.MULT R0 LR5 {{ cr.weights }} ; BLT.S LR8 {{ cr.v11 }} dot_{{b}}_{{ky}}_{{kx}}_{{c}} ;;
 {% else %}
      LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if not hybrid %}
-     {% set lanes = [128, in0_d1 - c * 128] | min %}
-     {# The pipelined loop processes two weight rows for each input lane.
-        Keep the terminal lane out of the back edge: the branch sees the
-        pre-INC counter. Its final load can legally read the guard row. #}
-     {% set bound = cr.v12 if lanes < 128 else cr.v13 %}
+{% if not hybrid and c > 0 and in0_d1 - c * 128 < 128 %}
+     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
  ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
@@ -307,8 +338,10 @@ dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
       {{ advance_channel('LR13', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
  tail_{{b}}_{{ky}}_{{kx}}:
       {{ advance_channel(cr.v12, 'tail_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
-  {% else %}
-     {{ advance_channel(bound, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+ {% elif c > 0 and in0_d1 - c * 128 < 128 %}
+     {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+{% else %}
+    {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
  {% endif %}
 {% endif %}
 {% if not loop.last and not hybrid %}
