@@ -16,14 +16,13 @@
     SET LR10 CR0 ; SET LR11 CR1 ; SET LR12 CR0 ;;
     SET LR13 CR1 ; INC LR12 128 ; INC LR1 {{ tiles }} ;;
     INC LR13 128 ; DEC LR0 1 ; DEC LR1 1 ;;
-    DEC LR2 1 ;;
+    DEC LR2 1 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR10 ; INC LR0 1 ;;
 pool:
     {% for t in range(tiles) %}
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR10 ; INC LR0 1 ;;
     {{ tap('LR10', true) }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR12 ; INC LR1 1 ;;
     {{ tap('LR11') }} ;;
     {{ tap('LR12') }} ;;
-    {{ tap('LR13') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR2 ; INC LR2 1{% if loop.last %} ; INC LR0 {{ tiles }} ; INC LR1 {{ tiles }} ; BLT.S LR2 LR15 pool{% endif %} ;;
+    {{ tap('LR13') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR2 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR10 ; INC LR2 1 ; INC LR0 {{ tiles + 1 if loop.last else 1 }}{% if loop.last %} ; INC LR1 {{ tiles }} ; BLT.S LR2 LR15 pool{% endif %} ;;
     {% endfor %}
 
 {# Pack up to eight channel rows into an 8x8 tile in channel-major order. #}
@@ -43,14 +42,15 @@ pool:
     {{ pack_group(8, groups > 1, label ~ '_pack') }}
     {% endif %}
     {% if tail %}{{ pack_group(tail) }}{% endif %}
-    SET LR10 {{ cr.stride_lo }} ; SET LR11 LR8 ;;
+    SET LR10 {{ cr.stride_lo }} ; SET LR11 LR8 ; SET LR2 CR0 ;;
     {% for pixel in range(width) %}
     {# Read one column from each packed tile into the final channel lanes. #}
-    SET LR2 CR0 ; SET LR12 {{ cr.unit_lo }} ; SET LR13 {{ cr.unit_hi }} ; LD.MULT R0 LR2 {{ cr.packed }} ;;
+    {% if pixel == 0 or packed_rows == 1 %}
+    SET LR12 {{ cr.unit_lo }} ; SET LR13 {{ cr.unit_hi }}{% if pixel %} ; ADDBI LRD10 1{% endif %} ; LD.MULT R0 LR2 {{ cr.packed }} ;;
+    {% endif %}
     {% for g in range(packed_rows) %}
-    {{ mul() }} ; ACC.RESHAPE LRD10 LRD12 0{% if g %} ; ADDBI LRD12 8{% endif %}{% if not loop.last %} ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.packed }}{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1{% endif %} ;;
+    {{ mul() }} ; ACC.RESHAPE LRD10 LRD12 0{% if g %} ; ADDBI LRD12 8{% elif pixel and packed_rows > 1 %} ; ADDBI LRD12 {{ -8 * (packed_rows - 1) }} ; ADDBI LRD10 1{% endif %}{% if not loop.last %} ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.packed }}{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR9 1 ; SET LR2 CR0{% if pixel < width - 1 and packed_rows > 1 %} ; LD.MULT R0 LR2 {{ cr.packed }}{% endif %}{% endif %} ;;
     {% endfor %}
-    {% if not loop.last %}ADDBI LRD10 1 ;;{% endif %}
     {% endfor %}
 {% endmacro %}
 
