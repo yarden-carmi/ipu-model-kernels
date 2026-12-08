@@ -139,13 +139,13 @@ sum_done:
   {% for chunk in range(channels // 128) %}
   MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
   MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
-  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
+  {% if channels != 128 %}MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;{% endif %}
    {% if channels != 128 %}MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1{% if not loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;{% endif %}
   {% endfor %}{% else %}
   variance_loop:
   LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
   MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
-   MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if channels != 128 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3{% endif %} ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
   {% for slot in ['LR0','LR3'] %}
   MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.last %} ; INC LR9 1 ; INC LR5 1 ; BLT.S LR5 LR6 variance_loop{% endif %} ;;
  {% endfor %}
@@ -162,8 +162,8 @@ sum_done:
  LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR1 CR1 ;;
  LD.MULT R0 LR1 {{ cr.epsilon }} ;;
  {{ scalar(first=true) }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
- {{ mac('LR3') | replace('ACC.ADD','ACC.SUB') }} ;;
- {{ mac('LR4') | replace('ACC.ADD','ACC.SUB') }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  {{ mac('LR3') | replace('ACC.ADD','ACC.SUB') }}{% if channels == 128 %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
+  {% if channels != 128 %}{{ mac('LR4') | replace('ACC.ADD','ACC.SUB') }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;{% endif %}
  {{ mac('LR3') | replace('ACC.ADD','ACC.SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ mac('LR0',true) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 128 %} ; SET LR11 CR0{% endif %} ;;
@@ -177,20 +177,20 @@ sum_done:
  {% macro output_body(chunk=0) %}
  {% if channels != 128 and (channels % 128 or chunk == 0) %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
   {% for i in range(2) %}
-  {% if channels == 128 and loop.first %}MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR10 LR11{% else %}{{ mac('LR0',loop.first) }}{% endif %}{% if loop.first %} ; LD.MULT.CYCLIC {{ 'LR1' if channels == 128 else 'LR9' }} {{ cr.tmp }} {{ 'LR3' if channels == 128 else 'LR8' }}{% endif %}{% if loop.last %} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
+  {% if channels == 128 and loop.first %}MULT.RC.VV LR0 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR10 LR11{% else %}{{ mac('LR0',loop.first) }}{% endif %}{% if loop.first %} ; LD.MULT.CYCLIC {{ 'LR1' if channels == 128 else 'LR9' }} {{ cr.tmp }} {{ 'LR3' if channels == 128 else 'LR8' }}{% elif channels == 128 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% endif %}{% if loop.last %} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
    {% if not loop.last %}{% if channels == 128 %}MULT.RC.VV LR3 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% else %}{{ mac('LR3') }}{% endif %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
-  {% if loop.last and channels != 384 %}{{ mac('LR3') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 128 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% endif %} ;;{% endif %}
+  {% if loop.last and channels != 384 and channels != 128 %}{{ mac('LR3') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;{% endif %}
  {% endfor %}
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
  {% for i in range(2) %}
-  {% for reg in (['R1','R0'] if i == 0 or channels != 384 else ['R1']) %}
+   {% for reg in (['R1'] if channels == 128 and i == 1 else (['R1','R0'] if i == 0 or channels != 384 else ['R1'])) %}
  MULT.RC.VV LR8 {{ reg }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and loop.first %}.FIRST{% endif %}
  {% if loop.first and i == 0 %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% elif loop.last and i == 0 %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% elif loop.last and i == 1 %} ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
  {% endfor %}
  {% endfor %}
   {% for i in range(2) %}
-  {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if channels == 128 %} ; ADD LR2 LR6 CR1 ; BLT.S LR6 LR12 row_loop{% elif chunk < (channels // 128 - 1) %} ; SET LR10 LR11{% endif %}{% endif %} ;;
+   {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if channels == 128 %} ; ADD LR2 LR6 CR1 ; BLT.S LR6 LR12 row_loop{% elif chunk < (channels // 128 - 1) %} ; SET LR10 LR11{% endif %}{% endif %} ;;
  {% endfor %}
  {% if channels % 128 %}
  BNE LR5 LR6 output_full ;;
