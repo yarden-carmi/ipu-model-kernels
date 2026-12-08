@@ -6,25 +6,13 @@
 {% set tag = y ~ '_' ~ x %}
     BLT.S LR11 CR0 skip_{{ tag }} ;;
     BGE.S LR11 {{ cr.input_hw }}.L skip_{{ tag }} ;;
-    SET LR12 CR0 ; SET LR10 LR8 ;;
-row_address_{{ tag }}:
-    BEQ LR10 CR0 row_ready_{{ tag }} ;;
-{% for step in range(0, in0_d3 * ((in0_d1 + 127) // 128), 255) %}    INC LR12 {{ [255, in0_d3 * ((in0_d1 + 127) // 128) - step] | min }} ;;{% endfor %}
-    DEC LR10 1 ; B row_address_{{ tag }} ;;
-row_ready_{{ tag }}:
-    SET LR10 LR11 ;;
-column_address_{{ tag }}:
-    BEQ LR10 CR0 column_ready_{{ tag }} ;;
-    ADD LR12 LR12 {{ cr.plane }} ; DEC LR10 1 ; B column_address_{{ tag }} ;;
-column_ready_{{ tag }}:
-    SET LR14 CR0 ; SET LR13 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    SET LR12 LR11 ; SET LR14 CR0 ; SET LR13 LR8 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
 channel_loop_{{ tag }}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR14 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; INC LR13 1 ; BGE.S LR14 {{ cr.in0_d1 }} end_{{ tag }} ;;
-    BLT.S LR13 LR15 channel_loop_{{ tag }} ;;
-    SET LR13 CR0 ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in0 }} ; B channel_loop_{{ tag }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; BGE.S LR14 {{ cr.in0_d1 }} end_{{ tag }} ;;
+    ADD LR12 LR12 {{ cr.plane }} ; LD.MULT R0 LR12 {{ cr.in0 }} ; B channel_loop_{{ tag }} ;;
     B end_{{ tag }} ;;
 skip_{{ tag }}:
     ADD LR5 LR5 {{ cr.in0_d1 }} ;;
