@@ -1,38 +1,15 @@
 [kernel]
-op = "unary_builtin__binary_mul_row"
-formats = ["e1"]
+op = "unary_builtin"
+formats = ["e1", "e2"]
 
-[params.act_s0]
+[params.act_out0]
 type = "str"
-choices = ["reciprocal"]
-default = "reciprocal"
-[params.s0_numel]
+choices = ["relu"]
+default = "relu"
+[params.numel]
 type = "int"
 min = 1
-max = 128
-default = 2
-[params.s0_operand]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s1_broadcast]
-type = "str"
-choices = ["row"]
-default = "row"
-[params.s1_inner]
-type = "int"
-min = 1
-max = 128
-default = 2
-[params.s1_numel]
-type = "int"
-min = 1
-default = 1024
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
+default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
@@ -40,25 +17,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 1
+default = 64
 [params.in0_d2]
 type = "int"
-min = 1
-default = 512
+min = 8
+max = 512
+multiple_of = 8
+default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
-default = 2
-[params.in1_d0]
-type = "int"
-min = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 128
-default = 2
+max = 512
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -66,57 +36,51 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 1
+default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-default = 512
+min = 8
+max = 512
+multiple_of = 8
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 2
+max = 512
+default = 64
 
 [derived]
-chunks = "ceil(out0_d2 / 128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-scalar_ds = "ds(in1_d1)"
-in_rows = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
-out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
-in_stride = "in0_d3 * ceil(in0_d2 / 128)"
-batch_extra = "(in0_d1 - 1) * in0_d3 * ceil(in0_d2 / 128)"
-chunk_limit = "ceil(out0_d2 / 128) - 2"
-batch_limit = "out0_d0 - 1"
-channel_limit = "out0_d3 - 1"
-plane_limit = "out0_d1 - 1"
+chunks = "(in0_d1 + 127) // 128"
+chunk_limit = "chunks - 1"
+in_rows = "in0_d0 * in0_d2 * in0_d3 * chunks"
+out_rows = "out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128)"
+row_limit = "in0_d2 - 1"
+row_loop_limit = "in0_d2 - 2"
+column_limit = "in0_d3 - 1"
+batch_limit = "in0_d0 - 1"
+row_step = "in0_d3 * chunks"
+batch_step = "in0_d2 * row_step"
+active = "ds(128) + 65536 * ds(128)"
+out_ds = "ds((out0_d1 - 1) % 128 + 1)"
+
 [inputs.in0]
 shape = ["in_rows", 128]
-range = [-1, 1]
-[inputs.in1]
-shape = ["in1_d0", 128]
-range = [0.5, 2]
-[inputs.lut_reciprocal]
-shape = [5, 128]
-[scratch.tmp]
-shape = [1, 128]
+range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-tmp = "CR5"
-lut_reciprocal = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-tail = "CR10"
-scalar_ds = "CR11"
-chunks = "CR12"
-in_stride = "CR13"
-batch_extra = "LR12"
-chunk_limit = "CR14"
-batch_limit = "LR13"
-channel_limit = "LR14"
-plane_limit = "LR15"
+out0 = "CR3"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+active = "CR7"
+out_ds = "CR8"
+chunks = "CR9"
+chunk_limit = "CR10"
+row_limit = "CR11"
+column_limit = "CR12"
+batch_limit = "CR13"
+row_step = "CR14"
+batch_step = "CR15"
+row_loop_limit = "LR14"
 [cases.default]
