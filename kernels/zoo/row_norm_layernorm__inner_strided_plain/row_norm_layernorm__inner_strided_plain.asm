@@ -408,9 +408,10 @@ row_loop:
  MULT.VE LR0 {{ sum_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR0 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.out0 }} ;;
  {% endfor %}
  {% else %}
+ SET LR10 LR6 ;;
+ DEC LR10 1 ;;
  sum_loop:
-   MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR0 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.out0 }} ;;
-  BLT.S LR5 LR6 sum_loop ;;
+   MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR0 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.out0 }} ; BLT.S LR5 LR10 sum_loop ;;
  {% endif %}
  {% endif %}
  {% if channels > 128 %}
@@ -525,12 +526,11 @@ sum_done:
   {{ average() }}
   LD.MULT R0 LR0 {{ cr.epsilon }} ;;
   {% endif %}
-  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% if scaled %} ; SET LR10 CR0{% endif %} ;;
+  {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% if scaled %} ; SET LR10 CR0 ; BEQ LR11 CR1 refine_seed{% endif %} ;;
   {% if channels == 384 %}
    {# AAQ already rounded the seed to q; re-encoding it gives a zero residual. #}
      SET LR5 LR2 ; SET LR9 LR15 ; SET LR10 LR11 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ;;
     {% elif compact %}
-     {% if scaled %}BEQ LR11 CR1 refine_seed ;;{% endif %}
      SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
     {% endif %}
     {% if scaled %}B output_fast ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
