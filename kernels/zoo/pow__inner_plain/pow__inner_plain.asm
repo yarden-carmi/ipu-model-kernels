@@ -3,8 +3,7 @@ outer:
     SET LR3 CR0 ;;
 inner:
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR2 ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    MULT.RC.VV LR2 R0 0 LR2 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VS LR2 0 LR2 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     INC LR3 1 ;;
     BEQ LR3 {{ cr.pitch }} last ;;
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
