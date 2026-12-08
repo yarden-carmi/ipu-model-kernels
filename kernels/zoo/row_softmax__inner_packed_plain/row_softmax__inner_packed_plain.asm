@@ -49,7 +49,7 @@ tiny:
     ACTIVATE.QUANTIZE exp2 {{ one }} {{ root }} {{ cr.tmp }} LR7 ;;
     INC LR7 1 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
 {{ imm('LR13',128) }}
-{% if false %}
+{% if n == 128 %}
     {# The input row stays in R0 across max and exponentiation. Batch eight
        exponent rows so both table switches are amortized. #}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
@@ -85,7 +85,7 @@ batch_sum:
        read lands in unused scratch (at most slot 16). #}
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
-{% elif n == 256 and in0_d2 % 32 == 0 %}
+{% elif n == 256 %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
 batch256:
 {{ lut(cr.lut_exp2) }}
@@ -155,9 +155,6 @@ packed_max_done:
     SET LR12 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     INC LR12 16 ;;
     MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; B max_step ;;
-max_reload:
-    INC LR8 1 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR8 {{ cr.in0 }} ;;
 max_dispatch:
     SET LR11 LR9 ; BLT.S LR10 LR12 max_lane ;;
     INC.MODP2 LR11 CR0 4 ;;
@@ -169,8 +166,10 @@ max_lane:
 max_step:
     BEQ LR10 CR1 max_done ; INC LR9 1 ; DEC LR10 1 ;;
 max_check_boundary:
-    BEQ LR9 LR13 max_reload ;;
-    B max_dispatch ;;
+    BNE LR9 LR13 max_dispatch ;;
+max_reload:
+    INC LR8 1 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ; B max_dispatch ;;
 max_done:
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
     SET LR5 CR0 ; SET LR14 {{ K }} ;;
@@ -303,19 +302,10 @@ norm_tail:
 {{ normalize(tail) }}
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
-    SET LR7 LR4 ;;
-    INC.MODP2 LR7 CR0 5 ;;
-    BNE LR7 CR0 packed_group_done ;;
-    BEQ LR2 CR0 packed_group_done ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
-packed_group_done:
     BLT.S LR4 LR15 row ;;
     BEQ LR2 CR0 head_end ;;
     INC LR1 1 ;;
 head_end:
-{% if in0_d2 % 32 %}
-    INC LR1 {{ ((32 * in0_d3 + 127) // 128) - (((in0_d2 % 32) * in0_d3 + 127) // 128) }} ;;
-{% endif %}
     BLT.S LR1 {{ cr.M }} head ;;
 {% endif %}
     HALT ;;

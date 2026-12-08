@@ -13,41 +13,33 @@ min = 1
 default = 600
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-min = 1
 default = 50
 [params.in0_d3]
 type = "int"
-min = 1
 default = 50
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-min = 1
 default = 50
 [params.out0_d3]
 type = "int"
-min = 1
 default = 50
 
 [derived]
 K = "ceil(n / 128)"
 chunks_n = "K + n * 65536"
-M = "in0_d0 * in0_d1 * ceil(in0_d2 / 32) * ceil(32 * in0_d3 / 128)"
+M = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)"
 full = "ds(128) + ds(1) * 65536"
 width = "n - (K - 1) * 128"
 tail = "ds(width) + width * 65536"
@@ -56,7 +48,7 @@ byte_lo = "50462976"
 byte_hi = "117835012"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 32)", "ceil(32 * in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
