@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 32, 32])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 28, 28], [50176, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 64, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -66,16 +68,17 @@ def fold(module, **params):
         if getattr(module, 'op0_bias', None) is not None:
             bias = bias + module.op0_bias.to(torch.float64) * scale
     cout, cin, kh, kw = weight.shape
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
-    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(
-        0, 3, 4, 1, 2
-    ).reshape(cout, kh * kw * blocks, 128)
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128))
+    rows[:, 1:] = padded.reshape(blocks, 128, cin, kh, kw).permute(
+        0, 3, 4, 2, 1
+    ).reshape(blocks, kh * kw * cin, 128)
     if bias is not None:
-        rows[:, 0] = bias[:, None]
-    maximum = rows.abs().amax(dim=-1, keepdim=True)
-    step = torch.where(maximum > 0, torch.pow(2.0, torch.floor(torch.log2(maximum.clamp_min(1e-300))) - 1), 1.0)
-    high = torch.round(rows / step) * step
-    return {"weights": torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)}
+        rows.reshape(blocks, -1, 128)[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - cout)).reshape(blocks, 128)
+    import numpy as np
+    values = rows.numpy()
+    step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6.)
+    hi = np.sign(values) * np.minimum(np.floor(np.abs(values) / step + 0.5), 63) * step
+    return {"weights": np.stack((hi, values - hi), axis=-2).reshape(blocks, -1, 128)}
