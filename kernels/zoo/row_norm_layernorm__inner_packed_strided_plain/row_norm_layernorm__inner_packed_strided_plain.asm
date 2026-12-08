@@ -2,8 +2,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set w = cr.wide ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
-{% set pack = [in0_d2, [1, 128 // in0_d3] | max] | min %}
-{% set tiles = (in0_d2 + pack - 1) // pack %}
+{% set pack = 2 %}
 {% set width = pack * in0_d3 %}
 {% macro bump(r,n) %}
 {% for i in range(0,n,255) %}INC {{r}} {{ [255,n-i] | min }} ;;{% endfor %}
@@ -26,11 +25,24 @@ MULT.RC.VV {{s}} {{r}} 0 LR0 {{ds}} {{fmt}} ; ACC.{{op}}
 {{ store('LR0') }} ; LD.MULT.CYCLIC LR0 {{cr.gamma}} LR9 ; SET LR12 CR1 ;;
 LD.MULT R0 LR0 {{cr.tmp}} ;;
 {{ v('SUB') }} ; {{ store('LR12') }} ; LD.MULT.CYCLIC LR12 {{cr.gamma}} LR10 ;;
+LD.MULT R0 LR12 {{cr.tmp}} ; SET LR13 CR0 ;;
+INC LR13 8 ;;
+{{ v('SUB') }} ; {{ store('LR13') }} ;;
+{{ at('LR4',2*channels+2) }}
+LD.MULT.CYCLIC LR4 {{cr.gamma}} LR11 ;;
+LD.MULT R0 LR0 {{cr.tmp}} ;;
 {{ rc('LR9','ADD.FIRST') }} ;;
-{{ rc('LR10') }} ; LD.MULT R0 LR12 {{cr.tmp}} ;;
+{{ rc('LR10') }} ;;
+{{ rc('LR11') }} ; LD.MULT R0 LR12 {{cr.tmp}} ;;
 {{ rc('LR9') }} ;;
+{{ rc('LR10') }} ;;
+{{ rc('LR11') }} ; LD.MULT R0 LR13 {{cr.tmp}} ;;
+{{ rc('LR9') }} ;;
+{{ rc('LR10') }} ;;
+{{ rc('LR11') }} ;;
 {% endmacro %}
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
+SET LR1 CR0 ;;
 {{ bump('LR6',16) }}
 {{ at('LR3',channels) }}
 {{ at('LR9',128) }}
@@ -43,7 +55,7 @@ SET LR13 CR1 ; LD.MULT R0 LR13 {{cr.epsilon}} ;;
 {{ v('ADD.FIRST') }} ; {{ store('LR12',w) }} ;;
 tile:
 {# Each lane is one patch. Reduce across channel rows without moving lanes. #}
-SET LR4 LR2 ; SET LR5 LR3 ; LD.MULT R0 LR4 {{cr.in0}} ;;
+SET LR4 LR1 ; SET LR5 LR3 ; LD.MULT R0 LR4 {{cr.in0}} ;;
 MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
 sum_channels:
 {{ v('ADD',iq) }} ; ADD LR4 LR4 {{cr.tiles}} ; DEC LR5 1 ; BEQ LR5 CR1 sum_done ;;
@@ -51,22 +63,28 @@ LD.MULT R0 LR4 {{cr.in0}} ; B sum_channels ;;
 sum_done:
 {{ scale() }}
 {{ at('LR12',2) }}
-{{ store('LR12',iq) }} ;;
+{{ store('LR12',q) }} ;;
 LD.MULT R0 LR12 {{cr.tmp}} ;;
-{{ v('SUB',iq) }} ; INC LR12 1 ; {{ store('LR12',iq) }} ;;
+{{ v('SUB',q) }} ; INC LR12 1 ; {{ store('LR12',q) }} ;;
+LD.MULT R0 LR12 {{cr.tmp}} ;;
+{{ v('SUB',q) }} ; INC LR12 1 ; {{ store('LR12',q) }} ;;
 
 {# Center in input format, then square both pieces in affine format. #}
 {{ at('LR12',2) }}
 LD.MULT R1 LR12 {{cr.tmp}} ;;
 INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.tmp}} LR11 ;;
-SET LR4 LR2 ; SET LR5 LR3 ;;
+INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.tmp}} LR10 ;;
+SET LR4 LR1 ; SET LR5 LR3 ;;
 {{ at('LR12',4) }}
 SET LR7 LR6 ;;
 center_channels:
 LD.MULT R0 LR4 {{cr.in0}} ;;
 {{ v('ADD.FIRST',iq) }} ;;
-{{ v('SUB',iq,'R1') }} ;;
-MULT.RC.VE LR11 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; {{ store('LR7') }} ;;
+{{ v('SUB',q,'R1') }} ;;
+MULT.RC.VE LR11 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ;;
+MULT.RC.VE LR10 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; {{ store('LR7') }} ;;
+LD.MULT R0 LR7 {{cr.tmp}} ;;
+{{ v('SUB') }} ; INC LR7 1 ; {{ store('LR7') }} ;;
 LD.MULT R0 LR7 {{cr.tmp}} ;;
 {{ v('SUB') }} ; INC LR7 1 ; {{ store('LR7') }} ;;
 INC LR7 1 ; ADD LR4 LR4 {{cr.tiles}} ; DEC LR5 1 ; BNE LR5 CR1 center_channels ;;
@@ -75,7 +93,12 @@ variance_channels:
 MULT.RC.VS LR9 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR7 1 ; LD.MULT R0 LR7 {{cr.tmp}} ;;
 {{ rc('LR9') }} ; LD.MULT.CYCLIC LR7 {{cr.tmp}} LR10 ;;
 {{ rc('LR9') }} ;;
-{{ rc('LR10') }} ; INC LR7 1 ; DEC LR5 1 ; BEQ LR5 CR1 variance_done ;;
+{{ rc('LR10') }} ; INC LR7 1 ; LD.MULT R0 LR7 {{cr.tmp}} ;;
+{{ rc('LR9') }} ; LD.MULT.CYCLIC LR7 {{cr.tmp}} LR11 ;;
+{{ rc('LR9') }} ;;
+{{ rc('LR10') }} ;;
+{{ rc('LR10') }} ;;
+{{ rc('LR11') }} ; INC LR7 1 ; DEC LR5 1 ; BEQ LR5 CR1 variance_done ;;
 LD.MULT.CYCLIC LR7 {{cr.tmp}} LR9 ; B variance_channels ;;
 variance_done:
 {{ scale() }}
@@ -119,7 +142,7 @@ MULT.RC.VE LR9 CR1 0 LR0 {{ds}} {{w}} ; ACC.ADD ;;
 {% if not first %}MULT.RC.VE LR11 CR1 0 LR0 {{ds}} {{w}} ; ACC.ADD ;;
 {% endif %}
 {% endmacro %}
-{% for iteration in range(2) %}
+{% for iteration in range(3) %}
 {% if not loop.first %}
 {{ store('LR12',w) }} ;;
 LD.MULT R0 LR12 {{cr.tmp}} ;;
@@ -141,7 +164,9 @@ LD.MULT R0 LR6 {{cr.tmp}} ;;
 {{ rc('LR9','ADD.FIRST') }} ;;
 {{ rc('LR10') }} ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
 {{ rc('LR9') }} ;;
-{{ rc('LR10') }} ; {{ store('LR12') }} ; LD.MULT R1 LR7 {{cr.gamma}} ;;
+{{ rc('LR10') }} ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+{{ rc('LR9') }} ;;
+{{ rc('LR10') }} ; DEC LR6 1 ; {{ store('LR12') }} ; LD.MULT R1 LR7 {{cr.gamma}} ;;
 LD.MULT R0 LR12 {{cr.tmp}} ;;
 {{ v('SUB') }} ; INC LR12 1 ; {{ store('LR12') }} ;;
 LD.MULT.CYCLIC LR12 {{cr.tmp}} LR11 ;;
@@ -153,47 +178,57 @@ LD.MULT.CYCLIC LR12 {{cr.tmp}} LR11 ;;
 {{ v() }} ; DEC LR6 1 ; {{ store('LR6') }} ;;
 LD.MULT R0 LR6 {{cr.tmp}} ;;
 {{ v('SUB') }} ; INC LR6 1 ; {{ store('LR6') }} ;;
-INC LR6 1 ; INC LR7 1 ; INC LR8 1 ;;
+INC LR6 2 ; INC LR7 1 ; INC LR8 1 ;;
 DEC LR12 1 ; DEC LR5 1 ; BNE LR5 CR1 affine_channels ;;
 INC LR2 1 ;;
+INC LR1 1 ;;
 BLT.S LR2 {{cr.tiles}} tile ;;
 
-{# Transpose eight patch positions per word, gathering each phase separately. #}
+{# Gather channel vectors for each patch directly from the split results. #}
 {% macro gather(label, count) %}
-SET LR2 LR14 ; SET LR3 LR15 ; SET LR4 LR7 ;;
-{{ at('LR5',count // (width // 4)) }}
-{{label}}_tile:
-ADD LR0 LR14 LR14 ; ADD LR1 LR15 LR15 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
-{% for i in range(width // 32) %}
-{% if loop.first %}ADD LR0 LR0 LR0 ; ADD LR1 LR1 LR1 ;;
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+SET LR3 CR0 ; SET LR5 CR0 ;;
+LD.MULT R0 LR4 {{cr.tmp}} ;;
+{% if count > 1 %}
+{{ at('LR10',count - 1) }}
+{{label}}:
+MULT.EE LR7 CR1 0 LR5 {{ds}} {{q}} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR4 3 ; DEC LR10 1 ;;
+ADDBI LRD2 1 ; LD.MULT R0 LR4 {{cr.tmp}} ; BNE LR10 CR0 {{label}} ;;
 {% endif %}
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{q}} ; ACC.RESHAPE LRD0 LRD2 0{% if loop.first %} ; ADDB LRD0 LR8{% else %} ; ADDBI LRD0 32 ; ADDBI LRD2 8{% endif %} ;;
-{% endfor %}
-ADDBI LRD2 8 ; ADD LR4 LR4 LR10 ; DEC LR5 1 ; BNE LR5 CR1 {{label}}_tile ;;
+MULT.EE LR7 CR1 0 LR5 {{ds}} {{q}} ; ACC.RESHAPE LRD0 LRD2 7 ;;
 {% endmacro %}
-SET LR8 CR0 ; SET LR9 CR0 ;;
-{{ at('LR10',2*channels) }}
-{% macro transpose(label, count, start) %}
-{{ at('LR6',16+start) }}
-{{ at('LR11',channels) }}
-SET LR12 CR0 ;;
-{{label}}_channel:
-SET LR7 LR6 ;;
-{{ gather(label ~ '_hi',count) }}
-ACTIVATE.QUANTIZE identity {{cr.full}}.{{'H' if count < 128 else 'L'}} {{q}} {{cr.tmp}} LR12 ; INC LR7 1 ;;
-{{ gather(label ~ '_lo',count) }}
-LD.MULT R0 LR12 {{cr.tmp}} ;;
-MULT.VE LR12 CR1 0 LR12 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.{{'H' if count < 128 else 'L'}} {{cr.qf_out0}}.L {{cr.out0}} LR9 ;;
-INC LR6 2 ; INC LR9 {{(out0_d1+127)//128}} ; DEC LR11 1 ; BNE LR11 CR1 {{label}}_channel ;;
-{% endmacro %}
+SET LR9 CR0 ; SET LR11 CR0 ;;
 phase:
-SET LR13 LR9 ;;
-{% for block in range((out0_d1+127)//128) %}
-{{ transpose('block' ~ block,[128,out0_d1-128*block]|min,2*channels*(512*block//width)) }}
-{% if not loop.last %}SET LR9 LR13 ;; INC LR9 {{block+1}} ;;{% endif %}
+SET LR7 LR11 ;;
+{{ at('LR8',16) }}
+{{ at('LR13',out0_d1) }}
+output_row:
+{% for chunk in range((channels + 127)//128) %}
+{% set count = [128,channels-128*chunk]|min %}
+SET LR4 LR8 ;;
+{{ bump('LR4',3*128*chunk) }}
+{{ gather('output_hi_' ~ chunk,count) }}
+SET LR12 CR0 ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{q}} {{cr.tmp}} LR12 ;;
+LD.MULT R0 LR12 {{cr.tmp}} ;;
+MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR12 1 ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{q}} {{cr.tmp}} LR12 ;;
+SET LR12 CR0 ;;
+SET LR4 LR8 ;;
+{{ bump('LR4',3*128*chunk+1) }}
+{{ gather('output_lo_' ~ chunk,count) }}
+LD.MULT R0 LR12 {{cr.tmp}} ;;
+MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR12 1 ; LD.MULT R0 LR12 {{cr.tmp}} ;;
+MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.{{'H' if loop.last and channels % 128 else 'L'}} {{cr.qf_out0}}.L {{cr.out0}} LR9 ;;
+INC LR9 1 ;;
 {% endfor %}
-SET LR9 LR13 ; INC LR8 1 ;;
-{{ bump('LR9',channels*((out0_d1+127)//128)) }}
-{{ at('LR12',4) }}
-BLT.S LR8 LR12 phase ;;
+INC LR7 {{out0_d0}} ; DEC LR13 1 ;;
+BEQ LR13 CR0 output_done ;;
+{{ at('LR10',width) }}
+BLT.S LR7 LR10 output_row ;;
+SET LR7 LR11 ;;
+{{ bump('LR8',3*channels) }}
+B output_row ;;
+output_done:
+INC LR11 1 ;;
+{{ at('LR10',out0_d0) }}
+BLT.S LR11 LR10 phase ;;
 HALT ;;

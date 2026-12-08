@@ -69,6 +69,7 @@ def fold(module, **params):
         return torch.stack([*parts, residual], dim=1).reshape(-1, 128)
     def affine(tensor):
         return split(tensor.reshape(-1, 1).expand(-1, 128), 1)
-    return {"gamma": torch.cat((split(torch.full((128,), 1 / channels), 1), affine(module.weight))),
+    reciprocal = split(torch.full((128,), 1 / channels))
+    return {"gamma": torch.cat((reciprocal[:2], affine(module.weight), reciprocal[2:])),
             "beta": affine(module.bias),
             "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.full((128,), 0.5), torch.ones(128)))}
