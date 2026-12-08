@@ -149,7 +149,13 @@ gather_tile_next_batch:
   LD.MULT R0 LR1 {{ cr.tmp }} ;;
   {{ scalar(first=true,imm=cr.norm_scalar) }} ;;
   MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ;;
+  {% if vector_stats %}
+  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+  LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR11 {{ cr.gamma }} ;;
+  {% else %}
   {{ encode('LR1',2) }}
+  {% endif %}
 {% endmacro %}
 {% if vector_stats %}
 {# In the input layout, each lane is one token. Stream over channels
@@ -244,14 +250,13 @@ gather_next:
   {{ mac('LR0') | replace('ACC.ADD','ACC.SUB') }} ;;
   MULT.RC.VS LR3 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ;;
-  {{ save(26,2) }}
-  SET LR13 LR3 ;;
+   {{ save(26,2) }}
+   SET LR13 LR3 ; DEC LR12 1 ;;
   {% elif pipelined %}INC LR13 27 ;;{% endif %}
 row_loop:
  {% if vector_stats %}
- ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; SET LR9 LR15 ;;
- {{ at('LR1',24) }}
- DEC LR6 1 ; LD.MULT R1 LR1 {{ cr.tmp }} ;;
+ ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; SET LR1 CR0 ;;
+ DEC LR6 1 ; SET LR9 LR15 ; INC LR1 24 ; LD.MULT R1 LR1 {{ cr.tmp }} ;;
  {% else %}
  ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; LD.MULT R0 LR5 {{ cr.out0 }} ;;
  {% if channels % 128 %}
@@ -327,7 +332,7 @@ sum_done:
   {% if vector_stats %}MULT.EE LR13 CR1 0 LR0 {{ full }} {{ q }}{% else %}MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }}{% endif %} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
   {% endfor %}
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
-     {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ; {% if loop.last %}SET LR9 LR15{% else %}INC LR9 2{% endif %} ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.out0 }}{% elif pipelined %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
+     {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ; {% if loop.last %}SET LR9 LR15{% else %}INC LR9 2{% endif %} ; {% if vector_stats and loop.last %}SET LR5 LR2{% else %}INC LR5 1{% endif %}{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.out0 }}{% elif pipelined %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
   {% endfor %}{% else %}
   center_loop:
  LD.MULT R0 LR5 {{ cr.out0 }}{% if channels % 128 == 0 %} ; INC LR7 2{% endif %} ;;
@@ -352,8 +357,7 @@ sum_done:
    {% if vector_stats %}
    {# Broadcast the variance for this token before rsqrt, so its seed
       and Newton correction each get a per-token quantization scale. #}
-   SET LR1 CR0 ; SET LR5 LR2 ; SET LR11 CR0 ;;
-   INC LR1 26 ; LD.MULT R0 LR1 {{ cr.tmp }} ; SUB LR10 LR13 LR3 ;;
+   SET LR11 CR0 ; INC LR1 2 ; LD.MULT R0 LR1 {{ cr.tmp }} ; SUB LR10 LR13 LR3 ;;
    MULT.EE LR10 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.tmp }} ;;
    MULT.EE LR13 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
    {{ inverse_std() }}
@@ -407,10 +411,10 @@ sum_done:
     {{ mac('LR0') }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
    LD.MULT R0 LR1 {{ cr.tmp }} ;;
    {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
-   {% for i in range(2) %}
-    MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
+    {% for i in range(2) %}
+     MULT.RC.VV LR8 R1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; INC LR9 1 ; SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
     {% if loop.first %}MULT.RC.VV LR8 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8 ;;{% endif %}
-   {% endfor %}
+    {% endfor %}
    {{ scalar() }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }} ; INC LR11 1 ;;
    {{ scalar() }} ; {{ store(full) | replace(' ;;','') }}{% if chunk + 1 < chunks %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %} ;;
  {% else %}
@@ -444,11 +448,15 @@ sum_done:
  {% endif %}
  {% endmacro %}
    output_loop:
-   {% if pipelined %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
+    {% if pipelined and not vector_stats %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
   {% if (channels + 127) // 128 <= 6 %}{% for chunk in range((channels + 127) // 128) %}{{ output_body(chunk) }}{% endfor %}{% else %}{{ output_body() }}{% endif %}
  row_next:
- ADD LR2 LR6 CR1{% if vector_stats %} ; INC LR13 1{% endif %} ;;
+ {% if vector_stats %}
+ ADD LR2 LR6 CR1 ; INC LR13 1 ; BLT.S LR6 LR12 row_loop ;;
+ {% else %}
+ ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
+ {% endif %}
  HALT ;;
 {% if false %}
 tile_check:
