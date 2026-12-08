@@ -1,88 +1,82 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 128
 [params.m]
 type = "int"
 min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
 max = 16384
-default = 256
+default = 1536
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.in0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 128
-[params.out0_d3]
-type = "int"
-min = 1
-max = 64
-default = 56
+max = 16384
+default = 384
 
 [derived]
-block_size = "1"
-reduction = "ceil(k / block_size) - 1"
-channels = "n"
-width = "in0_d2 * ceil(in0_d3 / 128)"
-batches = "in0_d0"
+blocks = "ceil(n / 128)"
+chunks = "ceil(k / 128)"
+rem = "k % 128"
+last = "(n - 1) % 128 + 1"
+dot_tail = "min(1, max(0, rem - last))"
+hybrid = "1 - min(1, max(0, k - 512))"
+tile = "1 + k"
+weights = "blocks * tile - hybrid * ((128 - last) * (k // 128) + dot_tail * (rem - last))"
 full = "ds(128)"
-tail_lanes = "min(128, out0_d3)"
-tail = "ds(tail_lanes)"
-odd_tail = "ds(min(128, out0_d3))"
-wrows = "reduction + 2"
-batch = "in0_d1 * width"
-channel_step = "width"
+tail = "ds(last)"
+partial = "ds((k - 1) % 128 + 1)"
+width_limit = "last - 2 - min(1, k // 128 + dot_tail) * (1 - min(1, max(0, k // 128 + dot_tail - 1)))"
+aux = "126 + (1 - hybrid) * ((k - 1) % 128) - min(1, k // 128) * (1 - min(1, max(0, k - 255)))"
+slot1 = "128"
+slot2 = "256"
+slot3 = "384"
+minus_one = "0 - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * width", 128]
+shape = ["m * chunks", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * wrows", 128]
-range = [-1, 1]
+shape = ["weights", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["m * blocks", 128]
 
 [abi]
 in0 = "CR2"
@@ -90,14 +84,25 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-reduction = "CR7"
+m = "LR10"
+slot1 = "LR1"
+slot2 = "LR2"
+slot3 = "LR3"
+minus_one = "LR11"
 full = "CR8"
 tail = "CR9"
-width = "CR10"
-channels = "CR11"
-batch = "LR14"
-batches = "CR15"
-channel_step = "CR13"
-odd_tail = "CR14"
+partial = "CR10"
+width_limit = "CR11"
+tile = "CR12"
+blocks = "CR13"
+chunks = "CR14"
+aux = "CR15"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135

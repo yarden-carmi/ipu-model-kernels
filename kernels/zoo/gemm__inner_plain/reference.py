@@ -49,25 +49,37 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 28, 28], [200704, 784, 28, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 3], [1536, 3, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 65, 28, 28])}
+    return {"out0": _out(op0, [2, 512, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold optional batch normalization and quantize short tap groups independently."""
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "op1_running_var"):
-        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
-        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
+    """Tile channels; use vector weights for the scalar tail and K rows for dots."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
     else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    block = 1
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
-    blocks = torch.nn.functional.pad(blocks, (0, 128 - block))
-    bias_rows = bias[:, None, None].expand(n, 1, 128)
-    rows = torch.cat((bias_rows, blocks) if params["bias"] else (blocks, bias_rows), dim=1)
-    return {"w": rows.reshape(-1, 128).float()}
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    tiles = []
+    for start in range(0, n, 128):
+        wt = w[start:start + 128]
+        width = wt.shape[0]
+        bias_row = torch.nn.functional.pad(b[start:start + width], (0, 128 - width))
+        rem = k % 128
+        dots = 0 if k > 512 else k // 128 + int(0 < width < rem)
+        scalar = wt[:, 128 * dots:].T
+        tiles.append(bias_row[None, :])
+        tiles.append(torch.nn.functional.pad(scalar, (0, 128 - width)))
+        if dots:
+            dot = wt[:, :128 * dots]
+            tiles.append(torch.nn.functional.pad(dot, (0, 128 * dots - dot.shape[1])).reshape(-1, 128))
+    return {"w": torch.cat(tiles).float()}
