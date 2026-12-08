@@ -27,8 +27,8 @@ seek_row:
     BLT.S LR9 LR0 encode_lane ;;
     DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
 encode_lane:
-    SET LR0 CR0 ; ADD LR9 LR9 LR9 ;;
-{% for i in range(23) %}
+    SET LR0 CR0 ;;
+{% for i in range(24) %}
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
 gather_load:
@@ -36,13 +36,12 @@ gather_load:
 gather_compute:
 {% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
-    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check_line ;;
+    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
     {{ add_row('CR15') }}
-fast_check_line:
-    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    BGE.S LR9 CR0 fast_prefetch ;;
+fast_check:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    BGE.S LR9 CR0 gather_compute ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
-fast_prefetch:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% elif out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
@@ -86,8 +85,8 @@ next_line:
 {% endif %}
 {% if pad_rows %}
 {% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
-    SET LR7 CR0 ; SET LR3 CR0 ;;
-    INC LR7 {{ pad_rows }} ;;
+    SET LR7 CR0 ;;
+    INC LR7 {{ pad_rows }} ; SET LR3 CR0 ;;
 {% else %}
     SET LR3 CR0 ;;
 {% endif %}
