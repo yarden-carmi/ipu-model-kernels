@@ -27,6 +27,16 @@ channel:
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} {{ slots[c] }} ;;
 {% endfor %}
 {% endif %}
+{% if not cached %}
+    {# Keep the first three weight rows resident across all pixels. #}
+    SET LR5 LR11 ;;
+    DEC LR5 1 ;;
+{% for c in range(3) %}
+    SET {{ slots[c] }} {{ slots[c - 1] if c else 'CR0' }} ;;
+    INC {{ slots[c] }} 128 ;;
+    INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} {{ slots[c] }} ;;
+{% endfor %}
+{% endif %}
     SET LR15 CR0 ;;
     INC LR15 {{ (in0_d1 + 63) // 64 }} ;;
 dot_tile:
@@ -46,14 +56,17 @@ dot_pixel:
 {% endfor %}
 {% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 {% if chunks > 32 %}; SET LR6 CR0 {% endif %};;
-    {% if chunks > 32 %}INC LR6 {{ chunks - 1 }} ;;{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
+{% for c in range(3) %}
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+{% endfor %}
+    {% if chunks > 32 %}SET LR6 CR0 ;; INC LR6 {{ chunks - 4 }} ;;{% endif %}
 {% if chunks > 32 %}
 dot_more:
     {{ dot_chunk(true, true) }}
     {{ dot_chunk(false, last=true) }}
 {% else %}
-{% for c in range(chunks) %}
+{% for c in range(3, chunks) %}
     {{ dot_chunk(c + 1 < chunks, last=loop.last) }}
 {% endfor %}
 {% endif %}
