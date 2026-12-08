@@ -1,79 +1,16 @@
-{% macro mac(first=false) %}MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% endmacro %}
-{% macro next_input() %}LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.channel_step }}{% endmacro %}
-{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR13 1{% endmacro %}
-{% set bs = 1 %}
-{% set interleave = false %}
-    SET LR0 CR0 ; SET LR1 {{ cr.batches }} ; SET LR2 CR0 ;;
-    SET LR10 CR0 ; SET LR5 CR0 ;;
-    DEC LR5 1 ; DEC LR10 1 ; SET LR8 CR0 ;;
-    INC LR8 128 ;;
-batch:
-    SET LR6 {{ cr.channels }} ; SET LR7 LR5 ;;
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; DEC LR5 1 ;;
 channel:
-    SET LR11 {{ cr.width }} ; SET LR13 CR0 ; SET LR15 LR7 ;;
-{% if bias %}
-    LD.MULT.CYCLIC LR15 {{ cr.w }} LR8 ; INC LR15 1 ;;
-{% endif %}
-spatial:
-    SET LR7 LR15 ; SET LR4 LR2 ; SET LR12 {{ cr.reduction }} ;;
-    SET LR3 CR0 ;;
-spatial_offset:
-    BEQ LR3 LR13 spatial_offset_done ;;
-    INC LR4 1 ; INC LR3 1 ; B spatial_offset ;;
-spatial_offset_done:
-{% if bias %}
-    MULT.RC.VE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if interleave %}; SET LR9 LR4{% endif %} ;;
-{% else %}
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% if interleave %}; SET LR9 LR4{% endif %} ;;
-{% endif %}
-{% macro block(count, first=false, final=false, repeat=false, peel=false) %}
-    LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ; SET LR3 LR5 {% if interleave %}; SET LR4 LR9{% endif %} ;;
-{% for j in range(count) %}
-    {{ mac(first and loop.first) }} ; INC LR3 1 {% if loop.last and interleave and not final %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; ADD LR9 LR9 {{ cr.width }}{% elif not final or not loop.last %}; {{ next_input() }}{% endif %} {% if loop.last and (repeat or peel) %}; DEC LR12 1 {% if repeat %}; BNE LR12 CR1 block{% endif %}{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-{% if not bias and k > bs %}
-    {{ block(bs, first=true, peel=true) }}
-{% endif %}
-{% if k > bs * (1 if bias else 2) %}
-block:
-    {{ block(bs, repeat=true) }}
-{% endif %}
-    {{ block((k-1)%bs+1, first=not bias and k <= bs, final=true) }}
-{% if not bias %}
-    INC LR7 1 ;;
-{% endif %}
-{% set group_rows = 1 %}
-{% set valid_rows = (((out0_d2 - 1) % 9 + 1) * out0_d3 + 127) // 128 %}
-{% for remaining in range(1, group_rows + 1) %}
-    SET LR3 CR0 ;;
-    INC LR3 {{ remaining }} ;;
-    BEQ LR11 LR3 last_{{ remaining }} ;;
-{% endfor %}
-{% if group_rows > 1 and (9 * out0_d3) % 128 %}
-    SET LR3 LR13 ; SET LR12 CR0 ;;
-    INC LR12 {{ group_rows }} ;;
-group_mod:
-    BLT.S LR3 LR12 group_mod_done ;;
-    DEC LR3 {{ group_rows }} ; B group_mod ;;
-group_mod_done:
-    DEC LR12 1 ;;
-    BEQ LR3 LR12 group_last ;;
-{% endif %}
-    {{ store(cr.group_tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
-    B channel_done ;;
-{% if group_rows > 1 and (9 * out0_d3) % 128 %}
-group_last:
-    {{ store(cr.group_tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
-    B channel_done ;;
-{% endif %}
-{% for remaining in range(1, group_rows + 1) %}
-last_{{ remaining }}:
-{% set idx = group_rows - remaining %}
-    {{ store(cr.tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
-    B channel_done ;;
-{% endfor %}
-channel_done:
-    DEC LR6 1 ; BNE LR6 CR1 channel ;;
-    ADD LR2 LR2 LR14 ; DEC LR1 1 ; BNE LR1 CR1 batch ;;
+    LD.MULT R0 LR4 {{ cr.w }} ;;
+    SET LR7 CR0 ; INC LR4 1 ;;
+pixel:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR2 LR7 ; SET LR3 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; DEC LR3 1 ;;
+    {% if k > 1 %}
+mac:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.spatial }} ; INC LR3 1 ; BLT.S LR3 {{ cr.last }} mac ;;
+    {% endif %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.spatial_last }} pixel ;;
+    INC LR4 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.n_last }} channel ;;
     HALT ;;
