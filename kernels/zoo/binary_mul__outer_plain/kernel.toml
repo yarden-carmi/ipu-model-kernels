@@ -1,107 +1,89 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 786432
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.in0_d0]
+[params.inner]
 type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
+default = 16
+max = 128
+[params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 50176
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 56
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 56
+
+[derived]
+rows = "numel // inner"
+valid = "ds(inner)"
+full = "ds(128)"
+zero = "0"
+one = "1"
+two = "2"
+three = "3"
+phase_step = "32"
+cross = "160"
+slot1 = "128"
+slot2 = "256"
+slot3 = "384"
+packed_inner = "96"
+out_ptr = "-1"
+next_ptr = "0"
+last = "rows - 1"
+trip_end = "in0_d3 // 4 - 1"
+tail = "ds(128 - 32 * (in0_d3 % 4))"
+chunk = "0"
 
 [inputs.in0]
 shape = ["rows", 128]
-range = [-2.0, 2.0]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["rows", 128]
 
-[derived]
-groups = "in0_d0 * in0_d1 * in0_d3"
-chunks = "ceil(in0_d2 / 128)"
-rows = "groups * chunks"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-# Full rows in the low half; signed e2 QF in the high half.
-dispatch = "128 + 0x128 * 65536"
-# Top holds the NX8 coefficient; base is negligible in NX8. Their
-# difference encodes the same coefficient for the FP32 logic check.
-top = "0x43017c00"
-base = "top - 8192"
-attention_top = "top + 53"
-attention_base = "attention_top - 11585"
-long_groups = "1 - min(1, (chunks - 12) * (chunks - 12))"
+[scratch.phase]
+shape = [4, 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-base = "CR9"
-top = "CR10"
-attention_base = "CR11"
-last = "CR12"
-long_groups = "CR13"
-rows = "CR14"
-attention_top = "CR15"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+inner = "CR8"
+last = "CR9"
+phase = "CR10"
+full = "CR11"
+trip_end = "CR12"
+tail = "CR13"
+valid = "CR15"
+zero = "LR0"
+one = "LR1"
+two = "LR2"
+three = "LR3"
+phase_step = "LR4"
+cross = "LR5"
+slot1 = "LR9"
+slot2 = "LR10"
+slot3 = "LR11"
+packed_inner = "LR12"
+chunk = "LR13"
+out_ptr = "LR14"
+next_ptr = "LR15"
 
 [cases.default]
+numel = 50176
