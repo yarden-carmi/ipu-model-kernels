@@ -129,10 +129,10 @@ outer_setup:
  ADD LR8 LR0 LR5 ; ADD LR10 LR2 LR6 ; SET LR9 CR0 ;;
  input_y:
  BEQ LR8 CR0 input_x ;;
- INC LR9 {{ chunks }} ; DEC LR8 1 ; B input_y ;;
+ ADD LR9 LR9 {{ cr.row_delta }} ; DEC LR8 1 ; B input_y ;;
  input_x:
  BEQ LR10 CR0 input_load ;;
- ADD LR9 LR9 {{ cr.row_delta }} ; DEC LR10 1 ; B input_x ;;
+ INC LR9 {{ chunks }} ; DEC LR10 1 ; B input_x ;;
  input_load:
  {% if chunks > 1 %}SET LR7 CR0 ;; INC LR7 {{ chunks }} ;; chunk:{% endif %}
  {% if chunks > 1 and cin % 128 != 0 %}
