@@ -1,4 +1,6 @@
 {% if broadcast == 'none' %}
+{# Each output row needs its own input and constant row; neither can be reused
+   across rows in the non-broadcast case. Prefetch the next constant below. #}
 {% macro subrow(mask, branch='') %}
     LD.MULT R0 LR1 {{ cr.constant }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.H {{ cr.qf_constant }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
