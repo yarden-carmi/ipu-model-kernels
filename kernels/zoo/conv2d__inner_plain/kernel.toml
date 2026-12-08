@@ -1,124 +1,132 @@
 [kernel]
 op = "conv2d"
 formats = ["e1", "e2"]
+
 [params.bias]
 type = "bool"
 default = true
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
 [params.cin]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 1024
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 1024
+default = 384
+[params.groups]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.h]
 type = "int"
-min = 8
-max = 512
-multiple_of = 8
-default = 32
+min = 1
+max = 128
+default = 16
 [params.w]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 32
+min = 1
+max = 512
+default = 16
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 3
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 3
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 1
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
-default = 1
+min = 1
+max = 32
+default = 2
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 1024
+default = 384
 [params.in0_d2]
 type = "int"
-min = 8
-max = 512
-multiple_of = 8
-default = 32
+min = 1
+max = 128
+default = 16
 [params.in0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 32
+min = 1
+max = 512
+default = 16
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 1024
+default = 384
 [params.out0_d2]
 type = "int"
-min = 8
-max = 512
-multiple_of = 8
-default = 32
+min = 1
+max = 128
+default = 8
 [params.out0_d3]
 type = "int"
-choices = [8, 16, 32, 64, 128]
-default = 32
+min = 1
+max = 130
+default = 8
+
 [derived]
-pack_y = "128 // in0_d3"
-tiles = "ceil(out0_d2 / pack_y)"
-panels = "ceil(cin / 14)"
-filter_end = "out0_d1 * panels * 2"
-filter_last = "filter_end - 1"
-full = "ds(128 // min(8, pack_y), min(8, pack_y)) + 65536 * 125"
-full_panels = "cin // 14"
-patch_rows = "cin * (3 + 6 * (8 // in0_d3)) + 1"
-last_ds = "ds((out0_d2 * out0_d3 - 1) % 128 + 1) + 65536 * pack_y"
-seed = "50462976"
+full = "ds(128)"
+outds = "ds(out0_d3)"
+inputds = "ds(in0_d3)"
+inputrows = "in0_d1 * in0_d2"
+weightstep = "2 + 2 * cin * kh * kw"
+sizes = "in0_d2 + 65536 * out0_d2"
+
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["filter_end", 128]
+shape = ["out0_d1", "2 + 2 * cin * kh * kw", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["5 + pack_y", 128]
-[scratch.patches]
-shape = ["patch_rows", 128]
 [outputs.out0]
-shape = ["out0_d1", "tiles", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
+[scratch.tmp]
+shape = ["1 + (in0_d1 * in0_d2 - 1) * min(1, stride - 1)", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-last_ds = "CR8"
-in0_d2 = "CR9"
-in0_d1 = "CR10"
-tiles = "CR11"
-patches = "CR12"
-masks = "CR13"
-filter_last = "CR14"
-full_panels = "CR15"
-seed = "LR15"
+full = "CR8"
+outds = "CR9"
+inputrows = "CR10"
+weightstep = "CR11"
+tmp = "CR12"
+out0_d1 = "CR13"
+cin = "CR14"
+sizes = "CR15"
+
+[golden]
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+
 [cases.default]
