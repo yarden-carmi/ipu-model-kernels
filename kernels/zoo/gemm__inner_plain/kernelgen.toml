@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "K-lane input and output-lane MACs support batched rows and arbitrary K tails."
+notes = "K-lane input and output-channel lanes avoid lane waste for small row counts."
 
 [layout.in0]
 lanes = 2

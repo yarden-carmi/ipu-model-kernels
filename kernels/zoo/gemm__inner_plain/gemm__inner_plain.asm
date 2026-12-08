@@ -15,9 +15,7 @@ block:
 {% if k >= 128 and k // 128 <= 3 %}
 {% for c in range(k // 128) %}
  LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 {{ cr.minusone }} ;;
-{% for i in range(32) %}
- {{ mac() }}{{ mac() }}{{ mac() }}{{ mac() }}
-{% endfor %}
+{% for i in range(32) %}{{ mac() }}{{ mac() }}{{ mac() }}{{ mac() }}{% endfor %}
 {% endfor %}
 {% elif k >= 128 %}
 {% set unroll = 3 if (k // 128) % 3 == 0 else (2 if (k // 128) % 2 == 0 else 1) %}
@@ -25,9 +23,7 @@ block:
 chunk:
 {% for c in range(unroll) %}
  LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 {{ cr.minusone }} ;;
-{% for i in range(32) %}
- {{ mac() }}{{ mac() }}{{ mac() }}{{ mac(i == 31 and loop.last and c == unroll - 1) }}
-{% endfor %}
+{% for i in range(32) %}{{ mac() }}{{ mac() }}{{ mac() }}{{ mac(i == 31 and loop.last and c == unroll - 1) }}{% endfor %}
 {% endfor %}
 {% endif %}
 {% if k % 128 %}
@@ -35,7 +31,8 @@ chunk:
 {% if k % 128 <= 32 %}
 {% for i in range(k % 128) %}{{ mac() }}{% endfor %}
 {% else %}
- SET LR7 CR0 ; INC LR7 {{ k % 128 }} ;;
+ SET LR7 CR0 ;;
+ INC LR7 {{ k % 128 }} ;;
 partial:
  {{ mac() }}
  DEC LR7 1 ; BNE LR7 CR1 partial ;;
