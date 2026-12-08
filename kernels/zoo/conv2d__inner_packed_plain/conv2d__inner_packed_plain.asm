@@ -5,6 +5,32 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set act = act_out0 | default('identity') %}
 
+{# A 32-wide tile contains four complete image rows. A cyclic window
+   moves three rows together; only the exposed quarter needs a neighbor. #}
+{% macro gather32(ky) %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR13 {% if ky != 1 %}; SET LR11 LR13 ; SET LR8 CR0{% endif %} ;;
+{% if ky == 1 %}
+    MULT.RC.VE LR13 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+{% else %}
+    {{ 'DEC' if ky == 0 else 'INC' }} LR11 32 ; INC LR8 {{ 6 if ky == 0 else 7 }} ; SET LR6 LR3 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} {{ 'LR0' if ky == 0 else 'LR14' }} ;;
+    LD.MULT R0 LR8 {{ cr.masks }} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; {{ 'DEC' if ky == 0 else 'INC' }} LR6 1 ; {{ 'DEC' if ky == 0 else 'INC' }} LR8 1 ;;
+{% if ky == 0 %}
+    BEQ LR1 CR0 gather32_done_{{ky}} ;;
+{% else %}
+    SET LR7 LR1 ;; INC LR7 4 ;;
+    BGE.S LR7 {{ cr.in0_d2 }} gather32_done_{{ky}} ;;
+{% endif %}
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ 'LR0' if ky == 0 else 'LR14' }} ;;
+    LD.MULT R0 LR8 {{ cr.masks }} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+gather32_done_{{ky}}:
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.patches }} LR4 ;;
+    INC LR4 1 ;;
+{% endmacro %}
+
 {# Build a vertical window directly from NCHW rows. Only the current tile's
    windows are retained, to reuse them for every output filter. #}
 {% macro gather(ky) %}
@@ -115,7 +141,11 @@ tile:
 {% endif %}
 input_channel:
 {% for ky in range(3) %}
+{% if w == 32 %}
+    {{ gather32(ky) }}
+{% else %}
     {{ gather(ky) }}
+{% endif %}
 {% endfor %}
 {% set channel_rows = ((in0_d2 + 31) // 32) * 32 * w // 128 %}
 {% for n in range(0, channel_rows, 255) %}    INC LR3 {{ [255, channel_rows-n] | min }} ;;{% endfor %}

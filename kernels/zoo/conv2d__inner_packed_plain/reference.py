@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 8, 8], [4096, 64, 8, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 8, 8])}
+    return {"out0": _out(op0, [1, 32, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -194,6 +194,9 @@ def fold(module, **params):
     masks[0] = 1
     for row in range(128 // width):
         masks[5 + row, row * width:(row + 1) * width] = 1
+    if width == 32:
+        masks[6, 32:] = 1
+        masks[7, :96] = 1
     if width == 8:
         x = torch.arange(128, device=weight.device) % 8
         for tap in range(3):
