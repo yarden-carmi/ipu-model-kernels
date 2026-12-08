@@ -93,45 +93,45 @@ max = 224
 default = 14
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-ochunks = "ceil(out0_d3 / 128)"
-stepc = "in0_d2 * chunks"
-digits = "2 + (stride - 1) * (chunks - 1)"
-wr = "1 + out0_d1 * digits * (1 + cin // groups)"
-masks = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-channels = "cin // groups + 65536 * (cout // groups)"
-group_step = "(stepc * (2 - stride) + kh * kw * chunks * (stride - 1)) * (cin // groups)"
-row_reset = "(stepc * cin - chunks) * (2 - stride) + 1146752 * (stride - 1)"
-end_y = "(out0_d2 * stride - padding) % 65536"
-input_h = "in0_d2 + 65536 * ds((in0_d3 - 1) % 128 + 1)"
-weight_end = "wr"
-input_end = "stepc * cin"
+wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
+ntaps = "cin * kh * kw"
+panel_size = "128 - wide * (128 % (2 * kw))"
+channel_step = "in0_d2 * ceil(in0_d3 / 128) - (ceil(in0_d3 / 128) - 1)"
+height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64))"
+channels = "cin + 65536 * ds(max(1, ceil(in0_d3 / 2) - 64))"
+out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
+weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
+full_taps = "ntaps // panel_size * panel_size * (1 + wide)"
+full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = ["ceil(out0_d3 / 128) * kw", 128]
+range = [0, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d1", "ochunks", 128]
-[scratch.edge]
-shape = ["input_end + 3 + cin * kh * kw * chunks * (stride - 1)", 128]
+shape = ["cout", "out_tiles", 128]
+[scratch.staged]
+shape = ["(1 + wide) * ntaps + 1", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-masks = "CR7"
-input_h = "CR8"
-group_step = "CR9"
-row_reset = "CR10"
-stepc = "CR11"
-channels = "CR12"
-end_y = "CR13"
-weight_end = "CR14"
-edge = "CR15"
-input_end = "LR13"
+full = "CR7"
+channels = "CR8"
+height = "CR9"
+channel_step = "CR10"
+out_tiles = "CR11"
+weight_rows = "CR12"
+full_taps = "CR13"
+masks = "CR14"
+staged = "CR15"
 
 [cases.default]
