@@ -6,22 +6,18 @@ formats = ["e1"]
 type = "str"
 choices = ["clamp"]
 default = "clamp"
-
 [params.numel]
 type = "int"
 min = 1
 default = 784
-
-[params.in0_d2]
-type = "int"
-min = 1
-default = 28
-
 [params.in0_d1]
 type = "int"
 min = 1
 default = 1
-
+[params.in0_d2]
+type = "int"
+min = 1
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
@@ -31,25 +27,19 @@ default = 28
 rows = "numel // in0_d1 * ((in0_d1 + 127) // 128)"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-minus_one = "-1"
 active = "ds(min(128, in0_d1))"
 full = "ds(128)"
-pair = "ds(2)"
 slot = "128"
-window = "127"
-# Signed e1 scalar: 1.09375 * 2^-40.
+minus_one = "-1"
 floor_scalar = "1048576 + 65536 + 87 * 256 + 6"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
-
 [inputs.lut_exp2]
 shape = [5, 128]
-
 [scratch.work]
 shape = [1, 128]
-
 [outputs.out0]
 shape = ["rows", 128]
 
@@ -61,13 +51,11 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
 penultimate = "CR8"
-minus_one = "LR3"
+floor_scalar = "CR9"
 work = "CR10"
 full = "CR11"
-pair = "CR12"
 slot = "CR13"
 lut_exp2 = "CR14"
-window = "CR15"
-floor_scalar = "CR9"
+minus_one = "LR3"
 
 [cases.default]

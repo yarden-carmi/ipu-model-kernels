@@ -9,12 +9,8 @@
     MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
     MULT.EE LR0 {{ cr.floor_scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-{% if (numel // in0_d1) * ((in0_d1 + 127) // 128) == 1 %}
-    LD.MULT R0 LR0 {{ cr.work }} ;;
-{% else %}
     LD.MULT R0 LR0 {{ cr.work }} ; BLT.S LR2 {{ cr.last_row }} row ;;
+    {{ compute() }} ; INC LR3 1 ; HALT ;;
 row:
     {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ; BLT.S LR2 {{ cr.penultimate }} row ;;
-{% endif %}
-tail:
     {{ compute() }} ; INC LR3 1 ; HALT ;;
