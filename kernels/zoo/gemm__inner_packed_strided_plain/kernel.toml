@@ -60,7 +60,7 @@ default = 768
 [derived]
 chunks = "k / 64"
 tiles = "m / 128"
-wstride = "chunks + 1"
+wstride = "1 + chunks - (1 - chunks % 2) * (chunks // 2)"
 tile_stride = "chunks * 64"
 head_stride = "ceil(chunks / 2)"
 floor_stride = "chunks // 2"
