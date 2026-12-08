@@ -5,11 +5,9 @@
     {% if ky == 0 %}DEC LR4 1 ;; BLT.S LR4 CR0 skip_{{tile}}_{{ky}} ;;{% endif %}
     {% if ky == 2 %}INC LR4 1 ;; BGE.S LR4 {{cr.scan_height}} skip_{{tile}}_{{ky}} ;;{% endif %}
     ADD LR1 LR4 LR4 ; LD.MULT R0 LR5 {{cr.weights}} ;;
-    INC LR5 1 ;;
-    LD.MULT R1 LR5 {{cr.weights}} ;;
+    LD.MULT R1 LR5 {{cr.weights}} ; INC LR5 1 ; ADD LR4 LR1 CR1 ;;
     INC LR5 1 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
-    INC LR1 1 ;;
-    LD.MULT.CYCLIC LR1 {{cr.in0}} LR11 ;;
+    LD.MULT.CYCLIC LR4 {{cr.in0}} LR11 ;;
     MULT.RC.VE {{'LR9' if tile == 0 else 'LR12'}} LR7 0 {{'LR10' if tile == 0 else 'LR0'}} {{full}} {{qi}} ; ACC.ADD ;;
     MULT.RC.VE {{'LR9' if tile == 0 else 'LR12'}} LR8 0 {{'LR10' if tile == 0 else 'LR0'}} {{full}} {{qi}} ; ACC.ADD ; INC LR7 1 ;;
     MULT.RC.VE {{'LR0' if tile == 0 else 'LR11'}} LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR8 1 ;;
@@ -33,15 +31,12 @@ row:
 {% for tile in range(2) %}
     LD.MASK {{'LR0' if tile == 0 else 'LR10'}} {{cr.masks}} ;;
     LD.MULT R0 LR5 {{cr.weights}} ;;
-    INC LR5 1 ;;
-    LD.MULT R1 LR5 {{cr.weights}} ;;
+    LD.MULT R1 LR5 {{cr.weights}} ; INC LR5 1 ;;
     MULT.EE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     MULT.EE LR11 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ;;
 {% for ky in range(3) %}{{taps(tile,ky)}}{% endfor %}
-    ACTIVATE.QUANTIZE {{act_out0}} {{cr.scan_tail ~ '.L' if tile else full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-    {% if tile == 0 %}DEC LR5 8 ;;{% endif %}
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.scan_tail ~ '.L' if tile else full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; DEC LR5 8 {% if tile == 1 %}; INC LR3 1{% endif %} ;;
 {% endfor %}
-    INC LR3 1 ; DEC LR5 8 ;;
     BLT.S LR3 {{cr.scan_height}} row ;;
     INC LR5 8 ; DEC LR14 1 ;;
     BLT.S CR0 LR14 channel ;;
