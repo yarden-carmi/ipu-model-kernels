@@ -1,18 +1,33 @@
+{% macro chunk(label, limit, count, loop_chunks) %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR1 CR0 ; SET LR3 CR0 ; INC LR4 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; DEC LR3 1 ;;
+{% if count > 1 %}
+pair_{{ label }}:
+    # LR3 holds the current lane while LR1 advances for the next pair.
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR1 1 ; BLT.S LR3 {{ limit }} pair_{{ label }} ;;
+{% endif %}
+    # Finish without fetching past the weights for this input row.
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if loop_chunks %}; DEC LR6 1 ; BLT.S CR1 LR6 chunk_{{ label }} {% endif %};;
+{% endmacro %}
 {% macro dot(label) %}
-    LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; SET LR4 LR2 ; SET LR6 {{ cr.k }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; SET LR4 LR2 ; SET LR6 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ;;
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
-    DEC LR4 1 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-tap_{{ label }}:
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; DEC LR6 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; BEQ LR6 CR0 end_{{ label }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR1 1 ;;
-    BNE LR1 LR9 tap_{{ label }} ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ; B tap_{{ label }} ;;
-end_{{ label }}:
+    DEC LR4 1 {% if k >= 128 %}; INC LR6 {{ k // 128 }} {% endif %};;
+{% if k >= 128 %}
+chunk_{{ label }}_full:
+    {{ chunk(label ~ '_full', cr.pair_limit, 128, true) }}
+{% endif %}
+{% if k % 128 %}
+{% if k % 128 > 1 %}
+    SET LR6 CR0 ;;
+    INC LR6 {{ k % 128 - 2 }} ;;
+{% endif %}
+    {{ chunk(label ~ '_tail', 'LR6', k % 128, false) }}
+{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR10 CR0 ; SET LR2 CR0 ;;
     DEC LR10 1 ;;
