@@ -9,11 +9,6 @@ rows = [0, 1]
 [view.in0]
 kind = "other"
 
-[prefer.in0]
+[layout.out0]
 lanes = 1
 rows = [0, 2]
-
-[layout.out0]
-lanes = 2
-rows = [0, 1]
-pack = "max(1, 128 // d2)"

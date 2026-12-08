@@ -41,44 +41,36 @@ multiple_of = 32
 default = 64
 
 [derived]
-in_chunks = "in0_d2 // 128"
-in_rows = "in0_d0 * in0_d1 * in_chunks"
-out_rows = "out0_d0 * ceil(out0_d1 / max(1, 128 // out0_d2)) * ceil(out0_d2 / 128)"
-active = "ds(128) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
-in_step = "in_chunks + 65536 * 2 * in_chunks"
-# Scratch holds nonnegative values scaled by 16. Use unsigned NX8,
-# with an extra mantissa bit for the two unpaired passes of a 32-wide tile.
-packed = "1 - min(1, out0_d2 // 96)"
-up = "packed * (50462976 - 33685760 * min(1, out0_d2 // 64)) + (1 - packed) * (1114112 + 131 * 256 + 65536 * (40 - 16 * (1 - min(1, out0_d2 // 64))))"
-down = "packed * (1614815232 - 541073408 * min(1, out0_d2 // 64)) + (1 - packed) * (1114112 + 123 * 256)"
-half = "packed * (in0_d1 - 1) + (1 - packed) * ds(64)"
-batch_skip = "packed * (128 - 128 // out0_d2) + (1 - packed) * (in0_d1 - 1) * in_chunks"
-tile_step = "packed * (in_chunks - 1) + (1 - packed) * 128 * in_chunks"
-tile_dims = "packed * in0_d0 + (1 - packed) * (in_chunks + 65536 * 128 * ceil(out0_d2 / 128))"
+in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
+active = "ds(128)"
+batch_step = "in0_d1 * ceil(in0_d2 / 128)"
+src_lo = "50462976"
+src_hi = "117835012"
+dst_lo = "100925952"
+dst_hi = "235670024"
+dst_odd_lo = "100925952 + 16843009"
+dst_odd_hi = "235670024 + 16843009"
+slot128 = "128"
 
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out_rows", 128]
-[scratch.even]
-shape = [128, 128]
-[scratch.odd]
-shape = [128, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-in_step = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-up = "CR8"
-down = "CR9"
-even = "CR10"
-odd = "CR11"
-half = "CR12"
-batch_skip = "CR13"
-tile_step = "CR14"
-tile_dims = "CR15"
 out_rows = "LR9"
+batch_step = "CR8"
+src_lo = "CR9"
+src_hi = "CR10"
+dst_lo = "CR11"
+dst_hi = "CR12"
+dst_odd_lo = "CR13"
+dst_odd_hi = "CR14"
+slot128 = "CR15"
 [cases.default]
