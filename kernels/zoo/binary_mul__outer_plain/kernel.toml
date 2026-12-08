@@ -81,9 +81,9 @@ penultimate = "rows - 2"
 last = "(in0_d2 - 1) % 128 + 1"
 full_lanes = "0"
 ds_pair = "ds(last) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+# Their FP32 difference is 1/8; the top coefficient also encodes 1/8 in NX8.
 fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
+fp_top = "0x43017c00"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
 nx_scale = "0x00017c00"
 
