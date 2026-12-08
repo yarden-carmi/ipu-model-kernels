@@ -24,12 +24,13 @@ tile:
 {% for channel in range(k) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
     {{ mac('LR1') }} ;;
+{% if k <= 16 and channel < 10 %}
     {{ mac('LR1') }} ;;
+{% endif %}
 {% endfor %}
 {% else %}
 channel:
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ; INC LR10 1 ;;
-    {{ mac('LR1') }} ;;
     {{ mac('LR1') }} ; BLT.S LR10 {{ cr.k }} channel ;;
 {% endif %}
     BLT.S LR6 {{ cr.last }} store_full ;;

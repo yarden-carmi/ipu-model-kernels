@@ -87,7 +87,13 @@ def fold(module, **params):
             end = min(start + 128, n)
             b = torch.nn.functional.pad(bias[start:end], (0, 128 - end + start))
             p = panels[start:end]
-            if chunks == 5:
+            if chunks == 3 and k % 128 == 32 and 32 <= n <= 128:
+                main = p[:, :2].reshape(-1, 128)
+                tail = weights[start:end, 256:].T
+                tail = torch.nn.functional.pad(tail, (0, 128 - end + start))
+                p = torch.cat((main, tail))
+                p = torch.nn.functional.pad(p, (0, 0, 0, end - start - 32))
+            elif chunks == 5:
                 p = p.transpose(0, 1).contiguous()
             packed.extend((b.reshape(1, 128), p.reshape(-1, 128)))
         rows = torch.cat(packed)
@@ -96,8 +102,8 @@ def fold(module, **params):
         rows[0, :n] = bias
         rows[1:, :n] = weights.T
         rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
-        if True:
-            split = k
+        if k <= 16:
+            split = min(k, 10)
             panel = rows[:, 1:split + 1]
             _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
             step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
