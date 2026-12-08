@@ -99,8 +99,10 @@ fast_row:
     LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR0 ;;
 {% macro fast_tile_reduce(tag) %}
 {{ tag }}:
+    {% for i in range(31) %}
     {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
-    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 {{ tag }} ;;
+    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
+    {% endfor %}
 {% endmacro %}
 fast_tile:
     ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ; {{ load_b() }} ;;
