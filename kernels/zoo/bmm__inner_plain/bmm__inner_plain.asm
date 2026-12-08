@@ -5,7 +5,7 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.width }}.{{ half }}
 {%- endmacro %}
 
-{% macro columns(tag, first, half='L') %}
+{% macro columns(tag, first, half='L', finish=false) %}
 {{ tag }}:
     LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; SET LR9 LR12 ; SET LR7 CR0 ; SET LR10 {{ cr.cols }}.L ;;
     LD.MULT R0 LR9 {{ cr.in1 }} ; DEC LR7 1 ; BEQ LR10 CR1 {{ tag }}_last ;;
@@ -13,7 +13,7 @@
     {{ product(first, half) }} ; LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.rhs_stride }} ; INC LR7 1 ; DEC LR10 1 ; BNE LR10 LR1 {{ tag }}_stream ;;
 {{ tag }}_last:
     {{ product(first, half) }} ; INC LR7 1 ; INC LR5 1 ; INC LR12 1 ;;
-    DEC LR8 1 ;;
+    DEC LR8 1 {% if finish %}; B stored {% endif %};;
 {% endmacro %}
 
     SET LR1 CR1 ; SET LR13 {{ cr.rhs_start }} ;;
@@ -30,8 +30,7 @@ more_dispatch:
     BEQ LR8 CR1 tail_more ;;
     {{ columns('more', false) }}
     B more_dispatch ;;
-    {{ columns('tail_first', true, 'H') }}
-    B stored ;;
+    {{ columns('tail_first', true, 'H', true) }}
     {{ columns('tail_more', false, 'H') }}
 stored:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.cols }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
