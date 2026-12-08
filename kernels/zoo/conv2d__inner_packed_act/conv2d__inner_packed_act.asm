@@ -6,7 +6,8 @@
 {% set dense = pack > 1 and pack * in0_d3 == 128 and in0_d3 % 16 == 0 %}
 {% set ntaps = (15 if not dense and chunks == 2 else 9) * cin %}
 {% set direct = pack == 1 and chunks == 1 and cin <= 126 %}
-{% set short = pack > 1 and not dense and ntaps % 128 == 0 %}
+{% set narrow = pack > 1 and not dense %}
+{% set short_full = narrow and ntaps >= 128 %}
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
@@ -190,8 +191,10 @@
 {# Each panel is stored as two residual components. Rewind the patch
    pointer between components, never rounding the accumulated output. #}
 {% macro panel(n, tag) %}
- {% if tag == 'short' %}
- {# The e1 primary represents every fourth coefficient without a residual MAC. #}
+ {% if narrow and tag == 'short' %}
+ {# Four coefficients per trip. The first is rounded directly to e1
+    in fold(), so it needs no residual multiply. The final group does
+    not prefetch past the end of the panel. #}
  SET LR7 LR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
@@ -204,7 +207,7 @@
  {% endif %}
  {% endfor %}
  {% endfor %}
- {% elif pack > 1 and not dense %}
+ {% elif narrow %}
  SET LR7 LR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
@@ -235,7 +238,11 @@
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
  SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
  INC LR11 128 ; INC LR12 255 ;;
- INC LR12 1 ;;
+ INC LR12 1 {% if short_full %}; INC LR13 255{% endif %} ;;
+ {% if short_full %}
+ {# Compare the runtime input QF, not the output or smoke-case format. #}
+ INC LR13 25 ;; {# Signed e1 NX8: QF 0x118. #}
+ {% endif %}
  tile:
  SET LR1 CR0 ; SET LR4 LR5 ; ADD LR14 LR5 {{ cr.input_rows }} ;;
  gather:
@@ -279,11 +286,9 @@
  {% set tail = ntaps % 128 %}
  {% set bound = tail - (2 if pack > 1 and not dense else 3) %}
  {% if bound > 0 %}INC LR9 {{ bound }} ;;{% elif bound == -1 %}DEC LR9 1 ;;{% endif %}
- {% if short %}
- SET LR10 CR0 ; SET LR13 CR0 ;;
- INC LR10 122 ; INC LR13 255 ;;
- {# QF 0x118: signed e1, eight bits total. #}
- INC LR13 25 ;;
+ {% if short_full %}
+ SET LR10 CR0 ;;
+ INC LR10 122 ;;
  {% endif %}
  channel:
  SET LR4 CR0 ; SET LR1 CR0 ;;
@@ -292,18 +297,20 @@
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
  {% if ntaps >= 128 %}
- {% if short %}BEQ {{ qi }} LR13 short_panels ;;{% endif %}
+ {% if short_full %}
+ BEQ {{ qi }} LR13 short_panels ;;
+ {% endif %}
  panels:
  {{ panel(128, 'full') }}
  INC LR1 1 ;;
  BLT.S LR1 {{ cr.panels }} panels ;;
- {% if short %}
- B store_channel ;;
+ {% if short_full %}
+ B panels_done ;;
  short_panels:
  {{ panel(128, 'short') }}
  INC LR1 1 ;;
  BLT.S LR1 {{ cr.panels }} short_panels ;;
- store_channel:
+ panels_done:
  {% endif %}
  {% endif %}
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}

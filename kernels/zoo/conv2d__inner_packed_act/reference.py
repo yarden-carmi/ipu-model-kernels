@@ -110,7 +110,7 @@ def fold(module, **params):
         panels = panels.reshape(w.shape[0], -1, 128)
     bias = module.bias.double()[:, None, None].expand(-1, 1, 128)
 
-    def split(rows, high_precision=False, packed=False):
+    def split(rows, high_precision=False, full_panels=0):
         parts = []
         for _ in range(1):
             _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
@@ -126,19 +126,20 @@ def fold(module, **params):
                 high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
                 high = high.clamp(-1.96875 * torch.exp2(scale.double()), 1.96875 * torch.exp2(scale.double()))
                 part = torch.where(skip, high, part)
-            if packed:
-                # Every fourth primary uses the finer e1 grid, allowing the
-                # e1 MAC loop to omit its residual. Other formats use both.
+            if full_panels:
+                # Keep the omitted residuals on the finest e1 grid. The
+                # other primary coefficients retain the common e1/e2 grid.
                 unit = step / 4
                 nearest = (rows / unit).round().clamp(-127, 127) * unit
-                part = torch.where(torch.arange(128, device=rows.device) % 4 == 0,
-                                   nearest, part)
+                skip = (lanes % 4 == 0) & (
+                    torch.arange(rows.shape[1], device=rows.device)[:, None] < full_panels)
+                part = torch.where(skip, nearest, part)
             parts.append(part)
             rows = rows - part
         return torch.stack((*parts, rows), dim=2).flatten(1, 2)
 
-    packed = pack > 1 and not dense and taps.shape[1] % 128 == 0
-    weights = torch.cat((split(bias), panels if dense else split(panels, packed=packed)), dim=1)
+    weights = torch.cat((split(bias), panels if dense else split(
+        panels, full_panels=taps.shape[1] // 128 if pack > 1 and not dense else 0)), dim=1)
     if pack == chunks == 1 and w.shape[1] <= 126:
         fast_weights = torch.cat((split(bias), split(panels, True)), dim=1)
         weights = torch.cat((weights.reshape(-1, 128), fast_weights.reshape(-1, 128)), dim=0)
