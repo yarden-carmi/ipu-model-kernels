@@ -18,8 +18,7 @@ tile:
  INC LR2 1 ;;
  LD.MULT R0 LR2 {{ cr.in0 }} ;;
 dot:
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR7 1 ; INC LR4 1 ; ADD LR2 LR2 {{ cr.width }} ; BEQ LR7 CR1 dot_end ;;
- LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+ MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; DEC LR7 1 ; INC LR4 1 ; ADD LR2 LR2 {{ cr.width }} ; BEQ LR7 CR1 dot_end ;;
  LD.MULT R0 LR2 {{ cr.in0 }} ; B dot ;;
 dot_end:
  DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
