@@ -194,10 +194,11 @@ sum_done:
  {{ encode('LR1',1) }}
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar(first=true,imm=cr.norm_scalar) }} ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ;;
-  {{ encode('LR1',2) }}
-   SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ;;
-   {{ load_parts(0,2) }}
+  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR1 CR0 ; SET LR11 CR0 ;;
+   {{ encode('LR1',2) }}
+    SET LR5 LR2 ; SET LR9 LR15 ; SET LR1 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ; INC LR1 1 ;;
    {% endif %}
  {% macro output_body(chunk=0) %}
   {% if channels != 384 and (channels not in [512, 768] or chunk == 0) %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
