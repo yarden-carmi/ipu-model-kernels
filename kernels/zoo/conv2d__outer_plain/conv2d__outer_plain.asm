@@ -11,7 +11,7 @@
 {% set unroll = 8 if compact else (32 if width % 32 == 0 else (8 if width % 8 == 0 else (4 if width % 4 == 0 else 1))) %}
 {% if compact %}
  INC LR12 64 ; INC LR14 128 ;;
- INC LR4 255 ;; INC LR4 36 ;;
+ {{ step('LR4', 3 + kh * kw * width) }}
  LD.MULT R0 LR4 {{ cr.weights }} ;;
  SET LR6 {{ cr.input_hw }}.H ; SET LR7 {{ cr.input_hw }}.L ;;
  DEC LR6 1 ; DEC LR7 1 ;;
@@ -83,6 +83,7 @@ advance:
  {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
  INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
  BLT.S LR2 {{ cr.xend }} ox ;;
+ {% if compact %}{{ step('LR1', stride * (in0_d3 - out0_d3) * chunks) }}{% endif %}
  {% if not compact %}ADD LR1 LR1 {{ cr.row_delta }} ;{% endif %} INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  HALT ;;
