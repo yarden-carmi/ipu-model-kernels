@@ -49,8 +49,8 @@ max = 65535
 default = 36
 
 [derived]
-rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-outrows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
+outrows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 active = "ds(128)"
 last = "rows - 1"
 regular_tail = "ds((in0_d3 * 9 - 1) % 128 + 1)"
@@ -61,8 +61,8 @@ final_full_last = "(in0_d3 * ((in0_d2 - 1) % 9 + 1) - 1) // 128 - 1"
 final_zero_last = "ceil(in0_d3 * 9 / 128) - ceil(in0_d3 * ((in0_d2 - 1) % 9 + 1) / 128) - 1"
 group_last = "ceil(in0_d2 / 9) - 1"
 plane_last = "in0_d0 * in0_d1 - 1"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
-chunks = "ceil(in0_d1 / 128)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+chunks = "ceil(in0_d2 / 128)"
 chunklast = "chunks - 1"
 pixelstep = "(in0_d2 - 1) * chunks"
 outstep = "pixelstep + 1"
@@ -76,7 +76,7 @@ ys = "in0_d2 - 1"
 xs = "in0_d3 - 1"
 ytail = "ds((in0_d2 - 1) % 128 + 1)"
 limit128 = "127"
-pixel_last = "in0_d0 * in0_d2 * in0_d3 - 1"
+pixel_last = "in0_d0 * in0_d1 * in0_d3 - 1"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
