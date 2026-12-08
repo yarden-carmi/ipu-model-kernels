@@ -1,144 +1,61 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e1", "e2"]
-
-[params.act_out0]
-type = "str"
-choices = ["silu", "gelu"]
-default = "silu"
-[params.bias]
-type = "bool"
-default = true
-[params.cin]
-type = "int"
-min = 1
-max = 512
-default = 128
-[params.cout]
-type = "int"
-min = 1
-max = 512
-default = 128
-[params.groups]
-type = "int"
-min = 1
-max = 512
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 256
-default = 28
-[params.w]
-type = "int"
-min = 1
-max = 4096
-default = 28
-[params.kh]
-type = "int"
-min = 1
-max = 7
-default = 3
-[params.kw]
-type = "int"
-min = 1
-max = 7
-default = 3
-[params.padding]
-type = "int"
-min = 0
-max = 3
-default = 1
-[params.stride]
-type = "int"
-choices = [1, 2]
-default = 2
-[params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 512
-default = 128
-[params.in0_d2]
-type = "int"
-min = 1
-max = 4096
-default = 28
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 512
-default = 128
-[params.out0_d2]
-type = "int"
-min = 1
-max = 4096
-default = 14
-
+formats = ["e2"]
+[params]
+act_out0 = {type="str", choices=["silu", "hardswish"], default="silu"}
+bias = {type="bool", default=true}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=256, default=14}
+w = {type="int", min=1, max=256, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
+in0_d0 = {type="int", choices=[1], default=1}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=256, default=14}
+in0_d3 = {type="int", min=1, max=256, default=14}
+out0_d0 = {type="int", choices=[1], default=1}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=260, default=14}
+out0_d3 = {type="int", min=1, max=260, default=14}
 [derived]
-ih = "h"
-iw = "w"
-ow = "(w + 2 * padding - kw) // stride + 1"
-rank3 = "max(0, 2 - h) * max(0, 2 - kh) * max(0, 1 - max(in0_d2 - w, w - in0_d2)) * max(0, 1 - max(out0_d2 - ow, ow - out0_d2))"
-oh = "rank3 + (1 - rank3) * out0_d2"
-fast = "0"
-ib = "ceil(in0_d1 / 128)"
-interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
-precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
-ob = "ceil(out0_d1 / 128)"
-compact = "rank3 * max(0, 2 - groups) * min(1, in0_d1 - groups + out0_d1 - groups)"
-single = "(1 - rank3) * max(0, 1 - (cin - 192) * (cin - 192)) * max(0, 1 - (w - 32) * (w - 32)) * max(0, 1 - (groups - 1) * (groups - 1)) * min(1, max(0, 129 - cout))"
-wr = "1 + fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * ((1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact) - single * (258 - cout)) + single * kw * cout))"
-full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
-tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
-v9 = "ih"
-v10 = "iw"
-v11 = "single * (cout - 1) + (1 - single) * ow"
-v12 = "(in0_d1 - 1) % 128"
-v13 = "min(128, in0_d1) - 1"
-offsets = "wr - 1"
-top_middle = "2 * cout * (1 + interleaved)"
-top_right = "5 * cout * (1 + interleaved)"
-row_pitch = "iw * ib"
-middle = "10 * cout * (1 + interleaved)"
-
+ic = "ceil(in0_d1 / 128)"
+oc = "ceil(out0_d1 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
+pc = "dw + (1 - dw) * ic"
+weight_block = "2 + kh * kw * dw + kh * kw * cin * (1 - dw)"
+tail_base = "1 + oc * weight_block"
+tail_rows = "(cout % 128) * kh * kw * ic"
+ds128 = "ds(128)"
+window_jump = "(in0_d3 + 2 * padding - kw) * pc"
 [inputs.in0]
-shape = ["ih", "iw", "ib", 128]
-range = [-1, 1]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ic", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["oc * weight_block + 1 + tail_rows", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
+[scratch.pad]
+shape = ["(in0_d2 + 2 * padding) * (in0_d3 + 2 * padding) * pc", 128]
 [outputs.out0]
-shape = ["oh", "ow", "ob", 128]
-
+shape = ["out0_d0", "out0_d2", "out0_d3", "oc", 128]
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-v9 = "CR9"
-v10 = "CR10"
-v11 = "CR11"
-v12 = "CR12"
-v13 = "CR13"
-offsets = "CR14"
-lut = "CR15"
-top_middle = "LR9"
-top_right = "LR10"
-row_pitch = "LR13"
-middle = "LR14"
-
+out0 = "CR3"
+weights = "CR4"
+lut = "CR5"
+pad = "CR6"
+qf_in0 = "CR7"
+qf_weights = "CR8"
+qf_out0 = "CR9"
+ds128 = "CR10"
+window_jump = "CR12"
+out0_d2 = "CR13"
+weight_block = "CR14"
+tail_base = "CR11"
 [cases.default]
