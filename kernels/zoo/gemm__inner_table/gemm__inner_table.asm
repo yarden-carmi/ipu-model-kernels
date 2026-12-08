@@ -1,39 +1,63 @@
-    SET LR0 CR0 ; SET LR10 CR0 ; SET LR14 CR0 ;;
-    DEC LR10 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
-    INC LR0 1 ;;
-{% endfor %}
-    SET LR0 CR0 ; SET LR15 LR8 ;;
-batch:
-    SET LR2 LR14 ; SET LR12 {{ cr.in0_d1 }} ;;
-pixel:
-    SET LR5 CR0 ; SET LR11 CR0 ; SET LR7 {{ cr.tiles }} ;;
-    DEC LR5 1 ;;
-tile:
+{% macro dot(label) %}
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; SET LR4 LR2 ; SET LR6 {{ cr.k }} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ;;
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
     DEC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ;;
-tap:
+tap_{{ label }}:
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR6 1 ;;
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; DEC LR6 1 ;;
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; BEQ LR6 CR0 end_{{ label }} ;;
     INC LR1 1 ;;
-    BEQ LR6 CR0 end_tap ;;
-    BNE LR1 LR9 tap ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ; B tap ;;
-end_tap:
+    BNE LR1 LR9 tap_{{ label }} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SET LR1 CR0 ; B tap_{{ label }} ;;
+end_{{ label }}:
+{% endmacro %}
+    SET LR0 CR0 ; SET LR10 CR0 ; SET LR2 CR0 ;;
+    DEC LR10 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
+    INC LR0 1 ;;
+{% endfor %}
+    SET LR0 CR0 ; SET LR12 {{ cr.pixels }} ;;
+pixel:
+    SET LR5 CR0 ; SET LR11 CR0 ; SET LR7 {{ cr.tiles }} ;;
+    DEC LR5 1 ;;
+tile:
+{% if k >= 384 %}
+    # The narrow LUT resolves the main GELU interval but cannot represent its
+    # far negative tail. Classify the tail before recomputing the full sum.
+    SET LR14 LR5 ; SET LR15 LR11 ;;
+    {{ dot('guard') }}
+    SET LR8 LR13 ;;
+    INC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR0 ;;
+    INC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR0 {{ cr.guard }} ; SET LR3 LR9 ;;
+    # At 2^26 the FP32 spacing is 8: the clipped guard rounds to 0 or 8.
+    MULT.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR0 ; SET LR5 LR14 ; SET LR11 LR15 ;;
+{% endif %}
+    {{ dot('value') }}
     LD.MULT R0 LR13 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; DEC LR7 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% if k >= 384 %}
+    # Remap the far negative tail to zero; leave the main interval unchanged.
+    INC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.b }} ;;
+    INC LR8 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.b }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.guard }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+{% endif %}
+    DEC LR7 1 ;;
     BEQ LR7 CR0 last_tile ;;
     ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; B tile ;;
 last_tile:
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ;;
-    ADD LR2 LR2 {{ cr.batch_step }} ; DEC LR12 1 ;;
+    ADD LR2 LR2 {{ cr.pitch }} ; DEC LR12 1 ;;
     BNE LR12 CR0 pixel ;;
-    ADD LR14 LR14 {{ cr.pitch }} ; DEC LR15 1 ;;
-    BNE LR15 CR0 batch ;;
     HALT ;;

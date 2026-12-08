@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [4, 256, 288], [73728, 288, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 256, 1536], [393216, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [4, 256, 288])}
+    return {"out0": _out(op1, [1, 256, 1536])}
 # ---- end of the frozen reference ----
 
 
@@ -73,5 +73,6 @@ def fold(module, **params):
     step = torch.ldexp(torch.ones_like(b), e - 5)
     high = (b / step).round() * step
     b = torch.stack((high, b - high), dim=1).reshape(-1, 128)
-    lower = -1.984375 if k >= 384 else -3.96875
-    return {"w": w, "b": torch.cat((b, torch.full((1, 128), lower)))}
+    lower = -1.96875 if k >= 384 else -3.96875
+    guard = w.new_tensor([lower, 6.375, 2**26, 1.96875, 0.24609375])[:, None].expand(-1, 128)
+    return {"w": w, "b": torch.cat((b, guard))}
