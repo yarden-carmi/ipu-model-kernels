@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 59, 384], [22656, 384, 1], 0), [384], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 59, 384])}
+    return {"out0": _out(op0, [1, 64, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -70,9 +70,6 @@ def fold(module, **params):
     def affine(tensor):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
     masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    variance_scale = channels if channels in (384, 768) else 1
-    # The pipelined path reduces squared values centered at 1/32 scale.
-    epsilon_scale = variance_scale / 1024 if channels in (384, 768) else 1
-    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5), split(torch.full((128,), 1 / channels)))),
+    return {"gamma": torch.cat((affine(module.weight), split(torch.full((128,), 1 / channels)))),
             "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * epsilon_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
+            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"]), torch.ones(128))), masks, torch.zeros((1, 128))))}
