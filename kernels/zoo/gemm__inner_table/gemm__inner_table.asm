@@ -1,6 +1,8 @@
 {% set chunks = (k + 127) // 128 %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
+{% set cached = chunks <= 3 %}
+{% set slots = ['LR6', 'LR8', 'LR14'] %}
 {% macro dot_chunk(next_input, repeat=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %};;
@@ -15,18 +17,34 @@
 batch:
     SET LR12 {{ cr.channels }} ;;
 channel:
+{% if cached %}
+    {# Hold the bias and all weight chunks for this channel across pixels. #}
+    SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
+    DEC LR5 1 ;;
+{% for c in range(chunks) %}
+    SET {{ slots[c] }} {{ slots[c - 1] if c else 'CR0' }} ;;
+    INC {{ slots[c] }} 128 ;;
+    INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} {{ slots[c] }} ;;
+{% endfor %}
+{% endif %}
     SET LR15 CR0 ;;
-    INC LR15 {{ (m + 127) // 128 }} ;;
+    INC LR15 {{ (in0_d1 + 127) // 128 }} ;;
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    INC LR3 {{ [m, 128] | min }} ;;
-{% if m > 128 and m % 128 %}
+    INC LR3 {{ [in0_d1, 128] | min }} ;;
+{% if in0_d1 > 128 and in0_d1 % 128 %}
     BNE LR15 CR1 dot_pixel ;;
     SET LR3 CR0 ;;
-    INC LR3 {{ m % 128 }} ;;
+    INC LR3 {{ in0_d1 % 128 }} ;;
 {% endif %}
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
+{% if cached %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+{% for c in range(chunks) %}
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %};;
+{% endfor %}
+{% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 {% if chunks > 32 %}; SET LR6 CR0 {% endif %};;
     {% if chunks > 32 %}INC LR6 {{ chunks - 1 }} ;;{% endif %}
@@ -39,18 +57,19 @@ dot_more:
     {{ dot_chunk(c + 1 < chunks) }}
 {% endfor %}
 {% endif %}
+{% endif %}
     ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ;;
     SET LR4 LR2 ; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
-    SET LR8 LR13 ; LD.MULT R0 LR13 {{ cr.b }} ;;
-    INC LR8 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; LD.MULT R0 LR8 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ iq }} {{ cr.guard }} LR0 ; INC LR8 1 ;;
+    SET LR4 LR13 ; LD.MULT R0 LR13 {{ cr.b }} ;;
+    INC LR4 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ iq }} {{ cr.guard }} LR0 ; INC LR4 1 ;;
     LD.MULT R0 LR0 {{ cr.guard }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 {% else %}
     {# Beyond the negative LUT endpoint GELU is already close to zero. #}
