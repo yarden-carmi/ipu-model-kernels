@@ -28,6 +28,18 @@ encode_lane:
 gather_load:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
 gather_compute:
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
+    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ;;
+    BGE.S LR11 CR0 check_line ;;
+    {{ add_row('CR15') }}
+check_line:
+    INC LR1 {{ step_rows }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    BGE.S LR9 CR0 prefetch_gather ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
+prefetch_gather:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+{% else %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
     ADD LR11 LR11 LR13 ;;
     BGE.S LR11 CR0 check_line ;;
@@ -49,6 +61,7 @@ check_line:
 {% endif %}
 prefetch_gather:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+{% endif %}
 next_line:
     ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.out0_d1 }} line ;;
