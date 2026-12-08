@@ -2,6 +2,8 @@
 {% set full = cr.full ~ '.L' %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
+{% set p0 = [1, 128 // in0_d3] | max %}
+{% set ipack = p0 if in0_d2 % p0 == 0 else 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -366,13 +368,15 @@ dot_next_y{{ y }}:
 {% endif %}
     SET LR9 CR0 ; SET LR8 LR6 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 reuse_div_{{tag}}_{{ky}}:
-    BLT.S LR8 CR1 reuse_div_done_{{tag}}_{{ky}} ;;
-    BEQ LR8 CR1 reuse_odd_{{tag}}_{{ky}} ;;
-    DEC LR8 2 ; INC LR9 1 ; B reuse_div_{{tag}}_{{ky}} ;;
+    {% if ipack > 1 %}SET LR14 CR0 ;; INC LR14 {{ ipack }} ;; BLT.S LR8 LR14 reuse_odd_{{tag}}_{{ky}} ;;
+    DEC LR8 {{ ipack }} ; INC LR9 1 ; B reuse_div_{{tag}}_{{ky}} ;;
 reuse_odd_{{tag}}_{{ky}}:
+    BEQ LR8 CR0 reuse_div_done_{{tag}}_{{ky}} ;;
     {{ offset('LR3', in0_d3) }}
     {{ offset('LR7', in0_d3) }}
     {{ offset('LR15', in0_d3) }}
+    DEC LR8 1 ; B reuse_odd_{{tag}}_{{ky}} ;;
+    {% else %}SET LR9 LR8 ;;{% endif %}
 reuse_div_done_{{tag}}_{{ky}}:
     SET LR8 CR0 ;;
 reuse_ic_{{tag}}_{{ky}}:
@@ -380,19 +384,23 @@ reuse_ic_{{tag}}_{{ky}}:
 {% for src in [left, 'LR7', right] %}
 {% set last_tap = loop.last %}
 {% for digit in range(1 if (compact == 3 or (compact and 1 <= loop.index0 <= compact)) else 2) %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ (in0_d2 + 1) // 2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ (in0_d2 + ipack - 1) // ipack }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
 {% endfor %}
 {% endfor %}
     SET LR8 LR6 ;;
 reuse_parity_{{tag}}_{{ky}}:
-    BLT.S LR8 CR1 reuse_restore_done_{{tag}}_{{ky}} ;;
-    BEQ LR8 CR1 reuse_restore_{{tag}}_{{ky}} ;;
-    DEC LR8 2 ; B reuse_parity_{{tag}}_{{ky}} ;;
+    SET LR8 LR8 ;;
+    {% if ipack > 1 %}SET LR14 CR0 ;; INC LR14 {{ ipack }} ;; BLT.S LR8 LR14 reuse_restore_{{tag}}_{{ky}} ;;
+    DEC LR8 {{ ipack }} ; B reuse_parity_{{tag}}_{{ky}} ;;
 reuse_restore_{{tag}}_{{ky}}:
+    BEQ LR8 CR0 reuse_restore_done_{{tag}}_{{ky}} ;;
     {{ offset('LR3', -in0_d3) }}
     {{ offset('LR7', -in0_d3) }}
     {{ offset('LR15', -in0_d3) }}
+    DEC LR8 1 ; B reuse_restore_{{tag}}_{{ky}} ;;
+    {% endif %}
 reuse_restore_done_{{tag}}_{{ky}}:
+    SET LR8 LR8 ;;
 {% if not packed %}
     B reuse_next_{{tag}}_{{ky}} ;;
 reuse_skip_{{tag}}_{{ky}}:

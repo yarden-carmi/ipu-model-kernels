@@ -125,7 +125,7 @@ middle_left = "7 * cout"
 middle = "10 * cout"
 
 [inputs.in0]
-shape = ["in0_d1", "ceil(in0_d2 / (1 + min(1, 128 // (2 * in0_d3))))", "ceil((1 + min(1, 128 // (2 * in0_d3))) * in0_d3 / 128)", 128]
+shape = ["in0_d1", "ceil(in0_d2 / (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))))", "ceil((1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) * in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
