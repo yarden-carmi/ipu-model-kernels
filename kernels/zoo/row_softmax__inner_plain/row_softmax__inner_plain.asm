@@ -75,7 +75,7 @@ row:
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     INC LR6 3 ;;
 {{ clear() }}
-    SET LR4 LR2 ; BEQ LR8 CR0 max_single ;;
+    SET LR4 LR2 ; SET LR1 CR1 ; BEQ LR8 CR0 max_single ;;
 {{ maximum(full,true) }}
     SET LR3 CR1 ;;
     BEQ LR3 LR8 max_tail ;;
@@ -89,7 +89,6 @@ max_tail:
 max_single:
 {{ maximum(tail,true) }}
 max_ready:
-    SET LR1 CR1 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
