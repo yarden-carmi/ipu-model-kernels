@@ -261,8 +261,8 @@ out_x:
     SET LR7 LR3 ; SET LR9 LR4 ;;
 {% for kx in range(kw) %}
      {% set residual = hybrid and ky == kh // 2 %}
-     {% if not hybrid or (loop.first and ky < padding) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
-     {% if not hybrid or (loop.first and (out0_d2 - 1) * stride + ky - padding >= in0_d2) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if (not hybrid and ky < padding_y) or (hybrid and loop.first and ky < padding) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if (not hybrid and (out0_d2 - 1) * stride + ky - padding_y >= in0_d2) or (hybrid and loop.first and (out0_d2 - 1) * stride + ky - padding >= in0_d2) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
      {% if not hybrid or kx < padding %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
      {% if not hybrid or (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
 {% if depthwise %}
