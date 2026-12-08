@@ -7,7 +7,7 @@
 
 {# The view's flat storage index is a + A*b + A*B*c. Each source
    plane is contiguous until its trailing pack padding. #}
-{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     SET LR7 CR0 ;;
     INC LR7 127 ;;
 {% for i in range(24) %}
@@ -34,7 +34,7 @@ encode_lane:
 gather_load:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
 gather_compute:
-{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
     ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
     {{ add_row('CR15') }}
@@ -42,17 +42,6 @@ fast_check:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
     BGE.S LR9 CR0 gather_compute ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
-{% elif out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
-    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ;;
-    BGE.S LR11 CR0 check_line ;;
-    {{ add_row('CR15') }}
-check_line:
-    INC LR1 {{ step_rows }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    BGE.S LR9 CR0 prefetch_gather ;;
-    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
-prefetch_gather:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% else %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
@@ -84,9 +73,15 @@ next_line:
     {{ add_row(cr.tail) }}
 {% endif %}
 {% if pad_rows %}
-{% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     SET LR7 CR0 ;;
-    INC LR7 {{ pad_rows }} ; SET LR3 CR0 ;;
+{% for bit in range(31, -1, -1) %}
+    ADD LR7 LR7 LR7 ;;
+{% if (pad_rows // (2 ** bit)) % 2 %}
+    INC LR7 1 ;;
+{% endif %}
+{% endfor %}
+    SET LR3 CR0 ;;
 {% else %}
     SET LR3 CR0 ;;
 {% endif %}
