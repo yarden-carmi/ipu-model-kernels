@@ -71,7 +71,7 @@ dispatch_single:
 {# Batch two-chunk rows so both lookup tables are amortized across rows. #}
 batch_partial_start:
     SET LR9 CR0 ; SET LR5 CR0 ; DEC LR4 1 ;;
-    INC LR9 21 ; INC LR5 18 ;;
+    INC LR9 21 ; INC LR5 17 ;;
     BLT.S {{ cr.M }} LR9 batch_partial_fallback ;;
     SET LR9 {{ cr.M }} ;;
     DEC LR9 18 ;;
