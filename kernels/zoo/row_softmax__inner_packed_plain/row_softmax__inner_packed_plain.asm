@@ -39,7 +39,7 @@ count_{{ slot }}:
 {{ clear() }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ;;
 {{ coefficient(5,23,5) }}
-{{ coefficient(15,85,6) }}
+{{ coefficient(15,120,6) }}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
 {{ clear() }}
 {{ imm('LR6',124) }}
@@ -56,7 +56,8 @@ row:
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ cr.chunks_n }}.H ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     SET LR12 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     INC LR12 16 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; B max_step ;;
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ;;
+    B max_step ;;
 max_reload:
     INC LR8 1 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
@@ -67,7 +68,8 @@ max_dispatch:
     MULT.RC.VE LR9 CR1 0 LR0 {{ cr.scratch_qf }}.H {{ q }} ; AGG.MAX LR0 {{ cr.scratch_qf }}.H ; BEQ LR10 LR12 max_done ;;
     INC LR9 16 ; DEC LR10 16 ; B max_check_boundary ;;
 max_lane:
-    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ; BEQ LR10 CR1 max_done ;;
+    INC LR9 1 ; DEC LR10 1 ; B max_check_boundary ;;
 max_step:
     BEQ LR10 CR1 max_done ; INC LR9 1 ; DEC LR10 1 ;;
 max_check_boundary:
