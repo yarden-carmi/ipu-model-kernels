@@ -1,14 +1,14 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "The input uses pack 9 rather than the producer's pack 2: matching the output packing avoids repacking input rows and uses more spatial lanes per multiply."
+notes = "The input uses spatial packing rather than the producer's channel lanes to avoid an in-kernel transpose; matching the output packing avoids repacking input rows."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
+pack = 3
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
+pack = 3

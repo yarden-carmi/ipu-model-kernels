@@ -1,8 +1,8 @@
 {% macro mac(first=false) %}MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}{% endmacro %}
 {% macro next_input() %}LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; ADD LR4 LR4 {{ cr.channel_step }}{% endmacro %}
 {% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; INC LR13 1{% endmacro %}
-{% set bs = 6 if in0_d3 < 16 else 8 %}
-{% set interleave = in0_d3 < 16 and k % bs == 0 %}
+{% set bs = 4 if k > 144 else 3 %}
+{% set interleave = false %}
     SET LR0 CR0 ; SET LR1 {{ cr.batches }} ; SET LR2 CR0 ;;
     SET LR10 CR0 ; SET LR5 CR0 ;;
     DEC LR5 1 ; DEC LR10 1 ; SET LR8 CR0 ;;
@@ -38,14 +38,14 @@ block:
 {% if not bias %}
     INC LR7 1 ;;
 {% endif %}
-{% set group_rows = (9 * out0_d3 + 127) // 128 %}
-{% set valid_rows = (((out0_d2 - 1) % 9 + 1) * out0_d3 + 127) // 128 %}
+{% set group_rows = (3 * out0_d3 + 127) // 128 %}
+{% set valid_rows = (((out0_d2 - 1) % 3 + 1) * out0_d3 + 127) // 128 %}
 {% for remaining in range(1, group_rows + 1) %}
     SET LR3 CR0 ;;
     INC LR3 {{ remaining }} ;;
     BEQ LR11 LR3 last_{{ remaining }} ;;
 {% endfor %}
-{% if group_rows > 1 and (9 * out0_d3) % 128 %}
+{% if group_rows > 1 and (3 * out0_d3) % 128 %}
     SET LR3 LR13 ; SET LR12 CR0 ;;
     INC LR12 {{ group_rows }} ;;
 group_mod:
@@ -57,7 +57,7 @@ group_mod_done:
 {% endif %}
     {{ store(cr.group_tail if group_rows == 1 else cr.full) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
     B channel_done ;;
-{% if group_rows > 1 and (9 * out0_d3) % 128 %}
+{% if group_rows > 1 and (3 * out0_d3) % 128 %}
 group_last:
     {{ store(cr.group_tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
     B channel_done ;;
