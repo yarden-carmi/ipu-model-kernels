@@ -5,67 +5,94 @@ formats = ["e2"]
 [params.numel]
 type = "int"
 min = 1
-default = 49152
+max = 2147483647
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-default = 64
+max = 65535
+default = 4
 [params.in0_d2]
 type = "int"
-min = 16
-max = 2048
-multiple_of = 16
-default = 192
+min = 1
+max = 65535
+default = 256
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 36
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-default = 64
+max = 65535
+default = 4
 [params.out0_d2]
 type = "int"
-min = 16
-max = 2048
-multiple_of = 16
-default = 192
+min = 1
+max = 65535
+default = 256
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 36
 
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-outrows = "out0_d0 * ceil(out0_d1 / 2) * ceil(out0_d2 * 2 / 128)"
-full = "ds(128)"
-tail = "ds((in0_d2 * 2 - 1) % 128 + 1)"
-odd_tail = "ds(in0_d2 % 128)"
-src_lo = "50462976"
-src_hi = "117835012"
-dst_lo = "50462976 + (in0_d2 % 128) * 16843009"
-dst_hi = "117835012 + (in0_d2 % 128) * 16843009"
-pairs = "in0_d1 // 2 - 1"
-outer = "in0_d0 - 1"
-
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+outrows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+active = "ds(128)"
+last = "rows - 1"
+regular_tail = "ds((in0_d3 * 9 - 1) % 128 + 1)"
+final_tail = "ds((in0_d3 * ((in0_d2 - 1) % 9 + 1) - 1) % 128 + 1)"
+zero = "ds(0)"
+regular_full_last = "(in0_d3 * 9 - 1) // 128 - 1"
+final_full_last = "(in0_d3 * ((in0_d2 - 1) % 9 + 1) - 1) // 128 - 1"
+final_zero_last = "ceil(in0_d3 * 9 / 128) - ceil(in0_d3 * ((in0_d2 - 1) % 9 + 1) / 128) - 1"
+group_last = "ceil(in0_d2 / 9) - 1"
+plane_last = "in0_d0 * in0_d1 - 1"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+chunks = "ceil(in0_d1 / 128)"
+chunklast = "chunks - 1"
+pixelstep = "(in0_d2 - 1) * chunks"
+outstep = "pixelstep + 1"
+batchstep = "(in0_d3 - 1) * in0_d2 * chunks"
+xlast = "in0_d3 - 1"
+ichunks = "ceil(in0_d3 / 128)"
+channelstride = "in0_d2 * ichunks"
+planes = "in0_d0 - 1"
+channels = "in0_d1 - 1"
+ys = "in0_d2 - 1"
+xs = "in0_d3 - 1"
+ytail = "ds((in0_d2 - 1) % 128 + 1)"
+limit128 = "127"
 [inputs.in0]
 shape = ["rows", 128]
-range = [-1.0, 1.0]
+range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["outrows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-full = "CR7"
-qf_in0 = "CR8"
-qf_out0 = "CR9"
-pairs = "CR10"
-outer = "CR11"
-tail = "CR6"
-odd_tail = "CR5"
-src_lo = "CR12"
-src_hi = "CR13"
-dst_lo = "CR14"
-dst_hi = "CR15"
-
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+active = "CR6"
+ichunks = "CR7"
+channelstride = "CR8"
+planes = "CR9"
+channels = "CR10"
+ys = "CR11"
+xs = "CR12"
+ytail = "CR13"
+limit128 = "CR14"
 [cases.default]

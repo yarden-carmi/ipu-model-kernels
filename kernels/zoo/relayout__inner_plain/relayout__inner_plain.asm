@@ -1,59 +1,31 @@
-{% set n = in0_d2 %}
-{% set ir = (n + 127) // 128 %}
-{% set nr = (2*n + 127) // 128 %}
-{% macro pair(count) %}
-{% for j in range(nr) %}
-{% set pos = j*128 %}
-{% set valid = [128, [count*n-pos, 0]|max]|min %}
-{% if valid > 0 %}
-{% set row = pos // n %}
-{% set off = pos % n %}
-{% set first = row*ir + off//128 %}
-    SET LR2 LR6 ; SET LR5 CR0 ;;
-    INC LR2 {{ first }} ; INC LR5 {{ off % 128 }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-{% if valid == 128 and n-off == 64 and off % 128 == 0 %}
-    SET LR2 LR6 ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on LR0 ;;
-    INC LR2 {{ ir }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on LR3 ;;
-{% else %}
-{% if valid > 128 - off % 128 and valid <= n - off %}
-{% set nextpos = pos + 128 - off % 128 %}
-{% set nextrow = nextpos // n %}
-{% set nextoff = nextpos % n %}
-    SET LR2 LR6 ;;
-    INC LR2 {{ nextrow*ir + nextoff//128 }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR4 ;;
-{% endif %}
-    MULT.RC.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% if valid > n - off %}
-{% set remaining = valid - (n-off) %}
-    SET LR2 LR6 ; SET LR10 {{ cr.src_lo }} ;;
-    INC LR2 {{ ir }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR11 {{ cr.src_hi }} ; SET LR12 {{ cr.dst_lo }} ;;
-    SET LR13 {{ cr.dst_hi }} ;;
-{% for k in range(remaining // 8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 0 {% if k > 0 %}; ADDBI LRD10 8 ; ADDBI LRD12 8{% endif %} ;;
-{% endfor %}
-{% endif %}
-{% endif %}
-{% else %}
-    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% endif %}
-    ACTIVATE.QUANTIZE identity {% if valid == 128 %}{{ cr.full }}{% elif count == 1 %}{{ cr.odd_tail }}{% else %}{{ cr.tail }}{% endif %}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
-{% endfor %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
-    INC LR4 128 ; SET LR6 CR0 ; SET LR8 CR0 ;;
-    DEC LR1 1 ; SET LR3 CR0 ;;
-    INC LR3 2 ;;
-outer:
-{% if in0_d1 // 2 > 0 %}
-    SET LR9 CR0 ;;
-pairs:
-{{ pair(2) }}
-    INC LR6 {{ 2*ir }} ; INC LR9 1 ; BLT.S LR9 {{ cr.pairs }} pairs ;;
-{% endif %}
-{% if in0_d1 % 2 %}
-{{ pair(1) }}
-    INC LR6 {{ ir }} ;;
-{% endif %}
-    INC LR8 1 ; BLT.S LR8 {{ cr.outer }} outer ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    SET LR14 CR0 ; DEC LR1 1 ;;
+plane:
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ; SET LR15 CR0 ;;
+xloop:
+    SET LR6 CR0 ; SET LR7 LR14 ;;
+channel:
+    ADD LR2 LR7 LR3 ; SET LR8 CR0 ;;
+yblock:
+    SET LR9 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+yloop:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 7 ; ADD LR2 LR2 {{ cr.ichunks }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    BEQ LR8 {{ cr.ys }} final_store ;;
+    BEQ LR9 {{ cr.limit128 }} full_store ;;
+    INC LR8 1 ; INC LR9 1 ; ADDBI LRD12 1 ; BEQ CR0 CR0 yloop ;;
+full_store:
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR8 1 ; BEQ CR0 CR0 yblock ;;
+final_store:
+    ACTIVATE.QUANTIZE identity {{ cr.ytail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    ADD LR7 LR7 {{ cr.channelstride }} ; INC LR6 1 ; BLT.S LR6 {{ cr.channels }} channel ;;
+    BEQ LR4 {{ cr.xs }} plane_end ;;
+    BEQ LR15 {{ cr.limit128 }} next_chunk ;;
+    INC LR4 1 ; INC LR15 1 ; ADDBI LRD10 1 ; BEQ CR0 CR0 xloop ;;
+next_chunk:
+    INC LR4 1 ; INC LR3 1 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ; SET LR15 CR0 ; BEQ CR0 CR0 xloop ;;
+plane_end:
+    SET LR14 LR7 ; INC LR5 1 ; BLT.S LR5 {{ cr.planes }} plane ;;
     HALT ;;
