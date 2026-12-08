@@ -29,10 +29,11 @@ full_chunk:
  {{ chunk(128, 'full') }}
 {% endif %}
 {% if k % 128 %}{{ chunk(k % 128, 'partial') }}{% endif %}
- DEC LR9 1 ; BEQ LR9 CR1 last_tile ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
- INC LR8 1 ; B tile ;;
-last_tile:
+{% if in0_d1 <= 64 and in0_d0 * 64 <= 128 %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% else %}
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endif %}
+ INC LR8 1 ; DEC LR9 1 ; BNE LR9 CR1 tile ;;
  SET LR6 LR4 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
  HALT ;;

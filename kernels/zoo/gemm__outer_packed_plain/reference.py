@@ -49,21 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 512])}
+    return {"out0": _out(op0, [4, 64, 576])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each channel's broadcast bias followed by its scalar weights."""
     k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
     scale = 0.125 if k == 384 and n == 384 else 1.0
-    w = source.detach().double() * scale
-    if w.shape != (n, k):
-        w = w.reshape(k, n).T
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) * scale if params["bias"] and bias is not None else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1).reshape(-1, 128).float().contiguous()}
+    weight = module.weight.detach().reshape(n, k) * scale
+    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(-1, 1, 128), weight), dim=1).reshape(-1, 128)}
