@@ -56,6 +56,10 @@ last = "rows - 1"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
 chunks = "ceil(in0_d1 / 128)"
 chunklast = "chunks - 1"
+pixelstep = "(in0_d2 - 1) * chunks"
+outstep = "pixelstep + 1"
+batchstep = "(in0_d3 - 1) * in0_d2 * chunks"
+xlast = "in0_d3 - 1"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
@@ -72,4 +76,8 @@ last = "CR8"
 tail = "CR9"
 chunks = "CR10"
 chunklast = "CR11"
+pixelstep = "CR12"
+batchstep = "CR13"
+in0_d2 = "CR14"
+xlast = "CR15"
 [cases.default]
