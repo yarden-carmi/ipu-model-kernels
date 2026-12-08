@@ -1,34 +1,41 @@
-{# Stream B vectors while broadcasting successive packed A values. #}
-{% macro product(first=false) %}
-    MULT.RC.VE LR13 LR11 0 LR13 {{ cr.width }}.L {{ cr.qf_in1 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
+{# Keep the group/head traversal and streamed products, but reduce K in
+   lanes so the producer's A rows can be read directly. Each A chunk stays
+   resident while all columns contribute to their own accumulator lanes. #}
+{% macro product(first, half) -%}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.width }}.{{ half }}
+{%- endmacro %}
+
+{% macro columns(tag, first, half='L') %}
+{{ tag }}:
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; SET LR9 LR12 ; SET LR7 CR0 ; SET LR10 {{ cr.cols }}.L ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ; DEC LR7 1 ; BEQ LR10 CR1 {{ tag }}_last ;;
+{{ tag }}_stream:
+    {{ product(first, half) }} ; LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.rhs_stride }} ; INC LR7 1 ; DEC LR10 1 ; BNE LR10 LR1 {{ tag }}_stream ;;
+{{ tag }}_last:
+    {{ product(first, half) }} ; INC LR7 1 ; INC LR5 1 ; INC LR12 1 ;;
+    DEC LR8 1 ;;
 {% endmacro %}
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
-    SET LR5 CR0 ; SET LR13 CR0 ; DEC LR3 1 ;;
-    DEC LR7 1 ;;
-batch:
-    SET LR6 CR0 ;;
+
+    SET LR1 CR1 ; SET LR13 {{ cr.rhs_start }} ;;
+    INC LR1 1 ;;
+group:
+    SET LR2 LR13 ; SET LR11 LR3 ;;
+head:
+    SET LR4 {{ cr.m }} ;;
 row:
-    SUB LR9 LR8 CR1 ; SET LR10 {{ cr.k }} ; SET LR4 CR0 ;;
-chunk:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SUB LR11 LR13 CR1 ; SET LR12 LR10 ; INC LR7 1 ; BLT.S LR10 {{ cr.full }} bounded ;;
-    SET LR12 {{ cr.full }} ;;
-bounded:
-    # Branches see the lane counter before its increment; MULT sees it after.
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR13 ; INC LR9 1 ; SUB LR10 LR10 LR12 ; DEC LR12 3 ; BNE LR4 CR0 dispatch ;;
-    BLT.S LR12 LR11 single ;;
-    {{ product(true) }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR13 ; INC LR11 1 ; INC LR9 1 ; INC LR4 1 ;;
-dispatch:
-    BLT.S LR12 LR11 last ;;
-reduce:
-    {{ product() }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR13 ; INC LR11 1 ; INC LR9 1 ; BLT.S LR11 LR12 reduce ;;
-last:
-    {{ product() }} ; INC LR11 1 ; BLT.S CR0 LR10 chunk ;;
-    B store ;;
-single:
-    {{ product(true) }} ; INC LR11 1 ;;
-store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.m }} row ;;
-    ADD LR8 LR8 {{ cr.k }} ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.b }} batch ;;
+    SET LR8 {{ cr.chunks }} ; SET LR12 LR2 ;;
+    BEQ LR8 CR1 tail_first ;;
+    {{ columns('first', true) }}
+more_dispatch:
+    BEQ LR8 CR1 tail_more ;;
+    {{ columns('more', false) }}
+    B more_dispatch ;;
+    {{ columns('tail_first', true, 'H') }}
+    B stored ;;
+    {{ columns('tail_more', false, 'H') }}
+stored:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.cols }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; DEC LR4 1 ; BNE LR4 CR1 row ;;
+    ADD LR2 LR2 {{ cr.head_advance }} ; DEC LR11 1 ; BNE LR11 CR1 head ;;
+    ADD LR13 LR13 {{ cr.group_advance }} ; DEC LR15 1 ; BNE LR15 CR1 group ;;
     HALT ;;
