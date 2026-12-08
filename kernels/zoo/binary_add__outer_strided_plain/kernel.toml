@@ -6,6 +6,11 @@ formats = ["e2"]
 type = "str"
 choices = ["none"]
 default = "none"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -19,81 +24,54 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 147456
+default = 12288
 [params.in0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 384
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 16384
 default = 32
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 2
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 512
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 256
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 2
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 384
 
 [derived]
-group_rows = "ceil(1024 * out0_d2 / 128)"
-live_rows = "ceil(out0_d1 * out0_d2 / 128)"
-penultimate = "live_rows - 1"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-full = "ds(128) + 65536 * ds(0)"
-batch_rows = "ceil(out0_d1 / 1024) * group_rows"
-batch_end = "out0_d0 * batch_rows"
-map_lo = "50462976"
-map_hi = "117835012"
-width = "128"
-tail_count = "(out0_d1 * out0_d2 - 1) % 128 + 1"
-channels = "in0_d1"
-source_skip = "(out0_d0 - 1) * ceil(in0_d1 / 128) + 1"
+rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
+penultimate = "rows - 2"
+active = "ds(min(out0_d2, 128))"
+tail = "ds(((out0_d2 - 1) % 128) + 1)"
+full_chunks = "(out0_d2 - 1) // 128 - 1"
+last_row = "rows - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "((in0_d1 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1 / 1024)", "ceil(1024 * in1_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 1024)", "group_rows", 128]
+shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -103,15 +81,9 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 penultimate = "CR8"
+active = "CR9"
 tail = "CR10"
-batch_end = "CR9"
-full = "CR11"
-batch_rows = "CR12"
-map_lo = "CR13"
-map_hi = "CR14"
-channels = "CR15"
-source_skip = "LR15"
-width = "LR14"
-tail_count = "LR4"
+full_chunks = "CR11"
+last_row = "CR12"
 
 [cases.default]
