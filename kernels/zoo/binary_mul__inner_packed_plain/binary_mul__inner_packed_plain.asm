@@ -1,3 +1,5 @@
+{# The input is already packed in the output layout; process it directly,
+   without a staging plane or a separate packing pass. #}
 {% set full = cr.ds_pair ~ '.H' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% macro product(coefficient, acc) %}
