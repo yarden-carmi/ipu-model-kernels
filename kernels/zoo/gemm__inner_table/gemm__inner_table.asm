@@ -1,4 +1,5 @@
 {% set chunks = (k + 127) // 128 %}
+{% set refine = act_out0 != 'sigmoid' and n >= 96 %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set cached = chunks <= 3 %}
@@ -18,12 +19,12 @@
     INC LR0 1 ;;
 {% endfor %}
     SET LR0 CR0 ; SET LR11 CR0 ; SET LR7 CR0 ;;
-{% if act_out0 != 'sigmoid' and n >= 96 %}
+{% if refine %}
     SET LR4 LR13 ;;
     INC LR4 3 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
     SET LR1 CR0 ;;
-    INC LR1 4 ;;
+    INC LR1 8 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
 {% endif %}
 batch:
@@ -54,7 +55,7 @@ channel:
     INC LR15 {{ [100, (in0_d1 + 63) // 64 - i * 100] | min }} ;;
 {% endfor %}
 dot_tile:
-{% if cached and act_out0 != 'sigmoid' and n >= 96 %}
+{% if cached and refine %}
     LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
 {% endif %}
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 {% if chunks <= 32 %}; LD.MULT R0 LR2 {{ cr.in0 }} {% endif %};;
@@ -121,31 +122,31 @@ dot_more:
     {# Beyond the negative LUT endpoint GELU is already close to zero. #}
     LD.MULT R0 LR13 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; DEC LR15 1 ;;
-{% if act_out0 != 'sigmoid' and n >= 96 %}
+{% if refine %}
     SET LR4 LR13 ;;
     INC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
     SET LR1 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.b }} ; ACTIVATE.QUANTIZE generic {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
-{% for i in range(3) %}
+{% for i in range(7) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
 {% endfor %}
     SET LR1 CR0 ;;
-    INC LR1 4 ;;
+    INC LR1 8 ;;
     LD.MULT R0 LR1 {{ cr.guard }} ;;
     SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;
-{% for i in range(4) %}
+{% for i in range(8) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 {% endif %};;
     {% if not loop.last %}LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;{% endif %}
 {% endfor %}
 {% endif %}
 {% endif %}
     BEQ LR15 CR0 dot_last ;;
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if refine else 'generic' }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; B dot_tile ;;
 dot_last:
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if refine else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
 {% if not cached and chunks <= 32 %}
     INC LR10 1 ; INC LR11 {{ chunks }} ; INC LR7 1 ;;
     DEC LR12 1 ; SUB LR2 LR2 {{ cr.batch_span }} ;;
