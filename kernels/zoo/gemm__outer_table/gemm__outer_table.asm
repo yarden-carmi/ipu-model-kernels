@@ -4,7 +4,7 @@
     INC LR0 1 ;;
 {% endfor %}
 {% endmacro %}
-{% if k <= 512 and k % 128 == 0 %}
+{% if k == 384 %}
 {% set f = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
@@ -12,7 +12,7 @@
     SET LR0 CR0 ; SET LR15 LR8 ; SET LR11 CR0 ;;
     INC LR11 128 ; SET LR12 {{ cr.pitch }} ; DEC LR15 1 ;;
     ADD LR12 LR12 LR12 ;;
-    ADD LR12 LR12 LR12 ;;
+    ADD LR12 LR12 {{ cr.pitch }} ;;
 dot_batch:
     SET LR14 {{ cr.m }} ;;
     DEC LR14 1 ;;
@@ -22,10 +22,10 @@ pixel_gather:
     # Gather one pixel's K values directly into the FP32 accumulator. Each
     # residue block is quantized once, then reused across the output tiles.
     SET LR3 LR2 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    INC LR8 3 ;;
+    INC LR8 2 ;;
 gather_start:
     SET LR4 LR3 ; SET LR7 CR0 ; SET LR5 CR0 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.EE LR1 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 {{ k // 4 - 3 }} ;;
+    MULT.EE LR1 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 {{ k // 3 - 3 }} ;;
     MULT.EE LR1 CR1 0 LR0 {{ f }} {{ qi }} ; ACC.RESHAPE LRD0 LRD6 7 ; ADD LR4 LR4 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 gather:
     MULT.EE LR1 CR1 0 LR0 {{ f }} {{ qi }} ; ACC.RESHAPE LRD0 LRD6 7 ; ADDBI LRD6 1 ; DEC LR5 1 ; ADD LR4 LR4 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR5 CR0 gather ;;
@@ -37,7 +37,7 @@ dot_pixel:
     DEC LR7 1 ; SET LR9 LR12 ;;
 dot_tile:
     LD.MULT.CYCLIC LR6 {{ cr.b }} LR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 3 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 2 ;;
     SET LR12 CR0 ;;
     INC LR12 125 ; BNE LR7 CR0 dot_block ;;
     SET LR12 CR0 ;;

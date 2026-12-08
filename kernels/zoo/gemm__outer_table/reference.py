@@ -53,10 +53,11 @@ def fold(module, **params):
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
     bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
-    if k <= 512 and k % 128 == 0:
+    if k == 384:
         # Block the reduction by K residue, then by output tile and channel.
-        w = weight.reshape(-1, 128, k // 4, 4).permute(0, 3, 1, 2)
-        w = torch.nn.functional.pad(w, (0, 128 - k // 4)).reshape(-1, 128)
+        w = weight.reshape(-1, 128, k // 3, 3).permute(0, 3, 1, 2)
+        w = torch.nn.functional.pad(w, (0, 128 - k // 3)).reshape(-1, 128)
+        w = torch.nn.functional.pad(w, (0, 0, 0, ((n + 127) // 128) * 128))
     else:
         w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
         w = torch.nn.functional.pad(w, (0, 0, 0, ((n + 127) // 128) * max(0, 512 - k)))
