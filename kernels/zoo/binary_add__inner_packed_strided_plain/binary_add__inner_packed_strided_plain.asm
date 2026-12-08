@@ -1,61 +1,69 @@
 {% set a = out0_d0 %}
 {% set b = out0_d1 %}
 {% set d = out0_d2 %}
-{% set stride = a * b // 128 %}
-{% set rem = a * b % 128 %}
-{% set period = 1 if d % 128 == 0 else 2 if d % 64 == 0 else 4 if d % 32 == 0 else 8 if d % 16 == 0 else 16 %}
+{% set full = a*b//128 %}
+{% set rem = a*b%128 %}
+{% set period = 1 if d%128 == 0 else 2 if d%64 == 0 else 4 if d%32 == 0 else 8 %}
 
-// The strided view reads flat index i + A*j + A*B*k from in0.
-// in1 instead pads each k slice to a row boundary. LR9:LR8 is
-// the row:lane of i + A*j, shared by both inputs at k=0.
-{% macro segment(start, count, endrow, tag) %}
-{% if start == 0 %}
-    SET LR3 LR9 ; SET LR4 LR9 ; SET LR5 LR8 ;;
-    SET LR6 LR8 ;;
-    INC LR6 128 ;;
-{% endif %}
-    SET LR12 CR0 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
-{% if count > 1 %}
-    INC LR12 {{ count - 1 }} ;;
-gather_{{ tag }}:
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R1 LR4 {{ cr.in1 }} ; INC LR2 1 ; ADD LR3 LR3 {{ cr.step0 }} ;;
-{% if rem %}
-    INC LR5 {{ rem }} ;;
-    BLT.S LR5 {{ cr.row_width }} next_{{ tag }} ;;
-    DEC LR5 128 ; INC LR3 1 ;;
-next_{{ tag }}:
-{% endif %}
-    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; LD.MULT R0 LR3 {{ cr.in0 }} ; DEC LR12 1 ; ADD LR4 LR4 {{ cr.step1 }} ; BNE LR12 {{ cr.one }} gather_{{ tag }} ;;
-{% endif %}
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R1 LR4 {{ cr.in1 }} ; INC LR2 1 {% if start + count < d %}; ADD LR3 LR3 {{ cr.step0 }} {% endif %} ;;
-    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L {% if start + count < d %}; ADD LR4 LR4 {{ cr.step1 }} {% endif %}{% if endrow %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% endif %} ;;
-{% if rem and start + count < d %}
-    INC LR5 {{ rem }} ;;
-    BLT.S LR5 {{ cr.row_width }} last_{{ tag }} ;;
-    DEC LR5 128 ; INC LR3 1 ;;
-last_{{ tag }}:
-{% endif %}
-{% if endrow %}
-    INC LR1 1 ;;
-    SET LR2 {{ cr.minus_one }} ;;
-{% endif %}
+// In the two input layouts the view index i+A*j is already on
+// the lanes. Add there, before changing the order of the results.
+{% macro sum_row(shift, partial) %}
+    {% if shift %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR8 64 {% if not partial %}; INC LR7 1 ; INC LR9 128 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 {% endif %} ;;
+    MULT.RC.VE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    {% else %}
+    LD.MULT R0 LR3 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    {% endif %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.half ~ '.L' if partial else 'CR15.L' }} {{ cr.scalar }}.H {{ cr.sums }} LR7 ; INC LR4 1 ; SET LR7 LR4 ; {% if not partial or shift %}INC LR3 1 ;{% endif %} {% if not partial %} BLT.S LR0 LR5 sum_{{ shift }} {% endif %} ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR10 CR0 ;;
+{% macro counted_sum(shift) %}
+    SET LR5 CR0 ;;
+    INC LR5 {{ full }} ;;
+sum_{{ shift }}:
+    DEC LR5 1 ;;
+    {{ sum_row(shift, false) }}
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR6 CR0 ;;
+sum_k:
+{% for shift in ([0, 64] if rem else [0]) %}
+    {% if full %}
+    {{ counted_sum(shift) }}
+    {% endif %}
+    {% if rem %}{{ sum_row(shift, true) }}{% endif %}
+{% endfor %}
+    INC LR6 {{ 2 if rem else 1 }} ;;
+    BLT.S LR6 {{ cr.out0_d2 }} sum_k ;;
+
+// Gather each contiguous output row from the k-major sums.
+{% macro segment(start, count, endrow, tag) %}
+    {% if start == 0 %}SET LR3 LR9 ;;{% endif %}
+    LD.MULT R0 LR3 {{ cr.sums }} ; SET LR12 CR0 ;;
+    {% if count > 1 %}
+    {% if count > 2 %}INC LR12 {{ count-2 }} ;;{% endif %}
+gather_{{ tag }}:
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.scalar }}.H ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 ; ADD LR3 LR3 {{ cr.step }} ; LD.MULT R0 LR3 {{ cr.sums }} ; DEC LR12 1 ; BLT.S LR0 LR12 gather_{{ tag }} ;;
+    {% endif %}
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.scalar }}.H ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; INC LR2 1 {% if start + count < d %}; ADD LR3 LR3 {{ cr.step }}{% endif %}{% if endrow %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% endif %} ;;
+    {% if endrow %}INC LR1 1 ; SET LR2 CR0 ;; DEC LR2 1 ;;{% endif %}
+{% endmacro %}
+
+    SET LR1 CR0 ; SET LR10 CR0 ;;
 batch:
     SET LR8 LR10 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-    SET LR2 {{ cr.minus_one }} ;;
+    SET LR2 CR0 ;; DEC LR2 1 ;;
 block:
 {% for j in range(period) %}
-    {% set cut = 128 - j * d % 128 %}
-    {% set n = [cut, d] | min %}
+    {% set n = [128-j*d%128,d] | min %}
     {{ segment(0, n, (j*d+n)%128 == 0, j ~ '_0') }}
     {% if d > n %}
-        {% set n2 = [128, d-n] | min %}
+        {% set n2 = [128,d-n] | min %}
         {{ segment(n, n2, n2 == 128, j ~ '_1') }}
-        {% if d > n+n2 %}
-            {{ segment(n+n2, d-n-n2, false, j ~ '_2') }}
-        {% endif %}
+        {% if d > n+n2 %}{{ segment(n+n2, d-n-n2, false, j ~ '_2') }}{% endif %}
     {% endif %}
     INC LR8 {{ a }} ;;
     BLT.S LR8 {{ cr.row_width }} col_{{ j }} ;;

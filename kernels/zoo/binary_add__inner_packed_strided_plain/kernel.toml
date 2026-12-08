@@ -7,24 +7,22 @@ broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
 numel = { type = "int", min = 1, max = 2097152, default = 49152 }
-in0_d0 = { type = "int", min = 1, max = 128, default = 4 }
+in0_d0 = { type = "int", min = 4, max = 128, multiple_of = 4, default = 4 }
 in0_d1 = { type = "int", min = 16, max = 16384, multiple_of = 16, default = 64 }
 in0_d2 = { type = "int", min = 16, max = 256, multiple_of = 16, default = 192 }
-in1_d0 = { type = "int", min = 1, max = 128, default = 4 }
+in1_d0 = { type = "int", min = 4, max = 128, multiple_of = 4, default = 4 }
 in1_d1 = { type = "int", min = 16, max = 16384, multiple_of = 16, default = 64 }
 in1_d2 = { type = "int", min = 16, max = 256, multiple_of = 16, default = 192 }
-out0_d0 = { type = "int", min = 1, max = 128, default = 4 }
+out0_d0 = { type = "int", min = 4, max = 128, multiple_of = 4, default = 4 }
 out0_d1 = { type = "int", min = 16, max = 16384, multiple_of = 16, default = 64 }
 out0_d2 = { type = "int", min = 16, max = 256, multiple_of = 16, default = 192 }
 
 [derived]
 row_width = "128"
-one = "1"
-step0 = "out0_d0 * out0_d1 // 128"
-step1 = "ceil(out0_d0 * out0_d1 / 128)"
-minus_one = "65535"
+step = "ceil(out0_d0 * out0_d1 / 128)"
 pack = "16"
-scalar = "ds(1)"
+scalar = "ds(1) + 65536 * qf(1, 3, 8, 0)"
+half = "ds(64)"
 
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 * in0_d2 / 128) * 128"]
@@ -34,6 +32,8 @@ shape = ["in1_d2", "ceil(in1_d0 * in1_d1 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1 // pack", "ceil(pack * out0_d2 / 128) * 128"]
+[scratch.sums]
+shape = ["out0_d2", "step", 128]
 
 [abi]
 in0 = "CR2"
@@ -43,10 +43,10 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 row_width = "CR8"
-one = "CR9"
-step0 = "CR10"
-step1 = "CR11"
-minus_one = "CR12"
+sums = "CR9"
+step = "CR10"
+half = "CR11"
+out0_d2 = "CR12"
 out0_d0 = "CR13"
 scalar = "CR14"
 out0_d1 = "LR15"
