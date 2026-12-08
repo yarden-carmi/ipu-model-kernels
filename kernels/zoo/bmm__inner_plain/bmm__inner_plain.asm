@@ -7,6 +7,10 @@ row:
     SET LR4 CR0 ;;
 tile:
     SET LR5 LR1 ; ADD LR6 LR2 LR4 ; SET LR7 {{ cr.k }} ;;
+    # For a single output tile, avoid activating padding lanes in the clear.
+    BNE {{ cr.tiles }} CR1 clear_full ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; B chunk ;;
+clear_full:
     MULT.VE LR0 CR0 0 LR0 CR0.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 chunk:
     SET LR8 LR7 ; SET LR14 CR0 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
