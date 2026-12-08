@@ -8,52 +8,53 @@ choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
+choices = [true]
 default = true
+[params.groups]
+type = "int"
+choices = [1]
+default = 1
 [params.cin]
 type = "int"
 min = 1
 max = 512
-default = 128
+default = 64
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 128
-[params.groups]
-type = "int"
-min = 1
-max = 512
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.w]
-type = "int"
-min = 1
-max = 224
-default = 28
+max = 256
+default = 32
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3, 7]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3, 7]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1, 3]
 default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 2
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 512
+default = 64
+[params.w]
+type = "int"
+min = 1
+max = 256
+default = 64
 [params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d0]
 type = "int"
 choices = [1]
 default = 1
@@ -61,92 +62,75 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 128
-[params.in0_d2]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.in0_d3]
-type = "int"
-min = 1
-max = 224
-default = 28
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
+default = 64
 [params.out0_d1]
 type = "int"
 min = 1
+max = 256
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
 max = 512
-default = 128
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 512
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
-default = 14
+max = 128
+default = 64
 
 [derived]
-spatial = "0"
-tiles = "in0_d3 // 8"
-plane = "tiles + 2"
-dw = "max(0, 1 - max(groups - cin, cin - groups) - max(groups - cout, cout - groups))"
-vec = "0"
-vc = "cin * (1 - dw) + dw"
-vp = "16 + 16 * min(1, max(0, cout - 16))"
-stepc = "ceil(in0_d2 * in0_d3 / 256) * 2"
-vyend = "(out0_d2 - 1) * stride - padding"
-fast = "0"
-ib = "ceil(in0_d1 / 128)"
-ob = "ceil(out0_d1 / 128)"
-compact = "0"
-packed = "max(0, compact - 2) * max(0, 1 - max(0, out0_d1 - 128) - max(0, in0_d3 - 61) - max(0, 3 - in0_d2) - max(0, in0_d2 - 127))"
-pc = "ceil(in0_d1 / 3) * 3"
-dot = "packed * max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32))"
-wr = "1 + (1 - vec - spatial) * (ob * (2 + (2 * kh * kw - 3 * compact) * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 + spatial * (2 + 2 * kh * kw * cin)"
-full = "ds(128) + 65536 * (spatial * 360 + vec * 72 + (1 - vec - spatial) * ((packed - dot) * ds(max(1, min(32, in0_d3 - 29)), 4, 3) + dot * ds(min(32, in0_d3), 4, 4)))"
-tail = "(1 - dot) * (ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)) + dot * 30 + vec * 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
-v9 = "in0_d2 + (vec + spatial) * 65536 * vyend"
-v10 = "(1 - vec) * in0_d3 + vec * (cout + 65536 * 72) + spatial * 65536 * (tiles - 1)"
-v11 = "(1 - vec - spatial) * ((1 - dot) * (kh + packed * ((in0_d1 - in0_d1 % 3) // 3 - 1 - kh)) + dot * (96 * 16777216 + 64 * 65536 + 32 * 256)) + vec * stride * (3 * 16777216 + 2 * 65536 + 256) + spatial * tiles"
-vecdest = "vp * ((7 - 4 * (vp // 32)) * 16777216 + (6 - 4 * (vp // 32)) * 65536 + (5 - 4 * (vp // 32)) * 256 + 4 - 4 * (vp // 32))"
-v12 = "(1 - vec - spatial) * ((1 - dot) * (kw + packed * (1 + 9 * pc - kw)) + dot * (3 * 16777216 + 2 * 65536 + 256)) + vec * vecdest + spatial * 2 * plane * cin"
-v13 = "in0_d1 - 1 + 65536 * 2 * in0_d1"
-offsets = "2 * kw * in0_d1"
-xend = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
-top_right = "5 * cout"
-middle_left = "7 * cout"
-middle = "10 * cout"
+chunks = "2 * ceil(in0_d3 / 64)"
+input_tiles = "ceil(in0_d2 / 4) * chunks"
+input_rows = "cin * input_tiles"
+last_channel = "(cin - 1) * input_tiles"
+weight_block = "3 + 3 * kh * kw * cin"
+weight_rows = "ceil(cout / 128) * weight_block + 2"
+full = "ds(128)"
+tail = "ds(min(128, out0_d3))"
+structures = "full + 65536 * tail"
+width = "in0_d3 + 65536 * ds(1)"
+height = "in0_d2 + 65536 * (3 * cin)"
+end_x = "(out0_d3 - 1) * stride"
+x_config = "end_x + 65536 * 296"
+end_y = "(out0_d2 - 1) * stride + 65536 * chunks"
 
 [inputs.in0]
-shape = ["in0_d1", "ceil(in0_d2 * in0_d3 / 256) * 2", 128]
+shape = ["input_rows", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["cout * out0_d2 * ceil(out0_d3 / 128)", 128]
+
+[scratch.pixels]
+shape = ["3 * (end_x + 1)", 128]
 
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-v9 = "CR9"
-v10 = "CR10"
-v11 = "CR11"
-stepc = "CR12"
-v13 = "CR13"
-offsets = "CR14"
-xend = "CR15"
+out0 = "CR3"
+weights = "CR4"
+width = "CR5"
+height = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+structures = "CR9"
+pixels = "CR10"
+input_tiles = "CR11"
+last_channel = "CR12"
+x_config = "CR13"
+end_y = "CR14"
+weight_block = "CR15"
 
 [cases.default]
