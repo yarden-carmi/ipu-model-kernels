@@ -50,7 +50,7 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)", 128]
 [scratch.tmp]
 shape = [1, 128]
 [derived]
@@ -66,6 +66,7 @@ channel_limit = "in0_d1 - 2"
 packed_ds = "ds(4 * in0_d3)"
 correction = "constant(0, 118, 1, 0)"
 correction2 = "constant(0, 117, 1, 0)"
+wide = "ds(128) + 24 * 65536"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -74,7 +75,6 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 one = "CR7"
 chunks = "CR9"
-rows = "CR10"
 lut_rsqrt = "CR11"
 lut_reciprocal = "CR12"
 planes = "LR8"
@@ -85,6 +85,7 @@ channel_limit = "LR12"
 packed_ds = "CR13"
 correction = "CR14"
 correction2 = "CR8"
+wide = "CR10"
 [cases.default]
 [golden]
 tolerance = { e2 = "NX8_STEP" }
