@@ -139,13 +139,13 @@ outer_setup:
  INC LR9 1 ; DEC LR11 128 ;;
  {% endfor %}
  input_load:
- SET LR10 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+ {% if cin > 32 %}SET LR10 CR0 ;{% endif %} LD.MULT R0 LR9 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% if cin <= 32 %}
  {% for c in range(cin) %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; {% if not loop.last %}LD.MULT R0 LR9 {{ cr.in0 }}{% else %}LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
+ {% if not loop.last %}LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;{% endif %}
  {% endfor %}
  {% else %}
  channels:
