@@ -1,44 +1,45 @@
-    SET LR0 CR0 ; SET LR1 LR14 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR13 CR0 ;;
+    INC LR13 128 ;;
 group:
-    SET LR4 {{ cr.mh }}.H ;;
+    SET LR4 {{ cr.mh }}.H ; SET LR5 {{ cr.mh }}.L ; SET LR12 {{ cr.kpack }}.H ;;
 head:
-    SET LR5 LR1 ; SET LR6 {{ cr.n }} ;;
+    SET LR6 {{ cr.n }} ;;
 column:
     SET LR7 CR0 ;;
 tile:
-    ADD LR8 LR0 LR7 ; SET LR9 LR5 ; SET LR10 {{ cr.k }} ;;
-    SET LR11 CR0 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
+    ADD LR8 LR0 LR7 ; ADD LR9 LR1 LR12 ; SET LR10 {{ cr.kpack }}.L ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3{% if k > 32 %} ; ADD LR9 LR9 {{ cr.bstride }}{% endif %} ;;
 {% if k <= 32 %}
-    DEC LR11 1 ;;
 {% for i in range(k) %}
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; INC LR11 1{% if not loop.last %} ; ADD LR8 LR8 {{ cr.ahead }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3{% endif %} ;;
-{% endfor %}
-{% elif k <= 128 %}
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ;;
-inner_short:
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ; INC LR11 1 ;;
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ; BNE LR10 CR1 inner_short ;;
-{% else %}
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ;;
-    BEQ LR10 CR0 store ;;
-inner:
-    INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 loaded ;;
-    INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
-loaded:
+    MULT.RC.VE LR3 LR5 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if loop.first else '' }}{% if not loop.last %} ; ADD LR8 LR8 {{ cr.ahead }} ; ADD LR9 LR9 {{ cr.bstride }}{% endif %} ;;
+{% if not loop.last %}
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
-    MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;
+{% endif %}
+{% endfor %}
+{% else %}
+    MULT.RC.VE LR3 LR5 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 2 ;;
+    BEQ LR10 CR0 last ;;
+inner:
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ; ADD LR9 LR9 {{ cr.bstride }} ;;
+    MULT.RC.VE LR3 LR5 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR8 LR8 {{ cr.ahead }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;
+last:
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
+    MULT.RC.VE LR3 LR5 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% endif %}
 store:
     INC LR7 1 ;;
     BLT.S LR7 {{ cr.tiles }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; ADD LR5 LR5 LR13 ; DEC LR6 1 ; BNE LR6 CR1 column ;;
-    ADD LR0 LR0 {{ cr.tiles }} ; ADD LR1 LR1 {{ cr.head_stride }} ; DEC LR4 1 ; BNE LR4 CR1 head ;;
-    ADD LR0 LR0 LR12 ; ADD LR1 LR1 LR15 ;;
-    BNE LR1 {{ cr.all_group_rows }} group ;;
+    INC LR2 1 ; INC LR5 1 ; DEC LR6 1 ;;
+    BLT.S LR5 LR13 column_check ;;
+    SET LR5 CR0 ; INC LR12 1 ;;
+column_check:
+    BNE LR6 CR0 column ;;
+    ADD LR0 LR0 LR15 ; DEC LR4 1 ; BNE LR4 CR1 head ;;
+    ADD LR0 LR0 LR11 ; ADD LR1 LR1 {{ cr.group_rows }} ; DEC LR14 1 ; BNE LR14 CR1 group ;;
     HALT ;;
 full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
