@@ -36,7 +36,49 @@ token:
     SET LR4 CR0 ;;
 tile:
     ADD LR8 LR1 LR4 ; SET LR9 LR7 ; SET LR13 LR6 ;;
+    SET LR10 {{ cr.vec }}.L ;;
+    BLT.S LR10 LR0 packed_sweep ;;
+    DEC LR10 3 ;;
+    BEQ LR10 LR0 wide_packed_sweep ;;
     {{ sweep('aligned') }}
+wide_packed_sweep:
+    SET LR10 {{ cr.k }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.feature_step }} ; DEC LR10 1 ; INC LR8 2 ;;
+    B wide_odd ;;
+wide_even:
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.feature_step }} ; DEC LR10 1 ; INC LR8 2 ;;
+wide_odd:
+    BEQ LR10 CR0 store ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ; SET LR13 CR0 ;;
+    INC LR13 128 ; INC LR8 1 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR13 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR13 CR1 ; INC LR8 2 ;;
+    MULT.RC.VE LR13 LR6 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.feature_step }} ; DEC LR10 1 ;;
+    BNE LR10 CR0 wide_even ; SET LR13 LR6 ;;
+    B store ;;
+packed_sweep:
+    SET LR4 CR0 ; SET LR10 {{ cr.k }} ;;
+packed_loop:
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.feature_step }} ; DEC LR10 1 ;;
+    BEQ LR10 CR0 packed_store ;;
+    SUB LR4 LR4 {{ cr.vec }}.L ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR4 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.feature_step }} ; INC LR8 1 ; DEC LR10 1 ;;
+packed_more:
+    BEQ LR10 CR0 packed_store ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {% if k % 2 == 0 %}LD.MULT R0 LR9 {{ cr.in0 }} ; {% endif %}ADD LR9 LR9 {{ cr.feature_step }} ; DEC LR10 1 ;;
+    BEQ LR10 CR0 packed_store ;;
+    {% if k % 2 != 0 %}LD.MULT R0 LR9 {{ cr.in0 }} ;;{% endif %}
+    MULT.RC.VE LR4 LR13 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.feature_step }} ; INC LR8 1 ; DEC LR10 1 ; B packed_more ;;
+packed_store:
+    SET LR4 CR0 ; B store ;;
 store:
     INC LR4 1 ;;
     BEQ LR4 {{ cr.tiles }} tail ;;
