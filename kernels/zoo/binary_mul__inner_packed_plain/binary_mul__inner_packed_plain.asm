@@ -1,5 +1,5 @@
 {# Process the input directly in the packed output layout. #}
-{% if in0_d3 >= 128 and in0_d3 % 128 != 0 %}
+{% if in0_d3 >= 128 and in0_d3 % 128 != 0 and (in0_d3 - 1) // 128 <= 32 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SUB LR2 LR0 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 outer:
 {% for i in range((in0_d3 - 1) // 128) %}
