@@ -90,12 +90,11 @@ default = 32
 chunks = "ceil(in0_d1 / 128)"
 full = "ds(128)"
 one = "ds(1)"
-tail = "ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
+tail = "ds(min(1, 128 // out0_d2) * (((out0_d3 - 1) % max(1, 128 // out0_d2) + 1) * out0_d2) + (1 - min(1, 128 // out0_d2)) * (out0_d2 - (ceil(out0_d2 / 128) - 1) * 128))"
 input_hw = "in0_d3 + 65536 * in0_d2"
 ends = "out0_d2 * stride + 65536 * out0_d3 * stride"
-limit = "128"
+limit = "min(128, max(1, 128 // out0_d2) * out0_d2)"
 count = "out0_d1"
-pack = "max(1, 128 // out0_d1)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-1, 1]
@@ -103,7 +102,7 @@ range = [-1, 1]
 shape = ["out0_d1 * 2 * (1 + kh * kw * chunks)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / pack) * ceil(out0_d1 * pack / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / max(1, 128 // out0_d2)) * ceil(out0_d2 * max(1, 128 // out0_d2) / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -118,5 +117,4 @@ tail = "CR11"
 ends = "CR12"
 input_hw = "CR13"
 count = "CR14"
-pack = "CR15"
 [cases.default]
