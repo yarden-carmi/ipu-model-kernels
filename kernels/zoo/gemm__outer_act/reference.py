@@ -64,7 +64,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold normalization and split weights for the unrolled spatial path."""
+    """Fold normalization and pack primary vectors, with residuals for precision."""
     n, k = int(params["n"]), int(params["k"])
     tiles = (n + 127) // 128
     if hasattr(module, "op1_weight"):
@@ -81,27 +81,35 @@ def fold(module, **params):
         if params.get("bias") and bias is not None:
             rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
         rows[tile, 1:, :hi - lo] = weight[lo:hi].T
-    w = int(params["in0_d3"])
-    if int(params["m"]) > 1 and k <= 32 and n <= 128:
-        weights = rows[0, 1:]
-        _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
-        coarse = torch.round(weights / step) * step
-        parts = []
-        compact = False
-        resident = rows.new_zeros(384) if compact else None
-        for i in range(k):
-            if compact and i in (0, 4, 6, 8) and i != k - 1:
-                start = (0, 4, 6, 8).index(i) * 80
-                resident[start:start + n] = coarse[i, :n]
-                parts.append(weights[i] - coarse[i])
-            elif True:
-                parts.extend((coarse[i], weights[i] - coarse[i]))
+    h = int(params["in0_d2"])
+    if int(params["m"]) > 1 and 2 <= k <= 32 and n <= 80 and h <= 128:
+        groups = []
+        for g, group in enumerate(rows[0].split(3)):
+            weights = group[int(g == 0):].clone()
+            _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(weights), exponent - 4)
+            coarse = torch.round(weights / step) * step
+            selected = []
+            for i in range(len(weights)):
+                ch = 3 * g - 1 + i + int(g == 0)
+                if ch == 0 or ch == k - 1 or (ch % 2 == 0 and ch != 2):
+                    selected.append(i)
+                else:
+                    coarse[i] = weights[i]
+            group[int(g == 0):] = coarse
+            packed = rows.new_zeros(128 * min(2, len(group)))
+            for i, part in enumerate(group):
+                packed[80 * i:80 * i + n] = part[:n]
+            packed = packed.view(-1, 128)
+            residuals = weights - coarse
+            if g == 0:
+                groups.extend((packed, residuals[selected]))
             else:
-                parts.append(weights[i])
-        paired = torch.stack(parts)
-        prefix = torch.cat((rows[0, :1], resident.view(3, 128))) if compact else rows[0, :1]
-        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
-        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
+                groups.extend((packed[:1], residuals[[i for i in selected if i == 0]],
+                               packed[1:], residuals[[i for i in selected if i != 0]]))
+        coeff = torch.cat(groups)
+        groups, tail = divmod(k + 1, 3)
+        capacity = 2 * groups + min(2, tail) + k
+        return {"coeff": torch.cat((coeff, rows.new_zeros((capacity - len(coeff), 128)))).numpy()}
     rows = rows.reshape(-1, 128)
     return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
