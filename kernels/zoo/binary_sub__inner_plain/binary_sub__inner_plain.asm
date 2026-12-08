@@ -1,3 +1,5 @@
+{# The profiler's two reads per row are compulsory: the input and the
+   independently varying folded constant are each consumed exactly once. #}
 {% if broadcast == 'none' %}
 {# Each output row needs its own input and constant row; neither can be reused
    across rows in the non-broadcast case. Prefetch the next constant below. #}
