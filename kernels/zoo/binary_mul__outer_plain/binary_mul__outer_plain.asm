@@ -44,10 +44,9 @@ triple:
     {{ triple_row(cr.ds_pair ~ '.L', true) }}
     HALT ;;
 dense_init:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.qf_in0 }}.L {{ cr.dispatch }}.H attention ;;
 dense_select:
-    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR1 {{ cr.rows }} dense_select ;;
+    {{ row(cr.ds_pair ~ '.H', cr.top, cr.base, '', cr.rows, 'dense_select') }}
     HALT ;;
 attention:
     {{ row(cr.ds_pair ~ '.H', cr.attention_top, cr.attention_base, '', cr.rows, 'attention') }}
