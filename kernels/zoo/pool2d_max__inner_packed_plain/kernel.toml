@@ -20,7 +20,7 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 2
+max = 3
 default = 2
 [params.kind]
 type = "str"
@@ -29,11 +29,11 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 0
+max = 1
 default = 0
 [params.stride]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.in0_d0]
@@ -79,31 +79,38 @@ min = 1
 max = 128
 default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2 / (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
 [scratch.window]
-shape = [2, 128]
+shape = [1, 128]
 [derived]
-last = "out0_d0 * out0_d1 * out0_d2 - 1"
-maxds = "ds(128, 1, 1, 2)"
-full = "ds(128)"
-one = "ds(1)"
-outds = "ds(out0_d3)"
-window_ds = "ds(min(128, in0_d3))"
-tail_ds = "ds(max(1, in0_d3 - 128))"
+rows = "out0_d0 * out0_d1"
+one = "halves(ds(1), ds(128, 1, 1, 2))"
+outds = "halves(ds(1 + (out0_d3 - 1) % 128), ds(128))"
+lane128 = "128"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+width = "in0_d3"
+height = "in0_d2"
+outwidth = "out0_d3"
+outlast = "out0_d3 - 1"
+halflast = "halves(63, ds(2))"
+outheight = "out0_d2"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-window = "CR4"
-last = "CR5"
-full = "CR6"
-one = "CR7"
-outds = "CR8"
-maxds = "CR9"
-tail_ds = "CR10"
-window_ds = "CR11"
+rows = "CR4"
+one = "CR5"
+outds = "CR6"
+plane = "LR14"
+width = "CR8"
+height = "CR9"
+outwidth = "CR10"
+outheight = "CR11"
+halflast = "CR12"
+outlast = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
+window = "CR7"
 [cases.default]
