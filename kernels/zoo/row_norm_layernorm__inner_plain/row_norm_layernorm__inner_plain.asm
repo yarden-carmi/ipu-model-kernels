@@ -51,8 +51,12 @@
  {{ at('LR1',n) }}{{ encode('LR1',pieces) }}
 {% endmacro %}
 {% macro average(save_mean=false) %}
+ {% if save_mean %}
+ ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR0 ;;
+ {% else %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR10 {{ cr.K }} ;;
  ADD LR10 LR10 {{ cr.K }} ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR0 ;;
+ {% endif %}
  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR1 CR1 ;;
  {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR3 ;;
   MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST{% if not save_mean %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.gamma }} LR4{% endif %} ;;
@@ -111,7 +115,7 @@ row_loop:
  {% endif %}
  {% if channels > 128 %}
  {% set last_ds = tail if channels % 128 else full %}
- MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ last_ds }} {{ iq }} ; AGG.SUM LR0 {{ last_ds }}{% if channels % 128 %} ; B sum_done{% endif %} ;;
+ MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ last_ds }} {{ iq }} ; AGG.SUM LR0 {{ last_ds }}{% if pipelined %} ; SET LR10 {{ cr.K }}{% endif %}{% if channels % 128 %} ; B sum_done{% endif %} ;;
  {% endif %}
  {% if channels % 128 %}
  sum_first_tail:
@@ -263,7 +267,7 @@ sum_done:
        its predecessor's final use, and retire the output with the last bias.
        Retain first-order residual products in both affine multiplies. #}
    {{ mac('LR0',true) }} ; {% if chunk == 0 %}INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3{% else %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% endif %} ; SET LR10 LR11 ;{% if chunk %} INC LR5 1 ;{% endif %} ;;
-      {{ mac('LR3') }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
+       {{ mac('LR3') }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
       {{ mac('LR0') }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if chunk == 0 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR8{% endif %} ;;
    LD.MULT R0 LR1 {{ cr.tmp }} ;;
    {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R1 LR14 {{ cr.tmp }} ;;
