@@ -1,5 +1,5 @@
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
-    SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    SET LR11 CR0 ; SET LR12 CR0 ;;
     SET LR15 CR0 ;;
     INC LR15 128 ;;
 head:
@@ -30,10 +30,7 @@ store:
     SET LR14 CR0 ; INC LR1 1 ;;
 row_check:
     BLT.S LR3 {{ cr.m }} row ;;
-    ADD LR2 LR2 {{ cr.bhead }} ; INC LR11 1 ; ADD LR12 LR12 LR9 ;;
-    INC LR13 1 ;;
-    BNE LR13 LR8 head_check ;;
-    SET LR13 CR0 ; ADD LR12 LR12 {{ cr.askip }} ;;
+    ADD LR2 LR2 {{ cr.bhead }} ; INC LR11 1 ; ADD LR12 LR12 {{ cr.askip }} ;;
 head_check:
     BLT.S LR11 {{ cr.b }} head ;;
     HALT ;;
