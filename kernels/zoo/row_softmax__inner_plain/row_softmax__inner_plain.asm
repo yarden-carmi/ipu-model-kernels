@@ -108,8 +108,7 @@ column_last:
 gather_loop:
     INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR0 ;;
     INC LR7 1 ; LD.MULT R1 LR7 {{ cr.tmp }} ;;
-{{ gather(true) }}
-    BLT.S LR7 LR4 gather_loop ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ w }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; BLT.S LR7 LR4 gather_loop ;;
 store:
     SET LR7 CR0 ;;
     INC LR7 7 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
