@@ -49,7 +49,7 @@ K = "ceil(n / 128)"
 M = "rows * K"
 full = "72 * 65536 + ds(128)"
 tail = "ds(n - (K - 1) * 128)"
-scalar = "ds(1)"
+last_row = "M - K"
 scratch_qf = "328 * 65536 + 56"
 
 [inputs.in0]
@@ -78,7 +78,7 @@ lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_reciprocal = "CR12"
-scalar = "CR13"
+last_row = "CR13"
 tail = "CR14"
 full = "CR15"
 
