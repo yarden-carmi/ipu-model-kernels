@@ -54,9 +54,9 @@ default = 384
 K = "(channels + 127) // 128"
 M = "rows * K"
 tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels % 128))) + 65536 * ds(128)"
-# CR13 is unsigned E1 171/65536 (nearest to 1/384) on the fast path,
-# and the rsqrt correction factor 1/2 on the general path.
+# Unsigned E1 constants: Newton correction factor 1/2, centering scale 1/32.
 norm_scalar = "1277440"
+center_scale = "1276416"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
@@ -72,14 +72,14 @@ shape = [5, 128]
 # Includes 32 rows for the blocked transpose and its lookahead.
 shape = ["65 + 7 * K + 3 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d1 + 63) // 64)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-channels = "CR7"
+center_scale = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
 K = "CR10"
