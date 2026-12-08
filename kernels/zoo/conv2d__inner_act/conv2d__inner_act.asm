@@ -11,7 +11,12 @@
     BLT.S LR4 CR0 wide_skip_{{b}}_{{y}} ;;
     BGE.S LR4 {{ cr.v9 }} wide_skip_{{b}}_{{y}} ;;
     SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-{% for ic in range(in0_d1) %}
+{% set small_ic = in0_d1 <= 32 %}
+{% if not small_ic %}
+    SET LR8 CR0 ;;
+wide_ic_{{b}}_{{y}}:
+{% endif %}
+{% for ic in range(in0_d1 if small_ic else 1) %}
     {% if interior %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }} ;;
@@ -30,9 +35,9 @@ wide_load_second_{{b}}_{{y}}_{{ic}}:
 wide_second_ready_{{b}}_{{y}}_{{ic}}:
     {% endif %}
 {% for x in range(kw) %}
-    {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x] %}
+    {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x + 3 - padding] %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% endif %} ;;
+    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
     B wide_end_{{b}}_{{y}} ;;
@@ -81,6 +86,18 @@ wide_slow_{{b}}:
 wide_slow_loop_{{b}}:
     {{ wide_row(b, 'slow') }}
     INC LR8 6 ; BLT.S LR8 {{ cr.v12 }} wide_slow_loop_{{b}} ;;
+wide_rows_done_{{b}}:
+{% elif kw == 3 and kh == 3 and padding == 1 %}
+    BLT.S LR3 {{ cr.v11 }}.L wide_slow_{{b}} ;;
+    BGE.S LR3 {{ cr.v11 }}.H wide_slow_{{b}} ;;
+{% for y in range(kh) %}
+    {{ wide_row(b, 'fast' ~ y, true) }}
+{% endfor %}
+    B wide_rows_done_{{b}} ;;
+wide_slow_{{b}}:
+{% for y in range(kh) %}
+    {{ wide_row(b, 'slow' ~ y) }}
+{% endfor %}
 wide_rows_done_{{b}}:
 {% else %}
 {% for y in range(kh) %}
