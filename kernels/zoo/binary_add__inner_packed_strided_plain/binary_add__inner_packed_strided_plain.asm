@@ -44,8 +44,7 @@ fast_check:
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% else %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
-    ADD LR11 LR11 LR13 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ; ADD LR11 LR11 LR13 ;;
     BGE.S LR11 CR0 check_line ;;
     {{ add_row('CR15') }}
 check_line:
