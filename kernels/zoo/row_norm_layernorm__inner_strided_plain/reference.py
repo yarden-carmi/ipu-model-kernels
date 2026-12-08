@@ -73,7 +73,7 @@ def fold(module, **params):
             return split(padded, 1)
         rows = padded.reshape(-1, 128)
         peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
+        step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
         leading = torch.round(rows / step) * step
         return torch.cat((leading, rows - leading))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
