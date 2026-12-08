@@ -1,68 +1,54 @@
-{# Input and output share the packed row order. #}
-{% set width = (in0_d0 * 64 + 127) // 128 %}
-{% set groups = (in0_d1 + 63) // 64 %}
 {% macro mac(prefetch, branch='') %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if prefetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.step }}{% endif %}{{ branch }} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if prefetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }}{% endif %}{{ branch }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; DEC LR6 1 ;;
-channel:
-    SET LR8 CR0 ;;
-tile:
-    SUB LR2 LR8 {{ cr.step }} ; SET LR4 LR6 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    SET LR9 {{ cr.chunks_full }} ;;
-{% if k >= 128 %}
-chunk_loop:
-    SET LR3 CR0 ;;
-    LD.MULT R0 LR4 {{ cr.w }} ; DEC LR3 1 ; INC LR4 1 ;;
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.step }} ;;
-lane_loop:
-    {{ mac(true, ' ; BLT.S LR3 ' ~ cr.full_last ~ ' lane_loop') }}
-    {{ mac(false, ' ; DEC LR9 1 ; BNE LR9 CR1 chunk_loop') }}
+{% macro chunk(count, label) %}
+    LD.MULT R0 LR4 {{ cr.w }} ; SET LR3 {{ cr.minusone }} ; INC LR4 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
+{% if count == 128 %}
+{% for group in range(4) %}
+{% for i in range(31) %}
+    {{ mac(true) }}
+{% endfor %}
+{% if group < 3 %}
+    {{ mac(true) }}
 {% endif %}
-{% if k % 128 %}
-    SET LR3 CR0 ;;
-    LD.MULT R0 LR4 {{ cr.w }} ; DEC LR3 1 ; INC LR4 1 ;;
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.step }} ;;
-{% if k % 128 > 1 %}
-tail_loop:
-    {{ mac(true, ' ; BLT.S LR3 ' ~ cr.last_lane ~ ' tail_loop') }}
-{% endif %}
+{% endfor %}
+    {{ mac(false, ' ; DEC LR7 1 ; BNE LR7 CR1 full_chunk') }}
+{% elif count <= 32 and count > 1 %}
+{% for i in range(count - 1) %}
+    {{ mac(true) }}
+{% endfor %}
+    {{ mac(false) }}
+{% elif count > 1 %}
+{{ label }}_lane:
+    {{ mac(true, ' ; BLT.S LR3 ' ~ cr.last_tail ~ ' ' ~ label ~ '_lane') }}
+    {{ mac(false) }}
+{% else %}
     {{ mac(false) }}
 {% endif %}
-{% if width == 1 %}
-{% if in0_d1 % 64 %}
-    BEQ LR8 {{ cr.tiles_count }} store_tail ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ;;
+    SET LR10 {{ cr.n }} ;;
+channel:
+    SET LR8 CR0 ; SET LR9 {{ cr.width }} ;;
+tile:
+    SUB LR2 LR8 {{ cr.width }} ; SET LR4 LR6 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR7 {{ cr.chunks }} ;;
+{% if k >= 128 %}
+full_chunk:
+    {{ chunk(128, 'full') }}
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% if in0_d0 == 1 %}{{ cr.packed }}{% else %}{{ cr.full }}{% endif %}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; B stored ;;
-{% if in0_d1 % 64 %}
-store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+{% if k % 128 %}
+    {{ chunk(k % 128, 'partial') }}
 {% endif %}
-stored:
-{% else %}
-{% if in0_d1 % 64 %}
-{% set valid = in0_d0 * (in0_d1 % 64) %}
-{% set partial_index = (groups - 1) * width + (valid - 1) // 128 %}
-    SET LR10 CR0 ;;
-{% if partial_index %}
-    INC LR10 {{ partial_index }} ;;
-{% endif %}
-    BLT.S LR10 LR8 store_zero ;;
-    BEQ LR10 LR8 store_partial ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-{% if in0_d1 % 64 %}
-    B stored ;;
-store_partial:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; B stored ;;
-store_zero:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-stored:
-{% endif %}
-{% endif %}
-    INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.tiles_count }} tile ;;
-    SET LR6 LR4 ; INC LR7 1 ; BLT.S LR7 {{ cr.last_n }} channel ;;
+    DEC LR9 1 ; BEQ LR9 CR1 last_tile ;;
+    {{ store(cr.full) }}
+    INC LR8 1 ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    SET LR6 LR4 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
     HALT ;;

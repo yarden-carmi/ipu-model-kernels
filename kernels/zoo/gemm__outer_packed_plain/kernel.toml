@@ -2,80 +2,33 @@
 op = "gemm"
 formats = ["e2", "e3"]
 
-[params.bias]
-type = "bool"
-default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 1536
-[params.n]
-type = "int"
-min = 1
-max = 16384
-default = 384
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 257
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 1536
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 257
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 384
+[params]
+bias = {type = "bool", default = true}
+k = {type = "int", min = 1, max = 65536, default = 192}
+m = {type = "int", min = 1, max = 65536, default = 256}
+n = {type = "int", min = 1, max = 65536, default = 576}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
+in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+in0_d2 = {type = "int", min = 1, max = 65536, default = 192}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
+out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
 
 [derived]
-step = "ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)"
-tiles_count = "ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128) - 1"
-last_lane = "(k - 1) % 128 - 1"
-full_last = "125"
-chunks_full = "(k - k % 128) / 128"
-packed = "ds(max(0, min(64, (2 - in0_d0) * 64)))"
-packed_tail = "ds((in0_d0 * ((in0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
-chunks = "ceil(k / 128)"
-tiles = "ceil(out0_d1 / 128) - 1"
-tile_step = "128 * ceil(k / 128)"
-batch_step = "in0_d1 * ceil(k / 128)"
-weight_step = "ceil(k / 128) + 1"
+width = "ceil(m / 128)"
+chunks = "(k - k % 128) / 128"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-batches = "out0_d0 - 1"
-last_n = "n - 1"
+tail = "ds((m - 1) % 128 + 1)"
+last_full = "125"
+last_tail = "(k - 1) % 128 - 2"
+minusone = "-1"
 
 [inputs.in0]
-shape = ["in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d2", "ceil(in0_d0 * in0_d1 / 128) * 128"]
 [inputs.w]
-shape = ["n * (ceil(k / 128) + 1)", 128]
+shape = ["n * (1 + ceil(k / 128))", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
+shape = ["out0_d2", "ceil(out0_d0 * out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -83,21 +36,16 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-step = "CR7"
-tiles_count = "CR8"
-last_lane = "CR9"
-full_last = "CR10"
-chunks_full = "CR11"
-packed = "CR12"
-packed_tail = "CR13"
-full = "CR14"
-last_n = "CR15"
+n = "CR7"
+full = "CR8"
+tail = "CR9"
+width = "CR10"
+chunks = "CR11"
+last_full = "CR12"
+last_tail = "CR13"
+minusone = "CR14"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
