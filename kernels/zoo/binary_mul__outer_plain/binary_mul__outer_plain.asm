@@ -1,50 +1,52 @@
-{% if blocks == 1 %}
-    LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-{% if rows > 1 %}
-stream:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.stream_end }} stream ;;
-{% endif %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
-    HALT ;;
-{% elif blocks <= 4 %}
-{# Keep every broadcast row resident. Alternate R0/R1 for the input stream. #}
-{% set slots = ['LR0', 'LR8', 'LR9', 'LR10'] %}
-{% set group = 2 * blocks %}
-{% set groups = (rows - 1) // group %}
-{% set remainder = rows - groups * group %}
-{% macro product(i, load_next, loop_back=false) %}
-{% set mask = cr.tail if i % blocks == blocks - 1 else cr.mask %}
-    MULT.RC.VV {{ slots[i % blocks] }} R{{ i % 2 }} 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1{% if load_next %} ; LD.MULT R{{ (i + 1) % 2 }} LR1 {{ cr.in0 }} ; INC LR1 1{% endif %}{% if loop_back %} ; INC LR5 1 ; BLT.S LR5 {{ cr.group_end }} pixels{% endif %} ;;
+{% set full = cr.ds_pair ~ '.H' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% macro product(coefficient, acc) %}
+ MULT.VE LR0 {{ coefficient }} 0 LR0 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
-{% for i in range(blocks) %}
-    LD.MULT.CYCLIC LR6 {{ cr.in1 }} {{ slots[i] }} ; INC LR6 1 ;;
-{% endfor %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
-{% if groups > 0 %}
-pixels:
-{% for i in range(group) %}
-    {{ product(i, true, i == group - 1) }}
-{% endfor %}
-{% endif %}
-{% for i in range(remainder) %}
-    {{ product(i, i < remainder - 1) }}
-{% endfor %}
-    HALT ;;
-{% else %}
-{% macro row(mask) %}
-    LD.MULT R0 LR4 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
-{% endmacro %}
-pixel:
-    SET LR4 CR0 ;;
-    BGE.S LR4 {{ cr.block_end }} last ;;
-block:
-    {{ row(cr.mask) }}
-    INC LR4 1 ; BLT.S LR4 {{ cr.block_loop_end }} block ;;
-last:
-    {{ row(cr.tail) }}
-    INC LR5 1 ; BLT.S LR5 {{ cr.pixel_end }} pixel ;;
-    HALT ;;
-{% endif %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ {{ product('CR0', 'ADD.FIRST') }}
+ {% for i in range(5) %}
+ LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
+ INC LR0 1 ;;
+ {% endfor %}
+ SET LR0 CR0 ;;
+ ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+ LD.MULT R0 LR0 {{ cr.scalar }} ;;
+ {{ product('CR0', 'ADD.FIRST') }}
+ {% for i in range(3) %}
+ {{ product('CR1', 'SUB') }}
+ {% endfor %}
+ ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
+ LD.MULT R0 LR0 {{ cr.scalar }} ;;
+ SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+ BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
+group:
+ SET LR4 CR1 ; BEQ {{ cr.blocks }} CR1 tail ;;
+chunk:
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.last_chunk }} chunk ;;
+tail:
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ cr.ds_pair }}.L {{ qi }} ; ACC.ADD.FIRST ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.group_limit }} group ;;
+ HALT ;;
+dense:
+ LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+ BEQ {{ cr.stream_limit }} CR0 dense_two ;;
+ BLT.S {{ cr.stream_limit }} CR0 dense_single ;;
+dense_two:
+ DEC LR1 1 ;;
+dense_loop:
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+ ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+ ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.stream_limit }} dense_loop ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+ ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+ HALT ;;
+dense_single:
+ MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ HALT ;;
