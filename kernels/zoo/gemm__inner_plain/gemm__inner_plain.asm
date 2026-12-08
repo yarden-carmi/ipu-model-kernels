@@ -4,7 +4,8 @@
 {% set f = cr.full ~ '.L' %}
 {% set blocks = (k + 127) // 128 %}
 {% set slots = ['LR0', 'LR1', 'LR2', 'LR3'] %}
-{% set pack = [1, [64, 128 // out0_d0] | min] | max %}
+{% set pack = 128 %}
+{% set preloaded = blocks <= 4 and (out0_d0 == 1 or blocks <= 2) %}
 {% macro seed() %}
     MULT.EE LR13 CR1 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST
 {%- endmacro %}
@@ -16,13 +17,19 @@
 {%- endmacro %}
     SET LR0 CR0 ; SET LR6 CR0 ; SET LR4 CR0 ;;
     SET LR13 CR0 ; SET LR7 {{ cr.n }} ; DEC LR6 1 ;;
-    INC LR13 128 ; SET LR1 CR0 ;;
+    INC LR13 128 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     INC LR1 128 ;;
     ADD LR2 LR1 LR1 ;;
+{% if out0_d0 > 1 %}
+    SET LR2 {{ cr.out0_d0 }} ;;
+batch_outer:
+    SET LR4 CR0 ; SET LR7 {{ cr.n }} ;;
+{% else %}
     ADD LR3 LR2 LR1 ;;
+{% endif %}
 channel:
-    LD.MULT R1 LR4 {{ cr.w }} ; SET LR8 {{ cr.out0_d1 }} ; SET LR11 CR0 ;;
-{% if blocks <= 4 %}
+    LD.MULT R1 LR4 {{ cr.w }} ; SET LR8 {{ cr.out0_d1 }} ; SET LR11 {% if out0_d0 == 1 %}CR0{% else %}LR3{% endif %} ;;
+{% if preloaded %}
 {% for i in range(blocks) %}
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slots[i] }} ;;
 {% endfor %}
@@ -48,10 +55,10 @@ group:
     SET LR12 CR0 ;;
     {{ seed() }} ; SET LR10 CR0 ; INC LR12 {{ pack }} ;;
 item:
-    SET LR5 LR11 ; SET LR9 {{ cr.out0_d0 }} ;;
+    SET LR5 LR11 ; SET LR9 CR1 ;;
 batch:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% if blocks <= 4 %}
+{% if preloaded %}
 {% for i in range(blocks) %}
     {{ dot(slots[i], cr.k_tail if i == blocks - 1 else cr.full) }}{% if i + 1 < blocks %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
@@ -78,8 +85,11 @@ item_done:
 {% endif %}
 channel_end:
     INC LR6 1 ; {{ store(cr.end_ds) }} ;;
-{% if blocks > 4 %}
+{% if not preloaded %}
     SET LR4 LR15 ;;
 {% endif %}
     INC LR4 1 ; DEC LR7 1 ; BNE LR7 CR1 channel ;;
+{% if out0_d0 > 1 %}
+    ADD LR3 LR3 {{ cr.batch_step }} ; DEC LR2 1 ; BNE LR2 CR1 batch_outer ;;
+{% endif %}
     HALT ;;

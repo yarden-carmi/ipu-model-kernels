@@ -53,12 +53,12 @@ default = 384
 
 [derived]
 chunks = "ceil(k / 128)"
-pack = "max(1, min(64, 128 // out0_d0))"
-batch_step = "(in0_d1 - 1) * chunks + 1"
+pack = "128"
+batch_step = "in0_d1 * chunks"
 full = "ds(128)"
 k_tail = "ds((k - 1) % 128 + 1)"
-group_ds = "ds(pack * ((out0_d0 - 1) % 128 + 1))"
-end_ds = "ds(((out0_d1 - 1) % pack + 1) * ((out0_d0 - 1) % 128 + 1))"
+group_ds = "ds(128)"
+end_ds = "ds((out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -66,7 +66,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["n * (chunks + 1)", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / pack) * ceil(out0_d0 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
