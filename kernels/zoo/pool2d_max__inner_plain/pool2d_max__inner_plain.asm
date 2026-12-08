@@ -1,21 +1,25 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
-{% if false %}
+{% if k == 2 and padding == 0 and stride == 2 and tiles == 1 and out0_d2 <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     DEC LR1 1 ; DEC LR3 1 ; SET LR15 CR0 ;;
 fast_channel:
-    SET LR13 CR0 ;;
+    SET LR13 CR0 ; SET LR5 CR0 ;;
 fast_column:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR9 CR0 ; SET LR6 CR0 ;;
-    LD.MULT R1 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR9 127 ;;
+    SET LR11 LR1 ; SET LR6 CR0 ;;
 fast_row:
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; DEC LR9 127 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 127 ;;
-    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR11 1 ; SET LR9 LR5 ;;
+    LD.MULT R1 LR11 {{ cr.in0 }} ; INC LR11 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ;;
+    INC LR9 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ;;
+    INC LR9 127 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ;;
+    INC LR9 1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ;;
     INC LR6 1 ; BLT.S LR6 {{ cr.outheight }} fast_row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR13 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR13 1 ; INC LR5 2 ;;
     BLT.S LR13 {{ cr.outwidth }} fast_column ;;
-    {% if in0_d3 % 2 %}INC LR1 1 ;;{% endif %}
+    ADD LR1 LR1 {{ cr.plane }} ;;
     INC LR15 1 ;; BLT.S LR15 {{ cr.channel_count }} fast_channel ;;
     HALT ;;
 {% else %}
