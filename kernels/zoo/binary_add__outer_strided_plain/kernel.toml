@@ -57,11 +57,11 @@ max = 16384
 default = 384
 
 [derived]
-output_rows = "((out0_d1 + 1023) // 1024) * ((out0_d2 * 1024 + 127) // 128)"
-active_rows = "(out0_d1 * out0_d2 + 127) // 128"
+output_rows = "out0_d1 * ((out0_d2 + 127) // 128)"
+active_rows = "out0_d0 * output_rows"
 pad_rows = "output_rows - active_rows - 1"
 rows = "out0_d0 * ((out0_d2 + 1) // 2)"
-penultimate = "active_rows - 1"
+penultimate = "active_rows - 2"
 active = "ds(min(out0_d1, 128))"
 tail = "ds(((out0_d2 - 1) % 128) + 1)"
 packed_mask = "ds(128)"
@@ -76,6 +76,8 @@ plane_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
 plane_last = "((out0_d1 + 255) // 256) * out0_d2 * 2 - 1"
 plane_count_last = "out0_d0 - 1"
 zero_mask = "ds(0)"
+width_rows = "(out0_d2 + 127) // 128"
+outer_rows = "out0_d0 * out0_d1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2 * ((in0_d1 + 127) // 128)", "128"]
@@ -100,5 +102,6 @@ chunk_penultimate = "CR10"
 logical_penultimate = "CR11"
 pad_rows = "LR7"
 zero_mask = "CR13"
+outer_rows = "CR14"
 
 [cases.default]
