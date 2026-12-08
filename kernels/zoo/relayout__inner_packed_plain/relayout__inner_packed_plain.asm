@@ -10,37 +10,29 @@
     {{ copy(ds) }} ; INC LR5 1 ; BLT.S LR5 {{ bound }} {{ label }} ;;
 {% endif %}
 {% endmacro %}
-{% set regular_full = (in0_d3 * 9 - 1) // 128 %}
-{% set final_valid = in0_d3 * ((in0_d2 - 1) % 9 + 1) %}
-{% set final_full = (final_valid - 1) // 128 %}
-{% set final_zero = (in0_d3 * 9 + 127) // 128 - (final_valid + 127) // 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    {% if in0_d0 * in0_d1 > 1 %}SET LR4 CR0 ; {% endif %}DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 plane:
-{% if (in0_d2 + 8) // 9 <= 32 and regular_full <= 32 and ((in0_d2 + 8) // 9 - 1) * (regular_full + 1) <= 200 %}
-{% for group_index in range((in0_d2 + 8) // 9 - 1) %}
-    {{ copies(regular_full, cr.regular_full_last, cr.active, 'regular_full') }}
-    {{ copy(cr.regular_tail) }} ;;
+{% if groups > 1 %}
+{% if groups - 1 <= 32 and group_rows <= 32 and (groups - 1) * group_rows <= 200 %}
+{% for g in range(groups - 1) %}
+    {{ copies(group_rows - 1, cr.full_count_last, cr.active, 'regular_full') }}
+    {{ copy(cr.regular_mask) }} ;;
 {% endfor %}
 {% else %}
     SET LR3 CR0 ;;
 group:
-    BEQ LR3 {{ cr.group_last }} final_group ;;
-    {{ copies(regular_full, cr.regular_full_last, cr.active, 'regular_full') }}
-    {{ copy(cr.regular_tail) }} ; INC LR3 1 ; BEQ CR0 CR0 group ;;
-final_group:
+    {{ copies(group_rows - 1, cr.full_count_last, cr.active, 'regular_full') }}
+    {{ copy(cr.regular_mask) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.group_last }} group ;;
 {% endif %}
-    {{ copies(final_full, cr.final_full_last, cr.active, 'final_full') }}
-{% if final_zero == 0 %}
-    {{ copy(cr.final_tail) }} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
+{% endif %}
+    {{ copies(final_count - 1, cr.final_count_last, cr.active, 'final_full') }}
+{% if group_rows == final_count and in0_d0 * in0_d1 > 1 %}
+    {{ copy(cr.final_mask) }} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
 {% else %}
-    {{ copy(cr.final_tail) }} ;;
-{% if final_zero <= 32 %}
-{% for i in range(final_zero) %}
-    {{ copy(cr.zero) }}{% if i == final_zero - 1 %} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane{% endif %} ;;
-{% endfor %}
-{% else %}
-    {{ copies(final_zero, cr.final_zero_last, cr.zero, 'final_zero') }}
+    {{ copy(cr.final_mask) }} ;;
+    {{ copies(group_rows - final_count, cr.padding_last, 'CR0', 'final_padding') }}
+{% if in0_d0 * in0_d1 > 1 %}
     INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
 {% endif %}
 {% endif %}
