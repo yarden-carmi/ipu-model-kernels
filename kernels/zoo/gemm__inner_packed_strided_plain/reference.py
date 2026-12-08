@@ -49,41 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 768], [151296, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 768], [196608, 768, 1], 0), _v(op0, [1, 256, 768], [196608, 768, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op0, [1, 197, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["s0_n"], params["s0_k"]
-
-    def planes(rows, bits, count):
-        residual = rows.double()
-        parts = []
-        for _ in range(count):
-            exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-            unit = torch.ldexp(torch.ones_like(residual[:, :1]), exponent - bits)
-            part = (residual / unit).round() * unit
-            parts.append(part.float())
-            residual = residual - part
-        return torch.stack(parts, dim=1).reshape(-1, 128)
-
-    weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach() if params["s0_bias"] else weight.new_zeros(n)
-    linear = torch.cat((bias.reshape(n, 1), weight), dim=1)
-    linear = linear.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    gamma = module.op2_weight.detach().reshape(-1, 128)
-    beta = module.op2_bias.detach().reshape(-1, 128)
-    scalars = torch.tensor([1 / n], dtype=torch.float64).expand(1, 128)
-    rest = torch.tensor([params["s2_eps"], 1.0, 0.5])[:, None].expand(-1, 128)
-    affine = torch.cat((planes(gamma, 5, 3).reshape(-1, 3, 128),
-                        planes(beta, 5, 3).reshape(-1, 3, 128)), dim=1)
-    return {"w": torch.nn.functional.pad(planes(linear, 6, 2), (0, 0, 0, 1)),
-            "aff": torch.cat((affine.reshape(-1, 128), planes(scalars, 5, 3), rest))}
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias[:, None], weight), dim=1).T
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 20 - exp).round().long().clamp(max=1048575)
+    planes = [torch.ldexp(((digits >> shift) & 31) * rows.sign(), exp + shift - 20)
+              for shift in (15, 10, 5, 0)]
+    packed = torch.stack(planes, dim=-2)
+    return {"w": packed.reshape(-1, 128).float()}
