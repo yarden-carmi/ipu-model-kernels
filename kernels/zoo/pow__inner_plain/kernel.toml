@@ -1,32 +1,53 @@
 [kernel]
-op = "magnitude_square"
-formats = ["e3"]
+op = "self_product"
+formats = ["e2", "e3"]
 
-[params]
-numel = { type = "int", min = 1, max = 2147483647, default = 512 }
-in0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 2147483647, default = 512 }
-out0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 2147483647, default = 512 }
+[params.numel]
+type = "int"
+min = 1
+max = 10000000
+default = 512
+[params.in0_d0]
+type = "int"
+min = 1
+max = 10000000
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 10000000
+default = 512
+[params.out0_d0]
+type = "int"
+min = 1
+max = 10000000
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 10000000
+default = 512
 
 [derived]
 rows = "in0_d0 * ceil(in0_d1 / 128)"
 chunks = "ceil(in0_d1 / 128)"
-ds = "ds((in0_d1 - 1) % 128 + 1) + ds(128) * 65536"
+full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["rows", 128]
-
+range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds = "CR6"
-chunks = "CR7"
-in0_d0 = "CR8"
+chunks = "CR6"
+in0_d0 = "CR7"
+full = "CR8"
+tail = "CR9"
 
 [cases.default]
