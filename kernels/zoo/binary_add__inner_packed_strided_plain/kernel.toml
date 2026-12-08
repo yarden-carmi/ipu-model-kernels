@@ -23,77 +23,81 @@ default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
-default = 2
+max = 1
+default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 512
-[params.in0_d2]
-type = "int"
-min = 1
+min = 4
+multiple_of = 4
 max = 16384
 default = 256
-[params.in0_d3]
+[params.in0_d2]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 32
+default = 256
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
-default = 2
+max = 1
+default = 1
 [params.in1_d1]
 type = "int"
-min = 1
+min = 4
+multiple_of = 4
 max = 16384
-default = 512
+default = 256
 [params.in1_d2]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
 default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
-default = 2
+max = 1
+default = 1
 [params.out0_d1]
 type = "int"
-min = 1
+min = 4
+multiple_of = 4
 max = 16384
-default = 512
+default = 256
 [params.out0_d2]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
 default = 256
 
 [derived]
-group_rows = "(out0_d1 * out0_d2 + 127) // 128"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-full = "ds(128)"
-plane_rows = "(in0_d2 * in0_d3 + 127) // 128"
-pixels = "out0_d1"
-channels = "out0_d2"
-batch_count = "out0_d0"
-source_rows = "plane_rows * out0_d2"
-row_width = "128"
-src_lo = "201851904"
-src_hi = "471340048"
-dst_lo = "50462976"
-dst_hi = "117835012"
+rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+active = "ds(128)"
+last_group = "out0_d2 // 32 - 1"
+last_quad = "out0_d1 // 4 - 1"
+last_lane4 = "124"
+last_chunk = "out0_d2 // 128 - 1"
+quarter_stride = "in0_d1 // 4"
+source4 = "50462976"
+dest4 = "1614815232"
+map8_hi = "117835012"
+period = "128 - 4*min(1,in0_d1%8) - 8*min(1,in0_d1%16) - 16*min(1,in0_d1%32) - 32*min(1,in0_d1%64) - 64*min(1,in0_d1%128)"
+threshold1 = "source4 + (128 - period) * 16843009"
+threshold2 = "source4 + max(0, 128 - 2 * period) * 16843009"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "plane_rows", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "(in1_d1 * in1_d2 + 127) // 128", 128]
+shape = ["in1_d0", "((in1_d1 + 15) // 16) * 16", "in1_d2"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "group_rows", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
+
+[scratch.tile]
+shape = ["out0_d2 // 32", 128]
 
 [abi]
 in0 = "CR2"
@@ -102,16 +106,17 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-src_lo = "CR8"
-src_hi = "CR9"
-dst_lo = "CR10"
-dst_hi = "CR11"
-pixels = "CR12"
-channels = "CR13"
-full = "CR14"
-tail = "CR15"
-batch_count = "LR13"
-source_rows = "LR14"
-row_width = "LR15"
+tile = "CR8"
+active = "CR9"
+source4 = "CR10"
+dest4 = "CR11"
+map8_hi = "CR12"
+threshold1 = "CR13"
+threshold2 = "CR14"
+quarter_stride = "CR15"
+last_group = "LR12"
+last_quad = "LR13"
+last_lane4 = "LR14"
+last_chunk = "LR15"
 
 [cases.default]

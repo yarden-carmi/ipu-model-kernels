@@ -1,60 +1,115 @@
-{# Patch view maps (batch,pixel,channel) to NCHW storage at
-   channel * H * W + pixel * B + batch. #}
-{% set b = out0_d0 %}
-{% set p = out0_d1 %}
-{% set span = in0_d2 * in0_d3 %}
-{% set fast = b == 4 and span == b * p and (p % 32 == 0 or p == 16 or p == 8) and p * out0_d2 % 128 == 0 %}
-{% macro store(mask) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{# Each scratch row holds a 4-token by 32-feature tile, token-major.
+   Visit features in increasing source-lane order so their row addresses
+   need a carry at most once per tile. #}
+{% set features = [] %}
+{% for f in range(32) %}
+{% set _ = features.append(((f * in0_d1) % 128, f, (f * in0_d1) // 128)) %}
+{% endfor %}
+{% set features = features | sort %}
+{% set large = [] %}
+{% for i in range(1,32) %}
+{% set delta = features[i][2] - features[i-1][2] %}
+{% if delta > 255 or delta < -255 %}{% set _ = large.append(delta) %}{% endif %}
+{% endfor %}
+{% set cached = large[0] if large else 0 %}
+{% macro step(reg, delta) %}
+{% if delta and delta == cached %}; ADD {{ reg }} {{ reg }} LR14
+{% elif delta > 0 %}; INC {{ reg }} {{ [delta,255] | min }}
+{% elif delta < 0 %}; DEC {{ reg }} {{ [-delta,255] | min }} {% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
-batch:
-{% if fast %}
-{% set block = [32,p] | min %}
-    SET LR6 CR0 ; SET LR2 {{ cr.src_lo }} ; SET LR3 {{ cr.src_hi }} ;;
-    ADDB LRD2 LR11 ;;
-    SET LR7 LR2 ; SET LR8 LR3 ;;
-row:
-    SET LR4 {{ cr.dst_lo }} ; SET LR5 {{ cr.dst_hi }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-{% for i in range(16) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0 {% if i * 8 % block == 0 %}; SET LR2 LR7 ; SET LR3 LR8{% else %}; ADDBI LRD2 32{% endif %}{% if i %}; ADDBI LRD4 8{% endif %}{% if i == 15 %}; LD.MULT R0 LR1 {{ cr.in1 }}{% endif %} ;;
-{% if i != 15 and (i+1)*8 % block == 0 %}
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+{% macro gather(i, path) %}
+{% set s,f,r = features[i] %}
+{% set prev = features[i-1] if i else (0,0,0) %}
+{% set delta = s - prev[0] %}
+{% set next_row = features[i+1][2]-r if i < 31 else 0 %}
+{% set slow = next_row != cached and (next_row > 255 or next_row < -255) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 4
+    {% if delta and path != 'entry' %}; ADDBI LRD2 {{ delta }} {% endif %}
+    {% if f != prev[1] %}; ADDBI LRD4 {{ f - prev[1] }} {% endif %}
+    {% if i < 31 %}
+        {{ step('LR6', next_row) }} {% if not slow %}; LD.MULT R0 LR6 {{ cr.in0 }}{% endif %}
+        {% if slow %} ;;
+        {% for part in range((next_row | abs - 1) // 255) %}
+        {{ 'INC' if next_row > 0 else 'DEC' }} LR6 {{ [255, (next_row | abs) - 255 * (part+1)] | min }}
+        {% if not loop.last %} ;; {% endif %}
+        {% endfor %}
+        ; LD.MULT R0 LR6 {{ cr.in0 }}
+        {% endif %}
+        {% if path == 'before' and features[i+1][0] != s %}
+        ; BGE.S LR3 {{ cr.threshold2 if delta else cr.threshold1 }} carry_{{ i+1 }}
+        {% elif path == 'entry' %}; BEQ CR0 CR0 after_{{ i+1 }} {% endif %}
+    {% else %}
+        ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_in0 }}.L {{ cr.tile }} LR9
+        ; BLT.S LR9 LR12 tile
+    {% endif %} ;;
+{% endmacro %}
+{% if cached %}
+    SET LR14 CR0 ;;
+{% for part in range(((cached | abs) + 254) // 255) %}
+    {{ 'INC' if cached > 0 else 'DEC' }} LR14 {{ [255, (cached | abs) - part * 255] | min }} ;;
+{% endfor %}
+{% endif %}
+    DEC LR11 1 ;;
+quad:
+    SET LR10 LR7 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+tile:
+    SET LR3 {{ cr.source4 }} ; SET LR5 {{ cr.dest4 }} ; SET LR6 LR10 ;;
+    ADDB LRD2 LR8 ; ADD LR10 LR10 {{ cr.quarter_stride }} ; INC LR9 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+{% for i in range(32) %}
+    {{ gather(i, 'before') }}
+{% endfor %}
+    BEQ CR0 CR0 output_quad ;;
+advance:
+{% if cached %}
+    SET LR6 CR0 ;;
+    INC LR6 124 ;;
+{% endif %}
+    BLT.S LR8 {{ 'LR6' if cached else 'LR14' }} lane_next ;;
+    SET LR8 CR0 ; INC LR7 1 ; BEQ CR0 CR0 quad_next ;;
+lane_next:
+    INC LR8 4 ;;
+quad_next:
+    INC LR1 1 ; BLT.S LR1 LR13 quad ;;
+    HALT ;;
+
+{% for i in range(1,32) %}
+{% set delta = features[i][0]-features[i-1][0] %}
+{% if delta %}
+carry_{{ i }}:
+    INC LR6 1 ; ADDBI LRD2 {{ delta - 128 }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    {{ gather(i, 'entry') }}
+{% if i == 31 %}    BEQ CR0 CR0 output_quad ;;{% endif %}
 {% endif %}
 {% endfor %}
-    {{ store(cr.full) }}
-    INC LR1 1 ; INC LR6 1 ;;
-    BLT.S LR6 LR14 row ;;
-{% else %}
-{# General path selects one source lane per word so channel and row
-   boundaries need not be aligned to an eight-lane reshape. #}
-    SET LR7 CR0 ; SET LR12 CR0 ;;
-    SET LR6 LR7 ; SET LR8 CR0 ; SET LR9 LR11 ;;
-row:
-    SET LR10 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-gather:
-    SET LR3 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDB LRD2 LR9 ; INC LR10 1 ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.pixels }} advance_pixel ;;
-    INC LR12 1 ; INC LR7 {{ (span + 127) // 128 }} ;;
-    BGE.S LR12 {{ cr.channels }} finish_batch ;;
-    SET LR6 LR7 ; SET LR9 LR11 ; SET LR8 CR0 ; BEQ CR0 CR0 next_lane ;;
-advance_pixel:
-    INC LR9 {{ b }} ;;
-    BLT.S LR9 LR15 next_lane ;;
-    DEC LR9 128 ; INC LR6 1 ;;
-next_lane:
-    BGE.S LR10 LR15 finish_row ;;
-    ADDBI LRD4 1 ; BEQ CR0 CR0 gather ;;
-finish_row:
-    LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    {{ store(cr.full) }}
-    INC LR1 1 ; BEQ CR0 CR0 row ;;
-finish_batch:
-    LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    {{ store(cr.tail) }}
-    INC LR1 1 ;;
-{% endif %}
-    INC LR11 1 ;;
-    BLT.S LR11 LR13 batch ;;
-    HALT ;;
+{% for i in range(2,32) %}
+after_{{ i }}:
+    {{ gather(i, 'after') }}
+{% endfor %}
+    BEQ CR0 CR0 output_quad ;;
+
+{# Read four tiles per output row. The load in each tile's last reshape
+   prefetches the next tile (or the second addend for the final tile). #}
+{% macro output_row(t) %}
+{% for i in range(16) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 0
+    {% if not i %}; INC LR9 1 {% endif %}
+    {% if i %}; ADDBI LRD4 8 ; ADDBI LRD2 {{ -24 if i % 4 == 0 else 8 }} {% endif %}
+    {% if i % 4 == 3 %}
+       {% if i == 15 %}; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in1 }} {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.tile }} {% endif %}
+    {% endif %} ;;
+{% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR6 1 ; ADDBI LRD2 -24 ; ADDBI LRD4 -120
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11
+    ; BGE.S LR15 LR9 output_{{ t }} ;;
+{% endmacro %}
+output_quad:
+{% for t in range(4) %}
+    SET LR2 {{ cr.source4 }} ; SET LR3 {{ cr.map8_hi }} ; SET LR6 CR0 ;;
+    {% if t %}ADDBI LRD2 {{ t * 32 }} ;{% else %}SET LR9 CR0 ;{% endif %} SET LR4 {{ cr.source4 }} ; SET LR5 {{ cr.map8_hi }} ;;
+{% if t %}    SET LR9 CR0 ;;{% endif %}
+output_{{ t }}:
+    LD.MULT R0 LR6 {{ cr.tile }} ;;
+    {{ output_row(t) }}
+{% endfor %}
+    BEQ CR0 CR0 advance ;;
