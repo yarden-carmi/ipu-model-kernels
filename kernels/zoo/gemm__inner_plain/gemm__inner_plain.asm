@@ -1,38 +1,30 @@
-{# Dot products directly from K-lane input rows; bias initializes the tile. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 CR0 ;;
-batch:
-    SET LR3 CR0 ; SET LR9 CR0 ;;
-channel:
-    SET LR11 CR0 ;;
-tile:
-    SET LR8 {{ cr.row_count }} ;;
-{% if in0_d1 > 128 and in0_d1 % 128 %}
-    BNE LR11 LR13 tile_full ;;
-    SET LR8 LR12 ;;
-tile_full:
-{% endif %}
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; SET LR4 LR1 ; SET LR6 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR4 LR4 LR11 ;;
+{# Output-channel lanes, broadcasting input elements from each input row. #}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    SET LR10 {{ cr.rows }} ; DEC LR5 1 ;;
 row:
-    SET LR5 LR3 ; SET LR7 CR0 ;;
-    INC LR5 1 ;;
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
+tile:
+    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+    DEC LR2 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 chunk:
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR5 {{ cr.w }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR4 1 ; INC LR5 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.chunks }} chunk ;;
-    INC LR6 1 ; BLT.S LR6 LR8 row ;;
-{% if in0_d1 > 128 and in0_d1 % 128 %}
-    BNE LR11 LR13 store_full ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B store_done ;;
-{% if in0_d1 > 128 and in0_d1 % 128 %}
-store_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-{% endif %}
-store_done:
-    INC LR2 1 ;;
-    ADD LR11 LR11 {{ cr.tile_step }} ; BLT.S LR11 LR13 tile ;;
-    ADD LR3 LR3 {{ cr.weight_step }} ; INC LR9 1 ; BLT.S LR9 {{ cr.last_n }} channel ;;
-    ADD LR1 LR1 {{ cr.batch_step }} ; INC LR10 1 ; BLT.S LR10 {{ cr.batches }} batch ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
+    SET LR3 CR0 ; SET LR7 {{ cr.width }} ; BNE LR9 CR0 prepare ;;
+    SET LR7 {{ cr.last }} ;;
+prepare:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR3 1 ; BEQ LR7 CR0 last_lane ;;
+    DEC LR7 2 ;;
+lane:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; BLT.S LR3 LR7 lane ;;
+last_lane:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; BNE LR9 CR0 chunk ;;
+    DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
+    BNE LR10 CR0 row ;;
     HALT ;;
