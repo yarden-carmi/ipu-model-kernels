@@ -45,16 +45,10 @@ check_line:
 prefetch_gather:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 next_line:
-    ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.out0_d1 }} line ;;
-{% if (out0_d1 * out0_d2) % 128 %}
+{% if out0_d2 % 128 %}
     {{ add_row(cr.tail) }}
 {% endif %}
-{% if pad_rows %}
-    SET LR3 CR0 ;;
-clear_padding:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR3 1 ;;
-    INC LR2 1 ; BLT.S LR3 LR7 clear_padding ;;
-{% endif %}
+    ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
+    BLT.S LR5 {{ cr.out0_d1 }} line ;;
     INC LR12 1 ; BLT.S LR12 {{ cr.out0_d0 }} plane ;;
     HALT ;;
