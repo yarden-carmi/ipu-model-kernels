@@ -6,6 +6,7 @@
 {% endfor %}
 {% endfor %}
 {% endmacro %}
+{% set pack = [1, 128 // out0_d1] | max %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -87,14 +88,25 @@ outer_setup:
  {{ step('LR0', -padding) }}
  {{ step('LR1', -padding * (in0_d3 + 1) * chunks) }}
  oy:
+ {% if pack > 1 %}SET LR12 CR0 ;;{% endif %}
  SET LR2 CR0 ;;
  {{ step('LR2', -padding) }}
  ox:
  SET LR3 CR0 ; SET LR4 CR0 ;;
+ {% if pack > 1 %}SET LR4 LR12 ;;{% endif %}
  {% if fork %}{{ step('LR4', 2 + 8 * cout) }}{% endif %}
  block:
  {% if fork %}INC LR4 1 ;{% endif %} LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% if pack > 1 %}
+ BNE LR12 CR0 bias_add ;;
+ {% endif %}
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% if pack > 1 %}
+ B bias_done ;;
+ bias_add:
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ bias_done:
+ {% endif %}
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  ky:
  SET LR6 CR0 ; SET LR9 LR14 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
@@ -158,16 +170,28 @@ outer_setup:
  {% endif %}
  {% endif %}
  {% endif %}
- {% if not fork %}
+ {% if not fork and pack == 1 %}
  INC LR3 1 ;;
  BLT.S LR3 {{ cr.blocks }} fullstore ;;
  {% endif %}
+ {% if pack > 1 %}
+ BGE.S LR12 {{ cr.tail }} packed_store ;;
+ ADD LR12 LR12 {{ cr.blocks }} ;;
+ SET LR8 LR2 ;;
+ INC LR8 {{ stride }} ;;
+ BGE.S LR8 {{ cr.xend }} packed_store ;;
+ B advance ;;
+ packed_store:
+ {{ store(cr.full ~ '.L') }}
+ SET LR12 CR0 ; INC LR13 1 ; B advance ;;
+ {% else %}
  {{ store(cr.tail ~ '.L') }}
  INC LR13 1 ; B advance ;;
  {% if not fork %}
  fullstore:
  {{ store(cr.full ~ '.L') }}
  INC LR13 1 ; B block ;;
+ {% endif %}
  {% endif %}
  advance:
  {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
