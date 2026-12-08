@@ -12,22 +12,22 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 512
+max = 255
 default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 512
+max = 255
 default = 128
 [params.groups]
 type = "int"
 min = 1
-max = 512
+max = 255
 default = 1
 [params.h]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.w]
 type = "int"
@@ -36,18 +36,15 @@ max = 224
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
@@ -60,12 +57,12 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
+max = 255
 default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 28
 [params.in0_d3]
 type = "int"
@@ -79,12 +76,12 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
+max = 255
 default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
+max = 128
 default = 14
 [params.out0_d3]
 type = "int"
@@ -93,45 +90,42 @@ max = 224
 default = 14
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-ochunks = "ceil(out0_d3 / 128)"
-stepc = "in0_d2 * chunks"
-digits = "1 + stride"
-wr = "1 + out0_d1 * digits * (1 + cin // groups)"
-masks = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-channels = "cin // groups + 65536 * (cout // groups)"
-group_step = "(stepc * (2 - stride) + kh * kw * chunks * (stride - 1)) * (cin // groups)"
-row_reset = "(stepc * cin - chunks) * (2 - stride) + 1146752 * (stride - 1)"
-end_y = "(out0_d2 * stride - padding) % 65536"
-input_h = "in0_d2 + 65536 * ds((in0_d3 - 1) % 128 + 1)"
-weight_end = "wr"
-input_end = "stepc * cin"
+full = "ds(128)"
+width = "ds(out0_d3)"
+right = "ds(max(1, min(out0_d3, in0_d3 // stride - (2 - stride))))"
+plane = "3 * (in0_d2 + 2)"
+next_plane = "plane - 9"
+group_plane = "plane * (cin // groups)"
+batch_jump = "0"
+weight_rows = "1 + cout * (2 + 18 * (cin // groups))"
+packed_end = "1 + 2 * cout"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d1", "ochunks", 128]
-[scratch.edge]
-shape = ["input_end + 3 + cin * kh * kw * chunks * (stride - 1)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+[scratch.windows]
+shape = ["in0_d1 * plane", 128]
+
 [abi]
 in0 = "CR2"
-weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-masks = "CR7"
-input_h = "CR8"
-group_step = "CR9"
-row_reset = "CR10"
-stepc = "CR11"
-channels = "CR12"
-end_y = "CR13"
-weight_end = "CR14"
-edge = "CR15"
-input_end = "LR13"
+out0 = "CR3"
+weights = "CR4"
+windows = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+width = "CR9"
+next_plane = "CR11"
+right = "CR12"
+batch_jump = "CR13"
+group_plane = "CR14"
+weight_rows = "CR15"
+packed_end = "CR10"
+in0_d0 = "LR15"
 
 [cases.default]
