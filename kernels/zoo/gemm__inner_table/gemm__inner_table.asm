@@ -52,14 +52,14 @@ dot_tile:
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
 {% if cached %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% for c in range(chunks) %}
-    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
 {% endfor %}
 {% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
 {% for c in range(3) %}
-    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {% endfor %}
     {% if chunks > 32 %}SET LR6 CR0 ;; INC LR6 {{ chunks - 4 }} ;;{% endif %}
 {% if chunks > 32 %}
@@ -73,6 +73,7 @@ dot_more:
 {% endif %}
 {% endif %}
     SET LR4 LR2 {% if not cached %}; SET LR5 LR11 {% endif %}; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 
 {% if act_out0 == 'sigmoid' %}
     {# Clamp the half-logit to [-6, 6] before restoring its scale. #}
