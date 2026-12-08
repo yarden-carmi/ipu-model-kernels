@@ -13,7 +13,7 @@ default = "mul"
 [params.inner]
 type = "int"
 min = 1
-max = 128
+max = 2147483647
 default = 96
 [params.numel]
 type = "int"
@@ -28,7 +28,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
+max = 2147483647
 default = 96
 [params.in0_d2]
 type = "int"
@@ -43,27 +43,19 @@ default = 14
 
 [derived]
 pack = "1"
-block = "ceil(in0_d1 * pack / 128)"
-groups = "in0_d0 * in0_d2 * ceil(in0_d3 / pack)"
-rows = "groups * block"
-limit = "rows - block - 1"
-spec = "ds(128) + 65536 * ds(1 + (in0_d1 * pack - 1) % 128)"
-slot = "128 + 65536 * 256"
-window = "160 + 65536 * 64"
-bytes0 = "0x03020100"
-bytes1 = "0x07060504"
-empty_slot = "384"
+plane = "in0_d3 * ceil(in0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * plane"
+limit = "plane"
+spec = "ds(min(128, in0_d2)) + 65536 * ds(min(128, in0_d2))"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [inputs.in1]
-shape = [1, 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["rows", 128]
-[scratch.phasebuf]
-shape = [3, 128]
 
 [abi]
 in0 = "CR2"
@@ -73,12 +65,6 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 spec = "CR8"
-slot = "CR9"
-window = "CR10"
-phasebuf = "CR11"
 limit = "CR12"
-bytes0 = "CR13"
-bytes1 = "CR14"
-empty_slot = "LR15"
 
 [cases.default]
