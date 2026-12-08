@@ -87,36 +87,37 @@ max = 224
 default = 28
 [derived]
 ib = "ceil(in0_d1 / 128)"
-filter_step = "2 + 2 * kh * kw * ib"
-filter_end = "out0_d1 * filter_step + 1"
-full = "ds(128)"
-input_hw = "in0_d2 * 65536 + in0_d3"
-kernel_hw = "kh * 65536 + kw"
-input_steps = "in0_d3 * ib * (stride * 65536 + 1)"
-output_ends = "(out0_d2 * stride - padding) * 65536 + out0_d3 * stride - padding"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-row_end = "min(128, in0_d1) - 1"
+blocks = "ceil(out0_d1 / 128)"
+panel = "32 * ceil(cin / 16)"
+row_delta = "ib * stride * (in0_d3 - out0_d3)"
+panel_tail = "panel + 65536 * (ceil(cin / 16) * 16 - (ib - 1) * 128)"
+kernel_last = "kw - 1 + 65536 * (kh - 1)"
+yend = "out0_d2 * stride - padding"
+xend = "out0_d3 * stride - padding"
+full = "ds(128) + 65536 * 65535"
+input_hw = "in0_d2 + 65536 * in0_d3"
+tail = "ds(out0_d1 - (blocks - 1) * 128)"
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["filter_end", 128]
+shape = ["1 + blocks * (2 + kh * kw * panel)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
+row_delta = "CR7"
+blocks = "CR8"
 input_hw = "CR9"
-kernel_hw = "CR10"
-input_steps = "CR11"
-output_ends = "CR12"
-filter_step = "CR13"
-filter_end = "CR14"
-row_end = "CR15"
+kernel_last = "CR10"
+panel_tail = "CR11"
+yend = "CR12"
+xend = "CR13"
+tail = "CR14"
+full = "CR15"
 [cases.default]

@@ -170,16 +170,14 @@ def fold(module, **params):
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     cout, cin, kh, kw = weight.shape
-    blocks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, blocks * 128, kh, kw))
-    padded[:, :cin] = weight
-    parts = []
-    for channel in range(cout):
-        b = weight.new_zeros((1, 128))
-        b[0, 0] = bias[channel]
-        parts.append(b)
-        parts.append(padded[channel].permute(1, 2, 0).reshape(-1, 128))
-    rows = torch.cat(parts)
+    blocks = (cout + 127) // 128
+    panel = (cin + 15) // 16 * 16
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    rows = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
+    rows[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - cout)).view(blocks, 128)
+    rows[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :cin] = padded.view(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1)
+    rows = rows.reshape(-1, 128)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
