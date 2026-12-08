@@ -9,9 +9,8 @@
 
 {% if direct %}
 {# Pad only vertically. Three horizontal taps consume each loaded row,
-     with both coefficient components resident in R0/R1. For unsigned e2
-     retain only the middle-left residual; every tap still uses its primary
-     coefficient. The last tap then uses its load slot for the next patch. #}
+      with both coefficient components resident in R0/R1. For unsigned e2,
+      keep the middle-left residual and the primary product at every tap. #}
 {% macro direct_taps(tag, count, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
