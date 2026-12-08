@@ -1,5 +1,5 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.identity }} CR0 identity_init ;;
-    SET LR3 CR0 ;;
+    SET LR3 CR0 ; BNE LR5 CR0 single_check ;;
 scaled_loop:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
@@ -26,6 +26,19 @@ group_next:
     SET LR2 CR0 ;;
 next:
     BLT.S LR1 {{ cr.rows }} scaled_loop ;;
+    HALT ;;
+single_check:
+    BEQ {{ cr.valid_full }} CR0 scaled_loop ;;
+    DEC LR1 1 ;;
+single_loop:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ cr.top }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    MULT.VE LR0 {{ cr.attention_base }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR4 single_loop ;;
+    BGE.S LR2 {{ cr.rows }} single_done ;;
+    SET LR1 LR2 ; BEQ CR0 CR0 scaled_loop ;;
+single_done:
     HALT ;;
 identity_init:
     LD.MULT R0 LR0 {{ cr.in0 }} ; DEC LR1 1 ; BEQ {{ cr.lastrow }} CR0 last ;;
