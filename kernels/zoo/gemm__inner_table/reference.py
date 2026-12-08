@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 384], [12288, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 257, 384], [98688, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 32, 1536], [49152, 1536, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 257, 1536], [394752, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 1536])}
+    return {"out0": _out(op1, [1, 257, 1536])}
 # ---- end of the frozen reference ----
 
 
@@ -64,13 +64,11 @@ def fold(module, **params):
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
     bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
     w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-    def split(x):
-        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 5)
-        high = (x / step).round() * step
-        return torch.stack((high, x - high), dim=1).reshape(-1, 128)
-    w = split(w)
-    b = split(bias.reshape(-1, 128))
+    b = bias.reshape(-1, 128)
+    _, e = torch.frexp(b.abs().amax(dim=1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(b), e - 7)
+    high = (b / step).round().clamp(-127, 127) * step
+    b = torch.stack((high, b - high), dim=1).reshape(-1, 128)
     lower = -1.96875 if k >= 384 else -3.96875
     guard = w.new_tensor([lower, 6.375, 2**26, 1.96875, 0.24609375])[:, None].expand(-1, 128)
     return {"w": w, "b": torch.cat((b, guard))}
