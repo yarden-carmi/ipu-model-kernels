@@ -58,8 +58,7 @@ floor_loop:
     SET LR11 LR12 ;;
     INC LR11 128 ;;
     SUB LR10 LR15 CR1 ; SET LR8 {{ cr.K }} ;;
-    SUB LR9 LR10 CR1 ;;
-    DEC LR8 1 ;;
+    SUB LR9 LR10 CR1 ; DEC LR8 1 ;;
 {% macro tile(tag,ds) %}
 {{ lut(cr.lut_exp2) }}
     SUB LR4 LR2 {{ cr.K }} ; SET LR5 CR0 ;;
