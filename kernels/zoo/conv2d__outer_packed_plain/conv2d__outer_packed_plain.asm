@@ -2,6 +2,12 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set pack = [1, 128 // in0_d2] | max %}
+{# The low-weight multiply consumes the old R0 while loading the next channel. #}
+{% macro channel(loop='') %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop %}; ADD LR12 LR12 {{ cr.channel_step }}{% endif %} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 {% if loop %}; LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR14 1 ; BLT.S LR14 {{ cr.channel_counts }}.H {{ loop }}{% endif %} ;;
+{% endmacro %}
 {% macro tap(y, x) %}
 {% set tag = y ~ '_' ~ x %}
     BLT.S LR11 CR0 skip_{{ tag }} ;;
@@ -14,16 +20,17 @@ remainder_{{ tag }}:
     BEQ LR10 CR0 channels_{{ tag }} ;;
     INC LR13 {{ in0_d2 }} ; DEC LR10 1 ; B remainder_{{ tag }} ;;
 channels_{{ tag }}:
-    SET LR14 CR0 ;;
+    LD.MULT R0 LR12 {{ cr.in0 }} ; SET LR14 CR0 ;;
+{% if in0_d1 > 1 %}
 channel_loop_{{ tag }}:
-    LD.MULT R0 LR12 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; INC LR14 1 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; BLT.S LR14 {{ cr.in0_d1 }} channel_loop_{{ tag }} ;;
+    {{ channel('channel_loop_' ~ tag) }}
+{% endif %}
+    {# Peel the final channel so the prefetch never crosses the input boundary. #}
+    {{ channel() }}
     B end_{{ tag }} ;;
 skip_{{ tag }}:
-    ADD LR5 LR5 {{ cr.in0_d1 }} ;;
-    ADD LR5 LR5 {{ cr.in0_d1 }} ;;
+    ADD LR5 LR5 {{ cr.channel_counts }}.L ;;
+    ADD LR5 LR5 {{ cr.channel_counts }}.L ;;
 end_{{ tag }}:
 {% if x + 1 < kw %}    INC LR11 1 ;;{% endif %}
 {% endmacro %}
