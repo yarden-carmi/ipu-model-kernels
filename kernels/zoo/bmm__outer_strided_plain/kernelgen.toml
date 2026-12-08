@@ -9,14 +9,14 @@ rows = [0, 2]
 kind = "heads"
 
 [layout.in1]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
 [view.in1]
 kind = "heads"
 
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
 
 [format.in0]
 format = "e2"
