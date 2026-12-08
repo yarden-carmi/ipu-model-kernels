@@ -49,13 +49,9 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    z = x0.double()
-    m, i = z.max(dim=-1, keepdim=True)
-    finite = torch.isfinite(m)
-    delta = z - torch.where(finite, m, 0.0)
-    omit = (torch.arange(z.size(-1), device=z.device) == i) | ~finite
-    s = delta.masked_fill(omit, -float('inf')).exp().sum(dim=-1, keepdim=True)
-    return torch.where(finite, m + s.log1p(), m).squeeze(-1).to(x0.dtype)
+    m = x0.amax(dim=-1, keepdim=True)
+    s = torch.where(torch.isfinite(m), m, torch.zeros_like(m))
+    return (x0 - s).exp().sum(dim=-1).log() + s.squeeze(-1)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
