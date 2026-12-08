@@ -93,33 +93,31 @@ max = 224
 default = 14
 
 [derived]
-fast = "0"
-ib = "ceil(in0_d1 / 128)"
-ob = "ceil(out0_d1 / 128)"
-wr = "1 + ob * (2 + kh * kw * in0_d1 * 2)"
-full = "ds(128) + fast * 65536 * 15 * cout"
-tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout"
-v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
-v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
-v11 = "fast * in0_d3 + (1 - fast) * kh"
-v12 = "fast * (cout - 2) + (1 - fast) * kw"
-v13 = "in0_d1 - 1"
-offsets = "20 * cout + 65536 * 23 * cout"
-top_middle = "2 * cout"
-top_right = "5 * cout"
-middle_left = "7 * cout"
-middle = "10 * cout"
+wide = "(stride - 1) * min(1, max(0, in0_d3 - 128))"
+ntaps = "cin * kh * kw"
+panel_size = "128 - wide * (128 % (2 * kw))"
+channel_step = "in0_d2 * ceil(in0_d3 / 128)"
+height = "in0_d2 + 65536 * ds(max(1, in0_d3 // 2 - 64))"
+channels = "cin + 65536 * (ds(min(64, in0_d3), 2) * (1 - min(1, max(0, in0_d3 - 63))) + ds(max(1, ceil(in0_d3 / 2) - 64)) * min(1, max(0, in0_d3 - 63)))"
+out_tiles = "out0_d2 * ceil(out0_d3 / 128)"
+weight_rows = "1 + cout * (2 + 2 * ceil(ntaps / panel_size))"
+full_taps = "ntaps // panel_size * panel_size * (1 + wide)"
+channel_and_taps = "channel_step + 65536 * ntaps"
+full = "ds(128) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows + 1", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = ["ceil(out0_d3 / 128) * kw", 128]
+range = [0, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["cout", "out_tiles", 128]
 [scratch.staged]
-shape = ["in0_d2 * in0_d3", 128]
+shape = ["2 * ntaps + 1", 128]
 
 [abi]
 in0 = "CR2"
@@ -128,17 +126,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
-v9 = "CR9"
-v10 = "CR10"
-v11 = "CR11"
-v12 = "CR12"
-v13 = "CR13"
-offsets = "CR14"
+channels = "CR8"
+height = "CR9"
+channel_and_taps = "CR10"
+out_tiles = "CR11"
+weight_rows = "CR12"
+full_taps = "CR13"
+masks = "CR14"
 staged = "CR15"
-top_middle = "LR9"
-top_right = "LR10"
-middle_left = "LR13"
-middle = "LR14"
 
 [cases.default]
