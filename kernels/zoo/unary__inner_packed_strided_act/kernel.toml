@@ -49,6 +49,9 @@ src_lo = "50462976"
 src_hi = "117835012"
 dst_lo = "100925952"
 dst_hi = "235670024"
+dst_odd_lo = "100925952 + 16843009"
+dst_odd_hi = "235670024 + 16843009"
+slot128 = "128"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -67,4 +70,7 @@ src_lo = "CR9"
 src_hi = "CR10"
 dst_lo = "CR11"
 dst_hi = "CR12"
+dst_odd_lo = "CR13"
+dst_odd_hi = "CR14"
+slot128 = "CR15"
 [cases.default]
