@@ -49,29 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 750, 384], [288000, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 512], [512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 750, 384], [288000, 384, 1], 0), 0.125)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 750, 384])}
+    return {"out0": _out(op0, [1, 1000])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each channel's broadcast bias followed by its scalar weights."""
+    """Pack the bias and transposed weights in 128-output tiles, two digits per row."""
     k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    scale = 0.125 if k == 384 and n == 384 else 1.0
-    w = source.detach().double() * scale
-    if w.shape != (n, k):
-        w = w.reshape(k, n).T
-    bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    b = bias.detach().double().reshape(n) * scale if params["bias"] and bias is not None else w.new_zeros(n)
-    blocks = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    peak = b.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = w.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = b / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((w.new_full((1, 128), scale), rows, w.new_zeros(1, 128))).float().contiguous()}
+    w = module.weight.detach().reshape(n, k).double()
+    b = module.bias.detach().reshape(n).double() if params["bias"] else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": rows.reshape(-1, 128).float()}

@@ -1,27 +1,76 @@
- SET LR0 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
- SET LR12 {{ cr.batch_count }} ; SET LR14 {{ cr.minusone }} ;;
- INC LR15 128 ; LD.MULT.CYCLIC LR0 {{ cr.w }} LR15 ;;
-batch:
- SET LR9 LR1 ; SET LR6 CR0 ;;
-channel:
- SET LR10 {{ cr.width }} ; SET LR11 CR0 ; SET LR7 LR6 ;;
- INC LR7 1 ;;
+{# Broadcast one input lane across a tile of output channels. #}
+{% macro load(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro mac(slot, scalar, first=false) %}
+MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
+{%- endmacro %}
+{% macro pair(scalar, first=false, more=false) %}
+    {{ mac('LR0', scalar, first) }} ; INC LR3 1{% if more %} ; {{ load('LR0') }} ; BLT.S LR3 LR7 lane{% endif %} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
+{% endmacro %}
+{% set aligned = k % 128 == 0 and in0_d1 % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ; SET LR12 {{ cr.width }} ;;
+{% if not aligned %}
+    SET LR11 CR0 ; SET LR15 CR0 ;;
+    DEC LR11 1 ;;
+{% endif %}
+    DEC LR12 1 ;;
+row:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
 tile:
- SET LR2 LR8 ; SET LR4 LR7 ;;
- LD.MULT R0 LR7 {{ cr.w }} ; ADD LR2 LR2 LR11 ; INC LR4 1 ;;
- SUB LR2 LR2 {{ cr.width }} ;;
- MULT.RC.VE LR15 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.w }} ; SET LR3 {{ cr.minusone }} ; SET LR13 {{ cr.k }} ;;
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
-dot:
- BEQ LR13 CR1 finaldot ;;
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ; INC LR3 1 ; DEC LR13 1 ; BNE LR3 {{ cr.lane_end }} dot ;;
- SET LR3 {{ cr.minusone }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ; B dot ;;
-finaldot:
- MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
-enddot:
- DEC LR10 1 ; BEQ LR10 CR1 lasttile ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; INC LR11 1 ; B tile ;;
-lasttile:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; ADD LR6 LR6 LR5 ; DEC LR9 1 ; BNE LR9 CR1 channel ;;
- ADD LR8 LR8 {{ cr.batch_stride }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
- HALT ;;
+{% if aligned %}
+    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+    DEC LR2 1 ; {{ load('LR0') }} ;;
+    {{ pair('CR1', first=true) }}
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
+    SET LR3 CR0 ; SET LR7 LR12 ; BNE LR9 CR0 prepare ;;
+    SET LR7 {{ cr.last }} ;;
+prepare:
+    {{ load('LR0') }} ; DEC LR3 1 ; BEQ LR7 CR0 last_lane ;;
+    DEC LR7 2 ;;
+lane:
+    {{ pair('LR3', more=true) }}
+last_lane:
+    {{ pair('LR3') }}
+    BNE LR9 CR0 chunk ;;
+{% else %}
+    {# Track the flattened view across stored-row padding. A tile starts
+       at the same physical input position as the preceding tile. #}
+    SET LR2 LR8 ; SET LR7 LR15 ; SET LR9 LR14 ;;
+    {{ load('LR0') }} ;;
+    {{ pair('CR1', first=true) }}
+    SET LR3 LR11 ;;
+scalar:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    {{ load('LR0') }} ; SET LR13 LR12 ; BNE LR7 {{ cr.block_last_row }} scalar_mac ;;
+    SET LR13 {{ cr.block_last_lane }} ;;
+scalar_mac:
+    {{ pair('LR3') }}
+    DEC LR9 1 ; BLT.S LR3 LR13 scalar_next ;;
+    INC LR2 1 ; INC LR7 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ; BLT.S {{ cr.block_last_row }} LR7 reset_block ;;
+    B scalar_next ;;
+reset_block:
+    SET LR7 CR0 ;;
+scalar_next:
+    BNE LR9 CR0 scalar ;;
+{% endif %}
+    DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+{% if aligned %}
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
+{% else %}
+    SET LR8 LR2 ; SET LR11 LR3 ; SET LR15 LR7 ;;
+    DEC LR10 1 ;;
+{% endif %}
+    BNE LR10 CR0 row ;;
+    HALT ;;
