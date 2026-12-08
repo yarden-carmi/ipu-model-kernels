@@ -4,15 +4,14 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 3
-rows = [0, 2, 1]
+rows = [1, 0, 2]
 [view.in0]
 kind = "whole"
 [layout.in1]
-# Match in0 so the add can stream aligned rows without lane rearrangement.
 lanes = 3
-rows = [0, 2, 1]
+rows = [1, 0, 2]
 [view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 2, 1]
+rows = [1, 0, 2]

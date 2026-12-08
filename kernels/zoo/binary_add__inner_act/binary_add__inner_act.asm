@@ -10,7 +10,7 @@ full:
     {{ row(cr.mask, 'BLT.S LR8 ' ~ cr.full_bound ~ ' full', 'LR8') }}
     {{ row(cr.tail_mask, 'BLT.S LR9 ' ~ cr.pixel_bound ~ ' pixel', 'LR9') }}
 {% else %}
-{% if out0_d0 * out0_d2 * out0_d1 * ((out0_d3 + 127) // 128) > 1 %}
+{% if out0_d1 * out0_d0 * out0_d2 * ((out0_d3 + 127) // 128) > 1 %}
 loop:
     {{ row(cr.store_mask, 'BLT.S LR5 ' ~ cr.loop_bound ~ ' loop') }}
 {% endif %}
