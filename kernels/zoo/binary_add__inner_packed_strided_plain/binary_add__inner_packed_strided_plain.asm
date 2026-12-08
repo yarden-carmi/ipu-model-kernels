@@ -36,10 +36,10 @@ gather_load:
 gather_compute:
 {% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ;;
-    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR11 LR7 fast_check_line ;;
+    ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check_line ;;
     {{ add_row('CR15') }}
 fast_check_line:
-    INC LR1 {{ step_rows }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
     BGE.S LR9 CR0 fast_prefetch ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 fast_prefetch:
