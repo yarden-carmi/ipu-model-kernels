@@ -14,9 +14,8 @@ pair_{{ label }}:
 {% macro dot(label) %}
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; SET LR4 LR2 ; SET LR6 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ;;
+    LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ; DEC LR4 1 {% if k >= 128 %}; INC LR6 {{ k // 128 }} {% endif %} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
-    DEC LR4 1 {% if k >= 128 %}; INC LR6 {{ k // 128 }} {% endif %};;
 {% if k >= 128 and k // 128 > 32 %}
 chunk_{{ label }}_full:
     {{ chunk(label ~ '_full', cr.pair_limit, 128, true) }}
