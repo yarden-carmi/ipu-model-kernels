@@ -1,53 +1,58 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e2", "e1"]
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
+choices = ["silu"]
+default = "silu"
 [params.bias]
 type = "bool"
 default = true
 [params.cin]
 type = "int"
 min = 1
-max = 640
-default = 80
+max = 512
+default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 640
-default = 384
+max = 512
+default = 128
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
-choices = [1]
-default = 1
+min = 1
+max = 256
+default = 28
 [params.w]
 type = "int"
 min = 1
-max = 8192
-default = 3000
+max = 256
+default = 28
 [params.kh]
 type = "int"
-choices = [1]
-default = 1
+min = 1
+max = 7
+default = 3
 [params.kw]
 type = "int"
-choices = [3, 5]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1, 2]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
 choices = [1, 2]
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -55,13 +60,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 640
-default = 80
+max = 512
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 8192
-default = 3000
+max = 256
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 28
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -69,49 +79,72 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 640
-default = 384
+max = 512
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 8196
-default = 3000
+max = 256
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 256
+default = 14
 
 [derived]
+fast = "0"
 ib = "ceil(in0_d1 / 128)"
+interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
+precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
 ob = "ceil(out0_d1 / 128)"
-tap_rows = "cin"
-block_rows = "2 + kw * tap_rows"
-weights_end = "ob * block_rows"
-ds_full = "ds(128)"
-ds_tail = "ds((out0_d1 - 1) % 128 + 1)"
+compact = "0"
+short = "176 * max(0, 1 - (groups - 1) * (groups - 1)) * max(0, 1 - (in0_d1 - 256) * (in0_d1 - 256)) * max(0, 1 - (out0_d1 - 128) * (out0_d1 - 128))"
+single = "max(0, 1 - (cin - 192) * (cin - 192)) * max(0, 1 - (in0_d3 - 32) * (in0_d3 - 32)) * max(0, 1 - (groups - 1) * (groups - 1))"
+wr = "1 + fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * ((1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact) - single * 16 - short)))"
+full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
+tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
+v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
+v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
+v11 = "fast * in0_d3 + (1 - fast) * kh"
+v12 = "fast * (cout - 2 + interleaved) + (1 - fast) * kw"
+v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
+offsets = "wr - 1"
+top_middle = "2 * cout * (1 + interleaved)"
+top_right = "5 * cout * (1 + interleaved)"
+middle_left = "7 * cout * (1 + interleaved)"
+middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ib", 128]
-range = [-2, 2]
+shape = ["in0_d2", "in0_d3", "ib", 128]
+range = [-1, 1]
 [inputs.weights]
-shape = ["weights_end + 1", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ob", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-weights = "CR4"
-lut = "CR5"
-qf_in0 = "CR6"
-qf_weights = "CR7"
-qf_out0 = "CR8"
-ds_full = "CR9"
-ds_tail = "CR10"
-in0_d2 = "CR11"
-out0_d2 = "CR12"
-block_rows = "CR13"
-tap_rows = "CR14"
-weights_end = "CR15"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+tail = "CR8"
+v9 = "CR9"
+v10 = "CR10"
+v11 = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+offsets = "CR14"
+lut = "CR15"
+top_middle = "LR9"
+top_right = "LR10"
+middle_left = "LR13"
+middle = "LR14"
 
 [cases.default]
