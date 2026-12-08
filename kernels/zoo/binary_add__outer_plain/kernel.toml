@@ -1,108 +1,96 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e3"]
+op = "binary_add"
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.inner]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 32768
+max = 16777216
+default = 12288
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 16384
+default = 384
 [params.in0_d2]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 512
-[params.in0_d3]
+min = 1
+max = 16384
+default = 32
+[params.in1_d0]
 type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 16384
+default = 32
 [params.out0_d2]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 512
-[params.out0_d3]
-type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
+min = 1
+max = 16384
+default = 384
 
 [derived]
-chunks = "in0_d2 / 128"
-rows = "in0_d0 * in0_d3 * in0_d1 * chunks"
-channel_stride = "in0_d3 * chunks"
-stride_adjust = "channel_stride - 1"
-batch_skip = "(in0_d1 - 1) * channel_stride"
-batches = "in0_d0"
-channels = "in0_d1"
-width = "in0_d3"
-operand_rows = "rows"
+fullgroups = "out0_d1 // 128"
+penultimate = "out0_d0 * out0_d2 * (out0_d1 // 128) - 2"
+lines = "out0_d0 * out0_d2 - 1"
+tail = "ds(((out0_d1 - 1) % 128) + 1)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "(in0_d1 + 127) // 128", "in0_d2", 128]
 range = [-2, 2]
-[inputs.operand]
-shape = ["operand_rows", 128]
+[inputs.in1]
+shape = ["in1_d0", "(in1_d1 + 127) // 128", "in1_d2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "(out0_d1 + 127) // 128", "out0_d2", 128]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-chunks = "CR8"
-channel_stride = "CR9"
-batch_skip = "CR10"
-batches = "CR11"
-channels = "CR12"
-width = "CR13"
-stride_adjust = "CR14"
+lines = "CR8"
+fullgroups = "CR10"
+tail = "CR11"
+penultimate = "CR12"
 
 [cases.default]
