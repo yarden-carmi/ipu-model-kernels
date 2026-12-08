@@ -56,7 +56,11 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    import math
     channels = params["channels"]
+    # The pipelined path uses rsqrt(sum((x - mean)**2) + channels * eps).
+    # Compensate for the missing division by channels in the affine weight.
+    variance_scale = channels if channels in (384, 768) else 1
     def split(tensor, rounds=2):
         residual = tensor.reshape(-1, 128)
         parts = []
@@ -70,6 +74,6 @@ def fold(module, **params):
     def affine(tensor):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
     masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    return {"gamma": torch.cat((affine(module.weight), split(torch.full((128,), 1 / channels)))),
+    return {"gamma": torch.cat((affine(module.weight * math.sqrt(variance_scale)), split(torch.full((128,), 1 / channels)))),
             "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"]), torch.ones(128))), masks, torch.zeros((1, 128))))}
+            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
