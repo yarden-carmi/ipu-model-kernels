@@ -56,26 +56,14 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).T.double() * scale
-        bias = module.op0_bias.detach().reshape(n).double() * scale
-    else:
-        raw = module.weight.detach()
-        weight = raw.reshape(n, k).T if raw.shape == (n, k) else raw.reshape(k, n)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    tiles = (n + 127) // 128
-    packed = weight.new_zeros((tiles, k + 1, 128), dtype=torch.float64)
-    for tile in range(tiles):
-        lo, hi = tile * 128, min((tile + 1) * 128, n)
-        packed[tile, 0, :hi-lo] = bias[lo:hi]
-        packed[tile, 1:, :hi-lo] = weight[:, lo:hi]
-    # Two weight components preserve accuracy for the single-row and short-dot paths.
-    if int(params['m']) == 1 or k < 4:
-        exp = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))[1]
-        high = torch.ldexp(torch.ldexp(packed, 4 - exp).round(), exp - 4)
-        split = torch.stack((high, packed - high), dim=2).reshape(-1, 128)
-    else:
-        split = packed.reshape(-1, 128)
-    return {"w": torch.cat((split, split.new_zeros((1, 128)))).float()}
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    def planes(rows):
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    result = {"w": planes(padded.reshape(n, -1, 128))}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
+    return result
