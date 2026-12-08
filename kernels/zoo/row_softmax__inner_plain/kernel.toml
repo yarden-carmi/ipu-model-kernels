@@ -49,7 +49,7 @@ K = "ceil(n / 128)"
 M = "rows * K"
 full = "base(probs) * 65536 + ds(128)"
 tail = "out0_d1 * ceil(out0_d2 / 128) * 65536 + ds(n - (K - 1) * 128)"
-out_tail = "344 * 65536 + ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
+out_tail = "328 * 65536 + ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
 row_group = "out0_d2 * K"
 scratch_qf = "328 * 65536 + 56"
 

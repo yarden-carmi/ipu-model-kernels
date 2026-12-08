@@ -100,9 +100,10 @@ max_ready:
 
 {# Average root quantization error by sampling scales across one octave. #}
 {% macro weights(ds,reduce=false,last=false) %}
-    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; SET LR5 LR3 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12 ; ADD LR5 LR3 {{ cr.K }} ;;
 {% for phase in range(8) %}
-    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12 ; ADD LR5 LR5 {{ cr.K }}{% elif reduce %}{% if last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% else %}{{ next_chunk('sum',last) }}{% endif %}{% else %} ; SET LR6 CR0{% endif %} ;;
+    MULT.RC.VS LR12 0 LR0 {{ ds }} {{ root }} ; {% if reduce %}AGG.SUM LR0 {{ ds }}{% else %}ACC.ADD{% if loop.first %}.FIRST{% endif %}{% endif %}{% if not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.roots }} LR12{% elif reduce %}{% if last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR0{% else %}{{ next_chunk('sum',last) }}{% endif %}{% else %} ; SET LR6 CR0{% endif %} ;;
+{% if not loop.last %}    ADD LR5 LR5 {{ cr.K }} ;;{% endif %}
 {% endfor %}
 {% endmacro %}
 {% call(ds,last) scan('sum','; MULT.VE LR0 CR0 0 LR0 ' ~ full ~ ' ' ~ q ~ ' ; ACC.ADD.FIRST') %}
@@ -163,7 +164,7 @@ max_ready:
 {{ label }}_last:
     {{ scatter(fmt) }} ; ADD LR4 LR4 {{ cr.K }} ;;
 {% endmacro %}
-{% macro emit(label,ds) %}
+{% macro emit(label,ds,small=false) %}
     SET LR11 LR4 ; ADD LR4 LR4 {{ cr.M }} ;;
 {{ gather(label ~ '_lo',probq) }}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ probq }} {{ cr.tmp }} LR0 ; SET LR4 LR11 ;;
@@ -171,34 +172,33 @@ max_ready:
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ probq }} ; ACC.ADD ; SET LR5 CR0 ; SET LR12 CR0 ;;
     INC LR5 12 ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR12 ;;
-    MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act == 'identity' else act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
+    MULT.RC.VE LR12 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act == 'identity' else act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3{% if small %} ; SET LR6 {{ cr.tail }}.H{% endif %} ;;
+{% if not small %}    INC LR3 1 ;;{% endif %}
 {% endmacro %}
     SET LR7 {{ cr.full }}.H ;;
     SET LR2 LR7 ; SET LR3 CR0 ; ADD LR1 LR7 {{ cr.M }} ;;
-    SET LR6 {{ cr.tail }}.H ;;
-    BNE LR6 CR1 transpose_batch ;;
     SET LR6 CR0 ;;
     INC LR6 128 ;;
     SET LR8 LR6 ; BLT.S LR6 LR14 transpose_batch ;;
-    SET LR10 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
-transpose_simple:
+    SET LR10 CR0 ; SET LR9 CR0 ; SET LR7 CR0 ;;
+transpose_small:
     ADD LR4 LR2 LR7 ; SET LR6 LR14 ;;
-{{ emit('simple_gather',cr.out_tail ~ '.L') }}
-    INC LR10 1 ; INC LR9 1 ;;
-    BLT.S LR9 LR15 transpose_simple_check ;;
-    SET LR8 LR14 ;;
-transpose_simple_advance:
-    ADD LR2 LR2 {{ cr.K }} ; DEC LR8 1 ; BNE LR8 CR1 transpose_simple_advance ;;
-    BLT.S LR2 LR1 transpose_simple_reset ;;
-    HALT ;;
-transpose_simple_reset:
-    SET LR10 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
+{{ emit('small_gather',cr.out_tail ~ '.L',true) }}
+    ADD LR3 LR3 LR6 ; INC LR10 1 ; INC LR9 1 ;;
+    BEQ LR9 LR15 small_batch ;;
+    BLT.S LR10 LR8 transpose_small ;;
+    SET LR10 CR0 ; INC LR7 1 ; B transpose_small ;;
+small_batch:
+    SET LR8 LR15 ;;
+small_rewind:
+    SUB LR3 LR3 LR6 ; DEC LR8 1 ; BNE LR8 CR1 small_rewind ;;
+    INC LR3 1 ; SET LR8 LR14 ;;
+small_advance:
+    ADD LR2 LR2 {{ cr.K }} ; DEC LR8 1 ; BNE LR8 CR1 small_advance ;;
+    SET LR10 CR0 ; SET LR9 CR0 ; SET LR7 CR0 ;;
     SET LR8 CR0 ;;
-    INC LR8 128 ; B transpose_simple ;;
-transpose_simple_check:
-    BLT.S LR10 LR8 transpose_simple ;;
-    SET LR10 CR0 ; INC LR7 1 ; B transpose_simple ;;
+    INC LR8 128 ; BLT.S LR2 LR1 transpose_small ;;
+    HALT ;;
 transpose_batch:
     SET LR10 CR0 ; SET LR9 CR0 ; SET LR7 CR0 ;;
 transpose_column:
@@ -213,8 +213,7 @@ transpose_tail:
     SET LR6 LR8 ;;
 {{ emit('tail_gather',cr.out_tail ~ '.L') }}
     SET LR6 {{ cr.tail }}.H ;;
-    ADD LR3 LR3 LR6 ;;
-    SET LR8 LR14 ;;
+    ADD LR3 LR3 LR6 ; SET LR8 LR14 ;;
 subtract_tiles:
     DEC LR3 1 ; DEC LR8 128 ;;
     BLT.S CR0 LR8 subtract_tiles ;;
