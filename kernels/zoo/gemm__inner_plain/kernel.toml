@@ -16,6 +16,7 @@ out0_d2 = {type = "int", min = 1, max = 65536, default = 768}
 
 [derived]
 chunks = "ceil(in0_d2 / 128)"
+pair_stride = "chunks - 1"
 wstep = "2 * chunks"
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
@@ -40,6 +41,7 @@ qf_out0 = "CR7"
 full = "CR8"
 tail = "CR9"
 chunks = "CR10"
+pair_stride = "CR11"
 wstep = "CR12"
 out0_d0 = "CR13"
 out0_d1 = "CR14"
