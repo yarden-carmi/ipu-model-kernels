@@ -43,11 +43,42 @@
 {{ imm('LR8',n // 2) }}
 {% endif %}
 s{{ stage }}:
+{% if stage == 1 and n < 128 and n % 2 == 0 and n // 2 <= 32 %}
+{% for iteration in range(n // 2) %}
+{% for odd in [false,true] %}
+{% for hi in [false,true] %}
+    MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1{% endif %}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% endfor %}
+{% elif stage == 2 and n == 50 %}
+{% for group in range(2) %}
+    SET LR8 CR0 ; SET LR11 CR1 ;;
+    INC LR8 13 ;;
+s2_active_{{ group }}:
+{% for odd in [false,true] %}
+{% for hi in [false,true] %}
+    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR8 s2_active_{{ group }}{% endif %}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
+    INC LR8 19 ; SET LR11 CR1 ;;
+s2_zero_{{ group }}:
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
+    ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 1 ; BLT.S LR11 LR8 s2_zero_{{ group }} ;;
+{% if group == 0 %}
+    INC LR4 36 ;;
+    LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
+    LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
+{% endif %}
+{% endfor %}
+{% else %}
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
     {% if stage == 1 %}MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }}{% else %}MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }}{% endif %} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE {{ act if direct else 'identity' }} {{ f }} {{ qo if direct else w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; {{ 'ADD' if direct else 'INC' }} {{ 'LR10' if odd else 'LR9' }} {{ ('LR10' if odd else 'LR9') ~ ' ' ~ cr.out_k if direct else '1' }}{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 {{ 'LR8' if stage == 1 and n < 128 and n % 2 == 0 else 'LR2' }} s{{ stage }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% endfor %}
+{% endif %}
 {% if stage == 1 and n < 128 and n % 2 == 0 %}
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ;;
 s1_zero:
