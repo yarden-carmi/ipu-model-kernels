@@ -47,17 +47,18 @@ default = 256
 [derived]
 K = "ceil(n / 128)"
 M = "rows * K"
-full = "base(probs) * 65536 + ds(128)"
-tail = "out0_d1 * ceil(out0_d2 / 128) * 65536 + ds(n - (K - 1) * 128)"
-out_tail = "344 * 65536 + ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
+full = "base(aligned) * 65536 + ds(128)"
+tail = "(n - (K - 1) * 128) * 65536 + ds(n - (K - 1) * 128)"
+out_tail = "50462976"
 row_group = "out0_d2 * K"
 scratch_qf = "328 * 65536 + 72"
+packed_rows = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
@@ -66,8 +67,8 @@ shape = [5, 128]
 shape = ["13 + K", 128]
 [scratch.roots]
 shape = [8, "K", 128]
-[scratch.probs]
-shape = [2, "M", 128]
+[scratch.aligned]
+shape = ["2 * M", 128]
 
 [abi]
 in0 = "CR2"
@@ -84,7 +85,7 @@ lut_reciprocal = "CR12"
 out_tail = "CR13"
 tail = "CR14"
 full = "CR15"
-out0_d2 = "LR14"
-n = "LR15"
+in0_d2 = "LR14"
+packed_rows = "LR15"
 
 [cases.default]
