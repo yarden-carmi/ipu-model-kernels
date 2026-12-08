@@ -17,9 +17,13 @@ pair_{{ label }}:
     LD.MULT.CYCLIC LR11 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
     DEC LR4 1 {% if k >= 128 %}; INC LR6 {{ k // 128 }} {% endif %};;
-{% if k >= 128 %}
+{% if k >= 128 and k // 128 > 32 %}
 chunk_{{ label }}_full:
     {{ chunk(label ~ '_full', cr.pair_limit, 128, true) }}
+{% elif k >= 128 %}
+{% for c in range(k // 128) %}
+    {{ chunk(label ~ '_full_' ~ c, cr.pair_limit, 128, false) }}
+{% endfor %}
 {% endif %}
 {% if k % 128 %}
 {% if k % 128 > 1 %}
