@@ -3,6 +3,8 @@
 {% set ib = (in0_d1 + 127) // 128 %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
+{# Preserve the high/low coefficient paths for the general convolution: a
+   single quantized weight row is not accurate enough for every input format. #}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
 {% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
