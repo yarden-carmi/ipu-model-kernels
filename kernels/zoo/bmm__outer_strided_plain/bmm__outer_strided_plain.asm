@@ -14,11 +14,10 @@ reduce:
     LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.atiles }} ; BEQ LR11 CR1 final_product ;;
     MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in0 }} ; ADD LR10 LR10 {{ cr.btiles }} ; DEC LR11 1 ; B reduce ;;
 final_product:
-    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B store ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR8 1 ; B full_check ;;
 single:
-    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-store:
-    INC LR8 1 ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR8 1 ;;
+full_check:
     BLT.S LR8 {{ cr.btiles }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     INC LR4 1 ; INC LR6 1 ;;
