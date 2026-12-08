@@ -32,17 +32,19 @@ min = 1
 default = 192
 
 [derived]
-rows = "in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)"
-outrows = "out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)"
+rows = "ceil(in0_d2 * ceil(in0_d1 / 64) * in0_d0 * 64 / 128)"
+outrows = "ceil(out0_d2 * ceil(out0_d1 / 64) * out0_d0 * 64 / 128)"
 last = "rows - 1"
+minus_one = "-1"
 full = "ds(128)"
-groups = "ceil(in0_d1 / 64)"
+copy_tail = "ds(min(128, in0_d0 * in0_d1))"
+groups = "ceil(in0_d1 / 4)"
 group_last = "groups - 1"
-regular_last = "ceil(in0_d0 * 64 / 128) - 1"
-final_last = "ceil(in0_d0 * ((in0_d1 - 1) % 64 + 1) / 128) - 1"
-regular_tail = "ds((in0_d0 * 64 - 1) % 128 + 1)"
-final_tail = "ds((in0_d0 * ((in0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
-outer_last = "in0_d2 - 1"
+regular_last = "ceil(in0_d2 * 4 / 128) - 1"
+final_last = "ceil(in0_d2 * 4 / 128) - 1"
+regular_tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
+final_tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
+outer_last = "in0_d0 - 1"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -62,5 +64,7 @@ final_last = "CR12"
 regular_tail = "CR13"
 final_tail = "CR14"
 outer_last = "CR15"
+minus_one = "LR1"
+copy_tail = "CR6"
 
 [cases.default]
