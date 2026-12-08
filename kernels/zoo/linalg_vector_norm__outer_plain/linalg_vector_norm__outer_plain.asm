@@ -4,9 +4,6 @@ LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;
 INC LR0 1 ;;
 {% endfor %}
 SET LR2 CR0 ; SET LR4 CR0 ; SET LR0 CR0 ;;
-SET LR7 CR0 ;;
-row:
-SET LR5 CR0 ;;
 site:
 SET LR3 CR0 ;;
 chunk:
@@ -91,21 +88,7 @@ LD.MULT R0 LR0 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; ACC.ADD ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; ACC.ADD ;;
-SET LR6 LR5 ;;
-INC LR6 8 ;;
-ACTIVATE.QUANTIZE identity {{ cr.one }}.L {{ cr.full }}.H {{ cr.tmp }} LR6 ;;
-INC LR5 1 ;;
-BLT.S LR5 {{ cr.width }} site ;;
-SET LR5 CR0 ;;
-pack:
-SET LR6 LR5 ;;
-INC LR6 8 ;;
-LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ;;
-INC LR5 1 ;;
-BLT.S LR5 {{ cr.width }} pack ;;
-ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+ACTIVATE.QUANTIZE identity {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 INC LR4 1 ;;
-ADD LR7 LR7 {{ cr.width }} ;;
-BLT.S LR7 {{ cr.sites }} row ;;
+BLT.S LR4 {{ cr.sites }} site ;;
 HALT ;;
