@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [2, 2])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 28, 28], [50176, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 28, 28])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -67,9 +67,16 @@ def fold(module, **params):
     padded = weight.new_zeros((cout, blocks * 128, kh, kw))
     padded[:, :cin] = weight
     rows = weight.new_zeros((cout, 1 + kh * kw * blocks, 128))
-    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(0, 3, 4, 1, 2).reshape(cout, kh * kw * blocks, 128)
+    rows[:, 1:] = padded.reshape(cout, blocks, 128, kh, kw).permute(
+        0, 3, 4, 1, 2
+    ).reshape(cout, kh * kw * blocks, 128)
     rows[:, 0] = (module.op1_bias.to(torch.float64) - module.op1_running_mean.to(torch.float64) * scale)[:, None]
     maximum = rows.abs().amax(dim=-1, keepdim=True)
     step = torch.where(maximum > 0, torch.pow(2.0, torch.floor(torch.log2(maximum.clamp_min(1e-300))) - 1), 1.0)
     high = torch.round(rows / step) * step
-    return {"weights": torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)}
+    low = rows - high
+    if kh == kw == 1 and cin <= 64:
+        # Keep both bias digits, but encode each narrow tap in one NX8 row.
+        high[:, 1:] = rows[:, 1:]
+        low[:, 1:] = 0
+    return {"weights": torch.stack((high, low), dim=2).reshape(cout, -1, 128)}
