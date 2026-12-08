@@ -9,7 +9,8 @@
    plane is contiguous until its trailing pack padding. #}
 {% if in0_d0 == 1 and in0_d1 == 1500 and in0_d2 == 192 and out0_d0 == 1 and out0_d1 == 750 and out0_d2 == 384 %}
     SET LR7 CR0 ;;
-    INC LR7 127 ;;
+    INC LR7 126 ;;
+    INC LR7 1 ;;
 {% for i in range(24) %}
     ADD LR7 LR7 LR7 ;;
 {% endfor %}
