@@ -64,7 +64,7 @@ default = 48
 [derived]
 blocks = "ceil(in0_d1 / 128)"
 in_rows = "in0_d0 * in0_d2 * blocks"
-out_rows = "out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 feature_count = "out0_d3"
 batch_stride = "in0_d2 * blocks"
 batch_gap = "batch_stride"
@@ -77,7 +77,7 @@ sqrt4 = "(sqrt3 + out0_d3 * 65536 // sqrt3) // 2"
 sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
 sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
 coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
-tail = "ds((out0_d1 * feature_count - 1) % 128 + 1)"
+tail = "ds(feature_count)"
 tile_rows = "out0_d1 * ceil(feature_count / 16)"
 # Little-endian byte lists for ACC.RESHAPE: [0..7] and [0,16,..112].
 indices_lo = "50462976"
