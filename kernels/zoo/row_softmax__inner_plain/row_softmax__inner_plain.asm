@@ -63,7 +63,7 @@ count_{{ slot }}:
 {{ caller(tail, true) }}
 {% endmacro %}
 {% macro maximum(ds,first) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ ds }}{% if ds == full %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% if not first %} ; INC LR3 1 ; BLT.S LR3 LR7 max_full{% endif %}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ ds }}{% if ds == full %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% if first %} ; SET LR3 CR1{% else %} ; INC LR3 1 ; BLT.S LR3 LR7 max_full{% endif %}{% endif %} ;;
 {% endmacro %}
 
 row:
@@ -74,7 +74,6 @@ row:
 {{ clear() }}
     SET LR4 LR2 ; SET LR1 CR1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR8 CR0 max_single ;;
 {{ maximum(full,true) }}
-    SET LR3 CR1 ;;
     BEQ LR3 LR8 max_tail ;;
 max_full:
 {{ maximum(full,false) }}
