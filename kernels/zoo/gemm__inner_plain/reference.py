@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 59, 384], [22656, 384, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 59, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 32, 768], [24576, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [32, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [32, 2304], [2304, 1], 0), [1, 32, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 32, 2304])}
 # ---- end of the frozen reference ----
 
 
@@ -64,6 +66,9 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    blocks = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    seed = b[:, None, None].expand(n, 1, 128)
-    return {"w": torch.cat((seed, blocks), dim=1).reshape(-1, 128).float().contiguous()}
+    tiles = (n + 127) // 128
+    packed = w.new_zeros((tiles * (k + 1) + 1, 128))
+    for tile in range(tiles):
+        lo, hi = tile * 128, min((tile + 1) * 128, n)
+        packed[tile * (k + 1):(tile + 1) * (k + 1), :hi - lo] = torch.cat((b[None, lo:hi], w[lo:hi].T), dim=0)
+    return {"w": packed.float().contiguous()}
