@@ -5,7 +5,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 2
 rows = [0, 1]
-pack = 1024
+pack = 256
 [view.in0]
 kind = "other"
 
@@ -18,4 +18,3 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-pack = 256

@@ -68,13 +68,13 @@ default = 384
 
 [derived]
 source_plane = "in0_d1 * in0_d2"
-source_plane_rows = "((in0_d1 + 1023) // 1024) * ((in0_d2 * 1024 + 127) // 128)"
+source_plane_rows = "((in0_d1 + 255) // 256) * ((in0_d2 * 256 + 127) // 128)"
 source_step = "out0_d0 * out0_d1"
 step_rows = "source_step // 128"
 step_lane = "(source_step % 128) * 16777216"
 lane_unit = "16777216"
 lane_wrap = "-2147483648"
-out_plane_rows = "((out0_d1 + 255) // 256) * ((out0_d2 * 256 + 127) // 128)"
+out_plane_rows = "out0_d1 * ((out0_d2 + 127) // 128)"
 pad_rows = "out_plane_rows - ((out0_d1 * out0_d2 + 127) // 128)"
 tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
 zero_mask = "ds(0)"

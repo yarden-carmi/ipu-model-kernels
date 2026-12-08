@@ -39,8 +39,8 @@ gather_compute:
     ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
     {{ add_row('CR15') }}
 fast_check:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-    BGE.S LR9 CR0 gather_compute ;;
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BGE.S LR9 CR0 gather_compute ;;
     ADD LR9 LR9 LR8 ; INC LR1 1 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% else %}
