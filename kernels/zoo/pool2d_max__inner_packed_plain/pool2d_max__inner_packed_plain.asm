@@ -5,19 +5,28 @@
 {% macro load(slot) -%}
 LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR{{ slot }} ; INC LR0 1
 {%- endmacro %}
-{% macro taps(slot, first, center_tail='', left_tail='', right_tail='') %}
-    {% set left, right = {3: (4, 5), 8: (6, 7), 10: (11, 14)}[slot] %}
-    MULT.RC.VE LR{{ slot }} CR1 0 LR8 {{ full }} {{ q }} ; ACC.MAX{{ '.FIRST' if first else '' }} {{ center_tail }} ;;
-    MULT.RC.VE LR{{ left }} CR1 0 LR9 {{ full }} {{ q }} ; ACC.MAX {{ left_tail }} ;;
-    MULT.RC.VE LR{{ right }} CR1 0 LR8 {{ full }} {{ q }} ; ACC.MAX {{ right_tail }} ;;
+{% macro tap(slot, first, tail='', mask=8) %}
+    MULT.RC.VE LR{{ slot }} CR1 0 LR{{ mask }} {{ full }} {{ q }} ; ACC.MAX{{ '.FIRST' if first else '' }} {{ tail }} ;;
 {% endmacro %}
-{% macro save() -%}
-; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ q }} {{ cr.pooled }} LR2
+{% macro store_pooled(row) -%}
+; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ q }} {{ cr.pooled }} LR{{ row }}
 {%- endmacro %}
+{% macro horizontal(tail='') %}
+    {{ tap(15, true, '; SET LR4 LR14') }}
+    {{ tap(6, false, mask=9) }}
+    {{ tap(7, false, store_pooled(4) ~ ' ; INC LR14 1' ~ tail) }}
+{% endmacro %}
 {% macro window(previous, odd, tail='') %}
-    {{ taps(previous, true, '; ' ~ load(3), '; ' ~ load(odd), '; INC LR2 1') }}
-    {{ taps(3, false) }}
-    {{ taps(odd, false, right_tail=save() ~ tail) }}
+    {# Keep the overlapping odd input row and fetch the previous vertical
+       result while committing the current one to a different scratch row. #}
+    {% if previous is not none %}
+    {{ tap(previous, true, '; ' ~ load(3)) }}
+    {% endif %}
+    {{ tap(3, previous is none, '; ' ~ load(odd) ~ (' ; INC LR2 1' if previous is not none else '')) }}
+    {{ tap(odd, false, store_pooled(2) ~ (' ; LD.MULT.CYCLIC LR14 ' ~ cr.pooled ~ ' LR15' if previous is not none else '')) }}
+    {% if previous is not none %}
+    {{ horizontal(tail) }}
+    {% endif %}
 {% endmacro %}
 {% macro put_tile(count, last_tile) %}
     {% for j in range(count) %}
@@ -65,15 +74,14 @@ LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR{{ slot }} ; INC LR0 1
     DEC LR12 1 ;;
 channel:
     {# Slot 128 holds each even row; slots 0 and 256 alternate odd rows. #}
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    INC LR3 128 ; INC LR4 127 ; INC LR5 129 ;;
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+    INC LR3 128 ;;
+    ADD LR10 LR3 LR3 ;;
+    ADD LR15 LR10 LR3 ;;
+    SET LR6 LR15 ; SET LR7 LR15 ;;
     DEC LR6 1 ; INC LR7 1 ;;
-    ADD LR10 LR3 LR3 ; ADD LR11 LR3 LR4 ; ADD LR14 LR3 LR5 ;;
     {{ load(3) }} ;;
-    {{ taps(3, true, '; ' ~ load(8)) }}
-    {# Slot 0 center is LR8; its adjacent indices are LR6 and LR7. #}
-    {{ taps(8, false, right_tail=save()) }}
+    {{ window(none, 8) }}
     {% if ht >= 3 %}
 pool_pair:
     {{ window(8, 10) }}
@@ -83,8 +91,9 @@ pool_pair:
     {% if ht % 2 == 0 %}
     {{ window(8, 10) }}
     {% endif %}
+    LD.MULT.CYCLIC LR14 {{ cr.pooled }} LR15 ;;
+    {{ horizontal(' ; SET LR11 CR0') }}
 
-    SET LR11 CR0 ;;
 x_group:
     {{ transpose(8) }}
     INC LR11 16 ;;
