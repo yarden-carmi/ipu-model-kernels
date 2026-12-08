@@ -64,5 +64,7 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1).reshape(-1, 128).float().contiguous()}
+    w = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128))
+    b = torch.nn.functional.pad(b, (0, (-n) % 128))
+    rows = torch.cat((b[:, None], w), dim=1).reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    return {"w": torch.cat((rows, w.new_zeros(1, 128))).float().contiguous()}
