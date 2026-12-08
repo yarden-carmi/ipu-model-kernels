@@ -49,8 +49,7 @@ pixel:
 tile:
     {{ dot('value') }}
 {% if k >= 384 %}
-    # Preserve the sum as an expansion of quantized residuals while the
-    # accumulator is reused to classify the far negative GELU tail.
+    # Preserve the accumulator as quantized residuals while classifying the tail.
     SET LR8 LR13 ; SET LR14 CR0 ;;
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.guard }} LR14 ; INC LR8 1 ;;
 {% for i in range(3) %}
