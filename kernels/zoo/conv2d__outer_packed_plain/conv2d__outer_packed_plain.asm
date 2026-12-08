@@ -38,9 +38,14 @@ token_pixel:
  {% if prefix %}BEQ LR4 CR0 token_next ;;
  {% endif %}
  BGE.S LR4 {{ cr.yend }} token_next ;;
- {% if pack > 1 %}
- SET LR8 LR12 ; SET LR7 LR6 ;;
- {% for y in range(kh) %}{{ dot_loads(true) }}{% endfor %}
+  {% if pack > 1 %}
+  SET LR8 LR12 ; SET LR7 LR6 ;;
+  LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
+  {% for y in range(kh) %}
+  LD.MULT R0 LR8 {{ cr.weights }} {% if not loop.last %}; ADD LR7 LR7 {{ cr.row_delta }}{% endif %} ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR3 {{ full }} ; LD.MULT R0 LR8 {{ cr.weights }} ; INC LR8 1 ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR3 {{ full }} ; INC LR8 1 {% if not loop.last %}; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0{% endif %} ;;
+  {% endfor %}
  {% else %}
  SET LR8 LR12 ; SET LR10 CR0 ; SET LR11 LR6 ;;
 token_ky:

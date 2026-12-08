@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 512, 864], [1327104, 442368, 864, 1], 0), module.op0_weight, module.op0_bias, [16, 16])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, module.op0_bias, [14, 14])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 1728, 192], [331776, 1, 1728], 0), module.op1_detection_tokens], 1)
+    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 256, 192], [49152, 1, 256], 0)], 1)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1829, 192])}
+    return {"out0": _out(op1, [1, 257, 192])}
 # ---- end of the frozen reference ----
 
 
