@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "gelu", "gelu_tanh", "quick_gelu"]
+choices = ["silu", "gelu", "gelu_tanh", "quick_gelu", "sigmoid"]
 default = "gelu"
 [params.bias]
 type = "bool"
@@ -55,32 +55,33 @@ max = 16384
 default = 1536
 [derived]
 pitch = "ceil(in0_d2 / 128)"
+small = "max(0, 1 - (n - 1) // 4)"
+pack = "1 + 31 * small"
+batch = "in0_d0"
+rows = "in0_d1"
+packed_tail = "ds(((in0_d1 - 1) % pack + 1) * min(n, 4))"
+pair_limit = "126 * (1 - small) + ds(1) * small"
 tiles = "ceil(n / 128)"
 pixels = "in0_d0 * in0_d1"
-batch_step = "in0_d2 * pitch - pitch + 1"
-d0 = "in0_d0"
-rows = "in0_d1"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-lane_last = "128"
-pair_limit = "126"
+tail = "ds(((n * pack) - 1) % 128 + 1)"
 tiles_offset = "2 * tiles"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["pixels * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["2 * tiles * k", 128]
+shape = ["2 * tiles * k * (1 - small) + 4 * n * pitch * small", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["2 * tiles + 5", 128]
+shape = ["2 * tiles + 5 + 2 * small", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / pack) * ceil(out0_d2 * pack / 128)", 128]
 [scratch.guard]
-shape = [1, 128]
+shape = [2, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -91,13 +92,13 @@ qf_out0 = "CR7"
 pitch = "CR8"
 tiles = "CR9"
 guard = "CR10"
+pair_limit = "CR11"
 full = "CR12"
 tail = "CR13"
+packed_tail = "CR14"
 b = "CR15"
 tiles_offset = "LR13"
-lane_last = "LR9"
-pair_limit = "CR11"
-d0 = "LR8"
-rows = "CR14"
 pixels = "LR12"
+batch = "LR9"
+rows = "LR7"
 [cases.default]
