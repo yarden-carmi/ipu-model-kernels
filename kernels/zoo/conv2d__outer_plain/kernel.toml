@@ -23,7 +23,7 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 126
+max = 128
 default = 16
 [params.w]
 type = "int"
@@ -48,7 +48,7 @@ default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 8
+max = 32
 default = 2
 [params.in0_d0]
 type = "int"
@@ -63,7 +63,7 @@ default = 384
 [params.in0_d2]
 type = "int"
 min = 1
-max = 126
+max = 128
 default = 16
 [params.in0_d3]
 type = "int"
@@ -88,7 +88,7 @@ default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 514
+max = 130
 default = 8
 
 [derived]
@@ -102,7 +102,7 @@ ystep = "stride * in0_d3 * blocks"
 packed_lanes = "out0_d2 * pack"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["out0_d1", "2 * (1 + kh * kw * blocks)", 128]
