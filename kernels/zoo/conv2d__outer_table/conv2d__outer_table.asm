@@ -17,7 +17,7 @@
     SET LR11 CR0 ;;
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = rank3 and groups == 1 and not depthwise %}
+{% set compact = false %}
 {% set same = hybrid and stride == 1 and out0_d3 == in0_d3 and out0_d2 == in0_d2 and in0_d2 == in0_d3 %}
 {% set tail_single = 2 %}
 {% macro tap_rows(ky) %}{{ 128 - tail_single + cout * (1 + (ky == kh // 2)) }}{% endmacro %}
@@ -262,10 +262,14 @@ out_x:
     SET LR7 LR3 ; SET LR9 LR4 ;;
 {% for kx in range(kw) %}
      {% set residual = hybrid and ky == kh // 2 %}
-     {% if (not hybrid and ky < padding_y) or (hybrid and loop.first and ky < padding) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
-     {% if (not hybrid and (out0_d2 - 1) * stride + ky - padding_y >= in0_d2) or (hybrid and loop.first and (out0_d2 - 1) * stride + ky - padding >= in0_d2) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
-     {% if kx < padding %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
-     {% if (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
+     {% set top_edge = ky < padding_y %}
+     {% set bottom_edge = (out0_d2 - 1) * stride + ky - padding_y >= in0_d2 %}
+     {% set left_edge = kx < padding %}
+     {% set right_edge = (out0_d3 - 1) * stride + kx - padding >= in0_d3 %}
+     {% if top_edge and (not hybrid or loop.first) %}BLT.S LR6 CR0 {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if bottom_edge and (not hybrid or loop.first) %}BGE.S LR6 {{ cr.v9 }} {{ 'skip_row_' ~ b ~ '_' ~ ky if hybrid else 'skip_' ~ b ~ '_' ~ ky ~ '_' ~ kx }} ;;{% endif %}
+     {% if left_edge %}BLT.S LR7 CR0 skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
+     {% if right_edge %}BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{ky}}_{{kx}} ;;{% endif %}
 {% if depthwise %}
     {{ offset('LR9', b) }}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
@@ -287,8 +291,12 @@ dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
      SET LR11 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR11 {{ full }} ; LD.MULT R0 LR5 {{ cr.weights }} ; BLT.S LR8 {{ cr.v11 }} dot_{{b}}_{{ky}}_{{kx}}_{{c}} ;;
 {% else %}
      LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if not hybrid and c > 0 and in0_d1 - c * 128 < 128 %}
-     SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
+{% if not hybrid %}
+     {% set lanes = [128, in0_d1 - c * 128] | min %}
+     {# The pipelined loop processes two weight rows for each input lane.
+        Keep the terminal lane out of the back edge: the branch sees the
+        pre-INC counter. Its final load can legally read the guard row. #}
+     {% set bound = cr.v12 if lanes < 128 else cr.v13 %}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
  ic_{{b}}_{{ky}}_{{kx}}_{{c}}:
@@ -299,10 +307,8 @@ dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
       {{ advance_channel('LR13', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
  tail_{{b}}_{{ky}}_{{kx}}:
       {{ advance_channel(cr.v12, 'tail_' ~ b ~ '_' ~ ky ~ '_' ~ kx) }}
- {% elif c > 0 and in0_d1 - c * 128 < 128 %}
-     {{ advance_channel('LR15', 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
-{% else %}
-    {{ advance_channel(cr.v13, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
+  {% else %}
+     {{ advance_channel(bound, 'ic_' ~ b ~ '_' ~ ky ~ '_' ~ kx ~ '_' ~ c) }}
  {% endif %}
 {% endif %}
 {% if not loop.last and not hybrid %}
@@ -311,7 +317,7 @@ dot_{{b}}_{{ky}}_{{kx}}_{{c}}:
 {% endfor %}
     {% if not hybrid %}{{ offset('LR9', 1 - ib) }}{% endif %}
 {% endif %}
-    {% if not hybrid %}B tap_end_{{b}}_{{ky}}_{{kx}} ;;
+     {% if not hybrid and (top_edge or bottom_edge or left_edge or right_edge) %}B tap_end_{{b}}_{{ky}}_{{kx}} ;;
 skip_{{b}}_{{ky}}_{{kx}}:
        {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
     {% endif %}
