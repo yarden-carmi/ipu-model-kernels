@@ -1,16 +1,10 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +18,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,45 +28,69 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 144
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
 default = 32
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 32
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 4
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 144
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
-
+default = 144
 [derived]
-rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
-penultimate = "rows - 2"
-active = "ds(min(out0_d2, 128))"
-tail = "ds(((out0_d2 - 1) % 128) + 1)"
-full_chunks = "(out0_d2 - 1) // 128 - 1"
-last_row = "rows - 1"
-
+rows = "out0_d0 * ceil(out0_d1 / 1024) * out0_d2 * 8"
+full_groups = "(out0_d1 - out0_d1 % 1024) / 1024"
+full_words = "1024 * out0_d2"
+tail_words = "(out0_d1 % 1024) * out0_d2"
+tail_rows = "ceil(tail_words / 128)"
+tail_mask = "ds((tail_words + 127) % 128 + 1)"
+gap = "out0_d2 * 8 - tail_rows - 1"
+batch_limit = "out0_d0 - 1"
+channel_limit = "out0_d2 - 1"
+src_chunks = "ceil(in0_d1 / 128)"
+pixel_stride = "out0_d0 * src_chunks"
+full = "ds(128)"
+zero = "ds(0)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "((in0_d1 + 127) // 128) * 128"]
+shape = ["in0_d0 * in0_d2 * in0_d3 * src_chunks", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
+shape = ["in1_d0 * ceil(in1_d1 / 1024) * in1_d2 * 8", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -80,10 +98,15 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
-active = "CR9"
-tail = "CR10"
-full_chunks = "CR11"
-last_row = "CR12"
-
+full = "CR13"
+full_words = "CR8"
+tail_words = "CR9"
+tail_mask = "CR10"
+channel_limit = "CR11"
+batch_limit = "CR12"
+pixel_stride = "CR14"
+zero = "CR15"
+gap = "LR14"
+full_groups = "LR4"
+src_chunks = "LR15"
 [cases.default]
