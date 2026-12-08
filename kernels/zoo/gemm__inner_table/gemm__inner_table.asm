@@ -6,7 +6,7 @@
 {% set slots = ['LR6', 'LR8', 'LR14'] %}
 {% macro dot_chunk(next_input, repeat=false, last=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 {% endif %};;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ; BLT.S CR1 LR3 dot_pixel {% endif %};;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
     SET LR9 {{ cr.batches }} ;;
@@ -43,6 +43,7 @@ channel:
     INC LR15 {{ (in0_d1 + 63) // 64 }} ;;
 dot_tile:
     SET LR4 LR2 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    DEC LR1 1 ;;
     INC LR3 {{ [in0_d1, 64] | min }} {% if not cached %}; SET LR5 LR11 {% endif %};;
 {% if in0_d1 > 64 and in0_d1 % 64 %}
     BNE LR15 CR1 dot_pixel ;;
@@ -52,14 +53,14 @@ dot_tile:
 dot_pixel:
     {# Accumulate the bias and the dot product into the pixel's lane. #}
 {% if cached %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ;;
 {% for c in range(chunks) %}
-    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} {% if c == 0 %}; INC LR1 1 {% endif %}{% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 ; BLT.S CR1 LR3 dot_pixel {% endif %};;
 {% endfor %}
 {% else %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ; SET LR5 LR11 ;;
 {% for c in range(3) %}
-    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    MULT.RC.VV {{ slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; {{ 'AGG.SUM.FIRST' if c == 0 else 'AGG.SUM' }} LR1 {{ ds }} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% if c == 0 %}; INC LR5 2 ; INC LR1 1 {% endif %};;
 {% endfor %}
     {% if chunks > 32 %}SET LR6 CR0 ;; INC LR6 {{ chunks - 4 }} ;;{% endif %}
 {% if chunks > 32 %}
@@ -72,7 +73,6 @@ dot_more:
 {% endfor %}
 {% endif %}
 {% endif %}
-    SET LR4 LR2 {% if not cached %}; SET LR5 LR11 {% endif %}; INC LR1 1 ; BLT.S CR0 LR3 dot_pixel ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 
 {% if act_out0 == 'sigmoid' %}
