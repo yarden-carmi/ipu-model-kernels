@@ -18,33 +18,41 @@ no_wrap_{{ tag }}:
 
 {% macro tap(y, x) %}
 {% set tag = y ~ '_' ~ x %}
+{% if padding %}
     BLT.S LR11 CR0 skip_{{ tag }} ;;
     BGE.S LR11 {{ cr.input_hw }}.L skip_{{ tag }} ;;
+{% endif %}
     SET LR12 LR11 ; SET LR13 LR8 ; SET LR14 CR0 ;;
 channels_{{ tag }}:
     LD.MULT R0 LR12 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR12 LR12 {{ cr.plane }} ; INC LR14 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; BLT.S LR14 {{ cr.in0_d1 }} channels_{{ tag }} ;;
+{% if padding %}
     B end_{{ tag }} ;;
 skip_{{ tag }}:
     ADD LR5 LR5 {{ cr.in0_d1 }} ;;
     ADD LR5 LR5 {{ cr.in0_d1 }} ;;
 end_{{ tag }}:
+{% endif %}
 {% if x + 1 < kw %}
     INC LR11 1 ;;
 {% endif %}
 {% endmacro %}
 
 {% macro tap_row(y) %}
+{% if padding %}
     BLT.S LR8 CR0 skip_y_{{ y }} ;;
     BGE.S LR8 {{ cr.input_hw }}.H skip_y_{{ y }} ;;
+{% endif %}
     SET LR11 LR2 ;;
 {% for x in range(kw) %}{{ tap(y, x) }}{% endfor %}
+{% if padding %}
     B end_y_{{ y }} ;;
 skip_y_{{ y }}:
     ADD LR5 LR5 {{ cr.skip_y }} ;;
 end_y_{{ y }}:
+{% endif %}
 {% if y + 1 < kh %}
     INC LR8 1 ;;
 {% endif %}
