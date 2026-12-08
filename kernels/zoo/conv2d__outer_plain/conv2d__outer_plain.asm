@@ -22,11 +22,9 @@ channel:
 out_y:
     SET LR3 CR0 ;;
 out_x:
-    SET LR6 LR5 ; LD.MULT R0 LR6 {{ cr.weights }} ;;
-    MULT.VE LR14 CR1 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.full }}.L ; INC LR6 1 ;;
-    LD.MULT R0 LR6 {{ cr.weights }} ;;
+    SET LR6 LR5 ; SET LR7 LR2 ; SET LR12 LR4 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+    MULT.VE LR14 CR1 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.full }}.L ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.weights }} ;;
     MULT.VE LR14 CR1 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR6 1 ;;
-    SET LR7 LR2 ; SET LR12 LR4 ;;
 {% if unroll_taps %}
     SET LR8 LR3 ;; INC LR8 1 ;;
 {% endif %}
@@ -88,11 +86,20 @@ tap_end_{{y}}:
 not_full:
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR3 LR15 out_x ;;
+{% set pack = [1, 128 // out0_d3] | max %}
+{% set rem = (pack * out0_d3) % 128 %}
+{% if rem %}
+    SET LR15 CR0 ;; {{ offset('LR15', rem) }}
+    BNE LR11 LR15 row_not_packed ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; SET LR11 CR0 ;;
+row_not_packed:
+{% endif %}
     {{ offset('LR4', stride * ib * (in0_d3 - out0_d3)) }}
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
     BLT.S LR2 LR15 out_y ;;
-    {% if (out0_d2 * out0_d3) % 128 != 0 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;; INC LR1 1 ;;{% endif %}
+    {% if (out0_d2 % pack) * out0_d3 % 128 != 0 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;; INC LR1 1 ;;{% endif %}
     {{ offset('LR5', 2 + 2 * kh * kw * ib) }}
     INC LR0 1 ; SET LR15 CR0 ;; {{ offset('LR15', out0_d1) }}
     BLT.S LR0 LR15 channel ;;
