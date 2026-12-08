@@ -143,6 +143,13 @@ generic_row:
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SUB LR3 LR0 CR1 ;;
 {# One exp2 table serves the full chunks and the tail. #}
 {{ lut(cr.lut_exp2, '; BEQ LR8 CR0 ' ~ label ~ '_exp_tail') }}
+    SET LR9 CR0 ;;
+    INC LR9 3 ;;
+    BNE LR8 LR9 {{ label }}_exp_loop ;;
+{% for i in range(3) %}
+{{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', with_lut=false) }}
+{% endfor %}
+    B {{ label }}_exp_tail ;;
 {{ label }}_exp_loop:
 {{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR5 ' ~ label ~ '_exp_loop', with_lut=false) }}
 {{ label }}_exp_tail:
