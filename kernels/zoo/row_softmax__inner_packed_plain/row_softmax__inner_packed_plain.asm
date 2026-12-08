@@ -143,10 +143,16 @@ row:
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ;;
 {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR8 1 ; BEQ LR14 CR1 packed_max_done ;;
+    BEQ LR14 CR1 packed_max_single ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR8 1 ; DEC LR14 1 ; BEQ LR14 CR1 packed_max_tail ;;
 packed_max:
     LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR14 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; INC LR8 1 ; BLT.S CR1 LR14 packed_max ;;
+packed_max_tail:
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; B packed_max_done ;;
+packed_max_single:
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ;;
 packed_max_done:
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
@@ -162,7 +168,8 @@ max_dispatch:
     MULT.RC.VE LR9 CR1 0 LR0 {{ cr.scratch_qf }}.H {{ q }} ; AGG.MAX LR0 {{ cr.scratch_qf }}.H ; BEQ LR10 LR12 max_done ;;
     INC LR9 16 ; DEC LR10 16 ; B max_check_boundary ;;
 max_lane:
-    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ; BEQ LR10 CR1 max_done ;;
+    INC LR9 1 ; DEC LR10 1 ; B max_check_boundary ;;
 max_step:
     BEQ LR10 CR1 max_done ; INC LR9 1 ; DEC LR10 1 ;;
 max_check_boundary:
@@ -283,21 +290,21 @@ sum_tail:
     SET LR6 CR0 ; SET LR14 {{ K }} ; SET LR7 CR0 ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     INC LR7 7 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
     INC LR6 16 ;;
-{% macro normalize(ds, advance=false) %}
+{% macro normalize(ds, advance=false, loop=false) %}
     {% if advance %}INC LR3 1 ; INC LR6 1 ; {% endif %}LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 {% if loop %}; DEC LR14 1{% endif %} ;;
+    {% if loop %}INC LR3 1 ; INC LR6 1 ; BLT.S CR1 LR14 norm_chunk ;;{% endif %}
 {% endmacro %}
 {% if n == 256 %}
 {{ normalize(full) }}
 {{ normalize(tail, true) }}
 {% else %}
-norm_chunk:
     BEQ LR14 CR1 norm_tail ;;
-{{ normalize(full) }}
-    INC LR3 1 ; INC LR6 1 ; DEC LR14 1 ; B norm_chunk ;;
+norm_chunk:
+{{ normalize(full, loop=true) }}
 norm_tail:
 {{ normalize(tail) }}
 {% endif %}
