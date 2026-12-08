@@ -61,7 +61,7 @@ count_{{ slot }}:
 
 {% macro scan(label) %}
 {% if short %}
-    SET LR4 LR2 ; SET LR3 LR14 {% if label == 'exp' %}; LD.MULT R0 LR2 {{ cr.in0 }}{% else %}; LD.MULT.CYCLIC LR14 {{ cr.roots }} LR12{% if phases > 1 %} ; ADD LR5 LR14 {{ cr.K }}{% endif %}{% endif %} ;;
+    SET LR4 LR2 ; SET LR3 LR14 {% if label == 'exp' %}; LD.MULT R0 LR2 {{ cr.in0 }}{% else %}; LD.MULT.CYCLIC LR14 {{ cr.roots }} LR12{% endif %} ;;
 {% for i in range(chunks) %}
 {{ caller(tail if loop.last else full, loop.last, loop.first) }}
 {% endfor %}
