@@ -3,6 +3,7 @@
 {% set ds = cr.full ~ '.L' %}
 {% set cached = chunks <= 3 %}
 {% set slots = ['LR6', 'LR8', 'LR14'] %}
+{% set four_slots = ['LR0', 'LR6', 'LR8', 'LR14'] %}
 {% macro dot_chunk(next_input, repeat=false, last=false) %}
     INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if next_input %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% endif %}{% if repeat %}; DEC LR6 1 ; BLT.S CR1 LR6 dot_more {% endif %}{% if last %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
@@ -23,8 +24,8 @@ channel:
     INC LR6 128 ; INC LR8 128 ; INC LR14 128 ;;
     INC LR8 128 ; INC LR14 128 ;;
     INC LR14 128 ; DEC LR5 1 ;;
-{% for c in range(3) %}
-    LD.MULT.CYCLIC LR5 {{ cr.w }} {{ slots[c] }} ; INC LR5 1 ;;
+{% for c in range(4 if chunks == 4 else 3) %}
+    LD.MULT.CYCLIC LR5 {{ cr.w }} {{ four_slots[c] if chunks == 4 else slots[c] }} ; INC LR5 1 ;;
 {% endfor %}
 {% endif %}
 {% if cached %}
@@ -56,6 +57,13 @@ dot_pixel:
 {% endfor %}
 {% else %}
 {% if chunks <= 32 %}
+{% if chunks == 4 %}
+    SET LR5 LR11 ; LD.MULT R0 LR7 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 3 ;;
+{% for c in range(4) %}
+    MULT.RC.VV {{ four_slots[c] }} R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if c + 1 < chunks %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
+{% endfor %}
+{% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR5 2 ;;
 {% for c in range(3) %}
@@ -65,6 +73,7 @@ dot_pixel:
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} {% if not loop.last %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} {% else %}; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR3 1 {% endif %};;
 {% endfor %}
+{% endif %}
 {% else %}
     SET LR5 LR11 ; LD.MULT.CYCLIC LR7 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR1 {{ cr.tail }}.H ; LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 {% if chunks > 32 %}; SET LR6 CR0 {% endif %};;
