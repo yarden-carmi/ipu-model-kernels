@@ -8,29 +8,30 @@ max = 4096
 default = 64
 [params.h]
 type = "int"
-min = 2
-max = 4096
-default = 224
+min = 4
+max = 128
+multiple_of = 2
+default = 112
 [params.w]
 type = "int"
-min = 56
-max = 256
+min = 66
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.k]
 type = "int"
-min = 2
-max = 2
-default = 2
+min = 3
+max = 3
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+min = 1
+max = 1
+default = 1
 [params.stride]
 type = "int"
 min = 2
@@ -48,16 +49,16 @@ max = 4096
 default = 64
 [params.in0_d2]
 type = "int"
-min = 2
-max = 4096
+min = 4
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.in0_d3]
 type = "int"
-min = 56
-max = 256
+min = 66
+max = 128
 multiple_of = 2
-default = 224
+default = 112
 [params.out0_d0]
 type = "int"
 min = 1
@@ -70,45 +71,38 @@ max = 4096
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2048
-default = 112
+min = 2
+max = 64
+default = 56
 [params.out0_d3]
 type = "int"
-min = 1
-max = 128
-default = 112
+min = 2
+max = 64
+default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2 // (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3))))", "ceil(in0_d3 * (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2 // (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3))))", 128]
-[scratch.window]
-shape = ["opack", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", 128]
+[scratch.pooled]
+shape = ["out0_d2", 128]
 [derived]
-opack = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
-src_lo = "0x06040200"
-src_hi = "0x0e0c0a08"
-dst_lo = "0x03020100"
-dst_hi = "0x07060504"
-rows = "out0_d0 * out0_d1 * out0_d2 // opack"
-full = "ds(128)"
+full = "ds(128) + 65536 * ds(out0_d2)"
+rows = "in0_d0 * in0_d1 + 65536 * out0_d3"
+mask = "ds(128, 1, 1, 2) + 65536 * (out0_d2 - 1)"
+up = "2 * 65536 + 135 * 256"
+down = "2 * 65536 + 119 * 256"
 one = "ds(1)"
-outds = "ds(out0_d3 * opack)"
-window_ds = "ds(min(128, in0_d3))"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-window = "CR4"
-rows = "CR5"
-full = "CR6"
-one = "CR7"
-outds = "CR8"
-src_lo = "CR9"
-src_hi = "CR10"
-window_ds = "CR11"
-dst_lo = "CR12"
-dst_hi = "CR13"
+full = "CR4"
+one = "CR5"
+rows = "CR7"
+pooled = "CR8"
+mask = "CR9"
+up = "CR11"
+down = "CR12"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
