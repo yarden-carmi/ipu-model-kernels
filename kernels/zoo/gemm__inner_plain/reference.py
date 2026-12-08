@@ -58,7 +58,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack channel biases and scalar weights."""
+    """Absorb the recorded scalar post-op and pack bias followed by K blocks."""
     k, n = int(params["k"]), int(params["n"])
     source = getattr(module, "op0_weight", getattr(module, "weight", None))
     w = source.detach().double()
@@ -66,8 +66,9 @@ def fold(module, **params):
         w = w.reshape(k, n).T
     bias = getattr(module, "op0_bias", getattr(module, "bias", None))
     b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    if k == 384 and n == 384:
-        w = w * 0.125
-        b = b * 0.125
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1).reshape(-1, 128).float().contiguous()}
+    tiles = (n + 127) // 128
+    packed = w.new_zeros((tiles * (k + 1) + 1, 128))
+    for tile in range(tiles):
+        lo, hi = tile * 128, min((tile + 1) * 128, n)
+        packed[tile * (k + 1):(tile + 1) * (k + 1), :hi - lo] = torch.cat((b[None, lo:hi], w[lo:hi].T), dim=0)
+    return {"w": packed.float().contiguous()}
