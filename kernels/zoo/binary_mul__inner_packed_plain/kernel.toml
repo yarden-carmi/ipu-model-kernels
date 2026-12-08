@@ -70,11 +70,11 @@ default = 256
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 32) * ceil(out0_d3 * 32 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
 
 [derived]
 groups = "1"
-chunks = "in0_d0 * in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d3 * 32 / 128)"
+chunks = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)"
 rows = "groups * chunks"
 last = "128"
 ds_pair = "ds(0) + ds(128) * 65536"
@@ -97,13 +97,13 @@ group_last = "ceil(in0_d2 / 128) - 1"
 single_plane = "1 - min(1, in0_d0 * in0_d1 - 1)"
 full_minus_one = "max(0, valid_full - 1)"
 full_rows = "1 - min(1, in0_d2 % 128)"
-pack_rows = "ceil(in0_d3 * 32 / 128)"
+pack_rows = "ceil(in0_d3 * in0_d2 / 128)"
 pack_last = "pack_rows - 1"
-group_end = "ceil(in0_d2 / 32) - 1"
-valid_pack = "ceil(((in0_d2 - 1) % 32 + 1) * in0_d3 / 128)"
+group_end = "0"
+valid_pack = "ceil(in0_d2 * in0_d3 / 128)"
 valid_end = "valid_pack - 1"
-packed_ds = "ds((((in0_d2 - 1) % 32 + 1) * in0_d3 - 1) % 128 + 1)"
-full_pack_ds = "ds((in0_d3 * 32 - 1) % 128 + 1)"
+packed_ds = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+full_pack_ds = "ds((in0_d3 * in0_d2 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
@@ -117,6 +117,7 @@ attention_base = "CR11"
 identity = "CR12"
 plane_rows = "LR7"
 rows = "CR6"
+lastrow = "LR12"
 valid_full = "CR15"
 tail_ds = "CR13"
 group_last = "LR6"
