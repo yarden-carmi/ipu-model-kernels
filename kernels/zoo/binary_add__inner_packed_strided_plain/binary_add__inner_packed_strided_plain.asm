@@ -1,128 +1,115 @@
-{% macro flush(mask) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
-{% endmacro %}
-
-{% set stride = out0_d0 * out0_d1 % in0_d2 %}
-{% set group = 128 if in0_d2 % 128 == 0 and stride % 128 == 0 else
-                64 if in0_d2 % 64 == 0 and stride % 64 == 0 else
-                32 if in0_d2 % 32 == 0 and stride % 32 == 0 else
-                16 if in0_d2 % 16 == 0 and stride % 16 == 0 else
-                 8 if in0_d2 % 8 == 0 and stride % 8 == 0 else 1 %}
-{% set phases = in0_d2 // group %}
-{% set periodic = phases <= 32 and out0_d0 * out0_d1 <= 32767 %}
-{% macro advance(reg, delta) %}
-{% if delta > 0 %} INC {{ reg }} {{ delta }} ;
-{% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ;
-{% endif %}
-{% endmacro %}
-
-// LR4:LR5 is the padded row and unpadded lane of a + A*b.
-// LR6:LR7 advances by A*B for each logical column.
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR14 CR0 ; SET LR13 CR0 ;;
-    INC LR13 128 ;;
-    ADD LR8 LR13 LR13 ;;
-{% if periodic %}
-    DEC LR3 1 ;;
-{% endif %}
-batch:
-    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
-origin:
-    BLT.S LR5 {{ cr.span }}.L row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; ADD LR4 LR4 {{ cr.span }}.H ; B origin ;;
-row:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.out0_d2 }} ;;
-chunk:
-{% if periodic %}
-    // Compute input-chunk length once, then cut it at the output boundary.
-    SET LR11 LR13 ; SET LR9 LR12 ; BLT.S LR12 LR13 take_chunk ;;
-    SET LR9 LR13 ;;
-take_chunk:
-    LD.MULT R1 LR3 {{ cr.in1 }} ; INC LR3 1 ; SUB LR12 LR12 LR9 ; DEC LR11 1 ;;
-segment:
-    SUB LR10 LR13 LR2 ; ADD LR8 LR11 LR9 ;;
-    BLT.S LR9 LR10 sized ;;
-    SET LR9 LR10 ;;
-sized:
-    ADD LR10 LR2 LR9 ; DEC LR2 1 ; SET LR9 CR0 ;;
-    DEC LR10 2 ; INC LR9 {{ group }} ;;
-    // The lane remainder within a group is invariant. Dispatch once, then
-    // use fixed physical row/lane deltas and load the next row with the add.
-{% for p in range(phases) %}
-    {% if not loop.last %}
-    BLT.S LR7 LR9 enter_{{ p }} ; INC LR9 {{ group }} ;;
-    {% else %}
-    B enter_{{ p }} ;;
-    {% endif %}
-{% endfor %}
-{% for p in range(phases) %}
-    {% set col = p * group %}
-    {% set next = (col + stride) % in0_d2 %}
-    {% set dr = ((out0_d0 * out0_d1 + col) // in0_d2) * ((in0_d2 + 127) // 128) + next // 128 - col // 128 %}
-enter_{{ p }}:
-    {% if col >= 128 %}
-    INC LR6 1 ; DEC LR7 128 ;;
-    {% endif %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR9 LR7 ;;
-phase_{{ p }}:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; {{ advance('LR6', dr) }} {{ advance('LR7', next % 128 - col % 128) }} INC LR2 1 ; BEQ LR2 LR10 {{ 'exit_high' if next >= 128 else 'exit_segment' }} ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR11 1 ; SET LR9 LR7 ; B phase_{{ next // group }} ;;
-{% endfor %}
-{% if in0_d2 > 128 %}
-exit_high:
-    DEC LR6 1 ; INC LR7 128 ;;
-{% endif %}
-exit_segment:
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; INC LR11 1 ;;
+{# Add the aligned second operand only after filling the output accumulator. #}
+{% macro add_row(mask) %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR11 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
-    BNE LR2 LR13 segment_done ;;
-    {{ flush('CR15.L') }}
-segment_done:
-    SUB LR9 LR8 LR11 ; BNE LR11 LR8 segment ;;
-    BNE LR12 CR0 chunk ;;
+{% endmacro %}
+
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    SET LR7 CR0 ;;
+    INC LR7 127 ;;
+{% for i in range(24) %}
+    ADD LR7 LR7 LR7 ;;
+{% endfor %}
+{% endif %}
+
+{# The view's flat storage index is a + A*b + A*B*c. Each source
+   plane is contiguous until its trailing pack padding. #}
+plane:
+    SET LR4 LR12 ; SET LR5 CR0 ;;
+line:
+    SET LR6 LR4 ; SET LR10 CR0 ; SET LR3 CR0 ;;
+normalize:
+    BLT.S LR6 {{ cr.source_plane }} seek ;;
+    SUB LR6 LR6 {{ cr.source_plane }} ; ADD LR10 LR10 LR15 ; BEQ LR0 LR0 normalize ;;
+seek:
+    SET LR1 LR10 ; SET LR9 LR6 ; INC LR0 128 ;;
+seek_row:
+    BLT.S LR9 LR0 encode_lane ;;
+    DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
+encode_lane:
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    SET LR0 CR0 ; ADD LR9 LR9 LR9 ; SET LR6 CR0 ;;
 {% else %}
-    LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR11 LR13 ;;
-    INC LR3 1 ;;
-gather:
-    BLT.S LR7 {{ cr.span }}.L locate ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-locate:
-{% if in0_d2 > 128 %}
-    SET LR9 LR7 ; SET LR10 LR6 ;;
-locate_chunk:
-    BLT.S LR9 LR13 load ;;
-    INC LR10 1 ; DEC LR9 128 ; B locate_chunk ;;
-load:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    SET LR0 CR0 ; ADD LR9 LR9 LR9 ;;
+{% endif %}
+{% for i in range(23) %}
+    ADD LR9 LR9 LR9 ;;
+{% endfor %}
+gather_load:
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+{% for bit in range(6, -1, -1) %}
+    ADD LR6 LR6 LR6 ;;
+{% if ((128 - (source_step % 128)) // (2 ** bit)) % 2 %}
+    INC LR6 1 ;;
+{% endif %}
+{% endfor %}
+{% for i in range(24) %}
+    ADD LR6 LR6 LR6 ;;
+{% endfor %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
 {% else %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR9 LR7 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
 {% endif %}
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;
-    ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; DEC LR12 1 ;;
-    INC LR2 1 ; INC LR11 1 ;;
-    BNE LR2 LR13 advance ;;
-    {{ flush('CR15.L') }}
-advance:
-    BEQ LR12 CR0 end_row ;;
-    // R1 indices are 128..255; the next source chunk starts at 256.
-    BLT.S LR11 LR8 gather ;;
-    B chunk ;;
+gather_compute:
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
+    {{ add_row('CR15') }}
+{% if out0_d2 % 128 == 0 %}
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
 {% endif %}
-end_row:
-{% if out0_d2 <= 144 %}
-    BEQ LR2 CR0 next_row ;;
-    {{ flush(cr.tail ~ '.L') }}
-next_row:
+    SUB LR11 LR11 LR13 ;;
+fast_check:
+{% if out0_d2 % 128 != 0 %}
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
 {% endif %}
-    DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
-    BNE LR15 CR0 origin ;;
-{% if out0_d2 > 144 %}
-    BEQ LR2 CR0 next_batch ;;
-    {{ flush(cr.tail ~ '.L') }}
-next_batch:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR9 LR6 gather_compute ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+{% else %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
+    ADD LR11 LR11 LR13 ;;
+    BGE.S LR11 CR0 check_line ;;
+    {{ add_row('CR15') }}
+check_line:
+    BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
+{% if out0_d0 * out0_d1 * out0_d2 > in0_d1 * in0_d2 %}
+    BGE.S LR6 {{ cr.source_plane }} normalize ;;
 {% endif %}
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.dims }}.L batch ;;
+{% for i in range(step_rows // 32768) %}
+    INC LR1 32768 ;;
+{% endfor %}
+{% if step_rows or step_lane %}
+    {% if step_rows %}INC LR1 {{ step_rows % 32768 }}{% endif %}{% if step_rows and step_lane %} ; {% endif %}{% if step_lane %}ADD LR9 LR9 LR14{% endif %} ;;
+{% endif %}
+{% if step_lane %}
+    BGE.S LR9 CR0 prefetch_gather ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
+{% endif %}
+prefetch_gather:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+{% endif %}
+next_line:
+    ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
+    BLT.S LR5 {{ cr.out0_d1 }} line ;;
+{% if (out0_d1 * out0_d2) % 128 %}
+    {{ add_row(cr.tail) }}
+{% endif %}
+{% if pad_rows %}
+{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+    SET LR7 CR0 ;;
+{% for bit in range(31, -1, -1) %}
+    ADD LR7 LR7 LR7 ;;
+{% if (pad_rows // (2 ** bit)) % 2 %}
+    INC LR7 1 ;;
+{% endif %}
+{% endfor %}
+{% endif %}
+    SET LR3 CR0 ;;
+clear_padding:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR3 1 ;;
+    INC LR2 1 ; BLT.S LR3 LR7 clear_padding ;;
+{% endif %}
+    INC LR12 1 ;;
+    BLT.S LR12 {{ cr.out0_d0 }} plane ;;
     HALT ;;
