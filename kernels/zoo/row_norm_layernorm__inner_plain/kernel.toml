@@ -8,7 +8,7 @@ default = "layernorm"
 [params.channels]
 type = "int"
 min = 1
-max = 1024
+max = 4096
 default = 384
 [params.rows]
 type = "int"
@@ -23,7 +23,7 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -38,7 +38,7 @@ default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -72,7 +72,7 @@ shape = [5, 128]
 # Includes 32 rows for the blocked transpose and its lookahead.
 shape = ["65 + 4 * K + 256 * K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
