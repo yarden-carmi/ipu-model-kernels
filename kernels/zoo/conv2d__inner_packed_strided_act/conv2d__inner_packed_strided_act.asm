@@ -189,7 +189,16 @@
 {# Each panel is stored as two residual components. Rewind the patch
    pointer between components, never rounding the accumulated output. #}
 {% macro panel(n, tag) %}
- {% if pack > 1 and not dense %}
+ {% if chunks == 2 and cin == 1 %}
+ SET LR10 LR4 ;;
+ {% for part in range(2) %}
+ SET LR4 LR10 ; SET LR7 CR0 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+ LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ; DEC LR7 1 ;;
+ {% for tap in range(n) %}
+ MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if not loop.last %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {% elif pack > 1 and not dense %}
  SET LR7 LR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
