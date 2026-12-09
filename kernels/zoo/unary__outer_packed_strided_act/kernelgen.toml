@@ -7,6 +7,11 @@ lanes = 1
 rows = [2, 0]
 pack = "min(d0, max(1, 128 // d1))"
 
+[prefer.in0]
+lanes = 1
+rows = [2, 0]
+pack = "min(d0, max(1, 128 // d1))"
+
 [view.in0]
 kind = "other"
 
