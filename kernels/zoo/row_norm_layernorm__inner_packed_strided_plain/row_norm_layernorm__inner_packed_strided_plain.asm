@@ -63,9 +63,9 @@
  {% macro advance(b,chunk,suffix) %}
  {% set blocks = (in0_d1 + 127) // 128 %}
  {% for _ in range((in0_d1 // 128) // 255) %}INC LR4 255 ;;{% endfor %}
- {% if (in0_d1 // 128) % 255 %}INC LR4 {{ (in0_d1 // 128) % 255 }}{% if in0_d1 % 128 %} ; INC LR7 {{ in0_d1 % 128 }}{% endif %} ;; BLT.S LR7 LR6 gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
- {% elif in0_d1 % 128 %}INC LR7 {{ in0_d1 % 128 }} ;; BLT.S LR7 LR6 gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
- {% else %}B gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
+  {% if (in0_d1 // 128) % 255 %}INC LR4 {{ (in0_d1 // 128) % 255 }}{% if in0_d1 % 128 %} ; INC LR7 {{ in0_d1 % 128 }}{% endif %}{% if suffix == 'inner' %} ; ADDBI LRD2 1{% endif %} ;; BLT.S LR7 LR6 gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
+  {% elif in0_d1 % 128 %}INC LR7 {{ in0_d1 % 128 }}{% if suffix == 'inner' %} ; ADDBI LRD2 1{% endif %} ;; BLT.S LR7 LR6 gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
+  {% else %}{% if suffix == 'inner' %}ADDBI LRD2 1 ; {% endif %}B gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }} ;;
  {% endif %}
  DEC LR7 128 ; INC LR4 1 ;;
  gather_no_lane_wrap_{{ b }}_{{ chunk }}_{{ suffix }}:
@@ -77,8 +77,7 @@
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ ([128, channels - chunk * 128] | min) - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_{{ b }}_{{ chunk }}:
- MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR10 1 ;;
-  ADDBI LRD2 1 ;;
+  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR10 1 ;;
  {# Advance a channel in the original contiguous storage, then map to its physical layout. #}
  {{ advance(b,chunk,'inner') }}
  LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_{{ b }}_{{ chunk }} ;;
