@@ -82,13 +82,26 @@ def fold(module, **params):
     rows[0, :n] = bias
     rows[1:, :n] = weights.T
     rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
-    split = k
+    if k == 16 and params['m'] > 1:
+        parts = [rows[:, :1]]
+        for i in range(k):
+            panel = rows[:, i + 1:i + 2]
+            if i not in (0, 2, 4, 6, 8, 10):
+                _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
+                step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
+                high = torch.round(panel / step) * step
+                panel = torch.cat((high, panel - high), dim=1)
+            parts.append(panel)
+        rows = torch.cat(parts, dim=1).reshape(-1, 128)
+        return {'coeff': torch.cat((rows, rows.new_zeros((1, 128))))}
+    split = 10 if k == 16 and params['m'] > 1 else k
     if split:
-        panel = rows[:, 1:1 + split]
+        prefix = 6 if split != k else 0
+        panel = rows[:, 1 + prefix:1 + prefix + split]
         _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
         step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
         high = torch.round(panel / step) * step
         pairs = torch.stack((high, panel - high), dim=-2).flatten(1, 2)
-        rows = torch.cat((rows[:, :1], pairs, rows[:, 1 + split:]), dim=1)
+        rows = torch.cat((rows[:, :1 + prefix], pairs, rows[:, 1 + prefix + split:]), dim=1)
     rows = rows.reshape(-1, 128)
     return {'coeff': torch.cat((rows, rows.new_zeros((1, 128))))}

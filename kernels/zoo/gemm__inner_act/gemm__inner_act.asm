@@ -23,7 +23,9 @@ tile:
 {% for i in range(k) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
     {{ mac('LR1') }} ; {{ weight() }} ;;
+{% if not (k == 16 and m > 1) or i not in (0, 2, 4, 6, 8, 10) %}
     {{ mac('LR1') }} ; {{ weight() }} ;;
+{% endif %}
 {% endfor %}
 {% else %}
 reduction:
