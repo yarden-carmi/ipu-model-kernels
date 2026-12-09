@@ -65,7 +65,9 @@ batch_stride = "in0_d1 * width"
 rewind = "(in0_d0 - 1) * batch_stride - width"
 total = "out0_d0 * out0_d1"
 tail = "ds((total - 1) % 128 + 1)"
-tiles = "ceil(total / 128)"
+pair_tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
+single_tail = "ds((out0_d1 - 1) % 128 + 1)"
+tiles = "ceil(2 * out0_d1 / 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
@@ -73,7 +75,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["n * (1 + ceil(k / 128))", 128]
 [outputs.out0]
-shape = ["out0_d2 * tiles", 128]
+shape = ["out0_d0 * ceil(out0_d2 / 2) * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -82,14 +84,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
-width = "CR10"
 batch_stride = "CR7"
-rewind = "CR13"
 chunk_count = "CR15"
 channels = "CR12"
-total = "CR9"
-tail = "CR11"
 in0_d0 = "CR14"
+rowcount = "CR10"
+pair_tail = "CR13"
+single_tail = "CR11"
 
 [cases.default]
 m = 2
