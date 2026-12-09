@@ -186,9 +186,10 @@ def fold(module, **params):
         active = lanes < pack * width if chunks == 1 else x < width
         for ky in (-1, 0, 1):
             for kx in (-1, 0, 1):
-                horizontal = active & (x + kx >= 0) & (x + kx < width)
-                local = ((lanes // width + ky >= 0) & (lanes // width + ky < pack)) if pack > 1 else ((lanes + kx >= 0) & (lanes + kx < 128))
-                spill = (pack > 1 and ky != 0) or (chunks == 2 and kx != 0)
+                dx = kx + (params['padding'] == 0)
+                horizontal = active & (x + dx >= 0) & (x + dx < width)
+                local = ((lanes // width + ky >= 0) & (lanes // width + ky < pack)) if pack > 1 else ((lanes + dx >= 0) & (lanes + dx < 128))
+                spill = (pack > 1 and ky != 0) or (chunks == 2 and dx != 0)
                 if dense:
                     local = torch.ones_like(horizontal)
                     spill = False
