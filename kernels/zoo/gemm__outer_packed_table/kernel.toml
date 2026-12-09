@@ -1,0 +1,95 @@
+[kernel]
+op = "gemm_table"
+formats = ["e1", "e2"]
+[params.act_out0]
+type = "str"
+choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid"]
+default = "gelu"
+[params.bias]
+type = "bool"
+default = true
+[params.m]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 384
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.in0_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 384
+[params.out0_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[derived]
+width = "ceil(in0_d1 / 64)"
+chunks = "(k - k % 128) / 128"
+full = "ds(64) + 65536 * 312"
+tail = "ds((out0_d1 - 1) % 64 + 1)"
+last_tail = "(k - 1) % 128 - 2"
+minusone = "-1"
+[inputs.in0]
+shape = ["in0_d2 * ceil(in0_d1 / 64)", 128]
+range = [-2, 2]
+[inputs.w]
+shape = ["n * (1 + ceil(k / 128))", 128]
+range = [-1, 1]
+[inputs.lut]
+shape = [5, 128]
+range = [0, 0]
+[inputs.b]
+shape = [9, 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
+[scratch.guard]
+shape = [35, 128]
+[abi]
+in0 = "CR2"
+w = "CR3"
+out0 = "CR4"
+lut = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+guard = "CR8"
+full = "CR9"
+tail = "CR10"
+width = "CR11"
+chunks = "CR12"
+last_tail = "CR13"
+minusone = "CR14"
+b = "CR15"
+n = "LR15"
+[cases.default]
