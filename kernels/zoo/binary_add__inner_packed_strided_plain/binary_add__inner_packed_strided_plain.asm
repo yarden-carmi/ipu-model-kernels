@@ -2,29 +2,36 @@
     SET LR3 CR0 ; SET LR14 CR0 ; SET LR13 CR0 ;;
     INC LR13 128 ;;
     ADD LR8 LR13 LR13 ;;
+    SET LR6 LR13 ;;
+    DEC LR6 1 ;;
 batch:
     SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
 origin:
     BLT.S LR5 {{ cr.span }}.L row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; ADD LR4 LR4 {{ cr.span }}.H ; B origin ;;
+    SUB LR5 LR5 {{ cr.span }}.L ; INC LR4 1 ; B origin ;;
 row:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.out0_d2 }} ;;
+    SET LR7 LR5 ; SET LR12 {{ cr.outwidth }}.L ;;
+    SET LR9 LR4 ; SET LR10 LR7 ;;
+initial_index:
+    BEQ LR9 CR0 initial_divide ;;
+    ADD LR10 LR10 {{ cr.span }}.L ; DEC LR9 1 ; B initial_index ;;
+initial_divide:
+    SET LR9 LR10 ; SET LR10 CR0 ;;
+initial_chunk:
+    BLT.S LR9 LR13 chunk ;;
+    INC LR10 1 ; DEC LR9 128 ; B initial_chunk ;;
 chunk:
     LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR11 LR13 ;;
     INC LR3 1 ;;
 gather:
-    BLT.S LR7 {{ cr.span }}.L locate ;;
-    SUB LR7 LR7 {{ cr.span }}.L ; ADD LR6 LR6 {{ cr.span }}.H ;;
-locate:
-    SET LR9 LR7 ; SET LR10 LR6 ;;
-locate_chunk:
-    BLT.S LR9 LR13 locate_done ;;
-    INC LR10 1 ; DEC LR9 128 ; B locate_chunk ;;
-locate_done:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; SET LR10 LR13 ; ADD LR6 LR6 {{ cr.step_row }} ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; DEC LR10 1 ; ADD LR7 LR7 {{ cr.step_lane }} ; DEC LR12 1 ;;
-    BNE LR2 LR10 advance ; INC LR2 1 ; INC LR11 1 ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ;;
+    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; DEC LR12 1 ;;
+    ADD LR9 LR9 {{ cr.linear_step }}.H ;;
+    BLT.S LR9 LR13 normalized ;;
+    DEC LR9 128 ; INC LR10 1 ;;
+normalized:
+    BNE LR2 LR6 advance ; INC LR2 1 ; INC LR11 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; SET LR2 CR0 ;;
 advance:
@@ -38,7 +45,7 @@ end_row:
 next_row:
     DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
-    SET LR10 {{ cr.scalar }}.H ;;
+    SET LR10 {{ cr.outwidth }}.H ;;
 pad:
     BEQ LR10 CR0 padded ;;
     ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
