@@ -144,7 +144,7 @@ outer_setup:
  {% endif %}
  ADD LR8 LR0 LR5 ; ADD LR11 LR2 LR6 ; SET LR9 CR0 ;;
  SET LR10 CR0 ;;
- {% set row_pitch = in0_d1 * ((in0_d3 + 127) // 128) %}
+ {% set row_pitch = (in0_d3 + 127) // 128 %}
  {% for bit in range(row_pitch.bit_length()) %}
  {% if (row_pitch // (2 ** bit)) % 2 %}ADD LR9 LR9 LR8 ;;{% endif %}
  {% if bit + 1 < row_pitch.bit_length() %}ADD LR8 LR8 LR8 ;;{% endif %}
