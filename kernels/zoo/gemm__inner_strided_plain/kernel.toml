@@ -7,8 +7,8 @@ type = "bool"
 default = true
 [params.m]
 type = "int"
-min = 1
-max = 65536
+min = 256
+max = 256
 default = 256
 [params.k]
 type = "int"
@@ -23,7 +23,7 @@ default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -38,7 +38,7 @@ default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -47,13 +47,13 @@ max = 65536
 default = 257
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 384
+min = 16
+max = 16
+default = 16
 [params.out0_d3]
 type = "int"
-min = 1
-max = 65536
+min = 16
+max = 16
 default = 16
 
 [derived]
@@ -73,9 +73,9 @@ lanes = "127"
 wstride = "inchunks + 1"
 batchstride = "in0_d1 * inchunks"
 ones = "n * wstride"
-spatial_rows = "out0_d2 * ceil(out0_d3 / 128)"
+spatial_rows = "ceil(out0_d2 / min(8, 128 // out0_d3))"
 step = "ceil(m / 128)"
-rowtail = "ds(out0_d3)"
+rowtail = "ds(128)"
 lastweight = "max(0, (k - 1) % 128 - 1)"
 fullchunks = "k // 128"
 shiftlast = "112"
@@ -86,7 +86,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["n * (inchunks + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / min(8, 128 // out0_d3))", 128]
 
 [abi]
 in0 = "CR2"
