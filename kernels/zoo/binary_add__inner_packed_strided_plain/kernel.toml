@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 768000
+default = 12288
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,12 +29,28 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 1500
+default = 384
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 32
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 384
+
 [params.in1_d0]
 type = "int"
 min = 1
@@ -50,36 +66,21 @@ type = "int"
 min = 1
 max = 16384
 default = 512
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
 
 [derived]
-rows = "(in1_d1 + 127) // 128"
 chunks = "(out0_d2 + 127) // 128"
 scalar = "ds(1)"
 step = "(out0_d0 * out0_d1) // 128"
 remainder = "(out0_d0 * out0_d1) % 128"
 width = "out0_d0 * out0_d1"
 limit = "128"
+tail = "ds(((out0_d2 - 1) % 128) + 1)"
 
 [inputs.in0]
 shape = ["in0_d0", "(in0_d1 + 1023) // 1024", "1024 * in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "((in1_d1 + 127) // 128) * 128"]
+shape = ["in1_d0", "(in1_d1 + 15) // 16", "16 * in1_d2"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "(out0_d1 + 1023) // 1024", "1024 * out0_d2"]
@@ -91,12 +92,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-chunks = "CR9"
-scalar = "CR10"
-step = "CR11"
-remainder = "CR12"
-width = "CR13"
-limit = "CR14"
+chunks = "CR8"
+scalar = "CR9"
+step = "CR10"
+remainder = "CR11"
+width = "CR12"
+limit = "CR13"
+tail = "CR14"
 
 [cases.default]
