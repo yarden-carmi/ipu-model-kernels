@@ -1,7 +1,6 @@
 [kernel]
 op = "fused_lse_tiles"
 formats = ["e1"]
-
 [params.cols]
 type = "int"
 min = 1
@@ -26,7 +25,6 @@ default = 1
 type = "int"
 min = 1
 default = 513
-
 [derived]
 width = "in0_d0 * in0_d1"
 tiles = "ceil(cols / 128)"
@@ -40,7 +38,6 @@ w0 = "65536 + 122 * 256 + 24"
 w1 = "65536 + 121 * 256 + 121"
 w2 = "65536 + 121 * 256 + 83"
 w3 = "65536 + 121 * 256 + 55"
-
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
 range = [-4, 4]
