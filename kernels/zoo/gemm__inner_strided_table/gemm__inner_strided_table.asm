@@ -49,7 +49,7 @@ tap:
 {% if in0_d2 == 144 and m == 1024 %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 14 ; INC LR6 16 ;;
     {{ mac('LR14') }} ; DEC LR1 1 ; BEQ LR1 CR1 finish_tile ;;
-    BLT.S LR6 {{ cr.pitch }}.L fast_input_loaded ; SET LR13 LR5 ; SET LR14 LR6 ;;
+    BLT.S LR6 {{ cr.pitch }}.L fast_weight_loaded ; SET LR13 LR5 ; SET LR14 LR6 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
     BLT.S LR6 {{ cr.pitch }}.H fast_no_carry ;;
     SUB LR6 LR6 {{ cr.pitch }}.H ; INC LR5 2 ; INC LR13 2 ;;
     SUB LR14 LR14 {{ cr.pitch }}.H ; B fast_input_loaded ;;
@@ -58,6 +58,7 @@ fast_no_carry:
     DEC LR14 128 ; INC LR13 1 ;;
 fast_input_loaded:
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
+fast_weight_loaded:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; B tap ;;
 {% else %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
