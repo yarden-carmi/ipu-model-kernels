@@ -3,6 +3,7 @@
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set compact_wide = chunks == 2 and cin in [32, 64] and groups == 1 and kh == 3 and kw == 3 %}
+{% set packed_tile = compact_wide and cin == 32 and cout == 32 and padding == 0 and stride == 1 and in0_d3 == 226 %}
 {% set fast = groups == cin and cin == cout and cin == 16 and kh == 3 and kw == 3 and stride == 2 and chunks == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
@@ -15,6 +16,31 @@
     BGE.S LR4 {{ cr.v9 }} wide_skip_{{b}}_{{y}} ;;
 {% endif %}
     SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+{% if packed_tile and not single %}
+    SET LR8 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR11 32 ; INC LR13 64 ;;
+wide_packed_cross_{{b}}_{{y}}:
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    MULT.RC.VE LR11 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR9 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_packed_cross_{{b}}_{{y}} ;;
+{% elif packed_tile and single %}
+    {% if single == 2 %}INC LR9 1 ;; DEC LR3 128 ; DEC LR6 128 ; DEC LR7 128 ;;{% endif %}
+    DEC LR9 2 ;;
+    SET LR8 CR1 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR11 32 ; INC LR13 64 ; INC LR7 128 ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 2 ;;
+wide_packed_{{b}}_{{y}}:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; DEC LR7 128 ;;
+    MULT.RC.VE LR11 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR3 128 ; LD.MULT R1 LR9 {{ cr.in0 }} ; INC LR9 2 ;;
+    MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR6 128 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 128 ;;
+    MULT.RC.VE LR11 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; DEC LR3 128 ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 2 ;;
+    MULT.RC.VE LR13 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; DEC LR6 128 ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR8 2 ; BLT.S LR8 {{ cr.v13 }}.L wide_packed_{{b}}_{{y}} ;;
+    DEC LR7 128 ;;
+    {% if single == 2 %}INC LR3 128 ; INC LR6 128 ; INC LR7 128 ;;{% endif %}
+{% else %}
 {% if single == 1 %}    DEC LR9 1 ;;{% endif %}
 {% set small_ic = in0_d1 <= 3 %}
 {% if not small_ic %}
@@ -51,10 +77,13 @@ wide_second_ready_{{b}}_{{y}}_{{ic}}:
     {% endif %}
 {% endfor %}
 {% endfor %}
+{% endif %}
+{% if padding != 0 %}
     B wide_end_{{b}}_{{y}} ;;
 wide_skip_{{b}}_{{y}}:
     ADD LR5 LR5 {{ cr.v12 }} ;;
 wide_end_{{b}}_{{y}}:
+{% endif %}
     ADD LR4 LR4 {{ cr.offsets }} ;;
 {% endmacro %}
 {% macro tap(b, interior=false) %}

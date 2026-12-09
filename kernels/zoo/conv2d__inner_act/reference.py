@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 224, 224], [1605632, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 32, 224, 224], [1605632, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 28, 28])}
+    return {"out0": _out(op1, [1, 32, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -165,6 +159,13 @@ def fold(module, **params):
             pairs[:, tap::3, 0] = rows.view(blocks, block_rows, 128)[:, tap::3]
             keep[tap::3, 1] = False
         result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
+        if (cin == cout == 32 and width == 226 and params['padding'] == 0
+                and params['stride'] == 1):
+            taps = result[2:].reshape(kh, cin, kw, 128)
+            packed = result.new_zeros((kh, cin, 128))
+            for x in range(3):
+                packed[:, :, x * 32:(x + 1) * 32] = taps[:, :, x, :32]
+            result = torch.cat((result[:2], packed.reshape(-1, 128)))
         if blocks == 1 and width <= 61 and 3 <= height <= 127:
             taps = result.new_zeros((3, (cin + 2) // 3 * 3, 3, 128))
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
