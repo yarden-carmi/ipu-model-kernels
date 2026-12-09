@@ -39,18 +39,18 @@ max = 65535
 default = 384
 
 [derived]
-rows = "in0_d0 * ceil(in0_d2 / 2) * ceil(in0_d1 * 2 / 128)"
-outrows = "out0_d0 * ceil(out0_d2 / 2) * ceil(out0_d1 * 2 / 128)"
+rows = "in0_d2 * ceil(in0_d1 / 16) * ceil(in0_d0 * 16 / 128)"
+outrows = "out0_d2 * ceil(out0_d1 / 16) * ceil(out0_d0 * 16 / 128)"
 active = "ds(128)"
 zero = "ds(0)"
 row_limit = "rows - 1"
-normal_tail = "ds((in0_d1 * 2 - 1) % 128 + 1)"
-final_tail = "ds((in0_d1 * ((in0_d2 - 1) % 2 + 1) - 1) % 128 + 1)"
-group_limit = "ceil(in0_d2 / 2) - 2"
-planes_limit = "in0_d0 - 1"
-loop_limit = "ceil(in0_d1 * 2 / 128) - 2"
-final_loop_limit = "ceil(in0_d1 * ((in0_d2 - 1) % 2 + 1) / 128) - 2"
-padding_limit = "ceil(in0_d1 * 2 / 128) - ceil(in0_d1 * ((in0_d2 - 1) % 2 + 1) / 128) - 1"
+normal_tail = "ds((in0_d0 * 16 - 1) % 128 + 1)"
+final_tail = "ds((in0_d0 * ((in0_d1 - 1) % 16 + 1) - 1) % 128 + 1)"
+group_limit = "ceil(in0_d1 / 16) - 2"
+planes_limit = "in0_d2 - 1"
+loop_limit = "ceil(in0_d0 * 16 / 128) - 2"
+final_loop_limit = "ceil(in0_d0 * ((in0_d1 - 1) % 16 + 1) / 128) - 2"
+padding_limit = "ceil(in0_d0 * 16 / 128) - ceil(in0_d0 * ((in0_d1 - 1) % 16 + 1) / 128) - 1"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
