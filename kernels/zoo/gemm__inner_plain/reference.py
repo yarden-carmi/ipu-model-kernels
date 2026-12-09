@@ -66,4 +66,4 @@ def fold(module, **params):
     b = weight.new_zeros(n, 1, 128)
     b[:, 0, 0] = bias
     rows = torch.cat((b, blocks), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((rows, weight.new_ones(1, 128)), dim=0)}
+    return {"w": rows}
