@@ -67,6 +67,22 @@ row:
 {% endfor %}
     SET LR4 {{ cr.minusone }} ; SET LR6 {{ cr.tiles }} ;;
     {{ load_weight() }} ;;
+{% if fast and (n + 127) // 128 <= 2 %}
+{% for t in range((n + 127) // 128) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; SET LR7 {{ cr.k }} ;;
+chunk_unrolled_{{ t }}:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 {{ cr.minusone }} ;;
+{% for i in range(packed_width // 4) %}
+{% for j in range(4) %}
+{% set idx = i * 4 + j %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_weight() }} ; INC LR3 1 {% if idx == packed_width - 3 %}; DEC LR7 {{ packed_width }}{% elif idx == packed_width - 2 %}; INC LR2 1{% elif idx == packed_width - 1 %}; BNE LR7 CR0 chunk_unrolled_{{ t }}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    {{ store(cr.tail if t == (n + 127) // 128 - 1 else cr.full, t == (n + 127) // 128 - 1) }}
+{% endfor %}
+    BNE LR10 CR0 row ;;
+    HALT ;;
+{% else %}
 tile:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; {% if fast %}SET LR7 {{ cr.k }}{% else %}SET LR3 LR11{% endif %} ;;
 {% if not fast %}
@@ -107,4 +123,5 @@ last_tile:
 {% endif %}
     BNE LR10 CR0 row ;;
     HALT ;;
+{% endif %}
 {% endif %}
