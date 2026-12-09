@@ -3,9 +3,9 @@
  SET LR8 CR0 ; SET LR9 CR0 ;;
  SET LR11 {{ cr.batch }} ; SET LR12 {{ cr.width }} ;;
 batch:
- SET LR7 CR0 ; SET LR13 {{ cr.channels }} ;;
+ SET LR2 LR8 ; SET LR13 {{ cr.width }} ;;
 channel:
- SET LR14 {{ cr.width }} ; SET LR2 LR8 ;;
+ SET LR14 {{ cr.channels }} ; SET LR7 CR0 ;;
 element:
  SET LR3 LR7 ;;
  DEC LR3 1 ;;
@@ -25,14 +25,14 @@ dot:
  B dot ;;
 dot_end:
 {% endif %}
- INC LR5 1 ; ADD LR2 LR2 {{ cr.inchunks }} ; DEC LR14 1 ;;
+ INC LR5 1 ; ADD LR7 LR7 {{ cr.wstride }} ; DEC LR14 1 ;;
  BEQ LR5 {{ cr.lanes }} store_full ;;
 next:
  BNE LR14 CR0 element ;;
- ADD LR7 LR7 {{ cr.wstride }} ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
  BEQ LR5 CR0 batch_end ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
 batch_end:
+ ADD LR2 LR2 {{ cr.inchunks }} ; SET LR5 CR0 ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
  ADD LR8 LR8 LR1 ; SET LR5 CR0 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
  HALT ;;
 store_full:
