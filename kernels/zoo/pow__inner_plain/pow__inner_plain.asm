@@ -1,8 +1,15 @@
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
- DEC LR1 1 ;;
-{% if in0_d0 * ((in0_d1 + 127) // 128) > 1 %}
-loop:
- MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR2 {{ cr.limit }} loop ;;
-{% endif %}
- MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
- HALT ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+row:
+    SET LR3 CR0 ;;
+chunk:
+    LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR1 ; INC LR3 1 ;;
+    MULT.RC.VV LR1 R0 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    BEQ LR3 {{ cr.chunks }} last ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ; B chunk ;;
+last:
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ; INC LR2 1 ;;
+    BLT.S LR2 {{ cr.out0_d0 }} row ;;
+    HALT ;;
