@@ -14,6 +14,18 @@ spatial:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.w }} ;;
     INC LR8 1 ;;
     LD.MULT R1 LR8 {{ cr.w }} ;;
+{% if k <= 128 %}
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+    ADD LR10 LR10 {{ cr.width }} ;;
+{% if k > 1 %}
+reduce_pipelined:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    INC LR3 128 ; MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+    ADD LR10 LR10 {{ cr.width }} ; INC LR9 1 ; DEC LR3 127 ; BLT.S LR9 {{ cr.c128 }} reduce_pipelined ;;
+{% endif %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    INC LR3 128 ; MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B reduction_done ;;
+{% endif %}
 {% else %}
     SET LR3 CR0 ; INC LR8 2 ; LD.MULT R0 LR8 {{ cr.w }} ;;
     INC LR8 1 ;;
