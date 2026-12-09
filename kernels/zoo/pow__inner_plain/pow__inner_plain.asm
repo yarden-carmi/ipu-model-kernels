@@ -1,5 +1,5 @@
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- SET LR3 CR0 ;;
+ SET LR3 CR0 ; SET LR4 CR0 ;;
 loop:
  LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
  MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;

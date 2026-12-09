@@ -6,7 +6,6 @@ formats = ["e3"]
 type = "int"
 min = 1
 default = 512
-
 [params.in0_d0]
 type = "int"
 min = 1
