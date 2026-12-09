@@ -1,39 +1,37 @@
 [kernel]
-op = "integer_significand_square_lane"
+op = "self_product"
 formats = ["e2", "e3"]
 
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
+max = 1048576
 default = 512
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16777216
+max = 1048576
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16777216
+max = 1048576
 default = 512
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16777216
+max = 1048576
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16777216
+max = 1048576
 default = 512
-
 [derived]
 full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 chunks = "ceil(in0_d1 / 128)"
 rows = "in0_d0"
-minusone = "-1"
 
 [inputs.in0]
 shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
@@ -50,6 +48,5 @@ full = "CR6"
 tail = "CR7"
 chunks = "CR8"
 rows = "CR9"
-minusone = "CR10"
 
 [cases.default]
