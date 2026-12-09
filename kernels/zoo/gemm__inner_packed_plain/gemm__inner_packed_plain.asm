@@ -6,6 +6,7 @@ channel:
     SET LR13 CR0 ;;
 spatial:
     SET LR8 LR14 ; SET LR9 CR0 ; ADD LR10 LR2 LR13 ;;
+{% if bias %}
     SET LR3 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ;;
     INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ;;
@@ -13,13 +14,24 @@ spatial:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.w }} ;;
     INC LR8 1 ;;
     LD.MULT R1 LR8 {{ cr.w }} ;;
-reduce:
+{% else %}
+    SET LR3 CR0 ; INC LR8 2 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    INC LR8 1 ;;
+    LD.MULT R1 LR8 {{ cr.w }} ;;
     LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.width }} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR10 LR10 {{ cr.width }} ;;
     INC LR3 128 ;;
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR9 1 ;;
-    DEC LR3 128 ;;
-    INC LR3 1 ;;
+    SET LR3 CR1 ;;
+    BNE LR9 {{ cr.kcount }} reduce ;;
+    B reduction_done ;;
+{% endif %}
+reduce:
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.width }} ;;
+    INC LR3 128 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    DEC LR3 127{% if k <= 128 %} ; BLT.S LR9 {{ cr.kcount }} reduce{% endif %} ;;
 {% if k > 128 %}
     BNE LR3 {{ cr.c128 }} no_carry ;;
     SET LR3 CR0 ; INC LR8 1 ;;
@@ -28,7 +40,10 @@ reduce:
     LD.MULT R1 LR8 {{ cr.w }} ;;
 no_carry:
 {% endif %}
+{% if k > 128 %}
     BLT.S LR9 {{ cr.kcount }} reduce ;;
+{% endif %}
+reduction_done:
     INC LR13 1 ;;
     BNE LR13 {{ cr.width }} full_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; INC LR15 1 ; B next_channel ;;
