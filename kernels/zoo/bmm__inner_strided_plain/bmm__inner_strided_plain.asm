@@ -6,6 +6,9 @@
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
 head:
+    SET LR10 CR0 ;;
+    INC LR10 64 ;;
+    BEQ {{ cr.k }} LR10 fast_head ;;
     SET LR7 LR1 ; SET LR8 CR0 ;;
 row:
     SET LR10 CR0 ;;
@@ -48,5 +51,30 @@ full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     INC LR4 1 ;;
     B tile ;;
+fast_head:
+    SET LR7 LR1 ; SET LR8 CR0 ;;
+fast_row:
+    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
+fast_tile:
+    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ;;
+    DEC LR9 1 ; DEC LR12 4 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ;;
+fast_reduce:
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce ;;
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
+    BLT.S LR8 {{ cr.m }} fast_row ;;
+    B fast_next ;;
+fast_more:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+fast_next:
+    INC LR5 1 ;;
+    BEQ LR5 {{ cr.b }} done ;;
+    SUB LR3 LR9 LR10 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.k }} ;;
+    INC LR3 1 ; SET LR11 CR0 ;;
+    INC LR11 128 ; B normalize ;;
 done:
     HALT ;;
