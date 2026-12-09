@@ -1,5 +1,5 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR3 LR12 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR13 CR0 ; SET LR14 CR0 ;;
     INC LR13 128 ;;
 head:
@@ -9,16 +9,26 @@ row:
 tile:
     SET LR9 LR6 ; ADD LR10 LR3 LR8 ; SET LR11 {{ cr.k }} ;;
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR12 LR7 ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR11 1 ;;
     BEQ LR11 CR0 store ;;
+    BEQ {{ cr.aligned }} CR0 aligned_reduce ;;
 reduce:
     ADD LR9 LR9 {{ cr.arows }}.L ; ADD LR12 LR12 {{ cr.arows }}.H ; ADD LR10 LR10 {{ cr.agap }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; BLT.S LR12 LR13 no_carry ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; BLT.S LR12 LR13 no_carry ;;
     DEC LR12 128 ; INC LR9 1 ;;
 no_carry:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ; BGT.S LR11 CR1 reduce ;;
+    B store ;;
+aligned_reduce:
+    ADD LR9 LR9 {{ cr.arows }}.L ; ADD LR10 LR10 {{ cr.agap }} ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+aligned_loop:
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ; BEQ LR11 CR1 store ; ADD LR9 LR9 {{ cr.arows }}.L ; ADD LR10 LR10 {{ cr.agap }} ;;
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; B aligned_loop ;;
 store:
     INC LR8 1 ;;
     BLT.S LR8 {{ cr.tiles }} full ;;

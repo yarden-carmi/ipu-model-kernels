@@ -9,18 +9,12 @@ n = {type="int", min=1, max=4194176, default=256}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
 in0_d1 = {type="int", min=1, max=2147483647, default=256}
 in0_d2 = {type="int", min=1, max=4194176, default=384}
-in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=2147483647, default=256}
-in1_d2 = {type="int", min=1, max=4194176, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
 out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1*in0_d2/128)", 128]
-range = [-1, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
@@ -29,12 +23,11 @@ dsfull = "ds(128) + ds((n-1)%128+1)*65536"
 tiles = "ceil(n/128)"
 arows = "in0_d1//128 + (in0_d1%128)*65536"
 astep = "(k*in0_d1)//128 + ((k*in0_d1)%128)*65536"
-bstep = "k*ceil(in1_d1/128)"
-agap = "ceil(in1_d1/128)"
-bgap = "ceil(in0_d1*in0_d2/128)"
+agap = "ceil(in0_d1/128)"
+boffset = "out0_d1*k*in0_d1//128"
+aligned = "in0_d1%128"
 [abi]
 in0 = "CR2"
-in1 = "CR3"
 out0 = "CR4"
 b = "CR5"
 k = "CR6"
@@ -47,4 +40,6 @@ astep = "CR12"
 qf_out0 = "CR13"
 out0_d1 = "CR15"
 agap = "CR14"
+boffset = "LR12"
+aligned = "CR3"
 [cases.default]
