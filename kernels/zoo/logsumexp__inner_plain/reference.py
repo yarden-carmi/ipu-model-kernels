@@ -49,26 +49,17 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    a = x0
-    core = a[:, :-1, :].reshape(1, (a.shape[1]-1)//32, 32, a.shape[2])
-    m = core.amax(dim=2)
-    good = torch.isfinite(m)
-    safe = torch.where(good, m, 0.)
-    s = torch.where(good, (core-safe.unsqueeze(2)).exp().sum(dim=2), 0.)
-    t = a[:, -1:, :]
-    m = torch.cat((m,t),dim=1)
-    s = torch.cat((s,torch.isfinite(t).to(a.dtype)),dim=1)
-    M = torch.full_like(m[:,0,:], -float('inf'))
-    S = torch.zeros_like(M)
-    for u,v in zip(m.unbind(1),s.unbind(1)):
-        H = torch.maximum(M,u)
-        good = torch.isfinite(H)
-        safe = torch.where(good,H,0.)
-        p = torch.where(good,M-safe,-float('inf')).exp()
-        q = torch.where(good,u-safe,-float('inf')).exp()
-        S = S*p+v*q
-        M = H
-    return torch.where(torch.isfinite(M),M+S.log(),M)
+    import torch.nn.functional as F
+    cols = x0.shape[-1]
+    x = x0.reshape(-1, cols)
+    t = F.pad(x, (0, 0, 0, (-x.shape[0]) % 64), value=float('-inf')).reshape(-1, 64, cols)
+    m = t.amax(dim=1)
+    s = torch.exp(t - torch.where(torch.isfinite(m), m, 0.)[:, None, :]).sum(dim=1)
+    M = m.amax(dim=0, keepdim=True)
+    f = torch.isfinite(M)
+    d = torch.where(f, m, 0.) - torch.where(f, M, 0.)
+    total = (torch.where(f, s, 0.) * torch.exp(d)).sum(dim=0, keepdim=True)
+    return torch.where(f, M + total.log(), M)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -138,6 +129,7 @@ def reference(module, *ins, _round=None, **params):
     op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [1]])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 513])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     return {}
