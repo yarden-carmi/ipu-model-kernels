@@ -41,15 +41,19 @@ wide_second_ready_{{b}}_{{y}}_{{ic}}:
     {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x + 3 - padding] %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
     {% if not compact_wide or x != 1 %}
-    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
+    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}{% if padding == 0 and small_ic %}; ADD LR4 LR4 {{ cr.offsets }}{% else %}; INC LR9 1{% endif %}{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
     {% endif %}
 {% endfor %}
 {% endfor %}
+{% if padding != 0 %}
     B wide_end_{{b}}_{{y}} ;;
 wide_skip_{{b}}_{{y}}:
     ADD LR5 LR5 {{ cr.v12 }} ;;
 wide_end_{{b}}_{{y}}:
+{% endif %}
+{% if padding != 0 or not small_ic %}
     ADD LR4 LR4 {{ cr.offsets }} ;;
+{% endif %}
 {% endmacro %}
 {% macro tap(b) %}
     BLT.S LR6 CR0 skip_{{b}} ;;
