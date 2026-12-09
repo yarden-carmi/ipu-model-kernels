@@ -74,7 +74,7 @@ lanes = "128"
 [inputs.in0]
 shape = ["in0_d1 * in0_d3", 128]
 [outputs.out0]
-shape = ["out0_d1 * 4", 128]
+shape = ["out0_d1", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
