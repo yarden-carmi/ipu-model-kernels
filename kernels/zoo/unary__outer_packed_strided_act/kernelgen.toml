@@ -3,19 +3,14 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 1
-rows = [2, 0]
-pack = "min(d0, max(1, 128 // d1))"
-
-[prefer.in0]
-lanes = 1
-rows = [2, 0]
-pack = "min(d0, max(1, 128 // d1))"
+lanes = 0
+rows = [2, 1]
+pack = 64
 
 [view.in0]
 kind = "other"
 
 [layout.out0]
-lanes = 2
-rows = [1, 0]
-pack = "min(d0, max(1, 128 // d2))"
+lanes = 0
+rows = [1, 2]
+pack = 64

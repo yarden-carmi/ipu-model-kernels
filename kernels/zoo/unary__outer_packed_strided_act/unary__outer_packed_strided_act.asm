@@ -1,4 +1,4 @@
-{% set chunks = (out0_d2 + 127) // 128 %}
+{% set chunks = (out0_d2 + 63) // 64 %}
     DEC LR2 1 ; DEC LR9 {{ chunks + 1 }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 row:
 {% for i in range(chunks) %}

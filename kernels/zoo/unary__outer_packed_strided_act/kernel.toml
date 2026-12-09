@@ -43,10 +43,10 @@ multiple_of = 32
 default = 64
 
 [derived]
-in_rows = "in0_d2 * ceil(in0_d0 / min(in0_d0, max(1, 128 // in0_d1))) * ceil(in0_d1 * min(in0_d0, max(1, 128 // in0_d1)) / 128)"
-out_rows = "out0_d1 * ceil(out0_d0 / min(out0_d0, max(1, 128 // out0_d2))) * ceil(out0_d2 * min(out0_d0, max(1, 128 // out0_d2)) / 128)"
+in_rows = "in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)"
+out_rows = "out0_d1 * ceil(out0_d2 / 64) * ceil(out0_d0 * 64 / 128)"
 active = "ds(128)"
-tail = "ds((out0_d2 * min(out0_d0, max(1, 128 // out0_d2)) - 1) % 128 + 1)"
+tail = "ds(((out0_d2 - 1) % 64 + 1) * out0_d0)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
