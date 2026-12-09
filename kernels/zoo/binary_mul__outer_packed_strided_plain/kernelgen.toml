@@ -1,13 +1,14 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
+notes = "Put the spatial dimension on lanes so the head view becomes a sequence of whole rows; pack adjacent head elements where spatial dimensions are short."
 [layout.in0]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 1
+rows = [0, 2]
+pack = "1 + (d1 // 64 % 2) + 3 * (1 - min(1, d1 // 64))"
 [view.in0]
 kind = "heads"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1, 3]
+pack = "1 + (d2 // 64 % 2) + 3 * (1 - min(1, d2 // 64))"
