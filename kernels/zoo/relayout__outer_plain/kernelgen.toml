@@ -1,19 +1,19 @@
 chain = ["relayout"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Preserve the producer's row order to avoid a spatial transpose."
+notes = "Preserve the producer's layout, avoiding a transpose and keeping each row in one channel plane."
 
 [layout.in0]
-lanes = 1
-rows = [0, 3, 2]
+lanes = 2
+rows = [0, 1, 3]
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 1
-rows = [0, 3, 2]
+lanes = 2
+rows = [0, 1, 3]
 
 [prefer.in0]
-lanes = 1
-rows = [0, 3, 2]
+lanes = 2
+rows = [0, 1, 3]

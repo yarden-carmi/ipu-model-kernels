@@ -4,15 +4,15 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 row:
-{% if in0_d1 // 128 > 0 %}
+{% if in0_d2 // 128 > 0 %}
     SET LR4 CR0 ;;
 full:
     {{ copy(cr.active) }} ; INC LR4 1 ; BLT.S LR4 {{ cr.full_limit }} full ;;
 {% endif %}
-{% if in0_d1 < 128 %}
+{% if in0_d2 < 128 %}
     {{ copy(cr.width_tail) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.row_limit }} row ;;
 {% else %}
-{% if in0_d1 % 128 %}
+{% if in0_d2 % 128 %}
     {{ copy(cr.width_tail) }} ;;
 {% endif %}
     INC LR3 1 ; BLT.S LR3 {{ cr.row_limit }} row ;;
