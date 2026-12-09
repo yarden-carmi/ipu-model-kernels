@@ -9,7 +9,7 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 256
 [params.k]
 type = "int"
 min = 1
@@ -50,23 +50,43 @@ type = "int"
 min = 1
 max = 65536
 default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 16
 
 [derived]
 full = "ds(128)"
-width = "ceil(in0_d2 / 128)"
+empty = "ds(0)"
 tail = "ds((n - 1) % 128 + 1)"
-chunks = "ceil(n / 128)"
-km1 = "k - 1"
-chunkm1 = "chunks - 1"
-step = "ceil(in0_d1 / in0_d2) * in0_d0 * width"
+lasttail = "ds((((out0_d1 - 1) % 16 + 1) * out0_d2 - 1) % 128 + 1)"
+tiles = "ceil(n / 128)"
+rows = "in0_d0 * in0_d1"
+inchunks = "ceil(k / 128)"
+minusone = "-1"
+endlane = "127"
+batch = "in0_d0"
+width = "in0_d1"
+channels = "n"
+lanes = "127"
+wstride = "inchunks + 1"
+batchstride = "in0_d1 * inchunks"
+ones = "n * wstride"
+spatial_rows = "out0_d2 * ceil(out0_d3 / 128)"
+step = "ceil(m / 128)"
+rowtail = "ds(out0_d3)"
+lastweight = "max(0, (k - 1) % 128 - 1)"
+fullchunks = "k // 128"
+shiftlast = "112"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * width", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * (k + 1)", 128]
+shape = ["n * (inchunks + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -74,17 +94,25 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
+minusone = "CR7"
 full = "CR8"
-tail = "CR9"
-step = "CR10"
-km1 = "CR11"
-chunkm1 = "CR12"
+spatial_rows = "LR12"
+fullchunks = "CR11"
+channels = "CR12"
+inchunks = "CR13"
+lanes = "CR14"
+shiftlast = "CR15"
+ones = "LR10"
+rowtail = "CR10"
+lastweight = "CR9"
+step = "LR1"
 
 [cases.default]
-m = 2
+m = 256
 k = 129
 n = 135
 in0_d1 = 2
 in0_d2 = 129
 out0_d1 = 2
-out0_d2 = 135
+out0_d2 = 16
+out0_d3 = 16
