@@ -1,25 +1,25 @@
 [kernel]
 op = "gemm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 1
+max = 65536
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 1
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 1024
+default = 257
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 1000
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,18 +28,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 1024
+max = 65536
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 257
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -49,27 +49,35 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1000
-
+default = 257
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [derived]
-chunks = "ceil(k / 128)"
-tiles = "ceil(out0_d1 / 128)"
-rows = "out0_d0"
-last = "(k - 1) % 128"
-width = "128"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-block_width = "in0_d1"
-block_rows = "ceil(block_width / 128)"
-block_last_row = "block_rows - 1"
-block_last_lane = "(block_width - 1) % 128"
+width_ds = "ds(in0_d3)"
+chunks = "ceil(k / 128)"
+row_pitch = "in0_d3 * ceil(k / 128)"
+width = "in0_d3 - 1"
+width_fast = "in0_d3 - 2"
+weight_pitch = "2 * (ceil(k / 128) + 1)"
+weight_last = "(n - 1) * 2 * (ceil(k / 128) + 1)"
+slot = "128"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * block_rows", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["n * 2 * (ceil(k / 128) + 1)", 128]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["out0_d0 * out0_d2 * out0_d1", 128]
+
 
 [abi]
 in0 = "CR2"
@@ -77,15 +85,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-chunks = "CR7"
-tiles = "CR8"
-rows = "CR9"
-last = "CR10"
-width = "CR11"
-full = "CR12"
-tail = "CR13"
-block_last_row = "CR14"
-block_last_lane = "CR15"
-k = "LR14"
+full = "CR8"
+width_ds = "CR9"
+chunks = "CR10"
+row_pitch = "CR11"
+width = "CR12"
+width_fast = "LR15"
+weight_pitch = "CR13"
+in0_d2 = "CR14"
+weight_last = "CR15"
+in0_d0 = "CR7"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
