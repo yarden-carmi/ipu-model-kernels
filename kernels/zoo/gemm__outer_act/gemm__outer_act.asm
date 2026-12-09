@@ -16,9 +16,16 @@ tile:
     INC LR5 1 ; SET LR2 CR0 ;;
     DEC LR2 1 ;;
     INC LR10 {{ [127, k - 128 * chunk - 1] | min }} ;;
+{% if k <= 32 %}
+{% for i in range(k) %}
+    {{ mac('LR1') }} ; {{ weight() }} ; INC LR2 1 ;;
+    {{ mac('LR2') }} ; {{ weight() }} ; INC LR1 1 ;;
+{% endfor %}
+{% else %}
 lane_{{ chunk }}:
     {{ mac('LR1') }} ; {{ weight() }} ; INC LR2 1 ;;
     {{ mac('LR2') }} ; {{ weight() }} ; INC LR1 1 ; BLT.S LR1 LR10 lane_{{ chunk }} ;;
+{% endif %}
 {% endfor %}
 {% if n > 128 %}
     BLT.S LR6 {{ cr.last }} store_full ;;
