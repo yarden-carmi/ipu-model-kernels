@@ -32,8 +32,8 @@ max = 1500
 default = 1500
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 384
+max = 384
 default = 384
 [params.out0_d0]
 type = "int"

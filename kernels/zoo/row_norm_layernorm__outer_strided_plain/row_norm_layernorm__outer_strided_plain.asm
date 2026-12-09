@@ -13,7 +13,7 @@
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
- MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR6 255 ; DEC LR4 255 ;;
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR6 36 ; DEC LR4 255 ; DEC LR10 1 ;;
  {{ advance(chunk, 'inner') }}
  LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_channel_{{ chunk }} ;;
  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
@@ -21,17 +21,26 @@
  INC LR9 1 ;;
  {% if chunk + 1 < chunks %}{{ advance(chunk, 'between') }}{% endif %}
 {% endmacro %}
-{% macro advance(chunk, suffix) %}
- {% if suffix != 'inner' %}ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;{% endif %}
- INC LR6 93 ; DEC LR4 177 ; INC LR7 3 ;;
- {% if suffix == 'inner' %}ADDBI LRD2 1 ; DEC LR10 1 ; {% endif %}BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
- DEC LR6 255 ;; DEC LR6 129 ; INC LR7 1 ; B col_done_{{ chunk }}_{{ suffix }} ;;
- col_nowrap_{{ chunk }}_{{ suffix }}:
- ADD LR4 LR4 LR12 ;;
- col_done_{{ chunk }}_{{ suffix }}:
+ {% macro advance(chunk, suffix) %}
+ {% if suffix == 'inner' %}
+ DEC LR4 177 ; INC LR7 3 ; ADDBI LRD2 1 ; BLT.S LR6 CR0 col_nowrap_fast_{{ chunk }} ;;
+ INC LR7 1 ; B col_ready_{{ chunk }} ;;
+ col_nowrap_fast_{{ chunk }}:
+ ADD LR6 LR6 LR0 ; ADD LR4 LR4 LR12 ;;
+ col_ready_{{ chunk }}:
  BLT.S LR7 LR1 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR7 128 ; INC LR4 1 ;;
  lane_nowrap_{{ chunk }}_{{ suffix }}:
+ {% else %}
+ {% if suffix != 'inner' %}ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;{% endif %}
+ INC LR6 93 ; DEC LR4 177 ; INC LR7 3 ;;
+ {% if suffix == 'inner' %}ADDBI LRD2 1 ; DEC LR10 1 ; {% endif %}ADD LR4 LR4 LR12 ; BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
+ DEC LR6 255 ; SUB LR4 LR4 LR12 ;; DEC LR6 129 ; INC LR7 1 ;;
+ col_nowrap_{{ chunk }}_{{ suffix }}:
+ BLT.S LR7 LR1 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
+ DEC LR7 128 ; INC LR4 1 ;;
+ lane_nowrap_{{ chunk }}_{{ suffix }}:
+ {% endif %}
 {% endmacro %}
 {% macro byte_pattern(reg, start, step) %}
  SET {{ reg }} CR0 ;;
@@ -186,23 +195,23 @@ gather_tile_next_batch:
  {{ tiled_gather() }}
  {% else %}
  {# Gather one view row at a time; the final output overwrites this staging. #}
- SET LR9 CR0 ; SET LR8 CR0 ; SET LR11 {{ cr.geometry }}.L ;;
- SET LR14 CR0 ; SET LR15 CR0 ; SET LR12 CR0 ;;
- {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((in0_d2 * ((in0_d1 + 127) // 128)) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}
-gather_row:
- SET LR4 LR8 ; SET LR6 LR14 ; SET LR7 LR15 ;;
- {% for chunk in range(chunks) %}{{ gather_chunk(chunk) }}{% endfor %}
- INC LR14 1 ; INC LR8 12 ; DEC LR11 1 ;;
- SET LR13 CR0 ;; INC LR13 255 ;; INC LR13 129 ;;
- BLT.S LR14 LR13 gather_next ;;
- SET LR14 CR0 ; INC LR15 1 ; SUB LR8 LR8 LR12 ;;
- SET LR13 CR0 ;; INC LR13 128 ;;
- BLT.S LR15 LR13 gather_next ;;
- SET LR15 CR0 ; INC LR8 1 ;;
-gather_next:
- BNE LR11 CR0 gather_row ;;
- SET LR12 CR0 ;;
- {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((rows * chunks) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}
+  SET LR9 CR0 ; SET LR8 CR0 ; SET LR11 {{ cr.geometry }}.L ;;
+  SET LR14 CR0 ; SET LR15 CR0 ; SET LR12 CR0 ;;
+  {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((in0_d2 * ((in0_d1 + 127) // 128)) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}
+ gather_row:
+  SET LR4 LR8 ; SET LR6 LR14 ; SET LR7 LR15 ;;
+  {% for chunk in range(chunks) %}{{ gather_chunk(chunk) }}{% endfor %}
+  INC LR14 1 ; INC LR8 12 ; DEC LR11 1 ;;
+  SET LR13 CR0 ;; INC LR13 255 ;; INC LR13 129 ;;
+  BLT.S LR14 LR13 gather_next ;;
+  SET LR14 CR0 ; INC LR15 1 ; SUB LR8 LR8 LR12 ;;
+  SET LR13 CR0 ;; INC LR13 128 ;;
+  BLT.S LR15 LR13 gather_next ;;
+  SET LR15 CR0 ; INC LR8 1 ;;
+ gather_next:
+  BNE LR11 CR0 gather_row ;;
+  SET LR12 CR0 ;;
+  {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((rows * chunks) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}
  {% endif %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  {% for i in range(5) %}{% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR0 ;;{% endfor %}
@@ -441,8 +450,8 @@ row_loop{{ suffix }}:
  BLT.S LR2 LR12 row_loop{{ suffix }} ;;
  HALT ;;
  {% endmacro %}
- {% if false %}
- {# Dispatch by the output exponent width. #}
+  {% if false %}
+  {# Dispatch by the output exponent width. #}
  SET LR1 CR0 ;;
  INC LR1 148 ;;
  ADD LR1 LR1 LR1 ;;
