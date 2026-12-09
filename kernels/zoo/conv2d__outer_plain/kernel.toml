@@ -104,7 +104,7 @@ full = "ds(128) + 65536 * 128"
 zero = "ds(0)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["2 * pack * (3 + 3 * kh * kw * cin) + 1", 128]
