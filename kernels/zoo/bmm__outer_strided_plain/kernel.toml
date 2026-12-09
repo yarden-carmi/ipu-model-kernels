@@ -17,35 +17,33 @@ out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
 out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
+shape = ["in0_d1", "in0_d2", "ceil(in0_d0/128)*128"]
 range = [-1, 1]
 [inputs.in1]
 shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2/128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
 [derived]
-dsfull = "ds(128) + ds((m-1)%128+1)*65536"
-tiles = "ceil(m/128)"
+dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+tiles = "ceil(n/128)"
 arows = "ceil(in1_d1/128)"
-features = "out0_d1*k"
-astep = "k*arows"
-bstep = "k*tiles"
-agap = "(in1_d2-features)*arows"
-bgap = "(min(1,in0_d0-1)*in0_d2-features)*tiles"
-halves = "ceil(n/64)"
+astep = "in0_d2*ceil(in0_d0/128)"
+bstep = "k*ceil(in0_d0/128)"
+agap = "k*ceil(in1_d1/128)"
+bgap = "ceil(in0_d0/128)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 b = "CR5"
 k = "CR6"
-n = "CR7"
+m = "CR7"
 tiles = "CR8"
 arows = "CR9"
 dsfull = "CR10"
 qf_in0 = "CR11"
-halves = "CR12"
+in0_d0 = "CR12"
 qf_out0 = "CR13"
 out0_d1 = "CR15"
 agap = "CR14"
