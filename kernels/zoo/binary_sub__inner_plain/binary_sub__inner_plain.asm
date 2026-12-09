@@ -1,6 +1,5 @@
-{# W5: both reads per row are compulsory: the input and the independently
-   varying folded constant are each consumed exactly once. For five output
-   rows this requires ten row reads; there is no cross-row reuse. #}
+{# W5: the input and independently varying folded constant are each consumed
+   once per row. Neither can be reused across different output rows. #}
 {# Each output row needs its own input and constant row; neither can be reused
    across rows in the non-broadcast case. Prefetch the next constant below. #}
 {% macro subrow(mask, branch='') %}
