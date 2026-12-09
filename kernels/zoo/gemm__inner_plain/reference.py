@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,9 +39,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -60,8 +50,8 @@ def fold(module, **params):
     weight = module.weight.detach()
     weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if k == 384 and n == 384:
+    if k == 384 and n == 384 and int(params["m"]) <= 32:
         weight = weight * 0.125
         bias = bias * 0.125
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), blocks), dim=1).reshape(-1, 128).contiguous()}
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), weight), dim=1).reshape(-1, 128).contiguous()}

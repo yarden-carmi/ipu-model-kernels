@@ -55,7 +55,15 @@ default = 384
 width = "ceil(in0_d2 / 128)"
 chunks = "k // 128"
 full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
+tail = "ds((n - 1) % 128 + 1)"
+out_tail = "ds(((out0_d1 - 1) % 64 + 1) * out0_d0)"
+group_ds = "ds(64 * out0_d0)"
+groups = "ceil(out0_d1 / 64)"
+batchstep = "in0_d1 * width"
+channelstep = "ceil(k / 128) + 1"
+rowcount = "out0_d1"
+count64 = "64"
+channels = "n"
 rows = "in0_d0 * in0_d1"
 blocks = "ceil(n / 128)"
 lane_end = "127"
@@ -66,15 +74,14 @@ batch_count = "in0_d0"
 tiles = "ceil(in0_d1 / 128)"
 tile_rows = "128"
 row_tail = "(in0_d1 - 1) % 128 + 1"
-weight_pitch = "width + 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (width + 1)", 128]
+shape = ["n * (ceil(k / 128) + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -83,14 +90,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
-tail = "CR9"
+out_tail = "CR9"
 width = "CR10"
-n = "CR7"
-minusone = "CR14"
-tiles = "CR12"
-batch_count = "CR15"
-row_tail = "CR11"
-weight_pitch = "CR13"
+rowcount = "CR7"
+group_ds = "CR14"
+groups = "CR12"
+channelstep = "CR15"
+batchstep = "CR11"
+channels = "CR13"
 
 [cases.default]
 m = 2
