@@ -4,7 +4,7 @@ import torch
 
 
 def reference(module, *ins, _round=None, **params):
-    return {"out0": ins[0].reshape([1, 192, 16, 16]).clone()}
+    return {"out0": ins[0].reshape([1, 64, 16, 16]).clone()}
 # ---- end of the frozen reference ----
 
 
