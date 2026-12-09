@@ -2,90 +2,33 @@
 op = "binary_add"
 formats = ["e2", "e3"]
 
-[params.broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.numel]
-type = "int"
-min = 1
-max = 16777216
-default = 768000
-[params.in0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
+[params]
+broadcast = { type = "str", choices = ["none"], default = "none" }
+inner = { type = "int", min = 0, max = 0, default = 0 }
+op = { type = "str", choices = ["add"], default = "add" }
+numel = { type = "int", min = 1, max = 16777216, default = 49152 }
+in0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+in0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+in0_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
+in1_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+in1_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+in1_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
+out0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+out0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+out0_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
 
 [derived]
-pack = "128 // out0_d0"
-groups = "(out0_d1 + pack - 1) // pack"
-row_step = "(in0_d2 + 127) // 128"
-source_plane_rows = "in0_d1 * row_step"
-tail = "ds(((out0_d1 - 1) % pack + 1) * out0_d0)"
-lane_unit = "16777216"
-lane_wrap = "-2147483648"
-full_count = "pack * out0_d0"
-last_count = "((out0_d1 - 1) % pack + 1) * out0_d0"
-full_groups = "groups - 1"
+penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
+tail = "ds(128)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "((in0_d2 + 127) // 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["out0_d2", "groups", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "groups", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 
 [abi]
 in0 = "CR2"
@@ -94,15 +37,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-source_plane_rows = "CR8"
-row_step = "CR9"
-out0_d0 = "CR10"
-last_count = "CR11"
-out0_d2 = "CR12"
-tail = "CR13"
-lane_unit = "CR14"
-lane_wrap = "LR15"
-full_count = "LR13"
-full_groups = "LR14"
+penultimate = "CR8"
+tail = "CR10"
 
 [cases.default]
