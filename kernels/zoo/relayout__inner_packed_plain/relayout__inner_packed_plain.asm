@@ -1,30 +1,24 @@
-{% macro pixels(start, tag) %}
-    SET LR3 CR0 ; SET LR6 CR0 ;;
-    INC LR3 {{ start }} ;;
-pixel_{{ tag }}:
-    SET LR4 LR2 ; SET LR5 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% if in0_d1 > 1 %}
-    DEC LR5 1 ;;
-channel_{{ tag }}:
-    MULT.EE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.stride }} ; BLT.S LR5 {{ cr.channels_minus_two }} channel_{{ tag }} ;;
-{% endif %}
-    MULT.EE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR6 1 ;;
-    INC LR3 1 ; BLT.S LR6 {{ cr.width }} pixel_{{ tag }} ;;
+{% macro copy(ds, zero=false) %}
+    MULT.RC.VE LR0 {{ 'CR0' if zero else 'CR1' }} 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% endmacro %}
+{% macro group(final) %}
+{% set nrows = (in0_d3 * 9 + 127) // 128 %}
+{% set valid = in0_d3 * ((in0_d2 - 1) % 9 + 1) if final else in0_d3 * 9 %}
+{% for i in range(nrows) %}
+{% if i * 128 >= valid %}{{ copy(cr.zero, true) }}
+{% elif (i + 1) * 128 > valid %}{{ copy(cr.final_tail if final else cr.normal_tail) }}
+{% else %}{{ copy(cr.active) }}{% endif %}
+{% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    INC LR9 {{ in0_d1 - 1 }} ; DEC LR1 1 ;;
-batch:
-{% if in0_d2 // 2 %}
-    SET LR7 CR0 ;;
-pair:
-    {{ pixels(0, 'even') }}
-    {{ pixels(in0_d3, 'odd') }}
-    INC LR2 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.pairs_last }} pair ;;
+    SET LR3 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+plane:
+{% if in0_d2 > 9 %}
+    SET LR4 CR0 ;;
+group_loop:
+    {{ group(false) }}
+    INC LR4 1 ; BLT.S LR4 {{ cr.group_limit }} group_loop ;;
 {% endif %}
-{% if in0_d2 % 2 %}
-    {{ pixels(0, 'last') }}
-    INC LR2 1 ;;
-{% endif %}
-    ADD LR2 LR2 {{ cr.batch_skip }} ; INC LR8 1 ; BLT.S LR8 {{ cr.batch_last }} batch ;;
+    {{ group(true) }}
+{% if in0_d0 * in0_d1 > 1 %}    INC LR3 1 ; BLT.S LR3 {{ cr.planes_limit }} plane ;;{% endif %}
     HALT ;;
