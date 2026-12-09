@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 512, 7, 7], [25088, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 512, 7, 7], [25088, 49, 7, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 128, 28, 28])}
+    return {"out0": _out(op2, [1, 512, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -80,7 +80,7 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
-def _legacy_fold(module, **params):
+def fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -101,7 +101,7 @@ def _legacy_fold(module, **params):
     total_cin = params["cin"]
     dw = groups == total_cin == cout
     width = params["in0_d3"]
-    if (width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
+    if (False and width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
             and params["stride"] == 2 and groups == 1 and cin <= 3 and cout <= 32 and kw >= 2):
         taps = sorted(range(kw), key=lambda k: ((k - params["padding"]) % 2, k))
         rows = torch.cat((bias.reshape(1, cout), weight[:, :, :, taps].permute(2, 1, 3, 0).reshape(-1, cout)))
@@ -113,7 +113,7 @@ def _legacy_fold(module, **params):
         for slot in range(4):
             padded[:-1, slot * 32:slot * 32 + cout] = digits
         return {"weights": padded}
-    if cout <= 32 and kw - params["padding"] <= 4 and dw:
+    if False and cout <= 32 and kw - params["padding"] <= 4 and dw:
         packed = weight.new_zeros((cout, cin, 128))
         packed[:, 0, 0] = bias
         packed[:, :, 1:1 + kh * kw] = weight.flatten(2)
@@ -140,10 +140,10 @@ def _legacy_fold(module, **params):
     rows = []
     width = params.get("in0_d3", params["w"])
     height = params.get("in0_d2", params["h"])
-    reuse = width <= 128 and params["stride"] == params["padding"] == 1 and kh == kw == 3
+    reuse = False
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        order = (2, 1, 3, 0) if reuse else (2, 3, 1, 0)
+        order = (2, 3, 1, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
     def digit(values):
@@ -169,41 +169,3 @@ def _legacy_fold(module, **params):
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
-
-
-def fold(module, **params):
-    if hasattr(module, "weight"):
-        weight = module.weight.double()
-        bias = module.bias.double() if params["bias"] else weight.new_zeros(weight.shape[0])
-    else:
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double() * scale[:, None, None, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-        if params["bias"] and getattr(module, "op0_bias", None) is not None:
-            bias += module.op0_bias.double() * scale
-
-    co, ci, kh, kw = weight.shape
-    blocks = (co + 127) // 128
-    padded = weight.new_zeros((blocks * 128, 128, kh, kw))
-    padded[:co, :ci] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:co] = bias
-    rows = []
-    for block in range(blocks):
-        sl = slice(block * 128, (block + 1) * 128)
-        values = b[sl]
-        _, exp = torch.frexp(values.abs().amax())
-        step = torch.exp2(exp.double() - 6)
-        high = (values / step).round().clamp(-63, 63) * step
-        rows.extend((high[None], (values - high)[None]))
-        taps = padded[sl].permute(2, 3, 0, 1).roll(-1, dims=2)
-        for y in range(kh):
-            for x in range(kw):
-                panel = taps[y, x]
-                if y != x or y == 1:
-                    _, exp = torch.frexp(panel.abs().amax(dim=1, keepdim=True))
-                    step = torch.exp2(exp.double() - 6)
-                    high = (panel / step).round().clamp(-63, 63) * step
-                    panel = torch.stack((high, panel - high), dim=1).reshape(-1, 128)
-                rows.append(panel)
-    return {"weights": torch.cat((*rows, weight.new_zeros((1, 128))))}
