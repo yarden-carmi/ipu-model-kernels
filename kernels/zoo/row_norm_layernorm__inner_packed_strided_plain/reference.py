@@ -71,7 +71,6 @@ def fold(module, **params):
         padded = torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128))
         if params.get("in0_d0") != 1:
             return split(padded, 1)
-        # Match the two affine planes consumed by the single-batch path.
         rows = padded.reshape(-1, 128)
         peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
         step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
