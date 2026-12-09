@@ -343,7 +343,7 @@ dot_next_y{{ y }}:
     HALT ;;
 {% elif in0_d3 <= 128 and padding == 1 and kh == 3 and kw == 3 and (stride == 1 or (stride == 2 and in0_d3 % 2 == 0 and in0_d2 % 2 == 0)) %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = 0 %}
+{% set compact = 1 if stride == 1 and cin >= 64 else 0 %}
 {% set packed = false %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
