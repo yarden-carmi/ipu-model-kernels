@@ -9,9 +9,9 @@ rows = [0, 1, 3]
 kind = "whole"
 
 [layout.in1]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 1
+rows = [0, 2]
+pack = 2
 [view.in1]
 kind = "heads"
 
