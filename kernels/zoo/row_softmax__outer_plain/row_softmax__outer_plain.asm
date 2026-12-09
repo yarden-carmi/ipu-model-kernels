@@ -59,9 +59,19 @@ s{{ stage }}:
 {% set active = (n + 2 ** stage - 1) // (2 ** stage) %}
 {% set groups = 2 ** (stage - 1) %}
 {% set halfgroup = 64 // groups %}
-{% for group in range(groups) %}
+{% if n == 64 %}
     SET LR8 CR0 ; SET LR11 CR1 ;;
     INC LR8 {{ active }} ;;
+{% endif %}
+{% for group in range(groups) %}
+{% if n == 64 %}
+{% if not loop.first %}
+    SET LR11 CR1 ;;
+{% endif %}
+{% else %}
+    SET LR8 CR0 ; SET LR11 CR1 ;;
+    INC LR8 {{ active }} ;;
+{% endif %}
 s{{ stage }}_active_{{ group }}:
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
@@ -172,8 +182,7 @@ chunk:
     LD.MULT R0 LR4 {{ cr.tmp }} ; INC LR4 2 ;;
 {{ imm('LR8',in0_d2-1) }}
 last_short:
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR0 ; LD.MULT R0 LR4 {{ cr.tmp }} ; INC LR4 2 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR13 ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR9 ; ADD LR9 LR9 {{ cr.out_k }} ; INC LR11 1 ; BLT.S LR11 LR8 last_short ;;
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR0 ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR9 ; ADD LR9 LR9 {{ cr.out_k }} ; LD.MULT R0 LR4 {{ cr.tmp }} ; INC LR4 2 ; INC LR11 1 ; BLT.S LR11 LR8 last_short ;;
 {% elif in0_d2 % 128 == 0 and n % 128 == 0 %}
 {{ transpose(7,cr.tmp,'LR8',cr.out0,0,true) }}
 {% else %}
