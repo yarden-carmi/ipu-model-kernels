@@ -67,10 +67,13 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k)
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    wt = weight.T
-    step = torch.ldexp(torch.ones_like(bias[:1]), torch.frexp(bias.abs().max())[1] - 6)
-    coarse = torch.round(bias / step) * step
-    wstep = torch.ldexp(torch.ones_like(wt[:, :1]), torch.frexp(wt.abs().amax(dim=1, keepdim=True))[1] - 6)
-    wcoarse = torch.round(wt / wstep) * wstep
-    rows = torch.cat((torch.stack((coarse, bias - coarse)), torch.stack((wcoarse, wt - wcoarse), dim=1).reshape(2*k, n)), dim=0)
-    return {"w": torch.nn.functional.pad(rows, (0, 128-n)).float()}
+    values = torch.cat((bias[:, None], weight), dim=1)
+    step = torch.ldexp(torch.ones_like(values), torch.frexp(values.abs())[1] - 5)
+    coarse = torch.round(values / step) * step
+    pairs = torch.stack((coarse, values - coarse), dim=-1)
+    b = pairs[:, 0, :].unsqueeze(-1).expand(-1, -1, 128)
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    wstep = torch.ldexp(torch.ones_like(blocks[:, :, :1]), torch.frexp(blocks.abs().amax(dim=-1, keepdim=True))[1] - 5)
+    wc = torch.round(blocks / wstep) * wstep
+    weights = torch.stack((wc, blocks - wc), dim=2).reshape(n, -1, 128)
+    return {"w": torch.cat((b, weights), dim=1).reshape(-1, 128).float()}
