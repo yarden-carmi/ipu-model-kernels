@@ -52,7 +52,6 @@ full = "ds(128)"
 tail = "ds(channels - 128 * (ceil(channels / 128) - 1))"
 one = "ds(1)"
 total = "out0_d0 * out0_d1 * out0_d2"
-inrows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
 half = "constant(0, 126, 1, 0)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
@@ -74,6 +73,5 @@ full = "CR9"
 tail = "CR10"
 one = "CR11"
 total = "CR12"
-inrows = "CR13"
 half = "CR14"
 [cases.default]
