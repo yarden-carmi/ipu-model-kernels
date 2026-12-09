@@ -52,7 +52,7 @@ max = 4096
 default = 384
 [derived]
 stride = "(in0_d1 + 127) // 128"
-batch_step = "in0_d2 * stride"
+batch_step = "in0_d2 * ((in0_d1 + 127) // 128)"
 geometry = "in0_d1 + 65536 * in0_d0"
 K = "(channels + 127) // 128"
 M = "rows * K"
