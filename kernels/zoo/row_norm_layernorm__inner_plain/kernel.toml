@@ -54,10 +54,10 @@ default = 384
 K = "(channels + 127) // 128"
 M = "rows * K"
 plane_offset = "32 + 2 * K"
-tail = "ds(64) + 65536 * ds(128)"
+tail = "ds((channels - 1) % 128 + 1) + 65536 * ds(128)"
 # CR13 is unsigned E1 171/65536 (nearest to 1/384) on the fast path,
 # and the rsqrt correction factor 1/2 on the general path.
-norm_scalar = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
+norm_scalar = "1277440"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
@@ -73,7 +73,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["32 + 2 * K + 3 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d1 + 63) // 64) * ((out0_d0 * 64 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
