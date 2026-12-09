@@ -14,6 +14,11 @@ fast_loop:
     {{ fast(mask, false, 'HALT') }}
 {% else %}
 channel:
+{% if per == 2 %}
+    {{ fast(cr.packed_full, true) }}
+    {{ fast(cr.packed_tail, true, 'BLT.S LR1 ' ~ cr.penultimate ~ ' channel') }}
+    HALT ;;
+{% else %}
     SET LR2 CR0 ;;
 {% if per > 1 %}
 full_loop:
@@ -22,4 +27,5 @@ full_loop:
 {% endif %}
     {{ fast(cr.packed_tail, true, 'BLT.S LR1 ' ~ cr.penultimate ~ ' channel') }}
     HALT ;;
+{% endif %}
 {% endif %}
