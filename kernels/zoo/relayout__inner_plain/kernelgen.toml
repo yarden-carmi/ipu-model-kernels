@@ -5,7 +5,7 @@ notes = "Relayout row order while preserving the lane dimension."
 
 [layout.in0]
 lanes = 2
-rows = [0, 1]
+rows = [1, 0]
 
 [view.in0]
 kind = "whole"
@@ -13,3 +13,4 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+pack = "d1"
