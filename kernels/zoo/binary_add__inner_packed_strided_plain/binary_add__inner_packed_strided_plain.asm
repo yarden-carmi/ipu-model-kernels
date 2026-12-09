@@ -1,69 +1,56 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR14 CR0 ; SET LR13 CR0 ;;
+// Gather the patch view by its flattened storage offset.
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
     INC LR13 128 ;;
-    ADD LR8 LR13 LR13 ;;
-    SET LR6 LR13 ;;
-    DEC LR6 1 ;;
 batch:
-    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
-origin:
-    BLT.S LR5 {{ cr.span }}.L row ;;
-    SUB LR5 LR5 {{ cr.span }}.L ; INC LR4 1 ; B origin ;;
+    SET LR15 {{ cr.out0_d1 }} ; SET LR12 LR14 ;;
 row:
-    SET LR7 LR5 ; SET LR12 {{ cr.outwidth }}.L ;;
-    SET LR9 LR4 ; SET LR10 LR7 ;;
-initial_index:
-    BEQ LR9 CR0 initial_divide ;;
-    ADD LR10 LR10 {{ cr.span }}.L ; DEC LR9 1 ; B initial_index ;;
-initial_divide:
-    SET LR9 LR10 ; SET LR10 CR0 ;;
-initial_chunk:
-    BLT.S LR9 LR13 chunk ;;
-    INC LR10 1 ; DEC LR9 128 ; B initial_chunk ;;
+    SET LR4 LR12 ; SET LR11 {{ cr.out0_d2 }} ;;
+    // Divide the flat offset by the stored row width, then by the packed row group.
+    SET LR5 LR4 ; SET LR6 CR0 ;;
+div_width:
+    SET LR10 CR0 ;;
+    INC LR10 {{ in0_d3 }} ;;
+    BLT.S LR5 LR10 width_done ;;
+    DEC LR5 {{ in0_d3 }} ; INC LR6 1 ; B div_width ;;
+width_done:
+    SET LR7 CR0 ;;
+div_pack:
+    SET LR10 CR0 ;;
+    INC LR10 9 ;;
+    BLT.S LR6 LR10 pack_done ;;
+    DEC LR6 9 ; INC LR7 1 ; B div_pack ;;
+pack_done:
+    // packed word = group*run + slot*width + column
+    SET LR8 CR0 ;;
+group_mul:
+    BEQ LR7 CR0 group_done ;;
+    ADD LR8 LR8 {{ cr.group_rows }} ; DEC LR7 1 ; B group_mul ;;
+group_done:
+    BEQ LR6 CR0 slot_done ;;
+    INC LR5 {{ in0_d3 }} ; DEC LR6 1 ; B group_done ;;
+slot_done:
+    BLT.S LR5 LR13 chunk ;;
+    DEC LR5 128 ; INC LR8 1 ; B slot_done ;;
 chunk:
-{% if out0_d2 % 128 == 0 %}
-    SET LR2 CR0 ; LD.MULT R1 LR3 {{ cr.in1 }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-fast_gather:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; BLT.S LR9 {{ cr.wrap_step }}.L fast_no_wrap ;;
-    DEC LR9 {{ 128 - (out0_d0 * out0_d1) % 128 }} ; INC LR10 1 ; INC LR2 1 ; LD.MULT R0 LR10 {{ cr.in0 }} ; BLT.S LR2 LR6 fast_gather ;;
-    B fast_done ;;
-fast_no_wrap:
-    ADD LR9 LR9 {{ cr.linear_step }}.H ; INC LR2 1 ; LD.MULT R0 LR10 {{ cr.in0 }} ; BLT.S LR2 LR6 fast_gather ;;
-fast_done:
-    MULT.VE LR13 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR3 1 ; DEC LR12 128 ;;
-    BNE LR12 CR0 chunk ;;
-    SET LR2 CR0 ; B next_row ;;
-{% else %}
-    SET LR11 LR13 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
-gather:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ; BLT.S LR9 {{ cr.wrap_step }}.L no_wrap ;;
-    DEC LR9 {{ 128 - (out0_d0 * out0_d1) % 128 }} ; INC LR10 1 ; B normalized ;;
-no_wrap:
-    ADD LR9 LR9 {{ cr.linear_step }}.H ;;
-normalized:
-    BNE LR2 LR6 advance ; INC LR2 1 ; INC LR11 1 ;;
-    LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR3 1 ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
-advance:
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BNE LR12 CR0 gather ;;
+    SET LR2 CR0 ; LD.MULT R1 LR1 {{ cr.in1 }} ;;
+element:
+    LD.MULT R0 LR8 {{ cr.in0 }} ; ADD LR9 LR2 LR13 ;;
+    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR8 LR8 {{ cr.plane_rows }} ; DEC LR11 1 ;;
+    INC LR2 1 ; BEQ LR11 CR0 end_row ;;
+    BLT.S LR2 LR13 element ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; B chunk ;;
 end_row:
-    BEQ LR2 CR0 next_row ;;
-    LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR3 1 ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    // Skip padding rows in the 256-aligned output.
+{% if ((out0_d2 + 127) // 128) % 2 %}
+    INC LR1 1 ;;
 {% endif %}
-next_row:
-    DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
-    BNE LR15 CR0 origin ;;
-    SET LR10 {{ cr.outwidth }}.H ;;
-pad:
-    BEQ LR10 CR0 padded ;;
-    ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; DEC LR10 1 ; B pad ;;
-padded:
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.dims }}.L batch ;;
+    INC LR12 {{ out0_d0 }} ; DEC LR15 1 ;;
+    BNE LR15 CR0 row ;;
+    INC LR14 1 ; SET LR10 CR0 ;;
+    INC LR10 {{ out0_d0 }} ;;
+    BLT.S LR14 LR10 batch ;;
     HALT ;;
