@@ -16,9 +16,6 @@ type = "int"
 min = 0
 max = 1
 default = 0
-[params.reciprocal]
-type = "bool"
-default = true
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -70,18 +67,18 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 64)", "ceil(in0_d0 * 64 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d3 / 2)", "ceil(in0_d2 * 2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 64)", "ceil(out0_d0 * 64 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 2)", "ceil(out0_d2 * 2 / 128) * 128"]
 
 [derived]
-groups = "in0_d1 * in0_d2 * ceil(in0_d3 / 64)"
-chunks = "ceil(in0_d0 * 64 / 128)"
+groups = "in0_d0 * ceil(in0_d3 / 2) * in0_d1"
+chunks = "ceil(in0_d2 * 2 / 128)"
 rows = "groups * chunks"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-last = "(in0_d0 * 64 - 1) % 128 + 1"
+last = "(in0_d2 * 2 - 1) % 128 + 1"
 full_lanes = "0"
 ds_pair = "ds(last) + ds(128) * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
