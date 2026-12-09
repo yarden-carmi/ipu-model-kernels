@@ -9,13 +9,13 @@ op = { type = "str", choices = ["add"], default = "add" }
 numel = { type = "int", min = 1, max = 16777216, default = 49152 }
 in0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
 in0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 192 }
+in0_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
 in1_d0 = { type = "int", min = 1, max = 4096, default = 4 }
 in1_d1 = { type = "int", min = 1, max = 16384, default = 64 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 192 }
+in1_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
 out0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 192 }
+out0_d2 = { type = "int", min = 128, multiple_of = 128, max = 16384, default = 384 }
 
 [derived]
 width = "ceil(in0_d2 / 128)"
@@ -23,18 +23,18 @@ span = "in0_d2 + 65536 * width"
 step_row = "(out0_d0 * out0_d1 // in0_d2) * width"
 step_lane = "out0_d0 * out0_d1 % in0_d2"
 dims = "out0_d0 + 65536 * out0_d1"
-pack = "1024"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-scalar = "ds(1) + 65536 * ds(0)"
+pack = "1 + (out0_d1 - 1) * min(1, max(0, out0_d2 - 144))"
+tail = "ds(0)"
+scalar = "ds(1)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "width * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["in1_d0", "ceil(in1_d1 / 16)", "ceil(16 * in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / pack)", "ceil(pack * out0_d2 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
