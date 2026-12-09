@@ -1,38 +1,34 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR14 {{ cr.heads }}.H ; SET LR15 CR0 ;;
-    INC LR15 128 ; SET LR7 CR0 ; DEC LR0 1 ;;
-    SET LR8 LR15 ;;
-    DEC LR8 1 ;;
-group:
-    SET LR10 CR0 ; SET LR4 LR1 ; SET LR13 {{ cr.heads }}.L ;;
-head:
-    SET LR12 {{ cr.sizes }}.H ;;
-pair:
-    SET LR9 CR0 ; SET LR11 CR0 ;;
-column:
-    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR5 LR4 ; SET LR6 {{ cr.sizes }}.L ; SET LR3 LR10 ;;
-    INC LR2 1 ;;
-query:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR7 ;;
-    MULT.RC.VV LR3 R0 0 LR7 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.widths }}.L ; DEC LR6 1 ;;
-    ADD LR3 LR3 {{ cr.k }} ; INC LR9 1 ; BNE LR9 LR8 no_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; SET LR9 CR0 ;;
-no_full:
-    BLT.S LR3 LR15 no_wrap ;;
-    DEC LR3 128 ; INC LR5 1 ;;
-no_wrap:
-    BNE LR6 CR0 query ;;
-    DEC LR12 1 ; INC LR11 1 ; BEQ LR11 CR1 pair_end ;;
-    BNE LR12 CR0 column ;;
-pair_end:
-    BEQ LR9 CR0 pair_done ;;
-    BEQ LR11 CR1 odd_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; B pair_done ;;
-odd_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ;;
-pair_done:
-    BNE LR12 CR0 pair ;;
-    SET LR4 LR5 ; SET LR10 LR3 ; DEC LR13 1 ; BNE LR13 CR1 head ;;
-next_group:
-    ADD LR1 LR1 {{ cr.group_rows }} ; DEC LR14 1 ; BNE LR14 CR1 group ;;
+    SET LR9 CR0 ; SET LR10 CR0 ;;
+    INC LR9 128 ;;
+row:
+    SET LR3 CR0 ; SET LR4 CR0 ;;
+tile:
+    SET LR5 CR0 ;;
+col:
+    SET LR6 LR1 ; SET LR7 {{ cr.plane }} ; SET LR8 CR0 ;;
+    ADD LR7 LR7 LR4 ;;
+chunk:
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; INC LR6 1 ; INC LR8 1 ;;
+    INC LR7 1 ; BEQ LR8 {{ cr.chunks }} last_chunk ;;
+    BNE LR8 CR1 more_chunk ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.full }}.L ; B chunk ;;
+more_chunk:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.full }}.L ; B chunk ;;
+last_chunk:
+    BNE LR8 CR1 last_add ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.ktail }}.L ; B next_col ;;
+last_add:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.ktail }}.L ;;
+next_col:
+    INC LR5 1 ; ADD LR4 LR4 {{ cr.width }} ; INC LR3 1 ;;
+    BEQ LR3 {{ cr.n }} last_tile ;;
+    BLT.S LR5 LR9 col ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ntail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; ADD LR1 LR1 {{ cr.width }} ; INC LR10 1 ;;
+    BLT.S LR10 {{ cr.m }} row ;;
     HALT ;;
