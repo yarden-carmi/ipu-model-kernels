@@ -68,14 +68,21 @@ default = 512
 
 [derived]
 chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * plane"
+input_skip = "(in0_d0 - 1) * plane"
+channels = "in0_d1 - 1"
+batches = "in0_d0 - 1"
+plane_end = "plane - 1"
+input_rows = "rows"
 tail = "ds(min(in0_d3, 128))"
 operand_rows = "rows"
-penultimate = "max(0, rows - 2)"
+penultimate = "max(0, plane - 2)"
 last_row = "rows - 1"
+second_last = "max(0, rows - 2)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.operand]
 shape = ["operand_rows", 128]
@@ -90,9 +97,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
+last_row = "CR9"
+second_last = "CR11"
 tail = "CR10"
-penultimate = "CR14"
-last_row = "CR12"
 
 [cases.default]
