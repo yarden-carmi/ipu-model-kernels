@@ -150,6 +150,13 @@ def fold(module, **params):
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    if width > 128 and cin == 64 and kw == 3:
+        pairs = result.view(blocks, 1 + kh * cin * kw, 2, 128)
+        original = rows.view(blocks, 1 + kh * cin * kw, 128)
+        pairs[:, 2::3, 0] = original[:, 2::3]
+        keep = torch.ones((1 + kh * cin * kw, 2), dtype=torch.bool, device=rows.device)
+        keep[2::3, 1] = False
+        result = pairs.flatten(1, 2)[:, keep.flatten()].reshape(-1, 128)
     if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))

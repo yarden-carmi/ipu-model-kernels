@@ -39,7 +39,9 @@ wide_second_ready_{{b}}_{{y}}_{{ic}}:
 {% for x in range(kw) %}
     {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x + 3 - padding] %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    {% if not (in0_d3 > 128 and cin == 64 and kw == 3 and x == 1) %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}; INC LR9 1{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
+    {% endif %}
 {% endfor %}
 {% endfor %}
     B wide_end_{{b}}_{{y}} ;;
