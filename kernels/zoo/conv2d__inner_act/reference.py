@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 64, 224, 224], [3211264, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op1, [1, 64, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -140,11 +138,10 @@ def fold(module, **params):
     rows = []
     width = params.get("in0_d3", params["w"])
     height = params.get("in0_d2", params["h"])
-    reuse = False
+    reuse = width > 128 and cin == 64 and groups == 1 and kh == kw == 3
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        fast = groups == total_cin == cout == 16 and kh == kw == 3 and params['stride'] == 2 and width <= 128
-        order = (2, 1, 3, 0) if width > 128 or fast else (2, 3, 1, 0)
+        order = (2, 1, 3, 0) if width > 128 else (2, 3, 1, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
     def digit(values):
@@ -156,7 +153,7 @@ def fold(module, **params):
     if reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
-    elif reuse and cin >= 128:
+    elif reuse:
         compact = 3 if width <= 64 else 1
         block_rows = 1 + kh * cin * kw
         pairs = result.view(blocks, block_rows, 2, 128)
