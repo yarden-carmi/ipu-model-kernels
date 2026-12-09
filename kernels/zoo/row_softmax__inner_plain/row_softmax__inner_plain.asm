@@ -110,15 +110,15 @@ row:
 exp_row:
 {% endif %}
 {% if not short or n <= 128 %}
-    SET LR6 CR0 ; SET LR1 CR1 ; SET LR4 LR2 ;;
+    SET LR6 CR0 ; SET LR1 CR1 ; SET LR4 LR2{% if short and n <= 128 %} ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR6 5 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
 {% endif %}
 {% if n <= 128 %}    INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
 {% if short %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ;;
+{% if n > 128 %}    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR2 ;;{% endif %}
 {% for i in range(chunks) %}
 {% set ds = tail if loop.last else full %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }}{% if not loop.last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }}{% if not loop.last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if chunks > 1 %} ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}{% endif %} ;;
 {% endfor %}
 {% else %}
     BEQ LR8 CR0 max_single ;;
@@ -198,31 +198,11 @@ normalize_row:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} LR6 ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR6 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if short and last %} ; ADD LR2 LR2 {{ cr.K }}{% endif %} ;;
-{% if in0_d0 > 1 %}
-    {% set tag = map_ids.value %}{% set map_ids.value = map_ids.value + 1 %}
-    SET LR15 LR4 ; SET LR5 CR0 ;;
-map_head_{{ tag }}:
-    {% set group = in0_d0 * in0_d2 * chunks %}
-    {% set rowgroup = in0_d2 * chunks %}
-    {% set outgroup = out0_d1 * out0_d2 * chunks %}
-    INC LR5 {{ rowgroup }} ; DEC LR15 {{ group }} ;;
-    BLT.S LR15 CR0 map_head_done_{{ tag }} ;;
-    B map_head_{{ tag }} ;;
-map_head_done_{{ tag }}:
-    DEC LR5 {{ rowgroup }} ; INC LR15 {{ group }} ;;
-map_batch_{{ tag }}:
-    INC LR5 {{ outgroup }} ; DEC LR15 {{ rowgroup }} ;;
-    BLT.S LR15 CR0 map_batch_done_{{ tag }} ;;
-    B map_batch_{{ tag }} ;;
-map_batch_done_{{ tag }}:
-    DEC LR5 {{ outgroup }} ; INC LR15 {{ rowgroup }} ;;
-    ADD LR5 LR5 LR15 ;;
-{% endif %}
-    MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if n > 128 and act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.out0 }} LR5 {% if in0_d0 == 1 %}; SET LR5 LR4{% endif %} ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if n > 128 and act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
 {% if n <= 128 %}
     MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
 {% endif %}
-{% if n <= 128 or act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 {% if in0_d0 == 1 %}; SET LR5 LR4{% endif %} ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
+{% if n <= 128 or act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
 {% endcall %}
 {% if short %}
     BLT.S LR2 {{ cr.M }} tile ;;
