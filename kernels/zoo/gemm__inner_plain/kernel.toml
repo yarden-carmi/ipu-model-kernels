@@ -64,7 +64,7 @@ width = "in0_d1"
 channels = "n"
 lanes = "128"
 wstride = "inchunks + 1"
-batchstride = "in0_d1 * inchunks"
+batchstride = "in0_d0 * inchunks"
 ones = "n * wstride"
 
 [inputs.in0]

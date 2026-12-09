@@ -7,11 +7,10 @@ batch:
 channel:
  SET LR14 {{ cr.channels }} ; SET LR7 CR0 ;;
 element:
- SET LR3 LR7 ;;
+ SET LR3 LR7 ; SET LR4 LR2 ;;
  DEC LR3 1 ;;
- LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1 ;;
- LD.MULT R0 LR10 {{ cr.w }} ; SET LR4 LR2 ; SET LR15 {{ cr.inchunks }} ;;
- DEC LR4 1 ;;
+ LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1 ; DEC LR4 1 ;;
+ LD.MULT R0 LR10 {{ cr.w }} ; SET LR15 {{ cr.inchunks }} ;;
  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR4 1 ;;
 {% if (k + 127) // 128 <= 32 %}
 {% for i in range((k + 127) // 128) %}
@@ -32,8 +31,8 @@ next:
  BEQ LR5 CR0 batch_end ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
 batch_end:
- ADD LR2 LR2 {{ cr.inchunks }} ; SET LR5 CR0 ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
- ADD LR8 LR8 LR1 ; SET LR5 CR0 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+ ADD LR2 LR2 LR1 ; SET LR5 CR0 ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
+ ADD LR8 LR8 {{ cr.inchunks }} ; SET LR5 CR0 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
  HALT ;;
 store_full:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; SET LR5 CR0 ; B next ;;
