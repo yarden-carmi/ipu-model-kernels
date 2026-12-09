@@ -13,17 +13,18 @@
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
- MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADD LR6 LR6 LR13 ; SUB LR4 LR4 LR0 ;;
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR6 255 ; DEC LR4 255 ;;
  {{ advance(chunk, 'inner') }}
- LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR10 1 ; BLT.S CR1 LR10 gather_channel_{{ chunk }} ;;
+ LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_channel_{{ chunk }} ;;
  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
  ACTIVATE.QUANTIZE identity {{ full if count == 128 else tail }} {{ iq }} {{ cr.out0 }} LR9 ;;
  INC LR9 1 ;;
  {% if chunk + 1 < chunks %}{{ advance(chunk, 'between') }}{% endif %}
 {% endmacro %}
 {% macro advance(chunk, suffix) %}
- {% if suffix != 'inner' %}ADD LR6 LR6 LR13 ; SUB LR4 LR4 LR0 ;;{% endif %}
- DEC LR4 48 ; ADDBI LRD2 1 ; INC LR7 3 ; BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
+ {% if suffix != 'inner' %}ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;{% endif %}
+ INC LR6 93 ; DEC LR4 177 ; INC LR7 3 ;;
+ {% if suffix == 'inner' %}ADDBI LRD2 1 ; DEC LR10 1 ; {% endif %}BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR6 255 ;; DEC LR6 129 ; INC LR7 1 ; B col_done_{{ chunk }}_{{ suffix }} ;;
  col_nowrap_{{ chunk }}_{{ suffix }}:
  ADD LR4 LR4 LR12 ;;
@@ -187,17 +188,18 @@ gather_tile_next_batch:
  {# Gather one view row at a time; the final output overwrites this staging. #}
  SET LR9 CR0 ; SET LR8 CR0 ; SET LR11 {{ cr.geometry }}.L ;;
  SET LR14 CR0 ; SET LR15 CR0 ; SET LR12 CR0 ;;
- SET LR13 CR0 ;; INC LR13 255 ;; INC LR13 93 ;;
  {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((in0_d2 * ((in0_d1 + 127) // 128)) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}
- gather_row:
+gather_row:
  SET LR4 LR8 ; SET LR6 LR14 ; SET LR7 LR15 ;;
  {% for chunk in range(chunks) %}{{ gather_chunk(chunk) }}{% endfor %}
  INC LR14 1 ; INC LR8 12 ; DEC LR11 1 ;;
- BLT.S LR14 LR0 gather_next ;;
+ SET LR13 CR0 ;; INC LR13 255 ;; INC LR13 129 ;;
+ BLT.S LR14 LR13 gather_next ;;
  SET LR14 CR0 ; INC LR15 1 ; SUB LR8 LR8 LR12 ;;
- BLT.S LR15 LR1 gather_next ;;
+ SET LR13 CR0 ;; INC LR13 128 ;;
+ BLT.S LR15 LR13 gather_next ;;
  SET LR15 CR0 ; INC LR8 1 ;;
- gather_next:
+gather_next:
  BNE LR11 CR0 gather_row ;;
  SET LR12 CR0 ;;
  {% for bit in range(15,-1,-1) %}ADD LR12 LR12 LR12 ;; {% if ((rows * chunks) // (2 ** bit)) % 2 %}INC LR12 1 ;;{% endif %}{% endfor %}

@@ -32,8 +32,8 @@ max = 1500
 default = 1500
 [params.in0_d2]
 type = "int"
-min = 384
-max = 384
+min = 1
+max = 4096
 default = 384
 [params.out0_d0]
 type = "int"
@@ -52,7 +52,7 @@ max = 4096
 default = 384
 [derived]
 stride = "(in0_d1 + 127) // 128"
-batch_step = "in0_d2 * ((in0_d1 + 127) // 128)"
+batch_step = "in0_d2 * stride"
 geometry = "in0_d1 + 65536 * in0_d0"
 K = "(channels + 127) // 128"
 M = "rows * K"
