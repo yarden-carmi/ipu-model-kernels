@@ -27,7 +27,7 @@ default = 16
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 65535
 default = 3
 [params.in0_d3]
 type = "int"
@@ -72,7 +72,7 @@ totalm1 = "in0_d1"
 six = "6"
 lanes = "128"
 [inputs.in0]
-shape = ["in0_d1 * in0_d3", 128]
+shape = ["n", "cb * 128"]
 [outputs.out0]
 shape = ["ceil(out0_d1 / 128)", 128]
 [abi]
@@ -81,15 +81,13 @@ out0 = "CR3"
 inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-totalm1 = "CR8"
-spatialds = "CR10"
-spatialm1 = "CR13"
-lastv = "CR9"
-six = "CR7"
-lanes = "CR11"
+ n = "CR7"
+cb = "CR8"
+cbm1 = "CR9"
+lastv = "CR14"
 valid = "CR15"
-spatialm2 = "CR12"
-in0_d3 = "CR14"
+nm1 = "CR11"
+nm2 = "CR12"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
