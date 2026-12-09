@@ -2,52 +2,108 @@
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
 
-[params]
-broadcast = {type = "str", choices = ["scalar"], default = "scalar"}
-const = {type = "int", min = 1, max = 1, default = 1}
-inner = {type = "int", min = 0, max = 1, default = 0}
-op = {type = "str", choices = ["mul"], default = "mul"}
-numel = {type = "int", min = 1, max = 2147483647, default = 32768}
-in0_d0 = {type = "int", min = 1, max = 2147483647, default = 1}
-in0_d1 = {type = "int", min = 1, max = 2147483647, default = 8}
-in0_d2 = {type = "int", min = 1, max = 2147483647, default = 64}
-in0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
-out0_d0 = {type = "int", min = 1, max = 2147483647, default = 1}
-out0_d1 = {type = "int", min = 1, max = 2147483647, default = 8}
-out0_d2 = {type = "int", min = 1, max = 2147483647, default = 64}
-out0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
-
-[derived]
-groups = "in0_d1 * in0_d2"
-last_group = "groups - 1"
-penultimate = "groups - 2"
-chunks = "ceil(in0_d3 / 64)"
-last_chunk = "chunks - 1"
-full = "ds(min(128, in0_d0 * 64))"
-valid = "ds(min(128, in0_d0 * ((in0_d3 - 1) % 64 + 1)))"
-fp_hi = "0x43020080"
-fp_lo = "0x43010080"
-nx_scale = "0x00017c00"
+[params.broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
+[params.reciprocal]
+type = "bool"
+default = true
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 786432
+[params.in0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 12
+[params.in0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.in0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.out0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 12
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.out0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
 
 [inputs.in0]
-shape = ["groups", "chunks", "ceil(in0_d0 * 64 / 128)", 128]
+shape = ["in0_d1", "in0_d2", "ceil(in0_d3 / 64)", "ceil(in0_d0 * 64 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["groups", "chunks", "ceil(out0_d0 * 64 / 128)", 128]
+shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 64)", "ceil(out0_d0 * 64 / 128) * 128"]
+
+[derived]
+groups = "in0_d1 * in0_d2 * ceil(in0_d3 / 64)"
+chunks = "ceil(in0_d0 * 64 / 128)"
+rows = "groups * chunks"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+last = "(in0_d0 * 64 - 1) % 128 + 1"
+full_lanes = "0"
+ds_pair = "ds(last) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
+# NX8 coefficient for 1/8, also zero in the FP32 execution path.
+nx_scale = "0x00017c00"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-last_group = "CR6"
+groups = "CR6"
 chunks = "CR7"
-full = "CR8"
-valid = "CR9"
-fp_hi = "CR10"
-fp_lo = "CR11"
-nx_scale = "CR12"
-penultimate = "CR13"
-last_chunk = "CR14"
+ds_pair = "CR8"
+fp_base = "CR9"
+fp_top = "CR10"
+nx_scale = "CR11"
+last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
 
 [cases.default]
