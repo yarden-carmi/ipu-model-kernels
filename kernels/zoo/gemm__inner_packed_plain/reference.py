@@ -67,6 +67,13 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k)
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    chunks = (k + 127) // 128
+    weight = torch.nn.functional.pad(weight.double(), (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    exponent = torch.frexp(weight.abs().amax(dim=2, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(weight[:, :, :1]), exponent - 4)
+    coarse = torch.round(weight / step) * step
+    b = bias.double()[:, None, None].expand(n, 1, 128)
+    return {"w": torch.cat((b, coarse, weight - coarse), dim=1).reshape(-1, 128).float()}
     data = torch.cat((bias[:, None], weight), dim=1)
     rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
@@ -93,7 +100,7 @@ def fold(module, **params):
         taps = torch.nn.functional.pad(planes[1:, :, :n], (0, pn - n, 0, 0, 0, k % 2))
         taps = taps.reshape(-1, 2, 2, pn).transpose(1, 2).reshape(-1, 2 * pn)
         if k in (144, 240):
-            split = 0 if k == 240 else k // 2
+            split = 32 if k == 240 else k // 2
             raw = torch.nn.functional.pad(rows[1 + split:, :n], (0, pn - n))
             raw = raw.reshape(-1, 2 * pn)
             taps = torch.cat((taps[:split], raw, taps.new_zeros(((k - split) // 2, 2 * pn))))
