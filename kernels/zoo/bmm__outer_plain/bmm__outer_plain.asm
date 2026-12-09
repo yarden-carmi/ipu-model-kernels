@@ -10,12 +10,11 @@ tile:
     ADD LR7 LR0 LR6 ; SET LR8 LR1 ; SET LR9 {{ cr.k }} ;;
     LD.MULT R0 LR8 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR3 ;;
-    MULT.RC.VE LR3 LR2 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR7 LR7 {{ cr.tiles }} ; ADD LR8 LR8 {{ cr.bstride }} ; DEC LR9 1 ;;
+    MULT.RC.VE LR3 LR2 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR7 LR7 {{ cr.tiles }} ; ADD LR8 LR8 {{ cr.bstride }} ; DEC LR9 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
     BEQ LR9 CR0 store ;;
 inner:
-    LD.MULT R0 LR8 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR3 ;;
-    MULT.RC.VE LR3 LR2 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR7 LR7 {{ cr.tiles }} ; ADD LR8 LR8 {{ cr.bstride }} ; DEC LR9 1 ; BNE LR9 CR1 inner ;;
+    MULT.RC.VE LR3 LR2 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR7 LR7 {{ cr.tiles }} ; ADD LR8 LR8 {{ cr.bstride }} ; DEC LR9 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ; BNE LR9 CR1 inner ;;
 store:
     INC LR6 1 ;;
     BLT.S LR6 {{ cr.tiles }} full ;;
