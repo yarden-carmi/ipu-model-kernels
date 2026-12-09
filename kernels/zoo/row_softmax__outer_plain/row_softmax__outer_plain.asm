@@ -67,19 +67,15 @@ s{{ stage }}:
 {% if n == 64 and stage >= 3 %}
 {% for iteration in range(active) %}
 {% for odd in [false,true] %}
-{% if odd and loop.last and iteration == active - 1 and group < groups - 1 %}
-    INC LR4 {{ 2*(halfgroup-active) }} ;;
-{% endif %}
 {% for hi in [false,true] %}
-    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% endif %} ;;
+    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if not odd and not hi and iteration == 0 and group > 0 %} ; INC LR9 {{ halfgroup-active }} ; INC LR10 {{ halfgroup-active }}{% endif %}{% if not odd and not hi and iteration == active - 1 and group < groups - 1 %} ; INC LR4 {{ 2*(halfgroup-active) }}{% endif %}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% endif %} ;;
 {% endfor %}
 {% endfor %}
 {% endfor %}
-    INC LR9 {{ halfgroup-active }} ; INC LR10 {{ halfgroup-active }} ;;
 {% else %}
 {% if n == 64 %}
 {% if not loop.first %}
-    SET LR11 CR1 ;;
+    SET LR11 CR1 ; INC LR9 {{ halfgroup-active }} ; INC LR10 {{ halfgroup-active }} ;;
 {% endif %}
 {% else %}
     SET LR8 CR0 ; SET LR11 CR1 ;;
@@ -93,7 +89,7 @@ s{{ stage }}_active_{{ group }}:
 {% endfor %}
 {# Stage six skips the unused rows, so stage five need not clear them. #}
 {% if n == 64 and stage <= 5 %}
-    INC LR9 {{ halfgroup-active }} ; INC LR10 {{ halfgroup-active }} ;;
+    {# The next group's setup advances both output pointers. #}
 {% else %}
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
     INC LR8 {{ halfgroup-active }} ; SET LR11 CR1 ;;
@@ -114,9 +110,11 @@ s{{ stage }}_zero_{{ group }}:
     MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR0 ; LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
     MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 2 ; LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ; INC LR11 2 ; BLT.S LR11 LR8 s{{ stage }} ;;
 {% else %}
+{% for rep in range(8 if stage == 1 and n == 64 else 1) %}
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
-    {% if stage == 1 %}MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }}{% else %}MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }}{% endif %} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE {{ act if direct else 'identity' }} {{ f }} {{ qo if direct else w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; {{ 'ADD' if direct else 'INC' }} {{ 'LR10' if odd else 'LR9' }} {{ ('LR10' if odd else 'LR9') ~ ' ' ~ cr.out_k if direct else '1' }}{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 {{ 'LR8' if stage == 1 and n < 128 and n % 2 == 0 else 'LR2' }} s{{ stage }}{% endif %}{% endif %} ;;
+    {% if stage == 1 %}MULT.RC.VV LR0 {{ 'R1' if hi else 'R0' }} 0 LR0 {{ f }} {{ w }}{% else %}MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }}{% endif %} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE {{ act if direct else 'identity' }} {{ f }} {{ qo if direct else w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; {{ 'ADD' if direct else 'INC' }} {{ 'LR10' if odd else 'LR9' }} {{ ('LR10' if odd else 'LR9') ~ ' ' ~ cr.out_k if direct else '1' }}{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1{% if rep == (7 if stage == 1 and n == 64 else 0) %} ; BLT.S LR11 {{ 'LR8' if stage == 1 and n < 128 and n % 2 == 0 else 'LR2' }} s{{ stage }}{% endif %}{% endif %}{% endif %} ;;
+{% endfor %}
 {% endfor %}
 {% endfor %}
 {% endif %}
