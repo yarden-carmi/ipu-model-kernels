@@ -30,18 +30,17 @@ tile:
 short_rows:
     INC LR15 1 ; INC LR8 {{ in0_d1 % 128 - 1 }} ;;
 rows_start:
-    SET LR5 LR11 ;;
     {% else %}
     INC LR8 127 ;;
     {% endif %}
-row_dot:
     SET LR5 LR11 ;;
+row_dot:
 {% for c in range(chunks) %}
     LD.MULT R0 LR5 {{ cr.w }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; INC LR5 1{% if loop.last %} ; BEQ LR8 CR0 row_dot_done{% endif %} ;;
 {% endfor %}
-    INC LR1 1 ; DEC LR8 1 ; B row_dot ;;
+    SET LR5 LR11 ; INC LR1 1 ; DEC LR8 1 ; B row_dot ;;
 row_dot_done:
 {% if act_out0 == 'sigmoid' %}
     LD.MULT R0 LR13 {{ cr.b }} ; SET LR4 LR13 ;;
