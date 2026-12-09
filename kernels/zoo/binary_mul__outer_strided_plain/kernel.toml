@@ -1,111 +1,114 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col__binary_add_col"
 formats = ["e1", "e2"]
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
+choices = ["col"]
+default = "col"
+[params.s0_const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
+[params.s0_inner]
 type = "int"
-min = 0
-max = 1
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
+min = 1
+max = 65535
+default = 64
+[params.s0_numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 49152
+default = 32768
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
 max = 4096
-default = 4
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 64
+max = 65535
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 576
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 4096
-default = 4
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4
-default = 4
+max = 65535
+default = 64
 [params.out0_d2]
 type = "int"
-min = 8
-max = 65536
-multiple_of = 8
-default = 64
-[params.out0_d3]
-type = "int"
-min = 16
-max = 64
-multiple_of = 4
-default = 48
+min = 1
+max = 65535
+default = 512
 [derived]
-blocks = "ceil(in0_d1 / 128)"
-in_rows = "in0_d0 * in0_d2 * blocks"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-feature_count = "out0_d3"
-batch_stride = "in0_d2 * blocks"
-batch_gap = "batch_stride"
-active = "ds(128) + 65536 * ds((feature_count - 1) % 16 + 1, 8)"
-sqrt0 = "out0_d3 * 128 + 128"
-sqrt1 = "(sqrt0 + out0_d3 * 65536 // sqrt0) // 2"
-sqrt2 = "(sqrt1 + out0_d3 * 65536 // sqrt1) // 2"
-sqrt3 = "(sqrt2 + out0_d3 * 65536 // sqrt2) // 2"
-sqrt4 = "(sqrt3 + out0_d3 * 65536 // sqrt3) // 2"
-sqrt5 = "(sqrt4 + out0_d3 * 65536 // sqrt4) // 2"
-sqrt6 = "(sqrt5 + out0_d3 * 65536 // sqrt5) // 2"
-coefficient = "1145856 + min(63, max(0, (131072 + sqrt6 // 2) // sqrt6 - 64))"
-tail = "ds(feature_count)"
-tile_rows = "out0_d1 * ceil(feature_count / 16)"
-# Little-endian byte lists for ACC.RESHAPE: [0..7] and [0,16,..112].
-indices_lo = "50462976"
-indices_hi = "117835012"
-scatter_lo = "807407616"
-scatter_hi = "1885360192"
+blocks = "in0_d2"
+active = "ds(min(in0_d1, 128))"
+pixels = "in0_d0 * ceil(in0_d1 / 128)"
+total_rows = "pixels * blocks"
+batch_stride = "in0_d2 * ceil(in0_d1 / 128)"
 [inputs.in0]
-shape = ["in_rows", 128]
+shape = ["total_rows", 128]
+range = [-2.0, 2.0]
+[inputs.c0]
+shape = ["blocks", 128]
+range = [-2.0, 2.0]
+[inputs.c1]
+shape = ["blocks", 128]
+range = [-2.0, 2.0]
+[inputs.c2]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out_rows", 128]
-[scratch.tile]
-shape = ["tile_rows", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-blocks = "CR6"
-tile = "CR7"
-batch_gap = "CR8"
-active = "CR9"
-coefficient = "CR10"
-indices_lo = "CR11"
-indices_hi = "CR12"
-scatter_lo = "CR13"
-tail = "CR14"
-scatter_hi = "CR15"
-in_rows = "LR13"
-in0_d1 = "LR15"
+c0 = "CR3"
+c1 = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_c1 = "CR8"
+qf_out0 = "CR9"
+blocks = "CR10"
+active = "CR11"
+pixels = "CR12"
+c2 = "CR14"
+batch_stride = "CR13"
 [cases.default]
+formats = ["e1", "e2"]
