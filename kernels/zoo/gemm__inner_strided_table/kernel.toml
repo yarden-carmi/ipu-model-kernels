@@ -84,7 +84,7 @@ tail = "ds((out0_d1 - 1) % 128 + 1)"
 copy_tail = "ds((in1_d1 - 1) % 128 + 1)"
 tiles = "ceil(out0_d1 / 128) - in1_d1 // 128"
 copy_rows = "in1_d1 // 128"
-pitch = "128 + in0_d2 * 65536"
+pitch = "128"
 pixels = "m * out0_d0"
 guard = "tiles * (2 * k + 2)"
 [inputs.in0]

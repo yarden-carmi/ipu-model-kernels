@@ -13,12 +13,25 @@
     SET LR13 LR5 ; SET LR14 LR6 ;;
 {% if in0_d2 > 128 %}
     {% for i in range(1, (in0_d2 + 127)//128) %}
-    BLT.S LR14 {{ cr.pitch }}.L input_loaded_{{caller_id}} ;;
+    BLT.S LR14 {{ cr.pitch }} input_loaded_{{caller_id}} ;;
     DEC LR14 128 ; INC LR13 1 ;;
     {% endfor %}
 {% endif %}
 input_loaded_{{caller_id}}:
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
+{% endmacro %}
+{% macro fast_triplet(label, a, b, c) %}
+{{ label }}:
+    {{ mac('LR6') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 {{ a }} ;;
+    {{ mac('LR6') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {{ mac('LR13') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 {{ b }} ;;
+    {{ mac('LR13') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {{ mac('LR14') }} ; DEC LR1 1 ; BEQ LR1 CR1 finish_tile ;;
+    INC LR5 {{ c }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; B {{ label }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
     SET LR3 CR0 ; SET LR13 CR0 ; SET LR9 CR0 ;;
@@ -45,15 +58,33 @@ tile:
     {{ mac('CR1', 'ACC.ADD.FIRST') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     {{ mac('CR1') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     {% set caller_id = 'first' %}{{ load_input() }}
+{% if m == 256 and in0_d2 == 192 and k == 192 %}
+    SET LR1 CR0 ; SET LR6 LR9 ; SET LR13 LR9 ;;
+    INC LR1 {{ k // 3 }} ; SET LR5 LR2 ; SET LR14 LR9 ;;
+    BLT.S LR9 LR1 fast_a ;;
+    BLT.S LR9 {{ cr.pitch }} fast_b ;;
+    DEC LR6 128 ; DEC LR13 128 ; DEC LR14 64 ;;
+    INC LR5 1 ; B fast_c ;;
+fast_a:
+    INC LR13 64 ; B fast_loop_a ;;
+fast_b:
+    DEC LR13 64 ; DEC LR14 64 ; B fast_loop_b ;;
+fast_c:
+    B fast_loop_c ;;
+    {{ fast_triplet('fast_loop_a', 2, 3, 3) }}
+    {{ fast_triplet('fast_loop_b', 3, 3, 2) }}
+    {{ fast_triplet('fast_loop_c', 3, 2, 3) }}
+{% else %}
 tap:
 {% if in0_d2 == 144 and m == 1024 %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 14 ; INC LR6 16 ;;
-    {{ mac('LR14') }} ; DEC LR1 1 ; BEQ LR1 CR1 finish_tile ;;
-    BLT.S LR6 {{ cr.pitch }}.H fast_no_carry ;;
-    SUB LR6 LR6 {{ cr.pitch }}.H ; INC LR5 2 ;;
+    {{ mac('LR14') }} ; DEC LR1 1 ; SET LR13 CR0 ; BEQ LR1 CR1 finish_tile ;;
+    INC LR13 144 ;;
+    BLT.S LR6 LR13 fast_no_carry ;;
+    SUB LR6 LR6 LR13 ; INC LR5 2 ;;
 fast_no_carry:
     SET LR13 LR5 ; SET LR14 LR6 ;;
-    BLT.S LR14 {{ cr.pitch }}.L fast_input_loaded ;;
+    BLT.S LR14 {{ cr.pitch }} fast_input_loaded ;;
     DEC LR14 128 ; INC LR13 1 ;;
 fast_input_loaded:
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
@@ -71,6 +102,7 @@ no_carry:
 {% endif %}
     {% set caller_id = 'next' %}{{ load_input() }}
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; B tap ;;
+{% endif %}
 {% endif %}
 finish_tile:
     {# Average four centered sub-bin samples of the same SiLU table. #}
