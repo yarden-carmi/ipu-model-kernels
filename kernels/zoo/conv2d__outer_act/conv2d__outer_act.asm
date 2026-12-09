@@ -5,7 +5,7 @@
 {% set depthwise = groups == in0_d1 and groups == out0_d1 %}
 {% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
 {% set precise = h > 32 and cin <= 64 and not interleaved %}
-{% set compact = (cin == 128 and cout % 128 == 0 and padding == 1 or cin == 64 and cout == 64 and padding == 0) and groups == 1 and stride == 1 and kh == 3 and kw == 3 %}
+{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -135,20 +135,24 @@ dw_{{y}}_{{x}}:
     {% endif %}
 {% endfor %}
 {% else %}
-{% for dy in range(3) %}
-{% for dx in range(3) %}
-{% if not (y == 0 and dy == 0 or y == 2 and dy == 2 or x == 0 and dx == 0 or x == 2 and dx == 2) %}
     SET LR9 LR12 ;;
-    {{ offset('LR9', dy * in0_d3 + dx) }}
+    {% set taps = [] %}
+    {% for dy in range(3) %}{% for dx in range(3) %}
+    {% if not (y == 0 and dy == 0 or y == 2 and dy == 2 or x == 0 and dx == 0 or x == 2 and dx == 2) %}
+    {% set unused = taps.append((dy * in0_d3 + dx, dy * 3 + dx)) %}
+    {% endif %}{% endfor %}{% endfor %}
+    {% if taps[0][0] %}{{ offset('LR9', taps[0][0]) }}{% endif %}
+    {% if taps[0][1] %}{{ offset('LR5', 2 * taps[0][1]) }}{% endif %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    {% for tap in taps %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-    INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
-{% else %}
-    INC LR5 2 ;;
-{% endif %}
-{% endfor %}
-{% endfor %}
+    {% if not loop.last %}
+    INC LR5 {{ 1 + 2 * (taps[loop.index][1] - tap[1] - 1) }} ; INC LR9 {{ taps[loop.index][0] - tap[0] }} ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    {% else %}
+    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    {% endif %}
+    {% endfor %}
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B {{ advance }} ;;
 {% endmacro %}
@@ -232,12 +236,10 @@ out_x:
 ky_{{b}}:
     SET LR7 LR3 ; SET LR9 LR4 ; SET LR13 CR0 ;;
 kx_{{b}}:
-{% if padding != 0 %}
     BLT.S LR6 CR0 skip_{{b}} ;;
     BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
     BLT.S LR7 CR0 skip_{{b}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
-{% endif %}
 {% if depthwise %}
     {{ offset('LR9', b) }}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
@@ -269,12 +271,10 @@ ic_{{b}}_{{c}}:
 {% endfor %}
     {{ offset('LR9', 1 - ib) }}
 {% endif %}
-{% if padding != 0 %}
     B tap_end_{{b}} ;;
 skip_{{b}}:
     {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
 tap_end_{{b}}:
-{% endif %}
     INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
     BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
