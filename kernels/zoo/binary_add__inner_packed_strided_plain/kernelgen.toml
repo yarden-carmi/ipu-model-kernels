@@ -12,7 +12,6 @@ kind = "other"
 [layout.in1]
 lanes = 1
 rows = [0, 2]
-pack = 2
 [view.in1]
 kind = "whole"
 

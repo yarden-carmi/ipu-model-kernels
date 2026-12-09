@@ -15,12 +15,7 @@ normalized:
     SET LR2 CR0 ; SET LR12 LR8 ; SET LR13 LR9 ;;
 gather_in1:
     LD.MULT R0 LR12 {{ cr.in1 }} ;;
-    MULT.EE LR13 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR3 LR12 {{ cr.step }} ; ADD LR4 LR13 {{ cr.remainder }} ;;
-    BLT.S LR4 {{ cr.limit }} odd_ready ;;
-    DEC LR4 128 ; INC LR3 1 ;;
-odd_ready:
-    LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR2 1 ;;
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR12 LR12 {{ cr.rows }} ;;
+    MULT.EE LR13 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR12 LR12 {{ cr.rows }} ;;
     INC LR2 1 ;;
     BLT.S LR2 {{ cr.limit }} gather_in1 ;;
     SET LR7 LR1 ; SET LR8 LR12 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
