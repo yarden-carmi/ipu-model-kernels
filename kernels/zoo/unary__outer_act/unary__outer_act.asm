@@ -1,19 +1,17 @@
 {% macro short_chunk(last) %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail if last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR1 1 ; INC LR9 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 {% endmacro %}
-    LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ;;
+    LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ; SET LR7 CR0 ;;
     LD.LUT 1 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
     LD.LUT 2 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
     LD.LUT 3 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
-    LD.LUT 4 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
+    LD.LUT 4 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ; INC LR7 128 ;;
     SET LR0 CR0 ;;
     LD.MULT R0 LR0 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar_tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR11 CR0 ;;
-    SET LR7 CR0 ;;
-    INC LR7 128 ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 batch:
     SET LR4 CR0 ; SET LR12 LR11 ;;
