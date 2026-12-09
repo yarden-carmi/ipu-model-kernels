@@ -1,5 +1,5 @@
 [kernel]
-op = "row_lse_shared_shift_kernel"
+op = "lse_base2_lane_stripes"
 formats = ["e1"]
 [params.rows]
 type = "int"
