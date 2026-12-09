@@ -43,10 +43,18 @@ multiple_of = 32
 default = 64
 
 [derived]
-in_rows = "in0_d1 * in0_d0 * ceil(in0_d2 / 128)"
-out_rows = "out0_d2 * out0_d0 * ceil(out0_d1 / 128)"
+in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 active = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+chunks = "ceil(in0_d2 / 128)"
+last_elements = "(out0_d2 - 1) % 128 - 1"
+elements = "126"
+tile_stride = "128 * chunks"
+batch_stride = "in0_d1 * chunks"
+batches = "in0_d0 - 1"
+channels = "out0_d1"
+lanes = "127"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -60,5 +68,12 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
 tail = "CR4"
-out_rows = "LR9"
+chunks = "CR8"
+last_elements = "CR9"
+elements = "CR10"
+tile_stride = "CR11"
+batch_stride = "CR12"
+batches = "CR13"
+channels = "CR14"
+lanes = "CR15"
 [cases.default]
