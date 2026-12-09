@@ -13,9 +13,8 @@ max = 4096
 default = 224
 [params.w]
 type = "int"
-min = 56
+min = 1
 max = 256
-multiple_of = 2
 default = 224
 [params.k]
 type = "int"
@@ -53,9 +52,8 @@ max = 4096
 default = 224
 [params.in0_d3]
 type = "int"
-min = 56
+min = 1
 max = 256
-multiple_of = 2
 default = 224
 [params.out0_d0]
 type = "int"
@@ -78,17 +76,17 @@ min = 1
 max = 257
 default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))", "ceil(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
 one = "ds(1)"
-plane = "1 + (in0_d1 - 1) % 128"
-channel_count = "ceil(in0_d1 / 128)"
+plane = "in0_d3 * ceil(in0_d2 / 128)"
+channel_count = "in0_d1"
 lastlane = "127"
-outds = "ds(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))"
+outds = "ds(1 + (out0_d3 - 1) % 128)"
 fullcount = "128"
 packcount = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
 full = "ds(128)"
