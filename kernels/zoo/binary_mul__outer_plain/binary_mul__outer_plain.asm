@@ -1,17 +1,31 @@
-{% macro pixels(label, ds) %}
-{{ label }}:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.blocks }} ; ADD LR2 LR2 {{ cr.blocks }} ; INC LR3 1 ; BLT.S LR3 {{ cr.last_pixel }} {{ label }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    SET LR7 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ;;
+    INC LR15 128 ;;
 block:
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR2 LR1 ; SET LR3 CR0 ;;
-    SUB LR4 LR1 {{ cr.blocks }} ; BEQ LR1 {{ cr.last_block }} finalblk ;;
-    {{ pixels('pixel', cr.active) }}
-    INC LR1 1 ; BLT.S LR1 {{ cr.last_block }} block ;;
-    HALT ;;
-finalblk:
-    SET LR3 CR0 ;;
-    {{ pixels('finalpix', cr.tail) }}
+    LD.MULT R0 LR8 {{ cr.in1 }} ; SET LR11 CR0 ;;
+channel:
+    SET LR5 LR8 ; SET LR9 CR0 ;;
+    SUB LR5 LR5 {{ cr.blocks }} ;;
+group:
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
+    SET LR12 {{ cr.group_pixels }} ;;
+    INC LR9 1 ;;
+    BLT.S LR9 {{ cr.groups }} pixel ;;
+    SET LR12 {{ cr.last_pixels }} ; SET LR13 {{ cr.last_ds }} ;;
+pixel:
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ;;
+    ADDBI LRD2 1 ; INC LR10 1 ;;
+    BLT.S LR10 LR12 pixel ;;
+    BEQ LR9 {{ cr.groups }} last_store ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; BEQ CR0 CR0 group ;;
+last_store:
+    ACTIVATE.QUANTIZE identity {{ cr.last_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; ADDBI LRD0 1 ; INC LR7 1 ;;
+    INC LR11 1 ; BEQ LR7 {{ cr.channels }} end ;;
+    BLT.S LR11 LR15 channel ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; INC LR8 1 ; BEQ CR0 CR0 block ;;
+end:
     HALT ;;

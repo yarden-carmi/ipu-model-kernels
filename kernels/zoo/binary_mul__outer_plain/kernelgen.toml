@@ -1,7 +1,6 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Channel-lane output avoids transposing each product."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
@@ -13,5 +12,6 @@ rows = [0, 2, 3]
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 2
