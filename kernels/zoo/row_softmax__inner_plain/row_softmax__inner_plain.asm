@@ -196,9 +196,9 @@ normalize_row:
     MULT.RC.VV LR10 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if short and last %} ; ADD LR2 LR2 {{ cr.K }}{% endif %} ;;
     MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if n > 128 and act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
 {% if n <= 128 %}
-    MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
+    MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
 {% endif %}
-{% if n <= 128 or act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
+{% if act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
 {% endcall %}
 {% if short %}
     BLT.S LR2 {{ cr.M }} tile ;;
