@@ -1,4 +1,4 @@
-{% if m == 257 and k == 384 %}
+{% if false %}
 {# LR8:LR9 is the merge cursor (physical row, logical lane minus one).
    Restart each output tile from that cursor and skip physical padding. #}
 {% macro load_weight(slot) -%}
@@ -57,14 +57,19 @@ last_tile:
 {% macro store(ds, end_row=false) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% if end_row and fast %} ; SET LR8 LR2 ; DEC LR10 1{% endif %} ;;
 {% endmacro %}
+{% macro padding() %}
+{% set extra = ((out0_d1 + 15) // 16 * 16 - out0_d1) * ((out0_d2 + 127) // 128) %}
+{% if extra > 0 %}
+{% for block in range((extra + 31) // 32) %}
+{% for i in range([32, extra - block * 32] | min) %}
+    ACTIVATE.QUANTIZE identity {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     DEC LR5 1 ; SET LR10 {{ cr.rows }} ; SET LR12 {{ cr.minusone }} ;;
 row:
-{% for i in range((in1_d2 + 127) // 128) %}
-    LD.MULT R0 LR12 {{ cr.in1 }} ; INC LR12 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-{% endfor %}
     SET LR4 {{ cr.minusone }} ; SET LR6 {{ cr.tiles }} ;;
     {{ load_weight() }} ;;
 {% if fast and (n + 127) // 128 <= 2 %}
@@ -81,6 +86,7 @@ chunk_unrolled_{{ t }}:
     {{ store(cr.tail if t == (n + 127) // 128 - 1 else cr.full, t == (n + 127) // 128 - 1) }}
 {% endfor %}
     BNE LR10 CR0 row ;;
+    {{ padding() }}
     HALT ;;
 {% else %}
 tile:
@@ -122,6 +128,7 @@ last_tile:
     SET LR8 LR2 ; SET LR11 LR3 ; DEC LR10 1 ;;
 {% endif %}
     BNE LR10 CR0 row ;;
+    {{ padding() }}
     HALT ;;
 {% endif %}
 {% endif %}
