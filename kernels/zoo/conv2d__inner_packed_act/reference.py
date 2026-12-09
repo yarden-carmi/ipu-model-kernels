@@ -152,7 +152,7 @@ def fold(module, **params):
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
     elif reuse and params["stride"] == 1 and cin >= 64:
-        compact = 3 if cin >= 128 and width <= 64 else 1
+        compact = 3 if cin >= 64 and width <= 64 else 1
         block_rows = 1 + kh * cin * kw
         pairs = result.view(blocks, block_rows, 2, 128)
         keep = torch.ones((block_rows, 2), dtype=torch.bool, device=rows.device)
