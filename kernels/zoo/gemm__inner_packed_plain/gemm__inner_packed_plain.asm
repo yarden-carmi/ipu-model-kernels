@@ -14,8 +14,8 @@
 {% endif %}
 {% endmacro %}
 {% macro single(final=false) %}
-    {{ mac('LR0', 'LR3', ds=cr.tail) }} ; {{ next_input() }} ;;
-    {{ mac('LR10', 'LR3', ds=cr.tail) }} ; {{ load_weight() }} {% if final %}; {{ store(cr.tail) }}{% endif %} ;;
+    {{ mac('LR0', 'LR3', ds=cr.tail) }} ; {{ next_input() }} {% if final and k == 240 %}; INC LR11 1{% endif %} ;;
+    {{ mac('LR10', 'LR3', ds=cr.tail) }} ; {{ load_weight() }} {% if final %}; {{ store(cr.tail) }}{% endif %} {% if final and k == 240 %}; DEC LR13 1 ; BNE LR13 CR1 pixel{% endif %} ;;
     {% if not final %}{{ next_input() }} ; DEC LR7 1 ; BNE LR7 CR1 singles ;;{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
@@ -100,12 +100,17 @@ tile:
     {{ mac('LR0', 'CR1', 'ADD.FIRST') }} ; {{ next_input() }} ;;
     {{ mac('LR10', 'CR1') }} ; {{ load_weight() }} ;;
 {% if k in (144, 240) and n <= 64 %}
+{% if k != 240 %}
     SET LR7 CR0 ;;
     INC LR7 {{ 16 if k == 240 else k // 4 }} ;;
 pairs:
     {{ pair(2) }}
     INC LR10 {{ pn }} ; SET LR7 CR0 ;;
-    INC LR7 {{ (k - (32 if k == 240 else k // 2)) // 2 - 1 }} ;;
+{% else %}
+{% endif %}
+{% if k != 240 %}
+    INC LR7 {{ (k - (0 if k == 240 else k // 2)) // 2 - 1 }} ;;
+{% endif %}
 singles:
     {{ single() }}
     {{ single(true) }}
@@ -162,7 +167,9 @@ packed_done:
 {% endif %}
 {% endif %}
 {% endif %}
+{% if not (paired and k == 240) %}
     INC LR11 1 ; DEC LR13 1 {% if not bias and k <= 128 %}; SET LR4 {{ cr.k }}{% endif %} ; BNE LR13 CR1 pixel ;;
+{% endif %}
     DEC LR12 1 ; BEQ LR12 CR1 next_batch ;;
     BNE LR11 {{ cr.packed_width }} row ;;
     SET LR11 CR0 ; INC LR8 1 ; B row ;;
