@@ -6,8 +6,7 @@
 {% for mode in ['plain', 'scaled'] %}
 {{ mode }}_start:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SUB LR2 LR0 CR1 ;;
-    BEQ {{ cr.tiles }} CR1 {{ mode }}_single_group ;;
+    SUB LR2 LR0 CR1 ; BEQ {{ cr.tiles }} CR1 {{ mode }}_single_group ;;
 {{ mode }}_group:
     LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR4 CR1 ;;
     BEQ LR4 {{ cr.tiles }} {{ mode }}_tail ;;
