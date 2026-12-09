@@ -1,55 +1,50 @@
-    SET LR0 CR0 ; SET LR15 CR0 ; SET LR1 CR0 ;;
-    SET LR2 CR0 ; DEC LR15 1 ;;
+ SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+ SET LR10 CR0 ; SET LR11 {{ cr.batch }} ; SET LR12 {{ cr.width }} ;;
+ SET LR6 CR0 ;;
+ DEC LR6 1 ;;
 batch:
-    SET LR12 CR0 ; SET LR14 CR0 ;;
-channel:
-    SET LR13 CR0 ;;
-spatial:
-    SET LR8 LR14 ; SET LR9 CR0 ; ADD LR10 LR2 LR13 ;;
-{% if bias %}
-    SET LR3 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.w }} ;;
-    INC LR8 1 ;;
-    LD.MULT R1 LR8 {{ cr.w }} ;;
+ SET LR12 {{ cr.width }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+row:
+ SET LR7 CR0 ; SET LR14 LR2 ;;
+tile:
+ LD.MULT R0 LR15 {{ cr.w }} ; SET LR4 LR8 ;;
+ LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR3 LR1 ; INC LR7 1 ;;
+pair:
+ ADD LR5 LR4 LR9 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+ MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ;;
+{% if k > 1 %}
+{% if k % 2 %}
+ DEC LR3 1 ; BEQ LR3 CR1 pair_end ;;
 {% else %}
-    SET LR3 CR0 ; INC LR8 2 ; LD.MULT R0 LR8 {{ cr.w }} ;;
-    INC LR8 1 ;;
-    LD.MULT R1 LR8 {{ cr.w }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR10 LR10 {{ cr.width }} ;;
-    INC LR3 128 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR9 1 ;;
-    SET LR3 CR1 ;;
-    BNE LR9 {{ cr.kcount }} reduce ;;
-    B reduction_done ;;
+ DEC LR3 1 ;;
 {% endif %}
-reduce:
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.width }} ;;
-    INC LR3 128 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    DEC LR3 127 ;;
-{% if k > 128 %}
-    BNE LR3 {{ cr.c128 }} no_carry ;;
-    SET LR3 CR0 ; INC LR8 1 ;;
-    LD.MULT R0 LR8 {{ cr.w }} ;;
-    INC LR8 1 ;;
-    LD.MULT R1 LR8 {{ cr.w }} ;;
+{% if in0_d1 <= 64 %}
+ SET LR13 LR10 ;;
+ INC LR13 {{ in0_d1 }} ;;
+{% else %}
+ SET LR5 LR9 ; SET LR13 LR10 ;;
+{% if in0_d1 // 128 %} INC LR5 {{ in0_d1 // 128 }} ;; {% endif %}
+{% if in0_d1 % 128 %}
+ INC LR13 {{ in0_d1 % 128 }} ;;
+ BLT.S LR10 {{ cr.limit }} no_carry ;;
+ INC LR5 1 ; DEC LR13 128 ;;
 no_carry:
 {% endif %}
-    BLT.S LR9 {{ cr.kcount }} reduce ;;
-reduction_done:
-    INC LR13 1 ;;
-    BNE LR13 {{ cr.width }} full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; INC LR15 1 ; B next_channel ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.rowds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; INC LR15 1 ; B spatial ;;
-next_channel:
-    ADD LR14 LR14 {{ cr.wstride }} ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.channels }} channel ;;
-    ADD LR2 LR2 LR4 ; INC LR1 1 ;;
-    BLT.S LR1 {{ cr.batches }} batch ;;
-    HALT ;;
+ ADD LR5 LR4 LR5 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+{% endif %}
+ LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ;;
+ MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ; ADD LR4 LR4 {{ cr.pitch }} ; BNE LR3 CR0 pair ;;
+{% endif %}
+pair_end:
+ DEC LR14 1 ; BEQ LR14 CR1 last_tile ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; B tile ;;
+last_tile:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; INC LR10 1 ; DEC LR12 1 ;;
+ BLT.S LR10 {{ cr.lanes }} next_row ;;
+ SET LR10 CR0 ; INC LR9 1 ;;
+next_row:
+ BNE LR12 CR0 row ;;
+ ADD LR8 LR8 {{ cr.batchrows }} ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+ HALT ;;

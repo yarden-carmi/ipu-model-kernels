@@ -49,31 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 32, 32], [262144, 1024, 32, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 50, 768], [38400, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 96, 32, 32])}
+    return {"out0": _out(op0, [1, 50, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold optional batch normalization and quantize short tap groups independently."""
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "op1_running_var"):
-        scale_bn = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-5)
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale_bn[:, None]
-        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale_bn
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    values = torch.cat((bias[:, None], weight), dim=1)
-    step = torch.ldexp(torch.ones_like(values), torch.frexp(values.abs())[1] - 5)
-    coarse = torch.round(values / step) * step
-    pairs = torch.stack((coarse, values - coarse), dim=-1)
-    b = pairs[:, 0, :].unsqueeze(-1).expand(-1, -1, 128)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    wstep = torch.ldexp(torch.ones_like(blocks[:, :, :1]), torch.frexp(blocks.abs().amax(dim=-1, keepdim=True))[1] - 5)
-    wc = torch.round(blocks / wstep) * wstep
-    weights = torch.stack((wc, blocks - wc), dim=2).reshape(n, -1, 128)
-    return {"w": torch.cat((b, weights), dim=1).reshape(-1, 128).float()}
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach()
+    weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    blocks = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
+    rows = torch.cat((b, blocks), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((rows, weight.new_ones(1, 128)), dim=0)}
