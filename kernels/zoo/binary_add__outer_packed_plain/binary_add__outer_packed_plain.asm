@@ -18,23 +18,26 @@ group_{{ bit }}:
     SET LR1 LR6 ; SET LR4 LR6 ; SET LR0 LR6 ;;
     INC LR1 {{ src + step }} ; INC LR4 {{ dst }} ; INC LR0 {{ dst + step - 1 }} ;;
     INC LR6 {{ src }} ;;
-    LD.MULT R0 LR6 {{ cr.tile }} ;;
 {% endif %}
 {% if bit >= 6 %}
-    SET LR5 CR0 ;;
+    SET LR5 CR0 ; SET LR1 LR6 ; LD.MULT R0 LR6 {{ cr.tile }} ;;
+    INC LR1 63 ;;
 pair_{{ bit }}:
 {% endif %}
 {% for pair in range(1 if bit >= 6 else step) %}
-{% if bit == 0 %}
+{% if bit >= 2 and bit < 6 %}
+    LD.MULT R0 LR6 {{ cr.tile }} ; INC LR0 1 ;;
+{% elif bit == 6 %}
+{% elif bit == 0 %}
     SET LR1 LR6 ; SET LR4 LR6 ; LD.MULT R0 LR6 {{ cr.tile }} ;;
-{% elif bit < 2 or bit >= 6 %}
+{% else %}
     SET LR0 LR6 ; SET LR1 LR6 ; SET LR4 LR6 ;;
     INC LR0 {{ src }} ; INC LR1 {{ src + step }} ; INC LR4 {{ dst }} ; LD.MULT R0 LR0 {{ cr.tile }} ;;
 {% endif %}
-    MULT.VE LR15 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on off LR15 ; LD.MULT R1 LR1 {{ cr.tile }} {% if bit == 0 %}; INC LR1 1 ; INC LR4 128{% elif bit >= 2 and bit < 6 %}; INC LR0 1{% endif %} ;;
+    MULT.VE LR15 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on off LR15 ; LD.MULT R1 LR1 {{ cr.tile }} {% if bit == 0 %}; INC LR1 1 ; INC LR4 128{% elif bit == 6 %}; INC LR1 1{% endif %} ;;
     MULT.VE LR9 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on off LR2 ; {% if bit == 6 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7{% else %}ACTIVATE.QUANTIZE identity CR15.L CR14.H {{ cr.tile }} LR4{% endif %} {% if bit >= 2 and bit < 6 %}; INC LR1 1{% endif %} ;;
     MULT.VE LR15 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on_inv off LR15 ; {% if bit == 6 %}ADD LR4 LR7 LR8{% elif bit >= 2 and bit < 6 %}INC LR4 1{% else %}INC LR4 {{ step }}{% endif %} ; INC LR6 1 {% if bit >= 6 %}; INC LR5 1{% endif %} ;;
-    MULT.VE LR9 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on_inv off LR2 ; {% if bit == 6 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR7 LR7 {{ cr.chunks }}{% elif bit >= 2 and bit < 6 %}ACTIVATE.QUANTIZE identity CR15.L CR14.H {{ cr.tile }} LR0 ; LD.MULT R0 LR6 {{ cr.tile }}{% else %}ACTIVATE.QUANTIZE identity CR15.L CR14.H {{ cr.tile }} LR4{% endif %} {% if bit >= 6 %}; BLT.S LR5 LR3 pair_{{ bit }}{% elif loop.last %}{% if bit >= 2 and src > step %}; DEC LR6 {{ src - step }}{% else %}; INC LR6 {{ step }}{% endif %} ; BLT.S LR6 LR5 group_{{ bit }}{% endif %} ;;
+    MULT.VE LR9 CR1 0 LR15 CR15.L CR14.H ; ACC.STRIDE 16 on_inv off LR2 ; {% if bit == 6 %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR7 LR7 {{ cr.chunks }} ; LD.MULT R0 LR6 {{ cr.tile }}{% elif bit >= 2 and bit < 6 %}ACTIVATE.QUANTIZE identity CR15.L CR14.H {{ cr.tile }} LR0{% else %}ACTIVATE.QUANTIZE identity CR15.L CR14.H {{ cr.tile }} LR4{% endif %} {% if bit >= 6 %}; BLT.S LR5 LR3 pair_{{ bit }}{% elif loop.last %}{% if bit >= 2 and src > step %}; DEC LR6 {{ src - step }}{% else %}; INC LR6 {{ step }}{% endif %} ; BLT.S LR6 LR5 group_{{ bit }}{% endif %} ;;
 {% endfor %}
 {% if bit < 6 %}
     INC LR3 {{ step }} ;;
