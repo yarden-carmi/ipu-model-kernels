@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32, 32])}
+    return {"out0": _out(op0, [1, 384, 8, 8])}
 # ---- end of the frozen reference ----
 
 
@@ -217,6 +217,25 @@ def previous_fold(module, **params):
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
 
 def fold(module, **params):
+    weight = module.weight.detach().double()
+    cout, cin, kh, kw = weight.shape
+    bias = module.bias.detach().double() if params['bias'] and module.bias is not None else weight.new_zeros(cout)
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    b = torch.nn.functional.pad(bias, (0, blocks * 128 - cout))
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
+        rows.append(padded[block * 128:(block + 1) * 128].permute(2, 3, 1, 0).reshape(-1, 128))
+    rows = torch.cat(rows)
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    high = (rows / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    return {'weights': torch.cat((digits, digits.new_zeros((1, 128))))}
+
+def obsolete_fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
     cout, cin, kh, kw = weight.shape
     bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
