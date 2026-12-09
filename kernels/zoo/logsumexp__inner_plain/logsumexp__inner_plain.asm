@@ -59,10 +59,9 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} CR0 LR14 ;;
     INC LR14 1 ;;
 {% endmacro %}
-{% set width = in0_d0 * in0_d1 %}
 {% set n = namespace(octaves=1) %}
 {% for k in range(1, 31) %}
-{% if width > 2 ** k %}{% set n.octaves = k + 1 %}{% endif %}
+{% if length > 2 ** k %}{% set n.octaves = k + 1 %}{% endif %}
 {% endfor %}
     SET LR0 CR0 ;;
 {{ set_small('LR8', 128) }}
@@ -77,6 +76,9 @@
 {% endfor %}
     LD.MULT R0 LR0 {{ cr.in0 }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR10 ;;
+    SET LR15 LR14 ;;
+    INC LR15 {{ out0_d0 * ((width + 127) // 128) }} ;;
+batch:
     SET LR6 CR1 ; BEQ LR13 CR1 tail_tile ;;
 full_tile:
 {{ tile('full', full) }}
@@ -84,4 +86,7 @@ full_tile:
     BLT.S LR6 LR13 full_tile ;;
 tail_tile:
 {{ tile('tail', cr.tail ~ '.L') }}
+    DEC LR6 1 ;;
+    SUB LR1 LR2 LR6 ;;
+    BNE LR14 LR15 batch ;;
     HALT ;;
