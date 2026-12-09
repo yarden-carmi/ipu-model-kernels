@@ -53,22 +53,18 @@ default = 384
 
 [derived]
 full = "ds(128)"
-width = "in0_d1 * ceil(in0_d2 / 128)"
 tail = "ds((n - 1) % 128 + 1)"
-chunks = "ceil(n / 128)"
-km1 = "k - 1"
-chunkm1 = "chunks - 1"
-step = "ceil(in0_d2 / 128)"
-rem = "1"
-pixels = "in0_d1"
-batches = "in0_d0"
-limit = "128"
+tiles = "ceil(n / 128)"
+rows = "in0_d0 * in0_d1"
+inchunks = "ceil(k / 128)"
+minusone = "-1"
+endlane = "127"
 
 [inputs.in0]
-shape = ["in0_d0 * width", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * (k + 1)", 128]
+shape = ["tiles * (k + 1) + 1", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
@@ -80,15 +76,12 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
 tail = "CR9"
-step = "CR10"
-km1 = "CR11"
-width = "CR12"
-rem = "CR13"
-pixels = "CR14"
-batches = "CR15"
-limit = "LR1"
-chunks = "LR2"
-chunkm1 = "LR11"
+tiles = "CR10"
+rows = "CR11"
+k = "CR12"
+inchunks = "CR13"
+minusone = "CR14"
+endlane = "CR15"
 
 [cases.default]
 m = 2

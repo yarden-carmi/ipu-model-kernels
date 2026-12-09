@@ -62,6 +62,7 @@ def fold(module, **params):
     weight = module.weight.detach()
     weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).permute(0, 2, 1)
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
-    return {"w": torch.cat((bias, weight), dim=1).reshape(-1, 128).contiguous()}
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
