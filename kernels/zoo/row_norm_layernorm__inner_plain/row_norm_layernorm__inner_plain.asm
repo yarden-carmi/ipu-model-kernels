@@ -115,9 +115,9 @@ sum_done:
    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR5 LR2 ;;
  {% else %}
  {{ average() }}
-   {{ save(27,1 if channels == 384 else 3) }}
+    {{ save(27,1 if channels == 384 else 2) }}
  {{ reset_chunks() }}
-  {{ load_parts(27,1 if channels == 384 else 3) }}
+   {{ load_parts(27,1 if channels == 384 else 2) }}
  {% if channels % 128 == 0 %}
  SET LR7 LR15 ;;
  DEC LR7 1 ;;
@@ -134,7 +134,7 @@ sum_done:
    {% if channels % 128 == 0 and k <= 6 %}{% for chunk in range(k) %}
    {% if loop.first %}LD.MULT R0 LR5 {{ cr.in0 }} ;;{% endif %}
    {{ scalar(first=true,fmt=iq) }} ; INC LR7 2 ;;
-  {% for slot in (slots[:1] if channels == 384 else slots) %}
+   {% for slot in (slots[:1] if channels == 384 else slots[:2]) %}
   MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
   {% endfor %}
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
@@ -313,7 +313,8 @@ blocked_chunk:
   {% if 3 - byte %}INC LR2 {{ 3 - byte }} ; {% endif %}INC LR3 {{ 7 - byte }} ;;
   {% endfor %}
 blocked_group:
-  SET LR14 LR5 ; SUB LR4 LR6 CR1 ;;
+  SET LR14 LR5 ; SET LR4 LR6 ;;
+  DEC LR4 1 ;;
 blocked_pack:
   {% for piece in range(2) %}
   {% if not piece %}
@@ -363,8 +364,10 @@ blocked_done:
  {% if not blocked or rows % 128 == 1 %}
  scalar_transpose:
  {# Count output row blocks and the current block index. #}
- {{ at('LR14', stride) }}
- SET LR15 CR0 ;
+ SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+tile_count:
+ INC LR14 1 ; ADD LR7 LR7 LR9 ;;
+ BLT.S LR7 LR12 tile_count ;;
  SET LR7 CR0 ;;
 tile_index:
  BEQ LR7 LR13 tile_ready ;;
