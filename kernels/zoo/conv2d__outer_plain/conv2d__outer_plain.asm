@@ -35,13 +35,12 @@ chunk_{{tap}}:
  LD.MULT.CYCLIC LR10 {{ cr.weights }} LR15 ;;
  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.full }}.L ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.weights }} LR15 ;;
  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.full }}.L ; INC LR10 1 ; INC LR9 1 {% if chunks > 1 %}; INC LR11 1 ; BLT.S LR11 {{ cr.clast }} chunk_{{tap}} {% endif %};;
- {% if padding %}B next_tap_{{tap}} ;;
+  {% if padding %}B {{ 'next_row' if loop.last else 'next_tap_' ~ tap }} ;;
 skip_tap_{{tap}}:
  {{ step('LR10',2*chunks) }}
  {{ step('LR9',chunks) }}
-next_tap_{{tap}}:
- SET LR9 LR9 ;;
- {% endif %}
+  {% if not loop.last %}next_tap_{{tap}}:{% endif %}
+  {% endif %}
  {% endfor %}
 next_row:
  {{ step('LR14',in0_d3*chunks) }}
