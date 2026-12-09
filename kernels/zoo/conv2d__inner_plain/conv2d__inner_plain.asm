@@ -125,7 +125,30 @@ outer_setup:
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% endif %}
  ky:
- SET LR6 CR0 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
+  SET LR6 CR0 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
+  {% if cin == 3 and padding == 0 and kw == stride and 128 % stride == 0 %}
+  SET LR11 LR2 ; SET LR9 LR14 ;;
+  {% for chunk in range((in0_d3 - 1) // 128) %}
+  SET LR7 CR0 ;; INC LR7 128 ;;
+  BLT.S LR11 LR7 cached_input ;;
+  INC LR9 1 ; DEC LR11 128 ;;
+  {% endfor %}
+  cached_input:
+  SET LR7 {{ cr.kernel_last }}.L ; SET LR10 LR11 ;;
+  INC LR7 1 ; INC LR10 128 ;;
+  LD.MULT R0 LR9 {{ cr.in0 }} ;;
+  ADD LR9 LR9 {{ cr.row_delta }} ;;
+  LD.MULT R1 LR9 {{ cr.in0 }} ; SET LR8 LR9 ;;
+  ADD LR9 LR9 {{ cr.row_delta }} ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  cached_kx:
+  {% for c in range(3) %}
+  {% if c == 2 %}LD.MULT R1 LR9 {{ cr.in0 }} ;;{% endif %}
+  MULT.RC.VE LR15 {{ 'LR11' if c == 0 else 'LR10' }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  MULT.RC.VE LR15 {{ 'LR11' if c == 0 else 'LR10' }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if loop.last %}; INC LR11 1 ; INC LR6 1{% endif %} ;;
+  {% if loop.last %}LD.MULT R1 LR8 {{ cr.in0 }} ; INC LR10 1 ; BLT.S LR6 LR7 cached_kx ;;{% endif %}
+  {% endfor %}
+  {% else %}
  {% if padding %}
  BLT.S LR7 CR0 skip_row ;;
  BGE.S LR7 {{ cr.input_hw }}.L skip_row ;;
@@ -164,7 +187,8 @@ outer_setup:
  {% else %}
  {% if kw > 1 %}INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
  {% endif %}
- {% if padding %}next_row:{% endif %}
+  {% if padding %}next_row:{% endif %}
+  {% endif %}
  {% if fork %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 LR12 ky ;;
  {% else %}
