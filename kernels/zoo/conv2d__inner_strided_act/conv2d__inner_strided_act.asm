@@ -190,15 +190,14 @@
 
 {# Each panel is stored as two residual components. Rewind the patch
    pointer between components, never rounding the accumulated output. #}
-{% macro panel(n, tag) %}
+{% macro panel(n, tag, store_ds=none) %}
  {% if chunks == 2 and cin == 1 %}
- SET LR10 LR4 ;;
- {% for part in range(2) %}
- SET LR4 LR10 ; SET LR7 CR0 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ; INC LR5 1 ; DEC LR7 1 ;;
+ SET LR7 CR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+ INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
+ INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
  {% for tap in range(n) %}
- MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if not loop.last %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11{% endif %} ;;
- {% endfor %}
+ MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ;;
+ MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 1 {% if not loop.last %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11{% elif store_ds %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ store_ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BLT.S LR5 {{ cr.weight_rows }} channel_{{ tag }}{% endif %} ;;
  {% endfor %}
  {% elif pack > 1 and not dense %}
  SET LR7 LR0 ; SET LR14 LR11 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
@@ -275,10 +274,27 @@
  {% set tail = ntaps % 128 %}
  {% set bound = tail - (2 if pack > 1 and not dense else 3) %}
  {% if bound > 0 %}INC LR9 {{ bound }} ;;{% elif bound == -1 %}DEC LR9 1 ;;{% endif %}
- channel:
- SET LR4 CR0 ; SET LR1 CR0 ;;
+ {% if chunks == 2 and cin == 1 %}
+ DEC LR6 {{ chunks }} ;;
+ BEQ LR13 CR0 channel_full ;;
+ {% for tag in ['tail', 'full'] %}
+ channel_{{ tag }}:
+ SET LR4 CR0 ; SET LR1 CR0 ; INC LR6 {{ chunks }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
  {% for p in range(2) %}
+ {% if p != 0 %}LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;{% endif %}
+ MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
+ {% endfor %}
+ {{ panel(tail, tag, full if tag == 'full' else cr.tail ~ '.L') }}
+ {% if tag == 'tail' %}B channels_done ;;{% endif %}
+ {% endfor %}
+ channels_done:
+ {% else %}
+ channel:
+ SET LR4 CR0 ; SET LR1 CR0 {% if chunks == 2 and cin == 1 %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0{% endif %} ;;
+ {% for p in range(2) %}
+ {% if not (chunks == 2 and cin == 1 and p == 0) %}
  LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+ {% endif %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; {{ 'ACC.ADD.FIRST' if p == 0 else 'ACC.ADD' }} ; INC LR5 1 ;;
  {% endfor %}
  {% if ntaps >= 128 %}
@@ -290,16 +306,16 @@
  {% if tail %}{{ panel(tail, 'tail') }}{% endif %}
  {% if chunks == 2 %}
  BEQ LR13 CR0 store_full ;;
- {% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
- {% if chunks == 2 %}
  B stored ;;
  store_full:
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
  stored:
+ {% else %}
+ ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
  {% endif %}
- INC LR6 {{ chunks }} ;;
- BLT.S LR5 {{ cr.weight_rows }} channel ;;
+ INC LR6 {{ chunks }} ; BLT.S LR5 {{ cr.weight_rows }} channel ;;
+ {% endif %}
  SET LR5 LR2 ;;
  INC LR5 1 ; INC LR3 1 ;;
  {% if chunks == 2 %}
