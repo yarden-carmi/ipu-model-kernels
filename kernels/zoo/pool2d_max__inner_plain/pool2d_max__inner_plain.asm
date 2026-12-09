@@ -1,6 +1,6 @@
 {% set tiles = (in0_d3 + 127) // 128 %}
-{% set p0 = [1, 128 // out0_d3] | max %}
-{% set pack = p0 if out0_d2 % p0 == 0 else 1 %}
+{% set p0 = [1, 128 // out0_d2] | max %}
+{% set pack = p0 if out0_d3 % p0 == 0 else 1 %}
 {% macro tap(first, label) %}
     {% if tiles == 1 %}
     ADD LR11 LR1 LR7 ; SET LR9 LR10 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
@@ -34,7 +34,7 @@ row:
     {% if padding %}DEC LR5 {{ padding }} ;;{% endif %}
 column:
     {% if k == 2 and padding == 0 and stride == 2 and tiles == 1 %}
-    SET LR7 LR2 ; SET LR10 LR5 ;;
+    SET LR7 LR5 ; SET LR10 LR2 ;;
     {{ tap(true, 'fast_first') }}
     INC LR10 1 ;;
     {{ tap(false, 'fast_second') }}
@@ -43,8 +43,8 @@ column:
     INC LR10 1 ;;
     {{ tap(false, 'fast_fourth') }}
     {% else %}
-    SET LR7 LR2 ; SET LR8 LR2 ; SET LR10 LR5 ;;
-    SET LR13 LR5 ; INC LR8 {{ k }} ;;
+    SET LR7 LR5 ; SET LR8 LR5 ; SET LR10 LR2 ;;
+    SET LR13 LR2 ; INC LR8 {{ k }} ;;
     INC LR13 {{ k }} ;;
     BGE.S LR7 LR0 y_start_ok ;;
     SET LR7 CR0 ;;
@@ -63,15 +63,17 @@ x_end_ok:
     {% if k <= 3 %}
     {% for yy in range(k) %}
     {% for xx in range(k) %}
+    {% if yy * k + xx < k * k - 1 %}
     BLT.S LR10 LR13 tap_valid_{{ yy }}_{{ xx }} ;;
     INC LR7 1 ;;
     BGE.S LR7 LR8 pixel_done ;;
-    SET LR10 LR5 ;;
+    SET LR10 LR2 ;;
     BGE.S LR10 LR0 tap_valid_{{ yy }}_{{ xx }} ;;
     SET LR10 CR0 ;;
 tap_valid_{{ yy }}_{{ xx }}:
     {{ tap(false, 'next_' ~ yy ~ '_' ~ xx) }}
     INC LR10 1 ;;
+    {% endif %}
     {% endfor %}
     {% endfor %}
     {% else %}
@@ -79,7 +81,7 @@ tap_loop:
     BLT.S LR10 LR13 tap_valid_loop ;;
     INC LR7 1 ;;
     BGE.S LR7 LR8 pixel_done ;;
-    SET LR10 LR5 ;;
+    SET LR10 LR2 ;;
     BGE.S LR10 LR0 tap_valid_loop ;;
     SET LR10 CR0 ;;
 tap_valid_loop:
@@ -89,25 +91,25 @@ tap_valid_loop:
 pixel_done:
     {% endif %}
     INC LR6 1 ; INC LR15 1 ; INC LR5 {{ stride }} ;;
-    {% if out0_d3 > 128 %}
+    {% if out0_d2 > 128 %}
     SET LR12 CR0 ;;
     INC LR12 128 ;;
     BLT.S LR6 LR12 no_full_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR6 CR0 ;;
 no_full_store:
     {% endif %}
-    BLT.S LR15 {{ cr.outwidth }} column ;;
+    BLT.S LR15 {{ cr.outheight }} column ;;
     INC LR4 1 ; INC LR2 {{ stride }} ;;
     {% if pack > 1 %}
     SET LR12 CR0 ;;
-    INC LR12 {{ out0_d3 * pack }} ;;
+    INC LR12 {{ out0_d2 * pack }} ;;
     BLT.S LR6 LR12 row_continue ;;
     {% endif %}
-    {% if out0_d3 % 128 != 0 or pack > 1 %}
+    {% if out0_d2 % 128 != 0 or pack > 1 %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR6 CR0 ;;
     {% endif %}
 row_continue:
-    BLT.S LR4 {{ cr.outheight }} row ;;
+    BLT.S LR4 {{ cr.outwidth }} row ;;
     ADD LR1 LR1 {{ cr.plane }} ;;
     INC LR14 1 ; BLT.S LR14 {{ cr.channel_count }} channel ;;
     HALT ;;
