@@ -22,11 +22,23 @@ row:
  ADD LR15 LR15 {{ cr.batchstep }} ; SET LR4 LR10 ;;
  SET LR2 LR15 ;; DEC LR2 1 ;;
  {% endif %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
- {% for c in range((k+127)//128) %}
+  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+  {% if (k+127)//128 > 32 %}
+  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR6 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR3 CR0 ;;
+  INC LR3 {{ (k+127)//128 - 1 }} ;;
+chunk_loop_{{ b }}:
+  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
+  DEC LR3 1 ; BEQ LR3 CR1 chunk_last_{{ b }} ;;
+  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; B chunk_loop_{{ b }} ;;
+chunk_last_{{ b }}:
+  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ;;
+  {% else %}
+  {% for c in range((k+127)//128) %}
  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if c == 0 %}; INC LR6 1{% endif %}{% if c + 1 < (k+127)//128 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
- {% endfor %}
+  {% endfor %}
+  {% endif %}
  {% endfor %}
  ADD LR7 LR7 {{ cr.width }} ; DEC LR5 1 ; DEC LR14 1 ; BNE LR5 CR1 row ;;
  DEC LR9 1 ; BEQ LR9 CR1 last_group ;;
