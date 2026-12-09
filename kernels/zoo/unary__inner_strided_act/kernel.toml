@@ -43,12 +43,12 @@ default = 64
 [derived]
 in_chunks = "in0_d2 // 128"
 in_rows = "in0_d0 * in0_d1 * in_chunks"
-out_rows = "out0_d0 * ceil(out0_d1 / max(1, 128 // out0_d2)) * ceil(out0_d2 / 128)"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 active = "ds(128) + 65536 * ds((out0_d2 - 1) % 128 + 1)"
 in_step = "in_chunks + 65536 * 2 * in_chunks"
 # Scratch holds nonnegative values scaled by 16. Use unsigned NX8,
 # with an extra mantissa bit for the two unpaired passes of a 32-wide tile.
-packed = "1 - min(1, out0_d2 // 96)"
+packed = "0"
 up = "packed * (50462976 - 33685760 * min(1, out0_d2 // 64)) + (1 - packed) * (1114112 + 131 * 256 + 65536 * (40 - 16 * (1 - min(1, out0_d2 // 64))))"
 down = "packed * (1614815232 - 541073408 * min(1, out0_d2 // 64)) + (1 - packed) * (1114112 + 123 * 256)"
 half = "packed * (in0_d1 - 1) + (1 - packed) * ds(64)"

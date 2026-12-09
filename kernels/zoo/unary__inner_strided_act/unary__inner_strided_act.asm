@@ -1,5 +1,5 @@
 {% set nc = (out0_d2 + 127) // 128 %}
-{% if out0_d2 <= 64 %}
+{% if false %}
 {% set pack = 128 // out0_d2 %}
 {% if out0_d2 == 32 %}
     SET LR0 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
@@ -63,18 +63,19 @@ MULT.VE LR{{ reg }} {{ cr.up if first else cr.down if last else 'CR1' }} 0 LR0 {
 {%- endmacro %}
 
 {% macro scratch_block(tag, step, groups, src, dest, qf) %}
+{% set pairs = 32 if step == 2 and groups*step >= 32 else 16 %}
 # Sixteen pairs per trip. Refill R0 alongside the odd store, including
 # across the loop backedge. Wrap the final prefetch inside scratch.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR2 {{src}} ;;
-    DEC LR3 1 ; INC LR7 {{groups*step//16-1}} ; SET LR5 CR0 ;;
+    DEC LR3 1 ; INC LR7 {{groups*step//pairs-1}} ; SET LR5 CR0 ;;
 block_{{tag}}:
-{% for pair in range(16) %}
+{% for pair in range(pairs) %}
 {% set advance = step+1 if (pair+1) % step == 0 else 1 %}
 {% set prev_advance = step+1 if pair % step == 0 else 1 %}
     {{ mult(0) }} ; ACC.STRIDE 16 on off LR0 ; INC LR3 {{prev_advance}} {% if pair == 0 %}; INC LR5 {{step+1}}{% endif %} ; LD.MULT R1 LR3 {{src}} ;;
     {{ mult(1) }} ; ACC.STRIDE 16 on off LR8 ; ACTIVATE.QUANTIZE identity {{cr.active}}.L {{qf}} {{dest}} LR2 ;;
-    {{ mult(0) }} ; ACC.STRIDE 16 on_inv off LR0 {% if pair < 15 %}; INC LR2 {{advance}}{% else %}; INC.MODP2 LR2 LR5 7{% endif %} ;;
-    {{ mult(1) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE identity {{cr.active}}.L {{qf}} {{dest}} LR3 ; LD.MULT R0 LR2 {{src}} {% if pair == 15 %}; DEC LR7 1 ; SET LR5 CR0 ; BLT.S LR0 LR7 block_{{tag}}{% endif %} ;;
+    {{ mult(0) }} ; ACC.STRIDE 16 on_inv off LR0 {% if pair < pairs-1 %}; INC LR2 {{advance}}{% else %}; INC.MODP2 LR2 LR5 7{% endif %} ;;
+    {{ mult(1) }} ; ACC.STRIDE 16 on_inv off LR8 ; ACTIVATE.QUANTIZE identity {{cr.active}}.L {{qf}} {{dest}} LR3 ; LD.MULT R0 LR2 {{src}} {% if pair == pairs-1 %}; DEC LR7 1 ; SET LR5 CR0 ; BLT.S LR0 LR7 block_{{tag}}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
