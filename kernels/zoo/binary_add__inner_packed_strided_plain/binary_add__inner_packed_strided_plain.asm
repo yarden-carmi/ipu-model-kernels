@@ -25,8 +25,7 @@ chunk:
 gather:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
     MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
-    ADD LR9 LR9 {{ cr.linear_step }}.H ;;
-    BLT.S LR9 LR13 normalized ;;
+    ADD LR9 LR9 {{ cr.linear_step }}.H ; BLT.S LR9 {{ cr.wrap_step }}.L normalized ;;
     DEC LR9 128 ; INC LR10 1 ;;
 normalized:
     BNE LR2 LR6 advance ; INC LR2 1 ; INC LR11 1 ;;
