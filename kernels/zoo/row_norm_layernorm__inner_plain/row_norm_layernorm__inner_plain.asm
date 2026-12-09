@@ -334,7 +334,7 @@ sum_done:
  {{ constant('LR0', 0) }}
  {{ constant('LR6', 65 + 7 * chunks) }}
  {{ constant('LR13', 0) }}
- {{ constant('LR7', 3 * (height // 16 - 1)) }}
+  {{ constant('LR7', 3 * (height // 16 - 1)) }}
  {{ bytes('LR8', 0, 16) }}
  {{ bytes('LR9', 64, 16) }}
  SET LR12 {{ cr.K }} ;;
@@ -354,10 +354,10 @@ sum_done:
  {% for lane in range(16) %}
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD8 0{% if lane < 15 or piece %} ; ADD LR1 LR1 LR12{% endif %}{% if lane %} ; ADDBI LRD8 1{% endif %}{% if lane < 15 %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
  {% endfor %}
- ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; ADDBI LRD8 -15 {% if not piece %}; SET LR1 LR10{% endif %} ;;
- {% if not piece %}
- LD.MULT R0 LR4 {{ cr.tmp }} ;;
- {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
+  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; ADDBI LRD8 -15 {% if not piece %}; SET LR1 LR10{% endif %} ;;
+  {% if not piece %}
+  LD.MULT R0 LR4 {{ cr.tmp }} ;;
+  {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
  {% endif %}
  {% endfor %}
  DEC LR1 1 ; INC LR4 1 ; BLT.S LR4 LR7 tiled_pack ;;
@@ -367,7 +367,7 @@ sum_done:
  SET LR4 CR0 ; SET LR10 LR14 ; SET LR11 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ;;
  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.epsilon }} ;;
  {% for block in range(height // 16) %}
- {% for piece in range(3) %}
+  {% for piece in range(3) %}
  MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ;;
  {% endfor %}
  {% if not loop.last %}INC LR11 1 ; LD.MULT R0 LR11 {{ cr.epsilon }} ; DEC LR10 16 ;;{% endif %}
