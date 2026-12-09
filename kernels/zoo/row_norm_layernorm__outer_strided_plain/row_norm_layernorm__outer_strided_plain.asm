@@ -2,7 +2,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set direct = true %}
+{% set direct = false %}
 {% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and (rows <= 128 or rows == 256) and channels % 128 == 0 %}
 {% macro at(reg,n) %}
  SET {{ reg }} CR0 ;;
@@ -71,12 +71,12 @@
  INC LR15 32 ; INC LR14 9 ;;
 row_loop:
  ADD LR6 LR2 {{ cr.K }} ; SET LR5 LR2 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
- DEC LR6 1 ;;
+ {% if channels <= 128 %}DEC LR6 1 ;;{% endif %}
  {% if channels % 128 and channels <= 128 %}
  BEQ LR5 LR6 sum_first_tail ;;
  {% endif %}
  {% set mean_scale = 'CR1' %}
- MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR0 {{ full }}{% if channels > 128 %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
+ MULT.VE LR0 {{ mean_scale }} 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR0 {{ full }}{% if channels > 128 %} ; DEC LR6 1 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ;;
  {# Reserve the last chunk for the final reduction, even when it is full. #}
  {% if channels > 256 %}
  {% if false %}
@@ -290,45 +290,40 @@ sum_done:
  {% else %}
  ADD LR2 LR6 CR1 ;;
  BLT.S LR2 LR12 row_loop ;;
-  SET LR5 CR0 ; SET LR11 CR0 ;;
+  SET LR5 CR0 ; SET LR11 CR0 ; SET LR3 CR0 ;;
+  SET LR4 CR0 ;;
+pair:
 {% for a in range(out0_d0) %}
-  SET LR3 CR0 ; SET LR4 CR0 ;;
-pair_{{ a }}:
-  {% for segment in range((2 * out0_d1 + 127) // 128) %}
+  {% for segment in range((out0_d1 + 127) // 128) %}
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
-  {% for slot in range(2) %}
-  {% set start = [segment * 128 - slot * out0_d1, 0] | max %}
-  {% set end = [(segment + 1) * 128 - slot * out0_d1, out0_d1] | min %}
+  {% set start = segment * 128 %}
+  {% set end = [(segment + 1) * 128, out0_d1] | min %}
   {% if end > start %}
   SET LR8 CR0 ; SET LR9 LR4 ;;
   {% set srcbase = 65 + 4 * ((channels + 127) // 128) + (start * out0_d0 + a) * 2 * ((channels + 127) // 128) %}
   {% for i in range(srcbase // 128) %}INC LR9 128 ;;{% endfor %}
   {% if srcbase % 128 %}INC LR9 {{ srcbase % 128 }} ;;{% endif %}
-  {% if start + slot * out0_d1 - segment * 128 %}INC LR8 {{ start + slot * out0_d1 - segment * 128 }} ;;{% endif %}
   DEC LR8 1 ; SET LR10 CR0 ;;
-  {% set lastlane = end + slot * out0_d1 - segment * 128 - 1 %}
+  {% set lastlane = end - start - 1 %}
   {% for i in range(lastlane // 128) %}INC LR10 128 ;;{% endfor %}
   {% if lastlane % 128 %}INC LR10 {{ lastlane % 128 }} ;;{% endif %}
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
-trans_{{ a }}_{{ segment }}_{{ slot }}:
+trans_{{ a }}_{{ segment }}:
   MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR8 1 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
-  MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR9 {{ out0_d0 * 2 * ((channels + 127) // 128) - 1 }} ; LD.MULT R0 LR9 {{ cr.tmp }} ; BLT.S LR8 LR10 trans_{{ a }}_{{ segment }}_{{ slot }} ;;
+  MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR9 {{ out0_d0 * 2 * ((channels + 127) // 128) - 1 }} ; LD.MULT R0 LR9 {{ cr.tmp }} ; BLT.S LR8 LR10 trans_{{ a }}_{{ segment }} ;;
   {% endif %}
-  {% if slot == 0 %}INC LR3 1 ;;{% endif %}
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds ~ '.H' if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+  INC LR5 1 ;;
   {% endfor %}
-  {{ store(cr.transpose_ds ~ '.H') }}
-  INC LR5 1 ; DEC LR3 1 ;;
-  {% endfor %}
-  INC LR3 2 ;;
-  SET LR10 CR0 ;; INC LR10 128 ;;
-  BNE LR3 LR10 pair_next_{{ a }} ;;
-  SET LR3 CR0 ; INC LR4 2 ;;
-pair_next_{{ a }}:
-  {{ at('LR10',channels // 2) }}
-  INC LR11 1 ;;
-  BLT.S LR11 LR10 pair_{{ a }} ;;
-  SET LR11 CR0 ;;
 {% endfor %}
+  INC LR3 1 ;;
+  SET LR10 CR0 ;; INC LR10 128 ;;
+  BNE LR3 LR10 pair_next ;;
+  SET LR3 CR0 ; INC LR4 2 ;;
+pair_next:
+  {{ at('LR10',channels) }}
+  INC LR11 1 ;;
+  BLT.S LR11 LR10 pair ;;
   HALT ;;
  {% endif %}
 {% if false %}
