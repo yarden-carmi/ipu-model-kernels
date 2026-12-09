@@ -1,5 +1,4 @@
 {% macro row(ds, counter, limit, target) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; INC {{ counter }} 1 ;;
     MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; BLT.S {{ counter }} {{ limit }} {{ target }} ;;
 {% endmacro %}
@@ -7,7 +6,7 @@
     SUB LR2 LR0 CR1 ;;
     BNE {{ cr.tiles }} CR1 identity_group ;;
 group:
-    SET LR4 CR1 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR4 CR1 ;;
     BEQ LR4 {{ cr.tiles }} tail ;;
 chunk:
     {{ row(cr.full ~ '.L', 'LR4', cr.tiles, 'chunk') }}
