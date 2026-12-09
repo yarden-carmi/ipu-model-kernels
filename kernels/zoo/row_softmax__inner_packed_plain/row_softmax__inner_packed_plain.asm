@@ -329,7 +329,7 @@ norm_tail:
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
     SET LR7 LR4 ;;
-    INC.MODP2 LR7 CR0 2 ;;
+    INC.MODP2 LR7 CR0 1 ;;
     BNE LR7 CR0 packed_group_done ;;
     BEQ LR2 CR0 packed_group_done ;;
     INC LR1 1 ; SET LR2 CR0 ;;
@@ -338,8 +338,8 @@ packed_group_done:
     BEQ LR2 CR0 head_end ;;
     INC LR1 1 ;;
 head_end:
-{% if in0_d2 % 4 %}
-    INC LR1 {{ ((4 * in0_d3 + 127) // 128) - (((in0_d2 % 4) * in0_d3 + 127) // 128) }} ;;
+{% if in0_d2 % 2 %}
+    INC LR1 {{ ((2 * in0_d3 + 127) // 128) - (((in0_d2 % 2) * in0_d3 + 127) // 128) }} ;;
 {% endif %}
     BLT.S LR1 {{ cr.M }} head ;;
 {% endif %}
