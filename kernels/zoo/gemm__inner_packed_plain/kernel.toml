@@ -62,6 +62,11 @@ max = 64
 default = 56
 
 [derived]
+ kcount = "k"
+ d2 = "in0_d2"
+ d3 = "in0_d3"
+ c128 = "128"
+ c8 = "8"
 block_size = "1 + min(1, 16 // (in0_d3 + 1))"
 reduction = "ceil(k / block_size) - 1"
 channels = "n"
@@ -69,7 +74,7 @@ width = "ceil(in0_d2 / 8) * ceil(8 * in0_d3 / 128)"
 batches = "in0_d0"
 full = "ds(128)"
 tail_lanes = "min(128, ((out0_d2 - 1) % 8 + 1) * out0_d3 - 128 * ((((out0_d2 - 1) % 8 + 1) * out0_d3 - 1) // 128))"
-tail = "ds(tail_lanes)"
+tail = "ds((n - 1) % 128 + 1)"
 odd_tail = "ds(0)"
 group_tail = "ds((8 * out0_d3 - 1) % 128 + 1)"
 wrows = "reduction + 3"
@@ -80,10 +85,10 @@ channel_step = "width * (1 + (k // block_size - 1) * (1 - min(1, in0_d3 // 16)) 
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * wrows", 128]
+shape = ["2 * k + 2", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 8) * ceil(8 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -91,15 +96,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-reduction = "CR7"
+kcount = "CR7"
 full = "CR8"
 tail = "CR9"
 width = "CR10"
-channels = "CR11"
-batch = "LR14"
-batches = "CR15"
-channel_step = "CR13"
-odd_tail = "CR14"
-group_tail = "CR12"
+d2 = "CR11"
+batch = "CR15"
+batches = "LR1"
+d3 = "CR13"
+c128 = "CR14"
+c8 = "CR12"
 
 [cases.default]

@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatially packed input matches the output packing, avoiding an internal transpose and using spatial lanes for the multiply."
+notes = "Reads the producer's packed spatial layout and computes output channel vectors directly."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
@@ -9,6 +9,5 @@ pack = 8
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = 8
+lanes = 1
+rows = [0, 3, 2]

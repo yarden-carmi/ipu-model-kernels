@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -67,15 +67,10 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k)
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    block = 1 if params["in0_d3"] >= 16 else 2
-    if params["in0_d3"] < 16 and k % block == 0:
-        blocks = weight.reshape(n, block, -1).transpose(1, 2)
-    else:
-        blocks = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
-    blocks = torch.nn.functional.pad(blocks, (0, 128 - block))
-    exponent = torch.frexp(bias.abs())[1]
-    step = torch.ldexp(torch.ones_like(bias), exponent - 5)
+    wt = weight.T
+    step = torch.ldexp(torch.ones_like(bias[:1]), torch.frexp(bias.abs().max())[1] - 6)
     coarse = torch.round(bias / step) * step
-    bias_rows = torch.stack((coarse, bias - coarse), dim=1)[:, :, None].expand(n, 2, 128)
-    rows = torch.cat((bias_rows, blocks) if params["bias"] else (blocks, bias_rows), dim=1)
-    return {"w": rows.reshape(-1, 128).float()}
+    wstep = torch.ldexp(torch.ones_like(wt[:, :1]), torch.frexp(wt.abs().amax(dim=1, keepdim=True))[1] - 6)
+    wcoarse = torch.round(wt / wstep) * wstep
+    rows = torch.cat((torch.stack((coarse, bias - coarse)), torch.stack((wcoarse, wt - wcoarse), dim=1).reshape(2*k, n)), dim=0)
+    return {"w": torch.nn.functional.pad(rows, (0, 128-n)).float()}
