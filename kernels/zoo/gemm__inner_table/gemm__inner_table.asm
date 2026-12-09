@@ -1,5 +1,5 @@
 {% set packed = act_out0 == 'hardswish' and in0_d3 <= 128 and n % 128 > 0 and n % 128 <= 16 and k % 8 == 0 and k >= 16 %}
-{% set single = act_out0 == 'hardsigmoid' and in0_d3 == 1 and n <= 128 %}
+{% set single = (act_out0 == 'hardsigmoid' and in0_d3 == 1 and n <= 128) or (act_out0 == 'hardswish' and k == 48 and n == 144 and in0_d3 == 14) %}
 {% macro packed_group(final) %}
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; SET LR8 LR13 ; SET LR11 LR13 ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR11 ; INC LR6 1 ; INC LR11 144 ;;
