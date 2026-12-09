@@ -49,32 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 50, 768], [38400, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 1, 512], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 50, 768])}
+    return {"out0": _out(op0, [2, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Align each weight dot with the stored input row boundaries."""
-    k, n, m = (int(params[x]) for x in ("k", "n", "m"))
-    width = int(params["in0_d3"])
-    chunks = (k + (width - 1 if k % width else 0) + width - 1) // width
-    weight = module.weight.detach().reshape(n, k)
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach()
+    weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    result = []
-    for pair in range((n + 1) // 2):
-        b = weight.new_zeros(128)
-        for col in range(2):
-            if 2 * pair + col < n:
-                b[col * m:(col + 1) * m] = bias[2 * pair + col]
-        result.append(b)
-        for col in range(2):
-            for row in range(m):
-                offset = (row * k) % width
-                aligned = weight.new_zeros(chunks * width)
-                if 2 * pair + col < n:
-                    aligned[offset:offset + k] = weight[2 * pair + col]
-                block = aligned.reshape(chunks, width)
-                result.extend(torch.nn.functional.pad(block, (0, 128 - width)).unbind())
-    return {"w": torch.stack(result)}
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).permute(0, 2, 1)
+    bias = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
+    return {"w": torch.cat((bias, weight), dim=1).reshape(-1, 128).contiguous()}
