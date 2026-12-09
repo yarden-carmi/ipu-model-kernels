@@ -11,7 +11,7 @@ oc:
  SET LR2 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
  SET LR6 CR0 ;;
  {{ step('LR2',-padding) }}
-  {{ step('LR1',-padding*(in0_d3+1)*chunks) }}
+  {{ step('LR1',-padding*(in0_d2+1)*chunks) }}
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 ox:
@@ -34,14 +34,15 @@ chunk_{{tap}}:
   {% endif %}
   {% for chunk in range(chunks if kw * chunks <= 40 else 1) %}
  LD.MULT R0 LR9 {{ cr.in0 }} ;;
- LD.MULT.CYCLIC LR10 {{ cr.weights }} LR15 ;;
+ LD.MULT.CYCLIC LR10 {{ cr.weights }} LR15 ; INC LR9 1 ;;
  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.full }}.L ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.weights }} LR15 ;;
-  MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.full }}.L ; INC LR10 1 ; INC LR9 1 {% if kw * chunks > 40 and chunks > 1 %}; INC LR11 1 ; BLT.S LR11 {{ cr.clast }} chunk_{{tap}}{% endif %} ;;
+   MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.full }}.L ; INC LR10 1 {% if kw * chunks > 40 and chunks > 1 %}; INC LR11 1 ; BLT.S LR11 {{ cr.clast }} chunk_{{tap}}{% endif %} ;;
   {% endfor %}
+  {{ step('LR9',(in0_d2-1)*chunks) }}
   {% if padding and not loop.last %}next_tap_{{tap}}:{% endif %}
  {% endfor %}
 next_row:
-  {{ step('LR14',in0_d3*chunks) }}
+  {{ step('LR14',chunks) }}
  INC LR5 1 ;; BLT.S LR5 {{ cr.kh }} ky ;;
  INC LR12 1 ; INC LR0 {{ stride }} ;;
  BNE LR12 {{ cr.full }}.H no_full_store ;;
@@ -50,10 +51,10 @@ next_row:
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 no_full_store:
-  {{ step('LR14',-kh*in0_d3*chunks+stride*chunks) }}
+  {{ step('LR14',-kh*chunks+stride*in0_d2*chunks) }}
  BLT.S LR0 {{ cr.xend }} oy ;;
  SET LR8 CR0 ; INC LR6 1 ;;
- INC LR8 9 ;;
+ {{ step('LR8',pack) }}
  BNE LR6 LR8 end_column ;;
  SET LR6 CR0 ; BEQ LR12 CR0 end_column ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
@@ -62,13 +63,13 @@ no_full_store:
   MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 end_column:
  INC LR2 {{ stride }} ;;
-  {{ step('LR1',stride*in0_d3*chunks) }}
+  {{ step('LR1',stride*chunks) }}
  BLT.S LR2 {{ cr.yend }} ox ;;
  BEQ LR12 CR0 next_oc ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
  INC LR13 1 ;;
 next_oc:
- {% set missing = ((9 * out0_d3 + 127) // 128) - (((((out0_d2 - 1) % 9) + 1) * out0_d3 + 127) // 128) %}
+ {% set missing = ((pack * out0_d3 + 127) // 128) - (((((out0_d2 - 1) % pack) + 1) * out0_d3 + 127) // 128) %}
  {% if missing > 0 %}
  SET LR8 CR0 ; SET LR9 CR0 ;;
  {{ step('LR9',missing) }}
@@ -84,7 +85,7 @@ next_oc:
  {% for tap in range(kw) %}
 skip_tap_{{tap}}:
  {{ step('LR10',2*chunks) }}
-  {{ step('LR9',chunks) }}
+  {{ step('LR9',in0_d2*chunks) }}
  B {{ 'next_row' if loop.last else 'next_tap_' ~ tap }} ;;
  {% endfor %}
 skip_row:
