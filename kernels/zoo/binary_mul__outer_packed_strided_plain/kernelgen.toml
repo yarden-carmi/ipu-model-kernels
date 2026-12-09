@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Put the spatial dimension on lanes so the head view becomes a sequence of whole rows; pack adjacent head elements where spatial dimensions are short."
+notes = "Pack adjacent head elements in the input to match the output, avoiding an in-kernel reshape."
 [layout.in0]
 lanes = 1
 rows = [0, 2]
