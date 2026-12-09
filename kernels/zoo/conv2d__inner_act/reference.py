@@ -141,7 +141,8 @@ def fold(module, **params):
     reuse = width > 128 and cin == 64 and groups == 1 and kh == kw == 3
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        order = (2, 1, 3, 0) if width > 128 else (2, 3, 1, 0)
+        fast = groups == total_cin == cout == 16 and kh == kw == 3 and params['stride'] == 2 and width <= 128
+        order = (2, 1, 3, 0) if width > 128 or fast else (2, 3, 1, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
     def digit(values):

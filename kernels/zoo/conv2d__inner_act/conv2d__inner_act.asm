@@ -3,6 +3,7 @@
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set compact_wide = chunks == 2 and cin == 64 and groups == 1 and kh == 3 and kw == 3 %}
+{% set fast = groups == cin and cin == cout and cin == 16 and kh == 3 and kw == 3 and stride == 2 and chunks == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -51,11 +52,13 @@ wide_skip_{{b}}_{{y}}:
 wide_end_{{b}}_{{y}}:
     ADD LR4 LR4 {{ cr.offsets }} ;;
 {% endmacro %}
-{% macro tap(b) %}
+{% macro tap(b, interior=false) %}
     BLT.S LR6 CR0 skip_{{b}} ;;
     BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
+{% if not interior %}
     BLT.S LR7 CR0 skip_{{b}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
+{% endif %}
     SET LR9 LR4 ; SET LR15 LR7 ;;
 {% if chunks > 1 %}
     SET LR8 CR0 ;; INC LR8 128 ;;
@@ -66,12 +69,36 @@ lane_{{b}}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; SET LR8 CR0 ;;
 ic_{{b}}:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% if fast %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 2 ; INC LR9 {{ chunks }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
+{% else %}
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR9 {{ chunks }} ;;
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
+{% endif %}
     B tap_end_{{b}} ;;
 skip_{{b}}:
     {{ offset('LR5', 2 * in0_d1) }}
 tap_end_{{b}}:
+{% endmacro %}
+{% macro fastrow(b, edge) %}
+    BLT.S LR6 CR0 fast_skip_{{b}} ;;
+    BGE.S LR6 {{ cr.v9 }} fast_skip_{{b}} ;;
+    SET LR9 LR4 ; SET LR8 CR0 ; SET LR15 LR3 ;;
+    SET LR13 LR3 ; SET LR7 LR3 ;;
+    INC LR13 1 ; INC LR7 2 ;;
+fast_ic_{{b}}:
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% if edge %}    INC LR5 2 ;; {% endif %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+{% for sel in (['LR13','LR7'] if edge else ['LR15','LR13','LR7']) %}
+    MULT.RC.VE LR14 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    MULT.RC.VE LR14 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if loop.last %}; INC LR9 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} fast_ic_{{b}}{% endif %} ;;
+{% endfor %}
+    B fast_end_{{b}} ;;
+fast_skip_{{b}}:
+    {{ offset('LR5', 2 * in0_d1 * kw) }}
+fast_end_{{b}}:
+    SET LR7 LR7 ;;
 {% endmacro %}
 {% macro block(b) %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
@@ -112,10 +139,20 @@ wide_rows_done_{{b}}:
 {% else %}
     SET LR11 CR0 ;;
 ky_{{b}}:
+{% if fast %}
+    BLT.S LR3 CR0 slow_x_{{b}} ;;
+    {{ fastrow(b ~ '_f', false) }}
+    B end_x_{{b}} ;;
+slow_x_{{b}}:
+    {{ fastrow(b ~ '_s', true) }}
+end_x_{{b}}:
+    SET LR7 LR7 ;;
+{% else %}
     SET LR7 LR3 ; SET LR13 CR0 ;;
 kx_{{b}}:
     {{ tap(b) }}
     INC LR7 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
+{% endif %}
     INC LR6 1 ; INC LR11 1 ; ADD LR4 LR4 {{ cr.offsets }} ; BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
