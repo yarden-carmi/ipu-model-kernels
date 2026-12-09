@@ -6,7 +6,7 @@ batch:
 column:
     SET LR8 LR4 ; SET LR10 CR0 ;;
 block:
-    LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR11 CR0 ; INC LR12 128 ;;
+    LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR11 CR0 ; SET LR12 LR13 ;;
 lane:
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.scalar }}.L ;;
