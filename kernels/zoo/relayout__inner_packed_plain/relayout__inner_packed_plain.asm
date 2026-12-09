@@ -11,20 +11,18 @@
 {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+{% if in0_d2 % 8 == 0 and in0_d3 * 8 % 128 == 0 %}
+    DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+flat:
+    {{ copy(cr.active) }} ; BLT.S LR2 {{ cr.last }} flat ;;
+{% else %}
     {% if in0_d0 * in0_d1 > 1 %}SET LR4 CR0 ; {% endif %}DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 plane:
 {% if groups > 1 %}
-{% if groups - 1 <= 32 and group_rows <= 32 and (groups - 1) * group_rows <= 200 %}
-{% for g in range(groups - 1) %}
-    {{ copies(group_rows - 1, cr.full_count_last, cr.active, 'regular_full') }}
-    {{ copy(cr.regular_mask) }} ;;
-{% endfor %}
-{% else %}
     SET LR3 CR0 ;;
 group:
     {{ copies(group_rows - 1, cr.full_count_last, cr.active, 'regular_full') }}
     {{ copy(cr.regular_mask) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.group_last }} group ;;
-{% endif %}
 {% endif %}
     {{ copies(final_count - 1, cr.final_count_last, cr.active, 'final_full') }}
 {% if group_rows == final_count and in0_d0 * in0_d1 > 1 %}
@@ -34,6 +32,7 @@ group:
     {{ copies(group_rows - final_count, cr.padding_last, 'CR0', 'final_padding') }}
 {% if in0_d0 * in0_d1 > 1 %}
     INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
+{% endif %}
 {% endif %}
 {% endif %}
     HALT ;;
