@@ -7,8 +7,7 @@ column:
     SET LR6 CR0 ;;
 tile:
     ADD LR7 LR0 LR6 ; SET LR8 LR1 ; SET LR9 {{ cr.k }} ;;
-    SET LR12 CR0 ;;
-    BEQ LR13 CR0 aligned ;;
+    SET LR12 CR0 ; BEQ LR13 CR0 aligned ;;
     ADD LR8 LR8 LR14 ; SET LR12 LR2 ;;
 aligned:
     LD.MULT R0 LR8 {{ cr.in1 }} ;;
