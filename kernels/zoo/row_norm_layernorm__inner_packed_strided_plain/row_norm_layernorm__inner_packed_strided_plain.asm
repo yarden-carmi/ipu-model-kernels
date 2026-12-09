@@ -576,7 +576,7 @@ sum_done:
  {{ scalar() }} ; INC LR10 {{ channels // 128 }} ; LD.MULT R0 LR10 {{ cr.beta }}{% if chunk %} ; INC LR5 1{% if chunk == channels // 128 - 1 %} ; ADD LR2 LR6 CR1{% endif %}{% endif %} ;;
  {{ scalar() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if chunk < channels // 128 - 1 %} ; INC LR11 1 ; ADD LR10 LR11 CR1 ; LD.MULT R0 LR10 {{ cr.gamma }}{% else %} ; BLT.S LR2 LR12 row_loop{% endif %} ;;
  {% else %}
-  {% if channels != 384 %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
+  {% if channels != 384 and not (scaled and precise and chunk > 0) %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% endif %}
   {% for i in range(2) %}
    {% if channels == 384 %}
    {{ mac('LR4',loop.first) }}
@@ -599,7 +599,7 @@ sum_done:
  {% endfor %}
  {% endfor %}
   {% for i in range(2) %}
-  {{ scalar() }}{% if not loop.last %} ; INC LR10 {{ (channels + 127) // 128 }} ; LD.MULT R0 LR10 {{ cr.beta }}{% if (channels == 384 or scaled) and chunk %} ; INC LR5 1{% if chunk == (channels // 128 - 1) %} ; ADD LR2 LR6 CR1{% endif %}{% endif %}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if channels == 384 or scaled %}{% if chunk < channels // 128 - 1 %} ; INC LR11 1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% elif scaled and not precise %} ; ADD LR10 LR11 CR1 ; LD.MULT R0 LR10 {{ cr.gamma }}{% endif %}{% else %} ; BLT.S LR2 LR12 row_loop{% endif %}{% endif %}{% endif %} ;;
+  {{ scalar() }}{% if not loop.last %} ; INC LR10 {{ (channels + 127) // 128 }} ; LD.MULT R0 LR10 {{ cr.beta }}{% if (channels == 384 or scaled) and chunk %} ; INC LR5 1{% if chunk == (channels // 128 - 1) %} ; ADD LR2 LR6 CR1{% endif %}{% endif %}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if channels == 384 or scaled %}{% if chunk < channels // 128 - 1 %} ; INC LR11 1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% elif scaled %} ; ADD LR10 LR11 CR1 ; LD.MULT R0 LR10 {{ cr.gamma }}{% endif %}{% else %} ; BLT.S LR2 LR12 row_loop{% endif %}{% endif %}{% endif %} ;;
  {% endfor %}
  {% if channels % 128 %}
  BNE LR5 LR6 output_full ;;
