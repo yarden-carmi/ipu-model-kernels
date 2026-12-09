@@ -24,15 +24,14 @@ dot:
  B dot ;;
 dot_end:
 {% endif %}
- INC LR5 1{% if (k + 127) // 128 > 32 %} ; ADD LR7 LR7 {{ cr.wstride }} ; DEC LR14 1{% endif %} ;;
- BEQ LR5 {{ cr.lanes }} store_full ;;
+ INC LR5 1{% if (k + 127) // 128 > 32 %} ; ADD LR7 LR7 {{ cr.wstride }} ; DEC LR14 1{% endif %} ; BEQ LR5 {{ cr.lanes }} store_full ;;
 next:
  BNE LR14 CR0 element ;;
  BEQ LR5 CR0 batch_end ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
 batch_end:
- ADD LR2 LR2 {{ cr.inchunks }} ; SET LR5 CR0 ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
- ADD LR8 LR8 LR1 ; SET LR5 CR0 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+ ADD LR2 LR2 LR1 ; SET LR5 CR0 ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
+ ADD LR8 LR8 {{ cr.inchunks }} ; SET LR5 CR0 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
  HALT ;;
 store_full:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; SET LR5 CR0 ; B next ;;
