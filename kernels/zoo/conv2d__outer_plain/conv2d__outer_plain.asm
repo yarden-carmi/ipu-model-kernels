@@ -43,7 +43,7 @@ chunk_{{tap}}:
  {% endfor %}
 next_row:
   {{ step('LR14',chunks) }}
- INC LR5 1 ;; BLT.S LR5 {{ cr.kh }} ky ;;
+ INC LR5 1 ; BLT.S LR5 {{ cr.khlast }} ky ;;
  INC LR12 1 ; INC LR0 {{ stride }} ;;
  BNE LR12 {{ cr.full }}.H no_full_store ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
