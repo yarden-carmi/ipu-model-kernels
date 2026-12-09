@@ -1,78 +1,79 @@
 [kernel]
-op = "scaled_channel_l2"
-formats = ["e4"]
-[params.channels]
+op = "site_f64_energy"
+formats = ["e2"]
+
+[params.numel]
 type = "int"
-default = 256
+default = 200704
 min = 1
-max = 65536
-[params.sites]
+[params.out]
 type = "int"
-default = 512
+default = 784
 min = 1
-max = 65536
 [params.in0_d0]
 type = "int"
 default = 1
 min = 1
-max = 65536
 [params.in0_d1]
 type = "int"
 default = 256
 min = 1
-max = 65536
 [params.in0_d2]
 type = "int"
-default = 1
+default = 28
 min = 1
-max = 65536
 [params.in0_d3]
 type = "int"
-default = 512
+default = 28
 min = 1
-max = 65536
 [params.out0_d0]
 type = "int"
 default = 1
 min = 1
-max = 65536
 [params.out0_d1]
 type = "int"
 default = 1
 min = 1
-max = 65536
 [params.out0_d2]
 type = "int"
-default = 512
+default = 28
 min = 1
-max = 65536
-[derived]
-blocks = "(in0_d1 + 127) // 128"
-full = "ds(128) + 24 * 65536"
-tail = "ds(channels - 128 * ((channels - 1) // 128))"
-aggfull = "ds(128)"
-one = "ds(1)"
-half = "1277440"
+[params.out0_d3]
+type = "int"
+default = 28
+min = 1
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+range = [-1, 1]
 [inputs.lut_rsqrt]
 shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
 shape = [8, 128]
+[derived]
+one = "ds(1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+chunks = "ceil(in0_d1 / 128)"
+rows = "out0_d0 * out0_d2 * out0_d3"
+wide = "ds(128) + 24 * 65536"
+half = "1277440"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 tmp = "CR4"
-lut_rsqrt = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+one = "CR7"
+lut_rsqrt = "CR11"
+lut_reciprocal = "CR12"
 tail = "CR9"
-blocks = "CR10"
-sites = "CR11"
-aggfull = "CR12"
-half = "CR13"
-one = "CR15"
+wide = "CR10"
+half = "CR8"
+chunks = "LR8"
+rows = "LR9"
 [cases.default]
+[golden]
+tolerance = { e2 = "NX8_STEP" }
