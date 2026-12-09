@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.broadcast]
 type = "str"
@@ -51,25 +51,35 @@ min = 1
 max = 16384
 default = 384
 
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 1500
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
 [derived]
-output_rows = "out0_d2 * ((out0_d1 + 127) // 128)"
-active_rows = "out0_d0 * output_rows"
-penultimate = "active_rows - 2"
-row_end = "((out0_d1 + 127) // 128) - 2"
-batch_end = "out0_d0 * out0_d2"
-packed_mask = "ds(128)"
-tail = "ds(((out0_d1 - 1) % 128) + 1)"
-outer_rows = "out0_d0 * out0_d2 - 1"
-outer_penultimate = "out0_d0 * out0_d2 - 2"
+rows = "out0_d1 * out0_d2 * ((out0_d0 + 127) // 128)"
+tail = "ds(((out0_d0 - 1) % 128) + 1)"
+chunks = "(out0_d0 + 127) // 128"
 
 [inputs.in0]
-shape = ["out0_d0", "out0_d2", "((out0_d1 + 127) // 128) * 128"]
+shape = ["in0_d1", "in0_d2", "((in0_d0 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["out0_d0", "out0_d2", "((out0_d1 + 127) // 128) * 128"]
+shape = ["in1_d1", "in1_d2", "((in1_d0 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "((out0_d1 + 127) // 128) * 128"]
+shape = ["out0_d1", "out0_d2", "((out0_d0 + 127) // 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -78,12 +88,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-packed_mask = "CR12"
-penultimate = "CR8"
-tail = "CR9"
-outer_rows = "CR10"
-outer_penultimate = "CR11"
-row_end = "CR13"
-batch_end = "CR14"
+rows = "CR8"
+chunks = "CR9"
+tail = "CR14"
 
 [cases.default]
