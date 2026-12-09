@@ -8,6 +8,8 @@
 {% macro gather_chunk(chunk) %}
  {% set count = [128, channels - 128 * chunk] | min %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ INC LR0 255 ; INC LR1 128 ;;
+ INC LR0 129 ;;
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
@@ -21,15 +23,13 @@
 {% endmacro %}
 {% macro advance(chunk, suffix) %}
  ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;
- INC LR6 93 ; DEC LR4 177 ; SET LR13 CR0 ;;
- INC LR7 3 ;; INC LR13 255 ;; INC LR13 129 ;;
- BLT.S LR6 LR13 col_nowrap_{{ chunk }}_{{ suffix }} ;;
+ INC LR6 93 ; DEC LR4 177 ; INC LR7 3 ;;
+ BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR6 255 ;; DEC LR6 129 ; INC LR7 1 ; B col_done_{{ chunk }}_{{ suffix }} ;;
  col_nowrap_{{ chunk }}_{{ suffix }}:
  ADD LR4 LR4 LR12 ;;
  col_done_{{ chunk }}_{{ suffix }}:
- SET LR13 CR0 ;; INC LR13 128 ;;
- BLT.S LR7 LR13 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
+ BLT.S LR7 LR1 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR7 128 ; INC LR4 1 ;;
  lane_nowrap_{{ chunk }}_{{ suffix }}:
 {% endmacro %}
