@@ -9,8 +9,9 @@ group:
     SET LR6 LR7 ;;
 gather:
     LD.MULT R0 LR15 {{ cr.in0 }} ;;
+gather_loop:
     MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ; ADD LR15 LR15 {{ cr.width_rows }} ; INC LR5 1 ;;
-    ADDBI LRD2 1 ; BLT.S LR5 LR6 gather ;;
+    ADDBI LRD2 1 ; LD.MULT R0 LR15 {{ cr.in0 }} ; BLT.S LR5 LR6 gather_loop ;;
     LD.MULT R0 LR13 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
     BLT.S LR14 LR8 full_store ;;
