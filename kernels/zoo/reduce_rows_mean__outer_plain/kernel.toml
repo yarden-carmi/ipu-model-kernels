@@ -74,7 +74,7 @@ lanes = "128"
 [inputs.in0]
 shape = ["in0_d1 * in0_d3", 128]
 [outputs.out0]
-shape = ["out0_d1", 128]
+shape = ["ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -84,10 +84,10 @@ qf_out0 = "CR6"
 totalm1 = "CR8"
 spatialds = "CR10"
 spatialm1 = "CR13"
-one = "CR9"
+lastv = "CR9"
 six = "CR7"
 lanes = "CR11"
-zero = "CR15"
+valid = "CR15"
 spatialm2 = "CR12"
 in0_d1 = "CR14"
 [golden]
