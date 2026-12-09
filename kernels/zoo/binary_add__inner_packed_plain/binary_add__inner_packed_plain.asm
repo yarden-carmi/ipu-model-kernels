@@ -1,14 +1,9 @@
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
-    INC LR10 128 ;;
-plane:
-    SET LR1 {{ cr.source_init }} ; SET LR8 CR0 ;;
-column:
-    SET LR3 {{ cr.dest_init }} ; SET LR9 LR6 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-{% for i in range(in0_d2 // 2) %}
-    MULT.VE LR4 CR1 0 LR4 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 6{% if not loop.first %} ; ADDBI LRD2 2{% endif %}{% if not loop.last %} ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 1{% else %} ; LD.MULT R1 LR8 {{ cr.operand }}{% endif %} ;;
-{% endfor %}
-    MULT.VE LR10 CR1 0 LR4 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ADDBI LRD0 1 ; INC LR8 1 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; SET LR11 LR5 ; INC LR5 1 ; BLT.S LR8 {{ cr.period }} column ;;
-    ADD LR6 LR6 {{ cr.input_step }} ; BLT.S LR5 {{ cr.rows_last }} plane ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; SET LR3 {{ cr.in0_d3 }} ; SET LR4 CR0 ;;
+loop:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR4 ;;
+    MULT.RC.VE LR4 CR1 0 LR4 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; SET LR5 LR1 ;;
+    MULT.VE LR2 CR1 0 LR4 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.operand }} ;;
+    MULT.RC.VE LR3 CR1 0 LR4 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 LR1 ;;
+    MULT.VE LR2 CR1 0 LR4 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR1 1 ; INC LR0 1 ; BLT.S LR1 {{ cr.rows_last }} loop ;;
     HALT ;;
