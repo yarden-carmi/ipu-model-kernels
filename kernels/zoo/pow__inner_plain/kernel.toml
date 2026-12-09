@@ -1,6 +1,6 @@
 [kernel]
-op = "magnitude_square"
-formats = ["e3"]
+op = "integer_significand_square_lane"
+formats = ["e2", "e3"]
 
 [params.numel]
 type = "int"
