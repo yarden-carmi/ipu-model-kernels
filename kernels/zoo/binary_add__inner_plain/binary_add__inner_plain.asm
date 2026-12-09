@@ -1,3 +1,5 @@
+{# The input and output have axis 3 on lanes.  The channel/batch loop order
+   matches the output, while batch_stride addresses the input's batch order. #}
 {% macro add_input(advance=false) %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; SET LR10 LR5 ; INC LR5 1 {% if advance %}; INC LR4 1{% endif %} ;;
 {% endmacro %}
