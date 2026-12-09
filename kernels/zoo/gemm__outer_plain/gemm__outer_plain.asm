@@ -1,24 +1,34 @@
-SET LR7 CR0 ; SET LR8 {{ cr.batch }} ; SET LR11 CR0 ;;
-DEC LR7 1 ; SET LR0 CR0 ;;
-batch:
-SET LR9 {{ cr.rows }} ; SET LR3 CR0 ; SET LR6 LR11 ;;
-row:
-SET LR4 CR0 ; SET LR10 CR0 ;;
-DEC LR4 1 ;;
-panel:
-LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR6 ;;
-MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-SET LR5 {{ cr.kcount }} ;;
-dot:
-LD.MULT R0 LR2 {{ cr.in0 }} ;;
-LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; ADD LR2 LR2 {{ cr.pitch }} ;;
-MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR5 1 ; BNE LR5 CR1 dot ;;
-INC LR10 1 ; BEQ LR10 {{ cr.blocks }} last_panel ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; B panel ;;
-last_panel:
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR3 1 ; DEC LR9 1 ; BEQ LR9 CR1 next_batch ;;
-BLT.S LR3 LR14 row ;;
-SET LR3 CR0 ; INC LR6 1 ; B row ;;
-next_batch:
-ADD LR11 LR11 {{ cr.batch_advance }} ; DEC LR8 1 ; BNE LR8 CR1 batch ;;
-HALT ;;
+{# The original split-weight accumulation, with channel-lane input rows. #}
+{% macro tap(limit, label) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; BLT.S LR3 {{ limit }} {{ label }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR8 CR0 ; SET LR5 CR0 ;;
+    DEC LR5 1 ; SET LR14 {{ cr.rows }} ;;
+pixel:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+tile:
+    DEC LR4 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR8 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR2 1 ;;
+{% if k >= 128 %}
+    SET LR7 {{ cr.chunks }} ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+channel:
+    {{ tap(cr.c128, 'channel') }}
+    DEC LR7 1 ; BNE LR7 CR1 chunk ;;
+{% endif %}
+{% if k % 128 %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+remainder:
+    {{ tap(cr.rem, 'remainder') }}
+{% endif %}
+    DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR8 LR8 {{ cr.pitch }} ; DEC LR14 1 ; BNE LR14 CR1 pixel ;;
+    HALT ;;

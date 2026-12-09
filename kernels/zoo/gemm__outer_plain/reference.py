@@ -49,18 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 28, 28], [200704, 784, 28, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 256, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
     k, n = int(params["k"]), int(params["n"])
-    scale = 0.125 if k == 384 and n == 384 else 1.0
-    weight = module.weight.detach()
-    weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
-    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.contiguous().reshape(-1, 128), "b": torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)}
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    rows = rows.reshape(-1, 128).double()
+    exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
+    coarse = torch.round(rows / step) * step
+    planes = torch.stack((coarse, rows - coarse), dim=1)
+    planes = planes.reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
