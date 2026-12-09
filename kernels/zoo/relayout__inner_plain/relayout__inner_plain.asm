@@ -3,13 +3,17 @@
 {% if n > 0 %}
     SET LR2 LR10 ; SET LR8 CR0 ; SET LR9 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ;;
-    INC LR4 {{ [0, n - 2]|max }} ;;
+    INC LR4 {{ [0, n - 3]|max }} ;;
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR2 LR2 {{ cr.chunks }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% if n > 1 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR2 LR2 {{ cr.chunks }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% if n > 2 %}
 gather_{{ tag }}:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR2 LR2 {{ cr.chunks }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADDBI LRD8 1 ; INC LR3 1 ; BLT.S LR3 LR4 gather_{{ tag }} ;;
 {% endif %}
+    ADDBI LRD8 1 ;;
+{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR2 LR2 {{ cr.chunks }} ;;
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 {% if n > 0 %}; SET LR10 LR2{% endif %} ;;
 {% endmacro %}
