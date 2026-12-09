@@ -9,19 +9,24 @@
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
-{% macro wide_row(b, y, interior=false) %}
+{% macro wide_row(b, y, interior=false, single=0) %}
 {% if padding != 0 %}
     BLT.S LR4 CR0 wide_skip_{{b}}_{{y}} ;;
     BGE.S LR4 {{ cr.v9 }} wide_skip_{{b}}_{{y}} ;;
 {% endif %}
     SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+{% if single == 1 %}    DEC LR9 1 ;;{% endif %}
 {% set small_ic = in0_d1 <= 3 %}
 {% if not small_ic %}
     SET LR8 CR0 ;;
 wide_ic_{{b}}_{{y}}:
 {% endif %}
 {% for ic in range(in0_d1 if small_ic else 1) %}
-    {% if interior or padding == 0 %}
+    {% if single == 1 %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 1 ;;
+    {% elif single == 2 %}
+    INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }} ;;
+    {% elif interior or padding == 0 %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }} ;;
     {% else %}
@@ -100,7 +105,7 @@ fast_skip_{{b}}:
 fast_end_{{b}}:
     SET LR7 LR7 ;;
 {% endmacro %}
-{% macro block(b) %}
+{% macro block(b, single=0) %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; SET LR4 LR12 {% if chunks == 1 %}; SET LR6 LR2 {% endif %};;
@@ -133,7 +138,7 @@ wide_slow_{{b}}:
 wide_rows_done_{{b}}:
 {% else %}
 {% for y in range(kh) %}
-    {{ wide_row(b, y) }}
+    {{ wide_row(b, y, false, single) }}
 {% endfor %}
 {% endif %}
 {% else %}
@@ -155,7 +160,7 @@ kx_{{b}}:
 {% endif %}
     INC LR6 1 ; INC LR11 1 ; ADD LR4 LR4 {{ cr.offsets }} ; BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 or single or b == 'cross' else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endmacro %}
     SET LR14 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -188,9 +193,23 @@ selector_ready_{{ loop.index }}:
 {% endfor %}
 {% endif %}
     SET LR5 CR0 ;;
+{% if compact_wide and padding == 0 and stride == 1 and ob == 1 %}
+    SET LR8 CR0 ;; INC LR8 126 ;;
+    BLT.S LR3 LR8 single_first ;;
+    INC LR8 2 ;; BLT.S LR3 LR8 single_cross ;;
+    {{ block('second', 2) }}
+    B single_done ;;
+single_first:
+    {{ block('first', 1) }}
+    B single_done ;;
+single_cross:
+    {{ block('cross') }}
+single_done:
+{% else %}
 {% for b in range(ob) %}
     {{ block(b) }}
 {% endfor %}
+{% endif %}
     INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.xend }} out_x ;;
 {% if chunks > 1 %}
     BLT.S LR12 LR10 wide_next_y ;;
