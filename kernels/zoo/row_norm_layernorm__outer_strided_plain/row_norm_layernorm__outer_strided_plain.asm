@@ -13,7 +13,7 @@
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
- MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR10 1 ;;
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR6 255 ; DEC LR4 255 ;;
  {{ advance(chunk, 'inner') }}
  LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_channel_{{ chunk }} ;;
  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
@@ -22,9 +22,9 @@
  {% if chunk + 1 < chunks %}{{ advance(chunk, 'between') }}{% endif %}
 {% endmacro %}
 {% macro advance(chunk, suffix) %}
- ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;
+ {% if suffix != 'inner' %}ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;{% endif %}
  INC LR6 93 ; DEC LR4 177 ; INC LR7 3 ;;
- BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
+ {% if suffix == 'inner' %}ADDBI LRD2 1 ; DEC LR10 1 ; {% endif %}BLT.S LR6 LR0 col_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR6 255 ;; DEC LR6 129 ; INC LR7 1 ; B col_done_{{ chunk }}_{{ suffix }} ;;
  col_nowrap_{{ chunk }}_{{ suffix }}:
  ADD LR4 LR4 LR12 ;;
