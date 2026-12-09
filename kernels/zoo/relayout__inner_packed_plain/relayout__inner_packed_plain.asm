@@ -10,14 +10,17 @@ pixel_{{ tag }}_{{ slot }}_{{ seg }}:
     {% set n = [128, in0_d1 - chunk * 128]|min %}
     SET LR8 CR0 ; SET LR14 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ;;
-    {% if n > 1 %}INC LR14 {{ n - 2 }} ;;{% endif %}
+    {% if n > 2 %}INC LR14 {{ n - 3 }} ;;{% endif %}
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% if n > 1 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR2 LR2 {{ cr.stride_new }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADD LR2 LR2 {{ cr.stride_new }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    {% if n > 2 %}
 channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ; ADD LR2 LR2 {{ cr.stride_new }} ; INC LR8 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR8 LR14 channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 1 ; ADD LR2 LR2 {{ cr.stride_new }} ; INC LR8 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR8 LR14 channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }} ;;
+    {% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 1 ; ADD LR2 LR2 {{ cr.stride_new }} ;;
     {% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ACTIVATE.QUANTIZE identity {{ cr.tail_channels if loop.last else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR2 LR2 {{ cr.stride_new }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ACTIVATE.QUANTIZE identity {{ cr.tail_channels if loop.last else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR2 LR2 {{ cr.stride_new }} ;;
     {% endif %}
     {% if n > 1 %}
     ACTIVATE.QUANTIZE identity {{ cr.tail_channels if loop.last else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
