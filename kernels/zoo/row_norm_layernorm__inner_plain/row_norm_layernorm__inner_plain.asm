@@ -41,7 +41,7 @@
  MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  MULT.RC.VE LR4 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
- MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ {% if channels != 384 %}MULT.RC.VE LR3 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;{% endif %}
 {% endmacro %}
 {% macro reset_chunks() %}
  SET LR5 LR2 ; SET LR9 LR15 ;;
@@ -339,17 +339,17 @@ blocked_pack:
    INC LR15 {{ 7 * stride }} ;;
 blocked_channel:
   SET LR1 LR6 ; SET LR14 LR8 ; SET LR9 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ; B blocked_unpack ;;
- blocked_unpack:
-  {# Align this channel's 16 values with the destination row block. The
-     mask discards other lanes and restores the affine scale (x128). #}
+  MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }} ;;
   {% for group in range([rows,128] | min // 16) %}
   {% if not loop.first %}DEC LR14 16 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;{% endif %}
+  {# Align this channel's 16 values with the destination row block. The
+     mask discards other lanes and restores the affine scale (x128). #}
   {% for piece in range(3) %}
-  MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }}{% if group == ([rows,128] | min // 16) - 1 %} ; SET LR4 LR13{% endif %}{% endif %} ;;
+  MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR1 1{% if not loop.last %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.epsilon }}{% endif %} ;;
   {% endfor %}
   {% endfor %}
-  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR13 {{ stride }} ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+   INC LR13 {{ stride }} ; INC LR8 16 ; BLT.S LR13 LR15 blocked_channel ;;
   ADDBI LRD2 8 ;;
   BGE.S LR3 CR0 blocked_group ;;
    {% if rows > 128 %}SET LR14 {{ cr.channels }} ;; ADD LR14 LR14 LR14 ;;{% if stride == 3 %}ADD LR14 LR14 {{ cr.channels }} ;;{% endif %}{% endif %}
