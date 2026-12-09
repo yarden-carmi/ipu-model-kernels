@@ -1,7 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
-
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -51,33 +50,30 @@ type = "int"
 min = 1
 max = 4096
 default = 384
-
 [derived]
-K = "ceil(channels / 128)"
+K = "(channels + 127) // 128"
 M = "rows * K"
-tail = "ds((channels - 1) % 128 + 1) + 65536 * ds(64)"
-half = "1277440"
-pack_indices = "50462976"
- pack_rows = "286261504"
-
+plane_offset = "32 + 2 * K"
+tail = "ds(64) + 65536 * ds(128)"
+# CR13 is unsigned E1 171/65536 (nearest to 1/384) on the fast path,
+# and the rsqrt correction factor 1/2 on the general path.
+norm_scalar = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
+shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["3 * K", 128]
+shape = ["2 * K", 128]
 [inputs.beta]
-shape = ["3 * K", 128]
+shape = ["2 * K", 128]
 [inputs.crow]
-shape = [4, 128]
+shape = [3, 128]
+[inputs.epsilon]
+shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 3 * K", 128]
-[scratch.normalized]
-shape = ["6 * M", 128]
+shape = ["32 + 2 * K + 3 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
-
+shape = ["out0_d2 * ((out0_d1 + 63) // 64) * ((out0_d0 * 64 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
@@ -88,14 +84,11 @@ crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
 K = "CR10"
-M = "LR13"
-out0_d1 = "LR12"
-out0_d2 = "LR14"
-lut_rsqrt = "CR12"
-half = "CR13"
+M = "LR12"
+epsilon = "CR12"
+norm_scalar = "CR13"
 tail = "CR14"
-normalized = "CR11"
-pack_indices = "LR15"
-pack_rows = "LR3"
-
+qf_gamma = "CR15"
+lut_rsqrt = "CR11"
+plane_offset = "LR13"
 [cases.default]

@@ -11,3 +11,11 @@ kind = "whole"
 lanes = 0
 rows = [2, 1]
 pack = 64
+[format.gamma]
+format = "e1"
+[format.beta]
+format = "e1"
+[format.crow]
+format = "e1"
+[format.epsilon]
+format = "e1"
