@@ -6,11 +6,6 @@ formats = ["e2"]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
@@ -32,49 +27,70 @@ max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 384
+default = 256
 [params.in0_d2]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 32
+default = 256
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 4
+[params.in1_d1]
+type = "int"
+min = 128
+multiple_of = 128
+max = 16384
+default = 256
+[params.in1_d2]
+type = "int"
+min = 128
+multiple_of = 128
+max = 16384
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 32
+default = 256
 [params.out0_d2]
 type = "int"
-min = 1
+min = 128
+multiple_of = 128
 max = 16384
-default = 384
+default = 256
 
 [derived]
-output_rows = "(out0_d1 + 63) // 64"
-active_rows = "out0_d2 * output_rows * ((out0_d0 * 64 + 127) // 128)"
-penultimate = "active_rows - 2"
-row_end = "output_rows - 2"
-batch_end = "out0_d0"
-packed_mask = "ds(128)"
-tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-outer_rows = "out0_d0 * out0_d2 - 1"
-outer_penultimate = "out0_d0 * out0_d2 - 2"
+rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+chunks = "out0_d2 // 128"
+blocks = "in1_d1 // 128"
+tile_last = "127 + 312 * 65536"
+chunkstep = "128 * blocks"
+batchjump = "(in1_d2 - 1) * blocks"
+half_tile_out = "64 * chunks"
 
 [inputs.in0]
-shape = ["out0_d2", "output_rows", "((out0_d0 * 64 + 127) // 128) * 128"]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["out0_d2", "output_rows", "((out0_d0 * 64 + 127) // 128) * 128"]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "output_rows", "((out0_d0 * 64 + 127) // 128) * 128"]
+shape = ["rows", 128]
+[scratch.tile]
+shape = [256, 128]
 
 [abi]
 in0 = "CR2"
@@ -83,12 +99,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-packed_mask = "CR12"
-penultimate = "CR8"
-tail = "CR9"
-outer_rows = "CR10"
-outer_penultimate = "CR11"
-row_end = "CR13"
-batch_end = "CR14"
+rows = "CR8"
+tile = "CR9"
+chunks = "CR11"
+blocks = "CR10"
+chunkstep = "CR12"
+batchjump = "CR13"
+tile_last = "CR14"
+half_tile_out = "LR8"
 
 [cases.default]
