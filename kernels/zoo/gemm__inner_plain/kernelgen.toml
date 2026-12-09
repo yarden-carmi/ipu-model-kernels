@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "K-lane input and N-lane output."
+notes = "K and N lanes follow neighbouring kernels."
 
 [layout.in0]
 lanes = 2
