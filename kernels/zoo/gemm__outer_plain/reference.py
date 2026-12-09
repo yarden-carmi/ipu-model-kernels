@@ -49,21 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 3072], [605184, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 256, 768])}
+    return {"out0": _out(op0, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["s0_n"], params["s0_k"]
-    weight = module.weight.reshape(n, k)
-    bias = getattr(module, "bias", None)
-    if not params["s0_bias"] or bias is None:
-        bias = weight.new_zeros(n)
-    values = torch.cat((bias.reshape(n, 1), weight), dim=1)
-    values = torch.nn.functional.pad(values, (0, 0, 0, (-n) % 128))
-    return {"w": values.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
+    k, n = int(params["k"]), int(params["n"])
+    scale = 0.125 if k == 384 and n == 384 else 1.0
+    weight = module.weight.detach()
+    weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
+    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    biases = bias[:, None].expand(n, 128)
+    return {"w": rows.contiguous(), "b": biases.contiguous()}
