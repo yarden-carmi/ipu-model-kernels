@@ -1,12 +1,11 @@
- SET LR6 CR0 ; SET LR8 CR0 ; SET LR11 LR12 ;;
+ SET LR6 CR0 ; SET LR8 {{ cr.minusone }} ; SET LR11 LR12 ;;
  DEC LR6 1 ;;
 batch:
  SET LR2 LR8 ; SET LR13 {{ cr.width }} ;;
 element:
- SET LR7 CR0 ; SET LR14 {{ cr.channels }} ; SET LR5 CR0 ;;
+ SET LR7 {{ cr.minusone }} ; SET LR14 {{ cr.channels }} ; SET LR5 CR0 ;;
 channel:
  SET LR3 LR7 ; SET LR4 LR2 ; LD.MULT R0 LR10 {{ cr.w }} ;;
- DEC LR3 1 ; DEC LR4 1 ;;
  LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; INC LR3 1 ;;
 {% if (k + 127) // 128 > 32 %}
  SET LR15 {{ cr.inchunks }} ;;
