@@ -1,3 +1,4 @@
+{# Inputs use the output's packed layout to avoid a lane transpose. #}
 {% macro row(mask, branch='', counter='', preload=true) %}
     MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR7 ;;
     MULT.RC.VE LR7 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 {% if counter %}; INC {{ counter }} 1{% endif %}{% if preload %} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %}{% if branch %} ; {{ branch }}{% endif %} ;;
