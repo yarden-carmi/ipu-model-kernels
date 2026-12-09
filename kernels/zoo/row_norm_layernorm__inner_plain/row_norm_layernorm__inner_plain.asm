@@ -36,7 +36,9 @@
  {% endfor %}
 {% endmacro %}
 {% macro square_sum(ds) %}
- {% for a,b in [(0,0),(0,1),(1,1)] %}
+ {% for a,b in [(0,0),(0,1),(0,2),(1,1),(1,2),(2,2)] %}
+ {% if b == 2 and a == 0 %}INC LR9 1 ;;{% endif %}
+ {% if a == 1 and b == 1 %}DEC LR9 1 ;;{% endif %}
  {% if a == b %}LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;{% endif %}
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {% for j in range(2 if a != b else 1) %}
@@ -115,6 +117,8 @@ row_loop:
  {% endfor %}
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
  INC LR9 1 ; INC LR5 1 ;;
 {% endmacro %}
  {% if channels <= 1024 %}
@@ -166,6 +170,11 @@ normalize:
  {% for p in range(3) %}
  MULT.RC.VV LR4 R{{ p % 2 }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R{{ (p+1) % 2 }} LR1 {{ cr.tmp }}{% else %} ; SET LR10 LR11{% endif %} ;;
  MULT.RC.VV LR8 R{{ p % 2 }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.last %} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
+ {% endfor %}
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR4 ; SET LR1 CR0 ;;
+ INC LR9 1 ; INC LR1 20 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ {% for p in range(3) %}
+ MULT.RC.VV LR4 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
  {% endfor %}
  {% for i in range(3) %}
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; SET LR1 LR5 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.normalized }} LR1{% endif %} ;;
