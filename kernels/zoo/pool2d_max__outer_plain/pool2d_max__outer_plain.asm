@@ -10,15 +10,75 @@
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR15 {{ cr.outwidth }} ;;
     DEC LR1 1 ; DEC LR2 1 ; DEC LR15 1 ;;
     SET LR12 {{ cr.outheight }} ; DEC LR3 1 ;;
-    DEC LR12 1 ;;
+    SET LR12 {{ cr.outheight }} ;;
 pool_row:
     SET LR5 CR0 ; ADD LR6 LR1 {{ cr.pitch }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
 pool_col:
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.pooled }} LR2 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 LR15 pool_more ;;
-    ADD LR1 LR1 {{ cr.pitch }} ; INC LR4 1 ; BLT.S LR4 LR12 pool_row ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.pooled }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 LR15 pool_col ;;
+    DEC LR1 1 ; INC LR4 1 ;;
+    ADD LR1 LR1 {{ cr.pitch }} ; BLT.S LR4 LR12 pool_row ;;
+    {% if out0_d3 <= 64 and out0_d3 % 4 == 0 and in0_d1 % 8 == 0 %}
+    {# Transpose 8 channels by 8 spatial positions through compact tiles. #}
+    SET LR4 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+    {% for n in range(0, out0_d2 // 2, 255) %}INC LR15 {{ [255, out0_d2 // 2 - n] | min }} ;;{% endfor %}
+transpose_pair:
+    SET LR5 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+transpose_group:
+    SET LR1 LR14 ; SET LR6 CR0 ;;
+    DEC LR1 1 ; DEC LR6 1 ;;
+transpose_block:
+    SET LR8 {{ cr.height }} ; SET LR9 {{ cr.height }} ;;
+    ADDBI LRD8 4 ; SET LR10 {{ cr.height }} ; SET LR11 {{ cr.height }} ;;
+    SET LR8 {{ cr.height }} ; ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;
+    ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;
+    ADDB LRD8 LR5 ;;
+    ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1 ;;
+    ADDBI LRD10 32 ;;
+    SET LR10 {{ cr.height }} ;;
+    ADD LR10 LR10 LR10 ;;
+    ADD LR10 LR10 LR10 ;;
+    ADD LR10 LR10 LR10 ;;
+    {% for i in range(8) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0{% if i %} ; ADDBI LRD10 1{% endif %}{% if not loop.last %} ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1{% else %} ; INC LR2 1{% endif %} ;;
+    {% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tiles }} LR2 ; INC LR6 1 ; BLT.S LR6 {{ cr.packcount }} transpose_block ;;
+    INC LR5 8 ;;
+    BLT.S LR5 {{ cr.plane }} transpose_group ;;
+    SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    SUB LR3 LR4 LR15 ;;
+transpose_channel:
+    SET LR1 LR14 ; SET LR6 CR0 ;;
+    DEC LR1 1 ;;
+    SET LR8 {{ cr.height }} ; SET LR9 {{ cr.height }} ;;
+    ADDBI LRD8 4 ; SET LR10 {{ cr.height }} ; SET LR11 {{ cr.height }} ;;
+    SET LR8 {{ cr.height }} ; ADDBI LRD10 4 ;;
+    SET LR10 {{ cr.height }} ;;
+    ADDB LRD8 LR13 ; LD.MULT R0 LR1 {{ cr.tiles }} ; INC LR1 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; LD.MULT R0 LR1 {{ cr.tiles }} ; INC LR1 1 ;;
+transpose_unpack:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; ADDBI LRD10 8 ; LD.MULT R0 LR1 {{ cr.tiles }} ; INC LR1 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.packcount }} transpose_unpack ;;
+    ADD LR3 LR3 LR15 ; INC LR12 1 ; INC LR13 8 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    {% set nblocks = out0_d3 * 2 // 8 %}
+    {% if nblocks < 256 %}
+    SET LR7 CR0 ;;
+    INC LR7 64 ;;
+    BLT.S LR13 LR7 transpose_same_group ;;
+    SET LR13 CR0 ; INC LR14 {{ nblocks }} ;;
+transpose_same_group:
+    {% endif %}
+    BLT.S LR12 {{ cr.plane }} transpose_channel ;;
+    INC LR4 1 ;;
+    {# pair base = pair index * packed spatial width #}
+    SET LR14 CR0 ;;
+    {% for bit in range((2 * out0_d3).bit_length()) %}{% if (2 * out0_d3 // (2 ** bit)) % 2 %}SET LR7 LR4 ;;{% for j in range(bit) %}ADD LR7 LR7 LR7 ;;{% endfor %}ADD LR14 LR14 LR7 ;;{% endif %}{% endfor %}
+    BLT.S LR4 LR15 transpose_pair ;;
+    HALT ;;
+    {% endif %}
     SET LR14 CR0 ; SET LR3 CR0 ;;
     DEC LR3 1 ;;
 gather_channel:

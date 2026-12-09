@@ -87,6 +87,8 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128)", 128]
 [scratch.pooled]
 shape = ["out0_d2 * out0_d3 * ceil(in0_d1 / 128)", 128]
+[scratch.tiles]
+shape = ["ceil(in0_d1 / 8) * ceil(out0_d3 * 2 / 8)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
 one = "ds(1)"
@@ -98,8 +100,7 @@ fullcount = "128"
 packcount = "ds(max(1, out0_d3 * 2 - 128)) * min(1, max(0, out0_d3 - 64)) + max(0, ceil((out0_d3 * 2) / 8) - 2) * (1 - min(1, max(0, out0_d3 - 64)))"
 full = "ds(128)"
 pitch = "in0_d3 * ceil(in0_d1 / 128)"
-width = "127"
-height = "max(0, out0_d3 * 2 - 129)"
+height = "50462976"
 outwidth = "out0_d3"
 before_tail = "out0_d3 - 1"
 before_last_row = "(out0_d2 - 1) * out0_d3 - 2"
@@ -112,7 +113,7 @@ packcount = "CR4"
 plane = "CR5"
 outds = "CR6"
 pooled = "CR7"
-width = "CR8"
+tiles = "CR8"
 height = "CR9"
 pitch = "CR10"
 outheight = "CR11"
