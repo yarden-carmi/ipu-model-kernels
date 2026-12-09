@@ -47,12 +47,12 @@ channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }}:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
     SET LR12 CR0 ;;
 batch:
-{% if in0_d2 > 4 %}
+{% if in0_d2 > 2 %}
     SET LR13 CR0 ;;
 groups:
-    {{ group(4, 'normal') }}
+    {{ group(2, 'normal') }}
     ADD LR11 LR11 {{ cr.group_rows_new }} ; INC LR13 1 ; BLT.S LR13 {{ cr.group_last_new }} groups ;;
 {% endif %}
-    {{ group((in0_d2 - 1) % 4 + 1, 'final') }}
+    {{ group((in0_d2 - 1) % 2 + 1, 'final') }}
     ADD LR11 LR11 {{ cr.batch_skip_new }} ; INC LR12 1 ; BLT.S LR12 {{ cr.batch_last_new }} batch ;;
     HALT ;;
