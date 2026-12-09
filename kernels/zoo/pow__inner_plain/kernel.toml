@@ -1,11 +1,11 @@
 [kernel]
 op = "magnitude_square"
-formats = ["e2", "e3"]
+formats = ["e3"]
 
 [params.numel]
 type = "int"
 min = 1
-max = 10000000
+max = 16777216
 default = 512
 [params.in0_d0]
 type = "int"
@@ -31,8 +31,8 @@ default = 512
 [derived]
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
-tiles = "ceil(in0_d1 / 128)"
-rows = "in0_d0"
+chunks = "ceil(out0_d1 / 128)"
+rows = "out0_d0"
 
 [inputs.in0]
 shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
@@ -47,7 +47,7 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 tail = "CR7"
-tiles = "CR8"
+chunks = "CR8"
 rows = "CR9"
 
 [cases.default]
