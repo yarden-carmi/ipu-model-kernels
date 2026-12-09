@@ -1,14 +1,19 @@
 chain = ["relayout"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Keep spatial lanes and channel planes to avoid a transpose."
+
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 2, 1]
+
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 2
-rows = [0, 1]
+
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 2, 1]
+
+[prefer.in0]
+lanes = 3
+rows = [0, 2, 1]
