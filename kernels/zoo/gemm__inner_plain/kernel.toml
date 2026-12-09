@@ -79,9 +79,9 @@ range = [-2, 2]
 [inputs.w]
 shape = ["ceil(n / 2) * 2 * width", 128]
 [inputs.b]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
+shape = ["ceil(n / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,11 +92,10 @@ qf_out0 = "CR6"
 b = "CR7"
 full = "CR8"
 width = "CR10"
-batch_stride = "CR11"
-batch_count = "CR12"
-pairs = "CR13"
-msize = "CR14"
-pair_size = "CR15"
+rows = "CR11"
+blocks = "CR12"
+tail = "CR13"
+last_count = "CR14"
 lanes = "CR9"
 
 [cases.default]
