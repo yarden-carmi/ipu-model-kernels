@@ -1,27 +1,32 @@
-// Gather each column into the packed output row.
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
-    SET LR13 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR10 CR0 ;;
+batch:
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 LR2 ;;
+    SET LR9 {{ cr.lanes }}.L ;;
 column:
-    SET LR14 CR0 ; SET LR15 LR12 ;;
+    SET LR6 CR0 ; SET LR7 LR5 ;;
 group:
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
-    SET LR6 {{ cr.group_last }} ; BLT.S LR14 LR8 gather ;;
-    SET LR6 LR7 ;;
+    SET LR8 CR0 ;;
 gather:
-    LD.MULT R0 LR15 {{ cr.in0 }} ;;
-gather_loop:
-    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ; ADD LR15 LR15 {{ cr.width_rows }} ; INC LR5 1 ;;
-    ADDBI LRD2 1 ; LD.MULT R0 LR15 {{ cr.in0 }} ; BLT.S LR5 LR6 gather_loop ;;
-    LD.MULT R0 LR13 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    BLT.S LR14 LR8 full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; B next_group ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
-next_group:
-    INC LR13 1 ; INC LR14 1 ; BLT.S LR14 LR8 group ;;
-    INC LR10 1 ; INC LR11 1 ; BLT.S LR10 {{ cr.lanes }} next_column ;;
-    SET LR10 CR0 ; INC LR12 1 ;;
-next_column:
-    BLT.S LR11 {{ cr.columns }} column ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.tail }}.H ; LD.MULT R1 LR7 {{ cr.in1 }} ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.tail }}.H ; ADD LR7 LR7 {{ cr.width }} ;;
+    INC LR8 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.lanes }}.H more ;;
+    B store ;;
+more:
+    BLT.S LR8 {{ cr.lanes }}.L gather ;;
+store:
+    BLT.S LR8 {{ cr.lanes }}.L partial ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B stored ;;
+partial:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+stored:
+    INC LR1 1 ; BLT.S LR6 {{ cr.dim1 }} group ;;
+    INC LR3 1 ; INC LR4 1 ; INC LR9 1 ;;
+    BLT.S LR4 {{ cr.lanes }}.L no_wrap ;;
+    SET LR4 CR0 ; SET LR9 {{ cr.lanes }}.L ; INC LR5 1 ;;
+no_wrap:
+    BLT.S LR3 {{ cr.dim2 }} column ;;
+    ADD LR2 LR2 {{ cr.batchstep }} ; INC LR10 1 ;;
+    BLT.S LR10 {{ cr.dim0 }} batch ;;
     HALT ;;
