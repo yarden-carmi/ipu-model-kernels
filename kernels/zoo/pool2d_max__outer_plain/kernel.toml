@@ -79,15 +79,15 @@ min = 1
 max = 128
 default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-rowstep = "in0_d3 * ceil(in0_d1 / 128)"
-width = "out0_d3"
-height = "out0_d2"
+rowstep = "in0_d2 * ceil(in0_d1 / 128)"
+width = "out0_d2"
+height = "out0_d3"
 full = "ds(128)"
 valid = "ds(1 + (out0_d1 - 1) % 128)"
 [abi]
