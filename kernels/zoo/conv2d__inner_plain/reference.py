@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 64, 64], [196608, 4096, 64, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 16, 16], [49152, 256, 16, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 64, 64])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
@@ -181,7 +181,7 @@ def fold(module, **params):
     digits = torch.stack((high, raw - high), dim=-2)
     if cin == 192 and cout == 64 and kh == kw == 3:
         digits = raw.unsqueeze(-2)
-    pack = 2 if cout <= 64 else 1
+    pack = 1
     if pack > 1:
         parts = []
         for slot in range(pack):
@@ -191,8 +191,7 @@ def fold(module, **params):
         rows = torch.cat(parts)
     else:
         rows = digits.reshape(-1, 128)
-    if cin == 192 and cout == 64 and kh == kw == 3:
-        rows = torch.cat((rows, rows.new_zeros((2 * (2 + 2 * kh * kw * panel) - rows.shape[0], 128))))
+    rows = torch.cat((rows, rows.new_zeros((blocks * (2 + kh * kw * 2 * panel) - rows.shape[0], 128))))
     return {'weights': torch.cat((rows, rows.new_zeros((1, 128))))}
 
 def previous_fold(module, **params):
