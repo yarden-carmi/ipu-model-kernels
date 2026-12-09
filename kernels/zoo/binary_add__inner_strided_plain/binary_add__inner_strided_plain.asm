@@ -1,47 +1,33 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
-    SET LR13 CR0 ; SET LR14 CR0 ;;
-    INC LR13 128 ;;
-    SET LR12 LR13 ;;
-batch:
-    SET LR8 CR0 ;;
-column:
-    SET LR4 LR9 ; SET LR5 LR10 ; SET LR3 LR11 ;;
-    SET LR6 LR12 ; SET LR7 {{ cr.dims }}.L ; SET LR2 CR0 ;;
-element:
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R1 LR3 {{ cr.in1 }} ;;
-    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;;
-    ADD LR3 LR3 {{ cr.width }}.L ; DEC LR7 1 ; INC LR5 1 ;;
-    INC LR2 1 ; BLT.S LR5 LR13 no_wrap ;;
-    SET LR5 CR0 ; INC LR4 1 ;;
-no_wrap:
-    BEQ LR2 LR13 store_full ;;
-    BNE LR7 CR0 element ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; B next_column ;;
-store_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR2 CR0 ;;
-    INC LR1 1 ;;
-    BNE LR7 CR0 element ;;
-next_column:
-    ADD LR9 LR9 {{ cr.step }}.L ; ADD LR10 LR10 {{ cr.step }}.H ; INC LR12 1 ;;
-    BLT.S LR10 LR13 step_ok ;;
-    DEC LR10 128 ; INC LR9 1 ;;
-step_ok:
-    ADD LR15 LR13 LR13 ;;
-    BLT.S LR12 LR15 lane_ok ;;
-    SET LR12 LR13 ; INC LR11 1 ;;
-lane_ok:
-    INC LR8 1 ;;
-    BLT.S LR8 {{ cr.dims }}.H column ;;
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.batch }}.L next_batch ;;
+{% macro add_row(mask) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ;;
+{% endmacro %}
+{% macro pipelined(mask, prefetch) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
+{% endmacro %}
+{% macro group(last) %}
+{% for i in range((out0_d1 + 127) // 128) %}
+    {{ pipelined(cr.tail if i == (out0_d1 + 127) // 128 - 1 else cr.packed_mask, not last or i != (out0_d1 + 127) // 128 - 1) }}
+{% endfor %}
+{% endmacro %}
+{% if (out0_d1 + 127) // 128 <= 32 %}
+    SET LR2 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d2 > 1 %}
+outer_fast:
+    {{ group(false) }}
+    INC LR2 1 ; BLT.S LR2 {{ cr.outer_penultimate }} outer_fast ;;
+{% endif %}
+    {{ group(true) }}
+{% else %}
+    SET LR2 CR0 ;;
+outer:
+    SET LR3 CR0 ;;
+inner:
+    {{ add_row(cr.packed_mask) }}
+    INC LR3 1 ; BLT.S LR3 {{ (out0_d1 + 127) // 128 - 2 }} inner ;;
+    {{ add_row(cr.tail) }}
+    INC LR2 1 ; BLT.S LR2 {{ cr.outer_rows }} outer ;;
+{% endif %}
     HALT ;;
-next_batch:
-    SET LR9 LR14 ; SET LR10 CR0 ; SET LR11 CR0 ;;
-batch_mul:
-    ADD LR11 LR11 {{ cr.batchrows }}.L ; DEC LR9 1 ;;
-    BNE LR9 CR0 batch_mul ;;
-batch_ready:
-    SET LR9 LR11 ; SET LR12 LR13 ; B batch ;;
