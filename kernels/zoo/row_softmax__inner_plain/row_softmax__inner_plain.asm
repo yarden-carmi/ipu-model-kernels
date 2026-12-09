@@ -8,7 +8,7 @@
 {# Unroll only short chunk scans; the outer row traversal stays dynamic. #}
 {% set chunks = (n + 127) // 128 %}
 {% set short = chunks <= 4 %}
-{% set batch = 192 if chunks > 2 else 64 %}
+{% set batch = 192 if chunks > 2 else 128 %}
 {% set phases = 1 %}
 {% macro lut(table) %}
     SUB LR6 LR0 CR1 ;;
