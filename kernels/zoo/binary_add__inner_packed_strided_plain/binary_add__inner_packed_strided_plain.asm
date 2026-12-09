@@ -38,6 +38,12 @@ end_row:
 next_row:
     DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
+    SET LR10 {{ cr.scalar }}.H ;;
+pad:
+    BEQ LR10 CR0 padded ;;
+    ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; DEC LR10 1 ; B pad ;;
+padded:
     INC LR14 1 ;;
     BLT.S LR14 {{ cr.dims }}.L batch ;;
     HALT ;;
