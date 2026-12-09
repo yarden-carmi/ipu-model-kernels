@@ -21,13 +21,14 @@ tile:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% for c in range((k + 127) // 128) %}
     LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR1 CR0 ; SET LR7 CR0 ;;
-    INC LR4 1 ; DEC LR1 1 ;;
+    INC LR4 1 ;;
     INC LR7 {{ [128, k - c * 128] | min - 1 }} ;;
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
 tap_{{ c }}:
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; INC LR1 1 ;;
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
     MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; BLT.S LR1 LR7 tap_{{ c }} ;;
+    MULT.RC.VE LR0 LR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; BLT.S LR1 LR7 tap_{{ c }} ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
+    DEC LR6 1 ;;
 {% endfor %}
 {% if act_out0 == 'hardswish' %}
     SET LR1 CR0 ;; INC LR1 33 ;;
