@@ -3,8 +3,8 @@
 {% set icg = cin // groups %}
 {% set ocg = cout // groups %}
 {% macro zero_window() %}
- MULT.RC.VE LR0 CR0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ;;
- {% for x in range(3) %}
+ MULT.RC.VE LR0 CR0 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.windows }} LR7 ; INC LR7 1 ;;
+ {% for x in range(2) %}
  ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.windows }} LR7 ; INC LR7 1 ;;
  {% endfor %}
 {% endmacro %}
@@ -70,11 +70,11 @@ channel:
   {% if stride == 1 %}SET LR13 LR6 ;; DEC LR13 2 ;; LD.MULT R0 LR13 {{ cr.weights }} ;;{% endif %}
   {% if stride != 2 %}SET LR10 LR2 ; SET LR11 LR7 ; SET LR12 CR0 ;;
   DEC LR11 1 ; SET LR13 LR2 ;;{% endif %}
-  MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR11 {{ cr.windows }} LR2 ; INC LR11 1 {% if stride == 2 %}; SET LR12 CR0 {% endif %} ;;
-  MULT.EE LR2 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD {% if stride == 2 %}; SET LR13 LR2{% endif %} ;;
+   MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR11 {{ cr.windows }} LR2 ; INC LR11 1 {% if stride == 2 %}; SET LR12 CR0 ; SET LR13 LR2 {% endif %} ;;
+   {% if stride != 2 %}MULT.EE LR2 CR1 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ;;{% endif %}
   {% for tap in range(9) %}
-  MULT.RC.VE LR10 LR12 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR12 1 {% if loop.last and stride == 2 %}; DEC LR11 3 {% endif %} ;;
-  MULT.RC.VE LR10 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR13 1 {% if not loop.last %}; LD.MULT.CYCLIC LR11 {{ cr.windows }} LR2 ; INC LR11 1{% elif stride == 2 %}; DEC LR8 1 ; INC LR14 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; BNE LR8 CR1 packed_y{% endif %} ;;
+   MULT.RC.VE LR10 LR12 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR12 1 {% if loop.last and stride == 2 %}; DEC LR11 3 {% endif %} ;;
+   MULT.RC.VE LR10 LR13 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; INC LR13 1 {% if not loop.last %}; LD.MULT.CYCLIC LR11 {{ cr.windows }} LR2 ; INC LR11 1{% elif stride == 2 %}; DEC LR8 1 ; INC LR14 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; BNE LR8 CR1 packed_y{% endif %} ;;
   {% endfor %}
   {% if stride == 1 %}
   SET LR11 LR7 ; SET LR12 CR0 ; LD.MULT R0 LR6 {{ cr.weights }} ;;
