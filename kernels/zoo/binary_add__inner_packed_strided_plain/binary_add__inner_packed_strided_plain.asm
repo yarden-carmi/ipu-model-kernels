@@ -1,23 +1,17 @@
-{# Add the aligned second operand only after filling the output accumulator. #}
 {% macro add_row(mask) %}
     LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR11 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 {% endmacro %}
-
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
 {% if out0_d2 % 128 == 0 %}
     ADD LR8 LR8 LR14 ;;
 {% endif %}
-    SET LR7 CR1 ;;
-    INC LR7 126 ;;
+    SET LR7 CR1 ; INC LR7 126 ;;
 {% for i in range(24) %}
     ADD LR7 LR7 LR7 ;;
 {% endfor %}
 {% endif %}
-
-{# The view's flat storage index is a + A*b + A*B*c. Each source
-   plane is contiguous until its trailing pack padding. #}
 plane:
     SET LR4 LR12 ; SET LR5 CR0 ;;
 line:
@@ -39,24 +33,17 @@ encode_lane:
 {% for i in range(23) %}
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
-gather_load:
-{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% else %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% endif %}
 gather_compute:
 {% if out0_d2 % 128 == 0 and out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-{# Consecutive view elements can come from different source rows, so each
-   source row is loaded before advancing its single selected lane. #}
-{% for i in range(32) %}
+{% for i in range(16) %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR1 {{ step_rows }} ; BGE.S LR9 LR6 carry_{{ i }} ;;
     ADD LR9 LR9 LR14 ; ADDBI LRD10 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 fast_{{ i }} ;;
 carry_{{ i }}:
     ADD LR9 LR9 LR8 ; ADDBI LRD10 1 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
 fast_{{ i }}:
 {% endfor %}
-    INC LR3 32 ;;
+    INC LR3 16 ;;
     BLT.S LR3 {{ cr.out0_d2 }} chunk_check ;;
     {{ add_row('CR15') }}
     BEQ LR0 LR0 next_line ;;
@@ -64,8 +51,7 @@ chunk_check:
     BGE.S LR11 CR0 gather_compute ;;
     {{ add_row('CR15') }}
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
-{% else %}
-{% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
+{% elif out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
     {{ add_row('CR15') }}
 {% if out0_d2 % 128 == 0 %}
@@ -101,7 +87,6 @@ check_line:
 {% endif %}
 prefetch_gather:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
-{% endif %}
 {% endif %}
 next_line:
     ADD LR4 LR4 {{ cr.out0_d0 }} ; INC LR5 1 ;;
