@@ -34,7 +34,8 @@ tile:
 inner:
     INC.MODP2 LR11 CR1 7 ;;
     BNE LR11 CR0 loaded ;;
-    INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    INC LR9 1 ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
 loaded:
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR3 ;;
     MULT.RC.VE LR3 LR11 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR10 1 ; BNE LR10 CR1 inner ;;

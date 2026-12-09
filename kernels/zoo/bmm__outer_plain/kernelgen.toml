@@ -14,10 +14,6 @@ rows = [0, 2]
 [view.in1]
 kind = "heads"
 
-[format.in0]
-format = "e2"
-scale = 0
-
 [layout.out0]
 lanes = 2
 rows = [0, 1, 3]
