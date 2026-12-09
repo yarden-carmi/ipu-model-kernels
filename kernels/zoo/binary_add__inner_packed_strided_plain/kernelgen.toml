@@ -10,9 +10,9 @@ pack = 1024
 kind = "other"
 
 [layout.in1]
-lanes = 2
-rows = [0, 1]
-pack = 16
+lanes = 1
+rows = [0, 2]
+pack = 512
 [view.in1]
 kind = "whole"
 

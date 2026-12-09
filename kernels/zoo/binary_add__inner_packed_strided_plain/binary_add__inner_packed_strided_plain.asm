@@ -7,13 +7,14 @@ chunk:
 gather:
     LD.MULT R0 LR3 {{ cr.in0 }} ;;
     MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
+    LD.MULT R0 LR3 {{ cr.in1 }} ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ;;
     INC LR2 1 ; ADD LR3 LR3 {{ cr.step }} ; ADD LR4 LR4 {{ cr.remainder }} ;;
     BLT.S LR4 {{ cr.limit }} normalized ;;
     DEC LR4 128 ; INC LR3 1 ;;
 normalized:
     BLT.S LR2 {{ cr.limit }} gather ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR7 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    SET LR7 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
     INC LR1 1 ; INC LR6 1 ; ADD LR11 LR11 {{ cr.width }} ;;
     BLT.S LR6 {{ cr.chunks }} chunk ;;
     INC LR5 1 ; INC LR9 1 ;;
