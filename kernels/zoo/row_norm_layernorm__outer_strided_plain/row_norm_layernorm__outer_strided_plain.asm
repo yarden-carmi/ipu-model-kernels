@@ -293,26 +293,35 @@ sum_done:
   SET LR5 CR0 ; SET LR11 CR0 ; SET LR3 CR0 ;;
   SET LR4 CR0 ;;
 pair:
-{% for a in range(out0_d0) %}
-  {% for segment in range((out0_d1 + 127) // 128) %}
+{% for group in range((out0_d1 + 63) // 64) %}
+  {% for segment in range((out0_d0 * 64 + 127) // 128) %}
   MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
   {% set start = segment * 128 %}
-  {% set end = [(segment + 1) * 128, out0_d1] | min %}
+  {% set end = [(segment + 1) * 128, ([64, out0_d1 - group * 64] | min) * out0_d0] | min %}
   {% if end > start %}
   SET LR8 CR0 ; SET LR9 LR4 ;;
-  {% set srcbase = 65 + 4 * ((channels + 127) // 128) + (start * out0_d0 + a) * 2 * ((channels + 127) // 128) %}
+  {% set srcbase = 65 + 4 * ((channels + 127) // 128) + (group * 64 * out0_d0 + start) * 2 * ((channels + 127) // 128) %}
+  {% if srcbase > 1024 %}
+  SET LR10 CR0 ;;
+  {% for bit in range(srcbase.bit_length()-1, -1, -1) %}
+  {% if not loop.first %}ADD LR10 LR10 LR10 ;;{% endif %}
+  {% if (srcbase // (2 ** bit)) % 2 %}INC LR10 1 ;;{% endif %}
+  {% endfor %}
+  ADD LR9 LR9 LR10 ;;
+  {% else %}
   {% for i in range(srcbase // 128) %}INC LR9 128 ;;{% endfor %}
   {% if srcbase % 128 %}INC LR9 {{ srcbase % 128 }} ;;{% endif %}
+  {% endif %}
   DEC LR8 1 ; SET LR10 CR0 ;;
   {% set lastlane = end - start - 1 %}
   {% for i in range(lastlane // 128) %}INC LR10 128 ;;{% endfor %}
   {% if lastlane % 128 %}INC LR10 {{ lastlane % 128 }} ;;{% endif %}
   LD.MULT R0 LR9 {{ cr.tmp }} ;;
-trans_{{ a }}_{{ segment }}:
+trans_{{ group }}_{{ segment }}:
   MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR8 1 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
-  MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR9 {{ out0_d0 * 2 * ((channels + 127) // 128) - 1 }} ; LD.MULT R0 LR9 {{ cr.tmp }} ; BLT.S LR8 LR10 trans_{{ a }}_{{ segment }} ;;
+  MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR9 {{ 2 * ((channels + 127) // 128) - 1 }} ; LD.MULT R0 LR9 {{ cr.tmp }} ; BLT.S LR8 LR10 trans_{{ group }}_{{ segment }} ;;
   {% endif %}
-  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds ~ '.H' if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds ~ '.H' if end > start and end - start < 128 else (full if end > start else 'CR0.L') }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
   INC LR5 1 ;;
   {% endfor %}
 {% endfor %}
