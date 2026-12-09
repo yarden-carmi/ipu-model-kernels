@@ -67,7 +67,7 @@ max = 16384
 default = 512
 
 [derived]
-rows = "out0_d0 * out0_d1"
+rows = "((in1_d1 * 2 + 255) // 256) * 2"
 chunks = "(out0_d2 + 127) // 128"
 scalar = "ds(1)"
 step = "(out0_d0 * out0_d1) // 128"
@@ -76,10 +76,10 @@ width = "out0_d0 * out0_d1"
 limit = "128"
 
 [inputs.in0]
-shape = ["in0_d0", "(in0_d1 + 255) // 256", "256 * in0_d2"]
+shape = ["in0_d0", "(in0_d1 + 1023) // 1024", "1024 * in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "((in1_d2 + 127) // 128) * 128"]
+shape = ["in1_d0", "(in1_d2 + 1) // 2", "((in1_d1 * 2 + 255) // 256) * 256"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "(out0_d1 + 1023) // 1024", "1024 * out0_d2"]
