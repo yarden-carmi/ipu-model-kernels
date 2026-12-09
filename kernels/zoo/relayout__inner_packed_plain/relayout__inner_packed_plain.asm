@@ -10,9 +10,15 @@ cached_{{ tag }}:
     {% if count > 1 %}
     MULT.RC.VE LR3 CR1 0 LR3 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ; ADD LR2 LR2 {{ cr.channel_stride }} ;;
     {% if count > 2 %}
+    {% if count <= 32 %}
+    {% for i in range(count - 2) %}
+    MULT.RC.VE LR3 CR1 0 LR3 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ; ADD LR2 LR2 {{ cr.channel_stride }} ; ADDBI LRD6 1 ;;
+    {% endfor %}
+    {% else %}
     {% if count > 3 %}INC LR8 {{ count - 3 }} ;;{% endif %}
 {{ tag }}:
     MULT.RC.VE LR3 CR1 0 LR3 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR3 ; ADD LR2 LR2 {{ cr.channel_stride }} ; ADDBI LRD6 1 ; DEC LR8 1 ; BGT.S LR8 CR0 {{ tag }} ;;
+    {% endif %}
     {% endif %}{% endif %}
     MULT.RC.VE LR3 CR1 0 LR3 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR2 LR2 {{ cr.channel_stride }} {% if count > 1 %}; ADDBI LRD6 1{% endif %} ;;
     ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR3 LR2 ;;
@@ -44,7 +50,7 @@ next_height:
     {% if in0_d2 > 1 %}
     {# At a packed group boundary, skip the unused rows of the padded group. #}
     {% if in0_d2 > 1 %}
-    {% set p = [in0_d2, [1, 128 // in0_d3]|max]|min %}
+    {% set p = 8 %}
     {% if p == 1 %}
     ADD LR14 LR14 {{ cr.group_skip }} ; SET LR9 CR0 ; SET LR4 CR0 ;; SET LR5 CR0 ;;
     {% else %}
