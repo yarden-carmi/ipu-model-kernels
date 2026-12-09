@@ -1,7 +1,6 @@
 [kernel]
 op = "lse_base2_lane_stripes"
 formats = ["e1"]
-
 [params.rows]
 type = "int"
 min = 1
@@ -30,7 +29,6 @@ default = 1
 type = "int"
 min = 1
 default = 513
-
 [derived]
 tiles = "ceil(rows / 128)"
 full = "ds(128) + 24 * 65536"
