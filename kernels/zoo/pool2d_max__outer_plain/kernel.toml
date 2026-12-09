@@ -1,35 +1,36 @@
 [kernel]
 op = "pool2d"
-formats = ["e1"]
+formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.h]
 type = "int"
-min = 1
+min = 2
 max = 4096
-default = 112
+default = 224
 [params.w]
 type = "int"
-min = 1
-max = 4096
-default = 112
+min = 56
+max = 256
+multiple_of = 2
+default = 224
 [params.k]
 type = "int"
-min = 3
-max = 3
-default = 3
+min = 2
+max = 2
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.stride]
 type = "int"
 min = 2
@@ -43,18 +44,20 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.in0_d2]
 type = "int"
-min = 1
+min = 2
 max = 4096
-default = 112
+multiple_of = 2
+default = 224
 [params.in0_d3]
 type = "int"
-min = 1
-max = 4096
-default = 112
+min = 56
+max = 256
+multiple_of = 2
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
@@ -63,47 +66,39 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 4096
 default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2048
-default = 56
+default = 112
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2048
-default = 56
+max = 128
+default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 [derived]
+blocks = "ceil(in0_d1 / 128)"
+rowstep = "in0_d3 * ceil(in0_d1 / 128)"
+width = "out0_d3"
+height = "out0_d2"
 full = "ds(128)"
-tail = "ds(1 + (out0_d1 - 1) % 128)"
-height = "in0_d2"
-width = "in0_d3"
-lastheight = "in0_d2 - 1"
-lastwidth = "in0_d3 - 1"
-outheight = "out0_d2"
-outwidth = "out0_d3"
-chunks = "ceil(in0_d1 / 128)"
-colstep = "in0_d2 * ceil(in0_d1 / 128)"
+valid = "ds(1 + (out0_d1 - 1) % 128)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-full = "CR4"
-tail = "CR5"
-height = "CR6"
-width = "CR7"
-outheight = "CR8"
-outwidth = "CR9"
-chunks = "CR10"
-colstep = "CR11"
-lastheight = "CR12"
-lastwidth = "CR13"
+blocks = "CR4"
+rowstep = "CR5"
+width = "CR6"
+height = "CR7"
+full = "CR8"
+valid = "CR9"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
