@@ -36,7 +36,7 @@ default = 512
 [params.out0_d2]
 type = "int"
 min = 32
-max = 512
+max = 4096
 multiple_of = 32
 default = 64
 
