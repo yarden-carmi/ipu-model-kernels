@@ -1,7 +1,7 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "K-lane input and row-lane output match the adjacent kernels."
+notes = "Output channels occupy lanes so each dot product directly stores a vector of channels, avoiding a transpose to row lanes."
 
 [layout.in0]
 lanes = 2
@@ -9,6 +9,5 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2]
-pack = "d2"
+lanes = 2
+rows = [0, 1]
