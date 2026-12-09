@@ -70,12 +70,13 @@ default = 56
 block_size = "1 + min(1, 16 // (in0_d3 + 1))"
 reduction = "ceil(k / block_size) - 1"
 channels = "n"
- width = "ceil(in0_d2 / 3) * ceil(3 * in0_d3 / 128)"
+ pack = "1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))"
+ width = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
 batches = "in0_d0"
 full = "ds(128)"
 tail_lanes = "min(128, ((out0_d2 - 1) % 8 + 1) * out0_d3 - 128 * ((((out0_d2 - 1) % 8 + 1) * out0_d3 - 1) // 128))"
- tail = "ds(min(128, ((out0_d2 - 1) % 3 + 1) * out0_d3))"
- rowds = "ds(min(128, 3 * out0_d3))"
+ tail = "ds(min(128, ((out0_d2 - 1) % pack + 1) * out0_d3 - 128 * ((out0_d3 - 1) // 128)))"
+ rowds = "ds(min(128, pack * out0_d3))"
  wstride = "2 + 2 * ceil(k / 128)"
 odd_tail = "ds(0)"
 group_tail = "ds((8 * out0_d3 - 1) % 128 + 1)"
@@ -90,7 +91,7 @@ range = [-2, 2]
 shape = ["n * wstride", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 3) * ceil(3 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * width", 128]
 
 [abi]
 in0 = "CR2"
