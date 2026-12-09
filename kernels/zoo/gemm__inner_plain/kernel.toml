@@ -91,7 +91,7 @@ width = "CR10"
 batch_stride = "CR11"
 batch_count = "CR12"
 out_rows = "CR13"
-in0_d1 = "CR14"
+tail = "CR14"
 last_count = "CR15"
 blocks = "CR9"
 
