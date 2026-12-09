@@ -14,7 +14,7 @@
     ; {{ control }} ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.full_lanes }} CR0 identity_dispatch ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
     BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
 group:
     SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
