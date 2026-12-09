@@ -1,10 +1,10 @@
 {% macro dot() %}
  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ; SET LR2 LR8{% if (k + 127) // 128 > 32 %} ; SET LR7 {{ cr.inchunks }}{% endif %} ;;
 {% if (k + 127) // 128 <= 32 %}
- MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
+ MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
  {% for chunk in range((k + 127) // 128) %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L{% if not loop.last %} ; LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1{% endif %} ;;
+ LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L{% if not loop.last %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
  {% endfor %}
 {% else %}
  MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ;;
@@ -21,7 +21,8 @@ row:
 tile:
  SET LR3 CR0 ; SET LR6 {{ cr.tilecount }} ;;
 {% if n % 128 %}
- BNE LR10 CR1 channel ; SET LR6 {{ cr.remainder }} ;;
+ BNE LR10 CR1 channel ;;
+ SET LR6 {{ cr.remainder }} ;;
 {% endif %}
 channel:
  {{ dot() }}
