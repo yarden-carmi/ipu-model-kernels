@@ -169,7 +169,7 @@ normalize:
  LD.MULT R0 LR1 {{ cr.tmp }} ; INC LR9 1 ;;
  {% for p in range(3) %}
  MULT.RC.VV LR4 R{{ p % 2 }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R{{ (p+1) % 2 }} LR1 {{ cr.tmp }}{% else %} ; SET LR10 LR11{% endif %} ;;
- MULT.RC.VV LR8 R{{ p % 2 }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.last %} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
+ MULT.RC.VV LR8 R{{ p % 2 }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  {% endfor %}
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR4 ; SET LR1 CR0 ;;
  INC LR9 1 ; INC LR1 20 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
@@ -177,12 +177,17 @@ normalize:
  MULT.RC.VV LR4 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
  {% endfor %}
  {% for i in range(3) %}
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; SET LR1 LR5 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.normalized }} LR1{% endif %} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% elif channels % 128 == 0 %} ; ACTIVATE.QUANTIZE {{ out_act }} {{ full }} {{ oq }} {{ cr.out0 }} LR5{% endif %} ;;
  {% endfor %}
- {% for p in range(2) %}
- LD.MULT R0 LR1 {{ cr.normalized }} ;;
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ADD LR1 LR1 LR13 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.normalized }} LR1{% if loop.last %} ; INC LR5 1 ; INC LR11 1{% endif %} ;;
- {% endfor %}
+ {% if channels % 128 %}
+ ADD LR1 LR5 CR1 ;;
+ BEQ LR1 LR6 output_tail ;;
+ ACTIVATE.QUANTIZE {{ out_act }} {{ full }} {{ oq }} {{ cr.out0 }} LR5 ; B output_done ;;
+ output_tail:
+ ACTIVATE.QUANTIZE {{ out_act }} {{ tail }} {{ oq }} {{ cr.out0 }} LR5 ;;
+ output_done:
+ {% endif %}
+ INC LR5 1 ; INC LR11 1 ;;
  BLT.S LR5 LR6 normalize ;;
  SET LR2 LR6 ; SET LR7 CR0 ;;
  INC LR7 128 ;;
@@ -276,6 +281,7 @@ batch:
  SET LR4 CR0 ; SET LR1 LR2 ; SET LR9 CR0 ;;
  channel:
   SET LR2 LR1 ; SET LR5 LR12 ;;
+ {% if false %}
  {% if packed %}
  ADD LR11 LR13 LR13 ; SET LR7 {{ cr.K }} ; SET LR8 CR0 ;;
  ADD LR11 LR11 LR11 ; INC.MODP2 LR8 LR4 2 ; SET LR10 CR0 ;;
@@ -346,4 +352,6 @@ same_chunk:
  SUB LR2 LR6 {{ cr.K }} ;;
  INC LR2 1 ;;
  BLT.S LR2 LR13 batch ;;
- HALT ;;
+ {% endif %}
+ kernel_end:
+  HALT ;;
