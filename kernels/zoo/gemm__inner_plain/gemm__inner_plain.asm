@@ -9,25 +9,23 @@ group:
  LD.MULT.CYCLIC LR10 {{ cr.w }} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR6 CR0 ; SET LR7 LR8 ;;
  DEC LR6 1 ;;
- SET LR5 CR0 ;;
- INC LR5 64 ;;
+ SET LR5 CR0 ;; INC LR5 {{ [64, 128 // out0_d0] | min }} ;;
  BLT.S LR14 LR5 short_group ;;
  B row ;;
 short_group:
  SET LR5 LR14 ;;
 row:
- SET LR2 LR7 ; SET LR4 LR10 ;;
+ SET LR15 LR7 ; SET LR2 LR7 ; SET LR4 LR10 ;;
  DEC LR2 1 ;;
  {% for b in range(out0_d0) %}
  {% if b > 0 %}
- ADD LR2 LR7 {{ cr.batchstep }} ; SET LR4 LR10 ;;
- DEC LR2 1 ;
- {% if b > 1 %}INC LR2 {{ (b-1)*in0_d1*((k+127)//128) }} ;{% endif %} ;;
+ ADD LR15 LR15 {{ cr.batchstep }} ; SET LR4 LR10 ;;
+ SET LR2 LR15 ;; DEC LR2 1 ;;
  {% endif %}
- {% for c in range((k+127)//128) %}
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+ {% for c in range((k+127)//128) %}
  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if c == 0 %}; INC LR6 1{% endif %} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if c == 0 %}; INC LR6 1{% endif %}{% if c + 1 < (k+127)//128 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
  {% endfor %}
  {% endfor %}
  ADD LR7 LR7 {{ cr.width }} ; DEC LR5 1 ; DEC LR14 1 ; BNE LR5 CR1 row ;;
