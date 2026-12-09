@@ -16,10 +16,10 @@
     SET LR4 CR1 ; SET LR5 CR0 ; SET LR6 CR1 ;;
     INC LR5 128 ; INC LR6 128 ; SET LR8 CR0 ;;
     DEC LR8 1 ; SET LR3 CR0 ; DEC LR1 {{ 2 if tiles == 1 else 3 }} ;;
-    DEC LR3 1 ;;
+    DEC LR3 1 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
 vector_channel:
-    SET LR2 LR15 ; SET LR13 CR0 ;;
-    SUB LR2 LR2 {{ cr.rows }} ;;
+    SET LR13 CR0 ;;
 {% if tiles == 1 %}
     {# Reduce the next window while loading the previous window's maxima.
        Emit and prefetch the next top row in the same word. #}
@@ -30,13 +30,13 @@ vector_channel:
     {% if out0_d2 > 2 %}
 vector_row:
     {{ vector_max('LR3', 2, true) }}
-    {{ compact('LR0') }} ; {{ store() }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 2 ; ADD LR2 LR2 {{ cr.rows }} ; INC LR13 1 ; BLT.S LR13 {{ cr.outbeforetail }} vector_row ;;
+    {{ compact('LR0') }} ; {{ store() }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 2 ; INC LR2 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.outbeforetail }} vector_row ;;
     {% endif %}
     {{ vector_max('LR3', 2, true) }}
-    {{ compact('LR0') }} ; {{ store() }} ; ADD LR2 LR2 {{ cr.rows }} ;;
+    {{ compact('LR0') }} ; {{ store() }} ; INC LR2 1 ;;
     {% endif %}
     LD.MULT R0 LR0 {{ cr.window }} ;;
-    {{ compact('LR0') }} ; {{ store() }} ; ADD LR2 LR2 {{ cr.rows }} ; INC LR15 1 ; BLT.S LR15 {{ cr.lastchannel }} vector_channel ;;
+    {{ compact('LR0') }} ; {{ store() }} ; INC LR2 1 ; INC LR15 1 ; BLT.S LR15 {{ cr.lastchannel }} vector_channel ;;
 {% else %}
     SET LR10 CR1 ;;
     INC LR10 1 ;;
@@ -47,15 +47,15 @@ vector_wide_row:
     {% endfor %}
     LD.MULT R0 LR0 {{ cr.window }} ;;
     {{ compact('LR0') }} ; LD.MULT R0 LR4 {{ cr.window }} ;;
-    {{ compact('LR10') }} ; {{ store() }} ; ADD LR2 LR2 {{ cr.rows }} ; INC LR13 1 ; BLT.S LR13 {{ cr.outlastrow }} vector_wide_row ;;
+    {{ compact('LR10') }} ; {{ store() }} ; INC LR2 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.outlastrow }} vector_wide_row ;;
     INC LR15 1 ; BLT.S LR15 {{ cr.lastchannel }} vector_channel ;;
 {% endif %}
     HALT ;;
 {% elif k == 2 and padding == 0 and stride == 2 and in0_d3 <= 64 and in0_d2 % (128 // in0_d3) == 0 and 128 // in0_d3 == 2 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
-    DEC LR1 1 ;;
+    DEC LR1 1 ; SET LR3 CR0 ;;
 packed_channel:
-    SET LR3 LR15 ; SET LR13 CR0 ;;
+    SET LR13 CR0 ;;
 packed_row:
     LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; SET LR6 CR0 ; SET LR9 CR0 ;;
     DEC LR6 1 ; INC LR9 {{ in0_d3 - 1 }} ;;
@@ -66,7 +66,7 @@ packed_row:
     MULT.EE LR9 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR9 1 ;;
     {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    ADD LR3 LR3 {{ cr.rows }} ; INC LR13 1 ;;
+    INC LR3 1 ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.outheight }} packed_row ;;
     INC LR15 1 ;;
     BLT.S LR15 {{ cr.rows }} packed_channel ;;
