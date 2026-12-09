@@ -17,7 +17,11 @@ out0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 512 }
 [derived]
 width = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+batchstep = "out0_d1 * ceil(out0_d2 / 128)"
+dim0 = "out0_d0"
+dim1 = "out0_d1"
+total = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+outstep = "out0_d0 * ceil(out0_d2 / 128)"
 penultimate = "out0_d0 * out0_d1 * ceil(out0_d2 / 128) - 2"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 [inputs.in0]
@@ -27,7 +31,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -36,7 +40,10 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 width = "CR8"
-rows = "CR9"
-penultimate = "CR10"
+batchstep = "CR9"
+dim0 = "CR10"
+dim1 = "CR11"
+outstep = "CR12"
+penultimate = "CR13"
 tail = "CR14"
 [cases.default]
