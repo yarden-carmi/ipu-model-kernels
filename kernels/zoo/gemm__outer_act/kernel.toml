@@ -66,27 +66,27 @@ max = 65536
 default = 28
 
 [derived]
-blocks = "ceil(n / 128)"
-last = "blocks - 1"
+chunks = "ceil(k / 128)"
 full_ds = "ds(128)"
-tail_ds = "ds(n - 128 * last)"
 in_rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-split = "min(k, 4 + 4 * min(1, max(0, 2 - m)) + k * min(1, max(0, k - 16)))"
-coeff_rows = "blocks * (2 * k + 1) + 1"
+coeff_rows = "n * (3 * chunks + 1)"
 pitch = "ceil(in0_d1 / 128)"
-pixels_last = "in0_d0 * in0_d2 * in0_d3 - 1"
-batch_pitch = "in0_d1 * pitch - (ceil(in0_d2 / 4) - 1) * ceil(in0_d3 * 4 / 256) * 2 - (in0_d2 * in0_d3 - 1 - ((in0_d2 - 1) // 4) * 4 * in0_d3) // 128"
-width = "in0_d3 - 1"
-height = "in0_d2 - 1"
-km1 = "k - 1"
-batch = "in0_d0 - 1"
+group_pixels = "4 * in0_d3"
+group_rows = "2 * ceil(4 * out0_d3 / 256)"
+groups = "ceil(out0_d2 / 4)"
+last_pixels = "(out0_d2 - 4 * (groups - 1)) * out0_d3"
+coeff_stride = "3 * chunks + 1"
+batch_pixels = "in0_d2 * in0_d3 * pitch"
+lanes = "128"
+last_tail_ds = "ds(last_pixels % 128)"
+full_tail_ds = "ds(group_pixels % 128)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
 [inputs.coeff]
 shape = ["coeff_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * 2 * ceil(out0_d3 * 4 / 256)", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,11 +94,16 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pixels_last = "CR7"
-last = "CR11"
+group_pixels = "CR7"
+last_pixels = "CR8"
+full_tail_ds = "CR9"
+groups = "CR11"
 full_ds = "CR12"
-tail_ds = "CR13"
 pitch = "CR10"
-km1 = "CR14"
+coeff_stride = "CR13"
+batch_pixels = "CR14"
+last_tail_ds = "CR15"
+n = "LR14"
+in0_d0 = "LR15"
 
 [cases.default]
