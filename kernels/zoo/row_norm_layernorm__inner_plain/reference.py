@@ -69,7 +69,6 @@ def fold(module, **params):
         return torch.cat([*parts, residual])
     def affine(tensor):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    variance_scale = channels if channels == 384 else 1
-    return {"gamma": affine(module.weight * variance_scale**0.5), "beta": affine(module.bias),
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128)))}
+            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
