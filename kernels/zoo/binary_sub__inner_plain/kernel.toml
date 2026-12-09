@@ -26,10 +26,6 @@ group_limit = "groups - 1"
 shape = ["rows", 128]
 [inputs.constant]
 shape = ["rows", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-[scratch.one]
-shape = [1, 128]
 [outputs.out0]
 shape = ["rows", 128]
 
@@ -38,9 +34,6 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-lut_exp2 = "CR6"
-one = "CR7"
-qf_one = "CR8"
 limit = "CR10"
 tail = "CR11"
 chunks = "CR12"
