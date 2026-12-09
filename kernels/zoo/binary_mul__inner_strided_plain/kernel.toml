@@ -81,9 +81,9 @@ default = 512
 blocks = "ceil(in0_d2 / 128)"
 active = "ds(min(in0_d2, 128))"
 pixels = "in0_d0 * in0_d1"
-total_rows = "pixels * blocks"
-out_step = "in0_d0 * blocks"
 width = "in0_d1"
+out_step = "in0_d0 * blocks"
+total_rows = "pixels * blocks"
 [inputs.in0]
 shape = ["total_rows", 128]
 range = [-2.0, 2.0]
@@ -94,9 +94,6 @@ range = [-2.0, 2.0]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["blocks", 128]
-range = [-2.0, 2.0]
-[inputs.c3]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
@@ -113,8 +110,7 @@ blocks = "CR10"
 active = "CR11"
 in0_d0 = "CR12"
 c2 = "CR14"
-out_step = "CR13"
 width = "CR15"
-c3 = "CR7"
+out_step = "CR13"
 [cases.default]
 formats = ["e1", "e2"]

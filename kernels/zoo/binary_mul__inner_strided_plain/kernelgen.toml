@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read channel lanes to match the output, avoiding a costly lane transpose."
+notes = "Use input channel lanes to match output lanes after the recorded view transpose, avoiding in-kernel row shuffles and intermediate stores."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
@@ -10,3 +10,5 @@ kind = "other"
 [layout.out0]
 lanes = 1
 rows = [2, 0]
+[format.c1]
+format = "e1"
