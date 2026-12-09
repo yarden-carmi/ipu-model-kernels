@@ -1,12 +1,15 @@
- SET LR1 {{ cr.minusone }} ; SET LR2 {{ cr.rows }} ;;
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ SET LR3 CR0 ;;
 row:
- SET LR3 {{ cr.chunks }} ;;
+ SET LR4 CR0 ;;
 chunk:
- LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
- MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR3 1 ;;
- BEQ LR3 CR0 last ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B chunk ;;
+ LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VS LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ;;
+ BEQ LR4 {{ cr.chunks }} last ;;
+ ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+ INC LR1 1 ; INC LR2 1 ; BEQ CR0 CR0 chunk ;;
 last:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; DEC LR2 1 ;;
- BNE LR2 CR0 row ;;
+ ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+ INC LR1 1 ; INC LR2 1 ; INC LR3 1 ;;
+ BLT.S LR3 {{ cr.rows }} row ;;
  HALT ;;
