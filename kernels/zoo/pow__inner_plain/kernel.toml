@@ -1,6 +1,6 @@
 [kernel]
-op = "self_product"
-formats = ["e2", "e3"]
+op = "magnitude_square"
+formats = ["e3"]
 
 [params.numel]
 type = "int"
@@ -30,8 +30,9 @@ default = 512
 
 [derived]
 width = "ceil(in0_d1 / 128)"
+outer = "in0_d0"
 full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * width", 128]
@@ -44,9 +45,9 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-tail = "CR7"
-width = "CR8"
-in0_d0 = "CR9"
+width = "CR6"
+outer = "CR7"
+full = "CR8"
+tail = "CR9"
 
 [cases.default]
