@@ -63,7 +63,7 @@ MULT.VE LR{{ reg }} {{ cr.up if first else cr.down if last else 'CR1' }} 0 LR0 {
 {%- endmacro %}
 
 {% macro scratch_block(tag, step, groups, src, dest, qf) %}
-{% set pairs = 32 if step == 2 and groups*step >= 32 else 16 %}
+{% set pairs = 32 if step <= 2 and groups*step >= 32 else 16 %}
 # Sixteen pairs per trip. Refill R0 alongside the odd store, including
 # across the loop backedge. Wrap the final prefetch inside scratch.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR2 {{src}} ;;
