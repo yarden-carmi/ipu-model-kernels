@@ -11,12 +11,6 @@ origin:
     SUB LR5 LR5 {{ cr.span }}.L ; INC LR4 1 ; B origin ;;
 row:
     SET LR7 LR5 ; SET LR12 {{ cr.outwidth }}.L ;;
-    SET LR11 {{ cr.dims }}.H ; SET LR3 CR0 ;;
-    SUB LR11 LR11 LR15 ;;
-in1_divide:
-    BLT.S LR11 LR13 in1_ready ;;
-    DEC LR11 128 ; INC LR3 1 ; B in1_divide ;;
-in1_ready:
     SET LR9 LR4 ; SET LR10 LR7 ;;
 initial_index:
     BEQ LR9 CR0 initial_divide ;;
@@ -29,8 +23,8 @@ initial_chunk:
 preload:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
 gather:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R0 LR3 {{ cr.in1 }} ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR3 LR3 {{ cr.wrap_step }}.L ; ADD LR9 LR9 {{ cr.linear_step }}.H ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R0 LR1 {{ cr.in1 }} ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
+    MULT.EE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR9 LR9 {{ cr.linear_step }}.H ;;
     BLT.S LR9 LR13 normalized ;;
     DEC LR9 128 ; INC LR10 1 ;;
 normalized:
