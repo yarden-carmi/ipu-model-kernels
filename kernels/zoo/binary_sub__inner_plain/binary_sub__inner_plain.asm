@@ -1,7 +1,5 @@
-{# W5: the input and independently varying folded constant are each consumed
-   once per row. Neither can be reused across different output rows. #}
-{# Each output row needs its own input and constant row; neither can be reused
-   across rows in the non-broadcast case. Prefetch the next constant below. #}
+{# Each output row consumes one input row and one folded constant row.
+   Prefetch the next constant while storing the preceding result. #}
 {% macro subrow(mask, branch='') %}
     LD.MULT R0 LR1 {{ cr.constant }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.H {{ cr.qf_constant }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
