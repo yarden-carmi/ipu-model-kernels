@@ -42,9 +42,8 @@ reduce:
     LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.width }} ;;
     INC LR3 128 ; MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    DEC LR3 127{% if k <= 128 %} ; BLT.S LR9 {{ cr.kcount }} reduce{% endif %} ;;
+    DEC LR3 127{% if k <= 128 %} ; BLT.S LR9 {{ cr.kcount }} reduce{% else %} ; BNE LR3 {{ cr.c128 }} no_carry{% endif %} ;;
 {% if k > 128 %}
-    BNE LR3 {{ cr.c128 }} no_carry ;;
     SET LR3 CR0 ; INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.w }} ;;
     INC LR8 1 ;;
