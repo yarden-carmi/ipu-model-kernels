@@ -11,7 +11,7 @@
 {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-{% if in0_d2 % 8 == 0 and in0_d3 * 8 % 128 == 0 %}
+{% if in0_d2 % 2 == 0 and in0_d3 * 2 % 128 == 0 %}
     DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 flat:
     {{ copy(cr.active) }} ; BLT.S LR2 {{ cr.last }} flat ;;
