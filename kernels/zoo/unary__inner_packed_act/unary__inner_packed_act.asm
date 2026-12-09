@@ -3,7 +3,7 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 flat_loop:
-{% for i in range((4 * in0_d3 + 127) // 128) %}
+{% for i in range((8 * in0_d3 + 127) // 128) %}
     {{ row(cr.packed_tail if loop.last else cr.active, loop.last) }}
 {% endfor %}
     HALT ;;

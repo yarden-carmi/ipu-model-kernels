@@ -50,8 +50,8 @@ max = 512
 default = 64
 
 [derived]
-in_rows = "in0_d0 * in0_d1 * ((in0_d2 + 3) // 4) * ((4 * in0_d3 + 127) // 128)"
-out_rows = "out0_d0 * out0_d1 * ((out0_d2 + 3) // 4) * ((4 * out0_d3 + 127) // 128)"
+in_rows = "in0_d0 * in0_d1 * ((in0_d2 + 7) // 8) * ((8 * in0_d3 + 127) // 128)"
+out_rows = "out0_d0 * out0_d1 * ((out0_d2 + 7) // 8) * ((8 * out0_d3 + 127) // 128)"
 active = "ds(128)"
 zero = "ds(0)"
 group_limit = "(in0_d2 + 1) // 2 - 1"
@@ -61,7 +61,7 @@ batch_stride = "out0_d1 * plane_rows"
 batch_limit = "in0_d0 - 1"
 channel_limit = "in0_d1 - 1"
 flat_limit = "in_rows - 1"
-packed_tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
+packed_tail = "ds((8 * in0_d3 - 1) % 128 + 1)"
 tail = "ds((in0_d3 - 1) % 128 + 1)"
 single_tail = "ds((((in0_d2 - 1) % 4 + 1) * in0_d3 - 1) % 128 + 1)"
 groups_limit = "(in0_d2 + 3) // 4 - 2"
