@@ -11,22 +11,26 @@ block:
 {% if k <= 32 %}
     LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR13 1 ;;
 {% for channel in range(k) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR13 1 ;;
 {% if k <= 16 %}
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR13 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
-{% else %}
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR13 1 ;;
 {% endif %}
 {% endfor %}
 {% else %}
-dot:
+{% for chunk in range((k + 127) // 128) %}
+    SET LR13 CR0 ; SET LR9 CR0 ;;
+{% if k - chunk * 128 == 1 %}
+    DEC LR9 1 ; DEC LR13 1 ;;
+{% else %}
+    INC LR9 {{ [128, k - chunk * 128] | min - 2 }} ; DEC LR13 1 ;;
+{% endif %}
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR7 1 ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ;;
-    INC LR13 1 ;;
-    BLT.S LR13 LR14 continue ;;
-    SET LR13 CR0 ; INC LR2 1 ;;
-continue:
-    BNE LR7 CR0 dot ;;
+dot_{{ chunk }}:
+    MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1 ; INC LR13 1 ; BLT.S LR13 LR9 dot_{{ chunk }} ;;
+{% if not loop.last %}
+    INC LR2 1 ;;
+{% endif %}
+{% endfor %}
 {% endif %}
     BLT.S LR6 {{ cr.last }} full ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;

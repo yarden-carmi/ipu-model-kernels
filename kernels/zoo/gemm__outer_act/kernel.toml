@@ -71,18 +71,11 @@ last = "blocks - 1"
 full_ds = "ds(128)"
 tail_ds = "ds(n - 128 * last)"
 chunks = "ceil(in0_d1 / 128)"
-in_rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-dot = "min(1, max(0, 2 - m)) * min(1, max(0, 2 - in0_d0 * in0_d2 * in0_d3)) * max(0, 1 - max(k - in0_d1, in0_d1 - k))"
-split = "min(k, 10) * max(0, 1 - max(0, k - 16)) * max(0, 1 - max(0, n - 128)) * max(0, 1 - max(0, in0_d1 - 128)) * (1 - dot)"
-coeff_rows = "blocks * (k + 1 + k * max(0, 1 - max(0, k - 16)))"
-width = "in0_d3"
-height = "in0_d2"
-batch_rows = "in0_d1 * in0_d3"
-batch = "in0_d0"
 pixels = "in0_d0 * in0_d2 * in0_d3"
+coeff_rows = "blocks * (k + 1 + k * max(0, 1 - max(0, k - 16)))"
 
 [inputs.in0]
-shape = ["in_rows", 128]
+shape = ["pixels * chunks", 128]
 [inputs.coeff]
 shape = ["coeff_rows", 128]
 [outputs.out0]
@@ -95,13 +88,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 k = "CR7"
-batch_rows = "CR8"
-batch = "CR9"
-last = "CR11"
 full_ds = "CR12"
 tail_ds = "CR13"
-width = "CR14"
 chunks = "CR10"
+last = "CR11"
 pixels = "CR15"
 
 [cases.default]
