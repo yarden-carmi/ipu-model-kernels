@@ -18,7 +18,7 @@ out0_d2 = {type = "int", min = 1, max = 2147483647, default = 64}
 out0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
 
 [derived]
-pack = "max(1, 128 // in0_d3)"
+pack = "2"
 groups = "in0_d0 * in0_d1 * ceil(in0_d2 / pack)"
 groups_minus_one = "groups - 1"
 input_rows = "groups * ceil(in0_d3 * pack / 128)"
