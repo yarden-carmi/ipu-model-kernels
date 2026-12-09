@@ -99,13 +99,13 @@ tile:
 {% if paired %}
     {{ mac('LR0', 'CR1', 'ADD.FIRST') }} ; {{ next_input() }} ;;
     {{ mac('LR10', 'CR1') }} ; {{ load_weight() }} ;;
-{% if k == 144 and n <= 64 %}
+{% if k in (144, 240) and n <= 64 %}
     SET LR7 CR0 ;;
-    INC LR7 36 ;;
+    INC LR7 {{ k // 4 }} ;;
 pairs:
     {{ pair(2) }}
     INC LR10 {{ pn }} ; SET LR7 CR0 ;;
-    INC LR7 35 ;;
+    INC LR7 {{ k // 4 - 1 }} ;;
 singles:
     {{ single() }}
     {{ single(true) }}
