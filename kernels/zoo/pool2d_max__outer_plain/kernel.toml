@@ -1,36 +1,35 @@
 [kernel]
 op = "pool2d"
-formats = ["e2"]
+formats = ["e1"]
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.h]
 type = "int"
-min = 2
+min = 1
 max = 4096
-default = 224
+default = 112
 [params.w]
 type = "int"
-min = 56
-max = 256
-multiple_of = 2
-default = 224
+min = 1
+max = 4096
+default = 112
 [params.k]
 type = "int"
-min = 2
-max = 2
-default = 2
+min = 3
+max = 3
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
 default = "max"
 [params.padding]
 type = "int"
-min = 0
-max = 0
-default = 0
+min = 1
+max = 1
+default = 1
 [params.stride]
 type = "int"
 min = 2
@@ -44,20 +43,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.in0_d2]
 type = "int"
-min = 2
+min = 1
 max = 4096
-multiple_of = 2
-default = 224
+default = 112
 [params.in0_d3]
 type = "int"
-min = 56
-max = 256
-multiple_of = 2
-default = 224
+min = 1
+max = 4096
+default = 112
 [params.out0_d0]
 type = "int"
 min = 1
@@ -66,43 +63,47 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2048
-default = 112
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
-default = 112
+max = 2048
+default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 [derived]
-chunks = "ceil(in0_d1 / 128)"
-rowstep = "in0_d3 * ceil(in0_d1 / 128)"
-tworows = "2 * in0_d3 * ceil(in0_d1 / 128)"
-twocols = "2 * ceil(in0_d1 / 128)"
 full = "ds(128)"
 tail = "ds(1 + (out0_d1 - 1) % 128)"
-outwidth = "out0_d3"
+height = "in0_d2"
+width = "in0_d3"
+lastheight = "in0_d2 - 1"
+lastwidth = "in0_d3 - 1"
 outheight = "out0_d2"
+outwidth = "out0_d3"
+chunks = "ceil(in0_d1 / 128)"
+colstep = "in0_d2 * ceil(in0_d1 / 128)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-chunks = "CR4"
-rowstep = "CR5"
-tworows = "CR6"
-twocols = "CR7"
-full = "CR8"
-tail = "CR9"
-outheight = "CR10"
-outwidth = "CR11"
+full = "CR4"
+tail = "CR5"
+height = "CR6"
+width = "CR7"
+outheight = "CR8"
+outwidth = "CR9"
+chunks = "CR10"
+colstep = "CR11"
+lastheight = "CR12"
+lastwidth = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
