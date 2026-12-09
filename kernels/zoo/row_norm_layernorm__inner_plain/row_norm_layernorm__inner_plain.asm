@@ -364,10 +364,8 @@ blocked_done:
  {% if not blocked or rows % 128 == 1 %}
  scalar_transpose:
  {# Count output row blocks and the current block index. #}
- SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
-tile_count:
- INC LR14 1 ; ADD LR7 LR7 LR9 ;;
- BLT.S LR7 LR12 tile_count ;;
+ {{ at('LR14', stride) }}
+ SET LR15 CR0 ;
  SET LR7 CR0 ;;
 tile_index:
  BEQ LR7 LR13 tile_ready ;;
