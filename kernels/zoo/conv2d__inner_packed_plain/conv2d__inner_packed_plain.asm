@@ -9,6 +9,7 @@
 {% set pack = 2 if cout <= 64 else 1 %}
 {% set ipack = 2 %}
 {% set irows = (in0_d3 * ipack + 127) // 128 %}
+{% set single = cin == 192 and cout == 64 and kh == 3 and kw == 3 %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -97,7 +98,7 @@ outer_setup:
  SET LR3 CR0 ; SET LR4 CR0 ;;
  {% if pack > 1 %}
  BEQ LR12 CR0 first_slot ;;
- {{ step('LR4', 2 + kh * kw * panel) }}
+ {{ step('LR4', (1 + kh * kw * (panel // 2)) if single else (2 + kh * kw * panel)) }}
  first_slot:
  SET LR3 CR0 ;;
  {% endif %}
@@ -108,11 +109,11 @@ outer_setup:
  {% if pack > 1 %}
  BNE LR12 CR0 zero_add ;;
  {% endif %}
- MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 2 ;;
+ MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 {{ 1 if single else 2 }} ;;
  {% if pack > 1 %}
  B zero_done ;;
  zero_add:
- MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 2 ;;
+ MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 {{ 1 if single else 2 }} ;;
  zero_done:
  SET LR5 CR0 ;;
  {% endif %}
@@ -166,12 +167,17 @@ outer_setup:
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% if cin > 1 %}
  SET LR7 CR0 ;; {{ step('LR7', cin - 1) }}
- channels:
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  channels:
+ {% if single %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR10 1 ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
+ {% else %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR10 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
  {% endif %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% endif %}
+ {% if not single %}MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;{% endif %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% if cin % 16 %}INC LR4 {{2 * (16 - cin % 16)}} ;;{% endif %}
  {% if padding and kw > 1 %}next:{% endif %}
@@ -231,8 +237,8 @@ outer_setup:
  HALT ;;
  {% if padding %}
  skip:
- {% if fork %}INC LR4 128 ; B next ;;{% else %}ADD LR4 LR4 {{ cr.panel_tail }}.L {% if chunks > 1 %}; INC LR9 {{ chunks }}{% endif %} ; B {{ 'next' if kw > 1 else 'next_row' }} ;;{% endif %}
+ {% if fork %}INC LR4 128 ; B next ;;{% elif single %}{{ step('LR4', panel // 2) }} B {{ 'next' if kw > 1 else 'next_row' }} ;;{% else %}ADD LR4 LR4 {{ cr.panel_tail }}.L {% if chunks > 1 %}; INC LR9 {{ chunks }}{% endif %} ; B {{ 'next' if kw > 1 else 'next_row' }} ;;{% endif %}
  skip_row:
- {% if fork %}{{ step('LR4', 384) }}{% else %}{% for x in range(kw) %} ADD LR4 LR4 {{ cr.panel_tail }}.L ;; {% endfor %}{% endif %}
+ {% if fork %}{{ step('LR4', 384) }}{% elif single %}{{ step('LR4', kw * panel // 2) }}{% else %}{% for x in range(kw) %} ADD LR4 LR4 {{ cr.panel_tail }}.L ;; {% endfor %}{% endif %}
  B next_row ;;
  {% endif %}

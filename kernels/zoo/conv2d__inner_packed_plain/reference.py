@@ -179,6 +179,8 @@ def fold(module, **params):
     step = torch.exp2(exponent - 6)
     high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
     digits = torch.stack((high, raw - high), dim=-2)
+    if cin == 192 and cout == 64 and kh == kw == 3:
+        digits = raw.unsqueeze(-2)
     pack = 2 if cout <= 64 else 1
     if pack > 1:
         parts = []
@@ -189,6 +191,8 @@ def fold(module, **params):
         rows = torch.cat(parts)
     else:
         rows = digits.reshape(-1, 128)
+    if cin == 192 and cout == 64 and kh == kw == 3:
+        rows = torch.cat((rows, rows.new_zeros((2 * (2 + 2 * kh * kw * panel) - rows.shape[0], 128))))
     return {'weights': torch.cat((rows, rows.new_zeros((1, 128))))}
 
 def previous_fold(module, **params):
