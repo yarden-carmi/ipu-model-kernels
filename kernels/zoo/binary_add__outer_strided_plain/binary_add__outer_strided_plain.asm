@@ -1,32 +1,44 @@
-{# The input view and output layout have the same physical row order. #}
-{% macro add_row(mask, prefetch, branch) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} {% endif %} {{ branch }} ;;
+// The view's element (j,k) is at storage offset k*d1+j.  Map that
+// offset back to (offset/d2, offset%d2) in the handed in0 layout.
+    INC LR12 128 ; INC LR10 127 ;;
+row:
+    SET LR6 LR7 ; SET LR4 LR14 ; SET LR5 LR8 ;;
+begin_row:
+    SET LR11 CR0 ;;
+begin_chunk:
+    SET LR13 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+element:
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ; ADD LR6 LR6 {{ cr.rem_step }} ; ADD LR5 LR5 {{ cr.row_step }} ; INC LR11 1 ; BEQ LR13 LR10 chunk_end ;;
+{% macro advance(target, advance_dest) %}
+    {% if advance_dest %}ADDBI LRD2 1 ; INC LR13 1 ;{% endif %}
+    ADD LR4 LR4 {{ cr.quot_step }} ; BLT.S LR6 {{ cr.in0_d2 }} {{ target }} ;;
+    SUB LR6 LR6 {{ cr.in0_d2 }} ; SUB LR5 LR5 {{ cr.rollover }} ; INC LR4 1 {% if advance_dest %}; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR4 LR10 element {% endif %};;
 {% endmacro %}
-{% if out0_d2 % 128 == 0 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if active_rows > 1 %}
-loop:
-    {{ add_row(cr.packed_mask, true, '; BLT.S LR1 ' ~ cr.penultimate ~ ' loop') }}
-{% endif %}
-    {{ add_row(cr.packed_mask, false, '') }}
-{% else %}
-    SET LR2 CR0 ;;
-outer:
-    SET LR3 CR0 ;;
-{% if width_rows > 1 %}
-inner:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ add_row(cr.packed_mask, false, '') }}
-    INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ width_rows - 1 }} inner ;;
-{% endif %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ add_row(cr.tail, false, '') }}
-    INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.outer_rows }} outer ;;
-{% endif %}
-{% if pad_rows > 0 %}
-    SET LR2 CR0 ; INC LR1 1 ;;
-clear_padding:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR7 clear_padding ;;
-{% endif %}
+    {{ advance('normalize', true) }}
+    // On a remainder rollover the corrected row can be loaded immediately.
+    B lane_wrap ;;
+normalize:
+    // Preload the next element on the lane test. On wrap the candidate
+    // is one row early; replace it after correcting the row and lane.
+    LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR4 LR12 element ;;
+lane_wrap:
+    SUB LR4 LR4 LR12 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; B element ;;
+chunk_end:
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ;;
+    BGE.S LR11 {{ cr.in0_d2 }} next_row ;;
+    {{ advance('chunk_normalize', false) }}
+chunk_normalize:
+    BLT.S LR4 LR12 begin_chunk ;;
+    SUB LR4 LR4 LR12 ; INC LR5 1 ; B begin_chunk ;;
+next_row:
+    INC LR15 1 ; INC LR7 1 ; ADD LR8 LR8 {{ cr.blocks }} ;;
+    BLT.S LR7 {{ cr.in0_d2 }} row_check ;;
+    SET LR7 CR0 ; INC LR14 1 ; SET LR8 CR0 ;;
+    BLT.S LR14 LR12 row_check ;;
+    SET LR14 CR0 ; INC LR8 1 ;;
+row_check:
+    BLT.S LR15 {{ cr.in0_d1 }} row ;;
     HALT ;;
