@@ -3,6 +3,7 @@
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set compact_wide = chunks == 2 and cin == 64 and groups == 1 and kh == 3 and kw == 3 %}
+{% set single_tile = chunks == 2 and cin == 1 and kh == 3 and kw == 3 and padding == 0 and stride == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -39,8 +40,8 @@ wide_second_ready_{{b}}_{{y}}_{{ic}}:
     {% endif %}
 {% for x in range(kw) %}
     {% set sel = ['LR11', 'LR13', 'LR15', 'LR3', 'LR6', 'LR7', 'LR14'][x + 3 - padding] %}
-    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
-    {% if not compact_wide or x != 1 %}
+    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if single_tile and loop.last %}; ADD LR4 LR4 {{ cr.offsets }}{% endif %} ;;
+    {% if not single_tile and (not compact_wide or x != 1) %}
     MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if loop.last %}{% if padding == 0 and small_ic %}; ADD LR4 LR4 {{ cr.offsets }}{% else %}; INC LR9 1{% endif %}{% if not small_ic %} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }}.L wide_ic_{{b}}_{{y}}{% endif %}{% endif %} ;;
     {% endif %}
 {% endfor %}

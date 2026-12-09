@@ -252,5 +252,8 @@ def fold(module, **params):
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    if params['in0_d3'] > 128 and cin == 1 and kh == kw == 3 and params['padding'] == 0 and params['stride'] == 1:
+        result = torch.cat([torch.cat((high[i:i+1], rows[i:i+1] - high[i:i+1], rows[i+1:i+10])) for i in range(0, len(rows), 10)])
+    else:
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
