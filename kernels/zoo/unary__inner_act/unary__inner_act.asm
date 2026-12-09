@@ -1,17 +1,20 @@
-{% macro row(ds, last) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} {% if last %}; INC LR5 1 ; BLT.S LR5 {{ cr.y_end }} spatial {% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR6 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-batch:
-    SET LR4 CR0 ; SET LR7 LR6 ;;
-channel:
-    SET LR2 LR7 ; SET LR5 CR0 ;;
-    DEC LR2 1 ;;
-spatial:
-{% for i in range((out0_d3 + 127) // 128) %}
-    {{ row(cr.out_ds if i == (out0_d3 + 127) // 128 - 1 else cr.active, i == (out0_d3 + 127) // 128 - 1) }}
-{% endfor %}
-    ADD LR7 LR7 {{ cr.channel_step }} ; INC LR4 1 ; BLT.S LR4 {{ cr.c_end }} channel ;;
-    ADD LR6 LR6 {{ cr.plane }} ; INC LR3 1 ; BLT.S LR3 {{ cr.n_end }} batch ;;
+    LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ;;
+    LD.LUT 1 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
+    LD.LUT 2 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
+    LD.LUT 3 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
+    LD.LUT 4 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
+    SET LR0 CR0 ;;
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar_tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    SET LR1 CR0 ; SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% if out0_d0 * out0_d1 * out0_d2 > 1 %}
+    DEC LR3 1 ;;
+loop:
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR3 1 ; BLT.S LR1 {{ cr.penultimate }} loop ;;
+    INC LR3 1 ;;
+{% endif %}
+    MULT.RC.VV LR0 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     HALT ;;
