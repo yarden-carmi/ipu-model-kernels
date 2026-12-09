@@ -19,6 +19,7 @@ out0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d3"
+groups_minus_one = "groups - 1"
 input_rows = "groups * ceil(in0_d2 / 128)"
 full = "ds(128)"
 valid = "ds((out0_d2 - 1) % 128 + 1)"
@@ -45,5 +46,6 @@ valid = "CR9"
 fp_hi = "CR10"
 fp_lo = "CR11"
 nx_scale = "CR12"
+groups_minus_one = "CR13"
 
 [cases.default]

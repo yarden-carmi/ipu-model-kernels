@@ -14,11 +14,9 @@ tail:
     {{ row(cr.valid ~ '.L', 'LR3', cr.groups, 'group') }}
     HALT ;;
 single_group:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR4 {{ cr.groups }} ;;
-    DEC LR4 1 ;;
-    BEQ LR4 CR0 single_tail ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.groups_minus_one }} CR0 single_tail ;;
 single_loop:
-    {{ row(cr.valid ~ '.L', 'LR3', 'LR4', 'single_loop', true) }}
+    {{ row(cr.valid ~ '.L', 'LR3', cr.groups_minus_one, 'single_loop', true) }}
 single_tail:
     {{ row(cr.valid ~ '.L', 'LR3', cr.groups, 'single_tail') }}
     HALT ;;
