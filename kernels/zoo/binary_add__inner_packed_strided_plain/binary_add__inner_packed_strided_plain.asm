@@ -1,9 +1,9 @@
 {# Add the aligned second operand only after filling the output accumulator. #}
-{% macro add_row(mask, advance=true) %}
+{% macro add_row(mask, check=false) %}
     LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR11 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-{% if advance %}    INC LR2 1 ;;
-{% endif %}{% endmacro %}
+    INC LR2 1 {% if check %}; BGE.S LR3 {{ cr.out0_d2 }} next_line{% endif %} ;;
+{% endmacro %}
 
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     SET LR7 CR0 ;;
@@ -29,7 +29,7 @@ seek_row:
     DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
 encode_lane:
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    SET LR0 CR0 ; ADD LR9 LR9 LR9 ; SET LR6 CR0 ;;
+    SET LR0 CR0 ; ADD LR9 LR9 LR9 ; SET LR6 {{ cr.lane_threshold }} ;;
 {% else %}
     SET LR0 CR0 ; ADD LR9 LR9 LR9 ;;
 {% endif %}
@@ -38,15 +38,6 @@ encode_lane:
 {% endfor %}
 gather_load:
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-{% for bit in range(6, -1, -1) %}
-    ADD LR6 LR6 LR6 ;;
-{% if ((128 - (source_step % 128)) // (2 ** bit)) % 2 %}
-    INC LR6 1 ;;
-{% endif %}
-{% endfor %}
-{% for i in range(24) %}
-    ADD LR6 LR6 LR6 ;;
-{% endfor %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
 {% else %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
@@ -54,19 +45,15 @@ gather_load:
 gather_compute:
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
-    {{ add_row('CR15', false) }}
-{% if out0_d2 % 128 == 0 %}
-    INC LR2 1 ; BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
-{% else %}
-    INC LR2 1 ;;
-{% endif %}
+    {{ add_row('CR15', out0_d2 % 128 == 0) }}
     SUB LR11 LR11 LR13 ;;
 fast_check:
 {% if out0_d2 % 128 != 0 %}
     BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
 {% endif %}
     LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR9 LR6 gather_compute ;;
-    ADD LR9 LR9 LR8 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% else %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
     ADD LR11 LR11 LR13 ;;
@@ -85,7 +72,7 @@ check_line:
 {% endif %}
 {% if step_lane %}
     BGE.S LR9 CR0 prefetch_gather ;;
-    ADD LR9 LR9 LR8 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
 {% endif %}
 prefetch_gather:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
@@ -98,18 +85,17 @@ next_line:
 {% endif %}
 {% if pad_rows %}
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    SET LR7 CR0 ; SET LR3 CR0 ;;
+    SET LR7 CR0 ;;
 {% for bit in range(31, -1, -1) %}
     ADD LR7 LR7 LR7 ;;
 {% if (pad_rows // (2 ** bit)) % 2 %}
     INC LR7 1 ;;
 {% endif %}
 {% endfor %}
-{% else %}
-    SET LR3 CR0 ;;
 {% endif %}
+    SET LR3 CR0 ;;
 clear_padding:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR3 1 ;;
     INC LR2 1 ; BLT.S LR3 LR7 clear_padding ;;
 {% endif %}
     INC LR12 1 ;;
