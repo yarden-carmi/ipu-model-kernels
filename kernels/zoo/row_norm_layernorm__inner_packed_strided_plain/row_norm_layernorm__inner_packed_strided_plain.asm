@@ -149,8 +149,7 @@
   eight_tail_channel:
   LD.MULT R0 LR5 {{ cr.in0 }} ;;
   MULT.EE LR8 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR6 1 ;;
-  ADDBI LRD2 1 ;;
-  BEQ LR6 CR0 eight_tail_store ;;
+  ADDBI LRD2 1 ; BEQ LR6 CR0 eight_tail_store ;;
   eight_tail_advance:
   {% if rows // 128 %}INC LR5 {{ rows // 128 }} ;{% endif %} INC LR8 {{ rem }} ;;
   BLT.S LR8 LR10 eight_tail_channel ;;
@@ -391,7 +390,7 @@ sum_done:
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; SET LR1 CR1 ; DEC LR7 1 ; SET LR5 LR2 ;;
  LD.MULT R0 LR0 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
- LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
+  LD.MULT R0 LR5 {{ cr.out0 }} ;;
  {% else %}
  {{ save(27,3) }}
  {{ reset_chunks() }}
@@ -403,9 +402,8 @@ sum_done:
  {% endif %}
  {% endif %}
  {% if channels == 384 or scaled %}{% for chunk in range(channels // 128) %}
-   {% if loop.first and not scaled %}LD.MULT R0 LR5 {{ cr.out0 }} ;;{% endif %}
-  {% set first_scaled_chunk = loop.first and scaled %}
-  {{ scalar(first=true,fmt=iq) }} ; INC LR7 2{% if first_scaled_chunk %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ; INC LR11 255{% endif %} ;;
+   {% set first_scaled_chunk = loop.first and scaled %}
+   {{ scalar(first=true,fmt=iq) }} ; INC LR7 2{% if first_scaled_chunk %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ; INC LR11 255{% elif loop.first and not scaled %} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3{% endif %} ;;
  {% for slot in slots[:2] %}
    MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9{% elif first_scaled_chunk %} ; INC LR11 57{% endif %} ;;
  {% endfor %}
