@@ -49,26 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 3072], [786432, 3072, 1], 0))
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 3072])}
+    return {"out0": _out(op1, [1, 96, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
-        weight = weight.transpose(0, 1)
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if params['act_out0'] == 'sigmoid':
-        weight, bias = weight * 0.5, bias * 0.5
-    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    b = bias[:, None].expand(-1, 128)
-    lower = -3.96875
-    values = [-3, 3, -6, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.0146484375, 0.001953125, 0.0625, 0, 0]
-    guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    return {"w": w, "b": torch.cat((b, guard))}
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    def split(x):
+        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x), e - 5)
+        h = (x / step).round() * step
+        return torch.stack((h, x - h), dim=1).reshape(-1, 128)
+    rows = split(w)
+    if params['act_out0'] == 'hardsigmoid' and params['in0_d3'] == 1 and n <= 128:
+        rows[::2] = w
+    tail = n % 128
+    if params["act_out0"] == "hardswish" and params["in0_d3"] <= 128 and 0 < tail <= 16 and k % 8 == 0 and k >= 16:
+        narrow = torch.nn.functional.pad(w[-k:, :tail], (0, 16 - tail))
+        packed = split(narrow.reshape(-1, 128))
+        rows[-2*k:] = 0
+        rows[-2*k:-2*k + k//4] = packed
+    return {"w": rows, "b": split(b), "neg": torch.full((1, 128), -3.0 if params["act_out0"] == "hardswish" else 3.0)}

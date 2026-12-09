@@ -1,16 +1,16 @@
 chain = ["gemm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "The packed pixel-lane output is produced directly by dot-product reductions, avoiding an output transpose and its staging traffic."
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 2, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 1
+rows = [0, 2, 3]
 [lut.out0]
 range_mode = 2
-range_exp = "2 + min(1, max(0, 3 - ceil(n / 32)))"
+range_exp = 2
+[format.neg]
+format = "e1"
