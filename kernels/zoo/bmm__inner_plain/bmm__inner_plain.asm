@@ -18,21 +18,19 @@ tile:
     SET LR7 CR0 ; ADD LR8 LR1 LR6 ;;
 col:
     SET LR9 LR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+    LD.MULT R0 LR8 {{ cr.rhs_start }} ;;
+    BEQ LR10 {{ cr.last_chunk }} first_tail ;;
+    MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.L ; INC LR9 1 ; INC LR8 1 ; INC LR10 1 ;;
 chunk:
     LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
     LD.MULT R0 LR8 {{ cr.rhs_start }} ;;
     BEQ LR10 {{ cr.last_chunk }} last_chunk ;;
-    BEQ LR10 CR0 first_full ;;
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.widths }}.L ; B chunk_next ;;
-first_full:
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.L ; B chunk_next ;;
+    MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.widths }}.L ; INC LR9 1 ; INC LR8 1 ; INC LR10 1 ; B chunk ;;
 last_chunk:
-    BEQ LR10 CR0 first_tail ;;
     MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.widths }}.H ; B chunk_done ;;
 first_tail:
     MULT.RC.VV LR12 R0 0 LR12 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.H ; B chunk_done ;;
-chunk_next:
-    INC LR9 1 ; INC LR8 1 ; INC LR10 1 ; B chunk ;;
 chunk_done:
     INC LR7 1 ; INC LR8 1 ; ADD LR6 LR6 {{ cr.chunks }} ;;
     BEQ LR6 {{ lr.col_end }} final_store ;;
