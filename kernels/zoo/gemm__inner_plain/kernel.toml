@@ -53,20 +53,27 @@ default = 384
 
 [derived]
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 tiles = "ceil(n / 128)"
 rows = "in0_d0 * in0_d1"
 inchunks = "ceil(k / 128)"
 minusone = "-1"
 endlane = "127"
+batch = "in0_d0"
+width = "in0_d1"
+channels = "n"
+lanes = "128"
+wstride = "inchunks + 1"
+batchstride = "in0_d1 * inchunks"
+ones = "n * wstride"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["n * (inchunks + 1) + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -76,12 +83,14 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
 tail = "CR9"
-tiles = "CR10"
-rows = "CR11"
-k = "CR12"
+batch = "CR10"
+width = "CR11"
+channels = "CR12"
 inchunks = "CR13"
-minusone = "CR14"
-endlane = "CR15"
+lanes = "CR14"
+wstride = "CR15"
+batchstride = "LR1"
+ones = "LR10"
 
 [cases.default]
 m = 2
