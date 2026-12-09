@@ -19,18 +19,16 @@ out0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d3"
-last_group = "groups - 1"
-penultimate = "groups - 2"
-chunks = "ceil(in0_d2 / 128)"
-last_chunk = "chunks - 1"
+input_rows = "groups * ceil(in0_d2 / 128)"
 full = "ds(128)"
-valid = "ds((in0_d2 - 1) % 128 + 1)"
-fp_hi = "0x43020080"
-fp_lo = "0x43010080"
+valid = "ds((out0_d2 - 1) % 128 + 1)"
+tiles = "ceil(in0_d2 / 128)"
+fp_hi = "0x43017c00"
+fp_lo = "0x43015c00"
 nx_scale = "0x00017c00"
 
 [inputs.in0]
-shape = ["groups", "chunks", 128]
+shape = ["input_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d3", "ceil(out0_d2 / 128)", 128]
@@ -40,14 +38,12 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-last_group = "CR6"
-chunks = "CR7"
+groups = "CR6"
+tiles = "CR7"
 full = "CR8"
 valid = "CR9"
 fp_hi = "CR10"
 fp_lo = "CR11"
 nx_scale = "CR12"
-penultimate = "CR13"
-last_chunk = "CR14"
 
 [cases.default]
