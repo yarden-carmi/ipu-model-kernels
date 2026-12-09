@@ -1,47 +1,11 @@
 {% set blocks = (in0_d1 + 127) // 128 %}
-{% set pack0 = [1, 128 // out0_d3] | max %}
-{% set pack = pack0 if out0_d2 % pack0 == 0 else 1 %}
+{% set pack = 2 %}
 {% macro fast_three() %}
     MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR11 {{ blocks }} ; INC LR6 1 ;;
     MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR10 {{ blocks }} ;;
     MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR11 {{ blocks }} ;;
 {% endmacro %}
-{% if k == 2 and padding == 0 and stride == 2 and in0_d2 % 2 == 0 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR2 CR0 ; SET LR15 CR0 ; DEC LR3 1 ;;
-    SET LR13 {{ cr.outwidth }} ;;
-    DEC LR13 1 ;;
-outer_channel:
-    SET LR4 CR0 ; SET LR7 CR0 ; SET LR14 CR0 ;;
-    SET LR9 CR0 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-outer_row:
-    ADD LR11 LR1 LR7 ; SET LR5 CR0 ; ADD LR8 LR14 CR1 ;;
-    DEC LR11 {{ (in0_d2 + 127) // 128 }} ;;
-    SET LR10 LR14 ; SET LR12 LR8 ;;
-    INC LR10 128 ;;
-    INC LR12 128 ;;
-outer_col:
-    LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR11 {{ (in0_d2 + 127) // 128 }} ;;
-    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.one }}.L ; INC LR6 1 ; INC LR11 {{ (in0_d2 + 127) // 128 }} ; LD.MULT R1 LR11 {{ cr.in0 }} ;;
-    MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ;;
-    MULT.EE LR10 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ;;
-    MULT.EE LR12 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX LR6 {{ cr.one }}.L ; INC LR5 1 ; BLT.S LR5 LR13 outer_col ;;
-    INC LR9 1 ; INC LR4 1 ; INC LR14 2 ;;
-    {% if pack > 1 %}BLT.S LR9 {{ cr.packcount }} outer_next ;;{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR9 CR0 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-outer_next:
-    SET LR8 CR0 ;;
-    INC LR8 128 ;;
-    BLT.S LR14 LR8 outer_continue ;;
-    SET LR14 CR0 ; INC LR7 1 ;;
-outer_continue:
-    BLT.S LR4 {{ cr.outheight }} outer_row ;;
-    ADD LR1 LR1 {{ cr.pitch }} ; INC LR15 1 ;;
-    BLT.S LR15 {{ cr.plane }} outer_channel ;;
-    HALT ;;
-{% elif k == 2 and padding == 0 and stride == 2 and blocks == 1 and out0_d3 <= 128 and in0_d2 % 2 == 0 %}
+{% if k == 2 and padding == 0 and stride == 2 and blocks == 1 and out0_d3 <= 128 and in0_d2 % 2 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR15 {{ cr.outwidth }} ;;
     DEC LR1 1 ; DEC LR2 1 ; DEC LR15 1 ;;
@@ -58,6 +22,54 @@ pool_col:
     SET LR14 CR0 ; SET LR3 CR0 ;;
     DEC LR3 1 ;;
 gather_channel:
+    {% if out0_d3 > 64 %}
+    SET LR1 CR0 ; SET LR4 CR0 ;;
+    DEC LR1 1 ;;
+gather_pair:
+    {% for segment in range(2) %}
+    {% set count = 128 if segment == 0 else out0_d3 * 2 - 128 %}
+    {% set trips = (count - 1) // 8 %}
+    SET LR6 CR0 ; SET LR5 CR0 ;;
+    DEC LR6 1 ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1 ;;
+    {% if trips %}
+    SET LR7 CR0 ;;
+    INC LR7 {{ trips - 1 }} ;;
+gather_segment_{{ segment }}:
+    {% for i in range(8) %}
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1 ; INC LR6 1{% if loop.last %} ; INC LR5 1 ; BLT.S LR5 LR7 gather_segment_{{ segment }}{% endif %} ;;
+    {% endfor %}
+    {% endif %}
+    {% for i in range(count - trips * 8) %}
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L{% if not loop.last %} ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1{% endif %} ; INC LR6 1 ;;
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full if segment == 0 else cr.packcount }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+    {% endfor %}
+    INC LR4 2 ;;
+    BLT.S LR4 {{ cr.outheight }} gather_pair ;;
+    INC LR14 1 ; BLT.S LR14 {{ cr.plane }} gather_channel ;;
+    HALT ;;
+    {% elif out0_d2 % 2 == 0 %}
+    SET LR1 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+    DEC LR1 1 ; DEC LR6 1 ;;
+gather_pair_fast:
+    LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1 ; SET LR5 CR0 ;;
+    {% set n = out0_d3 * 2 %}
+    {% set trips = (n - 1) // 8 %}
+    {% if trips %}
+gather_eight:
+    {% for i in range(8) %}
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1 ; INC LR6 1{% if loop.last %} ; INC LR5 1 ; BLT.S LR5 {{ cr.packcount }} gather_eight{% endif %} ;;
+    {% endfor %}
+    {% endif %}
+    {% for i in range(n - trips * 8) %}
+    MULT.EE LR14 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.MAX.FIRST LR6 {{ cr.full }}.L{% if not loop.last %} ; LD.MULT R0 LR1 {{ cr.pooled }} ; INC LR1 1{% endif %} ; INC LR6 1 ;;
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR4 2 ; SET LR6 CR0 ;;
+    DEC LR6 1 ; BLT.S LR4 {{ cr.outheight }} gather_pair_fast ;;
+    INC LR14 1 ;;
+    BLT.S LR14 {{ cr.plane }} gather_channel ;;
+    HALT ;;
+    {% else %}
     SET LR1 CR0 ; SET LR4 CR0 ; SET LR9 CR0 ;;
     SET LR6 CR0 ; DEC LR1 1 ;;
     DEC LR6 1 ;;
@@ -74,6 +86,7 @@ gather_col:
     INC LR14 1 ;;
     BLT.S LR14 {{ cr.plane }} gather_channel ;;
     HALT ;;
+    {% endif %}
 pool_more:
     LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
     BEQ LR0 LR0 pool_col ;;

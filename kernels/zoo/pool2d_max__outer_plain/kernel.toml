@@ -4,23 +4,24 @@ formats = ["e2"]
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.h]
 type = "int"
-min = 2
+min = 4
 max = 4096
+multiple_of = 4
 default = 224
 [params.w]
 type = "int"
-min = 2
+min = 56
 max = 256
 multiple_of = 2
 default = 224
 [params.k]
 type = "int"
 min = 2
-max = 3
+max = 2
 default = 2
 [params.kind]
 type = "str"
@@ -29,11 +30,11 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
 [params.stride]
 type = "int"
-min = 1
+min = 2
 max = 2
 default = 2
 [params.in0_d0]
@@ -44,16 +45,17 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.in0_d2]
 type = "int"
-min = 2
+min = 4
 max = 4096
+multiple_of = 4
 default = 224
 [params.in0_d3]
 type = "int"
-min = 2
+min = 56
 max = 256
 multiple_of = 2
 default = 224
@@ -65,38 +67,39 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 4097
+min = 2
+max = 2048
+multiple_of = 2
 default = 112
 [params.out0_d3]
 type = "int"
 min = 1
-max = 257
+max = 128
 default = 112
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))", "ceil(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128)", 128]
 [scratch.pooled]
 shape = ["out0_d2 * out0_d3 * ceil(in0_d1 / 128)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
 one = "ds(1)"
-plane = "in0_d1"
+plane = "1 + (in0_d1 - 1) % 128"
 channel_count = "ceil(in0_d1 / 128)"
 lastlane = "127"
-outds = "ds(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))"
+outds = "ds(min(128, out0_d3 * 2))"
 fullcount = "128"
-packcount = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
+packcount = "ds(max(1, out0_d3 * 2 - 128)) * min(1, max(0, out0_d3 - 64)) + max(0, ceil((out0_d3 * 2) / 8) - 2) * (1 - min(1, max(0, out0_d3 - 64)))"
 full = "ds(128)"
-pitch = "in0_d3 * ceil(in0_d2 / 128)"
-width = "in0_d3"
-height = "in0_d2"
+pitch = "in0_d3 * ceil(in0_d1 / 128)"
+width = "127"
+height = "max(0, out0_d3 * 2 - 129)"
 outwidth = "out0_d3"
 before_tail = "out0_d3 - 1"
 before_last_row = "(out0_d2 - 1) * out0_d3 - 2"
@@ -109,7 +112,7 @@ packcount = "CR4"
 plane = "CR5"
 outds = "CR6"
 pooled = "CR7"
-one = "CR8"
+width = "CR8"
 height = "CR9"
 pitch = "CR10"
 outheight = "CR11"
