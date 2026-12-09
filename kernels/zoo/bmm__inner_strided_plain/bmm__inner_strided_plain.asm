@@ -1,32 +1,39 @@
-    SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR15 {{ cr.b }} ;;
-batch:
-    SET LR4 {{ cr.m }} ;;
-row:
-    SET LR5 {{ cr.tiles }} ; SET LR6 {{ cr.second }} ;;
-tile:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR7 CR0 ;;
-    SET LR8 CR0 ;;
-    INC LR8 128 ; BNE LR5 CR1 lane ;;
-    SET LR8 {{ cr.last }} ;;
-lane:
-    SET LR9 LR1 ; SET LR10 LR6 ; SET LR11 {{ cr.width }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR11 CR1 last_chunk ;;
-chunk:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR9 1 ; DEC LR11 1 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR10 1 ; BNE LR11 CR1 chunk ;;
-last_chunk:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ;;
-    ADD LR6 LR6 {{ cr.rowstep }} ; INC LR7 1 ;;
-    BNE LR7 LR8 lane ;;
-    BNE LR5 CR1 full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; B stored ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-stored:
-    INC LR3 1 ; DEC LR5 1 ; BNE LR5 CR1 tile ;;
-    ADD LR1 LR1 {{ cr.rowstep }} ; DEC LR4 1 ; BNE LR4 CR1 row ;;
-    DEC LR15 1 ; BNE LR15 CR1 batch ;;
+{# Each key is a row; two query rows share the output accumulator. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ; DEC LR0 1 ; DEC LR9 1 ;;
+    INC LR15 128 ;;
+group:
+    SET LR2 LR1 ; SET LR3 CR0 ; SET LR12 {{ cr.heads }}.L ;;
+head:
+    SET LR6 LR2 ; SET LR11 {{ cr.heads }}.H ;;
+query:
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR14 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR15 ;;
+row_start:
+    SET LR8 LR4 ; SET LR7 {{ cr.n }} ;;
+    DEC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR8 1 ; DEC LR7 1 ;;
+    BEQ LR7 CR0 dot_last ;;
+dot:
+    MULT.RC.VV LR3 R0 0 LR14 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.widths }}.H ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR9 1 ; INC LR8 1 ; DEC LR7 1 ; BNE LR7 CR1 dot ;;
+dot_last:
+    MULT.RC.VV LR3 R0 0 LR14 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.widths }}.H ; INC LR9 1 ;;
+    ADD LR3 LR3 {{ cr.k }} ; DEC LR11 1 ;;
+    BLT.S LR3 LR15 query_advanced ;;
+    DEC LR3 128 ; INC LR6 1 ;;
+query_advanced:
+    BEQ LR10 CR0 second ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; SET LR10 CR0 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    BNE LR11 CR0 query ;;
+    B next_head ;;
+second:
+    SET LR10 CR1 ; BNE LR11 CR0 query ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; SET LR10 CR0 ;;
+next_head:
+    SET LR9 CR0 ; SET LR2 LR6 ; ADD LR4 LR4 {{ cr.bhead }} ;;
+    DEC LR9 1 ; DEC LR12 1 ; BEQ LR12 CR1 next_group ;;
+    B head ;;
+next_group:
+    ADD LR1 LR1 {{ cr.agroup }} ; DEC LR13 1 ; BNE LR13 CR1 group ;;
     HALT ;;
