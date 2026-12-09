@@ -24,10 +24,11 @@ initial_chunk:
 chunk:
     SET LR7 LR3 ;;
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    LD.MULT R1 LR7 {{ cr.in1 }} ;;
 gather:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; LD.MULT R1 LR7 {{ cr.in1 }} ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR9 LR9 {{ cr.linear_step }}.H ; ADD LR7 LR7 {{ cr.in1_step }} ;;
-    BLT.S LR9 LR13 normalized ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
+    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR9 LR9 {{ cr.linear_step }}.H ;;
+    BLT.S LR9 LR13 normalized ; INC LR11 1 ;;
     DEC LR9 128 ; INC LR10 1 ;;
 normalized:
     BNE LR2 LR6 advance ; INC LR2 1 ;;
@@ -35,23 +36,18 @@ normalized:
     INC LR1 1 ; SET LR2 CR0 ;;
 advance:
     BEQ LR12 CR0 end_row ;;
+    BLT.S LR11 LR8 load_next ;;
+    SET LR11 LR13 ; INC LR3 1 ;;
+    LD.MULT R1 LR3 {{ cr.in1 }} ;;
+load_next:
     LD.MULT R0 LR10 {{ cr.in0 }} ; B gather ;;
 end_row:
-    BEQ LR2 CR0 next_row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR2 CR0 ;;
-next_row:
-    INC LR11 1 ;;
-    BLT.S LR11 LR8 next_row_ready ;;
     SET LR11 LR13 ; INC LR3 1 ;;
-next_row_ready:
     DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
-    SET LR10 {{ cr.outwidth }}.H ;;
-pad:
-    BEQ LR10 CR0 padded ;;
-    ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; DEC LR10 1 ; B pad ;;
+    BEQ LR2 CR0 padded ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; SET LR2 CR0 ;;
 padded:
     INC LR14 1 ;;
     BLT.S LR14 {{ cr.dims }}.L batch ;;
