@@ -1,11 +1,15 @@
 chain = ["relayout"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Relayout row order while preserving the lane dimension."
+
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [0, 2]
+
 [view.in0]
 kind = "whole"
+
 [layout.out0]
-lanes = 2
-rows = [0, 3, 1]
+lanes = 1
+rows = [0, 2]
