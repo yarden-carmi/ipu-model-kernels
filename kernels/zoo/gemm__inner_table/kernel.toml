@@ -76,7 +76,7 @@ range = [0, 0]
 [outputs.out0]
 shape = ["ceil(out0_d0 * 64 / 128) * out0_d2 * ceil(out0_d1 / 64)", 128]
 [scratch.guard]
-shape = [9, 128]
+shape = [17, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
