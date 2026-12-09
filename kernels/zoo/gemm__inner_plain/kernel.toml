@@ -77,7 +77,7 @@ lanes = "128"
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 2) * 2 * width", 128]
+shape = ["n * width", 128]
 [inputs.b]
 shape = ["ceil(n / 128)", 128]
 [outputs.out0]
