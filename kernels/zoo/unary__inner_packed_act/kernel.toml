@@ -50,14 +50,17 @@ max = 512
 default = 64
 
 [derived]
-in_rows = "in0_d0 * in0_d1 * ((in0_d2 + 8) // 9) * ((9 * in0_d3 + 127) // 128)"
-out_rows = "out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128)"
+in_rows = "in0_d0 * in0_d1 * ((in0_d2 + 1) // 2) * ((2 * in0_d3 + 127) // 128)"
+out_rows = "out0_d0 * out0_d1 * ((out0_d2 + 1) // 2) * ((2 * out0_d3 + 127) // 128)"
 active = "ds(128)"
 zero = "ds(0)"
-group_limit = "(in0_d2 + 8) // 9 - 2"
-planes_limit = "in0_d0 * in0_d1 - 1"
-normal_tail = "ds((in0_d3 * 9 - 1) % 128 + 1)"
-final_tail = "ds((in0_d3 * ((in0_d2 - 1) % 9 + 1) - 1) % 128 + 1)"
+group_limit = "(in0_d2 + 1) // 2 - 1"
+normal_tail = "ds((in0_d3 * 2 - 1) % 128 + 1)"
+plane_rows = "((out0_d2 + 1) // 2) * ((2 * out0_d3 + 127) // 128)"
+batch_stride = "out0_d1 * plane_rows"
+batch_limit = "in0_d0 - 1"
+channel_limit = "in0_d1 - 1"
+flat_limit = "in_rows - 1"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -72,7 +75,10 @@ qf_out0 = "CR6"
 active = "CR7"
 zero = "CR8"
 group_limit = "CR9"
-planes_limit = "CR10"
+plane_rows = "CR10"
 normal_tail = "CR11"
-final_tail = "CR12"
+batch_stride = "CR12"
+batch_limit = "CR13"
+channel_limit = "CR14"
+flat_limit = "CR15"
 [cases.default]
