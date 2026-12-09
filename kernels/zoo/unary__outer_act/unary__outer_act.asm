@@ -1,7 +1,5 @@
 {% macro short_chunk(last) %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail if last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ;;
-    INC LR2 1 ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail if last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR1 1 ; INC LR9 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 {% endmacro %}
     LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ;;
     LD.LUT 1 {{ cr.lut_reciprocal }} LR0 ; INC LR0 1 ;;
@@ -16,17 +14,20 @@
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR11 CR0 ;;
     SET LR7 CR0 ;;
     INC LR7 128 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 batch:
     SET LR4 CR0 ; SET LR12 LR11 ;;
 column:
     SET LR5 CR0 ; SET LR2 LR12 ;;
 channel:
 {% if (out0_d2 + 127) // 128 <= 32 %}
-    ADD LR8 LR5 LR7 ;;
+    ADD LR8 LR5 LR7 ; SET LR9 LR2 ;;
+    DEC LR9 1 ;;
 {% for i in range((out0_d2 + 127) // 128) %}
     {{ short_chunk(i == (out0_d2 + 127) // 128 - 1) }}
 {% endfor %}
-    INC LR5 1 ;;
+    INC LR5 1 ; SET LR2 LR9 ;;
+    INC LR2 1 ;;
     ADD LR2 LR2 {{ cr.channel_skip }} ; BLT.S LR5 LR15 channel ;;
 {% else %}
     SET LR6 CR0 ;;
