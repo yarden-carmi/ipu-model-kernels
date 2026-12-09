@@ -13,9 +13,7 @@ tile:
     MULT.RC.VE LR3 LR12 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR9 1 ; ADD LR7 LR7 {{ cr.tiles }} ;;
     BEQ LR9 CR0 store ;;
 inner:
-    INC LR12 1 ; BNE LR12 {{ cr.lane_limit }} no_wrap ;;
-    SET LR12 CR0 ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
-no_wrap:
+    ADD LR8 LR8 {{ cr.odd_row }} ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR3 ;;
     MULT.RC.VE LR3 LR12 0 LR3 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR9 1 ; ADD LR7 LR7 {{ cr.tiles }} ; BNE LR9 CR1 inner ;;
 store:
