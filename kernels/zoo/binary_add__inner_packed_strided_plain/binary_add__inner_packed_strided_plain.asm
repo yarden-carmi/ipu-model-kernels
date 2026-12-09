@@ -29,15 +29,15 @@ seek_row:
     DEC LR9 128 ; INC LR1 1 ; BEQ LR0 LR0 seek_row ;;
 encode_lane:
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    SET LR0 CR0 ; ADD LR9 LR9 LR9 ; SET LR6 {{ cr.lane_threshold }} ;;
+    ADD LR9 LR9 LR9 ; SET LR6 {{ cr.lane_threshold }} ;;
 {% else %}
-    SET LR0 CR0 ; ADD LR9 LR9 LR9 ;;
+    ADD LR9 LR9 LR9 ;;
 {% endif %}
 {% for i in range(23) %}
     ADD LR9 LR9 LR9 ;;
 {% endfor %}
 gather_load:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR0 CR0 ;;
 gather_compute:
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; INC LR1 {{ step_rows }} ; BLT.S LR11 LR7 fast_check ;;
