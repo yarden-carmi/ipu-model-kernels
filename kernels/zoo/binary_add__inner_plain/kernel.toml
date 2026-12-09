@@ -34,17 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 4
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 512
+max = 65536
+default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,41 +54,36 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 4
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 512
+max = 128
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 512
+default = 64
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * plane"
-input_skip = "(in0_d0 - 1) * plane"
-channels = "in0_d1 - 1"
-batches = "in0_d0 - 1"
-plane_end = "plane - 1"
-input_rows = "rows"
-tail = "ds(min(in0_d3, 128))"
-operand_rows = "rows"
-penultimate = "max(0, plane - 2)"
-last_row = "rows - 1"
-second_last = "max(0, rows - 2)"
+rows = "in0_d0 * in0_d1 * in0_d2"
+plane = "in0_d2"
+batch_stride = "in0_d1 * in0_d2"
+plane_last = "in0_d2 - 1"
+plane_penultimate = "in0_d2 - 2"
+batch_last = "in0_d0 - 1"
+channel_last = "in0_d1 - 1"
+tail = "ds(out0_d3)"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["operand_rows", 128]
+shape = ["plane", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 
 [abi]
 in0 = "CR2"
@@ -97,8 +92,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-last_row = "CR9"
-second_last = "CR11"
+plane = "CR8"
+batch_stride = "CR9"
 tail = "CR10"
+batch_last = "CR11"
+channel_last = "CR12"
+plane_last = "CR13"
+plane_penultimate = "CR14"
 
 [cases.default]
