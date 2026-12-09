@@ -80,17 +80,23 @@ min = 1
 max = 128
 default = 16
 [derived]
-rows = "out0_d0 * out0_d1 * out0_d2"
+rows = "out0_d0 * out0_d1 * out0_d2 * ((out0_d3 + 127) // 128)"
 limit = "rows - 1"
 width = "0"
 penultimate = "rows - 2"
-tail = "ds(out0_d3)"
+tail = "ds(min(128, out0_d3))"
 full = "ds(128)"
+groups = "(out0_d2 + 3) // 4 - 1"
+channels = "out0_d0 * out0_d1 - 1"
+last0 = "ds(min(128, (out0_d2 % 4) * out0_d3))"
+last1 = "ds(min(128, max(0, (out0_d2 % 4) * out0_d3 - 128)))"
+last2 = "ds(min(128, max(0, (out0_d2 % 4) * out0_d3 - 256)))"
+last3 = "ds(min(128, max(0, (out0_d2 % 4) * out0_d3 - 384)))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2", 128]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ((in1_d3 + 127) // 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -101,9 +107,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-limit = "CR8"
-width = "CR9"
-tail = "CR10"
-full = "CR13"
-penultimate = "CR12"
+groups = "CR8"
+channels = "CR9"
+last0 = "CR10"
+last1 = "CR11"
+last2 = "CR12"
+last3 = "CR13"
+tail = "CR14"
+penultimate = "CR15"
 [cases.default]
