@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
