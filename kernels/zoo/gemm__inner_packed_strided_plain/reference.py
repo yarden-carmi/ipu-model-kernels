@@ -52,13 +52,13 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 768], [196608, 768, 1], 0), _v(op0, [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     return {"out0": _out(op1, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
+def old_fold(module, **params):
     """Fold batch normalization and pack scalar coefficients by channel."""
     n, k = params["s0_n"], params["s0_k"]
     if hasattr(module, "op1_running_var"):
@@ -123,7 +123,6 @@ def fold(module, **params):
     return {"w": torch.cat((pad(hi_bias.reshape(n, 1, 1), (0, 127)),
                             pad(low[:, None], (0, 128 - low.shape[-1])),
                             torch.cat(high_chunks)), dim=1).reshape(-1, 128)}
-
 
 def fold(module, **params):
     n, k = params["s0_n"], params["s0_k"]
