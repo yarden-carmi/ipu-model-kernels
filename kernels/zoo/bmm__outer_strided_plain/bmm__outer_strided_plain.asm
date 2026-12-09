@@ -6,13 +6,13 @@ row:
     SET LR10 CR0 ;;
 tile:
     SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 LR2 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
     BEQ LR12 CR0 store ;;
 reduce:
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 LR2 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.arows }} ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; BGT.S LR12 CR1 reduce ;;
 store:
     INC LR10 1 ;;
@@ -21,7 +21,7 @@ store:
     INC LR4 1 ; INC LR8 1 ; INC.MODP2 LR2 CR1 7 ;;
     BEQ LR2 CR0 row_wrap ;;
 row_check:
-    BLT.S LR8 {{ cr.m }} row ;;
+    BLT.S LR8 {{ cr.n }} row ;;
     INC LR5 1 ;;
     BEQ LR5 {{ cr.b }} done ;;
     ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR15 ; INC LR6 1 ;;
