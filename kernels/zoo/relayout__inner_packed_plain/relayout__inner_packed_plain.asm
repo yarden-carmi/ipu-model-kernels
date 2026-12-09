@@ -1,38 +1,30 @@
-{% macro copy(ds) %}MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
-{% macro copies(n, bound, ds, label) %}
-{% if n <= 32 %}
-{% for i in range(n) %}
-    {{ copy(ds) }} ;;
-{% endfor %}
-{% else %}
-    SET LR5 CR0 ;;
-{{ label }}:
-    {{ copy(ds) }} ; INC LR5 1 ; BLT.S LR5 {{ bound }} {{ label }} ;;
+{% macro pixels(start, tag) %}
+    SET LR3 CR0 ; SET LR6 CR0 ;;
+    INC LR3 {{ start }} ;;
+pixel_{{ tag }}:
+    SET LR4 LR2 ; SET LR5 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{% if in0_d1 > 1 %}
+    DEC LR5 1 ;;
+channel_{{ tag }}:
+    MULT.EE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; ADD LR4 LR4 {{ cr.stride }} ; BLT.S LR5 {{ cr.channels_minus_two }} channel_{{ tag }} ;;
 {% endif %}
+    MULT.EE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR6 1 ;;
+    INC LR3 1 ; BLT.S LR6 {{ cr.width }} pixel_{{ tag }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-{% if in0_d2 % 2 == 0 and in0_d3 * 2 % 128 == 0 %}
-    DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-flat:
-    {{ copy(cr.active) }} ; BLT.S LR2 {{ cr.last }} flat ;;
-{% else %}
-    {% if in0_d0 * in0_d1 > 1 %}SET LR4 CR0 ; {% endif %}DEC LR1 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-plane:
-{% if groups > 1 %}
-    SET LR3 CR0 ;;
-group:
-    {{ copies(group_rows - 1, cr.full_count_last, cr.active, 'regular_full') }}
-    {{ copy(cr.regular_mask) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.group_last }} group ;;
+    SET LR7 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR9 {{ in0_d1 - 1 }} ; DEC LR1 1 ;;
+batch:
+{% if in0_d2 // 2 %}
+    SET LR7 CR0 ;;
+pair:
+    {{ pixels(0, 'even') }}
+    {{ pixels(in0_d3, 'odd') }}
+    INC LR2 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.pairs_last }} pair ;;
 {% endif %}
-    {{ copies(final_count - 1, cr.final_count_last, cr.active, 'final_full') }}
-{% if group_rows == final_count and in0_d0 * in0_d1 > 1 %}
-    {{ copy(cr.final_mask) }} ; INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
-{% else %}
-    {{ copy(cr.final_mask) }} ;;
-    {{ copies(group_rows - final_count, cr.padding_last, 'CR0', 'final_padding') }}
-{% if in0_d0 * in0_d1 > 1 %}
-    INC LR4 1 ; BLT.S LR4 {{ cr.plane_last }} plane ;;
+{% if in0_d2 % 2 %}
+    {{ pixels(0, 'last') }}
+    INC LR2 1 ;;
 {% endif %}
-{% endif %}
-{% endif %}
+    ADD LR2 LR2 {{ cr.batch_skip }} ; INC LR8 1 ; BLT.S LR8 {{ cr.batch_last }} batch ;;
     HALT ;;
