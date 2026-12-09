@@ -57,18 +57,19 @@ max = 16384
 default = 384
 
 [derived]
-output_rows = "(out0_d1 + 127) // 128"
+output_rows = "(out0_d1 + 63) // 64"
 active_rows = "out0_d0 * out0_d2 * output_rows"
 penultimate = "active_rows - 2"
 row_end = "output_rows - 2"
 batch_end = "out0_d0 * out0_d2"
 packed_mask = "ds(128)"
-tail = "ds(((out0_d1 - 1) % 128) + 1)"
+tail = "ds(((out0_d1 - 1) % 64) + 1)"
 outer_rows = "out0_d0 * out0_d2 - 1"
 outer_penultimate = "out0_d0 * out0_d2 - 2"
 input_blocks = "(in0_d2 + 127) // 128"
 input_batch = "in0_d1 * input_blocks"
 scalar = "ds(1)"
+full = "ds(64)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "input_blocks", "128"]
@@ -93,5 +94,6 @@ scalar = "CR11"
 out0_d0 = "CR12"
 out0_d1 = "CR13"
 out0_d2 = "CR14"
+full = "CR15"
 
 [cases.default]

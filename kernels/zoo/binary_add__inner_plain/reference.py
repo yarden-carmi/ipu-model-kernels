@@ -60,5 +60,6 @@ def fold(module, **params):
     shape = tuple(params[f"out0_d{i}"] for i in range(3))
     value = module.op0_const0.expand(shape).contiguous()
     value = value.permute(0, 2, 1).contiguous()
-    value = F.pad(value, (0, (-shape[1]) % 128))
-    return {"in1": value.reshape(shape[0], shape[2], -1, 128)}
+    value = F.pad(value, (0, (-shape[1]) % 64))
+    value = value.reshape(shape[0], shape[2], -1, 64)
+    return {"in1": F.pad(value, (0, 64))}
