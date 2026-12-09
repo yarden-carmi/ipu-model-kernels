@@ -49,71 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 144, 32, 32])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.detach().double().reshape(n, k)
-        bias = module.bias.detach().double().reshape(n) if params["bias"] else weight.new_zeros(n)
-    values = torch.cat((bias[:, None].expand(-1, 128), torch.nn.functional.pad(weight, (0, (-k) % 128))), dim=1).reshape(n, -1, 128)
-    exponent = torch.frexp(values.abs().amax(dim=-1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(values), exponent - 4)
-    coarse = torch.round(values / step) * step
-    return {"w": torch.stack((coarse, values - coarse), dim=2).reshape(-1, 128).contiguous().float()}
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    rows = rows.reshape(-1, 128).double()
-    if not params["bias"]:
-        if k <= 128:
-            rows = rows / 128
-            tail = n % 128
-            if n > 128 and 0 < tail <= min(k, 64) and (n + 127) // 128 <= 32:
-                # The short tile reduces over taps, one output channel per row.
-                dots = torch.nn.functional.pad(weight[-tail:].double() / 128, (0, 128 - k))
-                start = (n // 128) * (k + 1)
-                rows = torch.cat((rows[:start], dots), dim=0)
-        return {"direct": torch.nn.functional.pad(rows.float(), (0, 0, 0, 1))}
-    exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
-    coarse = torch.round(rows / step) * step
-    planes = torch.stack((coarse, rows - coarse), dim=1)
-    if n <= 64:
-        pn = (n + 15) // 16 * 16
-        packed_bias = torch.zeros_like(planes[0, 0])
-        packed_bias[:n] = planes[0, 0, :n]
-        packed_bias[pn:pn + n] = planes[0, 1, :n]
-        taps = torch.nn.functional.pad(planes[1:, :, :n], (0, pn - n, 0, 0, 0, k % 2))
-        taps = taps.reshape(-1, 2, 2, pn).transpose(1, 2).reshape(-1, 2 * pn)
-        if k in (144, 240):
-            split = k // 2
-            raw = torch.nn.functional.pad(rows[1 + split:, :n], (0, pn - n))
-            raw = raw.reshape(-1, 2 * pn)
-            taps = torch.cat((taps[:split], raw, taps.new_zeros((split // 2, 2 * pn))))
-        planes = torch.cat((packed_bias[None], torch.nn.functional.pad(taps, (0, 128 - 2 * pn))))
-    else:
-        tail = n % 128
-        if n > 128 and 0 < tail <= 64 and k % 2 == 0:
-            split = (n // 128) * (k + 1)
-            last = planes[split:, :, :tail].reshape(k + 1, 2 * tail)
-            planes = torch.cat((planes[:split].reshape(-1, 128), torch.nn.functional.pad(last, (0, 128 - 2 * tail))))
-        else:
-            planes = planes.reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
+    n, k = params["s0_n"], params["s0_k"]
+    weight = module.weight.reshape(n, k)
+    bias = getattr(module, "bias", None)
+    if not params["s0_bias"] or bias is None:
+        bias = weight.new_zeros(n)
+    values = torch.cat((bias.reshape(n, 1), weight), dim=1)
+    values = torch.nn.functional.pad(values, (0, 0, 0, (-n) % 128))
+    return {"w": values.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
