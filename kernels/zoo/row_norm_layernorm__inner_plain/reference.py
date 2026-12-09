@@ -49,14 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), [512], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 512])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    import math
     channels = params["channels"]
+    variance_scale = channels if channels in (384, 768) else 1
     def split(tensor, rounds=2):
         residual = tensor.reshape(-1, 128)
         parts = []
@@ -69,7 +71,6 @@ def fold(module, **params):
         return torch.cat([*parts, residual])
     def affine(tensor):
         return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    variance_scale = channels if channels == 384 else 1
-    return {"gamma": affine(module.weight * variance_scale**0.5), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128)))}
+    masks = torch.eye(8).repeat_interleave(16, dim=1)
+    return {"gamma": torch.cat((affine(module.weight * math.sqrt(variance_scale)), split(torch.full((128,), 1 / channels)))), "beta": affine(module.bias),
+            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
