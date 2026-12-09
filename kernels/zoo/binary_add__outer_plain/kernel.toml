@@ -5,16 +5,16 @@ formats = ["e2"]
 broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 768000 }
-in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 512 }
-in1_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 512 }
-out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 1500 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 512 }
+numel = { type = "int", min = 98304, max = 98304, default = 98304 }
+in0_d0 = { type = "int", min = 1, max = 1, default = 1 }
+in0_d1 = { type = "int", min = 256, max = 256, default = 256 }
+in0_d2 = { type = "int", min = 384, max = 384, default = 384 }
+in1_d0 = { type = "int", min = 1, max = 1, default = 1 }
+in1_d1 = { type = "int", min = 256, max = 256, default = 256 }
+in1_d2 = { type = "int", min = 384, max = 384, default = 384 }
+out0_d0 = { type = "int", min = 1, max = 1, default = 1 }
+out0_d1 = { type = "int", min = 256, max = 256, default = 256 }
+out0_d2 = { type = "int", min = 384, max = 384, default = 384 }
 [derived]
 width = "in0_d2"
 rows = "in0_d1"
@@ -29,7 +29,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
