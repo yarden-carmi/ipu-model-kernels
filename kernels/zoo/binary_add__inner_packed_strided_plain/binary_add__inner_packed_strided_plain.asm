@@ -1,13 +1,13 @@
 {# Add the aligned second operand only after filling the output accumulator. #}
-{% macro add_row(mask, check=false) %}
+{% macro add_row(mask, check=false, rewind=false) %}
     LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR11 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 {% if check %}; BGE.S LR3 {{ cr.out0_d2 }} next_line{% endif %} ;;
+    INC LR2 1 {% if rewind %}; SUB LR11 LR11 LR13{% endif %} {% if check %}; BGE.S LR3 {{ cr.out0_d2 }} next_line{% endif %} ;;
 {% endmacro %}
 
 {% if out0_d0 * out0_d1 * out0_d2 <= in0_d1 * in0_d2 and step_lane and step_rows < 32768 %}
-    SET LR7 CR0 ;;
-    INC LR7 127 ;;
+    SET LR7 CR1 ;;
+    INC LR7 126 ;;
 {% for i in range(24) %}
     ADD LR7 LR7 LR7 ;;
 {% endfor %}
@@ -48,8 +48,7 @@ fast_check:
     BGE.S LR3 {{ cr.out0_d2 }} next_line ;;
 {% endif %}
     LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR11 LR11 LR13 ; ADD LR9 LR9 LR14 ; BLT.S LR9 LR6 gather_compute ;;
-    ADD LR9 LR9 LR8 ; INC LR1 1 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
+    ADD LR9 LR9 LR8 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR0 LR0 gather_compute ;;
 {% else %}
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR3 1 ; ADD LR6 LR6 {{ cr.source_step }} ;;
     ADD LR11 LR11 LR13 ;;
