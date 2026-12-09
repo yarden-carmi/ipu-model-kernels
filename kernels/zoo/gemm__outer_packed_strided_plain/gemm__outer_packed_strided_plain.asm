@@ -1,0 +1,40 @@
+{% macro mac(prefetch, branch='') %}
+ MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if prefetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }}{% endif %}{{ branch }} ;;
+{% endmacro %}
+{% macro chunk(count, label) %}
+ LD.MULT R0 LR4 {{ cr.w }} ; SET LR3 {{ cr.minusone }} ; INC LR4 1 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
+{% if count == 128 %}
+{% for i in range(31) %}
+ {{ mac(true) }}
+{% endfor %}
+{{ label }}_lane:
+ {{ mac(true, ' ; BLT.S LR3 ' ~ cr.lanes ~ ' ' ~ label ~ '_lane') }}
+ {{ mac(false, ' ; DEC LR7 1 ; BNE LR7 CR1 chunk') }}
+{% elif count > 1 %}
+{{ label }}_lane:
+ {{ mac(true, ' ; BLT.S LR3 ' ~ cr.lasttail ~ ' ' ~ label ~ '_lane') }}
+ {{ mac(false) }}
+{% else %}
+ {{ mac(false) }}
+{% endif %}
+{% endmacro %}
+ SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ;;
+ SET LR10 {{ cr.channels }} ;;
+channel:
+ SET LR8 CR0 ; SET LR9 {{ cr.width }} ;;
+tile:
+ SUB LR2 LR8 {{ cr.width }} ; SET LR4 LR6 ;;
+ LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+ MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR7 LR15 ;;
+{% if k >= 128 %}
+chunk:
+ {{ chunk(128, 'full') }}
+{% endif %}
+{% if k % 128 %}
+ {{ chunk(k % 128, 'partial') }}
+{% endif %}
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+ INC LR8 1 ; DEC LR9 1 ; BNE LR9 CR1 tile ;;
+ SET LR6 LR4 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
+ HALT ;;
