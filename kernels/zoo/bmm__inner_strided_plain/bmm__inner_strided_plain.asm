@@ -10,6 +10,10 @@ tile:
     SET LR0 LR15 ;;
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    SET LR12 CR0 ;;
+    INC LR12 64 ;;
+    BEQ {{ cr.k }} LR12 fast_setup ;;
+    SET LR12 {{ cr.k }} ;;
     MULT.RC.VE LR2 LR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
     INC LR0 1 ;;
     B reduce_check ;;
@@ -23,22 +27,20 @@ load_a:
     INC LR0 1 ;;
 reduce_check:
     BNE LR12 CR0 reduce ;;
+    B store_check ;;
+fast_setup:
+    DEC LR12 2 ; DEC LR0 1 ;;
+    MULT.RC.VE LR2 LR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; ADD LR9 LR9 {{ cr.tiles }} ; INC.MODP2 LR0 CR1 7 ;;
+fast_reduce:
+    MULT.RC.VE LR2 LR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; ADD LR9 LR9 {{ cr.tiles }} ; INC.MODP2 LR0 CR1 7 ; DEC LR12 1 ; BLT.S CR1 LR12 fast_reduce ;;
+    MULT.RC.VE LR2 LR0 0 LR14 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.tiles }} ; INC.MODP2 LR0 CR1 7 ;;
+store_check:
     INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full_store ;;
-    BEQ LR2 CR0 last_low ;;
-    B last_store ;;
-last_low:
-    SET LR11 {{ cr.halves }} ;;
-    DEC LR11 1 ; ADD LR0 LR10 LR10 ;;
-    DEC LR0 2 ;;
-    BEQ LR0 LR11 last_store ;;
+    BEQ LR10 {{ cr.tiles }} last_store ;;
 full_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     INC LR4 1 ;;
-    BEQ LR2 CR0 high_half ;;
     SET LR2 CR0 ; B tile ;;
-high_half:
-    INC LR2 64 ; DEC LR10 1 ; B tile ;;
 last_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     INC LR4 1 ;;
