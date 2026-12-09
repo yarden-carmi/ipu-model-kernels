@@ -11,7 +11,7 @@
                  8 if in0_d2 % 8 == 0 and stride % 8 == 0 else
                  4 if in0_d2 % 4 == 0 and stride % 4 == 0 else 1 %}
 {% set phases = in0_d2 // group %}
-{% set periodic = phases <= 128 and out0_d0 * out0_d1 <= 32767 %}
+{% set periodic = in0_d2 <= 256 and phases <= 128 and out0_d0 * out0_d1 <= 32767 %}
 {% macro advance(reg, delta) %}
 {% if delta > 0 %} INC {{ reg }} {{ delta }} ;
 {% elif delta < 0 %} DEC {{ reg }} {{ -delta }} ;
@@ -68,18 +68,18 @@ sized:
     {% set dr = ((out0_d0 * out0_d1 + col) // in0_d2) * ((in0_d2 + 127) // 128) + next // 128 - col // 128 %}
 enter_{{ p }}:
     {% if col >= 128 %}
-    INC LR6 1 ; DEC LR7 128 ;;
+    INC LR6 {{ col // 128 }} ; DEC LR7 {{ (col // 128) * 128 }} ;;
     {% endif %}
     LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR9 LR7 ;;
 phase_{{ p }}:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; {{ advance('LR6', dr) }} {{ advance('LR7', next % 128 - col % 128) }} INC LR2 1 ; BEQ LR2 LR10 {{ 'exit_high' if next >= 128 else 'exit_segment' }} ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; {{ advance('LR6', dr) }} {{ advance('LR7', next % 128 - col % 128) }} INC LR2 1 ; BEQ LR2 LR10 {{ 'exit_' ~ (next // 128) if next >= 128 else 'exit_segment' }} ;;
     MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR11 1 ; SET LR9 LR7 ; B phase_{{ next // group }} ;;
 {% endfor %}
 {% endfor %}
-{% if in0_d2 > 128 %}
-exit_high:
-    DEC LR6 1 ; INC LR7 128 ;;
-{% endif %}
+{% for chunk in range(1, (in0_d2 + 127) // 128) %}
+exit_{{ chunk }}:
+    DEC LR6 {{ chunk }} ; INC LR7 {{ chunk * 128 }} ; B exit_segment ;;
+{% endfor %}
 exit_segment:
     MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; INC LR11 1 ;;
     INC LR2 1 ;;
@@ -97,9 +97,17 @@ gather:
 locate:
 {% if in0_d2 > 128 %}
     SET LR9 LR7 ; SET LR10 LR6 ;;
+{% if (in0_d2 + 127) // 128 <= 32 %}
+{% for i in range((in0_d2 + 127) // 128 - 1) %}
+    BLT.S LR9 LR13 locate_done ;;
+    INC LR10 1 ; DEC LR9 128 ;;
+{% endfor %}
+locate_done:
+{% else %}
 locate_chunk:
     BGE.S LR9 LR13 locate_chunk ; INC LR10 1 ; DEC LR9 128 ;;
     DEC LR10 1 ; INC LR9 128 ;;
+{% endif %}
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
 {% else %}
     LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR9 LR7 ;;
