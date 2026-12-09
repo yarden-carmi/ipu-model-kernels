@@ -7,8 +7,9 @@ choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 1
-max = 1024
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [params.rows]
 type = "int"
@@ -23,8 +24,8 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
-default = 1
+max = 4
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
@@ -32,13 +33,14 @@ max = 4096
 default = 64
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 4
 default = 4
 [params.out0_d1]
 type = "int"
@@ -47,8 +49,9 @@ max = 4096
 default = 64
 [params.out0_d2]
 type = "int"
-min = 1
-max = 4096
+min = 128
+max = 768
+multiple_of = 16
 default = 384
 [derived]
 K = "(channels + 127) // 128"
@@ -60,7 +63,7 @@ transpose_dst = "256 + 64 * 65536 + 65 * 16777216 + (256 + 16777216) * min(1, (r
 lanes_lo = "50462976"
 lanes_hi = "117835012"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 + 1023) // 1024) * 1024 * ((in0_d2 + 127) // 128)", 128]
+shape = ["(in0_d0 * in0_d1 * in0_d2 + 127) // 128", 128]
 [inputs.gamma]
 shape = ["2 * K", 128]
 [inputs.beta]
