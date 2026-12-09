@@ -77,7 +77,8 @@ def fold(module, **params):
         step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
         leading = torch.round(rows / step) * step
         return torch.cat((leading, rows - leading))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+    variance_scale = channels if channels == 384 and params.get("in0_d0") == 1 else 1
+    return {"gamma": affine(module.weight * variance_scale ** 0.5), "beta": affine(module.bias),
             "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128),
+            "epsilon": torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128),
                                     torch.full((128,), 0.5)))}
