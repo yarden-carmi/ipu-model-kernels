@@ -350,32 +350,30 @@ sum_done:
  tiled_pack:
  SET LR10 LR1 ;;
  {% for piece in range(2) %}
- {% if piece %}INC LR1 1 ; INC LR4 1 ;{% endif %} LD.MULT R0 LR1 {{ cr.tmp }} ;;
+ {% if piece %}INC LR1 1 ;{% endif %} LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {% for lane in range(16) %}
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD2 LRD8 0{% if lane < 15 or piece %} ; ADD LR1 LR1 LR12{% endif %}{% if lane %} ; ADDBI LRD8 1{% endif %}{% if lane < 15 %} ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
  {% endfor %}
-  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; ADDBI LRD8 -15 {% if not piece %}; SET LR1 LR10{% endif %} ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; ADDBI LRD8 -15 {% if not piece %}; SET LR1 LR10{% endif %} ;;
   {% if not piece %}
   LD.MULT R0 LR4 {{ cr.tmp }} ;;
   {{ scalar('SUB') }} ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
- {% endif %}
+  INC LR4 1 ;;
+  {% endif %}
  {% endfor %}
- DEC LR1 1 ; INC LR4 1 ; BLT.S LR4 LR7 tiled_pack ;;
- SET LR14 CR0 ;;
- {{ constant('LR1', 128) }}
+  DEC LR1 1 ; INC LR4 1 ; SET LR14 CR0 ; BLT.S LR4 LR7 tiled_pack ;;
+  {{ constant('LR1', 112) }}
  tiled_channel:
  SET LR4 CR0 ; SET LR10 LR14 ; SET LR11 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ;;
- MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.epsilon }} ;;
+  INC LR11 1 ; LD.MULT R0 LR11 {{ cr.epsilon }} ;;
  {% for block in range(height // 16) %}
   {% for piece in range(3) %}
- MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ;;
+   MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first and block == 0 %}.FIRST{% endif %}{% if loop.last and block == height // 16 - 1 %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13{% else %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0{% endif %} ;;
  {% endfor %}
  {% if not loop.last %}INC LR11 1 ; LD.MULT R0 LR11 {{ cr.epsilon }} ; DEC LR10 16 ;;{% endif %}
- {% endfor %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 {{ (rows+127)//128 }} ; INC LR14 16 ;;
- BNE LR14 LR1 tiled_channel ;;
- ADDBI LRD2 8 ; DEC LR15 1 ;;
+  {% endfor %}
+   INC LR13 {{ (rows+127)//128 }} ; INC LR14 16 ; BLT.S LR14 LR1 tiled_channel ;;
+  ADDBI LRD2 8 ; DEC LR15 1 ;;
  BLT.S CR0 LR15 tiled_group ;;
  INC LR5 2 ;;
  {% if rows > 128 %}
