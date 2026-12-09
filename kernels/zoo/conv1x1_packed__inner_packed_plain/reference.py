@@ -119,11 +119,16 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op0, [1, 768, 16, 16])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
     w = module.weight
     ci, co, kh, kw = w.shape
     p = w.permute(1, 2, 3, 0).reshape(-1, ci)
-    rows = w.new_zeros((p.shape[0], 2, 128))
-    rows[:, 0, :ci] = p
-    rows[:, 1, :] = module.bias.repeat_interleave(kh * kw)[:, None]
+    blocks = (p.shape[0] + 127) // 128
+    rows = w.new_zeros((blocks, ci + 1, 128))
+    bias = module.bias.repeat_interleave(kh * kw)
+    for block in range(blocks):
+        n = min(128, p.shape[0] - block * 128)
+        rows[block, 0, :n] = bias[block * 128:block * 128 + n]
+        rows[block, 1:, :n] = p[block * 128:block * 128 + n].T
     return {"weights": rows.reshape(-1, 128)}
