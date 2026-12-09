@@ -1,54 +1,52 @@
-{% macro pixel_segment(slot, seg, start, count, tag) %}
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
-    {% if start %}ADDBI LRD4 {{ start }} ;;{% endif %}
-    SET LR3 CR0 ;;
-    INC LR3 {{ count - 1 }} ;;
-pixel_{{ tag }}_{{ slot }}_{{ seg }}:
-    SET LR2 LR11 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    {% if seg %}INC LR2 {{ seg }} ;;{% endif %}
-    {% for chunk in range((in0_d1 + 127) // 128) %}
-    {% set n = [128, in0_d1 - chunk * 128]|min %}
-    SET LR8 CR0 ; SET LR14 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ;;
-    {% if n > 2 %}INC LR14 {{ n - 3 }} ;;{% endif %}
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    {% if n > 1 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADD LR2 LR2 {{ cr.stride_new }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    {% if n > 2 %}
-channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 1 ; ADD LR2 LR2 {{ cr.stride_new }} ; INC LR8 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR8 LR14 channel_{{ tag }}_{{ slot }}_{{ seg }}_{{ chunk }} ;;
-    {% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 1 ; ADD LR2 LR2 {{ cr.stride_new }} ;;
-    {% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ACTIVATE.QUANTIZE identity {{ cr.tail_channels if loop.last else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR2 LR2 {{ cr.stride_new }} ;;
-    {% endif %}
-    {% if n > 1 %}
-    ACTIVATE.QUANTIZE identity {{ cr.tail_channels if loop.last else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    {% endif %}
-    INC LR1 1 ;;
-    {% endfor %}
-    ADDBI LRD4 1 ; INC LR15 1 ; BLT.S LR15 LR3 pixel_{{ tag }}_{{ slot }}_{{ seg }} ;;
-{% endmacro %}
-{% macro group(n, tag) %}
-{% for slot in range(n) %}
-{% set first = slot * in0_d3 %}
-{% set last = first + in0_d3 %}
-{% for seg in range(first // 128, (last + 127) // 128) %}
-{% set lo = [first, seg * 128]|max %}
-{% set hi = [last, (seg + 1) * 128]|min %}
-{{ pixel_segment(slot, seg, lo - seg * 128, hi - lo, tag) }}
+{# Each tile covers 18 height positions, aligned to both packing factors. #}
+{% macro tile(n, tag) %}
+{% set w = in0_d3 %}
+{% set run = ((w * 9 + 511) // 512) * 512 %}
+{% for pair in range((n + 1) // 2) %}
+{% set count = [2, n - pair * 2]|min %}
+{% for outrow in range((w * 2 + 127) // 128) %}
+{% for slot in range(count) %}
+{% set h = pair * 2 + slot %}
+{% set src = (h // 9) * run + (h % 9) * w %}
+{% set lo = [slot * w, outrow * 128]|max %}
+{% set hi = [(slot + 1) * w, (outrow + 1) * 128]|min %}
+{% if hi > lo %}
+{% set a = src + lo - slot * w %}
+{% set b = src + hi - slot * w %}
+{% for sr in range(a // 128, (b + 127) // 128) %}
+{% set x = [a, sr * 128]|max %}
+{% set y = [b, (sr + 1) * 128]|min %}
+{% set dest = lo - outrow * 128 + x - a %}
+    SET LR3 LR2 ; SET LR4 {{ cr.idxlo }} ; SET LR5 {{ cr.idxhi }} ;;
+    SET LR6 {{ cr.idxlo }} ; SET LR7 {{ cr.idxhi }} ;;
+    {% if sr %}INC LR3 {{ sr }} ;;{% endif %}
+    {% if x % 128 %}ADDBI LRD4 {{ x % 128 }} ;;{% endif %}
+    {% if dest %}ADDBI LRD6 {{ dest }} ;;{% endif %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+{% for k in range((y - x + 7) // 8) %}
+    {% set cnt = [8, y - x - k * 8]|min %}
+    {% if k == 0 and cnt < 8 %}ADDBI LRD4 {{ cnt - 8 }} ; ADDBI LRD6 {{ cnt - 8 }} ;;{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8 - cnt }} {% if k %}; ADDBI LRD4 {{ cnt }} ; ADDBI LRD6 {{ cnt }}{% endif %} ;;
 {% endfor %}
 {% endfor %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR11 CR0 ;;
-    SET LR12 CR0 ;;
-batch:
-{% if in0_d2 > 4 %}
-    SET LR13 CR0 ;;
-groups:
-    {{ group(4, 'normal') }}
-    ADD LR11 LR11 {{ cr.group_rows_new }} ; INC LR13 1 ; BLT.S LR13 {{ cr.group_last_new }} groups ;;
 {% endif %}
-    {{ group((in0_d2 - 1) % 4 + 1, 'final') }}
-    ADD LR11 LR11 {{ cr.batch_skip_new }} ; INC LR12 1 ; BLT.S LR12 {{ cr.batch_last_new }} batch ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.pair_tail if count == 2 and outrow == (w * 2 - 1) // 128 else cr.single_tail if count == 1 and outrow == (w - 1) // 128 else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ; DEC LR1 1 ;;
+plane:
+    SET LR2 LR11 ;;
+{% if in0_d2 >= 18 %}
+    SET LR12 CR0 ;;
+tile_loop:
+    {{ tile(18, 'full') }}
+    ADD LR2 LR2 {{ cr.tile_step }} ; INC LR12 1 ; BLT.S LR12 {{ cr.tile_limit }} tile_loop ;;
+{% endif %}
+{% if in0_d2 % 18 %}
+    {{ tile(in0_d2 % 18, 'tail') }}
+{% endif %}
+    ADD LR11 LR11 {{ cr.plane_step }} ; INC LR10 1 ; BLT.S LR10 {{ cr.plane_limit }} plane ;;
     HALT ;;
