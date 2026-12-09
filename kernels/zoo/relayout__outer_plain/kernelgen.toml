@@ -1,19 +1,19 @@
 chain = ["relayout"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read the consumer layout directly to avoid the channel/spatial transpose."
+notes = "Read the consumer layout directly to avoid a transpose."
 
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [2, 0]
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [2, 0]
 
 [prefer.in0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [2, 0]
