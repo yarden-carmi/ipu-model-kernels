@@ -1,6 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Reading in the output layout avoids a lane transpose and lets each row be processed directly."
 
 [layout.in0]
 lanes = 2
