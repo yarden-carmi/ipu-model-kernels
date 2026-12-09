@@ -67,10 +67,10 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", "ceil(in0_d3 * 2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 32)", "ceil(in0_d3 * 32 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 32)", "ceil(out0_d3 * 32 / 128) * 128"]
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
@@ -80,7 +80,7 @@ last_row = "rows - 1"
 penultimate = "rows - 2"
 last = "(in0_d3 - 1) % 128 + 1"
 full_lanes = "0"
-ds_pair = "ds(last) + ds(128) * 65536"
+ds_pair = "ds(0) + ds(128) * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
@@ -98,25 +98,35 @@ packed = "1 - min(1, in0_d3 // 65)"
 packed_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 2) - 1"
 height = "in0_d2"
 width = "in0_d3"
+total_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d3 * 32 / 128)"
+group_rows = "ceil(in0_d3 * 32 / 128) - 1"
+groups32 = "in0_d0 * in0_d1 * ceil(in0_d2 / 32)"
+groups_per_plane = "ceil(in0_d2 / 32)"
+full_valid = "in0_d3 * 32"
+final_valid = "((in0_d2 - 1) % 32 + 1) * in0_d3"
+full_complete = "full_valid // 128"
+final_complete = "final_valid // 128"
+full_ds = "ds(full_valid % 128)"
+final_ds = "ds(final_valid % 128)"
+zero_ds = "ds(0)"
+identity = "1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-n_last = "CR6"
-c_last = "CR7"
+group_rows = "CR6"
+groups32 = "CR7"
 ds_pair = "CR8"
 fp_base = "CR9"
 fp_top = "CR10"
 nx_scale = "CR11"
-plane_last = "CR12"
-batch = "CR13"
-chunks = "CR14"
-chunks_last = "CR15"
-packed = "LR15"
-packed_rows = "LR14"
-height = "LR13"
-width = "LR12"
+full_complete = "CR12"
+final_complete = "CR13"
+full_ds = "CR14"
+final_ds = "CR15"
+groups_per_plane = "LR15"
+identity = "LR14"
 
 [cases.default]
