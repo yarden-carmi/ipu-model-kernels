@@ -12,7 +12,7 @@
     INC LR4 3 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
     SET LR1 CR0 ;;
-    INC LR1 16 ;;
+    INC LR1 32 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
 {% endif %}
 batch:
@@ -49,7 +49,7 @@ dot_{{ c }}:
 {% else %}
 {% if n >= 96 %}
     SET LR1 CR0 ;;
-    INC LR1 17 ;;
+    INC LR1 33 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
 {% endif %}
     LD.MULT R0 LR13 {{ cr.b }} ;;
@@ -60,20 +60,20 @@ dot_{{ c }}:
     LD.MULT R0 LR4 {{ cr.b }} ;;
     SET LR1 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.b }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
-{% for i in range(15) %}
+{% for i in range(31) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
 {% endfor %}
     SET LR1 CR0 ;;
-    INC LR1 16 ;;
+    INC LR1 32 ;;
     LD.MULT R0 LR1 {{ cr.guard }} ;;
     SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;
-{% for i in range(16) %}
+{% for i in range(32) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 {% endif %} ;;
     {% if not loop.last %}LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;{% endif %}
 {% endfor %}
     SET LR1 CR0 ; SET LR4 LR13 ;;
-    INC LR1 18 ; INC LR4 6 ;;
+    INC LR1 34 ; INC LR4 6 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
     DEC LR1 1 ;;
     LD.MULT R0 LR1 {{ cr.guard }} ;;
