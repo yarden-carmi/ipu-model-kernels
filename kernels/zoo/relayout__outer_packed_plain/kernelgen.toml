@@ -4,14 +4,14 @@ chain_out = ["out0"]
 notes = "Read the reader's packed layout directly, avoiding a transpose."
 
 [layout.in0]
-lanes = 0
-rows = [2, 1]
-pack = 16
+lanes = 1
+rows = [0, 2]
+pack = 4
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = 16
+lanes = 1
+rows = [0, 2]
+pack = 4
