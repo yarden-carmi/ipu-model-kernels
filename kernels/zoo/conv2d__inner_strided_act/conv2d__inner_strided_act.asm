@@ -179,10 +179,10 @@
  LD.MULT.CYCLIC LR0 {{ cr.masks }} LR12 ;;
  patch_{{ ky+1 }}:
  {% endif %}
-  {% for kx in [-1,0,1] %}
-  {% set delta = kx + (1 if padding == 0 else 0) + (ky * in0_d3 if pack > 1 else 0) %}
+ {% for kx in [-1,0,1] %}
+ {% set delta = kx + (1 if padding == 0 else 0) + (ky * in0_d3 if pack > 1 else 0) %}
  {{ sample(delta) }}
-  {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and (kx != -1 if padding == 0 else kx != 0))) %}
+ {% if not dense and ((pack > 1 and ky != 0) or (chunks == 2 and (kx != -1 if padding == 0 else kx != 0))) %}
  {{ sample(delta + (ky * (128 - pack * in0_d3) if pack > 1 else 0)) }}
  {% endif %}
  {% endfor %}
@@ -196,11 +196,11 @@
   INC LR5 1 ; DEC LR7 1 ; DEC LR14 1 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
  INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 ;;
  {% for tap in range(n) %}
-   {% set skip = (tag == 'tail' and tap in [2, 4, 7, 9, 12]) if padding == 0 else ((tag == 'full' and tap in [1, 6, 11]) or (tag == 'tail' and tap in [4, 9])) %}
-   {% set nextskip = (tag == 'tail' and tap+1 in [2, 4, 7, 9, 12]) if padding == 0 else ((tag == 'full' and tap+1 in [1,6,11]) or (tag == 'tail' and tap+1 in [4,9])) %}
-   {% set single = false %}
+  {% set skip = (tag == 'tail' and tap in [2, 4, 7, 9, 12]) if padding == 0 else ((tag == 'full' and tap in [1, 6, 11]) or (tag == 'tail' and tap in [4, 9])) %}
+  {% set nextskip = (tag == 'tail' and tap+1 in [2, 4, 7, 9, 12]) if padding == 0 else ((tag == 'full' and tap+1 in [1,6,11]) or (tag == 'tail' and tap+1 in [4,9])) %}
+  {% set single = false %}
   {% if not skip %}
-  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 {{ 2 if padding != 0 and single and ((tag == 'full' and tap+1 in [1,6,11]) or (tag == 'tail' and tap+1 in [4,9])) else 1 }} {% if single %}; INC LR14 {{ 2 if (tag == 'full' and tap+1 in [1,6,11]) or (tag == 'tail' and tap+1 in [4,9]) else 1 }} {% if not loop.last %}; INC LR4 {{ 2 if (tag == 'full' and tap+1 in [1,6,11]) or (tag == 'tail' and tap+1 in [4,9]) else 1 }} ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 {% elif store_ds %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ store_ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BLT.S LR5 {{ cr.weight_rows }} channel_{{ tag }}{% endif %}{% endif %} ;;
+  MULT.RC.VE LR11 LR7 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 {{ 2 if single and nextskip else 1 }} {% if single %}; INC LR14 {{ 2 if nextskip else 1 }} {% if not loop.last %}; INC LR4 {{ 2 if nextskip else 1 }} ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 {% elif store_ds %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ store_ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BLT.S LR5 {{ cr.weight_rows }} channel_{{ tag }}{% endif %}{% endif %} ;;
   {% if not single %}
   MULT.RC.VE LR11 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR14 {{ 2 if nextskip else 1 }} {% if not loop.last %}; INC LR4 {{ 2 if nextskip else 1 }} ; LD.MULT.CYCLIC LR4 {{ cr.patches }} LR11 {% if nextskip %}; INC LR7 1{% endif %}{% elif store_ds %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ store_ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; BLT.S LR5 {{ cr.weight_rows }} channel_{{ tag }}{% endif %} ;;
   {% endif %}
@@ -334,6 +334,6 @@
  {% if chunks == 2 %}BEQ LR13 CR1 row_ready ;;{% endif %}
  {% for n in range(0, (cout-1)*chunks, 255) %}INC LR3 {{ [255, (cout-1)*chunks-n]|min }} ;;{% endfor %}
  {% if chunks == 2 %}row_ready:{% endif %}
-  BLT.S LR5 {{ cr.panels if padding == 0 else cr.tiles }} tile ;;
+ BLT.S LR5 {{ cr.panels if padding == 0 else cr.tiles }} tile ;;
  HALT ;;
 {% endif %}
