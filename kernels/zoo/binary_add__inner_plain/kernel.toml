@@ -1,16 +1,10 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +18,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 12288
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,12 +28,37 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.in1_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -49,46 +68,38 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
-
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
 [derived]
-output_rows = "out0_d2 * ((out0_d1 + 63) // 64) * ((64 * out0_d0 + 64 + 127) // 128)"
-active_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
-pad_rows = "output_rows - ((out0_d1 * out0_d2 + 127) // 128)"
-rows = "out0_d0 * ((out0_d2 + 1) // 2)"
-penultimate = "active_rows - 2"
-active = "ds(min(out0_d1, 128))"
-tail = "ds(((out0_d2 - 1) % 128) + 1)"
-packed_mask = "ds(64)"
-group_tail = "ds(((out0_d1 - 1) % 64) + 1)"
-row_mask = "ds(128)"
-full_chunks = "(out0_d1 - 1) // 128 - 1"
-last_row = "rows - 1"
-plane_active_last = "((out0_d1 * out0_d2 + 127) // 128) - 1"
-plane_active_penultimate = "((out0_d1 * out0_d2 + 127) // 128) - 2"
-chunk_penultimate = "((out0_d2 + 127) // 128) - 2"
-logical_penultimate = "out0_d0 * out0_d1 - 1"
-plane_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-plane_last = "((out0_d1 + 255) // 256) * out0_d2 * 2 - 1"
-plane_count_last = "out0_d0 - 1"
-zero_mask = "ds(0)"
-width_rows = "(out0_d2 + 127) // 128"
-outer_rows = "out0_d0 * out0_d1"
-
+rows = "out0_d0 * out0_d1 * out0_d2"
+limit = "rows - 1"
+width = "0"
+penultimate = "rows - 2"
+tail = "ds(128)"
+full = "ds(128)"
+groups = "(out0_d2 + 3) // 4 - 1"
+channels = "out0_d0 * out0_d1"
+last0 = "ds(out0_d3)"
+last1 = "ds((((out0_d2 - 1) % 4 + 1) * out0_d3 - 1) % 128 + 1)"
+last2 = "ds(0)"
+last3 = "ds(128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", "128"]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["output_rows", "128"]
+shape = ["in1_d0 * in1_d1 * in1_d2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["output_rows", "128"]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -96,13 +107,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-tail = "CR9"
-packed_mask = "CR12"
-width_rows = "CR8"
-in0_d1 = "CR10"
-in0_d2 = "CR11"
-pad_rows = "LR7"
-group_tail = "CR13"
-outer_rows = "CR14"
-
+groups = "CR8"
+channels = "CR9"
+last0 = "CR10"
+last1 = "CR11"
+last2 = "CR12"
+last3 = "CR13"
+tail = "CR14"
+penultimate = "CR15"
 [cases.default]
