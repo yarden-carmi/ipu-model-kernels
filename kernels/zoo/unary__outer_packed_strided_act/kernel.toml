@@ -13,7 +13,8 @@ default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
-default = 1
+max = 2
+default = 2
 [params.in0_d1]
 type = "int"
 min = 32
@@ -27,7 +28,8 @@ default = 512
 [params.out0_d0]
 type = "int"
 min = 1
-default = 1
+max = 2
+default = 2
 [params.out0_d1]
 type = "int"
 min = 128
@@ -41,15 +43,10 @@ multiple_of = 32
 default = 64
 
 [derived]
-in_rows = "in0_d2 * ceil(in0_d1 / max(1, 128 // in0_d0)) * ceil(in0_d0 * max(1, 128 // in0_d0) / 128)"
-out_rows = "out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d0)) * ceil(out0_d0 * max(1, 128 // out0_d0) / 128)"
-active = "ds(128) + 65536 * ds(out0_d0 * ((out0_d2 - 1) % max(1, 128 // out0_d0) + 1))"
-pixels = "out0_d1"
-batch_step = "in0_d1 * ceil(in0_d2 / 128)"
-src_lo = "50462976"
-src_hi = "117835012"
-dst_lo = "100925952"
-dst_hi = "235670024"
+in_rows = "in0_d2 * ceil(in0_d0 / min(in0_d0, max(1, 128 // in0_d1))) * ceil(in0_d1 * min(in0_d0, max(1, 128 // in0_d1)) / 128)"
+out_rows = "out0_d1 * ceil(out0_d0 / min(out0_d0, max(1, 128 // out0_d2))) * ceil(out0_d2 * min(out0_d0, max(1, 128 // out0_d2)) / 128)"
+active = "ds(128)"
+tail = "ds((out0_d2 * min(out0_d0, max(1, 128 // out0_d2)) - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -62,11 +59,6 @@ out0 = "CR3"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
+tail = "CR4"
 out_rows = "LR9"
-batch_step = "CR8"
-src_lo = "CR9"
-src_hi = "CR10"
-dst_lo = "CR11"
-dst_hi = "CR12"
-pixels = "CR13"
 [cases.default]
