@@ -1,10 +1,18 @@
 {% macro dot() %}
  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ; SET LR2 LR8 ; SET LR7 {{ cr.inchunks }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ;;
+{% if (k + 127) // 128 <= 32 %}
+ LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
+ {% for chunk in range((k + 127) // 128) %}
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L{% if not loop.last %} ; LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1{% endif %} ;;
+ {% endfor %}
+{% else %}
 dot_chunk:
  LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
  MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; DEC LR7 1 ; BNE LR7 CR1 dot_chunk ;;
+{% endif %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR8 {{ cr.minusone }} ; SET LR5 {{ cr.minusone }} ;;
  SET LR9 {{ cr.rows }} ;;
