@@ -79,5 +79,5 @@ def fold(module, **params):
     step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
     coarse = torch.round(rows / step) * step
     rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
-    controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])
+    controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4, 1])
     return {"w": torch.cat((rows, controls[:, None].expand(-1, 128)))}
