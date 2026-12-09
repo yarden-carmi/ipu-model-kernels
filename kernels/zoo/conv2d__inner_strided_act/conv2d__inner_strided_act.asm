@@ -74,8 +74,8 @@ skip_{{b}}:
 tap_end_{{b}}:
 {% endmacro %}
 {% macro block(b) %}
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if chunks > 1 and padding == 0 and kw == 3 %}; SET LR6 LR3 ; SET LR7 LR3{% endif %} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if chunks > 1 and padding == 0 and kw == 3 %}; INC LR6 1 ; INC LR7 2{% endif %} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; SET LR4 LR12 {% if chunks == 1 %}; SET LR6 LR2 {% endif %};;
 {% if chunks > 1 %}
 {% if kw == 7 and kh == 7 and padding == 3 and in0_d1 == 3 %}
@@ -133,7 +133,7 @@ out_y:
     SET LR3 CR0 ;;
     {% if chunks == 1 %}{{ offset('LR3', -padding) }}{% endif %}
 out_x:
-{% if chunks > 1 %}
+{% if chunks > 1 and not (padding == 0 and kw == 3) %}
 {% for reg in ['LR11', 'LR13', 'LR15', 'LR6', 'LR7', 'LR14'] %}
     {% if padding != 0 or (kw == 3 and loop.index in [4, 5]) or (kw != 3) %}
     SET {{ reg }} LR3 ;;
