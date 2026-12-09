@@ -244,7 +244,7 @@ sum_done:
   {% for i in range(2) %}
    {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
    {% if loop.last %}
-    SUB LR7 LR5 LR13 ;;
+    {% if channels % 128 == 0 and rows != 256 %}SET LR7 LR5 ;;{% else %}SUB LR7 LR5 LR13 ;;{% endif %}
    ADD LR7 LR7 LR7 ;;
    ADD LR7 LR7 {{ cr.K }} ;;
    ADD LR7 LR7 {{ cr.K }} ;;
@@ -262,6 +262,38 @@ sum_done:
  row_next:
  ADD LR2 LR6 CR1 ;;
 tile_check:
+ {% if channels % 128 == 0 and rows != 256 %}
+ BLT.S LR2 LR12 row_loop ;;
+ SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+ DEC LR3 1 ;;
+ SET LR5 CR0 ; SET LR7 {{ cr.K }} ;;
+ ADD LR7 LR7 LR7 ;; INC LR7 32 ;;
+ SET LR6 LR7 ; SET LR8 {{ cr.K }} ;;
+ ADD LR8 LR8 LR8 ; SET LR9 CR0 ;;
+ INC LR9 127 ; SET LR10 CR0 ;;
+ {% for i in range(0,rows,255) %}INC LR10 {{ [255,rows-i] | min }} ;;{% endfor %}
+ SET LR11 CR0 ;;
+ packed_element:
+ LD.MULT R0 LR6 {{ cr.tmp }} ; SET LR14 LR6 ; INC LR3 1 ;;
+ INC LR14 1 ;;
+ MULT.EE LR4 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR3 {{ full }} ; LD.MULT R0 LR14 {{ cr.tmp }} ;;
+ MULT.EE LR4 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR3 {{ full }} ; INC LR5 1 ; ADD LR6 LR6 LR8 ;;
+ BNE LR3 LR9 packed_no_store ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR3 CR0 ;;
+ INC LR2 1 ; DEC LR3 1 ;;
+ packed_no_store:
+ BNE LR5 LR10 packed_element ;;
+ SET LR5 CR0 ; INC LR11 1 ;;
+ BEQ LR11 {{ cr.channels }} packed_done ;;
+ BEQ LR4 LR9 packed_next_chunk ;;
+ INC LR4 1 ; B packed_same_chunk ;;
+ packed_next_chunk:
+ SET LR4 CR0 ; INC LR7 2 ;;
+ packed_same_chunk:
+ SET LR6 LR7 ; B packed_element ;;
+ packed_done:
+ HALT ;;
+ {% else %}
  {# LR13 is the first input row in this tile. #}
  SUB LR7 LR2 LR13 ;;
  {% if k == 3 %}BEQ LR7 LR8 transpose_setup ;;{% else %}
@@ -362,6 +394,7 @@ blocked_channel:
 blocked_done:
   {% endif %}
   HALT ;;
+ {% endif %}
  {% endif %}
  {% if not blocked or rows % 128 == 1 %}
  scalar_transpose:
