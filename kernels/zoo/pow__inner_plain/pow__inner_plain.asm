@@ -1,23 +1,17 @@
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-row:
- SET LR4 CR0 ;;
-block:
- LD.MULT.CYCLIC LR1 CR2 LR0 ;;
- LD.MULT R0 LR1 CR2 ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ;;
- {% if out0_d1 % 128 %}
- BEQ LR4 {{ cr.blocks }} tail ;;
- {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
- INC LR1 1 ;;
- BNE LR4 {{ cr.blocks }} block ;;
- {% if out0_d1 % 128 %}
- BEQ CR0 CR0 nextrow ;;
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.rows }} ;;
+ SET LR3 {{ cr.width }} ;;
+loop:
+ LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR1 ;;
+ MULT.RC.VS LR1 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+ DEC LR3 1 ;;
+ BEQ LR3 CR0 tail ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+ INC LR0 1 ; DEC LR2 1 ;;
+ BNE LR2 CR0 loop ;;
+ BEQ CR0 CR0 done ;;
 tail:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
- INC LR1 1 ;;
-nextrow:
- {% endif %}
- INC LR2 1 ;;
- BLT.S LR2 {{ cr.in0_d0 }} row ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+ INC LR0 1 ; DEC LR2 1 ; SET LR3 {{ cr.width }} ;;
+ BNE LR2 CR0 loop ;;
+done:
  HALT ;;
