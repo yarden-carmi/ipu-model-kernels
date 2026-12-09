@@ -136,18 +136,23 @@ dw_{{y}}_{{x}}:
 {% endfor %}
 {% else %}
     SET LR9 LR12 ;;
-{% for dy in range(3) %}
-{% for dx in range(3) %}
-{% if not (y == 0 and dy == 0 or y == 2 and dy == 2 or x == 0 and dx == 0 or x == 2 and dx == 2) %}
+    {% set taps = [] %}
+    {% for dy in range(3) %}{% for dx in range(3) %}
+    {% if not (y == 0 and dy == 0 or y == 2 and dy == 2 or x == 0 and dx == 0 or x == 2 and dx == 2) %}
+    {% set unused = taps.append((dy * in0_d3 + dx, dy * 3 + dx)) %}
+    {% endif %}{% endfor %}{% endfor %}
+    {% if taps[0][0] %}{{ offset('LR9', taps[0][0]) }}{% endif %}
+    {% if taps[0][1] %}{{ offset('LR5', 2 * taps[0][1]) }}{% endif %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    {% for tap in taps %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-    INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if not (dy == 2 and dx == 2) %} ; INC LR9 {{ in0_d3 - 2 if dx == 2 else 1 }}{% endif %} ;;
-{% else %}
-    INC LR5 2{% if not (dy == 2 and dx == 2) %} ; INC LR9 {{ in0_d3 - 2 if dx == 2 else 1 }}{% endif %} ;;
-{% endif %}
-{% endfor %}
-{% endfor %}
+    {% if not loop.last %}
+    INC LR5 {{ 1 + 2 * (taps[loop.index][1] - tap[1] - 1) }} ; INC LR9 {{ taps[loop.index][0] - tap[0] }} ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    {% else %}
+    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    {% endif %}
+    {% endfor %}
 {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B {{ advance }} ;;
 {% endmacro %}
