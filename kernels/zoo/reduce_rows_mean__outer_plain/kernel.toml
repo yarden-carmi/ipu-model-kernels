@@ -89,7 +89,7 @@ six = "CR7"
 lanes = "CR11"
 valid = "CR15"
 spatialm2 = "CR12"
-in0_d1 = "CR14"
+in0_d3 = "CR14"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
