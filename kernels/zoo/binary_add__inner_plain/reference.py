@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,15 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 128, 128], [196608, 16384, 128, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    return {"out0": _out(op0, [1, 12, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    t = module.op0_const0
-    d0, d1, d2 = t.shape
-    out = t.new_zeros((d0, d1, ((d2 + 127) // 128) * 128))
-    out[:, :, :d2] = t
-    return {"in1": out}
+    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    operand = module.op0_const0.expand(n, c, h, w)
+    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
+    return {"operand": operand.contiguous().reshape(-1, 128)}
