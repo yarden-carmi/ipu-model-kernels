@@ -18,8 +18,7 @@
     HALT ;;
 {{ mode }}_single_group:
     {% if mode == 'plain' %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 CR1 ;;
-    BEQ {{ cr.groups_minus_one }} CR0 plain_pipeline_last ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 CR1 ; BEQ {{ cr.groups_minus_one }} CR0 plain_pipeline_last ;;
 plain_pipeline:
     MULT.VE LR0 CR1 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.groups_minus_one }} plain_pipeline ;;
 plain_pipeline_last:
