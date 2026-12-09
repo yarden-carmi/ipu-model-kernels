@@ -13,14 +13,14 @@
  {% macro direct_taps(p, repeat, more, fast) %}
  {% for k in range(9) %}
  {% set x = k % 3 %}
- {% set ix = ['LR3','LR4','LR5'][x] %}
- {% set shift = ['LR2','LR0','LR1'][x] %}
+ {% set ix = (['LR4','LR5','LR2'] if padding == 0 else ['LR3','LR4','LR5'])[x] %}
+ {% set shift = 'LR0' if padding == 0 else ['LR2','LR0','LR1'][x] %}
  MULT.RC.VE {{ ix }} LR9 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR9 1 {% if fast and k in [0,6] %}; INC LR10 1{% endif %} {% if k == 8 and more %}; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }}{% endif %} ;;
  {% if not fast or k not in [0,6] %}MULT.RC.VE {{ ix }} LR10 0 {{ shift }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1{% endif %}
  {% if x == 2 %}
  {% if k < 8 or repeat or more %}; LD.MULT.CYCLIC LR7 {{ cr.patches }} LR4 ; INC LR7 1{% endif %}
  {% if k == 8 and repeat %}; BLT.S LR9 LR{{ 12 if (p+1)*14 <= cin else 13 }} direct_panel_{{ p }}_{{ 'fast' if fast else 'full' }}{% endif %}
- {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
+  {% if k == 8 and not repeat and not more %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;; ADD LR11 LR11 {{ cr.tiles }} ; BLT.S LR8 {{ 'LR15' if fast else cr.weight_rows }} direct_channel_{{ 'fast' if fast else 'full' }}{% endif %}
  {% endif %} {% if not fast or k not in [0,6] %};;{% endif %}
  {% endfor %}
 {% endmacro %}
@@ -35,14 +35,14 @@
 
 {% macro gather_direct(tag, first, last) %}
  SET LR7 LR6 ; SET LR14 LR1 ; ADD LR15 LR6 {{ cr.input_rows }} ;;
- SET LR10 {{ cr.tiles }} {% if not first %}; DEC LR7 1{% endif %} ;;
- {% if not (first and last) %}DEC LR10 {{ 1 if first or last else 2 }} ;;{% endif %}
+ SET LR10 {{ cr.tiles }} {% if not first and padding != 0 %}; DEC LR7 1{% endif %} ;;
+ {% if padding != 0 and not (first and last) %}DEC LR10 {{ 1 if first or last else 2 }} ;;{% endif %}
  gather_direct_{{ tag }}:
  LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR4 ;;
  {% for y in range(3) %}
  {% set zero = (first and y == 0) or (last and y == 2) %}
  {% set advance = (not last and y < 2 and not zero) or (last and y == 0 and not first) %}
- MULT.RC.VE LR4 {{ 'CR0' if zero else 'CR1' }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ qi }} {{ cr.patches }} LR14 ; INC LR14 1
+ MULT.RC.VE LR4 {{ 'CR0' if zero else 'CR1' }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full if padding == 0 else cr.tail ~ '.L' }} {{ qi }} {{ cr.patches }} LR14 ; INC LR14 1
  {% if advance %}; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR4{% endif %}
  {% if y == 2 %}; ADD LR7 LR7 LR10 ; BLT.S LR7 LR15 gather_direct_{{ tag }}{% endif %} ;;
  {% endfor %}
@@ -50,14 +50,17 @@
 {% endmacro %}
 
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- DEC LR1 1 ; INC LR2 1 ; SET LR3 CR0 ;;
+ {% if padding != 0 %}DEC LR1 1 ; INC LR2 1 ;{% else %}DEC LR1 1 ; INC LR2 130 ;{% endif %} SET LR3 CR0 ;;
  INC LR3 127 ; SET LR4 CR0 ; SET LR5 CR0 ;;
  INC LR4 128 ; INC LR5 129 ; SET LR6 CR0 ;;
  SET LR12 CR0 ; SET LR13 CR0 ;;
  SET LR11 CR0 ;;
  DEC LR11 1 ;;
  INC LR12 115 ; INC LR13 {{ 9 * (cin % 14 or 14) - 11 if (cin % 14 or 14) > 1 else 0 }} ;;
- {% if in0_d2 == 1 %}
+ {% if padding == 0 %}
+ direct_tile:
+ {{ gather_direct('valid', false, false) }}
+ {% elif in0_d2 == 1 %}
  direct_tile:
  {{ gather_direct('single', true, true) }}
  {% else %}
@@ -72,7 +75,7 @@
  {{ gather_direct('bottom', false, true) }}
  {% endif %}
  direct_compute:
- SET LR8 LR1 ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
+ SET LR8 LR1 ; SET LR11 LR6 ; BEQ {{ cr.qf_in0 }}.L {{ cr.parts }} direct_fast ;;
  {% for fast in [false, true] %}
  {% if fast %}direct_fast:
  SET LR8 {{ cr.weight_rows }} ; SET LR15 {{ cr.weight_rows }} ;;
@@ -80,7 +83,7 @@
  INC LR15 1 ;;
  {% endif %}
  direct_channel_{{ 'fast' if fast else 'full' }}:
- INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR7 LR0 ; INC LR11 1 ;;
+ INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ; SET LR7 LR0 ;;
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR4 ;;
  MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.weights }} ;;
  {# Prime the spatial pipeline once; the last tap of each channel loads
@@ -273,7 +276,7 @@
  INC LR14 1 ; BLT.S LR14 {{ cr.parts }} compact ;;
  {% endif %}
 
- SET LR2 LR5 ; SET LR5 CR0 ; SET LR6 LR3 ;;
+ SET LR2 LR5 ; SET LR5 CR0 ; SET LR6 LR2 ;;
  SET LR8 CR0 ; SET LR9 CR0 ;;
  INC LR8 {{ 126 if pack > 1 and not dense else 125 }} ;;
  {% set tail = ntaps % 128 %}
@@ -316,7 +319,7 @@
  ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
  stored:
  {% endif %}
- INC LR6 {{ chunks }} ; BLT.S LR5 {{ cr.weight_rows }} channel ;;
+ ADD LR6 LR6 {{ cr.tiles }} ; BLT.S LR5 {{ cr.weight_rows }} channel ;;
  {% endif %}
  SET LR5 LR2 ;;
  INC LR5 1 ; INC LR3 1 ;;
