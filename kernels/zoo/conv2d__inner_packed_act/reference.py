@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 32, 32], [65536, 1024, 32, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 64, 64])}
+    return {"out0": _out(op1, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -96,7 +96,7 @@ def fold(module, **params):
     total_cin = params["cin"]
     dw = groups == total_cin == cout
     width = params["in0_d3"]
-    if (width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
+    if (False and width > 128 and width % 8 == 0 and width == 2 * params["out0_d3"]
             and params["stride"] == 2 and groups == 1 and cin <= 3 and cout <= 32 and kw >= 2):
         taps = sorted(range(kw), key=lambda k: ((k - params["padding"]) % 2, k))
         rows = torch.cat((bias.reshape(1, cout), weight[:, :, :, taps].permute(2, 1, 3, 0).reshape(-1, cout)))
@@ -147,12 +147,17 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    if width > 128:
+        residual = rows - high
+        middle = digit(residual)
+        result = torch.stack((high, middle, residual - middle), dim=1).reshape(-1, 128)
+    else:
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     if False and reuse and cin == cout == 128 and width <= 32 and 3 <= height <= 127:
         taps = padded.permute(2, 3, 0, 1).roll(-1, dims=2).reshape(-1, 128)
         result = torch.cat((result[:2], taps))
     elif reuse and params["stride"] == 1 and cin >= 64:
-        compact = 3 if cin >= 64 and width <= 64 else 1
+        compact = 3 if width == 32 else 1
         block_rows = 1 + kh * cin * kw
         pairs = result.view(blocks, block_rows, 2, 128)
         keep = torch.ones((block_rows, 2), dtype=torch.bool, device=rows.device)

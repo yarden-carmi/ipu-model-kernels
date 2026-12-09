@@ -2,6 +2,8 @@
 {% set full = cr.full ~ '.L' %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
+{% set p0 = [1, 128 // in0_d3] | max %}
+{% set ipack = p0 if in0_d2 % p0 == 0 else 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -341,7 +343,7 @@ dot_next_y{{ y }}:
     HALT ;;
 {% elif in0_d3 <= 128 and padding == 1 and kh == 3 and kw == 3 and (stride == 1 or (stride == 2 and in0_d3 % 2 == 0 and in0_d2 % 2 == 0)) %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = (3 if in0_d1 >= 64 and in0_d3 <= 64 else (1 if in0_d1 >= 64 else 0)) if stride == 1 else 0 %}
+{% set compact = (3 if in0_d3 == 32 else 1) if stride == 1 and cin >= 64 else 0 %}
 {% set packed = false %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
@@ -364,30 +366,17 @@ dot_next_y{{ y }}:
     SET LR5 CR0 ;;
     {{ offset('LR5', 2 + 3*pc*ky) }}
 {% endif %}
-{% if stride == 1 and not packed %}
-    SET LR9 LR11 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-{% if ky == 2 %}    INC LR9 1 ;;{% endif %}
-{% if ky == 1 %}
-    BEQ LR4 CR0 reuse_odd_{{tag}}_{{ky}} ;;
-    INC LR9 1 ; B reuse_div_done_{{tag}}_{{ky}} ;;
-reuse_odd_{{tag}}_{{ky}}:
-{% else %}
-    BEQ LR4 CR0 reuse_div_done_{{tag}}_{{ky}} ;;
-{% endif %}
-    {{ offset('LR3', in0_d3) }}
-    {{ offset('LR7', in0_d3) }}
-    {{ offset('LR15', in0_d3) }}
-{% else %}
     SET LR9 CR0 ; SET LR8 LR6 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 reuse_div_{{tag}}_{{ky}}:
-    BLT.S LR8 CR1 reuse_div_done_{{tag}}_{{ky}} ;;
-    BEQ LR8 CR1 reuse_odd_{{tag}}_{{ky}} ;;
-    DEC LR8 2 ; INC LR9 1 ; B reuse_div_{{tag}}_{{ky}} ;;
+    {% if ipack > 1 %}SET LR14 CR0 ;; INC LR14 {{ ipack }} ;; BLT.S LR8 LR14 reuse_odd_{{tag}}_{{ky}} ;;
+    DEC LR8 {{ ipack }} ; INC LR9 1 ; B reuse_div_{{tag}}_{{ky}} ;;
 reuse_odd_{{tag}}_{{ky}}:
+    BEQ LR8 CR0 reuse_div_done_{{tag}}_{{ky}} ;;
     {{ offset('LR3', in0_d3) }}
     {{ offset('LR7', in0_d3) }}
     {{ offset('LR15', in0_d3) }}
-{% endif %}
+    DEC LR8 1 ; B reuse_odd_{{tag}}_{{ky}} ;;
+    {% else %}SET LR9 LR8 ;;{% endif %}
 reuse_div_done_{{tag}}_{{ky}}:
     SET LR8 CR0 ;;
 reuse_ic_{{tag}}_{{ky}}:
@@ -395,26 +384,23 @@ reuse_ic_{{tag}}_{{ky}}:
 {% for src in [left, 'LR7', right] %}
 {% set last_tap = loop.last %}
 {% for digit in range(1 if (compact == 3 or (compact and 1 <= loop.index0 <= compact)) else 2) %}
-    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ (in0_d2 + 1) // 2 }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if last_tap and loop.last %}; INC LR9 {{ (in0_d2 + ipack - 1) // ipack }} ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} reuse_ic_{{tag}}_{{ky}} {% endif %};;
 {% endfor %}
 {% endfor %}
-{% if stride == 1 and not packed %}
-    {{ 'BNE' if ky == 1 else 'BEQ' }} LR4 CR0 reuse_restore_done_{{tag}}_{{ky}} ;;
-    {{ offset('LR3', -in0_d3) }}
-    {{ offset('LR7', -in0_d3) }}
-    {{ offset('LR15', -in0_d3) }}
-{% else %}
     SET LR8 LR6 ;;
 reuse_parity_{{tag}}_{{ky}}:
-    BLT.S LR8 CR1 reuse_restore_done_{{tag}}_{{ky}} ;;
-    BEQ LR8 CR1 reuse_restore_{{tag}}_{{ky}} ;;
-    DEC LR8 2 ; B reuse_parity_{{tag}}_{{ky}} ;;
+    SET LR8 LR8 ;;
+    {% if ipack > 1 %}SET LR14 CR0 ;; INC LR14 {{ ipack }} ;; BLT.S LR8 LR14 reuse_restore_{{tag}}_{{ky}} ;;
+    DEC LR8 {{ ipack }} ; B reuse_parity_{{tag}}_{{ky}} ;;
 reuse_restore_{{tag}}_{{ky}}:
+    BEQ LR8 CR0 reuse_restore_done_{{tag}}_{{ky}} ;;
     {{ offset('LR3', -in0_d3) }}
     {{ offset('LR7', -in0_d3) }}
     {{ offset('LR15', -in0_d3) }}
-{% endif %}
+    DEC LR8 1 ; B reuse_restore_{{tag}}_{{ky}} ;;
+    {% endif %}
 reuse_restore_done_{{tag}}_{{ky}}:
+    SET LR8 LR8 ;;
 {% if not packed %}
     B reuse_next_{{tag}}_{{ky}} ;;
 reuse_skip_{{tag}}_{{ky}}:
@@ -429,7 +415,6 @@ reuse_skip_{{tag}}_{{ky}}:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
     DEC LR10 1 ; DEC LR12 1 ; DEC LR1 1 ;;
-{% if stride == 1 and not packed %}    SET LR11 CR0 ; SET LR4 CR1 ;; DEC LR11 1 ;;{% endif %}
 {% if stride == 2 %}    DEC LR10 1 ;;{% endif %}
 reuse_y:
 {% if packed %}
@@ -538,13 +523,6 @@ reuse_store_{{b}}:
 {% endfor %}
     INC LR7 {{ stride }} ; BLT.S LR7 LR10 reuse_x ;;
     INC LR2 {{ stride }} ;;
-{% if stride == 1 and not packed %}
-    BEQ LR4 CR0 reuse_y_even ;;
-    INC LR11 1 ; SET LR4 CR0 ; B reuse_y_updated ;;
-reuse_y_even:
-    SET LR4 CR1 ;;
-reuse_y_updated:
-{% endif %}
     BLT.S LR2 LR12 reuse_y ;;
     HALT ;;
 {% else %}
@@ -562,33 +540,49 @@ out_x:
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
     INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% if in0_d3 > 128 %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% endif %}
     SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
 ky_{{b}}:
-    SET LR7 LR3 ; SET LR13 CR0 ;;
-kx_{{b}}:
-    BLT.S LR6 CR0 skip_{{b}} ;;
-    BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
-    BLT.S LR7 CR0 skip_{{b}} ;;
-    BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
+    SET LR7 LR3 ;;
+{% for kx in range(kw) %}
+    BLT.S LR6 CR0 skip_{{b}}_{{kx}} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_{{b}}_{{kx}} ;;
+    BLT.S LR7 CR0 skip_{{b}}_{{kx}} ;;
+    BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{kx}} ;;
     SET LR9 LR4 ; SET LR15 LR7 ; SET LR8 CR0 ;;
 {% if chunks > 1 %}
     SET LR0 CR0 ;; INC LR0 128 ;;
-    BLT.S LR15 LR0 lane_{{b}} ;;
+    BLT.S LR15 LR0 lane_{{b}}_{{kx}} ;;
     DEC LR15 128 ; INC LR9 1 ;;
-lane_{{b}}:
+lane_{{b}}_{{kx}}:
     SET LR0 CR0 ;;
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
-ic_{{b}}:
+{% if in0_d1 <= 3 %}
+{% for c in range(in0_d1) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; {{ offset('LR9', in0_d2 * chunks) }}
-    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}} ;;
-    B tap_end_{{b}} ;;
-skip_{{b}}:
-    {{ offset('LR5', 2 * in0_d1) }}
-tap_end_{{b}}:
-    INC LR7 1 ; INC LR13 1 ;;
-    BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
+{% for digit in range(3 if in0_d3 > 128 else 2) %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if digit == 0 and in0_d3 > 128 %}; ADD LR9 LR9 {{ cr.offsets }} ;;{% elif digit == 0 %}; {{ offset('LR9', in0_d2 * chunks) }}{% else %};;{% endif %}
+{% endfor %}
+{% endfor %}
+{% else %}
+ic_{{b}}_{{kx}}:
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if in0_d3 > 128 %}; ADD LR9 LR9 {{ cr.offsets }} ;;{% else %}; {{ offset('LR9', in0_d2 * chunks) }}{% endif %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 {% if in0_d3 <= 128 %}; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{kx}} {% endif %};;
+{% if in0_d3 > 128 %}
+    MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{kx}} ;;
+{% endif %}
+{% endif %}
+    B tap_end_{{b}}_{{kx}} ;;
+skip_{{b}}_{{kx}}:
+    {{ offset('LR5', (3 if in0_d3 > 128 else 2) * in0_d1) }}
+tap_end_{{b}}_{{kx}}:
+    INC LR7 1 ;;
+{% endfor %}
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', chunks) }}
     BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
