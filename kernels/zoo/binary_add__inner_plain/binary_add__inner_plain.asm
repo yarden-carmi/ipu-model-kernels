@@ -11,8 +11,7 @@ lane:
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.scalar }}.L ;;
     MULT.EE LR12 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR11 {{ cr.scalar }}.L ; ADD LR8 LR8 {{ cr.input_blocks }} ; INC LR10 1 ;;
-    INC LR11 1 ; INC LR12 1 ;;
-    BEQ LR10 {{ cr.out0_d1 }} store_tail ;;
+    INC LR11 1 ; INC LR12 1 ; BEQ LR10 {{ cr.out0_d1 }} store_tail ;;
     BLT.S LR11 LR13 lane ;;
     SET LR2 LR1 ; INC LR1 1 ; SET LR12 CR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B block ;;
 store_tail:
