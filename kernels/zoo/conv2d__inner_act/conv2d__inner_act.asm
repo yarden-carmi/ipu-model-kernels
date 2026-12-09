@@ -2,7 +2,7 @@
 {% set full = cr.full ~ '.L' %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% set chunks = (in0_d3 + 127) // 128 %}
-{% set compact_wide = chunks == 2 and cin == 64 and groups == 1 and kh == 3 and kw == 3 %}
+{% set compact_wide = chunks == 2 and cin in [32, 64] and groups == 1 and kh == 3 and kw == 3 %}
 {% set fast = groups == cin and cin == cout and cin == 16 and kh == 3 and kw == 3 and stride == 2 and chunks == 1 %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
