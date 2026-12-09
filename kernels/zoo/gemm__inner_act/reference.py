@@ -53,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1, 1])}
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -75,16 +77,19 @@ def fold(module, **params):
     if not params['bias']:
         bias = weights.new_zeros(n)
 
-    def split(x):
-        _, exp = torch.frexp(x.abs())
-        step = torch.ldexp(torch.ones_like(x), exp - 4)
-        high = torch.round(x / step) * step
-        remainder = x - high
-        _, exp2 = torch.frexp(remainder.abs())
-        step2 = torch.ldexp(torch.ones_like(x), exp2 - 4)
-        mid = torch.round(remainder / step2) * step2
-        return torch.stack((high, mid, remainder - mid), dim=-1)
-    pairs = split(weights).reshape(n, 3 * k)
-    values = torch.cat((split(bias), pairs), dim=1).reshape(-1, 1)
-    rows = values.expand(-1, 128).contiguous()
-    return {'coeff': torch.cat((rows, rows.new_zeros((1, 128))))}
+    blocks = (n + 127) // 128
+    rows = weights.new_zeros((k + 1, blocks * 128))
+    rows[0, :n] = bias
+    rows[1:, :n] = weights.T
+    rows = rows.reshape(k + 1, blocks, 128).transpose(0, 1)
+    split = 12 if k == 24 and params['m'] > 1 else k
+    if split:
+        start = 0
+        panel = rows[:, 1 + start:1 + start + split]
+        _, exp = torch.frexp(panel.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(panel[..., :1]), exp - 4)
+        high = torch.round(panel / step) * step
+        pairs = torch.stack((high, panel - high), dim=-2).flatten(1, 2)
+        rows = torch.cat((rows[:, :1 + start], pairs, rows[:, 1 + start + split:]), dim=1)
+    rows = rows.reshape(-1, 128)
+    return {'coeff': torch.cat((rows, rows.new_zeros((blocks * (2 * k + 1) + 1 - rows.shape[0], 128))))}
