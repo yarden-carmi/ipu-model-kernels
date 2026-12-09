@@ -3,7 +3,7 @@
 {% set out_act = act_out0 | default('identity') %}
 {% set full = 'CR15.L' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set packed = out0_d0 == 1 and out0_d1 >= 128 and out0_d2 % 128 == 0 %}
+{% set packed = false %}
 {% macro init(reg, n=0) %}
  SET {{ reg }} CR0 ;;
  {% if n %}INC {{ reg }} {{ n }} ;;{% endif %}
@@ -255,9 +255,8 @@ pack_count:
  {% macro gather(p) %}
  SET LR6 LR2 ; SET LR8 LR7 ; SET LR11 CR0 ;;
  {% for i in range(p) %}ADD LR6 LR6 LR13 ;;{% endfor %}
- {% if p == 2 %}
- BGE.S LR7 LR3 gather_start{{ p }} ;;
- MULT.VE LR15 CR0 0 LR15 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+  {% if p == 2 %}
+  MULT.VE LR15 CR0 0 LR15 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
  {% endif %}
 gather_start{{ p }}:
  {# Scatter the first row at slot zero. Peel the last row to avoid
@@ -272,7 +271,7 @@ gather_last{{ p }}:
 gather_done{{ p }}:
 {% endmacro %}
 
- {{ init('LR2') }}{{ init('LR15') }}{{ init('LR3',128) }}
+ {{ init('LR2') }}{{ init('LR15') }}{{ init('LR3',64) }}
 batch:
  SET LR4 CR0 ; SET LR1 LR2 ; SET LR9 CR0 ;;
  channel:
@@ -309,12 +308,7 @@ tile:
 tile_ready:
  {# Partial tiles have a smaller dynamic range and need the extra residual. #}
  {% for p in [2,1,0] %}
- {% if p == 2 %}
- BLT.S LR7 LR3 low_plane ;;
- MULT.VE LR15 CR0 0 LR15 {{ full }} {{ q }} ; ACC.ADD.FIRST ; BEQ CR0 CR0 gather_done2 ;;
- low_plane:
- {% endif %}
- {{ gather(p) }}
+  {{ gather(p) }}
  {% if not loop.first %}
  {% for r in range(2 if p == 0 else 1) %}
  {{ init('LR8',r) }}
@@ -332,7 +326,7 @@ tile_ready:
  {% endif %}
  {% endif %}
  {% endfor %}
- ACTIVATE.QUANTIZE {{ out_act }} {{ full }} {{ oq }} {{ cr.out0 }} LR0 ;;
+  ACTIVATE.QUANTIZE {{ out_act }} {{ cr.tail }}.H {{ oq }} {{ cr.out0 }} LR0 ;;
  INC LR0 1 ; SUB LR5 LR5 LR7 ;;
  SET LR2 LR6 ;;
   BLT.S CR0 LR5 tile ;;

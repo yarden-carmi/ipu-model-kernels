@@ -55,7 +55,7 @@ default = 384
 [derived]
 K = "ceil(channels / 128)"
 M = "rows * K"
-tail = "ds((channels - 1) % 128 + 1)"
+tail = "ds((channels - 1) % 128 + 1) + 65536 * ds(64)"
 half = "1277440"
 pack_indices = "50462976"
  pack_rows = "286261504"
@@ -76,7 +76,7 @@ shape = ["32 + 3 * K", 128]
 [scratch.normalized]
 shape = ["6 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil((out0_d0 * 64) / 128)", 128]
 
 [abi]
 in0 = "CR2"
