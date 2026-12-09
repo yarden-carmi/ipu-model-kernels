@@ -1,3 +1,4 @@
+{% set packed = cout <= 64 %}
 {% macro step(r,n) %}
 {% for tile in range(0,n|abs,8160) %}
 {% for k in range(tile,[tile+8160,n|abs]|min,255) %}
@@ -8,15 +9,27 @@
  SET LR0 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
  {{ step('LR0', -padding) }}
 oy:
+ {% if packed %}SET LR14 CR0 ;;{% endif %}
  SET LR1 CR0 ;;
  {{ step('LR1', -padding) }}
 ox:
  SET LR2 CR0 ; SET LR3 CR0 ;;
+ {% if packed %}
+ BEQ LR14 CR0 block ;;
+ {{ step('LR3', 3 + 3 * kh * kw * cin) }}
+ {% endif %}
 block:
  SET LR4 LR3 ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% if packed %}BNE LR14 CR0 bias_add ;;{% endif %}
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% if packed %}B bias_done ;;
+bias_add:
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+bias_done:{% endif %}
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; SET LR5 CR0 ;;
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
 ky:
  ADD LR7 LR0 LR5 ; SET LR6 CR0 ;;
 kx:
@@ -25,27 +38,29 @@ kx:
  BGE.S LR7 {{ cr.input_hw }}.L skip ;;
  BLT.S LR8 CR0 skip ;;
  BGE.S LR8 {{ cr.input_hw }}.H skip ;;
- SET LR9 CR0 ; SET LR11 LR7 ;;
- {% for i in range(chunks) %}
- ADD LR9 LR9 LR8 ;;
- {% endfor %}
- {% for i in range(chunks - 1) %}
- SET LR12 CR0 ; INC LR12 128 ;;
- BLT.S LR11 LR12 input_ready ;;
- DEC LR11 128 ; INC LR9 1 ;;
- {% endfor %}
-input_ready:
+ SET LR9 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+address_y:
+ BGE.S LR12 LR7 address_x ;;
+ {{ step('LR9', in0_d3 * chunks) }}
+ INC LR12 1 ; B address_y ;;
+address_x:
+ {% for i in range(chunks) %}ADD LR9 LR9 LR8 ;;{% endfor %}
  SET LR10 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
 channels:
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR10 1 ;;
- {{ step('LR9', in0_d3 * chunks) }}
- LD.MULT R0 LR9 {{ cr.in0 }} ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR10 1 ; INC LR11 1 ;;
+ {% if chunks > 1 %}
+ SET LR12 CR0 ;; INC LR12 128 ;;
+ BLT.S LR11 LR12 channel_next ;;
+ SET LR11 CR0 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+channel_next:
+ {% endif %}
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 {{ cr.clast }} channels ;;
  B next ;;
 skip:
- {{ step('LR4', 2 * cin) }}
+ {{ step('LR4', 3 * cin) }}
 next:
  INC LR6 1 ;;
  {% if kw > 1 %}SET LR12 CR0 ;; {{ step('LR12', kw) }} BLT.S LR6 LR12 kx ;;{% endif %}
@@ -55,7 +70,16 @@ next:
  SET LR12 CR0 ; {{ step('LR12', (cout + 127) // 128) }}
  BLT.S LR2 LR12 full_store ;;
  {% endif %}
+ {% if packed %}
+ BNE LR14 CR0 packed_store ;;
+ BGE.S LR1 {{ cr.xend }} packed_store ;;
+ INC LR14 1 ; B advance ;;
+packed_store:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ SET LR14 CR0 ;;
+ {% else %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ {% endif %}
  INC LR13 1 ; B advance ;;
  {% if (cout + 127) // 128 > 1 %}
 full_store:

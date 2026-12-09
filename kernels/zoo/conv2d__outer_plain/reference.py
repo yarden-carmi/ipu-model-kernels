@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 32, 32], [65536, 1024, 32, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 384, 8, 8])}
+    return {"out0": _out(op0, [1, 64, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -232,7 +232,17 @@ def fold(module, **params):
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    remainder = rows - high
+    _, exp2 = torch.frexp(remainder.abs().amax(dim=-1, keepdim=True))
+    step2 = torch.exp2(exp2 - 6)
+    mid = (remainder / step2).round().clamp(-63, 63) * step2
+    digits = torch.stack((high, mid, remainder - mid), dim=1).reshape(-1, 128)
+    if cout <= 64:
+        shifted = torch.zeros_like(digits)
+        shifted[:, cout:2 * cout] = digits[:, :cout]
+        digits = torch.cat((digits, shifted))
+    else:
+        digits = torch.cat((digits, digits.new_zeros(digits.shape)))
     return {'weights': torch.cat((digits, digits.new_zeros((1, 128))))}
 
 def obsolete_fold(module, **params):
