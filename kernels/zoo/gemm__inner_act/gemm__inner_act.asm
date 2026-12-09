@@ -23,7 +23,7 @@ tile:
 {% for i in range(k) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR5 LR5 {{ cr.pitch }} ;;
     {{ mac('LR1') }} ; {{ weight() }} ;;
-{% if not (k == 16 and m > 1) or i not in (0, 2, 4, 6, 8, 10) %}
+{% if not (k == 24 and m > 1) or i < 16 %}
     {{ mac('LR1') }} ; {{ weight() }} ;;
 {% endif %}
 {% endfor %}
@@ -36,9 +36,10 @@ reduction:
 {% if n > 128 %}
     BLT.S LR6 {{ cr.last }} store_full ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR1 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.width }} check_chunk ;;
-    ADD LR9 LR9 {{ cr.batch_pitch }} ; INC LR12 1 ; BLT.S LR12 {{ cr.height }} y_loop ;;
-    INC LR11 1 ; BLT.S LR11 {{ cr.batch }} batch_loop ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR1 1 ;;
+    INC LR13 1 ; BLT.S LR13 {{ cr.width }} check_chunk ;;
+    INC LR9 1 ; INC LR12 1 ; BLT.S LR12 {{ cr.height }} y_loop ;;
+    ADD LR9 LR9 {{ cr.batch_pitch }} ; INC LR11 1 ; BLT.S LR11 {{ cr.batch }} batch_loop ;;
     HALT ;;
 check_chunk:
     BLT.S LR1 LR14 pixel ;;
