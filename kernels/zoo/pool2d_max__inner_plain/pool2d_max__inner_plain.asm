@@ -4,8 +4,8 @@
 {% macro store(base, ptr='LR0', ds=cr.full, qf=cr.qf_in0, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }}.L {{ qf }}.L {{ base }} {{ ptr }}{% endmacro %}
 {% macro init(reg, value) %}
     SET {{ reg }} CR0 ;;
-{% if value %}    {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ value | abs }} ;;
-{% endif %}
+{% for n in range(0, value | abs, 255) %}    {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
+{% endfor %}
 {% endmacro %}
 {% macro seq(pair) %}SET LR{{ pair }} {{ cr.seq_lo }} ; SET LR{{ pair + 1 }} {{ cr.seq_hi }}{% endmacro %}
 {% macro stride(pair) %}SET LR{{ pair }} {{ cr.stride_lo }} ; SET LR{{ pair + 1 }} {{ cr.stride_hi }}{% endmacro %}
@@ -44,13 +44,13 @@ y:
     SET LR6 LR1 ; SET LR12 CR1 ; DEC LR3 1 ;;
     {{ init('LR7', -1) }}
     {{ init('LR8', in0_d1 - 2) }}
-    {{ init('LR9', in0_d2 - 1) }}
-    {{ init('LR14', in0_d2) }}
+    {{ init('LR9', (in0_d2 - 1) * in0_d1) }}
+    {{ init('LR14', 1) }}
     BEQ LR1 LR0 top ;;
-    DEC LR5 1 ;;
+    DEC LR5 {{ in0_d1 }} ;;
 top:
     BGE.S LR1 LR9 channel_init ;;
-    INC LR6 1 ;;
+    INC LR6 {{ in0_d1 }} ;;
 channel_init:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
 channel:
@@ -64,7 +64,7 @@ channel:
     {# Replace the right shift's padded lane before including the other taps. #}
     SET LR11 {{ cr.edge_byte }} ; SET LR15 {{ cr.edge_byte }} ;;
     {{ vec() }} ; ACC.RESHAPE LRD10 LRD14 7 ;;
-    SET LR14 CR0 ; INC LR14 {{ in0_d2 }} ;;
+    SET LR14 CR1 ;;
 {% endif %}
     {{ vec('LR7', 'LR12') }} ; ACC.MAX ;;
     {{ vec() }} ; ACC.MAX ; {{ store(cr.pooled, 'LR3') }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR3 1 ; BLT.S LR3 LR8 channel ;;
@@ -99,7 +99,7 @@ unpack_block:
 {% if out0_d3 % 8 %}
     {{ unpack(out0_d3 % 8) }}
 {% endif %}
-    {{ init('LR13', 2 * out0_d2) }}
-    INC LR1 2 ;;
+    {{ init('LR13', 2 * out0_d2 * in0_d1) }}
+    INC LR1 {{ 2 * in0_d1 }} ;;
     BLT.S LR1 LR13 y ;;
     HALT ;;
