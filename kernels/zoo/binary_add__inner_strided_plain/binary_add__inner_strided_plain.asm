@@ -23,9 +23,10 @@ initial_chunk:
 chunk:
     SET LR11 LR13 ; LD.MULT R0 LR10 {{ cr.in0 }} ;;
 gather:
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ;;
-    ADD LR9 LR9 {{ cr.linear_step }}.H ; BLT.S LR9 {{ cr.wrap_step }}.L normalized ;;
-    DEC LR9 128 ; INC LR10 1 ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ; ADD LR10 LR10 {{ cr.linear_step }}.L ; DEC LR12 1 ; BLT.S LR9 {{ cr.wrap_step }}.L no_wrap ;;
+    DEC LR9 {{ 128 - (out0_d0 * out0_d1) % 128 }} ; INC LR10 1 ; B normalized ;;
+no_wrap:
+    ADD LR9 LR9 {{ cr.linear_step }}.H ; B normalized ;;
 normalized:
     BNE LR2 LR6 advance ; INC LR2 1 ; INC LR11 1 ;;
     LD.MULT R0 LR3 {{ cr.in1 }} ;;
