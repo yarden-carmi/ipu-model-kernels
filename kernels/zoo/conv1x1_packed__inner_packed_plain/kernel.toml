@@ -59,6 +59,8 @@ max = 16
 default = 16
 
 [derived]
+# Eight consecutive spatial rows share each input row; output channels are
+# independently tiled into rows of 128 lanes.
 group_rows = "ceil(in0_d2 / 8)"
 batch_input = "in0_d1 * group_rows"
 blocks = "ceil(out0_d1 / 128)"

@@ -123,6 +123,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     w = module.weight
     ci, co, kh, kw = w.shape
+    # Each output-channel block has its bias row followed by one row per input channel.
     p = w.permute(1, 2, 3, 0).reshape(-1, ci)
     blocks = (p.shape[0] + 127) // 128
     rows = w.new_zeros((blocks, ci + 1, 128))
