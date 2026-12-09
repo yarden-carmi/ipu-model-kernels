@@ -1,51 +1,53 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
 
 [params]
-broadcast = {type = "str", choices = ["scalar"], default = "scalar"}
-const = {type = "int", min = 1, max = 1, default = 1}
-inner = {type = "int", min = 0, max = 1, default = 0}
+broadcast = {type = "str", choices = ["col", "scalar"], default = "col"}
+inner = {type = "int", min = 0, max = 2147483647, default = 144}
 op = {type = "str", choices = ["mul"], default = "mul"}
-numel = {type = "int", min = 1, max = 2147483647, default = 32768}
+numel = {type = "int", min = 1, max = 2147483647, default = 28224}
 in0_d0 = {type = "int", min = 1, max = 2147483647, default = 1}
-in0_d1 = {type = "int", min = 1, max = 2147483647, default = 8}
-in0_d2 = {type = "int", min = 1, max = 2147483647, default = 64}
-in0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
+in0_d1 = {type = "int", min = 1, max = 2147483647, default = 144}
+in0_d2 = {type = "int", min = 1, max = 2147483647, default = 14}
+in0_d3 = {type = "int", min = 1, max = 2147483647, default = 14}
+in1_d0 = {type = "int", min = 1, max = 2147483647, default = 1}
+in1_d1 = {type = "int", min = 1, max = 2147483647, default = 144}
+in1_d2 = {type = "int", min = 1, max = 2147483647, default = 1}
+in1_d3 = {type = "int", min = 1, max = 2147483647, default = 1}
 out0_d0 = {type = "int", min = 1, max = 2147483647, default = 1}
-out0_d1 = {type = "int", min = 1, max = 2147483647, default = 8}
-out0_d2 = {type = "int", min = 1, max = 2147483647, default = 64}
-out0_d3 = {type = "int", min = 1, max = 2147483647, default = 64}
+out0_d1 = {type = "int", min = 1, max = 2147483647, default = 144}
+out0_d2 = {type = "int", min = 1, max = 2147483647, default = 14}
+out0_d3 = {type = "int", min = 1, max = 2147483647, default = 14}
 
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-pack = "1 + 64 // in0_d3"
-input_rows = "ceil(groups / pack)"
-width = "in0_d3"
-full = "ds(128)"
-valid = "ds((out0_d3 - 1) % 128 + 1)"
-fp_hi = "0x43012080"
-fp_lo = "0x43010080"
-nx_scale = "0x00017c00"
+plane = "ceil(in0_d2 / 8) * ceil(in0_d3 * 8 / 128)"
+channels = "in0_d0 * in0_d1"
+weight_rows = "ceil(in1_d1 / 128)"
+one128 = "128"
+normal_ds = "ds((in0_d3 * 8 - 1) % 128 + 1)"
+tail_ds = "ds((in0_d3 * ((in0_d2 - 1) % 8 + 1) - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 8)", "ceil(in0_d3 * 8 / 128)", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "in1_d3", "weight_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 8)", "ceil(out0_d3 * 8 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-groups = "CR6"
-pack = "CR7"
-full = "CR8"
-valid = "CR9"
-fp_hi = "CR10"
-fp_lo = "CR11"
-nx_scale = "CR12"
-width = "CR13"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+plane = "CR8"
+channels = "CR9"
+one128 = "CR10"
+normal_ds = "CR11"
+tail_ds = "CR12"
 
 [cases.default]
