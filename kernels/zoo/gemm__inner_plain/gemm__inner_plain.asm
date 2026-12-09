@@ -30,8 +30,8 @@ next:
  BEQ LR5 CR0 row_end ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
 row_end:
- ADD LR2 LR2 LR1 ; DEC LR13 1 ; BNE LR13 CR1 element ;;
- ADD LR8 LR8 {{ cr.inchunks }} ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+ ADD LR2 LR2 {{ cr.inchunks }} ; DEC LR13 1 ; BNE LR13 CR1 element ;;
+ ADD LR8 LR8 LR1 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
  HALT ;;
 store_full:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; SET LR5 CR0 ; B next ;;
