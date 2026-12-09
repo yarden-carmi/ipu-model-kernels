@@ -1,12 +1,12 @@
 {% macro mac(src, op='ACC.ADD') -%}
-MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; {{ op }}
+MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.tail_ds if n <= 128 else cr.full_ds }}.L {{ cr.qf_in0 }}.L ; {{ op }}
 {%- endmacro %}
 {% macro weight() -%}
 LD.MULT.CYCLIC LR8 {{ cr.coeff }} LR0 ; INC LR8 1
 {%- endmacro %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR9 CR0 ;;
     SET LR11 CR0 ; SET LR14 CR0 ; DEC LR3 1 ;;
-    INC LR14 128 ; INC LR7 3 ; INC LR4 {{ in0_d3 }} ;;
+    INC LR14 128 ; INC LR7 7 ; INC LR4 {{ in0_d3 }} ;;
 batch_loop:
     SET LR12 CR0 ; SET LR10 CR0 ; SET LR1 CR0 ;;
 y_loop:
@@ -39,7 +39,7 @@ reduction:
     HALT ;;
 next_y:
     INC LR10 1 ; BLT.S LR10 LR7 check_chunk ;;
-    SET LR10 CR0 ; SET LR1 CR0 ; INC LR9 {{ ((in0_d3 * 4 + 255) // 256) * 2 - ((in0_d3 * 4 - 1) // 128) }} ; B y_loop ;;
+    SET LR10 CR0 ; SET LR1 CR0 ; INC LR9 {{ ((in0_d3 * 8 + 511) // 512) * 4 - ((in0_d3 * 8 - 1) // 128) }} ; B y_loop ;;
 check_chunk:
     BLT.S LR1 LR14 check_y ;;
     INC LR9 1 ; SET LR1 CR0 ;;
