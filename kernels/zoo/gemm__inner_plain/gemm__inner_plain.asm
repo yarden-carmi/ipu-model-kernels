@@ -20,12 +20,20 @@ chunk:
  DEC LR6 1 ;;
 not_full:
  BNE LR9 CR0 channel ;;
- {% if n % 128 %}
+ ADD LR8 LR8 {{ cr.width }} ; DEC LR12 1 ; DEC LR11 1 ;;
+ BEQ LR12 CR0 final_row ;;
+ BNE LR11 CR0 row ;;
+ {% if (n * 16) % 128 %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; SET LR6 CR0 ;;
  DEC LR6 1 ;;
  {% endif %}
- ADD LR8 LR8 {{ cr.width }} ; DEC LR12 1 ;;
+ INC LR11 16 ;;
  BNE LR12 CR0 row ;;
+ final_row:
+ {% if (n * ((out0_d1 - 1) % 16 + 1)) % 128 %}
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.final_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ;;
+ {% endif %}
+ ADD LR13 LR13 {{ cr.group_skip }} ;;
  batch_end:
  DEC LR14 1 ; BNE LR14 CR1 batch ;;
  HALT ;;
