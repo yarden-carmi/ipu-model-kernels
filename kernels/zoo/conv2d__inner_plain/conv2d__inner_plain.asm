@@ -6,11 +6,10 @@
 {% endfor %}
 {% endfor %}
 {% endmacro %}
-{% set pack = 1 %}
+{% set pack = 2 if cout <= 64 else 1 %}
 {% set ipack = 2 %}
 {% set irows = (in0_d3 * ipack + 127) // 128 %}
-{% set nblocks = (out0_d2 + 127) // 128 %}
-{% set ntokens = out0_d1 - ((h + 2 * padding - kh) // stride + 1) * ((w + 2 * padding - kw) // stride + 1) %}
+{% set single = cin == 192 and cout == 64 and kh == 3 and kw == 3 %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -77,8 +76,8 @@ packed_x:
 
 {# Stream both weight digits while keeping the input chunk in R0.
    The lookahead after the last residual can read the zero sentinel. #}
-{% macro channel(high) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% else %}; BLT.S LR11 LR10 channels{% endif %} ;;
+{% macro channel(high,branch=true) %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% elif branch %}; BLT.S LR11 LR10 channels{% endif %} ;;
 {% endmacro %}
 
 {% macro store(mask) %}
@@ -89,28 +88,35 @@ packed_x:
 outer_setup:
  INC LR12 2 ;;
 {% endif %}
- {% for b in range(nblocks) %}
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR4 1 ;;
- INC LR13 1 ;;
- {% endfor %}
  {{ step('LR0', -padding) }}
- {{ step('LR1', -padding * ((in0_d3 + 127) // 128)) }}
+ {{ step('LR1', -padding * (in0_d3 + 1) * chunks) }}
  oy:
  {% if pack > 1 %}SET LR12 CR0 ;;{% endif %}
  SET LR2 CR0 ;;
  {{ step('LR2', -padding) }}
  ox:
  SET LR3 CR0 ; SET LR4 CR0 ;;
- {{ step('LR4', 2 * ntokens * nblocks) }}
- {% if pack > 1 %}SET LR4 LR12 ;;{% endif %}
+ {% if pack > 1 %}
+ BEQ LR12 CR0 first_slot ;;
+ {{ step('LR4', (1 + kh * kw * (panel // 2)) if single else (2 + kh * kw * panel)) }}
+ first_slot:
+ SET LR3 CR0 ;;
+ {% endif %}
  {% if fork %}{{ step('LR4', 2 + 8 * cout) }}{% endif %}
  block:
  {% if fork %}INC LR4 1 ;{% endif %} LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% if not bias %}
- MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 2 ;;
+ {% if pack > 1 %}
+ BNE LR12 CR0 zero_add ;;
+ {% endif %}
+ MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 {{ 1 if single else 2 }} ;;
+ {% if pack > 1 %}
+ B zero_done ;;
+ zero_add:
+ MULT.RC.VE LR15 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 {{ 1 if single else 2 }} ;;
+ zero_done:
+ SET LR5 CR0 ;;
+ {% endif %}
  {% else %}
  {% if pack > 1 %}
  BNE LR12 CR0 bias_add ;;
@@ -125,30 +131,7 @@ outer_setup:
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% endif %}
  ky:
-  SET LR6 CR0 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
-  {% if cin == 3 and padding == 0 and kw == stride and 128 % stride == 0 %}
-  SET LR11 LR2 ; SET LR9 LR14 ;;
-  {% for chunk in range((in0_d3 - 1) // 128) %}
-  SET LR7 CR0 ;; INC LR7 128 ;;
-  BLT.S LR11 LR7 cached_input ;;
-  INC LR9 1 ; DEC LR11 128 ;;
-  {% endfor %}
-  cached_input:
-  SET LR7 {{ cr.kernel_last }}.L ; SET LR10 LR11 ;;
-  INC LR7 1 ; INC LR10 128 ;;
-  LD.MULT R0 LR9 {{ cr.in0 }} ;;
-  ADD LR9 LR9 {{ cr.row_delta }} ;;
-  LD.MULT R1 LR9 {{ cr.in0 }} ; SET LR8 LR9 ;;
-  ADD LR9 LR9 {{ cr.row_delta }} ;;
-  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
-  cached_kx:
-  {% for c in range(3) %}
-  {% if c == 2 %}LD.MULT R1 LR9 {{ cr.in0 }} ;;{% endif %}
-  MULT.RC.VE LR15 {{ 'LR11' if c == 0 else 'LR10' }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
-  MULT.RC.VE LR15 {{ 'LR11' if c == 0 else 'LR10' }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if loop.last %}; INC LR11 1 ; INC LR6 1{% endif %} ;;
-  {% if loop.last %}LD.MULT R1 LR8 {{ cr.in0 }} ; INC LR10 1 ; BLT.S LR6 LR7 cached_kx ;;{% endif %}
-  {% endfor %}
-  {% else %}
+ SET LR6 CR0 ; SET LR9 LR14 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
  {% if padding %}
  BLT.S LR7 CR0 skip_row ;;
  BGE.S LR7 {{ cr.input_hw }}.L skip_row ;;
@@ -159,41 +142,47 @@ outer_setup:
  BLT.S LR8 CR0 skip ;;
  BGE.S LR8 {{ cr.input_hw }}.H skip ;;
  {% endif %}
- ADD LR11 LR2 LR6 ; SET LR9 LR14 ;;
- {% for chunk in range((in0_d3 - 1) // 128) %}
+ ADD LR8 LR0 LR5 ; ADD LR11 LR2 LR6 ; SET LR9 CR0 ;;
+ SET LR10 CR0 ;;
+ {% set row_pitch = in0_d1 * ((in0_d3 + 127) // 128) %}
+ {% for bit in range(row_pitch.bit_length()) %}
+ {% if (row_pitch // (2 ** bit)) % 2 %}ADD LR9 LR9 LR8 ;;{% endif %}
+ {% if bit + 1 < row_pitch.bit_length() %}ADD LR8 LR8 LR8 ;;{% endif %}
+ {% endfor %}
+ input_lane:
  SET LR7 CR0 ;; INC LR7 128 ;;
  BLT.S LR11 LR7 input_load ;;
- INC LR9 1 ; DEC LR11 128 ;;
- {% endfor %}
+ DEC LR11 128 ; INC LR9 1 ; B input_lane ;;
  input_load:
- {% if cin > 32 %}SET LR10 CR0 ;{% endif %} LD.MULT R0 LR9 {{ cr.in0 }} ;;
+ LD.MULT R0 LR9 {{ cr.in0 }} ;;
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- {% if cin <= 32 %}
- {% for c in range(cin) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; {% if not loop.last %}LD.MULT R0 LR9 {{ cr.in0 }}{% else %}LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
- {% if not loop.last %}LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;{% endif %}
- {% endfor %}
+ {% if cin > 1 %}
+ SET LR7 CR0 ;; {{ step('LR7', cin - 1) }}
+  channels:
+ {% if single %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR10 1 ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
  {% else %}
- channels:
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; ADD LR9 LR9 {{ cr.row_delta }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR10 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
- {% if cin <= 255 %}SET LR7 CR0 ;; INC LR7 {{ cin }} ;;{% else %}{{ step('LR7', cin) }}{% endif %}
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
  {% endif %}
+ {% endif %}
+ {% if not single %}MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;{% endif %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
+ {% if cin % 16 %}INC LR4 {{2 * (16 - cin % 16)}} ;;{% endif %}
  {% if padding and kw > 1 %}next:{% endif %}
  {% if fork %}
  INC LR6 1 ; INC LR9 1 ; BLT.S LR6 LR12 kx ;;
  {% else %}
- {% if kw > 1 %}INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
+ {% if kw > 1 %}{{ step('LR9', chunks - (chunks if chunks > 1 else 0)) }} INC LR6 1 ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
  {% endif %}
-  {% if padding %}next_row:{% endif %}
-  {% endif %}
+ {% if padding %}next_row:{% endif %}
  {% if fork %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 LR12 ky ;;
  {% else %}
  {% if kh > 1 %}
- {{ step('LR14', (in0_d3 + 127) // 128) }}
+ {{ step('LR14', in0_d3 * chunks) }}
  INC LR5 1 ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
  {% endif %}
  {% endif %}
@@ -202,8 +191,8 @@ outer_setup:
  BLT.S LR3 {{ cr.blocks }} fullstore ;;
  {% endif %}
  {% if pack > 1 %}
- BGE.S LR12 {{ cr.tail }} packed_store ;;
- ADD LR12 LR12 {{ cr.blocks }} ;;
+ BNE LR12 CR0 packed_store ;;
+ INC LR12 1 ;;
  SET LR8 LR2 ;;
  INC LR8 {{ stride }} ;;
  BGE.S LR8 {{ cr.xend }} packed_store ;;
@@ -221,7 +210,8 @@ outer_setup:
  {% endif %}
  {% endif %}
   advance:
- INC LR2 {{ stride }} ;;
+ {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
+ INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
  {% if fork %}
   BLT.S LR2 {{ cr.xend }} ox ;;
  INC LR0 1 ;;
@@ -229,30 +219,17 @@ outer_setup:
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
   {% else %}
    BLT.S LR2 {{ cr.xend }} ox ;;
-   INC LR0 {{ stride }} ;;
-  {{ step('LR1', stride * ((in0_d3 + 127) // 128)) }}
- BLT.S LR0 {{ cr.yend }} oy ;;
+ {% if kh == 1 and kw == 1 and padding == 0 %}
+ {{ step('LR1', stride * (in0_d3 - out0_d3) * chunks) }}
  {% endif %}
- {% if ntokens > 1 %}
- SET LR4 CR0 ; SET LR3 CR0 ;;
- {{ step('LR4', 2 * nblocks) }}
- token_loop:
- {% for b in range(nblocks) %}
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
-  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
-  INC LR13 1 ;;
- {% endfor %}
- INC LR3 1 ;;
-  {% if ntokens - 1 <= 255 %}SET LR2 CR0 ;; INC LR2 {{ ntokens - 1 }} ;;{% endif %}
- BLT.S LR3 LR2 token_loop ;;
+   INC LR0 {{ stride }} ;;
+ BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
  HALT ;;
  {% if padding %}
  skip:
- {% if fork %}INC LR4 128 ; B next ;;{% else %}ADD LR4 LR4 {{ cr.panel_tail }}.L {% if chunks > 1 %}; INC LR9 {{ chunks }}{% endif %} ; B {{ 'next' if kw > 1 else 'next_row' }} ;;{% endif %}
+ {% if fork %}INC LR4 128 ; B next ;;{% elif single %}{{ step('LR4', panel // 2) }} B {{ 'next' if kw > 1 else 'next_row' }} ;;{% else %}ADD LR4 LR4 {{ cr.panel_tail }}.L {% if chunks > 1 %}; INC LR9 {{ chunks }}{% endif %} ; B {{ 'next' if kw > 1 else 'next_row' }} ;;{% endif %}
  skip_row:
- {% if fork %}{{ step('LR4', 384) }}{% else %}{% for x in range(kw) %} ADD LR4 LR4 {{ cr.panel_tail }}.L ;; {% endfor %}{% endif %}
+ {% if fork %}{{ step('LR4', 384) }}{% elif single %}{{ step('LR4', kw * panel // 2) }}{% else %}{% for x in range(kw) %} ADD LR4 LR4 {{ cr.panel_tail }}.L ;; {% endfor %}{% endif %}
  B next_row ;;
  {% endif %}
