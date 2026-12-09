@@ -67,8 +67,6 @@ shape = [5, 128]
 shape = ["11 + K", 128]
 [scratch.roots]
 shape = [256, "K", 128]
-[scratch.probs]
-shape = ["M", 128]
 
 [abi]
 in0 = "CR2"
@@ -87,6 +85,5 @@ tail = "CR14"
 full = "CR15"
 out0_d2 = "LR14"
 n = "LR15"
-probs = "LR7"
 
 [cases.default]
