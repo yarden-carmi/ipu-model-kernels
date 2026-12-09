@@ -38,13 +38,12 @@ default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 64
+max = 128
 default = 64
 [params.in0_d3]
 type = "int"
-min = 2
-max = 65536
-multiple_of = 2
+min = 1
+max = 128
 default = 64
 [params.out0_d0]
 type = "int"
@@ -59,30 +58,34 @@ default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 64
+max = 128
 default = 64
 [params.out0_d3]
 type = "int"
-min = 2
+min = 1
 max = 65536
-multiple_of = 2
 default = 64
 
 [derived]
-chunks = "1"
-rows = "in0_d0 * in0_d1 * in0_d3 / 2"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds(2 * in0_d2)"
+rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)"
+input_rows = "rows"
+input_step = "in0_d3"
+rows_last = "rows - 1"
+source_init = "1073741824"
+dest_init = "4278190080"
+period = "in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)"
+last_row = "period - 1"
+penultimate_row = "period - 2"
+tail = "ds(min(128, in0_d0 * min(in0_d3, 64)))"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["period", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 / 2", 128]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,7 +96,10 @@ qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 last_row = "CR9"
-penultimate_row = "CR11"
 tail = "CR10"
+period = "CR11"
+dest_init = "CR13"
+input_step = "CR14"
+penultimate_row = "CR12"
 
 [cases.default]
