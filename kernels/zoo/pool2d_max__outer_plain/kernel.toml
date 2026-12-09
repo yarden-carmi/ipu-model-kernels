@@ -20,7 +20,7 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 2
+max = 3
 default = 2
 [params.kind]
 type = "str"
@@ -29,11 +29,11 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 0
+max = 1
 default = 0
 [params.stride]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.in0_d0]
@@ -50,7 +50,6 @@ default = 64
 type = "int"
 min = 2
 max = 4096
-multiple_of = 2
 default = 224
 [params.in0_d3]
 type = "int"
@@ -71,34 +70,51 @@ default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2048
+max = 4097
 default = 112
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 257
 default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))", "ceil(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))) / 128)", 128]
+[scratch.pooled]
+shape = ["out0_d2 * out0_d3 * ceil(in0_d1 / 128)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-rowstep = "in0_d2 * ceil(in0_d1 / 128)"
-width = "out0_d2"
-height = "out0_d3"
+one = "ds(1)"
+plane = "1 + (in0_d1 - 1) % 128"
+channel_count = "ceil(in0_d1 / 128)"
+lastlane = "127"
+outds = "ds(out0_d3 * (1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))))"
+fullcount = "128"
+packcount = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
 full = "ds(128)"
-valid = "ds(1 + (out0_d1 - 1) % 128)"
+pitch = "in0_d3 * ceil(in0_d1 / 128)"
+width = "in0_d3"
+height = "in0_d2"
+outwidth = "out0_d3"
+before_tail = "out0_d3 - 1"
+before_last_row = "(out0_d2 - 1) * out0_d3 - 2"
+outheight = "out0_d2"
+xlimit = "out0_d3 * stride"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-blocks = "CR4"
-rowstep = "CR5"
-width = "CR6"
-height = "CR7"
-full = "CR8"
-valid = "CR9"
+packcount = "CR4"
+plane = "CR5"
+outds = "CR6"
+pooled = "CR7"
+width = "CR8"
+height = "CR9"
+pitch = "CR10"
+outheight = "CR11"
+outwidth = "CR12"
+full = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 [cases.default]
