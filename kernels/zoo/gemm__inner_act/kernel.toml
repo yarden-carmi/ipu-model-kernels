@@ -68,11 +68,14 @@ default = 28
 [derived]
 full_ds = "ds(128)"
 tail_ds = "ds((out0_d3 - 1) % 128 + 1)"
-spatial_rows = "in0_d2 * ceil(in0_d3 / 128)"
+spatial_rows = "ceil(in0_d3 / 128)"
+input_y_step = "in0_d1 * spatial_rows"
+output_y_step = "out0_d1 * spatial_rows"
+y_rows = "in0_d0 * in0_d2"
 km1 = "k - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * spatial_rows", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * spatial_rows", 128]
 [inputs.coeff]
 shape = ["2 * n * (k + 1)", 128]
 [outputs.out0]
@@ -90,5 +93,8 @@ full_ds = "CR12"
 tail_ds = "CR13"
 spatial_rows = "CR10"
 n = "CR11"
+input_y_step = "CR9"
+output_y_step = "CR14"
+y_rows = "CR15"
 
 [cases.default]
