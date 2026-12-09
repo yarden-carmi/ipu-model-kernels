@@ -13,7 +13,7 @@
     SET LR13 LR5 ; SET LR14 LR6 ;;
 {% if in0_d2 > 128 %}
     {% for i in range(1, (in0_d2 + 127)//128) %}
-    BLT.S LR14 {{ cr.pitch }} input_loaded_{{caller_id}} ;;
+    BLT.S LR14 {{ cr.pitch }}.L input_loaded_{{caller_id}} ;;
     DEC LR14 128 ; INC LR13 1 ;;
     {% endfor %}
 {% endif %}
@@ -48,13 +48,12 @@ tile:
 tap:
 {% if in0_d2 == 144 and m == 1024 %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 14 ; INC LR6 16 ;;
-    {{ mac('LR14') }} ; DEC LR1 1 ; SET LR13 CR0 ; BEQ LR1 CR1 finish_tile ;;
-    INC LR13 144 ;;
-    BLT.S LR6 LR13 fast_no_carry ;;
-    SUB LR6 LR6 LR13 ; INC LR5 2 ;;
+    {{ mac('LR14') }} ; DEC LR1 1 ; BEQ LR1 CR1 finish_tile ;;
+    BLT.S LR6 {{ cr.pitch }}.H fast_no_carry ;;
+    SUB LR6 LR6 {{ cr.pitch }}.H ; INC LR5 2 ;;
 fast_no_carry:
     SET LR13 LR5 ; SET LR14 LR6 ;;
-    BLT.S LR14 {{ cr.pitch }} fast_input_loaded ;;
+    BLT.S LR14 {{ cr.pitch }}.L fast_input_loaded ;;
     DEC LR14 128 ; INC LR13 1 ;;
 fast_input_loaded:
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
