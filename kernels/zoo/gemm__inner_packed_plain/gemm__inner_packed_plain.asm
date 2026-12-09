@@ -37,14 +37,14 @@ block:
 {% if not bias %}
     INC LR7 2 ;;
 {% endif %}
-{% set group_rows = (3 * out0_d3 + 127) // 128 %}
-{% set valid_rows = (((out0_d2 - 1) % 3 + 1) * out0_d3 + 127) // 128 %}
+{% set group_rows = (8 * out0_d3 + 127) // 128 %}
+{% set valid_rows = (((out0_d2 - 1) % 8 + 1) * out0_d3 + 127) // 128 %}
 {% for remaining in range(1, group_rows + 1) %}
     SET LR3 CR0 ;;
     INC LR3 {{ remaining }} ;;
     BEQ LR11 LR3 last_{{ remaining }} ;;
 {% endfor %}
-{% if group_rows > 1 and (3 * out0_d3) % 128 %}
+{% if group_rows > 1 and (8 * out0_d3) % 128 %}
     SET LR3 LR13 ; SET LR12 CR0 ;;
     INC LR12 {{ group_rows }} ;;
 group_mod:
@@ -56,7 +56,7 @@ group_mod_done:
 {% endif %}
     {{ store(cr.group_tail if group_rows == 1 else cr.full) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
     B channel_done ;;
-{% if group_rows > 1 and (3 * out0_d3) % 128 %}
+{% if group_rows > 1 and (8 * out0_d3) % 128 %}
 group_last:
     {{ store(cr.group_tail) }} ; DEC LR11 1 ; BNE LR11 CR1 spatial ;;
     B channel_done ;;
