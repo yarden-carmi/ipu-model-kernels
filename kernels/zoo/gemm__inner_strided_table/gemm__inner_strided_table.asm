@@ -28,38 +28,16 @@ input_loaded_{{caller_id}}:
     {% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
 {% endfor %}
     SET LR0 CR0 ;;
-    SET LR5 LR11 ; SET LR14 CR0 ;; INC LR5 4 ; INC LR14 255 ;; INC LR14 129 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR14 ;;
 pixel:
     SET LR4 CR0 ; SET LR15 LR12 ;;
     DEC LR4 1 ;;
-    {# Gather the spatial lane from each channel of the handed input. #}
-    SET LR5 LR7 ; SET LR6 CR0 ; SET LR14 CR0 ;;
-    SET LR1 CR0 ;; {{ bump('LR1', in1_d3) }}
-copy_xy:
-    BLT.S LR5 LR1 copy_xy_done ;;
-    SUB LR5 LR5 LR1 ; INC LR6 1 ; B copy_xy ;;
-copy_xy_done:
-    SET LR3 LR5 ; SET LR1 CR0 ;;
-copy_channel:
-    LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    SET LR5 CR0 ;; INC LR5 255 ;; INC LR5 129 ;;
-    MULT.RC.VE LR5 LR6 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR14 {{ cr.copy_tail }}.H ;;
-    {{ bump('LR3', in1_d3 * ((in1_d2 + 127)//128)) }}
-    INC LR1 1 ; INC LR14 1 ;;
-    SET LR5 CR0 ;; {{ bump('LR5', in1_d1) }}
-    BEQ LR1 LR5 copy_last ;;
-    SET LR5 CR0 ;; INC LR5 128 ;;
-    BLT.S LR14 LR5 copy_channel ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_in1 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; SET LR14 CR0 ; B copy_channel ;;
-copy_last:
-{% if in1_d1 % 128 %}
-    SET LR5 CR0 ;; INC LR5 5 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.copy_tail }}.L {{ cr.qf_in1 }}.L {{ cr.activated }} LR5 ;;
-{% else %}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_in1 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ;;
+{% if in1_d1 >= 128 %}
+    SET LR1 CR0 ;;
+    INC LR1 {{ in1_d1 // 128 }} ;;
+copy:
+    LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR3 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR10 ;;
+    INC LR10 1 ; DEC LR1 1 ; BLT.S CR1 LR1 copy ;;
 {% endif %}
 tile:
     SET LR5 LR2 ; SET LR6 LR9 ; SET LR1 LR8 ;;
@@ -68,6 +46,20 @@ tile:
     {{ mac('CR1') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     {% set caller_id = 'first' %}{{ load_input() }}
 tap:
+{% if in0_d2 == 144 and m == 1024 %}
+    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR5 14 ; INC LR6 16 ;;
+    {{ mac('LR14') }} ; DEC LR1 1 ; SET LR13 CR0 ; BEQ LR1 CR1 finish_tile ;;
+    INC LR13 144 ;;
+    BLT.S LR6 LR13 fast_no_carry ;;
+    SUB LR6 LR6 LR13 ; INC LR5 2 ;;
+fast_no_carry:
+    SET LR13 LR5 ; SET LR14 LR6 ;;
+    BLT.S LR14 {{ cr.pitch }} fast_input_loaded ;;
+    DEC LR14 128 ; INC LR13 1 ;;
+fast_input_loaded:
+    LD.MULT R0 LR13 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; B tap ;;
+{% else %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     {{ mac('LR14') }} ; DEC LR1 1 ; BEQ LR1 CR1 finish_tile ;;
     {{ bump('LR5', (m // in0_d2) * ((in0_d2 + 127)//128)) }}
@@ -80,6 +72,7 @@ no_carry:
 {% endif %}
     {% set caller_id = 'next' %}{{ load_input() }}
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; B tap ;;
+{% endif %}
 finish_tile:
     {# Average four centered sub-bin samples of the same SiLU table. #}
     LD.MULT R0 LR11 {{ cr.w }} ; SET LR5 LR11 ; SET LR1 CR0 ;;
@@ -96,8 +89,7 @@ finish_tile:
 {% if in1_d1 % 128 %}
     BNE LR15 LR12 regular_store ;;
     {# Only the concatenation boundary needs both sources in one row. #}
-    SET LR5 CR0 ;; INC LR5 5 ;;
-    LD.MULT R0 LR5 {{ cr.activated }} ;;
+    LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR3 1 ;;
     {# Preserve the activation in R_ACC while masking the copy with a staged row. #}
     {{ store('identity', ds, cr.activated, 'LR0') }}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.copy_tail }}.L {{ cr.qf_in1 }}.L {{ cr.activated }} LR1 ;;
