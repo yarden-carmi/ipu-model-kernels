@@ -63,9 +63,12 @@ s{{ stage }}:
     SET LR8 CR0 ; SET LR11 CR1 ;;
     INC LR8 {{ active }} ;;
 s{{ stage }}_active_{{ group }}:
+{# The first active transpose group has a short fixed trip count. #}
+{% for iteration in range(active if n == 50 and stage == 2 else 1) %}
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
-    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1 ; BLT.S LR11 LR8 s{{ stage }}_active_{{ group }}{% endif %}{% endif %} ;;
+    MULT.VE {{ 'LR1' if hi else 'LR0' }} CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 {{ 'on_inv' if odd else 'on' }} off {{ 'LR13' if hi else 'LR0' }}{% if hi %} ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} {{ 'LR10' if odd else 'LR9' }} ; INC {{ 'LR10' if odd else 'LR9' }} 1{% endif %}{% if odd %} ; LD.MULT {{ 'R1' if hi else 'R0' }} LR4 {{ src }} ; INC LR4 1{% if hi %} ; INC LR11 1{% if not (n == 50 and stage == 2) %} ; BLT.S LR11 LR8 s{{ stage }}_active_{{ group }}{% endif %}{% endif %}{% endif %} ;;
+{% endfor %}
 {% endfor %}
 {% endfor %}
 {% if n == 64 and stage < 5 %}
@@ -90,6 +93,17 @@ s{{ stage }}_zero_{{ group }}:
     MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ;;
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ w }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
     ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; INC LR11 2 ; BLT.S LR11 LR8 s{{ stage }} ;;
+{% elif stage == 6 and n == 50 and in0_d2 == 50 %}
+    SET LR8 LR2 ;;
+    DEC LR8 28 ;;
+s6_both:
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR0 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR0 ; LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on_inv off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR10 ; INC LR10 1 ; LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ; INC LR11 1 ; BLT.S LR11 LR8 s6_both ;;
+s6_even:
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR0 ; LD.MULT R0 LR4 {{ src }} ; INC LR4 1 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ f }} {{ w }} ; ACC.STRIDE 16 on off LR13 ; ACTIVATE.QUANTIZE identity {{ f }} {{ w }} {{ dst }} LR9 ; INC LR9 1 ; LD.MULT R1 LR4 {{ src }} ; INC LR4 1 ; INC LR11 1 ; BLT.S LR11 LR2 s6_even ;;
 {% else %}
 {% for odd in [false,true] %}
 {% for hi in [false,true] %}
