@@ -9,6 +9,8 @@
 {% set pack = 1 %}
 {% set ipack = 2 %}
 {% set irows = (in0_d3 * ipack + 127) // 128 %}
+{% set nblocks = (out0_d2 + 127) // 128 %}
+{% set ntokens = out0_d1 - ((h + 2 * padding - kh) // stride + 1) * ((w + 2 * padding - kw) // stride + 1) %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -87,11 +89,13 @@ packed_x:
 outer_setup:
  INC LR12 2 ;;
 {% endif %}
+ {% for b in range(nblocks) %}
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR4 1 ;;
  INC LR13 1 ;;
+ {% endfor %}
  {{ step('LR0', -padding) }}
  {{ step('LR1', -padding * ((in0_d3 + 127) // 128)) }}
  oy:
@@ -100,7 +104,7 @@ outer_setup:
  {{ step('LR2', -padding) }}
  ox:
  SET LR3 CR0 ; SET LR4 CR0 ;;
- INC LR4 2 ;;
+ {{ step('LR4', 2 * ntokens * nblocks) }}
  {% if pack > 1 %}SET LR4 LR12 ;;{% endif %}
  {% if fork %}{{ step('LR4', 2 + 8 * cout) }}{% endif %}
  block:
@@ -154,7 +158,6 @@ outer_setup:
  {% if cin <= 255 %}SET LR7 CR0 ;; INC LR7 {{ cin }} ;;{% else %}{{ step('LR7', cin) }}{% endif %}
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR10 LR7 channels ;;
  {% endif %}
- {% if cin % 16 %}INC LR4 {{2 * (16 - cin % 16)}} ;;{% endif %}
  {% if padding and kw > 1 %}next:{% endif %}
  {% if fork %}
  INC LR6 1 ; INC LR9 1 ; BLT.S LR6 LR12 kx ;;
@@ -205,6 +208,21 @@ outer_setup:
    INC LR0 {{ stride }} ;;
   {{ step('LR1', stride * ((in0_d3 + 127) // 128)) }}
  BLT.S LR0 {{ cr.yend }} oy ;;
+ {% endif %}
+ {% if ntokens > 1 %}
+ SET LR4 CR0 ; SET LR3 CR0 ;;
+ {{ step('LR4', 2 * nblocks) }}
+ token_loop:
+ {% for b in range(nblocks) %}
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+  INC LR13 1 ;;
+ {% endfor %}
+ INC LR3 1 ;;
+  {% if ntokens - 1 <= 255 %}SET LR2 CR0 ;; INC LR2 {{ ntokens - 1 }} ;;{% endif %}
+ BLT.S LR3 LR2 token_loop ;;
  {% endif %}
  HALT ;;
  {% if padding %}

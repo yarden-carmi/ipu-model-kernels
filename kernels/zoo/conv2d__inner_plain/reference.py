@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,11 +39,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [16, 16])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 512, 864], [1327104, 442368, 864, 1], 0), module.op0_weight, module.op0_bias, [16, 16])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_class_embedding, _v(op0, [1, 196, 96], [18816, 1, 196], 0)], 1)
+    r0 = aten.cat.default([module.op1_cls_token, _v(op0, [1, 1728, 384], [663552, 1, 1728], 0), module.op1_detection_tokens], 1)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 197, 96])}
+    return {"out0": _out(op1, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -171,7 +161,7 @@ def fold(module, **params):
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     blocks = (cout + 127) // 128
-    panel = (cin + 15) // 16 * 16
+    panel = cin
     padded = weight.new_zeros((blocks * 128, cin, kh, kw))
     padded[:cout] = weight
     raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
@@ -191,12 +181,15 @@ def fold(module, **params):
         rows = torch.cat(parts)
     else:
         rows = digits.reshape(-1, 128)
-    embedding = module.op1_class_embedding.detach().double().reshape(-1)
-    embedding = torch.nn.functional.pad(embedding, (0, 128 - embedding.numel())).reshape(1, 128)
+    embedding = getattr(module, 'op1_cls_token', getattr(module, 'op1_class_embedding', None)).detach().double().reshape(-1, cout)
+    if hasattr(module, 'op1_detection_tokens'):
+        embedding = torch.cat((embedding, module.op1_detection_tokens.detach().double().reshape(-1, cout)))
+    embedding = torch.nn.functional.pad(embedding, (0, blocks * 128 - cout)).reshape(-1, 128)
     _, exp = torch.frexp(embedding.abs().amax(dim=-1, keepdim=True))
     unit = torch.exp2(exp - 6)
     hi = embedding.sign() * (embedding.abs() / unit + 0.5).floor().clamp(max=63) * unit
-    return {'weights': torch.cat((hi, embedding - hi, rows, rows.new_zeros((1, 128))))}
+    tokens = torch.stack((hi, embedding - hi), dim=1).reshape(-1, 128)
+    return {'weights': torch.cat((tokens, rows, rows.new_zeros((1, 128))))}
 
 def previous_fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).double()
