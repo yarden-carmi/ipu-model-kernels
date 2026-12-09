@@ -15,13 +15,18 @@ group:
     SET LR12 {{ cr.last_pixels }} ; SET LR13 {{ cr.last_ds }} ;;
 pixel_setup:
     DEC LR12 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; DEC LR12 1 ; BEQ LR12 CR0 single ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; INC LR10 1 ; BEQ LR12 CR0 last_pixel ;;
 pixel:
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ;;
-    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ;;
-    ADDBI LRD2 1 ; INC LR10 1 ; BLT.S LR10 LR12 pixel ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; ADDBI LRD2 1 ; INC LR10 1 ; BLT.S LR10 LR12 pixel ;;
+last_pixel:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ;;
     BEQ LR9 {{ cr.groups }} last_store ;;
     ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
     INC LR6 1 ; BEQ CR0 CR0 group ;;
+single:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ;;
+    BEQ LR9 {{ cr.groups }} last_store ;;
 last_store:
     ACTIVATE.QUANTIZE identity {{ cr.last_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
     INC LR6 1 ; ADDBI LRD0 1 ; INC LR7 1 ;;
