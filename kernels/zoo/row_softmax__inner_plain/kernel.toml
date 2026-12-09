@@ -66,7 +66,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["11 + K", 128]
 [scratch.roots]
-shape = [128, "K", 128]
+shape = [256, "K", 128]
 [scratch.probs]
 shape = ["M", 128]
 
