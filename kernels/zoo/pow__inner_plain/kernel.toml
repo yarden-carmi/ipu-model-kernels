@@ -1,6 +1,6 @@
 [kernel]
 op = "magnitude_square"
-formats = ["e3"]
+formats = ["e2", "e3"]
 
 [params.numel]
 type = "int"
