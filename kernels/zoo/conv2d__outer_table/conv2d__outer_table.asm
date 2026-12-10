@@ -82,7 +82,7 @@
  {{ digit(bias,true) }}
  {{ digit(bias) }}
  {% if unroll %}
- {# Prefetch the first input with the final bias digit, then one tap ahead. #}
+ {# Load the first tap during the final bias multiply. #}
  {{ bias }} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  {% for tap in range(kh * kw) %}
  {% set jump = '' if loop.last else ('ADD LR4 LR4 LR11' if tap % kw == kw - 1 else 'INC LR4 1') %}
