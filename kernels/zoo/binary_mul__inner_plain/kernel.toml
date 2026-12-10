@@ -70,7 +70,7 @@ default = 256
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(4, max(1, 128 // out0_d3)))", "ceil(out0_d3 * min(4, max(1, 128 // out0_d3)) / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
 [scratch.scalar]
 shape = [1, 128]
 [inputs.lut_exp2]
@@ -82,34 +82,38 @@ shape = [5, 128]
 groups = "in0_d0 * in0_d1 * in0_d2"
 chunks = "ceil(in0_d3 / 128)"
 rows = "groups * chunks"
-pack = "min(4, max(1, 128 // in0_d3))"
-last_row = "(rows - 1) * (1 - min(1, pack - 1)) + in0_d3 * min(1, pack - 1)"
+last_row = "rows - 1"
 penultimate = "rows - 2"
 scalar_base = "base(scalar)"
 last = "(in0_d3 - 1) % 128 + 1"
 full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
 ds_pair = "ds(last) + ds(128) * 65536"
-height = "in0_d2"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
 nx_scale = "0x00017c00"
+planes = "in0_d0 * in0_d1"
+height = "in0_d2"
+pair_tail = "ds((2 * in0_d3 - 1) % 128 + 1) + ds((in0_d3 - 1) % 128 + 1) * 65536"
+width = "in0_d3"
+gap = "ceil(2 * in0_d3 / 128) - ceil(in0_d3 / 128)"
+zero_ds = "ds(0)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groups = "CR6"
-chunks = "CR7"
+gap = "CR7"
 ds_pair = "CR8"
 scalar_base = "CR11"
-last_row = "CR14"
-penultimate = "CR15"
+width = "CR12"
 lut_exp2 = "CR9"
 lut_reciprocal = "CR10"
-pack = "CR12"
-height = "CR13"
+planes = "CR13"
+height = "CR14"
+pair_tail = "CR15"
+zero_ds = "CR6"
 
 [cases.default]

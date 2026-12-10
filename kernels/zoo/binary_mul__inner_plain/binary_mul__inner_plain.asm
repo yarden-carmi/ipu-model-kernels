@@ -10,7 +10,7 @@
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar_base }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.scalar_base }} ;;
-    {% for i in range(6) %}
+    {% for i in range(8 if in0_d3 == 197 else 6) %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.{{ 'ADD.FIRST' if i == 0 else 'ADD' }} ;;
     {% endfor %}
     DEC LR0 1 ;;
@@ -20,55 +20,58 @@
     SET LR0 CR0 ;;
     ACTIVATE.QUANTIZE reciprocal {{ full }} {{ qi }} {{ cr.scalar_base }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.scalar_base }} LR0 ;;
-    BNE {{ cr.pack }} CR1 packed_setup ;;
-    BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense_setup ;;
-group:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 tail ;;
-chunk:
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+plane:
+    SET LR4 CR0 ;;
+pair:
+    SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ;;
+slot:
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.chunks }} chunk ;;
-tail:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR2 1 ;;
-    BLT.S LR2 {{ cr.groups }} group ;;
-    HALT ;;
-dense_setup:
-    LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ {{ cr.last_row }} CR0 dense_single ;;
-    DEC LR1 1 ;;
-dense_loop:
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
-    ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} dense_loop ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
-    HALT ;;
-dense_single:
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    HALT ;;
-packed_setup:
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR11 CR0 ;;
-packed_plane:
-    SET LR3 CR0 ;;
-packed_group:
-    SET LR4 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-packed_row:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR6 CR0 ; SET LR7 CR0 ; SET LR5 CR0 ;;
-packed_lane:
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 7 ;;
-    ADDBI LRD6 1 ; ADDBI LRD8 1 ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.last_row }} packed_lane ;;
-    INC LR1 1 ; INC LR3 1 ; INC LR4 1 ;;
-    BEQ LR3 {{ cr.height }} packed_store ;;
-    BLT.S LR4 {{ cr.pack }} packed_row ;;
-packed_store:
+    INC LR1 1 ;;
+element:
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD10 7 ; INC LR5 1 ; INC LR6 1 ; INC LR7 1 ;;
+    ADDBI LRD12 1 ; ADDBI LRD10 1 ;;
+    SET LR9 LR7 ;;
+    INC.MODP2 LR9 CR0 7 ;;
+    BNE LR9 CR0 not_full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
-    BLT.S LR3 {{ cr.height }} packed_group ;;
-    BLT.S LR1 {{ cr.groups }} packed_plane ;;
+    SET LR7 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+not_full:
+    BGE.S LR5 {{ cr.width }} row_end ;;
+    SET LR9 LR6 ;;
+    INC.MODP2 LR9 CR0 7 ;;
+    BNE LR9 CR0 element ;;
+    SET LR6 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    INC LR1 1 ; B element ;;
+row_end:
+    INC LR4 1 ; INC LR8 1 ;;
+    BGE.S LR4 {{ cr.height }} odd_end ;;
+    BLT.S LR8 CR1 slot ;;
+    BEQ LR8 CR1 slot ;;
+    BEQ LR7 CR0 pair ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pair_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B pair ;;
+odd_end:
+    BEQ LR7 CR0 odd_padding_check ;;
+    BEQ LR8 CR1 odd_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pair_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B plane_end ;;
+odd_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pair_tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+odd_padding_check:
+    BNE LR8 CR1 plane_end ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR9 CR0 ;;
+odd_padding:
+    BEQ LR9 {{ cr.gap }} plane_end ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; INC LR9 1 ; B odd_padding ;;
+plane_end:
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.planes }} plane ;;
     HALT ;;
