@@ -1,56 +1,74 @@
-// Gather the patch view by its flattened storage offset.
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
+// Gather the transposed view from the packed stored tensor.
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
     INC LR13 128 ;;
 batch:
-    SET LR15 {{ cr.out0_d1 }} ; SET LR12 LR14 ;;
-row:
-    SET LR4 LR12 ; SET LR11 {{ cr.out0_d2 }} ;;
-    // Divide the flat offset by the stored row width, then by the packed row group.
-    SET LR5 LR4 ; SET LR6 CR0 ;;
-div_width:
-    SET LR10 CR0 ;;
-    INC LR10 {{ in0_d3 }} ;;
-    BLT.S LR5 LR10 width_done ;;
-    DEC LR5 {{ in0_d3 }} ; INC LR6 1 ; B div_width ;;
-width_done:
-    SET LR7 CR0 ;;
-div_pack:
-    SET LR10 CR0 ;;
-    INC LR10 9 ;;
-    BLT.S LR6 LR10 pack_done ;;
-    DEC LR6 9 ; INC LR7 1 ; B div_pack ;;
-pack_done:
-    // packed word = group*run + slot*width + column
-    SET LR8 CR0 ;;
-group_mul:
-    BEQ LR7 CR0 group_done ;;
-    ADD LR8 LR8 {{ cr.group_rows }} ; DEC LR7 1 ; B group_mul ;;
-group_done:
-    BEQ LR6 CR0 slot_done ;;
-    INC LR5 {{ in0_d3 }} ; DEC LR6 1 ; B group_done ;;
-slot_done:
-    BLT.S LR5 LR13 chunk ;;
-    DEC LR5 128 ; INC LR8 1 ; B slot_done ;;
+    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
+origin:
+    BLT.S LR5 {{ cr.span }} origin_done ;;
+    SUB LR5 LR5 {{ cr.span }} ; INC LR4 1 ; B origin ;;
+origin_done:
+    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.d2 }} ;;
 chunk:
-    SET LR2 CR0 ; LD.MULT R1 LR1 {{ cr.in1 }} ;;
-element:
-    LD.MULT R0 LR8 {{ cr.in0 }} ; ADD LR9 LR2 LR13 ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR8 LR8 {{ cr.plane_rows }} ; DEC LR11 1 ;;
-    INC LR2 1 ; BEQ LR11 CR0 end_row ;;
-    BLT.S LR2 LR13 element ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; B chunk ;;
-end_row:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-    // Skip padding rows in the 256-aligned output.
-{% if ((out0_d2 + 127) // 128) % 2 %}
-    INC LR1 1 ;;
+    LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR11 LR13 ; SET LR2 CR0 ;;
+    INC LR3 1 ;;
+gather:
+    BLT.S LR7 {{ cr.span }} locate ;;
+    SUB LR7 LR7 {{ cr.span }} ; INC LR6 1 ; B gather ;;
+locate:
+    // LR6 is the stored row index, LR7 its column.
+    SET LR9 LR6 ; SET LR10 CR0 ; SET LR8 CR0 ;;
+    INC LR8 128 ;;
+    ADD LR8 LR8 LR8 ;;
+    ADD LR8 LR8 LR8 ;;
+    ADD LR8 LR8 LR8 ;;
+group:
+    BLT.S LR9 LR8 group_done ;;
+    SUB LR9 LR9 LR8 ; ADD LR10 LR10 {{ cr.group_rows }} ; B group ;;
+group_done:
+    // packed slot's word offset = LR9 * in0_d2 + LR7
+{% if in0_d2 % 128 == 0 %}
+    SET LR8 LR9 ; SET LR9 LR7 ;;
+{% for bit in range(8) %}
+{% if ((in0_d2 // 128) // (2 ** bit)) % 2 %}
+    ADD LR10 LR10 LR8 ;;
 {% endif %}
-    INC LR12 {{ out0_d0 }} ; DEC LR15 1 ;;
-    BNE LR15 CR0 row ;;
-    INC LR14 1 ; SET LR10 CR0 ;;
-    INC LR10 {{ out0_d0 }} ;;
-    BLT.S LR14 LR10 batch ;;
+{% if bit < 7 %}
+    ADD LR8 LR8 LR8 ;;
+{% endif %}
+{% endfor %}
+{% else %}
+    SET LR8 LR9 ; SET LR9 LR7 ;;
+{% for bit in range(14) %}
+{% if (in0_d2 // (2 ** bit)) % 2 %}
+    ADD LR9 LR9 LR8 ;;
+{% endif %}
+{% if bit < 13 %}
+    ADD LR8 LR8 LR8 ;;
+{% endif %}
+{% endfor %}
+{% endif %}
+lane_div:
+{% if in0_d2 % 128 == 0 and in0_d2 <= 4096 %}
+{% for i in range(in0_d2 // 128 - 1) %}
+    BLT.S LR9 LR13 load ;;
+    DEC LR9 128 ; INC LR10 1 ;;
+{% endfor %}
+{% else %}
+    BLT.S LR9 LR13 load ;;
+    DEC LR9 128 ; INC LR10 1 ; B lane_div ;;
+{% endif %}
+load:
+    LD.MULT R0 LR10 {{ cr.in0 }} ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
+    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.steps }}.H ; ADD LR7 LR7 {{ cr.steps }}.L ; DEC LR12 1 ;;
+    INC LR2 1 ; INC LR11 1 ; BEQ LR12 CR0 tail ;;
+    BLT.S LR2 LR13 gather ;;
+    SET LR8 LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; B chunk ;;
+tail:
+    SET LR8 LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
+    BNE LR15 CR0 origin ;;
+    INC LR14 1 ;;
+    BLT.S LR14 {{ cr.dims }}.L batch ;;
     HALT ;;
