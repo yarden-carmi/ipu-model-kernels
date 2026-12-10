@@ -10,7 +10,9 @@
 {% set full = cr.ds_dot ~ '.H' %}
 {% set one = cr.ds_dot ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set ns = (4096 if in0_d3 <= 7 else 2048) if cin == groups == cout else 16 %}
+{# The wider stride-one depthwise rows need fewer LUT sweep samples.
+   Keep the sample count in sync with the ramp and averaging weights in fold(). #}
+{% set ns = (1024 if tap_sweep and stride == 1 and w > 7 else (4096 if in0_d3 <= 7 else 2048)) if cin == groups == cout else 16 %}
 {% macro shift(r,n) %}
 {% for a in range(0,n|abs,255) %}
     {{ 'INC' if n>0 else 'DEC' }} {{r}} {{[255,(n|abs)-a]|min}} ;;
