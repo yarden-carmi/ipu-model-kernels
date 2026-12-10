@@ -1,3 +1,7 @@
+ {% set chunks = (k + 127) // 128 %}
+ {% macro dot_mac() %}
+ MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR1 {{ cr.full }}.L
+ {%- endmacro %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
  SET LR10 {{ cr.batch }} ; SET LR11 CR0 ; SET LR13 CR0 ;;
 batch:
@@ -9,10 +13,18 @@ channel:
 row:
  LD.MULT R0 LR13 {{ cr.b }} ;;
  MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR1 {{ cr.full }}.H ; SET LR2 LR6 ; SET LR3 LR8 ; SET LR4 {{ cr.chunks }} ;;
+ {% if chunks <= 32 %}
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+ {% for c in range(chunks) %}
+ {% if not loop.first %}INC LR3 1 ; {% endif %}LD.MULT R0 LR3 {{ cr.w }} ;;
+ {{ dot_mac() }}{% if not loop.last %} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+ {% endfor %}
+ {% else %}
 dot:
  LD.MULT R0 LR3 {{ cr.w }} ;;
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR1 {{ cr.full }}.L ; INC LR2 1 ; DEC LR4 1 ; BNE LR4 CR1 dot ;;
+ {{ dot_mac() }} ; INC LR2 1 ; DEC LR4 1 ; BNE LR4 CR1 dot ;;
+ {% endif %}
  INC LR1 1 ; ADD LR6 LR6 {{ cr.chunks }} ; DEC LR5 1 ;;
  BLT.S LR1 {{ cr.lanes }} not_full ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; SET LR1 CR0 ;;
