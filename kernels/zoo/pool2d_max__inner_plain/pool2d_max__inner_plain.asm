@@ -3,40 +3,37 @@
 {% set act = act_out0 | default('identity') %}
 {% set fast = k == 2 and stride == 2 and padding == 0 %}
 
-{# A cyclic read can start within three lanes of a 16-lane boundary.
-   Reduce both horizontal taps at once at offsets 0, 2 and 14;
-   use the same row in Ra for the unaligned pairs. #}
-{% macro fast_pairs(count, first, back='') %}
+{# The window at offset 3 can also reach pairs (4,5) and (6,7):
+   mask its leading one or three lanes to -inf, then reduce the prefix. #}
+{% macro fast_pairs(count, first) %}
     {% for x in range(count) %}
-        {% set branch = '; INC LR3 1 ; BLT.S LR3 CR0 ' ~ back if loop.last and back else '' %}
         {% set maxop = 'AGG.MAX.FIRST' if first else 'AGG.MAX' %}
         {% if x in [0, 1, 7] %}
-    MULT.RC.VE LR4 CR1 0 LR8 {{ cr.pair }}.L {{ q }} ; {{ maxop }} LR14 {{ cr.pair }}.L ; INC LR14 1 ; INC LR4 2 {{ branch }} ;;
+    MULT.RC.VE LR4 CR1 0 LR8 {{ cr.pair }}.L {{ q }} ; {{ maxop }} LR14 {{ cr.pair }}.L ; INC LR14 1 ; INC LR4 2 {% if x == 7 %}; INC LR12 16{% endif %} ;;
+        {% elif x in [2, 3] %}
+            {% set ds = (cr.one if x == 2 else cr.pair) ~ '.H' %}
+    MULT.RC.VE LR12 CR1 0 {{ 'LR5' if x == 2 else 'LR3' }} {{ ds }} {{ q }} ; {{ maxop }} LR14 {{ ds }} ; INC LR14 1 ; INC LR4 2 ;;
         {% else %}
     MULT.EE LR4 CR1 0 LR8 {{ cr.one }}.L {{ q }} ; {{ maxop }} LR14 {{ cr.one }}.L ; INC LR14 1 ; INC LR4 2 ;;
-    MULT.EE LR6 CR1 0 LR8 {{ cr.one }}.L {{ q }} ; AGG.MAX LR14 {{ cr.one }}.L ; ADD LR6 LR4 CR1 {{ branch }} ;;
+    MULT.EE LR6 CR1 0 LR8 {{ cr.one }}.L {{ q }} ; AGG.MAX LR14 {{ cr.one }}.L ; ADD LR6 LR4 CR1 ;;
         {% endif %}
     {% endfor %}
 {% endmacro %}
 
-{% macro fast_row(id, first) %}
+{% macro fast_row(first) %}
     {% set segments = (in0_d3 + 127) // 128 %}
     {% set groups = out0_d3 // 8 %}
     {% set tail = out0_d3 % 8 %}
-    SET LR7 LR0 ; SET LR14 CR0 ; SET LR4 CR0 ;;
-    {% for s in range(segments) %}ADD LR7 LR7 LR5 ;;{% endfor %}
+    ADD LR7 LR0 LR2 ; SET LR14 CR0 ; SET LR4 CR0 ;;
+    {% if segments == 2 %}ADD LR7 LR7 LR2 ;;{% endif %}
+    {% if not first %}INC LR7 {{ segments }} ;;{% endif %}
     DEC LR14 1 ; DEC LR4 2 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR8 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR8 ; SET LR12 LR3 ; SET LR5 CR1 ;;
     {% if segments == 2 %}
     INC LR7 1 ; LD.MULT R1 LR7 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 ;;
     {% endif %}
-    {% if groups %}
-    SET LR3 CR0 ;;
-    {% if groups > 1 %}DEC LR3 {{ groups - 1 }} ;;{% endif %}
-{{ id }}:
-    {{ fast_pairs(8, first, id) }}
-    {% endif %}
+    {% for group in range(groups) %}{{ fast_pairs(8, first) }}{% endfor %}
     {{ fast_pairs(tail, first) }}
 {% endmacro %}
 {% macro load_row() %}
@@ -101,6 +98,7 @@
 
     SET LR10 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
     SET LR8 CR0 ;;
+    {% if fast %}SET LR3 CR0 ;; INC LR3 3 ;;{% endif %}
     {% if fast and in0_d3 > 128 %}SET LR9 CR0 ;; INC LR9 128 ;;{% endif %}
 batch:
     SET LR0 LR10 ; SET LR13 CR0 ;;
@@ -109,10 +107,8 @@ channel:
     {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
 output_y:
 {% if fast %}
-    SET LR5 LR2 ;;
-    {{ fast_row('fast_top', true) }}
-    INC LR5 1 ;;
-    {{ fast_row('fast_bottom', false) }}
+    {{ fast_row(true) }}
+    {{ fast_row(false) }}
     ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% else %}
