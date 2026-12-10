@@ -1,7 +1,7 @@
 {# Stream each logical K row through the physical [d0,d1,d3,d2] layout. #}
 {% macro planes(scalar, first=false, advance=false) %}
-{% for p in range(4) %}
-    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 3 or advance %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1{% if advance and p == 3 %} ; ADD LR11 LR11 {{ cr.pitch }} ; INC LR1 1 ; BNE LR1 {{ cr.width }} step_done{% endif %} ;;
+{% for p in range(3) %}
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 2 or advance %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1{% if advance and p == 2 %} ; ADD LR11 LR11 {{ cr.pitch }} ; INC LR1 1 ; BNE LR1 {{ cr.width }} step_done{% endif %} ;;
 {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
