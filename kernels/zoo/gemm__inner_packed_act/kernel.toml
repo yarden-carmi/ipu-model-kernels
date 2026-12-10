@@ -60,27 +60,40 @@ default = 56
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 65536
 default = 56
 
 [derived]
-pitch = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
-aligned = "(1 - min(1, in0_d3 % 8)) * min(1, max(0, in0_d3 - 32)) * min(1, max(0, 64 - in0_d3)) * (1 - min(1, in0_d2 % 4))"
-coeffstep = "3 * k + 3 + aligned * (3 * k)"
-lanes = "128"
-tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
-lasttail = "ds((max(1, in0_d2 % 4) * in0_d3 - 1) % 128 + 1)"
-one = "ds(1)"
-full = "ds(128)"
+capacity = "128 // in0_d3"
+pack = "1 + (capacity - 1) * max(1 - min(1, in0_d2 % capacity), 1 - min(1, max(in0_d2 * in0_d3 - 64, 64 - in0_d2 * in0_d3) + 128 % in0_d3)) - (1 - min(1, max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4 + max(0, k - 96)))"
+pitch = "ceil(in0_d2 / pack)"
+group = "pack * in0_d3"
+group_last = "min(1, m - 1) * (in0_d2 - 1) + (1 - min(1, m - 1)) * (group - 1)"
+m_last = "m - 1"
+paired = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, n - 128) + in0_d2 % pack))"
+compact = "paired * min(1, max(0, group - 64)) * (1 - min(1, max(0, n - 80) + max(0, 8 - k)))"
+tiles = "ceil(n / 128)"
+full_tiles = "tiles - 1"
+tile_or_last = "min(1, m - 1) * (n - 1) + (1 - min(1, m - 1)) * full_tiles"
+spatial = "min(1, m - 1)"
+tail = "ds(spatial * in0_d3 + (1 - spatial) * ((n - 1) % 128 + 1))"
+pairs = "(in0_d2 // pack) * spatial + ds(1) * (1 - spatial)"
+src_lo = "(in0_d3 * 16843009 + 50462976) * spatial + k * (1 - spatial)"
+src_hi = "(in0_d3 * 16843009 + 117835012) * spatial + group * (1 - spatial)"
+full = "halves(ds(128), qf(0, 3, 8, 0))"
+spatial_scratch = "qf(1, 3, 8, 0)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["n * coeffstep", 128]
+shape = ["spatial * max(2 * n, tiles * (k + 1 + paired * k) + 1 - paired) + (1 - spatial) * (2 * tiles * (k + 1) + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+
+[scratch.tmp]
+shape = ["max(ceil(n / 128), (in0_d2 // 2) * (1 - min(1, max(in0_d3 - 56, 56 - in0_d3))))", 128]
 
 [abi]
 in0 = "CR2"
@@ -88,14 +101,14 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-k = "CR8"
-lasttail = "CR9"
-lanes = "CR10"
-coeffstep = "CR11"
-n = "CR12"
-tail = "CR13"
-one = "CR14"
+spatial_scratch = "CR7"
+src_lo = "CR8"
+pairs = "CR9"
+pitch = "CR10"
+src_hi = "CR11"
+tile_or_last = "CR12"
+tail = "CR14"
 full = "CR15"
+tmp = "CR13"
 
 [cases.default]

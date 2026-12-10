@@ -64,36 +64,46 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack bias and weights in the order consumed by the MAC stream."""
-    n, k = params['n'], params['k']
-    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weights = source.detach().double().reshape(n, k)
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weights.new_zeros(n) if source_bias is None else source_bias.detach().double().reshape(n)
-    if hasattr(module, 'op1_running_var'):
+    """Fold normalization and split weights for the unrolled spatial path."""
+    n, k = int(params["n"]), int(params["k"])
+    tiles = (n + 127) // 128
+    if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weights = weights * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    if not params['bias']:
-        bias = weights.new_zeros(n)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
 
-    def coarse(values, magnitude):
-        _, exp = torch.frexp(magnitude)
-        step = torch.ldexp(torch.ones_like(magnitude), exp - 4)
-        return torch.round(values / step) * step
+    if int(params['m']) > 1:
+        h, w = int(params['in0_d2']), int(params['in0_d3'])
+        capacity = 128 // w
+        pack = 1 + (capacity - 1) * int(h % capacity == 0 or (h * w == 64 and 128 % w == 0))
+        pack -= int(w == 32 and h % 4 == 0 and k <= 96)
+        paired = int(k <= 32 and n <= 128 and h % pack == 0)
+        count = max(2 * n, tiles * (k + 1 + paired * k) + 1 - paired)
+        result = torch.zeros((count, 128), dtype=torch.float64)
+        values = torch.zeros((n, k + 1), dtype=torch.float64)
+        values[:, 1:] = weight
+        if params.get('bias') and bias is not None:
+            values[:, 0] = bias.reshape(n)
+        _, row_exp = torch.frexp(values.abs().amax(dim=1, keepdim=True))
+        _, elem_exp = torch.frexp(values.abs())
+        unit = torch.ldexp(torch.ones_like(values), row_exp - 6)
+        step = torch.ldexp(torch.ones_like(values), torch.maximum(elem_exp, row_exp - 2) - 6)
+        coarse = values.sign() * torch.minimum(torch.floor(values.abs() / step + 0.5) * step, 63 * unit)
+        result[0:2*n:2, :k+1] = coarse
+        result[1:2*n:2, :k+1] = values - coarse
+        return {'coeff': result.numpy()}
 
-    high = coarse(weights, weights.abs().amax(dim=1, keepdim=True))
-    rem = weights - high
-    mid = coarse(rem, rem.abs())
-    parts = torch.stack((high, mid, rem - mid), dim=-1).reshape(n, 3 * k, 1)
-    b0 = coarse(bias, bias.abs())
-    rem = bias - b0
-    b1 = coarse(rem, rem.abs())
-    biases = torch.stack((b0, b1, rem - b1), dim=-1).unsqueeze(-1).expand(-1, -1, 128)
-    w, h = int(params['in0_d3']), int(params['in0_d2'])
-    rows = parts.expand(-1, -1, 128)
-    if w % 8 == 0 and 32 < w < 64 and h % 4 == 0:
-        suffix = rows.clone()
-        suffix[..., :2 * w] = 0
-        rows = torch.stack((rows, suffix), dim=2).flatten(1, 2)
-    return {'coeff': torch.cat((rows, biases), dim=1).reshape(-1, 128).numpy()}
+    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
+    for tile in range(tiles):
+        lo, hi = tile * 128, min(n, (tile + 1) * 128)
+        if params.get("bias") and bias is not None:
+            rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
+        rows[tile, 1:, :hi - lo] = weight[lo:hi].T
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
+    coarse = torch.clamp(torch.round(rows / step), -31, 31) * step
+    parts = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
+    return {"coeff": torch.cat((parts, parts.new_zeros((1, 128)))).numpy()}
