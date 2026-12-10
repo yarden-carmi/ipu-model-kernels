@@ -72,6 +72,8 @@ orows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 tail = "ds((in0_d3 - 1) % 128 + 1)"
 chunks_before_tail = "ceil(in0_d3 / 128) - 2"
 planes = "in0_d0 * in0_d1 * in0_d2 - 1"
+plane_loop_limit = "in0_d0 * in0_d1 * in0_d2 - 2"
+minus_one = "-1"
 last_row = "orows - 1"
 penultimate_row = "orows - 2"
 
@@ -96,5 +98,7 @@ last_row = "CR11"
 penultimate_row = "CR12"
 chunks_before_tail = "CR13"
 planes = "CR14"
+plane_loop_limit = "CR8"
+minus_one = "CR9"
 
 [cases.default]
