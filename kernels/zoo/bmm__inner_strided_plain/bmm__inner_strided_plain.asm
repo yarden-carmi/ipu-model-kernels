@@ -53,12 +53,8 @@ row_normalize:
     DEC LR1 128 ; INC LR5 1 ; B row_normalize ;;
 row_normalized:
     BEQ LR4 CR0 final_group ;;
-    SET LR8 LR4 ; SET LR9 CR0 ;;
-    INC LR9 4 ;;
-mod_remaining:
-    BLT.S LR8 LR9 mod_compare ;;
-    DEC LR8 4 ; B mod_remaining ;;
-mod_compare:
+    SET LR8 CR0 ;;
+    INC.MODP2 LR8 LR4 2 ;;
     BNE LR8 {{ cr.row_advance }}.L row ;;
     BEQ LR15 CR0 full_skip ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
