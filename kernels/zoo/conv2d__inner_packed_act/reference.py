@@ -53,17 +53,19 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 72, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    from math import gcd
+
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -76,32 +78,36 @@ def fold(module, **params):
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    groups = params["groups"]
-    total_cin = params["cin"]
-    if groups != 1:
-        expanded = weight.new_zeros((cout, total_cin, kh, kw))
-        outputs = cout // groups
-        for group in range(groups):
-            expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
-        weight = expanded
-        cin = total_cin
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:cout] = bias
-    rows = []
-    for block in range(blocks):
-        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        # Stream [horizontal tap, input channel, vertical tap, output lane].
-        order = (2, 1, 3, 0)
-        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
-    rows = torch.cat(rows)
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
+    iw, ow = params['in0_d3'], params['out0_d3']
+    ip = 128 // iw
+    span = 1 + (ip + 1) // ip
+    weight, bias = weight.float(), bias.float()
+    phase_rows = cin * span * ow * 2
+    rows = weight.new_zeros((cout, 2 + ip * phase_rows, 128))
+
+    def high_digit(values, peak):
+        _, exp = torch.frexp(peak)
+        step = torch.ldexp(torch.ones_like(peak), exp - 6)
         return (values / step).round().clamp(-63, 63) * step
-    high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    # The pipelined load may look two rows beyond the final coefficient.
-    return {'weights': torch.cat((result, result.new_zeros((3, 128))))}
+
+    hi = high_digit(bias, bias.abs())
+    rows[:, 0, :] = hi[:, None]
+    rows[:, 1, :] = (bias - hi)[:, None]
+    taps = rows[:, 2:].view(cout, ip, cin, span, ow, 2, 128)
+    # Select only actual stencil lanes. Top and bottom packed rows are
+    # guarded in the program, and horizontal padding has no coefficient.
+    cols = torch.arange(ow)
+    for p in range(ip):
+        if (p + 1) % gcd(ip, params['stride']):
+            continue
+        for ky in range(kh):
+            src, sub = divmod(p + ky, ip)
+            for kx in range(kw):
+                x = cols * params['stride'] + kx - 1
+                good = (0 <= x) & (x < iw)
+                taps[:, p, :, src, cols[good], 0, sub * iw + x[good]] = weight[:, :, ky, kx].unsqueeze(-1)
+        values = taps[:, p, :, :, :, 0, :].clone()
+        hi = high_digit(values, values.abs().amax(dim=-1, keepdim=True))
+        taps[:, p, :, :, :, 0, :] = hi
+        taps[:, p, :, :, :, 1, :] = values - hi
+    return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}

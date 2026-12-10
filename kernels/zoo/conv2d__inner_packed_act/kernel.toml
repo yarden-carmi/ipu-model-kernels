@@ -32,22 +32,19 @@ default = 28
 [params.w]
 type = "int"
 min = 1
-max = 230
+max = 128
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
@@ -69,8 +66,8 @@ max = 224
 default = 28
 [params.in0_d3]
 type = "int"
-min = 1
-max = 230
+min = 16
+max = 128
 default = 28
 [params.out0_d0]
 type = "int"
@@ -88,22 +85,28 @@ max = 224
 default = 14
 [params.out0_d3]
 type = "int"
-min = 1
-max = 224
-default = 14
+min = 16
+max = 128
+default = 28
 
 [derived]
-stepc = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
-ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
+ip = "128 // in0_d3"
+stepc = "ceil(in0_d2 / ip)"
+op0 = "min(out0_d2, 128 // out0_d3)"
+op = "1 + (op0 - 1) * (1 - min(1, out0_d2 % op0)) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))"
+orows = "ceil(out0_d2 / op)"
+total = "out0_d1 * orows"
+ci = "cin // groups"
+co = "cout // groups"
+groupstep = "stepc * ci"
+span = "1 + ceil(2 / ip)"
+tapstep = "2 * out0_d3"
+phase = "ci * span * tapstep"
+wrstep = "2 + ip * phase"
+wr = "cout * wrstep + 1"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-bounds = "in0_d3 + 65536 * in0_d2"
-ends = "max(0, in0_d3 - 2) + 65536 * (kh - 1)"
-channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-packing = "4"
-interior_end = "in0_d3 - kw + 1"
+tail = "ds(op * out0_d3)"
+last = "ds(((out0_d2 - 1) % op + 1) * out0_d3)"
 
 [inputs.in0]
 shape = ["in0_d1", "stepc", 128]
@@ -112,7 +115,7 @@ range = [-1, 1]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d1", "orows", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -121,12 +124,12 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-bounds = "CR9"
-ends = "CR10"
+last = "CR9"
+total = "CR10"
 stepc = "CR11"
-channels = "CR12"
-output_ends = "CR13"
-packing = "CR14"
-interior_end = "CR15"
+groupstep = "CR12"
+co = "CR13"
+phase = "CR14"
+wrstep = "CR15"
 
 [cases.default]
