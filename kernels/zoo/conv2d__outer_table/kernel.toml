@@ -26,7 +26,8 @@ ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d1 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
 weight_block = "3 + 3 * kh * kw * (dw + cin * (1 - dw))"
-ds128 = "ds(128)"
+packed = "1 - min(1, max(3 - cin, cin - 3, cout - 16, groups - 1, kh - 3, 3 - kh, kw - 3, 3 - kw))"
+ds128 = "halves(ds(128), ds(min(128, cout)))"
 oh = "(h + 2 * padding - kh) // stride + 1"
 ow = "(w + 2 * padding - kw) // stride + 1"
 window_jump = "(w - kw) * ic"
@@ -34,7 +35,7 @@ window_jump = "(w - kw) * ic"
 shape = ["in0_d0", "h", "w", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["oc * weight_block + 1", 128]
+shape = ["oc * weight_block + 1 + 75 * packed", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
