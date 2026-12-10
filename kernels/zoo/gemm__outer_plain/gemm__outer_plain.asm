@@ -1,3 +1,19 @@
+{% if k <= 32 and n <= 128 and in0_d1 <= 128 %}
+    SET LR0 CR0 ; SET LR8 CR0 ; SET LR5 CR0 ;;
+    DEC LR5 1 ; SET LR4 CR0 ; SET LR14 {{ cr.rows }} ;;
+    DEC LR8 1 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR8 1 ;;
+pixel_fast:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR3 CR0 ; INC LR8 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR3 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+{% for i in range(k) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if not loop.last %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR4 CR0 ; DEC LR14 1 ; BNE LR14 CR1 pixel_fast ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    HALT ;;
+{% else %}
 {# The original split-weight accumulation, with channel-lane input rows. #}
 {% macro tap(limit, label) %}
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR3 1 ;;
@@ -32,3 +48,4 @@ remainder:
 last_tile:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR8 LR8 {{ cr.pitch }} ; DEC LR14 1 ; BNE LR14 CR1 pixel ;;
     HALT ;;
+{% endif %}
