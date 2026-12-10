@@ -1,20 +1,20 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
+[params.k]
+type = "int"
+min = 1
+max = 65536
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 1536
+default = 1500
 [params.n]
 type = "int"
 min = 1
@@ -29,12 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 65536
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,33 +44,33 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
-
+default = 1500
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [derived]
-width = "ceil(in0_d2 / 128)"
-full = "ds(128)"
-tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
-minusone = "-1"
-batch_count = "in0_d0"
-pairs = "ceil(n / 2)"
-complete_pairs = "n // 2"
-odd_tail = "ds((out0_d1 - 1) % 128 + 1)"
-padded_n = "2 * pairs"
+pitch = "ceil(in0_d2 / 128)"
+last_segment = "(k - 1) // 128"
+phase_last = "(out0_d1 - 1) * out0_d3 * (2 + 2 * ceil(k / 128))"
+ds_store = "halves(ds(128), ds((k - 1) % 128 + 1))"
+ds_tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(1))"
+channel_stride = "2 + 2 * ceil(k / 128)"
+phase_stride = "out0_d3 * channel_stride"
+phase_span = "out0_d1 * phase_stride"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 [inputs.w]
-shape = ["padded_n * width", 128]
-[inputs.b]
-shape = ["pairs * ceil(2 * out0_d1 / 128)", 128]
+shape = ["n * channel_stride", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -78,20 +78,17 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-b = "CR7"
-full = "CR8"
-width = "CR10"
-minusone = "CR11"
-complete_pairs = "CR12"
-tail = "CR13"
-odd_tail = "CR14"
-batch_count = "CR9"
+pitch = "CR7"
+phase_stride = "CR8"
+out0_d2 = "CR9"
+phase_span = "CR10"
+phase_last = "CR11"
+channel_stride = "CR12"
+ds_tail = "CR13"
+out0_d0 = "CR14"
+ds_store = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
