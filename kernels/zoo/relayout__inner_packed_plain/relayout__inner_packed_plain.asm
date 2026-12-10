@@ -5,21 +5,35 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ;;
     {% endmacro %}
+    {% macro regular_group() %}
+    {% for i in range((in0_d3 * 9 + 127) // 128) %}
+    {{ copy(cr.normal_tail if loop.last else cr.active) }}
+    {% endfor %}
+    {% if ((in0_d3 * 9 + 511) // 512 * 4 - (in0_d3 * 9 + 127) // 128) %}
+    INC LR1 {{ (in0_d3 * 9 + 511) // 512 * 4 - (in0_d3 * 9 + 127) // 128 }} ;;
+    {% endif %}
+    {% endmacro %}
 plane:
+    {% if 1 < (in0_d2 + 8) // 9 <= 32 and ((in0_d2 + 8) // 9) * (3 * ((in0_d3 * 9 + 127) // 128) + 1) < 400 %}
+    {% for g in range((in0_d2 + 8) // 9 - 1) %}
+    {{ regular_group() }}
+    {% endfor %}
+    {% elif in0_d2 > 9 %}
     SET LR4 CR0 ;;
-    {% if in0_d2 > 2 %}
 group:
-    {% if in0_d3 > 64 %}{{ copy(cr.active) }}{% endif %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ cr.mask_regular }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.copy_last }} group ;;
+    {{ regular_group() }}
+    INC LR4 1 ; BLT.S LR4 {{ cr.group_limit }} group ;;
     {% endif %}
-    {% if in0_d2 % 2 == 0 %}
-    {% if in0_d3 > 64 %}{{ copy(cr.active) }}{% endif %}
-    {{ copy(cr.mask_regular) }}
+    {% set valid = in0_d3 * ((in0_d2 - 1) % 9 + 1) %}
+    {% for i in range((in0_d3 * 9 + 127) // 128) %}
+    {% if i < (valid + 127) // 128 %}
+    {{ copy(cr.final_tail if i == (valid - 1) // 128 else cr.active) }}
     {% else %}
-    {{ copy(cr.mask_final) }}
-    {% if in0_d3 > 64 %}{{ copy(cr.zero) }}{% endif %}
+    {{ copy(cr.zero) }}
     {% endif %}
-    INC LR3 1 ; BLT.S LR3 {{ cr.planes_last }} plane ;;
+    {% endfor %}
+    {% if ((in0_d3 * 9 + 511) // 512 * 4 - (in0_d3 * 9 + 127) // 128) %}
+    INC LR1 {{ (in0_d3 * 9 + 511) // 512 * 4 - (in0_d3 * 9 + 127) // 128 }} ;;
+    {% endif %}
+    INC LR3 1 ; BLT.S LR3 {{ cr.planes_limit }} plane ;;
     HALT ;;
