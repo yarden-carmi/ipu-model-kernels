@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 384], [576000, 1, 1500], 0), [384], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 384])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
@@ -77,8 +77,7 @@ def fold(module, **params):
         step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
         leading = torch.round(rows / step) * step
         return torch.cat((leading, rows - leading))
-    variance_scale = channels if channels == 384 and params.get("in0_d0") == 1 else 1
-    return {"gamma": affine(module.weight * variance_scale ** 0.5), "beta": affine(module.bias),
+    scale = channels if channels == 384 else 1
+    return {"gamma": affine(module.weight * scale**0.5), "beta": affine(module.bias),
             "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128),
-                                    torch.full((128,), 0.5)))}
+            "epsilon": torch.stack((torch.full((128,), params["eps"] * scale), torch.ones(128)))}
