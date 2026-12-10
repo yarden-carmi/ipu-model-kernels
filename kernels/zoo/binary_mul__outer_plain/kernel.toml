@@ -86,7 +86,7 @@ range = [-2.0, 2.0]
 shape = ["ceil(in1_d1 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [derived]
 blocks = "ceil(in0_d1 / 128)"
 pixels = "in0_d0 * in0_d2 * in0_d3"
@@ -111,8 +111,8 @@ blocks = "CR8"
 group_pixels = "CR9"
 last_pixels = "CR10"
 active = "CR11"
-last_ds = "CR12"
 groups = "CR13"
 channels = "CR14"
-full_ds = "CR15"
+last_pixel = "CR15"
+tail = "CR12"
 [cases.default]
