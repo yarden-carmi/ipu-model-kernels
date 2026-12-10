@@ -162,6 +162,13 @@ packed_max_done:
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
 {% else %}
+{% if rows == 1 and n == 1814 %}
+    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
+{% for i in range(14) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
+{% endfor %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
+{% else %}
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ cr.chunks_n }}.H ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     SET LR12 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     INC LR12 16 ;;
@@ -187,6 +194,7 @@ max_check_boundary:
     BEQ LR9 LR13 max_reload ;;
     B max_dispatch ;;
 max_done:
+{% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
     SET LR5 CR0 ; SET LR14 {{ K }} ;;
     INC LR5 16 ;;
