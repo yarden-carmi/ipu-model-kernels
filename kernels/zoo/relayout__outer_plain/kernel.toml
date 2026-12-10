@@ -5,59 +5,49 @@ formats = ["e1", "e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 7840
+default = 65536
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 40
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 14
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 40
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
+default = 64
 [derived]
-channel_chunks = "ceil(in0_d1 / 128)"
-src_rows = "in0_d0 * in0_d2 * in0_d3 * channel_chunks"
-dst_rows = "out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)"
-row_step = "in0_d3 * channel_chunks"
+src_rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
+dst_rows = "ceil(out0_d2 * ceil(out0_d1 / 64) * out0_d0 * 64 / 128)"
 active = "ds(128)"
-width_tail = "ds(in0_d3)"
-width = "in0_d3 - 1"
-height = "in0_d2 - 1"
-channels = "in0_d1"
-batches = "in0_d0 - 1"
-full = "128"
+idx_lo = "50462976"
+idx_hi = "117835012"
+dst_lo = "50462976 * in0_d0"
+dst_hi = "117835012 * in0_d0"
+width = "in0_d2 - 1"
+chunks = "ceil(in0_d1 / 128) - 1"
+chunk_step = "ceil(in0_d1 / 128)"
+batch_step = "in0_d2 * ceil(in0_d1 / 128)"
 [inputs.in0]
 shape = ["src_rows", 128]
 range = [-2.0, 2.0]
@@ -69,12 +59,12 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 active = "CR6"
-width_tail = "CR7"
-width = "CR8"
-height = "CR9"
-channels = "CR10"
-batches = "CR11"
-channel_chunks = "CR12"
-row_step = "CR13"
-full = "CR14"
+idx_lo = "CR7"
+idx_hi = "CR8"
+width = "CR9"
+chunks = "CR10"
+batch_step = "CR11"
+dst_lo = "CR12"
+dst_hi = "CR13"
+chunk_step = "CR14"
 [cases.default]
