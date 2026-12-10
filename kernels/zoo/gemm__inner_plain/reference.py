@@ -62,6 +62,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Pack each weight row across a block of 128 output channels."""
     k, n = params['s0_k'], params['s0_n']
     pad = (-n) % 128
     w = torch.nn.functional.pad(module.weight.reshape(n, k), (0, 0, 0, pad))
@@ -70,5 +71,6 @@ def fold(module, **params):
     return {
         'w': w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous(),
         'b': torch.nn.functional.pad(b, (0, pad)).reshape(-1, 128),
-        'c': torch.nn.functional.pad(c, (0, pad)).reshape(-1, 128),
+        'op2_const0': torch.nn.functional.pad(c, (0, pad)).reshape(
+            module.op2_const0.shape[0], -1, n + pad),
     }
