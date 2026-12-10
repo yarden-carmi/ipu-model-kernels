@@ -1,38 +1,36 @@
-// Gather the strided view of in0 directly; in1 is in output-row order.
-    SET LR1 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
-    INC LR13 128 ;;
+{# Walk the patches view in logical output order, accumulating each scalar
+   directly in its destination lane. #}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR5 CR0 ;;
+    SET LR7 CR0 ; SET LR10 CR0 ; DEC LR5 1 ;;
+    SET LR14 {{ cr.full_count }} ;;
+    DEC LR14 1 ;;
 batch:
-    SET LR4 CR0 ; SET LR5 LR14 ; SET LR15 {{ cr.dims }}.H ;;
-origin:
-    BLT.S LR5 {{ cr.span }} origin_done ;;
-    SUB LR5 LR5 {{ cr.span }} ; INC LR4 1 ; B origin ;;
-origin_done:
-    SET LR6 LR4 ; SET LR7 LR5 ; SET LR12 {{ cr.d2 }} ;;
-chunk:
-    LD.MULT R1 LR3 {{ cr.in1 }} ; SET LR11 LR13 ; SET LR2 CR0 ;;
-    INC LR3 1 ;;
-gather:
-    BLT.S LR7 {{ cr.span }} locate ;;
-    SUB LR7 LR7 {{ cr.span }} ; INC LR6 1 ; B locate ;;
-locate:
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; DEC LR12 1 ;;
-    INC LR2 1 ; INC LR11 1 ; BEQ LR12 CR0 tail ;;
-    BLT.S LR2 LR13 gather ;;
-    SET LR8 LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; B chunk ;;
-tail:
-    SET LR8 LR1 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
-    BNE LR15 CR0 origin ;;
-{% if out0_d1 % 16 %}
-    SET LR4 CR0 ;;
-    INC LR4 {{ (16 - out0_d1 % 16) * ((out0_d2 + 127) // 128) }} ;;
-pad:
-    SET LR8 LR1 ; INC LR1 1 ; DEC LR4 1 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.scalar }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; BNE LR4 CR0 pad ;;
+    SET LR11 CR0 ; SET LR3 LR10 ; SET LR9 CR0 ;;
+pixel:
+    SET LR1 LR11 ; SET LR6 CR0 ; SET LR4 {{ cr.full_count }} ; LD.MULT R1 LR2 {{ cr.in1 }} ;;
+channel:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.src_stride }} ; INC LR6 1 ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR7 {{ cr.one }}.L ;;
+    INC LR4 1 ; INC LR7 1 ; BEQ LR7 LR14 store_row ;;
+after_store:
+    BEQ LR6 {{ cr.channels }} end_pixel ;;
+    BLT.S LR4 LR15 channel ;;
+    SET LR4 {{ cr.full_count }} ; INC LR2 1 ; LD.MULT R1 LR2 {{ cr.in1 }} ; B channel ;;
+store_row:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR7 CR0 ; B after_store ;;
+end_pixel:
+{% if out0_d2 % 128 %}
+    INC LR2 1 ;;
 {% endif %}
-    INC LR14 1 ;;
-    BLT.S LR14 {{ cr.dims }}.L batch ;;
+    INC LR9 1 ; INC LR3 {{ out0_d0 }} ;;
+    BLT.S LR3 {{ cr.pixel_group }} next_pixel ;;
+    SUB LR3 LR3 {{ cr.pixel_group }} ; INC LR11 1 ;;
+next_pixel:
+    BLT.S LR9 {{ cr.pixels }} pixel ;;
+    INC LR10 1 ;;
+    BLT.S LR10 {{ cr.batches }} batch ;;
+{% if (out0_d0 * out0_d1 * out0_d2) % 128 %}
+    INC LR5 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+{% endif %}
     HALT ;;
