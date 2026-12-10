@@ -1,3 +1,4 @@
+    {# Square each lane in the input format and quantize in the output format. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.rows }} ;;
     SET LR3 {{ cr.chunks }} ;;
 loop:
