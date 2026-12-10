@@ -62,11 +62,14 @@ bias:
  MULT.EE LR4 CR1 0 LR0 {{f}} {{qc}} ; ACC.ADD ;;
  {% endif %}
 checkpoint:
- {{save(cr.partial,'LR6',qp)}} ;;
- LD.MULT R0 LR6 {{cr.partial}} ;;
- {{ve('LR0','SUB',qp)}} ; {{save(cr.partial,'LR7',ql)}} ; INC LR6 1 ; INC.MODP2 LR4 CR1 7 ;;
- LD.MULT R0 LR7 {{cr.partial}} ;;
- {{ve('LR0','SUB',ql)}} ; {{save(cr.partial,'LR13',ql)}} ; INC LR7 1 ;;
+  {{save(cr.partial,'LR6',qp)}} ;;
+  LD.MULT R0 LR6 {{cr.partial}} ;;
+  {{ve('LR0','SUB',qp)}} ; {{save(cr.partial,'LR7',ql)}} ; INC LR6 1 ; INC.MODP2 LR4 CR1 7 ;;
+  BLT.S LR15 LR14 next_checkpoint ;;
+  LD.MULT R0 LR7 {{cr.partial}} ;;
+  {{ve('LR0','SUB',ql)}} ; {{save(cr.partial,'LR13',ql)}} ;;
+next_checkpoint:
+  INC LR7 1 ;;
  INC LR13 1 ;;
  BNE LR4 CR0 next_column ;;
  INC LR9 1 ;;
@@ -103,19 +106,8 @@ gather_block:
  LD.MULT R0 LR1 {{cr.tmp}} ;;
  {{ve('LR13','SUB')}} ; INC LR1 1 ; {{save(cr.tmp,'LR1')}} ;;
  {% for _ in range((s0_n*p-128)//255) %}INC LR8 255 ;;{% endfor %}
- {% if (s0_n*p-128)%255 %}INC LR8 {{(s0_n*p-128)%255}} ;;{% endif %}
- {{gather('gather_lo',ql)}}
- {{at('LR1',2*b+2)}}
- {{save(cr.tmp,'LR1',qp)}} ;;
- LD.MULT R0 LR1 {{cr.tmp}} ;;
- {{ve('LR13','SUB',qp)}} ; INC LR1 1 ; {{save(cr.tmp,'LR1',qp)}} ;;
- {% for _ in range((s0_n*p-128)//255) %}INC LR8 255 ;;{% endfor %}
- {% if (s0_n*p-128)%255 %}INC LR8 {{(s0_n*p-128)%255}} ;;{% endif %}
- {{gather('gather_tail',ql)}}
- {{at('LR1',2*b+2)}}
- LD.MULT R0 LR1 {{cr.tmp}} ;;
- {{ve('LR13','ADD',qp)}} ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.tmp}} ;;
- {{ve('LR13','ADD',qp)}} ;;
+  {% if (s0_n*p-128)%255 %}INC LR8 {{(s0_n*p-128)%255}} ;;{% endif %}
+  {{gather('gather_lo',ql)}}
  {{at('LR1',2*b)}}
  LD.MULT R0 LR1 {{cr.tmp}} ;;
  {{ve('LR13')}} ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.tmp}} ;;
@@ -123,8 +115,8 @@ gather_block:
  {{ve('LR13')}} ; {{save(cr.tmp,'LR10')}} ; INC LR11 1 ;;
  LD.MULT R0 LR10 {{cr.tmp}} ;;
  {{ve('LR13','SUB')}} ; INC LR10 1 ; {{save(cr.tmp,'LR10')}} ;;
- {% for _ in range(2*s0_n*p//255) %}DEC LR8 255 ;;{% endfor %}
- {% if 2*s0_n*p%255 %}DEC LR8 {{2*s0_n*p%255}} ;;{% endif %}
+  {% for _ in range(s0_n*p//255) %}DEC LR8 255 ;;{% endfor %}
+  {% if s0_n*p%255 %}DEC LR8 {{s0_n*p%255}} ;;{% endif %}
  INC LR10 1 ; DEC LR9 1 ; BNE LR9 CR1 gather_block ;;
 
  {% macro average() %}
