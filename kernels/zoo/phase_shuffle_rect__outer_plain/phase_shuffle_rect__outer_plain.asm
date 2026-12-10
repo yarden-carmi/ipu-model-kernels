@@ -10,12 +10,12 @@ width:
 phase_x:
     SET LR10 LR7 ; SET LR11 LR9 ; SET LR12 CR0 ;;
 channel:
+    BLT.S LR11 LR13 nowrap ;;
+    DEC LR11 128 ; INC LR10 1 ; B channel ;;
+nowrap:
     LD.MULT R0 LR10 CR2 ;;
     MULT.EE LR11 CR1 0 LR0 CR15.L CR4.L ; AGG.SUM.FIRST LR12 CR15.L ;;
     ADD LR11 LR11 CR7 ; INC LR12 1 ;;
-    BLT.S LR11 LR13 nowrap ;;
-    DEC LR11 128 ; INC LR10 1 ;;
-nowrap:
     BLT.S LR12 CR8 channel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR14.L CR5.L CR3 LR1 ;;
     INC LR1 1 ; INC LR8 1 ; INC LR9 1 ;;
