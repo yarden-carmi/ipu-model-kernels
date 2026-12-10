@@ -51,9 +51,9 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.conv1d.default(_v(ins[0], [1, 80, 3000], [240000, 3000, 1], 0), module.weight, module.bias, [1], [1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 512, 3000], [1536000, 3000, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 384, 3000], [1152000, 3000, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 3000])}
+    return {"out0": _out(op1, [1, 384, 3000])}
 # ---- end of the frozen reference ----
 
 

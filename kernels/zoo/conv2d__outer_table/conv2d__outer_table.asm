@@ -21,7 +21,7 @@
 {% macro digit(src,first=false,last=false) %}
  {{ src }} ; ACC.ADD{{ '.FIRST' if first else '' }}{% if not last %} ; INC LR13 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0{% endif %} ;;
 {% endmacro %}
-{% macro dense(c) %}
+{% macro dense(c, tag) %}
  {% set lanes = [128,cin-128*c]|min %}
  {% set mul = 'MULT.RC.VE LR0 LR14 0 LR0 ' ~ ds ~ ' ' ~ q %}
  LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR14 CR0 ; SET LR15 CR0 ;;
@@ -35,11 +35,10 @@
  INC LR13 1 ;;
  {% else %}
  INC LR4 1 ; INC LR15 {{ lanes - 1 }} ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
- dense_{{ c }}:
+ dense_{{ tag }}_{{ c }}:
  {{ digit(mul) }}
  {{ digit(mul) }}
- {{ mul }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; BLT.S LR14 LR15 dense_{{ c }} ;;
- dense_end_{{ c }}:
+ {{ mul }} ; ACC.ADD ; INC LR14 1 ; INC LR13 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; BLT.S LR14 LR15 dense_{{ tag }}_{{ c }} ;;
  {% endif %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -68,11 +67,9 @@
  {% if stride*(oh-1)+kh-1 >= h %}BGE.S LR9 {{ cr.h }} invalid_y ;;{% endif %}
  SET LR10 LR6 ;;
  {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
- SET LR12 LR10 ;;
- INC LR12 {{ kw }} ;;
- kernel_x:
- {% if padding %}BLT.S LR10 CR0 invalid_x ;;{% endif %}
- {% if stride*(ow-1)+kw-1-padding >= w %}BGE.S LR10 {{ cr.w }} invalid_x ;;{% endif %}
+ {% for x in range(kw) %}
+ {% if padding %}BLT.S LR10 CR0 invalid_x_{{ x }} ;;{% endif %}
+ {% if stride*(ow-1)+kw-1-padding >= w %}BGE.S LR10 {{ cr.w }} invalid_x_{{ x }} ;;{% endif %}
  {% if dw %}
  LD.MULT R0 LR4 {{ cr.in0 }} ;;
  INC LR4 {{ ic }} ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
@@ -82,17 +79,17 @@
  {{ digit(tap,false,true) }}
  INC LR13 1 ;;
  {% else %}
- {% for c in range(ic) %}{{ dense(c) }}{% endfor %}
+ {% for c in range(ic) %}{{ dense(c, x) }}{% endfor %}
  {% endif %}
  {% if padding or stride*(ow-1)+kw-1-padding >= w %}
- B next_x ;;
- invalid_x:
+ B next_x_{{ x }} ;;
+ invalid_x_{{ x }}:
  INC LR4 {{ ic }} ;;
- {{ shift('LR13',3*(1 if dw else cin),'x') }}
- next_x:
+ {{ shift('LR13',3*(1 if dw else cin),'x' ~ x) }}
+ next_x_{{ x }}:
  {% endif %}
  INC LR10 1 ;;
- BLT.S LR10 LR12 kernel_x ;;
+ {% endfor %}
  ADD LR4 LR4 {{ cr.window_jump }} ;;
  {% if padding or stride*(oh-1)+kh-1-padding >= h %}
  B next_y ;;

@@ -12,4 +12,6 @@ lanes = 1
 rows = [0, 2]
 [lut.out0]
 range_mode = 2
-range_exp = 3
+range_exp = 2
+[format.out0]
+format = "e1"
