@@ -1,24 +1,46 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR11 CR0 ; SET LR6 CR0 ;;
-plane:
-    SET LR10 CR0 ; SET LR12 LR2 ; SET LR6 CR0 ;;
-height:
-    SET LR3 LR12 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR14 CR0 ;;
-    {% macro element(first) %}
-    LD.MULT R0 LR3 {{ cr.in0 }} {% if not first %}; ADDBI LRD8 1{% endif %} ;;
-    MULT.EE LR6 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ; ADD LR3 LR3 {{ cr.src_stride }} ;;
+    DEC LR1 1 ; SET LR14 CR0 ; SET LR10 CR0 ;;
+batch:
+    SET LR12 LR2 ; SET LR11 CR0 ; SET LR15 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+channel:
+    SET LR3 LR12 ; SET LR8 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+    {% macro next_element() %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ; ADDBI LRD6 1 ;;
     {% endmacro %}
-    {% for block in range((in0_d3 + 31) // 32) %}
-    {% for i in range([32, in0_d3 - block * 32] | min) %}
-    {{ element(block == 0 and i == 0) }}
+    {% if in0_d2 // 128 %}
+element:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ;;
+    {% for block in range(3) %}
+    {% for i in range(32) %}{{ next_element() }}{% endfor %}
     {% endfor %}
-    {% endfor %}
-    ACTIVATE.QUANTIZE identity {{ cr.width_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR10 1 ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.full }} nowrap ;;
-    SET LR6 CR0 ; INC LR12 1 ;;
-nowrap:
-    BLT.S LR10 {{ cr.height }} height ;;
-    ADD LR2 LR2 {{ cr.batch_input }} ; INC LR11 1 ;;
-    BLT.S LR11 {{ cr.plane_total }} plane ;;
+    {% for i in range(30) %}{{ next_element() }}{% endfor %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ; ADD LR3 LR3 {{ cr.src_stride }} ; INC LR10 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    BLT.S LR10 {{ cr.full_width_count }} element ;;
+    {% endif %}
+    {% if in0_d2 % 128 %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    SET LR8 CR0 ;;
+    {% if in0_d2 % 128 > 1 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ;;
+    {% if (in0_d2 % 128 - 2) // 8 %}
+tail_group:
+    {% for i in range(8) %}{{ next_element() }}{% endfor %}
+    INC LR8 1 ;; BLT.S LR8 {{ cr.tail_groups }} tail_group ;;
+    {% endif %}
+    {% for i in range((in0_d2 % 128 - 2) % 8) %}{{ next_element() }}{% endfor %}
+    {% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 {% if in0_d2 % 128 > 1 %}; ADDBI LRD6 1{% endif %} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    {% endif %}
+    SET LR10 CR0 ; ADDBI LRD4 1 ; INC LR11 1 ;; INC LR15 1 ;;
+    BLT.S LR15 {{ cr.full }} no_chunk ;;
+    SET LR15 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;; INC LR12 1 ;;
+no_chunk:
+    BLT.S LR11 {{ cr.channels_limit }} channel ;;
+    ADD LR2 LR2 {{ cr.out_skip }} ; INC LR14 1 ;;
+    BLT.S LR14 {{ cr.batches_limit }} batch ;;
     HALT ;;
