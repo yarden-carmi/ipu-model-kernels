@@ -66,12 +66,13 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k).double()
         bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    width = int(params["in0_d3"])
-    weight = torch.nn.functional.pad(weight, (0, (-k) % width)).reshape(n, -1, width)
-    weight = torch.nn.functional.pad(weight, (0, 128 - width))
-    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), weight), dim=1)
+    rows = torch.cat((bias[:, None], weight), dim=1).T
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 20 - exp).round().long().clamp(max=1048575)
-    planes = [torch.ldexp(((digits >> shift) & 31) * rows.sign(), exp + shift - 20)
-              for shift in (15, 10, 5)]
-    return {"w": torch.stack(planes, dim=-2).reshape(-1, 128).float()}
+    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    residual = rows - high
+    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
+    planes = [high, low]
+    packed = torch.stack(planes, dim=-2)
+    return {"w": packed.reshape(-1, 128).float()}
