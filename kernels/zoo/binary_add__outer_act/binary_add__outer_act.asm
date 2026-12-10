@@ -17,9 +17,9 @@ width_loop:
     {% endif %}
     {% for w in range(out0_d3 if out0_d3 <= 32 else 1) %}
     MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.scalar }}.L ; INC LR11 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ;;
-    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR11 {{ cr.scalar }}.L ; ADD LR9 LR9 {{ cr.step }} {% if not loop.last or out0_d3 > 32 %}; ADD LR13 LR13 {{ cr.transpose_step }} ; LD.MULT R0 LR13 {{ cr.in0 }}{% endif %} {% if out0_d3 > 32 %}; INC LR12 1 ; BLT.S LR12 {{ cr.width_limit }} width_loop{% endif %} ;;
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR11 {{ cr.scalar }}.L ; ADD LR9 LR9 {{ cr.step }} {% if not loop.last or out0_d3 > 32 %}; ADD LR13 LR13 {{ cr.step }} ; LD.MULT R0 LR13 {{ cr.in0 }}{% endif %} {% if out0_d3 > 32 %}; INC LR12 1 ; BLT.S LR12 {{ cr.width_limit }} width_loop{% endif %} ;;
     {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR10 1 ; ADD LR14 LR14 {{ cr.step }} ; BLT.S LR10 {{ cr.height }} height_loop ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR10 1 ; ADD LR14 LR14 {{ cr.row_step }} ; BLT.S LR10 {{ cr.height }} height_loop ;;
     INC LR6 1 ; INC LR8 1 ; BLT.S LR8 LR15 channel_nowrap ;;
     SET LR8 CR0 ; INC LR7 1 ;;
 channel_nowrap:

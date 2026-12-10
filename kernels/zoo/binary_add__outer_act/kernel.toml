@@ -99,7 +99,8 @@ full = "ds((128 // out0_d3) * out0_d3)"
 minus_one = "-1"
 fast_limit = "rows - 2"
 pair_limit = "rows - 3"
-transpose_step = "out0_d2 * ceil(out0_d1 / 128)"
+transpose_step = "ceil(out0_d1 / 128)"
+row_step = "out0_d3 * ceil(out0_d1 / 128)"
 [inputs.in0]
 shape = ["input_rows", 128]
 range = [-2, 2]
@@ -121,5 +122,5 @@ scalar = "CR11"
 channels = "CR12"
 height = "CR13"
 width_limit = "CR14"
-transpose_step = "CR9"
+row_step = "CR9"
 [cases.default]
