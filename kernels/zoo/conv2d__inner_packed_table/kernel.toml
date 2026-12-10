@@ -1,0 +1,67 @@
+[kernel]
+op = "conv2d_table"
+formats = ["e1", "e2"]
+[params]
+act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
+bias = {type="bool", default=true}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=256, default=14}
+w = {type="int", min=1, max=4096, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
+in0_d0 = {type="int", choices=[1], default=1}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
+out0_d0 = {type="int", choices=[1], default=1}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
+[derived]
+ip = "max(1, 128 // in0_d3)"
+op = "max(1, 128 // out0_d3)"
+pitch = "ceil(in0_d3 / 128)"
+plane = "ceil(in0_d2 / ip) * pitch"
+weight_block = "3 * (cin // groups)"
+weight_end = "6 + cout * weight_block"
+samples_n = "16 + 4080 * (1 - min(1, max(cin - groups, cout - groups)))"
+hw = "halves(h, w)"
+xb = "out0_d3 * stride"
+yb = "out0_d2 * stride"
+row_lanes = "min(128, out0_d3 * op)"
+tail_lanes = "min((out0_d3 - 1) % 128 + 1, out0_d3) * ((out0_d2 - 1) % op + 1)"
+ds_row = "halves(ds(row_lanes), ds(tail_lanes))"
+ds_dot = "halves(ds(1), ds(128))"
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
+range = [-2, 2]
+[inputs.weights]
+shape = ["weight_end", 128]
+range = [-1, 1]
+[inputs.lut]
+shape = [5, 128]
+range = [0, 0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / op)", "ceil(out0_d3 / 128)", 128]
+[scratch.samples]
+shape = ["samples_n", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+weights = "CR4"
+lut = "CR5"
+hw = "CR6"
+qf_in0 = "CR7"
+plane = "CR8"
+qf_out0 = "CR9"
+ds_dot = "CR10"
+yb = "CR12"
+ds_row = "CR13"
+weight_end = "CR14"
+samples = "CR11"
+xb = "CR15"
+[cases.default]
