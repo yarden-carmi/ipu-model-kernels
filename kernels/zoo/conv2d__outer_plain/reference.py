@@ -79,7 +79,9 @@ def fold(module, **params):
     )
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent.double() - 6)
-    high = raw.sign() * (raw.abs() / step + 0.5).floor().clamp(max=63) * step
+    high = (raw / step).round().clamp(-63, 63) * step
+    narrow = (raw / (step / 2)).round().clamp(-63, 63) * (step / 2)
+    high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
     if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
