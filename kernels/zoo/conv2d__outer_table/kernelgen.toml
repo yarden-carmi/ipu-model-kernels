@@ -4,12 +4,12 @@ chain_out = ["out0"]
 notes = "Channel vectors are stored directly, with no transpose or padded input staging. Sharing the output row scale across channels also preserves the table activation's verified NX8 tolerance."
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [0, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [0, 2]
 [lut.out0]
 range_mode = 2
 range_exp = 3
