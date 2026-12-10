@@ -37,10 +37,17 @@
 {{ label }}_position:
  SET LR8 LR4 ; SET LR15 {{ cr.width }} ; INC LR2 1 ;;
  LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ;;
+{% if c <= 32 %}
+{% for j in range(c) %}
+ MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR2 {{ f }}{% if not loop.last %} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1{% endif %} ;;
+ {% if not loop.last %}LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ;;{% endif %}
+{% endfor %}
+{% else %}
 {{ label }}_chunk:
  MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR2 {{ f }} ; DEC LR15 1 ; BEQ LR15 CR1 {{ label }}_next ;;
  LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ;;
  LD.MULT.CYCLIC LR8 {{ cr.w }} LR0 ; INC LR8 1 ; B {{ label }}_chunk ;;
+{% endif %}
 {{ label }}_next:
  BGE.S LR2 LR14 {{ label }}_end ;;
  LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ; B {{ label }}_position ;;
@@ -85,9 +92,15 @@
 {% endif %}
 batch:
  SET LR11 {{ cr.complete_pairs }} ; SET LR4 {{ cr.minusone }} ; SET LR10 {{ cr.minusone }} ;;
+{% if n // 2 %}
 pair:
  {{ feature('first', false) }}
  {{ feature('second', true) }}
  DEC LR11 1 ; BNE LR11 CR1 pair ;;
+{% endif %}
+{% if n % 2 %}
+ {{ feature('odd', false) }}
+ {% if r %}{{ store(cr.odd_tail) }}{% endif %}
+{% endif %}
  SET LR6 LR3 ; DEC LR9 1 ; BNE LR9 CR1 batch ;;
  HALT ;;
