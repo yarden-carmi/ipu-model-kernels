@@ -49,16 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 242, 322], [2493568, 77924, 322, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 148, 196], [1856512, 29008, 196, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 148, 196])}
+    return {"out0": _out(op1, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if hasattr(module, "weight"):
+    if hasattr(module, "op0_const0"):
+        weight = module.op0_const0
+        bias = getattr(module, "op0_const1", None) if params["bias"] else None
+        if bias is None:
+            bias = weight.new_zeros(weight.shape[0])
+    elif hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
     else:
@@ -99,7 +104,4 @@ def fold(module, **params):
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     # The pipelined load may look two rows beyond the final coefficient.
     result = torch.cat((result, result.new_zeros((3, 128))))
-    extra = padded.reshape(blocks, 128, cin, kh, kw).flip(2).permute(0, 2, 4, 3, 1).reshape(-1, 128)
-    hi = digit(extra)
-    result = torch.cat((result, torch.stack((hi, extra - hi), dim=1).reshape(-1, 128), result.new_zeros((1, 128))))
     return {'weights': result}

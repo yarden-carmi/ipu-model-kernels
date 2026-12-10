@@ -72,7 +72,7 @@ next_y_{{tag}}_{{ky}}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
-{% if in0_d2 == 6 and padding == 0 and cin == 64 and cout == 64 and kh == 3 and kw == 3 and stride == 1 %}
+{% if false %}
     SET LR4 CR0 ; SET LR15 LR3 ;;
 fast_split_{{b}}:
     BLT.S LR15 LR10 fast_slot_{{b}} ;;
