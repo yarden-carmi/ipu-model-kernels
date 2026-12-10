@@ -4,18 +4,18 @@ formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["exp"]
-default = "exp"
+choices = ["sqrt", "log", "exp"]
+default = "sqrt"
 
 [params.operand]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["none", "x"]
+default = "x"
 
 [params.numel]
 type = "int"
 min = 1
-max = 128
+max = 65536
 default = 1
 
 [params.in0_d0]
@@ -27,28 +27,31 @@ default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
+default = 1
+
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
 default = 1
 
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 1
 
 [cases.default]
-act_out0 = "exp"
-numel = 1
-in0_d0 = 1
-out0_d0 = 1
-out0_d1 = 1
 
 [derived]
-input_active = "ds(in0_d0)"
-output_active = "ds(out0_d1)"
+full = "ds(128)"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
+row_count = "out0_d0 * ceil(out0_d1 / 128)"
+gate_scale = "constant(0, 136, 1, 1)"
 
 [inputs.in0]
-shape = [1, 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [0.5, 2.0]
 
 [inputs.lut]
@@ -56,7 +59,23 @@ shape = [5, 128]
 range = [0, 0]
 
 [outputs.out0]
+shape = ["row_count", 128]
+
+[inputs.log_floor]
 shape = [1, 128]
+range = [13.8629436, 13.8629436]
+
+[scratch.correction]
+shape = [1, 128]
+
+[inputs.lut_rsqrt]
+shape = [5, 128]
+
+[inputs.lut_reciprocal]
+shape = [5, 128]
+
+[scratch.root_work]
+shape = [3, 128]
 
 [abi]
 in0 = "CR2"
@@ -64,5 +83,13 @@ out0 = "CR3"
 lut = { register = "CR4", offset = -1 }
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-input_active = "CR8"
-output_active = "CR9"
+full = "CR8"
+tail = "CR9"
+row_count = "CR10"
+log_floor = "CR11"
+qf_log_floor = "CR12"
+correction = "CR13"
+gate_scale = "CR14"
+lut_rsqrt = { register = "CR7", offset = -1 }
+root_work = "CR15"
+lut_reciprocal = { register = "LR12", offset = -1 }
