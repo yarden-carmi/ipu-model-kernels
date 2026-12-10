@@ -27,14 +27,14 @@ tile:
 {% if k > 1 %}
 tap:
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; ADD LR4 LR4 {{ cr.pitch }} ;;
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1{% if (k == 32 and n == 128 or k == 64 and n == 256) and act_out0 == 'silu' %} ; DEC LR7 1{% endif %} ;;
-{% if not ((k == 32 and n == 128 or k == 64 and n == 256) and act_out0 == 'silu') %}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1{% if k == 16 and n == 64 and act_out0 == 'silu' %} ; DEC LR7 1{% endif %} ;;
+{% if not (k == 16 and n == 64 and act_out0 == 'silu') %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR7 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
 {% endif %}
     LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S CR0 LR7 tap ;;
 {% endif %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-{% if not ((k == 32 and n == 128 or k == 64 and n == 256) and act_out0 == 'silu') %}
+{% if not (k == 16 and n == 64 and act_out0 == 'silu') %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
 {% endif %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
