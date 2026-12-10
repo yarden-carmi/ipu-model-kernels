@@ -8,14 +8,14 @@
     LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
     SET LR14 LR10 ; SET LR15 LR11 ; SET LR7 CR1 ;;
     ADDBI LRD2 {{ -(8 - out0_d1) }} ; ADDBI LRD14 {{ -(8 - out0_d1) }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; INC LR5 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
 {{ label }}:
-    LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD14 {{ out0_d1 }} ; INC LR7 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; INC LR5 1 ; BLT.S LR7 {{ limit }} {{ label }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD14 {{ out0_d1 }} ; INC LR5 1 ; INC LR7 1 ; BLT.S LR7 {{ limit }} {{ label }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; ADDBI LRD14 {{ out0_d1 }} ; INC LR5 1 ;;
 {% else %}
 {% for slot in range(count) %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
-    INC LR5 1 ; SET LR14 LR10 ; SET LR15 LR11 ;;
+    SET LR14 LR10 ; SET LR15 LR11 ; INC LR5 1 ;;
     {% if slot %}ADDBI LRD14 {{ slot * out0_d1 }} ;;{% endif %}
     {% for chunk in range((out0_d1 + 7) // 8) %}
     {% if loop.last and out0_d1 % 8 %}ADDBI LRD2 {{ -(8 - out0_d1 % 8) }} ; ADDBI LRD14 {{ -(8 - out0_d1 % 8) }} ;;{% endif %}
