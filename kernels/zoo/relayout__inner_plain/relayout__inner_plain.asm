@@ -1,38 +1,48 @@
-{# Scatter consecutive source segments into each packed output row. #}
-{% macro item(pos, count) %}
-    SET LR3 LR1 ; SET LR4 {% if count == 1 %}CR0{% else %}{{ cr.idx_lo }}{% endif %} ; SET LR5 {% if count == 1 %}CR0{% else %}{{ cr.idx_hi }}{% endif %} ;;
-    INC LR3 {{ (pos // in0_d3) * ((in0_d3 + 127) // 128) + (pos % in0_d3) // 128 }} ; SET LR6 {% if count == 1 %}CR0{% else %}{{ cr.idx_lo }}{% endif %} ; SET LR7 {% if count == 1 %}CR0{% else %}{{ cr.idx_hi }}{% endif %} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    ADDBI LRD4 {{ (pos % in0_d3) % 128 }} ; ADDBI LRD6 {{ pos % 128 }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8-count }} ;;
-{% endmacro %}
-{% macro group(n) %}
-    {% for r in range(((4 * in0_d3 + 255) // 256) * 2) %}
-    {% for block in range(4) %}
-    {% for k in range(32) %}
-    {% set p = r * 128 + block * 32 + k %}
-    {% set s = p % in0_d3 %}
-    {% if p < n * in0_d3 and (s % 8 == 0 or p % 128 == 0) %}
-    {% set count = [8, in0_d3-s, 128-(p%128), n*in0_d3-p] | min %}
-    {% if count == 8 %}{{ item(p, 8) }}{% else %}{% for j in range(count) %}{{ item(p+j, 1) }}{% endfor %}{% endif %}
-    {% endif %}
-    {% endfor %}
-    {% endfor %}
-    ACTIVATE.QUANTIZE identity {% if n == 4 %}{% if r == 0 %}{{ cr.mask_f0 }}{% else %}{{ cr.mask_f1 }}{% endif %}{% else %}{% if r == 0 %}{{ cr.mask_t0 }}{% else %}{{ cr.mask_t1 }}{% endif %}{% endif %}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    {% endfor %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 CR0 ; DEC LR2 1 ;;
-plane:
-    SET LR11 CR0 ;;
-    {% if in0_d2 // 4 %}
-groups:
-    {{ group(4) }}
-    {% for i in range(4) %} ADD LR1 LR1 {{ cr.height_stride }} ;; {% endfor %}
-    INC LR11 1 ; BLT.S LR11 {{ cr.group_stop }} groups ;;
-    {% endif %}
-    {% if in0_d2 % 4 %}
-    {{ group(in0_d2 % 4) }}
-    {% for i in range(in0_d2 % 4) %} ADD LR1 LR1 {{ cr.height_stride }} ;; {% endfor %}
-    {% endif %}
-    INC LR10 1 ; BLT.S LR10 {{ cr.plane_stop }} plane ;;
+{# Gather a packed output row from the input's independent channel rows. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; DEC LR1 1 ; SET LR2 CR0 ;;
+    INC LR2 128 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR14 CR0 ;;
+width:
+    SET LR9 LR12 ; SET LR11 CR0 ; SET LR15 CR0 ;;
+    SET LR8 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+channel:
+    SET LR3 LR9 ; SET LR10 CR0 ;;
+batch:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; INC LR10 1 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.batch_step }} ;;
+    ADDBI LRD6 1 ; BLT.S LR8 LR2 keep_row ;;
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR8 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+keep_row:
+    BLT.S LR10 {{ cr.in0_d0 }} batch ;;
+    ADD LR9 LR9 {{ cr.channel_stride }} ; INC LR11 1 ; INC LR15 1 ;;
+    BLT.S LR11 {{ cr.in0_d1 }} more_channel ;;
+    BEQ LR8 CR0 pad_end ;;
+    ACTIVATE.QUANTIZE identity {{ cr.end_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    BEQ CR0 CR0 pad_end ;;
+more_channel:
+    BLT.S LR15 {{ cr.pack_width }} channel ;;
+    SET LR15 CR0 ;;
+    BEQ LR8 CR0 channel ;;
+    ACTIVATE.QUANTIZE identity {{ cr.group_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR8 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+    BEQ CR0 CR0 channel ;;
+pad_end:
+{% set extra = (in0_d0 * 64 + 127) // 128 - (in0_d0 * ((in0_d1 - 1) % 64 + 1) + 127) // 128 %}
+{% if extra > 0 %}
+    MULT.RC.VE LR0 CR0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR10 CR0 ; SET LR3 CR0 ;;
+    INC LR3 {{ extra }} ;;
+pad_loop:
+    ACTIVATE.QUANTIZE identity {{ cr.zero_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR10 1 ;;
+    BLT.S LR10 LR3 pad_loop ;;
+{% endif %}
+    INC LR13 1 ; INC LR14 1 ; ADDBI LRD4 1 ;;
+    BLT.S LR13 {{ cr.in0_d2 }} width_next ;;
     HALT ;;
+width_next:
+    BLT.S LR14 LR2 width ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR14 CR0 ;;
+    INC LR12 1 ;;
+    BEQ CR0 CR0 width ;;
