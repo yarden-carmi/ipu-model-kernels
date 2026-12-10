@@ -2,7 +2,11 @@
 {% set ow = out0_d3 %}
 {% set pack = [1, 128 // ow] | max %}
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
-{% set tap_rows = 3 * kw * pack if vector else 48 %}
+{% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
+{# Short horizontal dots use two coefficient rows on the wide stride-two
+   path; bias and the other paths retain all three residual digits. #}
+{% set digits = 2 if wide else 3 %}
+{% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
@@ -47,19 +51,22 @@ first_half_{{tag}}:
     {% endfor %}
     {% else %}
 phase_block_{{tag}}:
-    SET LR13 LR11 ; SET LR15 LR11 ;;
-    LD.MULT R0 LR13 {{cr.weights}} ; INC LR15 48 ;;
-    {% if ow == 112 and stride == 2 and not vector %}
+    {% if stride == 2 and ow <= 128 and ow % 16 == 0 %}
+    {# A full block has no per-pixel tail check. Preload each digit in
+       the preceding multiply word and check the limit once per block. #}
+    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
     {% for phase in range(16) %}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
-    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {% if digits == 3 %}{{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}{% endif %}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else ' ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     {% endfor %}
     INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
     {% else %}
+    SET LR13 LR11 ; SET LR15 LR11 ;;
+    LD.MULT R0 LR13 {{cr.weights}} ; INC LR15 {{tap_rows}} ;;
 phase_{{tag}}:
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
-    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {% if digits == 3 %}{{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}{% endif %}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     LD.MULT R0 LR13 {{cr.weights}} ; BLT.S LR13 LR15 phase_{{tag}} ;;
     INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;

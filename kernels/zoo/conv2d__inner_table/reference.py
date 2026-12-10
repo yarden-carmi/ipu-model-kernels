@@ -142,6 +142,7 @@ def fold(module, **params):
     stride = params['stride']
     ow, pad = params['out0_d3'], params['padding']
     vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
+    wide = stride == 2 and 64 < ow <= 128 and (params['in0_d3'] + 127) // 128 == 2 and kw <= 4
     phases = (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
@@ -154,14 +155,20 @@ def fold(module, **params):
             taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
     def digit(row):
         peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
-        bits = 3 if params['stride'] == 2 and params['groups'] == params['cin'] else 5
+        # Keep narrow stride-two taps on a grid representable in e3m4.
+        # The next two rows carry the residual against that grid.
+        bits = 4 if stride == 2 and ow < 16 else 5
         step = np.exp2(peak_exp - bits)
         return np.clip(np.rint(row / step), -(2**(bits+1)-1), 2**(bits+1)-1) * step
 
     high = digit(rows)
     mid = digit(rows - high)
     low = digit(rows - high - mid)
-    values = np.stack((high, mid, low), axis=2).reshape(-1, 128)
+    values = np.stack((high, mid, low), axis=2)
+    if wide:
+        values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
+                                 values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
+    values = values.reshape(-1, 128)
     bin_scale = stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
     controls = np.broadcast_to(np.array([0, clamp, -31 / 1024 * bin_scale, bin_scale / 512, 1 / 32])[:, None], (5, 128))
