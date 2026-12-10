@@ -1,5 +1,3 @@
-{# A row and a transposed RHS column form a dot product; output lanes
-   represent consecutive columns. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR14 CR0 ;;
     INC LR14 128 ;;
@@ -8,18 +6,6 @@ group:
 head:
     SET LR6 {{ cr.m }} ;;
 row:
-    BNE {{ cr.chunks }} CR1 generic_row ;;
-    BLT.S LR14 {{ cr.n }} generic_row ;;
-    SET LR7 CR0 ; SET LR8 LR5 ; SET LR9 {{ cr.n }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    DEC LR7 1 ; DEC LR9 1 ; LD.MULT R0 LR8 {{ cr.rhs }} ;;
-    BEQ LR9 CR0 fast_last ;;
-fast_columns:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.H ; INC LR7 1 ; ADD LR8 LR8 {{ cr.bstride }} ; DEC LR9 1 ; LD.MULT R0 LR8 {{ cr.rhs }} ; BNE LR9 CR0 fast_columns ;;
-fast_last:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.H ; INC LR7 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outwidth }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B row_done ;;
-generic_row:
     BLT.S LR14 {{ cr.n }} generic_wide ;;
     SET LR7 CR0 ; SET LR10 {{ cr.chunks }} ;;
     BEQ LR10 CR1 opt_first_tail ;;
@@ -32,7 +18,7 @@ chunk:
     LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR11 {{ cr.rhs }} ;;
     BEQ LR12 CR1 last_chunk ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' }} LR7 {{ cr.widths }}.L ; INC LR10 1 ; INC LR11 1 ; DEC LR12 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.L ; INC LR10 1 ; INC LR11 1 ; DEC LR12 1 ;;
 more:
     LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR11 {{ cr.rhs }} ;;
@@ -59,8 +45,6 @@ row_done:
     BNE LR4 CR0 head ;;
     ADD LR1 LR1 {{ cr.groupstride }} ; BNE LR3 LR15 group ;;
     HALT ;;
-
-{# Retain each left-hand chunk while streaming all RHS columns. #}
 {% macro opt_columns(tag, width, first, tail) %}
 {{ tag }}:
     ADD LR9 LR5 LR7 ; ADD LR8 LR2 LR7 ;;
