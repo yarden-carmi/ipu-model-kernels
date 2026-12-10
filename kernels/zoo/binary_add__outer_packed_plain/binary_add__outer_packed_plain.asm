@@ -1,49 +1,45 @@
-{% set multiple = out0_d2 % 128 == 0 %}
-{% set width = (out0_d2 + 127) // 128 %}
-{% set step_lane = (in0_d0 * in0_d1) % 128 %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    SET LR11 {{ cr.rows }} ;;
-    SET LR13 {{ cr.d1m1 }} ; SET LR14 CR0 ;;
-row_start:
-    SET LR7 {{ cr.width_minus1 }} ;;
-{% if multiple %}    INC LR7 1 ;;
+{# Load the other operand over R0 after MULT has sampled it. Keep the
+   store pointer separate so the prefetch can address the following row. #}
+{% macro row(mask, next=true, control='') %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ; {{ control }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if next %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }}{% endif %} ; {{ caller() if caller is defined else '' }} ;;
+{% endmacro %}
+{% macro group(width, full, tail, last) %}
+{% for i in range(width - 1) %}
+    {{ row(full) }}
+{% endfor %}
+    {% call row(tail, not last) %}{% if last %}HALT{% else %}BLT.S LR5 {{ cr.group_limit }} packed_groups{% endif %}{% endcall %}
+{% endmacro %}
+
+{% set pack = 128 // out0_d1 %}
+{% set width = (out0_d3 + pack - 1) // pack %}
+{% set groups = out0_d0 * out0_d2 %}
+{% set full = cr.full ~ '.L' %}
+{% set tail = cr.tail ~ '.L' %}
+    SET LR6 {{ cr.minus_one }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+{% if out0_d3 % pack == 0 or width == 1 %}
+{% set mask = tail if width == 1 else full %}
+{% if width * groups > 1 %}
+rows:
+    {% call row(mask) %}BLT.S LR5 {{ cr.fast_limit }} rows{% endcall %}
 {% endif %}
-{% if multiple or width > 1 %}
-full_chunk:
-    SET LR6 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-elem_full:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD4 7 ; INC LR6 1 ;;
-    ADD LR2 LR2 {{ cr.step_row }} ; ADDBI LRD4 1 ; BLT.S LR6 {{ cr.c128 }} elem_full ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR15 LR1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; INC LR1 1 ;;
-    DEC LR7 1 ;;
-    BNE LR7 CR0 full_chunk ;;
+    {% call row(mask, false) %}HALT{% endcall %}
+{% elif width <= 32 %}
+{% if groups > 1 %}
+packed_groups:
+    {{ group(width, full, tail, false) }}
 {% endif %}
-{% if not multiple %}
-tail_chunk:
-    SET LR6 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-elem_tail:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD4 7 ; INC LR6 1 ;;
-    ADD LR2 LR2 {{ cr.step_row }} ; ADDBI LRD4 1 ; BLT.S LR6 {{ cr.tail_len }} elem_tail ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR15 LR1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; INC LR1 1 ;;
+    {{ group(width, full, tail, true) }}
+{% else %}
+{% if groups > 1 %}
+groups:
+    SET LR7 {{ cr.width }} ;;
+full_rows:
+    {% call row(full, true, 'DEC LR7 1') %}BLT.S CR0 LR7 full_rows{% endcall %}
+    {% call row(tail) %}BLT.S LR5 {{ cr.group_limit }} groups{% endcall %}
 {% endif %}
-    DEC LR11 1 ;;
-    BEQ LR11 CR0 done ;;
-    BEQ LR13 CR0 jb_wrap ;;
-    INC LR9 {{ in0_d0 }} ; DEC LR13 1 ; B jb_div ;;
-jb_wrap:
-    SET LR13 {{ cr.d1m1 }} ; INC LR14 1 ; SET LR9 LR14 ;;
-jb_div:
-    SET LR12 LR9 ; SET LR2 CR0 ;;
-div_loop:
-    BLT.S LR12 {{ cr.c128 }} div_done ;;
-    SUB LR12 LR12 {{ cr.c128 }} ; INC LR2 1 ; B div_loop ;;
-div_done:
-    SET LR3 LR12 ; B row_start ;;
-done:
-    HALT ;;
+    SET LR7 {{ cr.width }} ;;
+final_full_rows:
+    {% call row(full, true, 'DEC LR7 1') %}BLT.S CR0 LR7 final_full_rows{% endcall %}
+    {% call row(tail, false) %}HALT{% endcall %}
+{% endif %}
