@@ -135,9 +135,14 @@ outer_setup:
  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ; SET LR10 {{ cr.panel_tail }}.H ;;
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endif %}
+{% if cin == 128 and cout == 256 and kh == 1 and kw == 1 and stride == 2 %}DEC LR10 1 ;;{% endif %}
  channels:
+{% if cin == 128 and cout == 256 and kh == 1 and kw == 1 and stride == 2 %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 2 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; BLT.S LR11 LR10 channels ;;
+{% else %}
   {{ channel(true) }}
   {{ channel(false) }}
+{% endif %}
 {% if chunks > 1 %}
  DEC LR7 1 ; INC LR9 1 ; BNE LR7 CR1 chunk ;;
 {% endif %}
