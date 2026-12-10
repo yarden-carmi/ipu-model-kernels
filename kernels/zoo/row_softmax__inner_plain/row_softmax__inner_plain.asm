@@ -44,9 +44,16 @@ count_{{ slot }}:
 {{ coefficient(15,85,6) }}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
 {{ clear() }}
-{{ imm('LR6',124) }}
+{% for i in range(4) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+{% endfor %}
+{{ imm('LR7',7) }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
+    LD.MULT R0 LR7 {{ cr.tmp }} ;;
+{{ clear() }}
+{{ imm('LR6',31) }}
 tiny:
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; DEC LR6 1 ; BNE LR6 CR1 tiny ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; DEC LR6 1 ; BNE LR6 CR1 tiny ;;
 {{ imm('LR7',7) }}
     ACTIVATE.QUANTIZE exp2 {{ one }} {{ root }} {{ cr.tmp }} LR7 ;;
     INC LR7 1 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
@@ -143,7 +150,7 @@ batch256_sum:
 row:
 {% if n % 128 != 0 %}
 {% if rows == 1 and n == 1814 %}
-    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% for i in range(14) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% endfor %}
@@ -355,7 +362,7 @@ sum_tail:
 {% elif n == 256 %}
 {{ normalize(full) }}
 {{ normalize(tail, true) }}
-{% elif chunks <= 15 %}
+{% elif chunks <= 12 %}
 {% for i in range(chunks) %}
 {{ normalize(tail if loop.last else full, not loop.first) }}
 {% endfor %}
