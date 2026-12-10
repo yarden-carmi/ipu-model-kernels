@@ -1,63 +1,48 @@
 [kernel]
 op = "bmm"
-formats = ["e2"]
+formats = ["e3"]
 
 [params]
-b = {type="int", min=1, max=65535, default=16}
-k = {type="int", min=1, max=65535, default=48}
-m = {type="int", min=1, max=65535, default=64}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=4}
-in0_d1 = {type="int", min=1, max=65535, default=4}
-in0_d2 = {type="int", min=1, max=65535, default=64}
-in0_d3 = {type="int", min=1, max=65535, default=48}
-in1_d0 = {type="int", min=1, max=65535, default=4}
-in1_d1 = {type="int", min=1, max=65535, default=64}
-in1_d2 = {type="int", min=1, max=8388480, default=576}
-out0_d0 = {type="int", min=1, max=65535, default=4}
-out0_d1 = {type="int", min=1, max=65535, default=4}
-out0_d2 = {type="int", min=1, max=65535, default=64}
-out0_d3 = {type="int", min=1, max=65535, default=64}
+b = {type="int", min=1, max=65535, default=1}
+k = {type="int", min=1, max=65535, default=512}
+m = {type="int", min=1, max=65535, default=1}
+n = {type="int", min=1, max=65535, default=1}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=65535, default=512}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=512}
+out0_d0 = {type="int", min=1, max=65535, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=1}
 
 [derived]
-astride = "ceil(in0_d3/128)"
+astride = "ceil(in0_d1/128)"
 bstride = "ceil(in1_d1/128)"
 chunks = "ceil(k/128)"
-headstep = "n*bstride"
-groupstep = "in1_d2*bstride"
-start = "(in1_d2-in0_d1*n)*bstride"
-heads = "in0_d1"
-groups = "in0_d0"
 ktail = "halves(ds(128), ds((k-1)%128+1))"
 outds = "halves(ds(128), ds((n-1)%128+1))"
-limit = "128"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
-range = [0, 1]
+shape = ["in0_d0", "ceil(in0_d1/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+shape = ["in1_d0", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "ceil(out0_d1/128)*128"]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-heads = "CR5"
-chunks = "LR15"
-bstride = "CR7"
-astride = "CR8"
-headstep = "CR9"
-start = "CR10"
+astride = "CR5"
+bstride = "CR6"
+chunks = "CR7"
+ktail = "CR8"
+outds = "CR9"
+m = "CR10"
 n = "CR11"
-groups = "CR12"
-qf_in0 = "CR14"
-qf_out0 = "CR15"
-outds = "CR13"
-m = "LR13"
-groupstep = "LR14"
-ktail = "CR6"
+qf_in0 = "CR12"
+qf_in1 = "CR13"
+qf_out0 = "CR14"
 
 [cases.default]
