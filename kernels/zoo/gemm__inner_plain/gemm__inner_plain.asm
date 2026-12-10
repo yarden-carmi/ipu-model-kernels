@@ -1,114 +1,212 @@
-{# K-vector dot path: reduce directly from the handed input rows.  The
-   output is a contiguous reshape, so a lane advances one D-wide block
-   of the linear result, wrapping to the next token every N/D blocks. #}
-{% set f = cr.full ~ '.L' %}
 {% set q = cr.qf_in0 ~ '.L' %}
-{% set tail = (out0_d2 - 1) % 128 + 1 %}
-{% set mixed = out0_d2 > 128 and tail != 128 %}
-{% set multi_dot = tail >= 2 * out0_d1 %}
-{% macro number(reg, value) %}
-    SET {{ reg }} CR0 ;;
-{% for i in range(value.bit_length()-1,-1,-1) %}
-{% if not loop.first %}    ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endif %}
-{% if (value // 2**i) % 2 %}    INC {{ reg }} 1 ;;{% endif %}
-{% endfor %}
+{% set f = cr.ds_pair ~ '.H' %}
+{% set t = cr.ds_pair ~ '.L' %}
+{% set one = cr.single ~ '.L' %}
+{% set tmp = cr.tmp %}
+{% macro ptr(r,n) %}
+ SET {{ r }} CR0 ;;
+ {% if n %}INC {{ r }} {{ n }} ;;{% endif %}
 {% endmacro %}
-{% macro add_number(reg, value) %}
-{% if value %}
-{% if value <= 128 %}
-    INC {{ reg }} {{ value }} ;;
-{% else %}
-    {{ number('LR14', value) }}
-    ADD {{ reg }} {{ reg }} LR14 ;;
-{% endif %}
-{% endif %}
+{% macro ve(op,imm='CR1',fmt=q) %}MULT.VE LR0 {{ imm }} 0 LR0 {{ f }} {{ fmt }} ; ACC.{{ op }}{% endmacro %}
+{% macro store(r,ds=f,act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ q }} {{ tmp }} {{ r }}{% endmacro %}
+{% macro encode(r,n,ds=f) %}
+ {{ store(r,ds) }} ;;
+ {% for _ in range(n-1) %}
+ LD.MULT R0 {{ r }} {{ tmp }} ;;
+ {{ ve('SUB') }} ; INC {{ r }} 1 ; {{ store(r,ds) }} ;;
+ {% endfor %}
 {% endmacro %}
-{% macro next_row(size) %}
-    {{ add_number('LR1', size // out0_d1 * ((k + 127) // 128)) }}
-    {{ add_number('LR2', size % out0_d1 * ((k + 127) // 128 + 1)) }}
+{% macro dot(advance,branch='') %}
+ {% for i in range(2) %}
+ MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ q }} ; ACC.ADD{% if not loop.last or advance %} ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0{% endif %} ; INC LR5 1{% if loop.first %} ; INC LR1 1{% else %}{{ branch }}{% endif %} ;;
+ {% endfor %}
 {% endmacro %}
-{% macro dot() %}MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR5 {{ f }}{% endmacro %}
-    SET LR0 CR0 ; SET LR9 CR0 ; SET LR13 CR0 ;;
-channel:
-    SET LR1 CR0 ; SET LR2 LR13 ; SET LR6 LR9 ;;
-head:
-    SET LR11 {{ cr.tiles }} ;;
+{% macro chunk(width,label) %}
+ LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR1 CR0 ; SET LR8 CR0 ;;
+ DEC LR1 1 ; {% if width > 2 %}INC LR8 {{ width - 2 }} ; {% endif %}LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+ {% if width > 1 %}
+ dot_{{ label }}:
+ {{ dot(true,' ; BLT.S LR1 LR8 dot_' ~ label) }}
+ {% endif %}
+ {{ dot(false) }}
+ INC LR11 1 ;;
+{% endmacro %}
+{% macro average(dest) %}
+ {{ ptr('LR1',0) }}
+ {{ encode('LR1',3,one) }}
+ SET LR6 {{ cr.tiles }} ;;
+ ADD LR6 LR6 {{ cr.tiles }} ;;
+ ADD LR6 LR6 {{ cr.tiles }} ;;
+ ADD LR3 LR6 LR6 ;;
+ ADD LR3 LR3 LR6 ;;
+ {% for i in range(3) %}
+ LD.MULT.CYCLIC LR3 {{ cr.b }} LR0 ; SET LR1 CR0 ;;
+ {% for j in range(3) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{ f }} {{ q }} ; ACC.ADD{% if i==0 and j==0 %}.FIRST{% endif %} ; INC LR1 1 {% if loop.last %}; INC LR3 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {{ ptr('LR1',dest) }}
+{% endmacro %}
+{% macro product(a,na,b,nb,dest) %}
+ {{ ptr('LR1',a) }}
+ {{ ptr('LR3',b) }}
+ {% for i in range(na) %}
+ LD.MULT.CYCLIC LR1 {{ tmp }} LR0 ;;
+ {% if i %}{{ ptr('LR3',b) }}{% endif %}
+ {% for j in range(nb) %}
+ {% if loop.first %}LD.MULT R0 LR3 {{ tmp }} ;;{% endif %}
+ MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; ACC.ADD{% if i==0 and j==0 %}.FIRST{% endif %}{% if not loop.last %} ; INC LR3 1 ; LD.MULT R0 LR3 {{ tmp }}{% else %} ; INC LR1 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {{ ptr('LR1',dest) }}
+ {{ encode('LR1',3) }}
+{% endmacro %}
+{% macro newton(n) %}
+ {{ product(12,n,12,n,15) }}
+ {{ product(9,3,15,3,18) }}
+ {{ product(12,n,18,3,21) }}
+ {{ ptr('LR1',12) }}
+ {% for i in range(n) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ {{ ve('ADD.FIRST' if loop.first else 'ADD') }} ; INC LR1 1 ;;
+ {{ ve('ADD',cr.half) }} ;;
+ {% endfor %}
+ {{ ptr('LR1',21) }}
+ {% for i in range(3) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ {{ ve('SUB',cr.half) }} ; INC LR1 1 ;;
+ {% endfor %}
+ {{ ptr('LR1',12) }}
+ {{ encode('LR1',3) }}
+{% endmacro %}
+ SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+ SET LR9 {{ cr.rows }} ; SET LR14 CR0 ;;
+ DEC LR14 1 ;;
+ {% for i in range(5) %}
+ LD.LUT {{ i }} CR0 LR15 {% if i %}; INC LR15 1{% endif %} ;;
+ {% endfor %}
+row:
+ SET LR7 CR0 ; SET LR5 CR0 ; SET LR15 {{ cr.tiles }} ;;
+ {{ ptr('LR4',32) }}
 tile:
-    SET LR12 CR0 ; SET LR7 CR0 ;;
-    INC LR7 {{ tail }} ;;
-{% if mixed %}
-    BEQ LR11 CR1 clear ;;
-    SET LR7 CR0 ;;
-    INC LR7 128 ;;
-{% endif %}
-clear:
-    MULT.EE LR0 CR0 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ; SUB LR15 LR7 {{ cr.out0_d1 }} ;;
-{% if multi_dot %}
-    SUB LR15 LR15 {{ cr.out0_d1 }} ;;
-    SUB LR15 LR15 {{ cr.out0_d1 }} ;;
-{% endif %}
-chunk:
-    ADD LR3 LR1 LR12 ; ADD LR4 LR2 LR12 ; ADD LR8 LR13 LR12 ;;
-    ADD LR8 LR8 {{ cr.group_rows }} ; SET LR10 CR0 ;;
-residue:
-    LD.MULT R0 LR4 {{ cr.w }} ; SET LR5 LR10 ; SET LR14 LR3 ;;
-{% if bias %}
-    BEQ LR12 {{ cr.chunks }} bias_lane ;;
-{% endif %}
-{% if multi_dot %}
-    LD.MULT.CYCLIC LR14 {{ cr.in0 }} LR0 ; SUB LR5 LR5 {{ cr.out0_d1 }} ;;
-{% else %}
-    LD.MULT.CYCLIC LR14 {{ cr.in0 }} LR0 ; BLT.S LR5 LR15 dot_setup ;;
-    B single_dot ;;
-dot_setup:
-    SUB LR5 LR5 {{ cr.out0_d1 }} ; SUB LR15 LR15 {{ cr.out0_d1 }} ;;
-    SUB LR15 LR15 {{ cr.out0_d1 }} ;;
-{% endif %}
-dot_loop:
-    {{ dot() }} ; LD.MULT.CYCLIC LR14 {{ cr.in0 }} LR0 ; ADD LR14 LR14 {{ cr.chunks }} ; ADD LR5 LR5 {{ cr.out0_d1 }} ; BLT.S LR5 LR15 dot_loop ;;
-{% if not multi_dot %}
-    ADD LR15 LR15 {{ cr.out0_d1 }} ;;
-    ADD LR15 LR15 {{ cr.out0_d1 }} ;;
-{% endif %}
-    {{ dot() }} ; ADD LR5 LR5 {{ cr.out0_d1 }} ; B residue_done ;;
-{% if not multi_dot %}
-single_dot:
-    {{ dot() }} ; {% if bias %}B residue_done ;{% endif %} ;;
-{% endif %}
-{% if bias %}
-bias_lane:
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR5 {{ f }} ;;
-    ADD LR5 LR5 {{ cr.out0_d1 }} ;;
-    BLT.S LR5 LR7 bias_lane ;;
-{% endif %}
-residue_done:
-    ADD LR4 LR4 {{ cr.passes }} ; INC LR10 1 ;;
-    BNE LR4 LR8 residue_nowrap ;;
-    ADD LR4 LR13 LR12 ; ADD LR3 LR3 {{ cr.chunks }} ;;
-residue_nowrap:
-    BLT.S LR10 {{ cr.out0_d1 }} more_residues ;;
-    B pass_done ;;
-more_residues:
-    BLT.S LR10 LR7 residue ;;
-pass_done:
-    INC LR12 1 ;;
-    BLT.S LR12 {{ cr.passes if bias else cr.chunks }} chunk ;;
-{% if mixed %}
-    BEQ LR11 CR1 tail_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ f }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    {{ next_row(128) }}
-    B stored ;;
-tail_store:
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    {{ next_row(tail) }}
-stored:
-    ADD LR8 LR13 {{ cr.group_rows }} ;;
-    BLT.S LR2 LR8 next_tile ;;
-    SUB LR2 LR2 {{ cr.group_rows }} ; ADD LR1 LR1 {{ cr.chunks }} ;;
-next_tile:
-    INC LR6 1 ; DEC LR11 1 ; BNE LR11 CR1 tile ;;
-    ADD LR6 LR6 {{ cr.head_gap }} ;;
-    BLT.S LR6 {{ cr.output_rows }} head ;;
-    ADD LR9 LR9 {{ cr.tiles }} ; ADD LR13 LR13 {{ cr.group_rows }} ; BLT.S LR9 {{ cr.head_gap }} channel ;;
-    HALT ;;
+ SET LR11 LR2 ; SET LR3 LR7 ;;
+ {% for i in range(3) %}
+ LD.MULT R0 LR3 {{ cr.b }} ;;
+ {{ ve('ADD.FIRST' if loop.first else 'ADD') }} ; INC LR3 1 ;;
+ {% endfor %}
+ {% set chunks = s0_k // 128 %}
+ {% if chunks %}
+ {{ ptr('LR13',chunks) }}
+k_chunk:
+ {{ chunk(128,'full') }}
+ DEC LR13 1 ;;
+ BNE LR13 CR0 k_chunk ;;
+ {% endif %}
+ {% if s0_k % 128 %}{{ chunk(s0_k % 128,'partial') }}{% endif %}
+ LD.MULT R0 LR10 {{ cr.in1 }} ;;
+ {{ ve('ADD',fmt=cr.qf_in1 ~ '.L') }} ; INC LR10 1 ;;
+ DEC LR15 1 ;;
+ BEQ LR15 CR0 save_tail ;;
+ {{ encode('LR4',3) }}
+ INC LR4 1 ; INC LR7 3 ; B tile ;;
+save_tail:
+ {{ encode('LR4',3,t) }}
+
+ {# Sum each stored piece; only lane zero of this accumulator is live. #}
+ {{ ptr('LR4',32) }}
+ SET LR15 {{ cr.tiles }} ; {{ ve('ADD.FIRST','CR0') }} ;;
+sum_tile:
+ {% for i in range(3) %}
+ LD.MULT R0 LR4 {{ tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR0 {{ f }} ; INC LR4 1 ;;
+ {% endfor %}
+ DEC LR15 1 ;;
+ BNE LR15 CR0 sum_tile ;;
+ {{ average(4) }}
+ {{ encode('LR1',3) }}
+
+ {{ ptr('LR4',32) }}
+ SET LR15 {{ cr.tiles }} ;;
+center_tile:
+ SET LR3 LR4 ;;
+ {% for i in range(3) %}
+ LD.MULT R0 LR3 {{ tmp }} ;;
+ {{ ve('ADD.FIRST' if loop.first else 'ADD') }} ; INC LR3 1 ;;
+ {% endfor %}
+ {{ ptr('LR1',4) }}
+ {% for i in range(3) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ {{ ve('SUB') }} ; INC LR1 1 ;;
+ {% endfor %}
+ DEC LR15 1 ;;
+ BEQ LR15 CR0 center_tail ;;
+ {{ encode('LR4',3) }}
+ INC LR4 1 ; B center_tile ;;
+center_tail:
+ {{ encode('LR4',3,t) }}
+
+ {{ ptr('LR4',32) }}
+ SET LR15 {{ cr.tiles }} ; {{ ve('ADD.FIRST','CR0') }} ;;
+variance_tile:
+ SET LR3 LR4 ;;
+ {% for i in range(3) %}
+ LD.MULT.CYCLIC LR3 {{ tmp }} LR0 ; SET LR1 LR4 ;;
+ {% for j in range(3) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; AGG.SUM LR0 {{ f }} ; INC LR1 1 {% if loop.last %}; INC LR3 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ INC LR4 3 ; DEC LR15 1 ;;
+ BNE LR15 CR0 variance_tile ;;
+ {{ average(9) }}
+ LD.MULT R0 LR3 {{ cr.b }} ;;
+ {{ ve('ADD') }} ;;
+ {{ encode('LR1',3) }}
+ {# Reload variance because the residual-piece stores subtract its high parts. #}
+ {{ ptr('LR1',9) }}
+ {% for i in range(3) %}
+ LD.MULT R0 LR1 {{ tmp }} ;;
+ {{ ve('ADD.FIRST' if loop.first else 'ADD') }} ; INC LR1 1 ;;
+ {% endfor %}
+ {{ store('LR1',f,'rsqrt') }} ;;
+ {{ newton(1) }}
+ {{ newton(3) }}
+
+ {{ ptr('LR4',32) }}
+ SET LR15 {{ cr.tiles }} ; SET LR6 {{ cr.tiles }} ;;
+ ADD LR6 LR6 {{ cr.tiles }} ;;
+ ADD LR6 LR6 {{ cr.tiles }} ;;
+ SET LR7 LR6 ;;
+affine_tile:
+ SET LR5 LR7 ;;
+ {% for i in range(3) %}
+ {{ ptr('LR1',12) }}
+ LD.MULT R0 LR5 {{ cr.b }} ;;
+ {% for j in range(3) %}
+ LD.MULT.CYCLIC LR1 {{ tmp }} LR0 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; ACC.ADD{% if i==0 and j==0 %}.FIRST{% endif %} ; INC LR1 1 {% if loop.last %}; INC LR5 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {{ ptr('LR1',24) }}
+ {{ encode('LR1',3) }}
+ {% for i in range(3) %}
+ LD.MULT R0 LR4 {{ tmp }} ;;
+ {{ ptr('LR1',24) }}
+ {% for j in range(3) %}
+ LD.MULT.CYCLIC LR1 {{ tmp }} LR0 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ q }} ; ACC.ADD{% if i==0 and j==0 %}.FIRST{% endif %} ; INC LR1 1 {% if loop.last %}; INC LR4 1{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ ADD LR5 LR7 LR6 ;;
+ {% for i in range(3) %}
+ LD.MULT R0 LR5 {{ cr.b }} ;;
+ {{ ve('ADD') }} ; INC LR5 1 ;;
+ {% endfor %}
+ DEC LR15 1 ;;
+ BEQ LR15 CR0 output_tail ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ f }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; INC LR7 3 ; B affine_tile ;;
+output_tail:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ t }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR14 1 ; ADD LR2 LR2 LR12 ; DEC LR9 1 ;;
+ BNE LR9 CR0 row ;;
+ HALT ;;
