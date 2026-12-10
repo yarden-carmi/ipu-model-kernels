@@ -59,9 +59,32 @@ x_tap_{{b}}:
     {{ 'ADD LR4 LR7 LR7' if in0_d2 > 128 else 'SET LR4 LR7' }} ;;
 {% else %}
 split_{{b}}:
+{% if in0_d2 <= 128 %}
+{% if in0_d2 >= 56 %}
+{% for n in [64, 32, 16, 8, 4] %}
+{% if n < in0_d2 %}
+    SET LR13 LR10 ;;
+{% if n > 4 %}
+    INC LR13 {{ n - 4 }} ;;
+{% endif %}
+    BLT.S LR15 LR13 split_skip_{{b}}_{{n}} ;;
+    SUB LR15 LR15 LR13 ; INC LR4 {{ (n // 4) * run }} ;;
+split_skip_{{b}}_{{n}}:
+{% endif %}
+{% endfor %}
+{% else %}
+{% for i in range((in0_d2 + 3) // 4 - 1) %}
+    BLT.S LR15 LR10 slot_{{b}} ;;
+    SUB LR15 LR15 LR10 ; INC LR4 {{ run }} ;;
+{% endfor %}
+{% endif %}
+{% else %}
     BLT.S LR15 LR10 slot_{{b}} ;;
     SUB LR15 LR15 LR10 ; INC LR4 {{ run }} ; B split_{{b}} ;;
+{% endif %}
+{% if in0_d2 < 56 or in0_d2 > 128 %}
 slot_{{b}}:
+{% endif %}
 {% if pack > 4 %}
     SET LR6 CR0 ;;
 lane_{{b}}:
