@@ -109,8 +109,7 @@ output_y:
 {% if fast %}
     {{ fast_row(true) }}
     {{ fast_row(false) }}
-    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ; INC LR2 {{ stride }} ;;
 {% else %}
 {% for block in range((out0_d3 + 127) // 128) %}
     {{ pixels('p' ~ block, block * 128, [out0_d3, (block + 1) * 128] | min) }}
@@ -118,10 +117,10 @@ output_y:
     INC LR1 1 ;;
 {% endfor %}
 {% endif %}
-    INC LR2 {{ stride }} ;;
-    BLT.S LR2 {{ cr.last_y }} output_y ;;
+    {% if not fast %}INC LR2 {{ stride }} ;;{% endif %}
+    {% if fast %}INC LR1 1 ; {% endif %}BLT.S LR2 {{ cr.last_y }} output_y ;;
     ADD LR0 LR0 {{ cr.batch_step }} ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.channels }} channel ;;
-    ADD LR10 LR10 {{ cr.input_plane }} ; INC LR15 1 ;;
+    SET LR10 LR0 ; INC LR15 1 ;;
     BLT.S LR15 LR11 batch ;;
     HALT ;;

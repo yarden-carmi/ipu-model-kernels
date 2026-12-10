@@ -77,7 +77,7 @@ min = 1
 max = 4096
 default = 224
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
@@ -90,7 +90,7 @@ one = "halves(ds(1), ds(3, 1, 1, 2))"
 pair = "halves(ds(2), ds(5, 1, 1, 2))"
 last_y = "out0_d2 * stride - padding"
 input_plane = "in0_d2 * segments"
-batch_step = "input_plane * in0_d0"
+batch_step = "input_plane"
 
 [abi]
 in0 = "CR2"
