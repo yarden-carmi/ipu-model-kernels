@@ -1,141 +1,131 @@
 [kernel]
-op = "conv2d__binary_add_none"
+op = "conv2d"
 formats = ["e1", "e2"]
 
-[params.s0_bias]
+[params.bias]
 type = "bool"
-default = false
-[params.s0_cin]
+default = true
+[params.cin]
 type = "int"
 min = 1
-max = 64
+max = 1024
+default = 64
+[params.cout]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.groups]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 1024
+default = 16
+[params.w]
+type = "int"
+min = 1
+max = 128
+default = 16
+[params.kh]
+type = "int"
+min = 3
+max = 3
 default = 3
-[params.s0_cout]
+[params.kw]
+type = "int"
+min = 3
+max = 3
+default = 3
+[params.padding]
 type = "int"
 min = 1
-max = 768
-default = 768
-[params.s0_groups]
-type = "int"
-choices = [1]
+max = 1
 default = 1
-[params.s0_h]
-type = "int"
-min = 16
-max = 512
-default = 224
-[params.s0_w]
-type = "int"
-min = 16
-max = 864
-default = 224
-[params.s0_kh]
-type = "int"
-choices = [16]
-default = 16
-[params.s0_kw]
-type = "int"
-choices = [16]
-default = 16
-[params.s0_padding]
-type = "int"
-choices = [0]
-default = 0
-[params.s0_stride]
-type = "int"
-choices = [16]
-default = 16
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_const]
-type = "int"
-choices = [1]
-default = 1
-[params.s1_inner]
-type = "int"
-choices = [0]
-default = 0
-[params.s1_numel]
+[params.stride]
 type = "int"
 min = 1
-max = 10619904
-default = 151296
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
+max = 1
+default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 64
-default = 3
+max = 1024
+default = 64
 [params.in0_d2]
 type = "int"
-min = 16
-max = 512
-default = 224
+min = 1
+max = 1024
+default = 16
 [params.in0_d3]
 type = "int"
-min = 16
-max = 864
-default = 224
+min = 1
+max = 128
+default = 16
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 2
-max = 1729
-default = 197
+min = 1
+max = 128
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 768
-default = 768
+max = 1056
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 16
+
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-blocks = "ceil(out0_d2 / 128)"
-taprows = "s0_kh * in0_d1"
-y_step = "s0_stride * in0_d1 * chunks"
-limits = "blocks + 65536 * taprows"
-spatial = "(in0_d3 // s0_stride) + 65536 * (in0_d2 // s0_stride)"
+plane = "in0_d2"
+height = "in0_d2"
+last_y = "out0_d2 - 1"
+last_x = "out0_d3 - 1"
+channels = "cin - 1"
+tap_rows = "2 * kw * cin"
+tail = "ds(out0_d1)"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-lanes = "128"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d1", "chunks", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d1 * plane", 128]
+range = [-2, 2]
 [inputs.weights]
-shape = ["blocks * taprows * s0_kw + 1", 128]
-range = [-1, 1]
-[inputs.addends]
-shape = ["out0_d1 * blocks", 128]
+shape = ["3 + kh * tap_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "blocks", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-addends = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-chunks = "CR10"
-y_step = "CR11"
-limits = "CR12"
-spatial = "CR13"
-lanes = "CR14"
-qf_addends = "CR15"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+plane = "CR7"
+height = "CR8"
+last_y = "CR9"
+last_x = "CR10"
+channels = "CR11"
+tap_rows = "CR12"
+tail = "CR14"
+full = "CR15"
+
+[golden]
+tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 
 [cases.default]
