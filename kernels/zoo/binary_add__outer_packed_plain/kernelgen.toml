@@ -1,17 +1,15 @@
 chain = ["binary"]
-chain_in = ["in0", "in1"]
+chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "In0 exactly as handed (lanes=2, rows=[0,1,3], pack=min(2,max(1,128//d2)): at call 0 d2=32, two d3 items packed per 128 row with 64 trailing zero lanes, 96 rows). Out0 stated in the SAME packed lanes=2 layout instead of the handed lanes=3 unpacked pad-to-128 form: each row still lies within one (N,C) plane (packed items are d3 rows of that plane), so the accuracy concern about mixing channels in a row does not arise, and both operands and the output share the physical row layout (96 rows at call 0 vs 192 unpacked), so the add streams row-for-row with two MULT words per row and no transpose, ACC.RESHAPE lane move, staging copy or padded plane. Operand (fold) is the constant broadcast over (n,c), packed/chunked into exactly this row layout. Domain: pack capped at 2; d2>=128 chunks by 128 (pack 1); smaller d2 packs up to 2 items, trailing lanes zero in both operands."
+
 [layout.in0]
-lanes = 1
-pack = 2
-rows = [0, 2]
-[view.in0]
-kind = "whole"
-[layout.in1]
 lanes = 2
-rows = [0, 1]
-[view.in1]
+rows = [0, 1, 3]
+pack = "min(2, max(1, 128 // d2))"
+[view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1]
+rows = [0, 1, 3]
+pack = "min(2, max(1, 128 // d2))"
