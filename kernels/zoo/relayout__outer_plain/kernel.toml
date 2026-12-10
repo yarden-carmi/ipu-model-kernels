@@ -40,17 +40,17 @@ default = 2048
 
 [derived]
 rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
-outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+outrows = "out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)"
 active = "ds(128)"
-channel_chunks = "ceil(in0_d1 / 128)"
-single_tail = "ds((in0_d2 - 1) % 128 + 1)"
-batch_stride = "in0_d2 * ceil(in0_d1 / 128)"
-channels_limit = "in0_d1"
+channel_chunks = "ceil(in0_d2 / 128)"
+low_tail = "ds(min(64, in0_d1))"
+high_tail = "ds(min(64, (in0_d1 - 1) % 128 + 1 - min(64, (in0_d1 - 1) % 128 + 1)))"
+single_tail = "ds((in0_d1 - 1) % 128 + 1)"
+batch_stride = "in0_d1 * ceil(in0_d2 / 128)"
+channels_limit = "max(0, in0_d2 - 1)"
 batches_limit = "in0_d0"
-full_width_step = "128 * ceil(in0_d1 / 128)"
-full_width_count = "in0_d2 // 128 - 1"
-full_loop_count = "125"
-tail_loop_count = "max(0, in0_d2 % 128 - 3)"
+full_width_step = "128 * ceil(in0_d2 / 128)"
+full_width_count = "in0_d1 // 128 - 1"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
@@ -69,6 +69,6 @@ channels_limit = "CR12"
 batches_limit = "CR13"
 full_width_step = "CR14"
 full_width_count = "CR15"
-full_loop_count = "CR9"
-tail_loop_count = "CR11"
+low_tail = "CR9"
+high_tail = "CR11"
 [cases.default]
