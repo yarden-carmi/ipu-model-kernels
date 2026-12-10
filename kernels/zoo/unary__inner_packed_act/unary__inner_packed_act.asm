@@ -1,61 +1,63 @@
 {% set W = in0_d3 %}
-{% set groups = in0_d2 // 8 %}
-{% set nsub_out = (2 * W + 127) // 128 %}
-{% macro step(load_next, rc_update, branch) %}
-    MULT.RC.VE LR9 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1{% if load_next %} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %}{% if rc_update == "set0" %} ; SET LR9 CR0{% elif rc_update == "add" %} ; ADD LR9 LR9 {{ cr.chunk }}{% endif %}{% if branch == "channel" %} ; INC LR4 1 ; BLT.S LR4 {{ cr.channels_limit }} channel{% endif %} ;;
+{% set H = in0_d2 %}
+{% set kk = [8, 128 // W] | min %}
+{% set mm = 8 - kk %}
+{% set Rseg = 1 if W == 8 else W // 16 %}
+{% set nchunks = (H + 127) // 128 %}
+{% macro mult(rc='LR0') %}MULT.RC.VE {{ rc }} CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 {{ mm }}{% endmacro %}
+{% macro chunk(hoc, S, dsname) %}
+    SET LR8 {{ cr.dst_lo }} ; SET LR9 {{ cr.dst_hi }} ; SET LR5 CR0 ;;
+{% if W == 8 %}    SET LR10 CR0 ;;
+{% endif %}{% if hoc > 0 %}    INC LR2 1 ;;
+{% endif %}{% if W != 8 and S > 32 %}    SET LR11 CR0 ;;
+    INC LR11 {{ S - 1 }} ;;
+{% endif %}    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% if W == 8 %}
+{% for s in range(S) %}
+{% if s < S - 1 %}    {{ mult('LR10') }} ;;
+    ADDBI LRD8 {{ kk }} ; {% if s % 2 == 0 %}INC LR10 64{% else %}DEC LR10 64 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+{% else %}    {{ mult('LR10') }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ dsname }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endif %}{% endfor %}
+{% elif S <= 32 %}
+{% for s in range(S) %}
+{% if s < S - 1 %}    {{ mult() }} ;;
+    ADDBI LRD8 {{ kk }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% else %}    {{ mult() }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ dsname }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endif %}{% endfor %}
+{% else %}
+segloop_{{ hoc }}:
+    {{ mult() }} ; INC LR5 1 ; BLT.S LR5 LR11 load_{{ hoc }} ;;
+    B finseg_{{ hoc }} ;;
+load_{{ hoc }}:
+    ADDBI LRD8 {{ kk }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; B segloop_{{ hoc }} ;;
+finseg_{{ hoc }}:
+    ADDBI LRD8 {{ kk }} ;;
+    {{ mult() }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ dsname }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endif %}
 {% endmacro %}
-{% macro group_steps(last_group, runtime, first_group) %}
-{% for p in range(4) %}
-{% for c in range(nsub_out) %}
-{% set off = p * 2 * W + c * 128 %}
-{% set delta = off // 128 %}
-{% set is_last_step = (p == 3 and c == nsub_out - 1) %}
-{% if p == 0 and c == 0 %}
-{% set rc_up = "none" if first_group else "set0" %}
-{% elif c > 0 %}
-{% set prev_delta = (off - 128) // 128 %}
-{% set rc_up = "set0" if prev_delta != delta else "add" %}
-{% else %}
-{% set prev_delta = ((p - 1) * 2 * W + (nsub_out - 1) * 128) // 128 %}
-{% set rc_up = "set0" if prev_delta != delta else "add" %}
-{% endif %}
-{% if is_last_step %}
-{% if runtime %}
-{{ step(false, rc_up, "none") }}
-{% elif last_group %}
-{{ step(false, rc_up, "channel") }}
-{% else %}
-{{ step(true, rc_up, "none") }}
-{% endif %}
-{% else %}
-{% if c < nsub_out - 1 %}
-{% set ndelta = delta + 1 %}
-{% else %}
-{% set ndelta = ((p + 1) * 2 * W) // 128 %}
-{% endif %}
-{{ step(ndelta != delta, rc_up, "none") }}
-{% endif %}
-{% endfor %}
-{% endfor %}
+{% macro body() %}
+    SET LR6 {{ cr.src_lo }} ; SET LR7 {{ cr.src_hi }} ; SET LR4 CR0 ;;
+wloop:
+    SET LR2 LR3 ;;
+{% for hoc in range(nchunks) %}
+{% set hc = [128, H - hoc * 128] | min %}
+{% set S = (hc // 8) * Rseg %}
+{{ chunk(hoc, S, cr.active if hc == 128 else cr.tail) }}
+{% endfor %}    ADDBI LRD6 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.w_limit }} wloop ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    SET LR15 CR0 ; SET LR3 CR0 ; DEC LR8 1 ;;
-batch:
-    SET LR7 LR15 ; SET LR1 LR8 ; SET LR4 CR0 ;;
-    ADD LR15 LR15 {{ cr.in_batch_step }} ; ADD LR8 LR8 {{ cr.out_batch_stride }} ;;
-channel:
-{% if groups <= 32 %}
-    SET LR2 LR7 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.in_plane_stride }} ;;
-{% for g in range(groups) %}
-    {{ group_steps(g == groups - 1, false, g == 0) }}
-{% endfor %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR14 CR0 ; DEC LR1 1 ;;
+{% if in0_d0 > 1 %}    SET LR15 CR0 ;;
+    SET LR13 CR0 ; INC LR13 {{ in0_d0 - 1 }} ;;
+cloop:
+    SET LR15 CR0 ;;
+nloop:
+{{ body() }}
+    ADD LR3 LR3 {{ cr.step_n }} ; INC LR15 1 ; BLT.S LR15 LR13 nloop ;;
+    ADD LR3 LR3 {{ cr.reset_c }} ; INC LR14 1 ; BLT.S LR14 {{ cr.c_limit }} cloop ;;
 {% else %}
-    SET LR2 LR7 ; SET LR5 CR0 ; ADD LR7 LR7 {{ cr.in_plane_stride }} ;;
-group:
-    SET LR9 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    {{ group_steps(true, true, true) }}
-    INC LR2 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.groups_limit }} group ;;
-    INC LR4 1 ; BLT.S LR4 {{ cr.channels_limit }} channel ;;
+plane_loop:
+{{ body() }}
+    ADD LR3 LR3 {{ cr.reset_c }} ; INC LR14 1 ; BLT.S LR14 {{ cr.c_limit }} plane_loop ;;
 {% endif %}
-    INC LR3 1 ; BLT.S LR3 {{ cr.batches_limit }} batch ;;
     HALT ;;

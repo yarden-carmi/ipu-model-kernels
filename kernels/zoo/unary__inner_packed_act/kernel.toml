@@ -25,7 +25,7 @@ type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 8
+default = 16
 [params.in0_d3]
 type = "int"
 choices = [8, 16, 32, 64, 128]
@@ -45,7 +45,7 @@ type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 8
+default = 16
 [params.out0_d3]
 type = "int"
 choices = [8, 16, 32, 64, 128]
@@ -53,19 +53,21 @@ default = 16
 
 [derived]
 groups = "in0_d2 // 8"
-nsub_in = "ceil(8 * in0_d3 / 128)"
-nsub_out = "ceil(2 * in0_d3 / 128)"
-in_rows = "in0_d0 * in0_d1 * groups * nsub_in"
-out_rows = "out0_d0 * out0_d1 * (out0_d2 // 2) * nsub_out"
+in_plane_rows = "ceil(groups * 8 * in0_d3 / 128)"
+in_rows = "in0_d0 * in0_d1 * in_plane_rows"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+k = "min(8, 128 // in0_d3)"
+m = "8 - k"
+src_lo = "max(0, 0 - m) * in0_d3 + max(0, 1 - m) * in0_d3 * 256 + max(0, 2 - m) * in0_d3 * 65536 + max(0, 3 - m) * in0_d3 * 16777216"
+src_hi = "max(0, 4 - m) * in0_d3 + max(0, 5 - m) * in0_d3 * 256 + max(0, 6 - m) * in0_d3 * 65536 + max(0, 7 - m) * in0_d3 * 16777216"
+dst_lo = "max(0, 0 - m) + max(0, 1 - m) * 256 + max(0, 2 - m) * 65536 + max(0, 3 - m) * 16777216"
+dst_hi = "max(0, 4 - m) + max(0, 5 - m) * 256 + max(0, 6 - m) * 65536 + max(0, 7 - m) * 16777216"
 active = "ds(128)"
-tail = "ds(min(2 * in0_d3, 128))"
-chunk = "min(2 * in0_d3, 128)"
-groups_limit = "groups - 1"
-channels_limit = "in0_d1 - 1"
-batches_limit = "in0_d0 - 1"
-in_plane_stride = "in0_d0 * groups * nsub_in"
-out_batch_stride = "out0_d1 * (out0_d2 // 2) * nsub_out"
-in_batch_step = "groups * nsub_in"
+tail = "ds(in0_d2 - 128 * (ceil(in0_d2 / 128) - 1))"
+step_n = "in0_d1 * in_plane_rows"
+reset_c = "in_plane_rows - in0_d0 * step_n + max(0, 2 - in0_d0) * step_n"
+w_limit = "in0_d3 - 1"
+c_limit = "in0_d1 - 1"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -75,15 +77,16 @@ shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-active = "CR7"
-tail = "CR8"
-groups_limit = "CR9"
-channels_limit = "CR10"
-batches_limit = "CR11"
-in_plane_stride = "CR12"
-out_batch_stride = "CR13"
-in_batch_step = "CR14"
-chunk = "CR15"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+active = "CR6"
+tail = "CR7"
+src_lo = "CR8"
+src_hi = "CR9"
+dst_lo = "CR10"
+dst_hi = "CR11"
+step_n = "CR12"
+reset_c = "CR13"
+w_limit = "CR14"
+c_limit = "CR15"
 [cases.default]
