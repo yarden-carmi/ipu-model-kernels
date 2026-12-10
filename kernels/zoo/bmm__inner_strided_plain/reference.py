@@ -54,10 +54,7 @@ def reference(module, *ins, _round=None, **params):
     op0 = r_(op0, "s0")  # stored
     r0 = aten.mul.Tensor(_v(op0, [1, 12, 50, 50], [30000, 2500, 50, 1], 0), 0.125)
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.softmax.int(_v(op1, [1, 12, 50, 50], [30000, 2500, 50, 1], 0), -1, torch.float32)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 12, 50, 50])}
+    return {"out0": _out(op1, [1, 12, 50, 50])}
 # ---- end of the frozen reference ----
 
 

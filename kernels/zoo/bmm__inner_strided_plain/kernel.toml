@@ -1,63 +1,59 @@
 [kernel]
-op = "bmm__binary_mul_scalar__row_softmax"
+op = "bmm__binary_mul_scalar"
 formats = ["e2"]
+
 [params]
-s0_b = {type="int", min=1, max=65535, default=6}
-s0_k = {type="int", min=16, max=128, multiple_of=8, default=64}
-s0_m = {type="int", min=1, max=65535, default=50}
+s0_b = {type="int", min=1, max=512, default=12}
+s0_k = {type="int", choices=[64,128], default=64}
+s0_m = {type="int", min=1, max=2048, default=50}
 s0_n = {type="int", min=1, max=128, default=50}
 s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=65535, default=0}
-s1_numel = {type="int", min=1, max=100000000, default=30000}
+s1_const = {type="int", choices=[1], default=1}
+s1_inner = {type="int", min=0, max=128, default=0}
+s1_numel = {type="int", min=1, max=134217728, default=30000}
 s1_op = {type="str", choices=["mul"], default="mul"}
-s2_n = {type="int", min=1, max=128, default=50}
-s2_rows = {type="int", min=1, max=100000000, default=600}
 in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=50}
-in0_d2 = {type="int", min=1, max=65535, default=768}
+in0_d1 = {type="int", min=1, max=2048, default=50}
+in0_d2 = {type="int", min=64, max=65536, default=768}
 in1_d0 = {type="int", min=1, max=1, default=1}
 in1_d1 = {type="int", min=1, max=128, default=50}
-in1_d2 = {type="int", min=1, max=65535, default=768}
+in1_d2 = {type="int", min=64, max=65536, default=768}
 out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=12}
-out0_d2 = {type="int", min=1, max=65535, default=50}
+out0_d1 = {type="int", min=1, max=512, default=12}
+out0_d2 = {type="int", min=1, max=2048, default=50}
 out0_d3 = {type="int", min=1, max=128, default=50}
+
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
-range = [0, 1]
+range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
-range = [-1, 1]
-[inputs.lut_exp2]
-shape = [5, 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
-[scratch.tmp]
-shape = [4, 128]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+[scratch.keys]
+shape = ["s0_n", 128]
+
 [derived]
-arows = "ceil(in0_d2/128)"
-width = "halves(ds(s0_n), ds(1))"
-internal = "halves(280, 24)"
-# 23/256 approximates log2(e)/16; square the exponentials.
-log_scale = "constant(28, 123, 1, 1)"
+strides = "ceil(in0_d2/128) + 65536*ceil(in1_d2/128)"
+sizes = "s0_m + 65536*s0_n"
+widths = "ds(s0_k) + 65536*ds(s0_n)"
+headstep = "s0_k"
+scale = "constant(0,124,2,1)"
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-s0_b = "LR3"
-s0_m = "CR6"
-s0_k = "CR7"
-arows = "LR15"
-width = "CR9"
-qf_in0 = "CR10"
-qf_in1 = "CR11"
-qf_out0 = "CR12"
-tmp = "CR13"
-internal = "CR14"
-log_scale = "CR15"
-lut_exp2 = "CR5"
-lut_reciprocal = "CR8"
+keys = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+strides = "CR9"
+sizes = "CR10"
+widths = "CR11"
+headstep = "CR12"
+scale = "CR13"
+s0_b = "CR14"
+
 [cases.default]
