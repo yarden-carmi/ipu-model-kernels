@@ -1,21 +1,21 @@
 [kernel]
 op = "row_norm"
 formats = ["e2"]
+
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 1024
-multiple_of = 128
-default = 512
+min = 1
+max = 4096
+default = 768
 [params.rows]
 type = "int"
 min = 1
-max = 4096
-default = 32
+max = 65536
+default = 256
 [params.eps]
 type = "float"
 min = 0.0
@@ -24,82 +24,76 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2048
-default = 32
+max = 4096
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 512
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2048
-default = 32
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 512
+default = 768
 [derived]
-stride = "(in0_d1 + 127) // 128"
-batch_step = "in0_d2 * stride"
-geometry = "in0_d1 + 65536 * in0_d0"
 K = "(channels + 127) // 128"
 M = "rows * K"
-tail = "ds(channels - (K - 1) * 128 - 64 * (1 - min(1, K * 128 - channels))) + 65536 * ds(128)"
-# CR13 is unsigned E1 171/65536 (nearest to 1/384) on the fast path,
-# and the rsqrt correction factor 1/2 on the general path.
-norm_scalar = "1277440"
-inrows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-inrows_m1 = "inrows - 1"
-outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
+step = "K"
+blocks = "(out0_d1 + 127) // 128"
+lastrows = "ds(out0_d1 - (blocks - 1) * 128)"
+transpose_ds = "ds(1) + 65536 * lastrows"
+
 [inputs.in0]
-shape = ["inrows", 128]
+shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * K + 3", 128]
+shape = ["2 * K", 128]
 [inputs.beta]
 shape = ["2 * K", 128]
+[inputs.crow]
+shape = [2, 128]
 [inputs.epsilon]
-# Epsilon, one, eight transpose masks, and the mask lookahead row.
-shape = [11, 128]
+shape = [3, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-# Includes 32 rows for the blocked transpose and its lookahead.
-shape = ["max(65 + 4 * K + 256 * K, inrows + 16)", 128]
+shape = ["32 + 2 * K", 128]
 [scratch.stage]
-shape = ["3 * inrows + 64", 128]
+shape = ["2 * rows * K + K", 128]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-stage = "CR7"
+crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-K = "CR10"
-M = "LR12"
+transpose_ds = "CR10"
+M = "CR11"
 epsilon = "CR12"
-norm_scalar = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
-lut_rsqrt = "CR11"
-inrows_m1 = "LR14"
-geometry = "LR15"
-stride = "LR13"
-batch_step = "LR11"
+step = "LR13"
+stage = "CR13"
+lut_rsqrt = "LR6"
+
+[golden]
+tolerance = { e2 = "NX8_STEP" }
+
 [cases.default]
