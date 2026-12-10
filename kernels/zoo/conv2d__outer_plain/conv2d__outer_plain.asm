@@ -14,9 +14,8 @@
  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR9 1 ;;
  {% for c in range(cin) %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + (2 * (16 - cin) if loop.last else 0) }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endfor %}
- {{ step('LR4', 2 * (16 - cin)) }}
 {% endmacro %}
 small_y:
  SET LR2 CR0 ;;
@@ -29,9 +28,8 @@ small_x:
  {% for x in range(3) %}{{ small_tap() }}{% endfor %}
  {% if y < 2 %}ADD LR14 LR14 {{ cr.input_hw }}.H ;;{% endif %}
  {% endfor %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 1 ; INC LR1 1 ; INC LR2 1 ;;
- BLT.S LR2 {{ cr.xend }} small_x ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR1 1 ; INC LR2 1 ;;
+ INC LR13 1 ; BLT.S LR2 {{ cr.xend }} small_x ;;
  ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 1 ;;
  BLT.S LR0 {{ cr.yend }} small_y ;;
  HALT ;;
