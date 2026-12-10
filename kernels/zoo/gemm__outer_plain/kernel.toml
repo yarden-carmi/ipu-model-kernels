@@ -1,25 +1,25 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e2"]
 
 [params.bias]
 type = "bool"
-default = true
+default = false
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 32
 [params.k]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 512
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 512
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,13 +28,13 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 16384
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,32 +44,35 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
+default = 32
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 
 [derived]
 pitch = "ceil(in0_d1 / 128)"
-chunks = "halves(ceil(k / 128), max(0, (k - 1) % 128 - 3))"
-store_ds = "halves(ds(128), ds((out0_d1 * out0_d2 - 1) % 128 + 1))"
-seq_lo = "50462976"
-seq_hi = "117835012"
+full = "ds(128)"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+groups = "ceil(n / out0_d3)"
+rows = "out0_d0 * out0_d1 * out0_d2"
+group_last = "groups - 1"
+row_last = "rows - 1"
+k_last = "k - 1"
+lane_last = "in0_d1 - 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * pitch", 128]
-range = [-2, 2]
 [inputs.w]
-shape = ["n * ceil(k / 128)", 128]
-[inputs.b]
-shape = ["n", 128]
+shape = ["groups * (k + 1) * ceil(out0_d3 / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
-
-[scratch.stripes]
-shape = ["1 + (in0_d0 * n * pitch - 1) * min(1, in0_d1 % 128)", 128]
+shape = ["rows * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -77,21 +80,13 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-b = "CR7"
-store_ds = "CR8"
-pitch = "CR9"
-chunks = "CR10"
-in0_d0 = "CR11"
-n = "CR12"
-stripes = "CR13"
-seq_lo = "CR14"
-seq_hi = "CR15"
+pitch = "CR7"
+full = "CR8"
+tail = "CR9"
+group_last = "CR10"
+rows = "CR11"
+k_last = "CR12"
+lane_last = "CR13"
+in0_d2 = "CR14"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135

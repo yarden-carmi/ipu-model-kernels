@@ -49,20 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 32, 64], [16384, 2048, 64, 1], 0)], -2)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 8, 32, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack the bias and transposed weights in 128-output tiles, two digits per row."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach()
-    weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    # The retained small projection has a 1/8 postscale in its reference.
-    if (params["m"], k, n) == (32, 384, 384):
-        weight, bias = weight * 0.125, bias * 0.125
-    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    biases = bias[:, None].expand(n, 128)
-    return {"w": rows.contiguous(), "b": biases.contiguous()}
+    w = module.weight.detach().reshape(n, k).double()
+    b = module.bias.detach().reshape(n).double() if params["bias"] else w.new_zeros(n)
+    width = int(params["out0_d3"])
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % width))
+    data = data.reshape(-1, width, k + 1).transpose(1, 2)
+    data = torch.nn.functional.pad(data, (0, (-width) % 128))
+    return {"w": data.reshape(-1, 128).float()}
