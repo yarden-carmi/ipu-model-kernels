@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2", "e3"]
 
 [params.bias]
 type = "bool"
@@ -66,6 +66,7 @@ rows = "out0_d0 * out0_d1"
 width = "in0_d3 - 1"
 headsize = "in0_d2 * in0_d3"
 headadjust = "headstep - pitch + 1"
+segments = "ceil(k / in0_d3)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d3 * pitch", 128]
@@ -86,11 +87,11 @@ tail = "CR9"
 k = "CR13"
 tiles = "CR11"
 pitch = "CR10"
-in0_d2 = "CR12"
-width = "CR15"
+in0_d3 = "CR12"
+in0_d2 = "CR15"
 headstep = "CR14"
 
 [golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
