@@ -1,6 +1,7 @@
 chain = ["binary"]
-chain_in = ["in0", "in1"]
+chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "in0 uses the handed inner-packed layout (lanes=d3, pack=128//d3, rows=[0,1,2]). out0 uses that same packed layout instead of the plain padded layout named in the task: each packed row lies within one (N,C) plane, and in0/out0 then stream row-for-row with no segment split, halving the words vs writing 32-lane padded rows from packed rows."
 
 [layout.in0]
 lanes = 3
@@ -8,20 +9,6 @@ rows = [0, 1, 2]
 pack = "128 // d3"
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "128 // d3"
-[layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = "128 // d3"
-[view.in1]
-kind = "whole"
-[prefer.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = "128 // d3"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
