@@ -1,6 +1,5 @@
 {% set chunks = (out0_d1 + 127) // 128 %}
 {% macro product(ds, next=false, control='') %}
-    # Keep the two signs separate so a large value cannot erase the other sign before clipping.
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu {{ ds }} {{ cr.qf_out0 }}.L {{ cr.clip }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE relu {{ ds }} {{ cr.qf_out0 }}.L {{ cr.clip }} LR9 ; LD.MULT.CYCLIC LR0 {{ cr.clip }} LR6 ;;
     MULT.RC.VE LR6 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.clip }} LR8 ;;
@@ -10,7 +9,6 @@
     MULT.RC.VE LR6 {{ cr.up }} 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.clip }} LR8 ;;
     MULT.RC.VE LR8 {{ cr.up }} 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD ; INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% if next %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %}{{ control }} ;;
 {% endmacro %}
-
     LD.MULT R0 LR0 {{ cr.in1 }} ; SET LR9 CR1 ; DEC LR2 1 ;;
 {% macro load_lut(base) %}
 {% for i in range(5) %}
