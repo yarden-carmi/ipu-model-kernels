@@ -5,11 +5,12 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "128 // d3"
+pack = "1 + (1 - d2 % 2) * (1 // (1 + (d3 - 64) * (d3 - 64)))"
 
 [view.in0]
 kind = "merge"
 
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [2, 1]
+pack = "1 + 63 * (1 // d0)"

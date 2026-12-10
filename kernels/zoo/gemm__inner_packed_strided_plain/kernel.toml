@@ -56,24 +56,22 @@ min = 1
 max = 65536
 default = 384
 [derived]
-tiles = "ceil(out0_d2 / 128)"
-full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-pitch = "ceil(in0_d2 / (128 // in0_d3))"
-batchstep = "in0_d1 * in0_d3 * pitch"
-headstep = "in0_d3 * pitch"
-rows = "out0_d0 * out0_d1"
-width = "in0_d3 - 1"
-headsize = "in0_d2 * in0_d3"
-headadjust = "headstep - pitch + 1"
-e1_qf = "280"
+pack = "1 + 63 * (1 // out0_d0)"
+input_pack = "1 + (1 - in0_d2 % 2) * (1 // (1 + (in0_d3 - 64) * (in0_d3 - 64)))"
+width = "in0_d3 * input_pack"
+groups = "ceil(out0_d1 / pack)"
+ds_dot = "ds(width)"
+ds_store = "halves(ds(min(128, pack * out0_d0)), ds(((out0_d1 - 1) % pack + 1) * ((out0_d0 - 1) % 128 + 1)))"
+phase_stride = "2 * ceil((k + (width - 1) * min(1, k % width)) / width)"
+channel_stride = "2 + phase_stride * (1 + (width - 1) * min(1, k % width))"
+batch_pitch = "out0_d1 * k // width"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * (in0_d2 // input_pack)", 128]
 [inputs.w]
-shape = ["tiles * (k + 1) * 3 + 1", 128]
+shape = ["out0_d2 * channel_stride", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["out0_d2 * groups * ceil(out0_d0 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -81,14 +79,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-rows = "CR7"
-full = "CR8"
-tail = "CR9"
+ds_dot = "CR7"
+width = "CR8"
+out0_d2 = "CR9"
+out0_d1 = "CR10"
+phase_stride = "CR11"
+channel_stride = "CR12"
 k = "CR13"
-tiles = "CR11"
-in0_d2 = "CR12"
-in0_d3 = "CR15"
-e1_qf = "CR14"
+batch_pitch = "CR14"
+ds_store = "CR15"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}

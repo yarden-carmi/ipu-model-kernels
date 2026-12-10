@@ -65,21 +65,26 @@ def fold(module, **params):
         bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
     else:
         raw = module.weight.detach()
-        if int(params["in0_d2"]) == 128:
+        if tuple(raw.shape) == (k, n):
             weight = raw.reshape(k, n).T.contiguous().double()
         else:
             weight = raw.reshape(n, k).double()
         bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
+    width = int(params["in0_d3"])
+    if width == 64 and int(params["in0_d2"]) % 2 == 0:
+        width = 128
+    phases = width if k % width else 1
+    extent = ((k + phases - 1 + width - 1) // width) * width
+    dots = torch.stack([
+        torch.nn.functional.pad(weight, (phase, extent - k - phase))
+        for phase in range(phases)
+    ], dim=1).reshape(n, -1, width)
+    dots = torch.nn.functional.pad(dots, (0, 128 - width))
+    rows = torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1)
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
     high = torch.ldexp(torch.ldexp(rows, 6 - exp).round().clamp(-63, 63), exp - 6)
     residual = rows - high
     rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
     low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round().clamp(-63, 63), rexp - 6)
-    remainder = residual - low
-    texp = torch.frexp(remainder.abs().amax(dim=-1, keepdim=True))[1]
-    third = torch.ldexp(torch.ldexp(remainder, 6 - texp).round().clamp(-63, 63), texp - 6)
-    packed = torch.stack([high, low, third], dim=-2).reshape(-1, 128).float()
-    # The last multiply still issues its pipelined load.
-    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
+    packed = torch.stack([high, low], dim=-2).reshape(-1, 128).float()
+    return {"w": packed}
