@@ -14,6 +14,7 @@ in0_d3 = {type="int", min=1, max=65535, default=48}
 in1_d0 = {type="int", min=1, max=65535, default=4}
 in1_d1 = {type="int", min=1, max=65535, default=64}
 in1_d2 = {type="int", min=1, max=8388480, default=576}
+in1_d3 = {type="int", min=1, max=65535, default=64}
 out0_d0 = {type="int", min=1, max=65535, default=4}
 out0_d1 = {type="int", min=1, max=65535, default=4}
 out0_d2 = {type="int", min=1, max=65535, default=64}
@@ -21,12 +22,12 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [derived]
 astride = "ceil(in0_d3/128)"
-bstride = "ceil(in1_d1/128)"
+bstride = "ceil(in1_d2/128)"
 astep = "in0_d2*astride"
 batch_a_extra = "(in0_d1-1)*astep"
-batch_b = "in1_d2*bstride"
+batch_b = "in1_d1*in1_d3*bstride"
 b_end = "(in1_d0-1)*batch_b"
-rhs_start = "base(in1)+(in1_d2-in0_d1*n)*bstride"
+rhs_start = "base(in1)"
 chunks = "ceil(k/128)"
 widths = "halves(ds(128),ds((k-1)%128+1))"
 m_limit = "halves(m-1,ds((4*n-1)%128+1))"
@@ -36,7 +37,7 @@ heads_pack = "halves(in0_d1,128)"
 shape = ["in0_d0", "in0_d1", "in0_d2", "astride*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "bstride*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "bstride*128"]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "ceil(out0_d1/4)", "ceil(out0_d3*4/128)*128"]
