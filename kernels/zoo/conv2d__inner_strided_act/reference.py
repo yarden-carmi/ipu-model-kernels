@@ -89,7 +89,7 @@ def fold(module, **params):
     scalar = params['stride'] != 1 or kw - params['padding'] > 4
     remainder = rows[..., :1 + kh * kw]
     pieces = []
-    for _ in range(2 if scalar else 3):
+    for _ in range(2):
         piece = digit(remainder.unsqueeze(-1)).squeeze(-1)
         pieces.append(piece)
         remainder = remainder - piece

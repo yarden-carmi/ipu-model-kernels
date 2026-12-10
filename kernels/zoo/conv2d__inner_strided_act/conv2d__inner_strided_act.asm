@@ -1,7 +1,7 @@
 {% set ic = (in0_d3 + 127) // 128 %}
 {% set oc = (out0_d3 + 127) // 128 %}
 {% set scalar = stride != 1 or kw - padding > 4 %}
-{% set digits = 2 if scalar else 3 %}
+{% set digits = 2 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.ds_pair ~ '.L' %}
 {% set one = cr.ds_pair ~ '.H' %}
