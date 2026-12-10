@@ -29,6 +29,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 default = 65
+max = 128
 [params.in0_d2]
 type = "int"
 default = 28
@@ -47,14 +48,18 @@ default = 224
 
 [derived]
 full = "ds(128)"
-tail = "ds(out0_d2 - 128)"
-rows = "out0_d0 * out0_d1"
-seq0 = "50462976"
-seq1 = "117835012"
+tail = "ds(out0_d1 - 128 * ((out0_d1 - 1) // 128))"
+plane = "in0_d2 * in0_d3"
+width = "out0_d2"
+height = "out0_d1"
+lanes = "128"
+src_width = "in0_d3"
+src_step = "out0_d2 // in0_d3"
+one = "ds(1)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -62,7 +67,11 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 tail = "CR7"
-rows = "CR8"
-seq0 = "CR9"
-seq1 = "CR10"
+plane = "CR8"
+width = "CR9"
+height = "CR10"
+lanes = "CR11"
+src_width = "CR12"
+src_step = "CR13"
+one = "CR14"
 [cases.default]
