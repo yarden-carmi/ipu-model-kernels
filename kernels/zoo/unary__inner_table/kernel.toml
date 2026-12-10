@@ -4,13 +4,13 @@ formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["exp"]
-default = "exp"
+choices = ["exp", "sqrt"]
+default = "sqrt"
 
 [params.operand]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["none", "x"]
+default = "x"
 
 [params.numel]
 type = "int"
@@ -19,6 +19,12 @@ max = 128
 default = 1
 
 [params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+
+[params.in0_d1]
 type = "int"
 min = 1
 max = 128
@@ -37,14 +43,14 @@ max = 128
 default = 1
 
 [cases.default]
-act_out0 = "exp"
+act_out0 = "sqrt"
 numel = 1
 in0_d0 = 1
 out0_d0 = 1
 out0_d1 = 1
 
 [derived]
-input_active = "ds(in0_d0)"
+input_active = "ds(in0_d1)"
 output_active = "ds(out0_d1)"
 
 [inputs.in0]
