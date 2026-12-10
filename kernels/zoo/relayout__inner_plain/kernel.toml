@@ -10,7 +10,7 @@ default = 294912
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
@@ -25,7 +25,7 @@ default = 2304
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
@@ -39,16 +39,13 @@ max = 65535
 default = 2304
 
 [derived]
-source_step = "ceil(in0_d2 / 128)"
-src_rows = "in0_d0 * in0_d1 * source_step"
-dst_rows = "out0_d2 * ceil(out0_d1 / 64) * ceil((out0_d0 * 64 + 64) / 128)"
-active = "ds(128)"
-full_mask = "ds(64)"
-tail_mask = "ds(in0_d1 % 64)"
-group_last = "in0_d1 // 64 - 1"
-lane_last = "127"
-tail_lane_last = "in0_d2 % 128 - 1"
-chunk_last = "in0_d2 // 128 - 1"
+src_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+dst_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+full = "ds(128)"
+tail = "ds(in0_d2 % 128)"
+rows_last = "src_rows - 2"
+full_last = "in0_d2 // 128 - 1"
+items_last = "in0_d0 * in0_d1 - 1"
 [inputs.in0]
 shape = ["src_rows", 128]
 range = [-2.0, 2.0]
@@ -59,12 +56,9 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-active = "CR6"
-source_step = "CR7"
-full_mask = "CR8"
-tail_mask = "CR9"
-group_last = "CR10"
-lane_last = "CR11"
-tail_lane_last = "CR12"
-chunk_last = "CR13"
+full = "CR6"
+tail = "CR7"
+rows_last = "CR8"
+full_last = "CR9"
+items_last = "CR10"
 [cases.default]
