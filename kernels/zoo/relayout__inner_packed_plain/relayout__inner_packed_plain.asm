@@ -1,57 +1,52 @@
-{# Walk each channel's width in groups of four.  Height is the output
-   lane axis; each source row contributes one element to that axis. #}
-{% macro width(suffix) %}
-    SET LR9 LR8 ; SET LR11 CR0 ;;
-height_{{ suffix }}:
-    {% if 4 * in0_d2 < 128 %}
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR9 LR9 {{ cr.height_stride }} ; INC LR11 1 ;;
-    ADDBI LRD6 1 ; BLT.S LR11 {{ cr.height }} height_{{ suffix }} ;;
-    {% else %}
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; INC LR15 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR9 LR9 {{ cr.height_stride }} ; INC LR11 1 ; BEQ LR15 {{ cr.lanes }} store_{{ suffix }} ;;
-    ADDBI LRD6 1 ;;
-next_{{ suffix }}:
-    BLT.S LR11 {{ cr.height }} height_{{ suffix }} ;;
-    {% endif %}
-    ADDBI LRD4 1 ; INC LR3 1 ;;
-    BNE LR3 {{ cr.lanes }} advance_{{ suffix }} ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;; INC LR8 1 ;;
-advance_{{ suffix }}:
-    {% if 4 * in0_d2 >= 128 %}
-    BEQ LR0 LR0 end_{{ suffix }} ;;
-store_{{ suffix }}:
-    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; SET LR15 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; BEQ LR0 LR0 next_{{ suffix }} ;;
-end_{{ suffix }}:
+{# Transpose each pixel from packed spatial lanes into channel lanes. #}
+{% macro channels(n, bound, label) %}
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.stride }} ;;
+    {% if n > 1 %}
+channel_{{ label }}:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADDBI LRD6 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.stride }} ; INC LR10 1 ; BLT.S LR10 {{ bound }} channel_{{ label }} ;;
     {% endif %}
 {% endmacro %}
-{% macro channel(slot, tag) %}
-    SET LR8 LR12 ; SET LR3 CR0 ; SET LR4 CR0 ;; INC LR8 {{ (slot * in0_d3) // 128 }} ; SET LR5 CR0 ;;
-    INC LR3 {{ (slot * in0_d3) % 128 }} ; ADDBI LRD4 {{ (slot * in0_d3) % 128 }} ; SET LR6 CR0 ;; SET LR7 CR0 ; SET LR15 CR0 ; SET LR10 CR0 ;;
-    {% if in0_d3 // 4 %}
-widths_{{ tag }}:
-    {% for i in range(4) %}{{ width(tag ~ '_' ~ i) }}{% endfor %}
-    {% if (4 * in0_d2) % 128 %}
-    ACTIVATE.QUANTIZE identity {{ cr.group_mask_new }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; SET LR15 CR0 ; SET LR6 CR0 ;; SET LR7 CR0 ;;
+{% macro segment(parity, start, count, tag) %}
+    SET LR11 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    INC LR11 {{ count - 1 }} ;;
+    ADDBI LRD4 {{ (parity * in0_d3 + start) % 128 }} ;;
+pixel_{{ tag }}:
+    SET LR3 LR1 ; SET LR14 CR0 ;;
+    INC LR3 {{ (parity * in0_d3 + start) // 128 }} ;;
+    {% if in0_d1 // 128 %}
+chunk_{{ tag }}:
+    {{ channels(128, cr.full, 'full_' ~ tag) }}
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR14 1 ;;
+    {% if in0_d1 // 128 > 1 %} BLT.S LR14 {{ cr.full_chunks }} chunk_{{ tag }} ;; {% endif %}
     {% endif %}
-    INC LR10 1 ; BLT.S LR10 {{ cr.width_groups }} widths_{{ tag }} ;;
+    {% if in0_d1 % 128 %}
+    {{ channels(in0_d1 % 128, cr.tail_count, 'tail_' ~ tag) }}
+    ACTIVATE.QUANTIZE identity {{ cr.tail_channels }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
     {% endif %}
-    {% if in0_d3 % 4 %}
-    {% for i in range(in0_d3 % 4) %}{{ width(tag ~ '_tail_' ~ i) }}{% endfor %}
-    {% if ((in0_d3 % 4) * in0_d2) % 128 %}
-    ACTIVATE.QUANTIZE identity {{ cr.tail_mask_new }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    {% endif %}
-    {% endif %}
+    ADDBI LRD4 1 ; DEC LR11 1 ; BNE LR11 CR0 pixel_{{ tag }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; DEC LR2 1 ;;
+{% macro row(parity, suffix) %}
+    {% for b in range((in0_d3 + 127) // 128 + 1) %}
+    {% set start = [0, b * 128 - parity * in0_d3] | max %}
+    {% set end = [in0_d3, (b + 1) * 128 - parity * in0_d3] | min %}
+    {% if end > start %}{{ segment(parity, start, end-start, suffix ~ '_' ~ b) }}{% endif %}
+    {% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ; SET LR13 CR0 ;;
+    INC LR13 {{ in0_d0 - 1 }} ;;
 batch:
-    SET LR12 LR1 ; SET LR13 CR0 ;;
-    {% if in0_d1 // 4 %}
-channels:
-    {% for c in range(4) %}{{ channel(c, 'full_' ~ c) }}{% endfor %}
-    ADD LR12 LR12 {{ cr.src_group_rows }} ; INC LR13 1 ; BLT.S LR13 {{ lr.channel_groups }} channels ;;
+    SET LR12 CR0 ;;
+    INC LR12 {{ [0, in0_d2 // 2 - 1] | max }} ;;
+    {% if in0_d2 // 2 %}
+pair:
+    {{ row(0, 'even') }}
+    {{ row(1, 'odd') }}
+    ADD LR1 LR1 {{ cr.group_rows }} ; DEC LR12 1 ; BNE LR12 CR0 pair ;;
     {% endif %}
-    {% for c in range(in0_d1 % 4) %}{{ channel(c, 'last_' ~ c) }}{% endfor %}
-    ADD LR1 LR1 {{ cr.src_batch_rows }} ; BLT.S LR1 {{ cr.src_batch_end }} batch ;;
+    {% if in0_d2 % 2 %}{{ row(0, 'last') }} ADD LR1 LR1 {{ cr.group_rows }} ;;{% endif %}
+    ADD LR1 LR1 {{ cr.batch_skip }} ; DEC LR13 1 ; BNE LR13 CR0 batch ;;
     HALT ;;
