@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 112, 112])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -154,6 +154,13 @@ def fold(module, **params):
     low = digit(rows - high - mid)
     values = np.stack((high, mid, low), axis=2).reshape(-1, 128)
     clamp = -7.75 if params.get('act_out0') == 'silu' else -3.75
-    n = 4096 if groups == cin == cout else 16
+    n = 16
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (64*n), 1 / (32*n), 1 / n])[:, None], (6, 128))
+    if groups == 1 and cout <= 128 and 65 <= params['w'] <= 256:
+        rows = np.concatenate((bias.numpy()[None], w.permute(1, 2, 3, 0).numpy().reshape(-1, cout)))
+        rows = np.pad(rows, ((0, 0), (0, 128 - cout)))
+        high = digit(rows)
+        mid = digit(rows - high)
+        values = np.stack((high, mid, rows - high - mid), axis=1).reshape(-1, 128)
+        values = np.pad(values, ((0, 1), (0, 0)))
     return {'weights': np.concatenate([controls, values])}
