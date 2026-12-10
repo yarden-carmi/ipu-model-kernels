@@ -5,11 +5,11 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "2"
+pack = 9
 [view.in0]
 kind = "patches"
 [layout.out0]
 lanes = 1
 rows = [0, 2]
 [format.affine]
-format = "e1"
+format = "fp8_e2m5"

@@ -57,11 +57,11 @@ max = 768
 multiple_of = 16
 default = 144
 [derived]
-G = "ceil(in0_d2 / 2)"
+G = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
 N = "in0_d0 * G"
-reorderstep = "2 * channels"
+reorderstep = "halves(2 * channels, ds(1 + (((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128))"
 dsout = "halves(ds(1 + (out0_d1 - 1) % 128), ds(128))"
-dswork = "halves(ds(2 * in0_d3), ds(128))"
+dswork = "halves(ds(1 + (9 * in0_d3 - 1) % 128), ds(128))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * G", 128]
 [inputs.affine]

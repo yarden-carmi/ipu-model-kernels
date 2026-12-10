@@ -65,6 +65,6 @@ def fold(module, **params):
     inverse = split(torch.tensor(1 / channels))
     constants = torch.stack((*inverse, torch.tensor(params["eps"]),
                              torch.tensor(0.5), torch.tensor(1.0),
-                             torch.tensor(2.0**-9)))
+                              torch.tensor(2.0**-9)))
     affine = torch.stack((*split(module.weight), *split(module.bias)), dim=-1)
     return {"affine": torch.cat((constants, affine.flatten()))[:, None].expand(-1, 128).contiguous()}
