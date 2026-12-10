@@ -156,7 +156,7 @@ kx_{{b}}:
     INC LR7 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; ADD LR4 LR4 {{ cr.offsets }} ; BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% if single_tile and ob == 1 %}; INC LR3 {{ stride }} ; SET LR5 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% if single_tile and ob == 1 %}; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;
     {% if not (single_tile and ob == 1) %}INC LR1 1 {% if single_tile and b == ob-1 %}; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;{% endif %}
 {% endmacro %}
     SET LR14 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -171,7 +171,6 @@ kx_{{b}}:
 out_y:
     {% if single_tile %}SET LR2 LR12 ;; INC LR2 1 ;;{% endif %}
     SET LR3 CR0 ;;
-    {% if single_tile and ob == 1 %}SET LR5 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;{% endif %}
     {% if chunks == 1 %}{{ offset('LR3', -padding) }}{% endif %}
 out_x:
 {% if chunks > 1 and not (padding == 0 and kw == 3) %}
@@ -191,7 +190,7 @@ selector_ready_{{ loop.index }}:
     {% endif %}
 {% endfor %}
 {% endif %}
-    {% if not (single_tile and ob == 1) %}SET LR5 CR0 {% if single_tile %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} ;;{% endif %}
+    SET LR5 CR0 {% if single_tile %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} ;;
 {% for b in range(ob) %}
     {{ block(b) }}
 {% endfor %}
