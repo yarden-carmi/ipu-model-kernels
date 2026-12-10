@@ -1,192 +1,64 @@
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
-{% set pack = 1 %}
-{% set ob = (out0_d1 + 127) // 128 %}
-
-{# Stream one output-channel vector of weights per word. Each R0 load
-   supplies all the vertical samples for one input channel and x tap. #}
-{% macro vertical(tag, first, end) %}
-{% if cin == 3 and kh == 7 and in0_d2 > 128 and tag.endswith('_interior') %}
-    {% for ci in range(3) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ; ADD LR13 LR9 CR1 ;;
-    LD.MULT R1 LR13 {{ cr.in0 }} ;;
-    {% for ky in range(7) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if ci == 2 and loop.last %}; INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{ tag.replace('_interior', '') }}{% endif %} ;;
-    {% endfor %}
-    {% endfor %}
-{% elif cin == 3 and kh == 7 and padding == 0 and in0_d2 <= 128 %}
-    ADD LR14 LR6 LR2 ; SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    {% for ci in range(3) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
-    {% for ky in range(first, end) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    {% endfor %}
-    {% endfor %}
-{% else %}
-{% if not (cin == 3 and kh == 7 and in0_d2 > 128 and tag.endswith('_interior')) %}
-    ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ;;
-{% if first %}
-    INC LR14 {{ first }} ; INC LR5 {{ 2 * first }} ;;
-{% endif %}
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-{% endif %}
-ci_{{tag}}:
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
-{% if in0_d2 > 128 %}
-    ADD LR13 LR9 CR1 ; LD.MULT R1 LR13 {{ cr.in0 }} ;;
-{% endif %}
-{% for ky in range(first, end) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 {{ 1 if not loop.last else 1 + 2 * (kh - end + first) }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L ci_{{tag}}{% endif %} ;;
-{% endfor %}
-{% if first %}
-    DEC LR5 {{ 2 * first }} ;;
-{% endif %}
-{% endif %}
-{% endmacro %}
-
-{% macro generic_vertical(tag) %}
-    SET LR9 LR4 ; SET LR12 CR0 ;;
-generic_ci_{{tag}}:
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR13 LR2 ; ADD LR11 LR6 LR2 ;;
-{% if in0_d2 > 128 %}
-    ADD LR14 LR9 CR1 ; LD.MULT R1 LR14 {{ cr.in0 }} ;;
-{% endif %}
-    ADD LR9 LR9 {{ cr.stepc }} ;;
-{% for ky in range(kh) %}
-    BLT.S LR13 CR0 omit_{{tag}}_{{ky}} ;;
-    BGE.S LR13 {{ cr.bounds }}.L omit_{{tag}}_{{ky}} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; B next_y_{{tag}}_{{ky}} ;;
-omit_{{tag}}_{{ky}}:
-    INC LR5 1 ;;
-next_y_{{tag}}_{{ky}}:
-    INC LR5 1 {% if not loop.last %}; INC LR13 1 ; INC LR11 1{% else %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L generic_ci_{{tag}}{% endif %} ;;
+{% macro adjust(reg, n) %}
+{% for i in range(0, n | abs, 255) %}
+    {{ 'INC' if n > 0 else 'DEC' }} {{ reg }} {{ [255, (n | abs) - i] | min }} ;;
 {% endfor %}
 {% endmacro %}
-
-{% macro block(b) %}
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
-{% if false %}
-    SET LR4 CR0 ; SET LR15 LR3 ;;
-fast_split_{{b}}:
-    BLT.S LR15 LR10 fast_slot_{{b}} ;;
-    SUB LR15 LR15 LR10 ; INC LR4 1 ; B fast_split_{{b}} ;;
-fast_slot_{{b}}:
-    SET LR6 CR0 ;;
-    {% for i in range(19) %}
-    BEQ LR15 CR0 fast_start_{{b}} ;;
-    INC LR6 6 ; DEC LR15 1 ;;
-    {% endfor %}
-    B x_tap_{{b}} ;;
-fast_start_{{b}}:
-    ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ;;
-    {% for i in range(3) %}INC LR9 210 ;;{% endfor %}
-    SET LR5 CR0 ;;
-    {% for i in range(4) %}INC LR5 255 ;;{% endfor %}
-    INC LR5 137 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-fast_ci_{{b}}:
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
-    {% for x in range(3) %}
-    {% for y in range(3) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if x == 0 and y == 0 %}; SUB LR9 LR9 {{ cr.stepc }}{% elif y > 0 %}; INC LR11 1{% else %}; INC LR11 4{% endif %} ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if x == 2 and y == 2 %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L fast_ci_{{b}}{% endif %} ;;
-    {% endfor %}
-    {% endfor %}
-    B store_{{b}} ;;
-{% endif %}
-x_tap_{{b}}:
-{% if pack == 1 %}
-    BLT.S LR7 CR0 omit_x_{{b}} ; SET LR6 CR0 ; SET LR4 CR0 ;;
-    BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
-    {% for bit in range(in0_d1.bit_length() - 1, -1, -1) %}
-    ADD LR4 LR4 LR4 ;;
-    {% if (in0_d1 // (2 ** bit)) % 2 %}ADD LR4 LR4 LR7 ;;{% endif %}
-    {% endfor %}
-    {% if in0_d2 > 128 %}ADD LR4 LR4 LR4 ;;{% endif %}
-{% else %}
-    BLT.S LR7 CR0 omit_x_{{b}} ;;
-    BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR15 LR7 ;;
-split_{{b}}:
-    BLT.S LR15 LR10 slot_{{b}} ;;
-    SUB LR15 LR15 LR10 ; INC LR4 1 ; B split_{{b}} ;;
-slot_{{b}}:
-{% if pack > 32 %}
-    SET LR6 CR0 ;;
-lane_{{b}}:
-{% endif %}
-{% for i in range(pack-1 if pack <= 32 else 1) %}
-    BEQ LR15 CR0 vertical_{{b}} ;;
-    INC LR6 {{ in0_d2 }} ; DEC LR15 1 {% if pack > 32 %}; B lane_{{b}}{% endif %} ;;
-{% endfor %}
-vertical_{{b}}:
-{% endif %}
-{% if padding == 0 and in0_d2 <= 128 %}
-    {{ vertical(b ~ '_valid', 0, kh) }}
-{% elif kh == 7 and in0_d2 > 128 %}
-{% if cin == 3 %}
-    BNE LR10 CR0 edge_{{b}} ; ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
-{% else %}
-    BLT.S LR2 CR0 edge_{{b}} ;;
-    BGE.S LR2 {{ cr.interior_end }} edge_{{b}} ;;
-{% endif %}
-    {{ vertical(b ~ '_interior', 0, kh) }}
-{% if cin == 3 %}
-    B store_{{b}} ;;
-{% else %}
-    B next_x_{{b}} ;;
-{% endif %}
-edge_{{b}}:
-    {{ generic_vertical(b) }}
-{% elif kh == 3 and padding == 1 and in0_d2 >= 2 and in0_d2 <= 128 %}
-    BLT.S LR2 CR0 top_{{b}} ;;
-    BGE.S LR2 {{ cr.ends }}.L bottom_{{b}} ;;
-    {{ vertical(b ~ '_mid', 0, 3) }}
-    B next_x_{{b}} ;;
-top_{{b}}:
-    {{ vertical(b ~ '_top', 1, 3) }}
-    B next_x_{{b}} ;;
-bottom_{{b}}:
-    {{ vertical(b ~ '_bottom', 0, 2) }}
-{% else %}
-    {{ generic_vertical(b) }}
-{% endif %}
-    B next_x_{{b}} ;;
-omit_x_{{b}}:
-    ADD LR5 LR5 {{ cr.channels }}.H ;;
-next_x_{{b}}:
-    INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{b}} ;;
-store_{{b}}:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% macro tap(dy, dx, index, interior) %}
+{% if not interior and dy == -1 %}BEQ LR3 CR0 skip_{{index}}_{{interior}} ;;{% endif %}
+{% if not interior and dy == 1 %}BGE.S LR3 {{ cr.ylast }} skip_{{index}}_{{interior}} ;;{% endif %}
+{% if not interior and dx == -1 %}BEQ LR2 CR0 skip_{{index}}_{{interior}} ;;{% endif %}
+{% if not interior and dx == 1 %}BGE.S LR2 {{ cr.xlast }} skip_{{index}}_{{interior}} ;;{% endif %}
+{% if not interior %}    SET LR6 LR5 ; SET LR7 LR9 ;;{% endif %}
+    {% set delta = dy * in0_d3 + dx %}
+    {% if delta %}{{ 'INC' if delta > 0 else 'DEC' }} LR6 {{ delta | abs }} ; {% endif %}INC LR7 {{ 2 + index * 2 }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR7 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L {% if interior %}; SET LR6 LR5 ; SET LR7 LR9{% endif %} ;;
+skip_{{index}}_{{interior}}:
 {% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 {{ cr.packing }} ; DEC LR1 1 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
+channel:
+    SET LR2 CR0 ;;
+column:
+    SET LR3 CR0 ; SET LR5 LR2 ;;
+row:
+    LD.MULT R0 LR9 {{ cr.weights }} ; SET LR7 LR9 ;;
+    INC LR7 1 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.one }}.L ;;
 {% if padding %}
-    DEC LR2 {{ padding }} ;;
+    BEQ LR3 CR0 edge ;;
+    BGE.S LR3 {{ cr.ylast }} edge ;;
+    BEQ LR2 CR0 edge ;;
+    BGE.S LR2 {{ cr.xlast }} edge ; SET LR6 LR5 ; SET LR7 LR9 ;;
+    DEC LR6 {{ in0_d3 + 1 }} ; INC LR7 2 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+{% else %}
+    SET LR6 LR5 ; SET LR7 LR9 ;;
+    INC LR7 2 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
 {% endif %}
-output_y:
-{% if cin == 3 and kh == 7 and in0_d2 > 128 %}
-    SET LR10 CR1 ; BLT.S LR2 CR0 y_edge ;;
-    BGE.S LR2 {{ cr.interior_end }} y_edge ;;
-    SET LR10 CR0 ;;
-y_edge:
-{% endif %}
-    SET LR3 CR0 ;;
-{% if padding %}
-    DEC LR3 {{ padding }} ;;
-{% endif %}
-output_x:
-    SET LR5 CR0 ;;
-{% for b in range(ob) %}
-    {{ block(b) }}
+{% for i in range(9) %}
+    LD.MULT R0 LR7 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L {% if not loop.last %}; INC LR7 1 ; INC LR6 {{ in0_d3 - 2 if i % 3 == 2 else 1 }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %} ;;
 {% endfor %}
-    INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L output_x ;;
-    INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H output_y ;;
+{% if padding %}
+    B taps_done ;;
+edge:
+{% for dy in range(-1, 2) %}{% for dx in range(-1, 2) %}{{ tap(dy, dx, (dy + 1) * 3 + dx + 1, false) }}{% endfor %}{% endfor %}
+    SET LR8 LR3 ;;
+taps_done:
+{% endif %}
+    INC LR3 1 ; ADD LR5 LR5 {{ cr.width }} ;;
+    BEQ LR3 {{ cr.osize }}.L store_last ;;
+    SET LR8 LR3 ;;
+    INC.MODP2 LR8 CR0 7 ;;
+    BNE LR8 CR0 row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; B row ;;
+store_last:
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR2 1 ;;
+    BLT.S LR2 {{ cr.osize }}.H column ;;
+    INC LR9 20 ;;
+    BLT.S LR9 {{ cr.wend }} channel ;;
     HALT ;;
