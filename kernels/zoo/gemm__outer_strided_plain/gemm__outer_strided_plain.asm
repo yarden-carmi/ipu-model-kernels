@@ -1,7 +1,7 @@
 {# Stream each logical K row through the physical [d0,d1,d3,d2] layout. #}
 {% macro planes(scalar, first=false, advance=false) %}
 {% for p in range(4) %}
-    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 3 or advance %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1{% if advance and p == 3 %} ; ADD LR11 LR11 {{ cr.pitch }} ; INC LR1 1{% endif %} ;;
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first and p == 0 %}.FIRST{% endif %}{% if p < 3 or advance %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ; INC LR4 1{% if advance and p == 3 %} ; ADD LR11 LR11 {{ cr.pitch }} ; INC LR1 1 ; BNE LR1 {{ cr.width }} step_done{% endif %} ;;
 {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
@@ -15,9 +15,8 @@ tile:
     SET LR10 {{ cr.k }} ; SET LR11 LR6 ; SET LR3 LR8 ;;
     SET LR1 LR2 ; SET LR12 LR7 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
 dot:
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ; DEC LR10 1 ;;
     {{ planes('LR3', advance=true) }}
-    DEC LR10 1 ; BNE LR1 {{ cr.in0_d3 }} step_done ;;
     SET LR1 CR0 ; SUB LR11 LR11 {{ cr.headstep }} ; INC LR3 1 ;;
     INC LR12 1 ;;
     BEQ LR12 {{ cr.in0_d2 }} head_wrap ;;

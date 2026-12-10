@@ -87,7 +87,7 @@ k = "CR13"
 tiles = "CR11"
 pitch = "CR10"
 in0_d2 = "CR12"
-in0_d3 = "CR15"
+width = "CR15"
 headstep = "CR14"
 
 [golden]
