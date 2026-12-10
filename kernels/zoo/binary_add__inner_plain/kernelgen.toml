@@ -1,11 +1,23 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
+notes = "Out0 exactly as handed: lanes=2, rows=[0,1], each row within one (d0,d1) item varying only d2. In0/In1 stated in the same lanes=2 layout (prefer.*) instead of the handed transposed/packed and lanes=1 forms: all three tensors then share the identical physical row layout, so the add streams row-for-row with two MULT words per row and no 128x128 transpose, lane gather, staging copy or padded plane; a transpose would need a lane gather per element and double-quantize an operand through a temp row. Neighbours are asked via prefer to store in0/in1 in this layout."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
+[prefer.in0]
+lanes = 2
+rows = [0, 1]
+[layout.in1]
+lanes = 2
+rows = [0, 1]
+[view.in1]
+kind = "whole"
+[prefer.in1]
+lanes = 2
+rows = [0, 1]
 [layout.out0]
 lanes = 2
 rows = [0, 1]
