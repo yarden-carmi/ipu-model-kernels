@@ -1,24 +1,41 @@
-{% set f = cr.full ~ '.L' %}
- SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
- SET LR12 CR0 ; DEC LR7 1 ;;
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+ SET LR10 {{ cr.batch }} ; SET LR11 CR0 ; SET LR13 CR0 ;;
+batch:
+ SET LR9 {{ cr.n }} ; SET LR8 CR0 ; SET LR13 CR0 ;;
+pair:
+ SET LR12 CR0 ;; INC LR12 2 ;;
+channel:
+ SET LR6 LR11 ; SET LR5 {{ cr.msize }} ;;
 row:
- SET LR9 {{ cr.blocks }} ; SET LR10 CR0 ; SET LR11 CR0 ;;
-block:
- LD.MULT R0 LR10 {{ cr.b }} ;;
- MULT.VE LR0 CR1 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 LR6 ; SET LR5 CR0 ;;
- SET LR3 {{ cr.k }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-k_loop:
- LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ;;
- MULT.RC.VE LR0 LR5 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ; DEC LR3 1 ;;
- INC LR5 1 ;;
- BLT.S LR5 {{ cr.lanes }} no_wrap ;;
- BEQ LR3 CR0 no_wrap ;;
- SET LR5 CR0 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-no_wrap:
- BNE LR3 CR0 k_loop ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR10 1 ; DEC LR9 1 ; BNE LR9 CR1 block ;;
- B next_row ;;
-next_row:
- ADD LR6 LR6 {{ cr.width }} ; INC LR12 1 ;;
- BLT.S LR12 {{ cr.rows }} row ;;
+ LD.MULT R0 LR13 {{ cr.b }} ;;
+ MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR1 {{ cr.full }}.H ; SET LR2 LR6 ; SET LR3 LR8 ; SET LR4 {{ cr.chunks }} ;;
+dot:
+ LD.MULT R0 LR3 {{ cr.w }} ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR1 {{ cr.full }}.L ; INC LR2 1 ; DEC LR4 1 ; BNE LR4 CR1 dot ;;
+ INC LR1 1 ; ADD LR6 LR6 {{ cr.chunks }} ; DEC LR5 1 ;;
+ BLT.S LR1 {{ cr.lanes }} not_full ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; SET LR1 CR0 ;;
+ INC LR7 1 ;;
+not_full:
+ BNE LR5 CR0 row ;;
+ ADD LR8 LR8 {{ cr.chunks }} ; INC LR13 1 ; DEC LR9 1 ;;
+ BEQ LR9 CR0 end_pair ;;
+ DEC LR12 1 ; BNE LR12 CR1 channel ;;
+end_pair:
+ BEQ LR1 CR0 empty ;;
+ {% if n % 2 %}
+ BEQ LR9 CR0 odd_tail ;;
+ {% endif %}
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; SET LR1 CR0 ;;
+ INC LR7 1 ;;
+ B empty ;;
+ {% if n % 2 %}
+odd_tail:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; SET LR1 CR0 ;;
+ INC LR7 1 ;;
+ {% endif %}
+empty:
+ BNE LR9 CR0 pair ;;
+ ADD LR11 LR11 {{ cr.batch_stride }} ; DEC LR10 1 ; BNE LR10 CR1 batch ;;
  HALT ;;
