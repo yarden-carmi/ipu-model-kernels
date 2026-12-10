@@ -1,7 +1,6 @@
 [kernel]
 op = "bmm__binary_mul_scalar__row_softmax"
 formats = ["e2"]
-
 [params]
 s0_b = {type="int", min=1, max=256, default=12}
 s0_k = {type="int", min=32, max=64, multiple_of=32, default=32}
@@ -24,7 +23,6 @@ out0_d0 = {type="int", min=1, max=1, default=1}
 out0_d1 = {type="int", min=1, max=256, default=12}
 out0_d2 = {type="int", min=1, max=32767, default=256}
 out0_d3 = {type="int", min=1, max=4096, default=256}
-
 [derived]
 tiles = "ceil(s0_n/128)"
 widths = "halves(ds(128), ds((s0_n-1)%128+1))"
@@ -35,7 +33,6 @@ key_start = "3+6*tiles"
 last = "tiles-1"
 exp_floor = "constant(128,135,1,1)"
 neg_guard = "constant(128,122,1,1)"
-
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "ceil(in0_d2/128)", 128]
 range = [-1, 1]
@@ -50,7 +47,6 @@ shape = [5, 128]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)", 128]
 [scratch.tmp]
 shape = ["key_start+s0_n", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -71,5 +67,4 @@ last = "LR13"
 s0_m = "LR1"
 s0_b = "LR7"
 key_start = "LR3"
-
 [cases.default]

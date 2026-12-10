@@ -10,8 +10,6 @@
     LD.LUT {{ i }} {{ base }} LR15 ; INC LR15 1 ;;
 {% endfor %}
 {% endmacro %}
-
-{# Store a floating-point expansion, keeping the residual in R_ACC. #}
 {% macro split(ds) %}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ w }} {{ cr.tmp }} LR8 ;;
 {% for i in range(5) %}
@@ -20,7 +18,6 @@
 {% endfor %}
     INC LR8 1 ;;
 {% endmacro %}
-
 {% macro number(reg, value) %}
     SET {{ reg }} CR0 ;;
 {% for bit in range(value.bit_length()-1,-1,-1) %}
@@ -39,7 +36,6 @@
     MULT.RC.VV LR2 R0 0 LR0 {{ cr.dot }}.L {{ q }} ; AGG.SUM.FIRST LR10 {{ cr.dot }}.L ; INC LR10 1 ; INC LR12 1 ;;
     {{ split(ds) }}
 {% endmacro %}
-
 {% macro maxrow(ds, mode, first=false, finish=false) %}
     LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 {{ 'CR1' if mode == 'max' else cr.neg_guard }} 0 LR0 {{ ds }} {{ w }} ; AGG.MAX{{ '.FIRST' if first else '' }} LR0 {{ ds }} ; INC LR8 6 ; INC LR10 1
@@ -97,7 +93,6 @@
     MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ w }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR8 6 ; INC LR10 1 ;;
     INC LR6 1 ;;
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR14 LR1 ; SET LR2 CR0 ;;
     SET LR1 CR0 ; SET LR6 CR0 ;;
     {{ lut(cr.lut_exp2) }}
@@ -120,8 +115,6 @@ logits_full:
 logits_tail:
     {{ logits(tail, 'tail', (s0_n-1)%128+1) }}
     SET LR11 LR8 ;;
-    # Center around a lower bound before clipping the negative tail. Refining
-    # the bound lets the later exponent pass handle large input magnitudes.
     SET LR15 CR0 ;;
     INC LR15 12 ;;
 refine:
@@ -135,7 +128,6 @@ center_full:
 center_tail:
     {{ center(tail, false) }}
     DEC LR15 1 ; BGT.S LR15 CR1 refine ;;
-    {# Recompute both scalar bounds on the final expansion. #}
     ADD LR12 LR11 CR1 ;;
     {{ scan('max', 'finalmax') }}
     {{ bounds() }}
