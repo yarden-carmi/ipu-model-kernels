@@ -17,7 +17,7 @@
 {# Two adjacent packed input rows cover the first output row. Shift the
    second cyclic window to its destination lanes, with zero prefix weights. #}
 {% macro dot(tag, head) %}
-    SET LR9 LR4 ; SET LR12 LR2 ; SET LR10 CR0 ;;
+    SET LR9 LR4 ; SET LR12 LR2 ; SET LR10 CR1 ;;
     DEC LR9 {{1 if head else 2}} ; MULT.RC.VE LR0 CR0 0 LR0 {{f}} {{q}} ; ACC.ADD.FIRST ;;
     {% if not head %}INC LR12 1 ;;{% endif %}
 {{tag}}_channel:
@@ -25,14 +25,11 @@
     {% if head %}LD.MULT.CYCLIC LR12 {{cr.in0}} LR1 ; INC LR12 1 ;;{% endif %}
     LD.MULT R0 LR9 {{cr.coeff}} ; INC LR9 {{1 if head else 2}} ;;
     {% for part in range(3) %}
-    MULT.RC.VV {{'LR0' if head else 'LR13'}} R0 0 LR0 {{f}} {{q}} ; ACC.ADD{% if head or not loop.last %} ; LD.MULT R0 LR9 {{cr.coeff}} ; INC LR9 {{1 if head else 2}}{% endif %} ;;
+    MULT.RC.VV {{'LR0' if head else 'LR13'}} R0 0 LR0 {{f}} {{q}} ; ACC.ADD{% if head or not loop.last %} ; LD.MULT R0 LR9 {{cr.coeff}} ; INC LR9 {{1 if head else 2}}{% endif %}{% if head and loop.first %} ; DEC LR12 1{% endif %}{% if not head and loop.last %} ; ADD LR12 LR12 {{cr.pitch}} ; INC LR10 1 ; BLT.S LR10 {{cr.k}} {{tag}}_channel{% endif %} ;;
     {% if head %}
-    MULT.RC.VV LR6 R0 0 LR0 {{f}} {{q}} ; ACC.ADD{% if not loop.last %} ; LD.MULT R0 LR9 {{cr.coeff}} ; INC LR9 1{% endif %} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{f}} {{q}} ; ACC.ADD{% if not loop.last %} ; LD.MULT R0 LR9 {{cr.coeff}} ; INC LR9 1{% else %} ; ADD LR12 LR12 {{cr.pitch}} ; INC LR10 1 ; BLT.S LR10 {{cr.k}} {{tag}}_channel{% endif %} ;;
     {% endif %}
     {% endfor %}
-    {% if head %}DEC LR12 1 ;;{% endif %}
-    ADD LR12 LR12 {{cr.pitch}} ; INC LR10 1 ;;
-    BLT.S LR10 {{cr.k}} {{tag}}_channel ;;
     {% if not head %}INC LR9 1 ;;{% endif %}
     {{bias('ACC.ADD', 'LR0')}}
     {{store(cr.full if head else cr.tail)}}
