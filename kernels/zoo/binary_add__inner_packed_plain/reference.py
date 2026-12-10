@@ -60,8 +60,6 @@ def fold(module, **params):
     pack = 128 // w
     operand = module.op0_const0.reshape(1, 1, h, w).expand(n, c, h, w)
     per = (h + pack - 1) // pack
-    # Pad h to per*pack rows, grouped as (per, pack): row group g holds
-    # h[g*pack]..h[g*pack+pack-1] as consecutive lane segments of w.
     operand = torch.nn.functional.pad(operand, (0, 0, 0, per * pack - h))
     operand = operand.reshape(n, c, per, pack, w).reshape(n, c, per, pack * w)
     operand = torch.nn.functional.pad(operand, (0, 128 - pack * w))
