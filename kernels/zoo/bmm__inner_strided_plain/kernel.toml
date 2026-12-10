@@ -1,65 +1,55 @@
 [kernel]
-op = "bmm__binary_mul_scalar__binary_add_row"
+op = "bmm"
 formats = ["e2"]
 [params]
-s0_b = {type="int", min=1, max=512, default=12}
-s0_k = {type="int", choices=[64], default=64}
-s0_m = {type="int", min=1, max=2048, default=128}
-s0_n = {type="int", min=1, max=128, default=128}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=2147483647, default=0}
-s1_numel = {type="int", min=1, max=2147483647, default=196608}
-s1_op = {type="str", choices=["mul"], default="mul"}
-s2_broadcast = {type="str", choices=["row"], default="row"}
-s2_const = {type="int", min=1, max=1, default=1}
-s2_inner = {type="int", min=1, max=2147483647, default=16384}
-s2_numel = {type="int", min=1, max=2147483647, default=196608}
-s2_op = {type="str", choices=["add"], default="add"}
-in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, max=2048, default=128}
-in0_d2 = {type="int", min=1, max=65536, default=2304}
-out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, max=512, default=12}
-out0_d2 = {type="int", min=1, max=2048, default=128}
-out0_d3 = {type="int", min=1, max=128, default=128}
+b = {type="int", min=1, max=2147483647, default=12}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=256}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=12}
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
-range = [-2, 2]
-[inputs.factor]
-shape = [1, 128]
-range = [0.125, 0.125]
-[inputs.bias]
-shape = ["s0_m", 128]
-range = [-2, 2]
-[inputs.mask]
-shape = [1, 128]
-[scratch.temp]
-shape = [1, 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
+[scratch.tmp]
+shape = ["m", 128]
 [derived]
+m1 = "m-1"
+m2 = "m-2"
+n1 = "n-1"
+b1 = "b-1"
 step = "ceil(in0_d2/128)"
-offset = "s0_b*s0_k/128"
-dotds = "ds(s0_k)"
-fullds = "ds(128)"
-outds = "ds(s0_n)"
+offset = "in0_d2/384"
+dot = "ds(k)"
+tail = "ds((m-1)%128+1)"
+dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+tiles = "ceil(n/128)"
+arows = "ceil(in0_d1/64)*ceil(in0_d0*64/128)"
+astep = "k*ceil(in0_d1/64)*ceil(in0_d0*64/128)"
+bstep = "k*ceil(in0_d1/128)"
+agap = "ceil(in0_d1/128)"
+bgap = "64*in0_d0"
 [abi]
 in0 = "CR2"
-factor = "CR3"
-bias = "CR4"
-out0 = "CR5"
-temp = "CR6"
-step = "CR7"
+step = "CR3"
+out0 = "CR4"
+b1 = "CR5"
+k = "CR6"
+m1 = "CR7"
 offset = "CR8"
-dotds = "CR9"
-outds = "CR10"
+dot = "CR9"
+tail = "CR10"
 qf_in0 = "CR11"
-qf_bias = "CR13"
-qf_out0 = "CR14"
-s0_m = "LR13"
-s0_n = "LR14"
-s0_b = "LR15"
-mask = "CR15"
-fullds = "CR12"
+n1 = "CR12"
+qf_out0 = "CR13"
+out0_d1 = "CR15"
+tmp = "CR14"
+m2 = "LR13"
 [cases.default]
