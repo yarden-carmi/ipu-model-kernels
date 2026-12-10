@@ -1,13 +1,11 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "In0 exactly as handed: lanes=3, rows=[0,1,2], unpacked, padded to 128 lanes. Out0 stated lanes=3, rows=[0,1,2] instead of the handed [1,0,2]: with d0=1 the orders coincide, and for d0>1 the [0,1,2] order lets input, operand and output all stream sequentially in one flat runtime loop (loads one ahead, one store per row) instead of interleaved plane loops; the constant fold lays the operand out in this same sequential order. Chunks of d3 along lanes are successive rows; ds=min(d3,128) names the active lanes of a chunk (full chunks store 128, padded lanes are zero+zero)."
-
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
