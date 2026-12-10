@@ -1,13 +1,12 @@
 [kernel]
-op = "guarded_lse_rows_513"
-formats = ["e1", "e2"]
-
-[params.rows]
+op = "axis1_stream_lse_guard"
+formats = ["e1"]
+[params.columns]
 type = "int"
 min = 1
 max = 65536
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -37,19 +36,11 @@ type = "int"
 min = 1
 max = 65536
 default = 513
-
 [derived]
 blocks = "ceil(in0_d2 / 128)"
-total = "in0_d0 * blocks"
 tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
 full = "ds(128)"
-half = "constant(0, 126, 1, 1)"
 eighth = "constant(0, 124, 1, 1)"
-quarter = "constant(0, 125, 1, 1)"
-input_tail = "ds(in0_d2 - (ceil(in0_d2 / 128) - 1) * 128)"
-row_count = "in0_d0 * in0_d1"
-lanes = "128"
-
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * blocks", 128]
 range = [-2, 2]
@@ -59,9 +50,6 @@ shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 shape = [5, 128]
 [scratch.ones]
 shape = [1, 128]
-[scratch.maxima]
-shape = [1, 128]
-
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -70,15 +58,9 @@ qf_out0 = "CR5"
 full = "CR6"
 tail = "CR7"
 blocks = "LR12"
-total = "CR9"
-width = "CR10"
-lut_exp2 = "CR11"
-ones = "CR12"
-qf_ones = "CR13"
-eighth = "CR15"
-input_tail = "CR14"
-lanes = "LR14"
-row_count = "LR15"
-maxima = "CR8"
-
+reduction = "LR13"
+lut_exp2 = "CR8"
+ones = "CR9"
+qf_ones = "CR10"
+eighth = "CR11"
 [cases.default]
