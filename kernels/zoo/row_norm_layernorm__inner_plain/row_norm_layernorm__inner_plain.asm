@@ -3,7 +3,7 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set pipelined = channels == 384 or channels == 768 %}
+{% set pipelined = false %}
 {% set chunks = (channels + 127) // 128 %}
 {% set blocked = out0_d0 == 1 and out0_d1 == rows and rows % 16 == 0 and (rows <= 128 or rows == 256) and channels % 128 == 0 %}
 {% macro gather_chunk(chunk) %}
@@ -470,18 +470,23 @@ row_loop{{ suffix }}:
  SET LR7 CR0 ;;
  ADD LR8 LR9 LR5 ;;
  {% if tok_start %}
- SET LR12 CR0 ;; INC LR12 {{ tok_start - 1 }} ;;
-adv_{{ uid }}_{{ pl }}:
- ADD LR8 LR8 {{ cr.K }} ; DEC LR12 1 ; BLT.S CR0 LR12 adv_{{ uid }}_{{ pl }} ;;
+ SET LR12 {{ cr.K }} ;;
+ {% set advn = tok_start %}
+ {% for b in range(advn.bit_length() - 2, -1, -1) %}
+ ADD LR12 LR12 LR12 ;;{% if (advn // 2**b) % 2 %}ADD LR12 LR12 {{ cr.K }} ;;{% endif %}
+ {% endfor %}
+ ADD LR8 LR8 LR12 ;;
  {% endif %}
  SET LR12 CR0 ;;{% if tok_count > 1 %}INC LR12 {{ tok_count - 1 }} ;;{% endif %}
+ ADD LR6 LR8 LR8 ;;
+ ADD LR6 LR6 LR8 ;;
+ {% if pl %}INC LR6 {{ pl }} ;;{% endif %}
+ LD.MULT R0 LR6 {{ cr.stage }} ;;
+ SET LR8 {{ cr.K }} ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 {{ cr.K }} ;;
 scat_{{ uid }}_{{ pl }}:
- SET LR10 CR0 ; SET LR11 CR0 ; ADD LR6 LR8 LR8 ;;
+ SET LR10 CR0 ; SET LR11 CR0 ;;
  {% if lane_start %}ADDBI LRD10 {{ lane_start }} ;;{% endif %}
- ADDB LRD10 LR7 ; ADD LR6 LR6 LR8{% if not pl %} ; LD.MULT R0 LR6 {{ cr.stage }}{% endif %} ;;{% if pl %}
- INC LR6 {{ pl }} ;;
- LD.MULT R0 LR6 {{ cr.stage }} ;;{% endif %}
- MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADD LR8 LR8 {{ cr.K }} ; INC LR7 1 ; BLT.S LR7 LR12 scat_{{ uid }}_{{ pl }} ;;
+ MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADDB LRD10 LR7 ; ADD LR6 LR6 LR8 ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.stage }} ; BLT.S LR7 LR12 scat_{{ uid }}_{{ pl }} ;;
 {% endmacro %}
 transpose_phase:
  SET LR13 CR0 ;;
