@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "in0 exactly as handed: lanes=d3, rows=[0,1,2], pack=128//d3 (rows are consecutive H items of one (N,C) plane, zero-padded to 128). out0 stated in same layout instead of handed plain lanes=d3: faster because every row is full (pack*w lanes in one channel plane, no cross-channel mixing so accuracy note holds) and in0/operand/out0 stream row-for-row in 2 words/row with no transpose or 32-lane padded stores. Domain: d3<=128 so pack>=1; any d0,d1,d2 (tail H group zero-padded in both inputs)."
+notes = "Handed layouts exactly: in0 lanes=d3, rows=[0,1,2], pack=128//d3 (packed H items of one (N,C) plane per 128 row); out0 lanes=d3, rows=[1,0,2], no pack, d3 padded to 128. Each packed input row is loaded once into R_CYCLIC slot 0 and the matching packed const row (fold) into slot 128; per packed segment a shifted RC window (offset s*d3) brings that segment to lanes 0..d3-1, both operands pass through MULT/ACC.ADD, and the store ds(d3) writes one output row (zero pad). Each output row lies within one (N,C) plane. Domain: 16<=d3<=128, d3 multiple of 16 (RC window starts on multiples of 16), any d0,d1,d2 (last H group may be partial)."
 
 [layout.in0]
 lanes = 3
@@ -11,5 +11,4 @@ pack = "128 // d3"
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "128 // d3"
+rows = [1, 0, 2]

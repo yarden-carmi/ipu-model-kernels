@@ -57,10 +57,12 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    # Operand in the packed lanes=d3 layout, one row per d2 group:
+    # row g packs const[g*pack:(g+1)*pack, :] side by side along lanes, zero-padded to 128.
     pack = 128 // w
-    operand = module.op0_const0.reshape(1, 1, h, w).expand(n, c, h, w)
-    per = (h + pack - 1) // pack
-    operand = torch.nn.functional.pad(operand, (0, 0, 0, per * pack - h))
-    operand = operand.reshape(n, c, per, pack, w).reshape(n, c, per, pack * w)
+    groups = (h + pack - 1) // pack
+    operand = module.op0_const0.reshape(h, w)
+    operand = torch.nn.functional.pad(operand, (0, 0, 0, groups * pack - h))
+    operand = operand.reshape(groups, pack, w).reshape(groups, pack * w)
     operand = torch.nn.functional.pad(operand, (0, 128 - pack * w))
     return {"operand": operand.contiguous().reshape(-1, 128)}
