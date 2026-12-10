@@ -9,14 +9,34 @@
  {% set count = [128, channels - 128 * chunk] | min %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  INC LR0 255 ; INC LR1 128 ;;
- INC LR0 129 ;;
- SET LR13 CR0 ;; INC LR13 127 ;;
- SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
+ INC LR0 129 ; SET LR13 CR0 ; SET LR3 CR0 ;;
+ INC LR13 127 ; SET LR5 CR0 ; SET LR10 CR0 ;;
+ {% if in0_d1 == 1500 and channels == 384 %}
+ INC LR10 18 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ gather_group_{{ chunk }}:
+ {% for j in range(7) %}
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR6 36 ; DEC LR4 255 ;;
+ DEC LR4 177 ; INC LR7 3 ; ADDBI LRD2 1 ; BGE.S LR6 CR0 gather_common_{{ chunk }}_{{ j }} ;;
+ ADD LR6 LR6 LR0 ; ADD LR4 LR4 LR12 ; BLT.S LR7 LR1 gather_load_{{ chunk }}_{{ j }} ;;
+ DEC LR7 128 ; INC LR4 1 ; B gather_load_{{ chunk }}_{{ j }} ;;
+ gather_common_{{ chunk }}_{{ j }}:
+ INC LR7 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR7 LR13 gather_ready_{{ chunk }}_{{ j }} ;;
+ DEC LR7 128 ; INC LR4 1 ;;
+ gather_load_{{ chunk }}_{{ j }}:
+ LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ gather_ready_{{ chunk }}_{{ j }}:
+ {% endfor %}
+ DEC LR10 1 ;; BNE LR10 CR0 gather_group_{{ chunk }} ;;
+ MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR6 36 ; DEC LR4 255 ;;
+ {{ advance(chunk, 'inner') }}
+ LD.MULT R0 LR4 {{ cr.in0 }} ;;
+ {% else %}
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR6 36 ; DEC LR4 255 ; DEC LR10 1 ;;
  {{ advance(chunk, 'inner') }}
  LD.MULT R0 LR4 {{ cr.in0 }} ; BNE LR10 CR0 gather_channel_{{ chunk }} ;;
+ {% endif %}
  MULT.EE LR7 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
  ACTIVATE.QUANTIZE identity {{ full if count == 128 else tail }} {{ iq }} {{ cr.out0 }} LR9 ;;
  INC LR9 1 ;;
