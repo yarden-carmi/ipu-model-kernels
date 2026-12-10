@@ -1,7 +1,17 @@
 {# Each packed spatial row belongs to one channel. #}
+{% set pack = [1, [in0_d2, 128 // in0_d3] | min] | max %}
+{% set count = ((in0_d2 + pack - 1) // pack) * ((pack * in0_d3 + 127) // 128) %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  SET LR5 CR0 ; SET LR6 CR0 ;;
 channel:
+{% if count == 1 %}
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+{% elif count == 2 %}
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+{% else %}
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 CR0 ;;
  BLT.S LR4 {{ cr.rowcountm1 }} first ;;
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
@@ -11,7 +21,6 @@ first:
  BLT.S LR4 {{ cr.rowcountm1 }} more ;;
  BEQ LR0 CR0 last ;;
 more:
-{% set count = ((in0_d2 + 1) // 2) * ((2 * in0_d3 + 127) // 128) %}
 {% if count >= 3 and count <= 32 %}
 {% for i in range(count - 2) %}
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR4 1 ;;
@@ -22,6 +31,7 @@ more:
 last:
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
 store:
+{% endif %}
  INC LR3 1 ; INC.MODP2 LR6 CR1 7 ;;
  BGE.S LR3 {{ cr.rows }} final ;;
  BNE LR6 CR0 channel ;;

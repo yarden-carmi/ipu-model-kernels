@@ -67,7 +67,7 @@ spatialds = "ds(in0_d2)"
 spatialm1 = "in0_d3 - 1"
 spatialm2 = "max(0, in0_d3 - 2)"
 one = "ds(1)"
-outrows = "ceil(out0_d1 * 2 / 128)"
+outrows = "ceil(out0_d1 / 128)"
 zero = "ds(0)"
 totalm1 = "in0_d1"
 six = "6"
@@ -77,7 +77,7 @@ blocksm2 = "max(0, ceil(in0_d3 / 128) - 2)"
 heightm1 = "in0_d2 - 1"
 rowsm1 = "rows - 1"
 tail = "ds(in0_d3 - 128 * (ceil(in0_d3 / 128) - 1))"
-pack = "2"
+pack = "max(1, min(in0_d2, 128 // in0_d3))"
 rowcount = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
 rowcountm1 = "rowcount - 1"
 rowcountm2 = "max(0, rowcount - 2)"
@@ -86,7 +86,7 @@ fullds = "ds(min(128, pack * in0_d3))"
 [inputs.in0]
 shape = ["in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["ceil(out0_d1 * 2 / 128) * 128"]
+shape = ["ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
