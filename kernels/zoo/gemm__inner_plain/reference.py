@@ -49,37 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 1536], [393216, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
     op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params['s0_n']), int(params['s0_k'])
-    weight = module.op0_weight.detach().reshape(n, k)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    weight = weight.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    gamma = torch.nn.functional.pad(module.op2_weight.detach().reshape(n), (0, (-n) % 128)).reshape(-1, 128)
-    beta = torch.nn.functional.pad(module.op2_bias.detach().reshape(n), (0, (-n) % 128)).reshape(-1, 128)
-    def split(x, count=3):
-        pieces = []
-        for _ in range(count - 1):
-            peak = x.abs().amax(dim=-1, keepdim=True).clamp_min(1e-35)
-            step = torch.exp2(torch.floor(torch.log2(peak)) - 4)
-            hi = torch.round(x / step) * step
-            pieces.append(hi)
-            x = x - hi
-        return torch.stack((*pieces, x), dim=1).reshape(-1, 128)
-
-    average = weight.new_full((1, 128), 1 / n)
-    eps = weight.new_full((1, 128), params['s2_eps'])
-    return {'w': split(weight, 2), 'b': torch.cat((split(bias), split(gamma), split(beta), split(average), eps))}
+    k, n = params['s0_k'], params['s0_n']
+    pad = (-n) % 128
+    w = torch.nn.functional.pad(module.weight.reshape(n, k), (0, 0, 0, pad))
+    b = module.bias.reshape(n) if params['s0_bias'] else w.new_zeros(n)
+    c = module.op2_const0.reshape(-1, n)
+    return {
+        'w': w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous(),
+        'b': torch.nn.functional.pad(b, (0, pad)).reshape(-1, 128),
+        'c': torch.nn.functional.pad(c, (0, pad)).reshape(-1, 128),
+    }
