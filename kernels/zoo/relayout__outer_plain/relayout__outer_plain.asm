@@ -22,9 +22,8 @@ batch:
     SET LR13 CR0 ; SET LR14 LR3 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; SET LR10 CR0 ;;
 channel:
-    SET LR12 CR0 ; SET LR15 LR14 ;;
+    SET LR15 LR14 ;;
 height:
-    SET LR2 LR15 ;;
     {% if in0_d2 // 128 %}
     SET LR9 CR0 ;;
 width_full:
