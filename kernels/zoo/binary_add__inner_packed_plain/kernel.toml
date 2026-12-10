@@ -42,8 +42,8 @@ max = 65536
 default = 64
 [params.in0_d3]
 type = "int"
-min = 1
-max = 65536
+min = 16
+max = 2048
 default = 64
 [params.out0_d0]
 type = "int"
@@ -62,26 +62,33 @@ max = 65536
 default = 64
 [params.out0_d3]
 type = "int"
-min = 1
-max = 65536
+min = 16
+max = 2048
 default = 64
 
 [derived]
-pack = "max(1, 128 // in0_d3)"
-chunks = "ceil(in0_d3 * pack / 128)"
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / pack) * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds(128)"
+packv = "max(1, 128 // in0_d3)"
+rows_in_plane = "ceil(in0_d2 / packv) * ceil(in0_d3 * packv / 128)"
+rows_out_plane = "in0_d2 * ceil(in0_d3 / 128)"
+total_in_rows = "in0_d0 * in0_d1 * rows_in_plane"
+total_out_rows = "out0_d0 * out0_d1 * rows_out_plane"
+ds_full = "ds(128)"
+ds_tail = "ds(in0_d3 - (ceil(in0_d3 / 128) - 1) * 128)"
+fast_last = "total_in_rows - 1"
+loop_last = "ceil(in0_d2 / packv) - min(1, in0_d2 % packv) - 1"
+d0_total = "in0_d0"
+d1_total = "in0_d1"
+step_d0 = "(in0_d1 - 1) * rows_in_plane"
+step_wrap = "-(in0_d0 - 1) * in0_d1 * rows_in_plane"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["total_in_rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["total_out_rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["total_out_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -90,9 +97,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
-penultimate_row = "CR11"
-tail = "CR10"
+ds_full = "CR8"
+fast_last = "CR9"
+ds_tail = "CR10"
+loop_last = "CR11"
+d0_total = "CR12"
+d1_total = "CR13"
+step_d0 = "CR14"
+step_wrap = "CR15"
 
 [cases.default]

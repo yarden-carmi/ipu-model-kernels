@@ -63,14 +63,14 @@ def fold(module, **params):
     except Exception:
         operand = torch.broadcast_to(t.reshape(h, w), (n, c, h, w))
     operand = operand.contiguous()
-    pack = max(1, 128 // w)
+    # Operand rows follow the output layout exactly: lanes=d3 (padded/chunked
+    # to 128), row order [1, 0, 2] i.e. (c, n, h, w-chunk). One row per output
+    # row, so the kernel loads it sequentially alongside the stores.
     if w <= 128:
-        groups = (h + pack - 1) // pack
-        operand = torch.nn.functional.pad(operand, (0, 0, 0, groups * pack - h))
-        operand = operand.reshape(n, c, groups, pack * w)
-        operand = torch.nn.functional.pad(operand, (0, 128 - pack * w))
+        operand = torch.nn.functional.pad(operand, (0, 128 - w))
+        operand = operand.permute(1, 0, 2, 3)
     else:
         chunks = (w + 127) // 128
         operand = torch.nn.functional.pad(operand, (0, chunks * 128 - w))
-        operand = operand.reshape(n, c, h, chunks, 128)
+        operand = operand.reshape(n, c, h, chunks, 128).permute(1, 0, 2, 3, 4)
     return {"operand": operand.contiguous().reshape(-1, 128)}

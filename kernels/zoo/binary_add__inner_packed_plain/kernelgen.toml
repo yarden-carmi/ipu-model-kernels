@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "In0 exactly as handed (lanes=3, rows=[0,1,2], pack=max(1,128//d3): packed H items of one (N,C) plane per 128 row, each item padded past d3 only by being followed by the next item). Out0 stated in the SAME packed layout instead of the handed unpacked pad-to-128 form: each row still lies within one (N,C) plane (packed items are H rows of that plane), so the accuracy concern about mixing channels in a row does not arise, and both operands and the output share the physical row layout, so the add streams row-for-row with two MULT words per fully-packed 128-row and no transpose, ACC.RESHAPE lane move, staging copy or padded plane. Operand (fold) is the constant broadcast over (n,c), packed/chunked into exactly this row layout. Domain: d3>=128 chunks by 128; d3<128 requires pack*d3<=128 (all call d3 divide 128)."
+notes = "In0 exactly as handed: lanes=3, rows=[0,1,2], pack=max(1,128//d3). Out0 exactly as handed: lanes=3, rows=[1,0,2], unpacked and padded to 128 lanes. Each packed input row is loaded once into R_CYCLIC and consumed item-by-item: MULT.RC.VE with rc_idx shifted by item*d3 brings that item to lanes 0..d3-1, the matching operand row (fold lays the constant out in output order, one row per output row) is added by MULT.VE, and the store's ds(d3) writes only that item's lanes, zeroing the rest. Plane loops run in output order (d1 outer, d0 inner) and step the input pointer by the in-order plane offsets, so d0/d1 orders differ correctly. d3>=16 keeps pack<=8 items unrolled; d3>128 chunks are unrolled (<=16 chunks for d3<=2048); a partial last pack group (d2 % pack) is processed with only its valid items."
 
 [layout.in0]
 lanes = 3
@@ -11,5 +11,4 @@ pack = "max(1, 128 // d3)"
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+rows = [1, 0, 2]
