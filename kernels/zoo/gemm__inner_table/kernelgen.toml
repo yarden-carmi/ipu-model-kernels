@@ -8,7 +8,7 @@ rows = [0, 1]
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1]
+rows = [1, 0]
 [lut.out0]
 range_mode = 2
-range_exp = "2 + min(1, max(0, 3 - ceil(n / 32)))"
+range_exp = "3"

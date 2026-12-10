@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1829, 1536], [2809344, 1536, 1], 0))
+    r0 = aten.silu.default(_v(op0, [4, 16, 480], [7680, 480, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1829, 1536])}
+    return {"out0": _out(op1, [4, 16, 480])}
 # ---- end of the frozen reference ----
 
 
@@ -73,8 +73,8 @@ def fold(module, **params):
         w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
         w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
         b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    lower = -3.96875
-    values = [-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.0146484375, 0.001953125, 0.0625, 0, 0, -2**-16, 2**-16, 0.5]
+    lower = -7.875
+    values = [-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.05859375, 0.0078125, 0.0625, 0, 0, -2**-16, 2**-16, 0.5]
     guard = w.new_tensor(values)[:, None].expand(-1, 128)
     guard = torch.cat((guard, w.new_tensor([2.875, 2 * 1.4426950408889634 - 2.875])[:, None].expand(-1, 128)))
     return {"w": w, "b": torch.cat((b, guard))}

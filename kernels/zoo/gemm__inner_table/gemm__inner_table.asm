@@ -113,14 +113,14 @@ dot_{{ name }}:
     LD.MULT.CYCLIC LR3 {{ cr.guard }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
 {% else %}
-{% if false %}
+{% if n >= 96 and act_out0 != 'quick_gelu' %}
     SET LR1 CR0 ;;
     INC LR1 33 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
 {% endif %}
     LD.MULT R0 LR13 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
-{% if false %}
+{% if n >= 96 and act_out0 != 'quick_gelu' %}
     SET LR4 LR13 ;;
     INC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
@@ -161,11 +161,19 @@ dot_{{ name }}:
 {% endif %}
     DEC LR15 1 ;;
     BEQ LR15 CR0 last ;;
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' or (n >= 96 and act_out0 != 'quick_gelu') else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 {% if n > 64 %}; INC LR7 1{% endif %} ;;
     B tile ;;
 last:
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' or (n >= 96 and act_out0 != 'quick_gelu') else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 {% if n > 64 %}; ADD LR2 LR2 {{ cr.pitch }}{% endif %} ; DEC LR9 1 ;;
+{% if in0_d0 > 1 %}
+    INC LR2 {{ (in0_d1 - 1) * ((in0_d2 + 127) // 128) }} ;;
+    SET LR15 CR0 ;;
+    INC LR15 {{ in0_d0 * in0_d1 * ((in0_d2 + 127) // 128) }} ;;
+    BLT.S LR2 LR15 ordered ;;
+    DEC LR2 {{ (in0_d0 * in0_d1 - 1) * ((in0_d2 + 127) // 128) }} ;;
+ordered:
+{% endif %}
     BLT.S CR0 LR9 batch ;;
     HALT ;;
