@@ -59,13 +59,17 @@ tile_count = "ceil(m / 128)"
 full = "ds(128)"
 tail = "ds((m - 1) % 128 + 1)"
 valid = "ds(128)"
+one = "ds(1)"
+ntail = "ds((n - 1) % 128 + 1)"
+nchunks = "ceil(n / 128)"
+rows = "out0_d0 * out0_d1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pieces", 128]
 [inputs.w]
 shape = ["n * weight_step + 1", 128]
 [outputs.out0]
-shape = ["n * tile_count", 128]
+shape = ["out0_d0 * out0_d1 * nchunks", 128]
 
 [abi]
 in0 = "CR2"
@@ -74,14 +78,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 pieces = "CR7"
-batch_step = "CR8"
-out0_d0 = "CR9"
 weight_step = "CR10"
-tile_count = "CR11"
 n = "CR12"
 full = "CR13"
 tail = "CR14"
 valid = "CR15"
+one = "CR8"
+ntail = "CR9"
+rows = "CR11"
 
 [golden]
 tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
