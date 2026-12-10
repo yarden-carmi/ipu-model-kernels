@@ -108,10 +108,23 @@ x_tap_{{b}}:
     BLT.S LR7 CR0 omit_x_{{b}} ;;
     BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
     SET LR4 CR0 ; SET LR6 CR0 ; SET LR15 LR7 ;;
+{% if pack == 4 and in0_d3 == 322 %}
+{% for n in [64, 32, 16, 8, 4, 2, 1] %}
+    SET LR13 CR0 ;;
+    INC LR13 {{ 4 * n if n < 64 else 128 }} ;;
+{% if n == 64 %}
+    ADD LR13 LR13 LR13 ;;
+{% endif %}
+    BLT.S LR15 LR13 split_skip_{{b}}_{{n}} ;;
+    SUB LR15 LR15 LR13 ; INC LR4 {{n}} ;;
+split_skip_{{b}}_{{n}}:
+{% endfor %}
+{% else %}
 split_{{b}}:
     BLT.S LR15 LR10 slot_{{b}} ;;
     SUB LR15 LR15 LR10 ; INC LR4 1 ; B split_{{b}} ;;
 slot_{{b}}:
+{% endif %}
 {% if pack > 32 %}
     SET LR6 CR0 ;;
 lane_{{b}}:
