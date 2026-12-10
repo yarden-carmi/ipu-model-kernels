@@ -66,7 +66,7 @@ full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
 rows = "out0_d0 * out0_d2 * out0_d3"
 pitch = "ceil(in0_d1 / 128)"
-chunks = "k // 128"
+chunks = "ceil(k / 128)"
 c128 = "127"
 rem = "max(0, k % 128 - 1)"
 slot = "128"
@@ -74,7 +74,18 @@ minusone = "-1"
 tail_width = "(n - 1) % 128 + 1"
 paired = "min(1, 64 // n)"
 packed_tail = "min(1, (n - 1) // 128) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64))) * (1 - k % 2)"
-weight_rows = "tiles * (k + 1) * 2 + 1"
+weight_rows = "n * (1 + 2 * ceil(k / 128))"
+group_pixels = "(128 // in0_d3) * in0_d3"
+last_pixels = "(in0_d2 % (128 // in0_d3)) * in0_d3"
+group_limit = "group_pixels"
+last_limit = "last_pixels"
+full_groups = "in0_d2 // (128 // in0_d3)"
+group_ds = "ds(group_pixels)"
+last_ds = "ds(max(1, last_pixels))"
+batch_pitch = "in0_d2 * in0_d3 * pitch"
+weight_pitch = "1 + 2 * ceil(k / 128)"
+channels = "n"
+batches = "in0_d0"
 pair_groups = "(k - 1) // 2"
 narrow_dot = "min(1, tiles - 1) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - min(k, 64)))) * (1 - min(1, max(0, k - 128))) * (1 - min(1, max(0, tiles - 32)))"
 direct_rows = "tiles * (k + 1) + 1 - narrow_dot * (k + 1 - n % 128)"
@@ -84,7 +95,7 @@ shape = ["in0_d0 * in0_d2 * in0_d3 * pitch", 128]
 [inputs.w]
 shape = ["weight_rows", 128]
 [outputs.out0]
-shape = ["rows * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d1 * out0_d0 * ceil(out0_d2 / max(1, 128 // out0_d3))", 128]
 
 
 [abi]
@@ -93,14 +104,18 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+group_limit = "LR11"
 full = "CR8"
-tail = "CR9"
+last_limit = "CR9"
 pitch = "CR10"
 chunks = "CR11"
-c128 = "CR12"
-rem = "CR13"
-rows = "CR14"
+full_groups = "LR1"
+last_ds = "CR12"
+batch_pitch = "CR13"
+weight_pitch = "CR14"
+channels = "CR15"
+batches = "LR3"
+group_ds = "CR7"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
