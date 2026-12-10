@@ -5,60 +5,65 @@ formats = ["e2"]
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 256
+max = 1536
+default = 16
 [params.rows]
 type = "int"
 min = 1
-default = 3072
+default = 256
 [params.in0_d0]
 type = "int"
 min = 1
-default = 1
+max = 32
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-default = 12
+max = 64
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
-default = 256
+default = 16
 [params.in0_d3]
 type = "int"
 min = 1
-default = 256
+max = 1536
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
-default = 1
+max = 32
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-default = 12
+max = 64
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-default = 256
+default = 16
 [params.out0_d3]
 type = "int"
 min = 1
-default = 256
+max = 1536
+default = 16
 
 [derived]
 K = "ceil(n / 128)"
 M = "rows * K"
 row_group = "out0_d2 * K"
-out_k = "ceil(out0_d2 / 128)"
+plane_k = "out0_d2 * K"
 full = "72 * 65536 + ds(128)"
 tail = "ds(n - (K - 1) * 128)"
-out_tail = "ds(out0_d2 - (out_k - 1) * 128)"
 scratch_qf = "328 * 65536 + 56"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
@@ -80,7 +85,7 @@ lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_reciprocal = "CR12"
-out_tail = "CR13"
+plane_k = "CR13"
 tail = "CR14"
 full = "CR15"
 out0_d2 = "LR14"
