@@ -65,11 +65,13 @@ default = 56
 
 [derived]
 chunks = "ceil(k / 128)"
-coeffstep = "2 * chunks + 1"
+coeffstep = "3 * chunks + 3"
 width = "in0_d3"
 height = "in0_d2"
 lanes = "128"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
+tail = "ds((2 * in0_d2 - 1) % 128 + 1)"
+odd_tail = "ds((in0_d2 - 1) % 128 + 1)"
+ystep = "in0_d3 * chunks"
 one = "ds(1)"
 full = "ds(128)"
 
@@ -80,7 +82,7 @@ range = [-2, 2]
 shape = ["n * coeffstep", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1 * out0_d0 * ceil(out0_d3 / 2) * ceil(2 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,8 +91,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-width = "CR8"
-height = "CR9"
+odd_tail = "CR8"
+ystep = "CR9"
 lanes = "CR10"
 coeffstep = "CR11"
 n = "CR12"
