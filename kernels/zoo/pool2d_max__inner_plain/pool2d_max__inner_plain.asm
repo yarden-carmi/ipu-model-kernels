@@ -2,6 +2,44 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set act = act_out0 | default('identity') %}
 {% set fast = k == 2 and stride == 2 and padding == 0 %}
+{% set pipelined = fast and in0_d3 <= 128 and out0_d3 >= 3 %}
+
+{# Reduce one horizontal pair per word. Slot 1 of the mask selects
+   lanes 9–10 of windows starting at group offsets -1, +1 and +3.
+   Prefetch into the other cyclic slot and store with the last max. #}
+{% macro narrow_pass(first, prefetch, repeat) %}
+    {% set base = 'LR8' if first else 'LR9' %}
+    {% set next_base = 'LR9' if first else 'LR8' %}
+    {% for group in range((out0_d3 + 7) // 8) %}
+    {% for x in range([8, out0_d3 - group * 8] | min) %}
+        {% set col = group * 8 + x %}
+        {% set last = col == out0_d3 - 1 %}
+        {% set ds = (cr.one ~ '.H') if x == 2 else (cr.pair ~ '.H') if x == 3 else (cr.full ~ '.L') if x in [4, 5, 6] else (cr.pair ~ '.L') %}
+        {% if x in [4, 5, 6] %}
+    MULT.RC.VE LR4 CR1 1 LR8 {{ ds }} {{ q }}
+        {% else %}
+    MULT.RC.VE {{ 'LR12' if x in [2, 3] else 'LR4' }} CR1 0 {{ 'LR5' if x == 2 else 'LR3' if x == 3 else 'LR8' }} {{ ds }} {{ q }}
+        {% endif %}
+    ; AGG.MAX{{ '.FIRST' if first else '' }} LR14 {{ ds }}
+        {% if col == 0 %}
+    ; SET LR4 {{ base }} ; SET LR14 CR0 ; ADD LR12 {{ base }} LR3
+        {% else %}
+    ; {{ 'DEC LR4 7' if x == 3 else 'INC LR4 11' if x == 7 else 'INC LR4 2' }} ; INC LR14 1
+        {% endif %}
+        {% if col == 1 and prefetch %}
+    ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} {{ next_base }}
+        {% elif x == 7 and not last %}
+    ; INC LR12 16
+        {% endif %}
+        {% if col == 2 and repeat %}; INC LR2 1{% endif %}
+        {% if not first and last %}
+    ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1
+            {% if repeat %}; BLT.S LR2 {{ cr.narrow_limit }} narrow_y{% endif %}
+        {% endif %}
+    ;;
+    {% endfor %}
+    {% endfor %}
+{% endmacro %}
 
 {# The window at offset 3 can also reach pairs (4,5) and (6,7):
    mask its leading one or three lanes to -inf, then reduce the prefix. #}
@@ -24,12 +62,14 @@
     {% set segments = (in0_d3 + 127) // 128 %}
     {% set groups = out0_d3 // 8 %}
     {% set tail = out0_d3 % 8 %}
-    SET LR7 CR0 ; SET LR14 CR0 ; SET LR4 CR0 ;;
-    DEC LR14 1 ; DEC LR4 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR8 ; SET LR12 LR3 ; SET LR5 CR1 ;;
+    ADD LR7 LR0 LR2 ; SET LR14 CR0 ; SET LR4 CR0 ;;
+    {% if segments == 2 %}ADD LR7 LR7 LR2 ;;{% endif %}
+    {% if not first %}INC LR7 {{ segments }} ;;{% endif %}
+    DEC LR14 1 ; DEC LR4 2 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR8 ; SET LR12 LR3 ; SET LR5 CR1 ;;
     {% if segments == 2 %}
-    INC LR7 1 ; LD.MULT R1 LR7 {{ cr.tmp }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR9 ;;
+    INC LR7 1 ; LD.MULT R1 LR7 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 ;;
     {% endif %}
     {% for group in range(groups) %}{{ fast_pairs(8, first) }}{% endfor %}
     {{ fast_pairs(tail, first) }}
@@ -78,7 +118,7 @@
 {% endmacro %}
 
 {% macro pixels(id, start, end) %}
-    SET LR5 LR2 ; ADD LR9 LR2 {{ cr.k }} ;;
+    SET LR5 LR2 ; ADD LR9 LR2 {{ cr.mask_prefix }} ;;
     {% if padding %}
     BGE.S LR5 CR0 {{ id }}_first ;;
     SET LR5 CR0 ;;
@@ -88,16 +128,49 @@
 {{ id }}_next:
     INC LR5 1 ;;
     BGE.S LR5 LR9 {{ id }}_done ;;
-    BGE.S LR5 {{ cr.h }} {{ id }}_done ;;
+    BGE.S LR5 {{ cr.mask_base }} {{ id }}_done ;;
     {{ row(id ~ '_more', start, end, false) }}
     BEQ CR0 CR0 {{ id }}_next ;;
 {{ id }}_done:
 {% endmacro %}
 
+{% if pipelined %}
+    {# Build two masks once, without a folded tensor. Clamp a masked
+       +inf to 6, then multiply by the three mask scalars. At scale 4,
+       signed e1 rounds the products to byte codes 0, 31 and 6.
+       Slot 0 passes the first five lanes; slot 1 passes lanes 9–10. #}
+    SET LR8 CR0 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.EE LR8 CR0 0 LR5 {{ cr.one }}.L {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.one }}.L {{ cr.full }}.H {{ cr.out0 }} LR8 ;;
+    LD.MULT R0 LR8 {{ cr.out0 }} ; SET LR5 CR0 ;;
+    MULT.EE LR5 {{ cr.mask_base }} 0 LR8 {{ cr.one }}.L {{ cr.full }}.H ; ACC.ADD.FIRST ;;
+    MULT.EE LR5 {{ cr.mask_prefix }} 0 LR8 {{ cr.one }}.L {{ cr.full }}.H ; AGG.MAX.FIRST LR8 {{ cr.one }}.L ; SET LR7 CR0 ;;
+    MULT.EE LR5 {{ cr.mask_pair }} 0 LR8 {{ cr.one }}.L {{ cr.full }}.H ; AGG.MAX.FIRST LR7 {{ cr.one }}.L ; INC LR7 17 ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.full }}.H {{ cr.out0 }} LR8 ;;
+    LD.MASK LR8 {{ cr.out0 }} ;;
+    SET LR10 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR3 CR0 ;;
+    INC LR9 128 ; INC LR3 3 ; SET LR5 CR1 ;;
+    DEC LR1 1 ;;
+narrow_batch:
+    SET LR0 LR10 ; SET LR13 CR0 ;;
+narrow_channel:
+    SET LR7 LR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR8 ;;
+    {% if out0_d2 > 1 %}
+narrow_y:
+    {{ narrow_pass(true, true, false) }}
+    {{ narrow_pass(false, true, true) }}
+    {% endif %}
+    {{ narrow_pass(true, true, false) }}
+    {{ narrow_pass(false, false, false) }}
+    ADD LR0 LR0 {{ cr.batch_step }} ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.channels }} narrow_channel ;;
+    SET LR10 LR0 ; INC LR15 1 ;;
+    BLT.S LR15 LR11 narrow_batch ;;
+    HALT ;;
+{% else %}
     SET LR10 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
     SET LR8 CR0 ;;
     {% if fast %}SET LR3 CR0 ;; INC LR3 3 ;;{% endif %}
-    {% if fast %}SET LR9 CR0 ;; INC LR9 128 ;;{% endif %}
+    {% if fast and in0_d3 > 128 %}SET LR9 CR0 ;; INC LR9 128 ;;{% endif %}
 batch:
     SET LR0 LR10 ; SET LR13 CR0 ;;
 channel:
@@ -105,17 +178,8 @@ channel:
     {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
 output_y:
 {% if fast %}
-    {# Reduce the two vertical rows first; max selects an input value. #}
-    ADD LR7 LR0 LR2 ; SET LR6 CR0 ;;
-    {% if in0_d3 > 128 %}ADD LR7 LR7 LR2 ;;{% endif %}
-    {% for s in range((in0_d3 + 127) // 128) %}
-    LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    MULT.VE LR8 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; ACC.MAX.FIRST ; INC LR7 {{ (in0_d3 + 127) // 128 }} ; LD.MULT R1 LR7 {{ cr.in0 }} ;;
-    MULT.VE LR9 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; ACC.MAX ;;
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ q }} {{ cr.tmp }} LR6 ; DEC LR7 {{ (in0_d3 + 127) // 128 - 1 }} ;;
-    INC LR6 1 ;;
-    {% endfor %}
     {{ fast_row(true) }}
+    {{ fast_row(false) }}
     ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ; INC LR2 {{ stride }} ;;
 {% else %}
 {% for block in range((out0_d3 + 127) // 128) %}
@@ -125,9 +189,10 @@ output_y:
 {% endfor %}
 {% endif %}
     {% if not fast %}INC LR2 {{ stride }} ;;{% endif %}
-    {% if fast %}INC LR1 1 ; {% endif %}BLT.S LR2 {{ cr.last_y }} output_y ;;
+    {% if fast %}INC LR1 1 ; {% endif %}BLT.S LR2 {{ cr.mask_pair }} output_y ;;
     ADD LR0 LR0 {{ cr.batch_step }} ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.channels }} channel ;;
     SET LR10 LR0 ; INC LR15 1 ;;
     BLT.S LR15 LR11 batch ;;
     HALT ;;
+{% endif %}
