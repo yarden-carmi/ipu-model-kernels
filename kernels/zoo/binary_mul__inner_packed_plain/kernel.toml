@@ -29,13 +29,18 @@ type = "int"
 min = 1
 max = 65536
 default = 14
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 120
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65536
 default = 14
 [derived]
-pack = "max(1, 128 // in0_d3)"
+pack = "4"
 rows = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
 full = "ds(128)"
 tail = "halves(ds(((in0_d2 - 1) % pack + 1) * in0_d3 % 128), ds(0))"
@@ -44,7 +49,7 @@ regular = "ds((pack * in0_d3 - 1) % 128 + 1)"
 shape = ["in0_d0", "inner", "rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in0_d0", "inner", 128]
+shape = ["in0_d0", "ceil(inner / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["in0_d0", "inner", "rows", 128]
