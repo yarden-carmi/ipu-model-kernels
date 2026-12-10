@@ -72,6 +72,9 @@ next_y_{{tag}}_{{ky}}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+    SET LR4 LR10 ; SET LR6 LR15 ;;
+{% endif %}
 {% if false %}
     SET LR4 CR0 ; SET LR15 LR3 ;;
 fast_split_{{b}}:
@@ -101,7 +104,10 @@ fast_ci_{{b}}:
     B store_{{b}} ;;
 {% endif %}
 x_tap_{{b}}:
-{% if pack == 1 %}
+{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+    BLT.S LR7 CR0 omit_x_{{b}} ;;
+    BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
+{% elif pack == 1 %}
     BLT.S LR7 CR0 omit_x_{{b}} ; SET LR6 CR0 ; {{ 'ADD LR4 LR7 LR7' if in0_d2 > 128 else 'SET LR4 LR7' }} ;;
     BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
 {% else %}
@@ -169,6 +175,13 @@ bottom_{{b}}:
 omit_x_{{b}}:
     ADD LR5 LR5 {{ cr.channels }}.H ;;
 next_x_{{b}}:
+{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+    BEQ LR6 CR0 even_tap_{{b}} ;;
+    SET LR6 CR0 ; INC LR4 1 ; B tap_advanced_{{b}} ;;
+even_tap_{{b}}:
+    INC LR6 {{ in0_d2 }} ;;
+tap_advanced_{{b}}:
+{% endif %}
     INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{b}} ;;
 store_{{b}}:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
@@ -180,6 +193,9 @@ store_{{b}}:
     DEC LR2 {{ padding }} ;;
 {% endif %}
 output_y:
+{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+    SET LR10 CR0 ; SET LR15 CR0 ;;
+{% endif %}
 {% if cin == 3 and kh == 7 and in0_d2 > 128 %}
     SET LR10 CR1 ; BLT.S LR2 CR0 y_edge ;;
     BGE.S LR2 {{ cr.interior_end }} y_edge ;;
@@ -195,6 +211,13 @@ output_x:
 {% for b in range(ob) %}
     {{ block(b) }}
 {% endfor %}
+{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+    BEQ LR15 CR0 even_output ;;
+    SET LR15 CR0 ; INC LR10 1 ; B output_advanced ;;
+even_output:
+    INC LR15 {{ in0_d2 }} ;;
+output_advanced:
+{% endif %}
     INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L output_x ;;
     INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H output_y ;;
     HALT ;;
