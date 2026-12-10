@@ -52,6 +52,7 @@
  {% if dw %}SET LR5 LR2 ;;{% endif %}
  pixel:
  SET LR13 LR3 ; SET LR9 LR7 ; SET LR4 LR5 ;;
+ {% if padding %}DEC LR9 {{ padding }} ;;{% endif %}
  LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
  {% set bias = 'MULT.RC.VE LR0 CR1 0 LR0 ' ~ ds ~ ' ' ~ q %}
  {{ digit(bias,true) }}
@@ -59,11 +60,12 @@
  {{ digit(bias,false,true) }}
  INC LR13 1 ;;
  {% if padding %}
- {{ shift('LR4',-padding*ic,'pad') }}
+ {{ shift('LR4',-padding*(w+1)*ic,'pad') }}
  {% endif %}
  SET LR11 LR9 ;;
  INC LR11 {{ kh }} ;;
  kernel_y:
+ {% if padding %}BLT.S LR9 CR0 invalid_y ;;{% endif %}
  {% if stride*(oh-1)+kh-1 >= h %}BGE.S LR9 {{ cr.h }} invalid_y ;;{% endif %}
  SET LR10 LR6 ;;
  {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
