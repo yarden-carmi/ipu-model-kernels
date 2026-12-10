@@ -93,7 +93,7 @@ default = 16
 
 [derived]
 dot = "min(1, max(0, cin - 128)) * min(1, max(0, 257 - cin)) * min(1, max(0, 97 - cout))"
-fork = "0"
+fork = "(1 - dot) * (1 - min(1, max(cin - 64, 64 - cin))) * min(1, max(0, 129 - cout)) * (1 - min(1, max(0, 3 - kw, kw - 3, 3 - kh, kh - 3, stride - 1, 1 - padding, padding - 1)))"
 chunks = "ceil(in0_d1 / 128)"
 dot_digits = "2 * chunks - min(1, max(0, 193 - cin)) * min(1, max(0, cin - 128))"
 blocks = "(1 - fork) * ceil(out0_d1 / 128) + fork * (17 * 65536 + 121 * 256)"
@@ -108,7 +108,7 @@ tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
 full = "ds(128) + 65536 * ((1 - fork) * 65535 + fork * 280)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["1 + ceil(out0_d1 / 128) * (2 + kh * kw * panel) + fork * (3 + 7 * cout)", 128]
