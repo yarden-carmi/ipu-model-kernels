@@ -5,17 +5,17 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 0
 rows = [2, 1]
-pack = "d1"
+pack = 64
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
 [format.gamma]
-format = "e1"
+format = "e2"
 [format.beta]
-format = "e1"
+format = "e2"
 [format.crow]
-format = "e1"
+format = "e2"
 [format.epsilon]
-format = "e1"
+format = "e2"
