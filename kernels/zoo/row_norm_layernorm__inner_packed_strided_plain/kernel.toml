@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e1", "e2"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -10,32 +10,37 @@ type = "int"
 min = 128
 max = 768
 multiple_of = 16
-default = 384
+default = 144
 [params.rows]
 type = "int"
 min = 1
 max = 4096
-default = 256
+default = 1024
 [params.eps]
 type = "float"
 min = 0.0
 max = 1.0
-default = 1e-12
+default = 1e-5
 [params.in0_d0]
 type = "int"
 choices = [1, 4]
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 144
 [params.in0_d2]
 type = "int"
-min = 128
+min = 1
 max = 768
-multiple_of = 16
-default = 384
+default = 32
+[params.in0_d3]
+type = "int"
+min = 8
+max = 64
+multiple_of = 8
+default = 32
 [params.out0_d0]
 type = "int"
 choices = [1, 4]
@@ -44,55 +49,44 @@ default = 4
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.out0_d2]
 type = "int"
 min = 128
 max = 768
 multiple_of = 16
-default = 384
+default = 144
 [derived]
-K = "(channels + 127) // 128"
-phase_limit = "2130706432"
-M = "rows * K"
-tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
-half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
-transpose_dst = "1614815232"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+G = "ceil(in0_d2 / 2)"
+N = "in0_d0 * G"
+reorderstep = "2 * channels"
+dsout = "halves(ds(1 + (out0_d1 - 1) % 128), ds(128))"
+dswork = "halves(ds(2 * in0_d3), ds(128))"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
-[inputs.gamma]
-shape = ["2 * K", 128]
-[inputs.beta]
-shape = ["2 * K", 128]
-[inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [2, 128]
+shape = ["in0_d0 * in0_d1 * G", 128]
+[inputs.affine]
+shape = ["6 + 4 * channels", 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, 4 * K)", 128]
+shape = ["16 + 2 * channels", 128]
+[scratch.reorder]
+shape = ["2 * channels * N", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
-gamma = "CR3"
-beta = "CR4"
+affine = "CR3"
+reorderstep = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+reorder = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-phase_limit = "CR10"
-M = "LR12"
-epsilon = "CR12"
-half = "CR13"
-tail = "CR14"
-qf_gamma = "CR15"
+dswork = "CR10"
 lut_rsqrt = "CR11"
-transpose_dst = "LR13"
-lanes_lo = "LR14"
-lanes_hi = "LR15"
+G = "CR12"
+N = "CR13"
+dsout = "CR14"
+qf_affine = "CR15"
 [cases.default]

@@ -49,35 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        padded = torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128))
-        if params.get("in0_d0") != 1:
-            return split(padded, 1)
-        # Match the two affine planes consumed by the single-batch path.
-        rows = padded.reshape(-1, 128)
-        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
-        leading = torch.round(rows / step) * step
-        return torch.cat((leading, rows - leading))
-    scale = channels if channels == 384 else 1
-    return {"gamma": affine(module.weight * scale**0.5), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * scale), torch.ones(128)))}
+    def split(x):
+        step = 2.0 ** (torch.floor(torch.log2(x.abs().clamp_min(1e-30))) - 5)
+        leading = torch.round(x / step) * step
+        return leading, x - leading
+
+    inverse = split(torch.tensor(1 / channels))
+    constants = torch.stack((*inverse, torch.tensor(params["eps"]),
+                             torch.tensor(0.5), torch.tensor(1.0),
+                             torch.tensor(2.0**-9)))
+    affine = torch.stack((*split(module.weight), *split(module.bias)), dim=-1)
+    return {"affine": torch.cat((constants, affine.flatten()))[:, None].expand(-1, 128).contiguous()}
