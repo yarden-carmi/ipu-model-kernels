@@ -30,7 +30,6 @@ chunk:
     MULT.RC.VE LR1 LR1 0 LR0 {{ full }} {{ qfi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qfo }} {{ cr.out0 }} LR4 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR1 ; INC LR2 1 ; INC LR4 1 ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.chunks }} chunk ;;
 last:
-    MULT.RC.VE LR1 LR1 0 LR0 {{ tail }} {{ qfi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qfo }} {{ cr.out0 }} LR4 ; INC LR4 1 ;;
-    INC LR2 1 ; INC LR3 1 ;;
+    MULT.RC.VE LR1 LR1 0 LR0 {{ tail }} {{ qfi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qfo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR2 1 ; INC LR3 1 ;;
     BLT.S LR3 {{ cr.groups }} group ;;
     HALT ;;
