@@ -1,13 +1,16 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Out0 read exactly as handed: lanes=3 (d3 along the 128 lanes, zero-padded to 128), rows=[0,1,2], so each row lies within one (N,C) plane. In0 is read in the same lanes=3, rows=[0,1,2] layout instead of the handed lanes=0 packed form (whose physical rows at these calls carry d3 contiguously in the lanes): both operands and the output then share the d3 lane axis, so the add streams row-for-row with two MULT words per 128-wide row and no transpose, ACC.RESHAPE lane move, staging copy or padded plane. Operand (fold) is the constant broadcast over (n,c) and zero-padded past d3 to a multiple of 128, in the same row layout. Any d0,d1,d2,d3 >= 1: d3 is chunked into 128-lane physical rows by the flat row loop."
-
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
 [view.in0]
 kind = "whole"
+[layout.in1]
+lanes = 2
+rows = [0, 1]
+[view.in1]
+kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
