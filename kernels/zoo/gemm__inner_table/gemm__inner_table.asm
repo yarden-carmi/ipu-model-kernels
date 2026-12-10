@@ -9,12 +9,14 @@
     SET LR1 LR10 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
 {% endif %}
-pixel:
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR8 CR0 ;;
-    SET LR9 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ;;
     DEC LR6 1 ;;
+channel:
+    SET LR12 LR6 ; SET LR15 CR0 ;;
+batch:
+    SET LR2 CR0 ;;
 tile:
-    SET LR12 LR6 ; SET LR4 LR2 ; SET LR7 {{ cr.k }} ; LD.MULT R0 LR5 {{ cr.b }} ;;
+    ADD LR4 LR2 LR15 ; SET LR7 {{ cr.k }} ; LD.MULT R0 LR5 {{ cr.b }} ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; DEC LR7 1 ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
@@ -29,6 +31,12 @@ tap:
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR6 {{ cr.w }} ; INC LR6 1 ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR6 {{ cr.w }} ; INC LR6 1 ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    INC LR2 1 ;;
+{% if in0_d0 > 1 %}
+    BNE LR2 {{ cr.pitch }} activate ;;
+    ADD LR15 LR4 CR1 ;;
+activate:
+{% endif %}
 {% if act_out0 == 'silu' %}
     SET LR1 CR0 ; SET LR4 CR0 ;;
     INC LR4 9 ;;
@@ -89,13 +97,20 @@ sum_samples:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
 {% endif %}
     ACTIVATE.QUANTIZE {{ 'identity' if act_out0 in ['hardswish', 'silu'] else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR9 1 ; INC.MODP2 LR8 CR1 7 ;;
-    BEQ LR9 {{ cr.n }} next_pixel ;;
+    INC LR3 1 ;;
+    BEQ LR2 {{ cr.pitch }} batch_end ;;
+    SET LR6 LR12 ; DEC LR5 2 ; B tile ;;
+batch_end:
+{% if in0_d0 > 1 %}
+    BEQ LR15 {{ cr.input_rows }} channel_end ;;
+    SET LR6 LR12 ; DEC LR5 2 ; B batch ;;
+channel_end:
+{% endif %}
+    INC LR9 1 ; INC.MODP2 LR8 CR1 7 ;;
+    BEQ LR9 {{ cr.n }} done ;;
     BNE LR8 CR0 same_weights ;;
-    INC LR5 1 ; B tile ;;
+    INC LR5 1 ; B channel ;;
 same_weights:
-    DEC LR5 2 ; SET LR6 LR12 ; B tile ;;
-next_pixel:
-    INC LR2 1 ; DEC LR15 1 ;;
-    BLT.S CR0 LR15 pixel ;;
+    DEC LR5 2 ; SET LR6 LR12 ; B channel ;;
+done:
     HALT ;;

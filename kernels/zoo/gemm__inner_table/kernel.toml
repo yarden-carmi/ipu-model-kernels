@@ -73,6 +73,7 @@ tail = "ds((out0_d3 - 1) % 128 + 1)"
 full = "ds(128)"
 scalar = "ds(1)"
 samples = "512"
+input_rows = "in0_d0 * in0_d1 * pitch"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
@@ -107,6 +108,7 @@ tail = "CR12"
 full = "CR13"
 n = "CR15"
 planes = "LR15"
+input_rows = "LR14"
 neg = "CR9"
 tmp = "CR11"
 [cases.default]
