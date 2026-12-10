@@ -49,61 +49,80 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 48, 14, 14])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), _v(ins[1], [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
+    """Fold batch normalization and pack scalar coefficients by channel."""
+    n, k = params["s0_n"], params["s0_k"]
     if hasattr(module, "op1_running_var"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
         bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    rows = rows.reshape(-1, 128).double()
-    if not params["bias"]:
-        if k <= 128:
-            rows = rows / 128
-            tail = n % 128
-            if n > 128 and 0 < tail <= min(k, 64) and (n + 127) // 128 <= 32:
-                # The short tile reduces over taps, one output channel per row.
-                dots = torch.nn.functional.pad(weight[-tail:].double() / 128, (0, 128 - k))
-                start = (n // 128) * (k + 1)
-                rows = torch.cat((rows[:start], dots), dim=0)
-        return {"direct": torch.nn.functional.pad(rows.float(), (0, 0, 0, 1))}
-    exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
-    coarse = torch.round(rows / step) * step
-    planes = torch.stack((coarse, rows - coarse), dim=1)
-    if n <= 64:
-        pn = (n + 15) // 16 * 16
-        packed_bias = torch.zeros_like(planes[0, 0])
-        packed_bias[:n] = planes[0, 0, :n]
-        packed_bias[pn:pn + n] = planes[0, 1, :n]
-        taps = torch.nn.functional.pad(planes[1:, :, :n], (0, pn - n, 0, 0, 0, k % 2))
-        taps = taps.reshape(-1, 2, 2, pn).transpose(1, 2).reshape(-1, 2 * pn)
-        if k in (72, 144, 240):
-            split = 68 if k == 72 else (16 if k == 144 else (32 if k == 240 else k // 2))
-            raw = torch.nn.functional.pad(rows[1 + split:, :n], (0, pn - n))
-            raw = raw.reshape(-1, 2 * pn)
-            taps = torch.cat((taps[:split], raw, taps.new_zeros(((k - split) // 2, 2 * pn))))
-        planes = torch.cat((packed_bias[None], torch.nn.functional.pad(taps, (0, 128 - 2 * pn))))
-    else:
-        tail = n % 128
-        if n > 128 and 0 < tail <= 64 and k % 2 == 0:
-            split = (n // 128) * (k + 1)
-            last = planes[split:, :, :tail].reshape(k + 1, 2 * tail)
-            planes = torch.cat((planes[:split].reshape(-1, 128), torch.nn.functional.pad(last, (0, 128 - 2 * tail))))
-        else:
-            planes = planes.reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
+    if not params["s0_bias"] or bias is None:
+        bias = weight.new_zeros(n)
+    pad = torch.nn.functional.pad
+    # Translating a block tunes its shared coefficient grid. Subtracting the
+    # translation times the corresponding input sum preserves the affine map.
+    plane = params["out0_d2"] * params["out0_d3"]
+    group = 32 if plane >= 128 and plane % 128 == 0 else 16
+    original = pad(weight, (0, (-k) % group)).reshape(n, -1, group)
+    radius = original.abs().amax(-1, keepdim=True)
+    step = torch.ldexp(torch.ones_like(radius), torch.frexp(radius)[1] - 11)
+    lattice = torch.arange(-511, 512, device=weight.device)
+
+    def quantize(values):
+        mx = torch.frexp(values.abs().amax(-1, keepdim=True))[1]
+        exp = torch.frexp(values.abs())[1]
+        grid = torch.ldexp(torch.ones_like(values), torch.maximum(exp, mx - 2) - 6)
+        nearest = torch.floor(values.abs() / grid + 0.5) * grid
+        return values.sign() * torch.minimum(nearest, torch.ldexp(torch.full_like(mx, 63 / 64, dtype=values.dtype), mx))
+
+    high_chunks, low_chunks = [], []
+    for orig, grid in zip(original.split(32), step.split(32)):
+        candidates = (grid * lattice)[..., None]
+        valid = torch.arange(orig.shape[1] * group, device=weight.device).reshape(-1, group) < k
+        trial = torch.cat(((orig[..., None, :] + candidates) * valid[:, None, :], candidates), dim=-1)
+        # Split the first coefficient; its input stays live in a cyclic slot.
+        hi = torch.cat((quantize(trial)[..., :1], trial[..., 1:]), -1)
+        rounded = quantize(hi)
+        err = (rounded[..., :group] - rounded[..., group:] - orig[..., None, :]) * valid[:, None, :]
+        lo = trial[..., :1] - hi[..., :1]
+        err[..., :1] += lo
+        drift = err.sum(-1)
+        score = err.square().sum(-1) + 0.04 * drift.square() + 0.08 * candidates[..., 0].square()
+        choice = score.argmin(-1, keepdim=True)
+        selected = drift.gather(-1, choice).squeeze(-1)
+        total = selected.sum(1, keepdim=True)
+        for _ in range(5):
+            for block in range(orig.shape[1]):
+                others = total - selected[:, block, None]
+                pick = (score[:, block] + 0.06 * (others + drift[:, block]).square()).argmin(-1, keepdim=True)
+                choice[:, block] = pick
+                new_drift = drift[:, block].gather(-1, pick)
+                selected[:, block] = new_drift[:, 0]
+                total = others + new_drift
+        selected_hi = hi.gather(2, choice[..., None].expand(-1, -1, 1, group + 1)).squeeze(2)
+        last = (k - 1) % group + 1
+        selected_hi[:, -1, last] = selected_hi[:, -1, group]
+        if last != group:
+            selected_hi[:, -1, group] = 0
+        high_chunks.append(pad(selected_hi, (0, 127 - group)))
+        low_chunks.append(lo.gather(2, choice[..., None]).squeeze(2).squeeze(-1))
+    quantum = torch.ldexp(torch.ones_like(bias), torch.frexp(bias.abs())[1] - 5)
+    hi_bias = torch.round(bias / quantum) * quantum
+    low = torch.cat(((bias - hi_bias)[:, None], torch.cat(low_chunks)), dim=1)
+    return {"w": torch.cat((pad(hi_bias.reshape(n, 1, 1), (0, 127)),
+                            pad(low[:, None], (0, 128 - low.shape[-1])),
+                            torch.cat(high_chunks)), dim=1).reshape(-1, 128)}
