@@ -1,5 +1,5 @@
 {% macro chunk(count, mask, tag) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 {% if count == 128 %}{{ cr.loop_count }}{% else %}CR0{% endif %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% if count > 1 %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR2 LR2 {{ cr.channel_chunks }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% if count > 2 %}
@@ -8,12 +8,11 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR2 LR2 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% endfor %}
     {% else %}
-    {% if count > 3 %}INC LR8 {{ count - 3 }} ;;{% endif %}
+    {% if count > 3 and count != 128 %}INC LR8 {{ count - 3 }} ;;{% endif %}
 {{ tag }}:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR2 LR2 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; DEC LR8 1 ; BGT.S LR8 CR0 {{ tag }} ;;
     {% endif %}{% endif %}{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 {% if count > 1 %}; ADDBI LRD6 1{% endif %} ;;
-    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 {% if count > 1 %}; ADDBI LRD6 1{% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
@@ -23,19 +22,19 @@ batch:
     SET LR5 CR0 ; SET LR10 CR0 ;;
 channel:
     SET LR15 LR14 ;;
+height:
     {% if in0_d2 // 128 %}
     {% if in0_d2 // 128 <= 32 %}
     {% for tile in range(in0_d2 // 128) %}
-    SET LR2 LR15 ;;
+    SET LR2 LR15 ; ADD LR15 LR15 {{ cr.full_width_step }} ;;
     {{ chunk(128, cr.active, 'full_rows_' ~ tile) }}
-    ADD LR15 LR15 {{ cr.full_width_step }} ;;
     {% endfor %}
     {% else %}
     SET LR9 CR0 ;;
 width_full:
     SET LR2 LR15 ;;
     {{ chunk(128, cr.active, 'full_rows') }}
-    ADD LR15 LR15 {{ cr.full_width_step }} ; INC LR9 1 ; BLT.S LR9 {{ cr.full_width_count }} width_full ;;
+    ADD LR15 LR15 {{ cr.full_width_step }} ; INC LR9 1 {% if in0_d2 // 128 > 1 %}; BLT.S LR9 {{ cr.full_width_count }} width_full{% endif %} ;;
     {% endif %}
     {% endif %}
     {% if in0_d2 % 128 %}SET LR2 LR15 ;; {{ chunk(in0_d2 % 128, cr.single_tail, 'tail_rows') }}{% endif %}
@@ -46,6 +45,5 @@ width_full:
 no_wrap:
     {% endif %}
     {% if in0_d1 > 1 %}BLT.S LR13 {{ cr.channels_limit }} channel ;;{% endif %}
-    ADD LR3 LR3 {{ cr.batch_stride }} ; INC LR11 1 ;;
-    {% if in0_d0 > 1 %}BLT.S LR11 {{ cr.batches_limit }} batch ;;{% endif %}
+    ADD LR3 LR3 {{ cr.batch_stride }} ; INC LR11 1 {% if in0_d0 > 1 %}; BLT.S LR11 {{ cr.batches_limit }} batch{% endif %} ;;
     HALT ;;
