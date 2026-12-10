@@ -68,13 +68,16 @@ chunks = "ceil(k / 128)"
 coeffstep = "3 * chunks + 3"
 width = "in0_d3"
 height = "in0_d2"
-lanes = "128"
+lanes = "min(out0_d3, max(1, 128 // out0_d2)) * out0_d2"
 tail = "ds((2 * in0_d2 - 1) % 128 + 1)"
 odd_tail = "ds((in0_d2 - 1) % 128 + 1)"
 ystep = "in0_d3 * chunks"
 one = "ds(1)"
 full = "ds(128)"
 outstep = "n * ceil(out0_d2 / 128)"
+packed = "min(out0_d3, 128 // out0_d2) * out0_d2"
+packed_ds = "ds(min(out0_d3, 128 // out0_d2) * out0_d2)"
+remaining_ds = "ds((out0_d3 % min(out0_d3, 128 // out0_d2)) * out0_d2)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
@@ -83,7 +86,7 @@ range = [-2, 2]
 shape = ["n * coeffstep", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1 * out0_d0 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d1 * out0_d0 * ceil(out0_d3 / min(out0_d3, 128 // out0_d2))", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,13 +95,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-odd_tail = "CR8"
 ystep = "CR9"
 lanes = "CR10"
 coeffstep = "CR11"
 n = "CR12"
 one = "CR14"
 full = "CR15"
-outstep = "CR13"
+packed_ds = "CR8"
+remaining_ds = "CR13"
 
 [cases.default]
