@@ -82,11 +82,8 @@ def fold(module, **params):
     bias = module.op0_bias if params['s0_bias'] else module.op0_weight.new_zeros(n)
     weights = padded(torch.cat((bias.reshape(1, n), module.op0_weight.reshape(n, k).T)))
     weights = weights.reshape(k + 1, tiles, 128).transpose(0, 1)
-    # Six-bit digits fit the e2 row grid. For narrower formats use smaller digits.
-    q = params.get('qf_in0', 2)
-    bits = 6 if not isinstance(q, str) else max(2, 8 - int(q.removeprefix('e'))) if q.startswith('e') else 6
     affine = padded(torch.stack((module.op2_weight, module.op2_bias))).reshape(2, tiles, 128).transpose(0, 1)
     inv = split(torch.full((128,), 1 / params['s2_channels'], dtype=torch.float64), 6)
     stats = torch.cat((inv, torch.tensor([params['s2_eps'], 1.5, 0.5])[:, None].expand(-1, 128)))
-    return {'w': split(weights, bits, 2).reshape(-1, 128),
+    return {'w': weights.contiguous().reshape(-1, 128),
             'affine': split(affine, 6).reshape(-1, 128), 'stats': stats.contiguous()}

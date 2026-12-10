@@ -22,10 +22,7 @@ ACTIVATE.QUANTIZE {{ fn }} {{ ds }} {{ q }} {{ cr.tmp }} {{ ptr }}
 {% endfor %}
 {% endmacro %}
 {% macro tap(scalar, first=false, more=true, advance=false, packed=false) %}
-{% for p in range(2) %}
-    MULT.RC.VE LR0 {{ 'LR14' if packed and loop.last else scalar }} 0 LR0 {{ f }} {{ qi }} ; ACC.ADD{% if first and loop.first %}.FIRST{% endif %}{% if not loop.last or more %} ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1{% endif %}{% if packed and loop.last %} ; SET LR14 LR9 ; INC LR9 1{% endif %} ;;
-{% endfor %}
-{% if advance and not packed %}    INC LR9 1 ;;{% endif %}
+    MULT.RC.VE LR0 {{ 'LR14' if packed else scalar }} 0 LR0 {{ f }} {{ qi }} ; ACC.ADD{% if first %}.FIRST{% endif %}{% if more %} ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1{% endif %}{% if packed %} ; SET LR14 LR9{% endif %}{% if packed or advance %} ; INC LR9 1{% endif %} ;;
 {% endmacro %}
 {% macro lut() %}
 {% for i in range(5) %}
