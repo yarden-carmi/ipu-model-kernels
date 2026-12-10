@@ -1,61 +1,53 @@
 [kernel]
 op = "bmm"
-formats = ["e2"]
+formats = ["e3"]
 
 [params]
-b = {type="int", min=1, max=65535, default=16}
-k = {type="int", min=1, max=65535, default=48}
-m = {type="int", min=1, max=65535, default=64}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=4}
-in0_d1 = {type="int", min=1, max=65535, default=4}
-in0_d2 = {type="int", min=1, max=65535, default=64}
-in0_d3 = {type="int", min=1, max=65535, default=48}
-in1_d0 = {type="int", min=1, max=65535, default=4}
-in1_d1 = {type="int", min=1, max=65535, default=64}
-in1_d2 = {type="int", min=1, max=8388480, default=576}
-out0_d0 = {type="int", min=1, max=65535, default=4}
-out0_d1 = {type="int", min=1, max=65535, default=4}
-out0_d2 = {type="int", min=1, max=65535, default=64}
-out0_d3 = {type="int", min=1, max=65535, default=64}
+b = {type="int", min=1, max=65535, default=1}
+k = {type="int", min=1, max=65535, default=512}
+m = {type="int", min=1, max=65535, default=1}
+n = {type="int", min=1, max=65535, default=1}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=65535, default=512}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=512}
+out0_d0 = {type="int", min=1, max=65535, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=1}
 
 [derived]
-astride = "ceil(in0_d3/128)"
+astride = "ceil(in0_d1/128)"
 bstride = "ceil(in1_d1/128)"
-rhs = "base(in1)+(in1_d2-in0_d1*n)*bstride"
-headstride = "n*bstride"
-groupstride = "in1_d2*bstride"
+batchstride = "n*bstride"
 chunks = "ceil(k/128)"
+short_dot = "(1-min(1,n-1))*(1-min(1,max(chunks-4,4-chunks)))"
 widths = "ds(128)+65536*ds((k-1)%128+1)"
 outwidth = "ds((n-1)%128+1)"
 outend = "b*m*ceil(n/128)"
-heads = "in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "astride*128"]
+shape = ["in0_d0", "astride*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "bstride*128"]
+shape = ["in1_d0", "bstride*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "ceil(out0_d1/128)*128"]
 
 [abi]
 in0 = "CR2"
-rhs = "CR3"
+in1 = "CR3"
 out0 = "CR4"
-heads = "LR13"
 m = "CR6"
 n = "CR7"
 chunks = "CR8"
 astride = "CR9"
 bstride = "CR10"
-headstride = "CR11"
-groupstride = "CR12"
+batchstride = "CR11"
+short_dot = "CR12"
 widths = "CR13"
 outwidth = "CR14"
 qf_in0 = "CR15"
-qf_in1 = "LR14"
+qf_in1 = "LR13"
 qf_out0 = "CR5"
 outend = "LR15"
 
