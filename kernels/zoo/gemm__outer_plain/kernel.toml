@@ -65,17 +65,17 @@ coeffstep = "3 * ceil(k / 128) + 3"
 one = "ds(1)"
 packed = "ds(min(128, max(1, 128 // n) * ((n - 1) % 128 + 1)))"
 fullgroups = "out0_d3 // max(1, 128 // n)"
-outer = "out0_d0 * out0_d2"
+outer = "out0_d0"
 lanes = "128"
 width = "in0_d3 * ceil(in0_d2 / 128)"
 ytiles = "ceil(out0_d2 / 128)"
-xsize = "out0_d3"
+xsize = "out0_d2 * out0_d3"
 batches = "out0_d0"
 batch_stride = "in0_d1 * width"
 last_tail = "(k - 1) % 128 - 2"
 tiles = "ceil(n / 128)"
 full = "ds(128)"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
+tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
 rows = "out0_d0 * out0_d2 * out0_d3"
 pitch = "ceil(in0_d1 / 128)"
 chunks = "ceil(k / 128)"
@@ -97,7 +97,7 @@ shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 [inputs.w]
 shape = ["n * coeffstep", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
 
 
 [abi]
