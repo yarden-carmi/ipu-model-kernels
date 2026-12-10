@@ -14,7 +14,7 @@ group:
     SET LR3 {{ cr.rows_heads }}.H ;;
 head:
     SET LR4 {{ cr.rows_heads }}.L ; SET LR1 CR0 ; SET LR15 CR0 ;;
-    INC LR1 9 ;;
+    INC LR1 2 ;;
 row:
     SET LR13 LR2 ; SET LR14 {{ cr.n }} ;;
 segment:
@@ -52,7 +52,7 @@ row_done:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
     INC LR6 1 ;;
 full_skip:
-    SET LR8 {{ cr.skips }}.L ; SET LR15 CR0 ; INC LR1 9 ;;
+    SET LR8 {{ cr.skips }}.L ; SET LR15 CR0 ; INC LR1 2 ;;
 {% for i in range(7) %}
     BEQ LR8 CR0 row ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
