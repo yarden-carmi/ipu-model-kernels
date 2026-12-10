@@ -13,9 +13,9 @@ prepare:
 column:
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
     DEC LR7 1 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ;;
-row:
     LD.MULT R0 LR6 {{ cr.tmp }} ;;
-    MULT.RC.VV LR2 R0 0 LR14 {{ cr.dot }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dot }}.L ; INC LR7 1 ; INC LR6 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.m1 }} row ;;
+row:
+    MULT.RC.VV LR2 R0 0 LR14 {{ cr.dot }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dot }}.L ; LD.MULT R0 LR6 {{ cr.tmp }} ; INC LR7 1 ; INC LR6 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.m1 }} row ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     ADD LR3 LR3 {{ cr.out0_d1 }} ; ADD LR5 LR5 {{ cr.step }} ; INC LR4 1 ; BLT.S LR4 {{ cr.n1 }} column ;;
     ADD LR2 LR2 {{ cr.k }} ; INC LR0 1 ; BEQ LR0 {{ cr.b1 }} done ;;
