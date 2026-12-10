@@ -10,19 +10,6 @@
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
-    {% if wide and ow <= 128 %}
-    SET LR12 CR0 ; SET LR13 LR10 ;;
-    {% if slot %}INC LR12 {{ [slot, 255] | min }} ;;{% endif %}
-    {% if slot > 255 %}INC LR12 {{ slot - 255 }} ;;{% endif %}
-    {% if delta >= pitch %}
-    LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
-    {% elif delta >= 0 %}
-    {% if delta %}INC LR13 {{delta}} ;;{% endif %}
-    LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ;;
-    {% else %}
-    LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
-    {% endif %}
-    {% else %}
     SET LR13 LR7 ; SET LR15 CR0 ; SET LR12 CR0 ;;
     {% if slot %}INC LR12 {{ [slot, 255] | min }} ;;{% endif %}
     {% if slot > 255 %}INC LR12 {{ slot - 255 }} ;;{% endif %}
@@ -33,7 +20,6 @@
 zero_{{tag}}:
     LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
 loaded_{{tag}}:
-    {% endif %}
 {% endmacro %}
 
 {# A source row contributes one short horizontal dot per output lane.
@@ -44,8 +30,18 @@ loaded_{{tag}}:
     {% if (pitch // (2 ** bit)) % 2 %}ADD LR10 LR10 LR13 ;;{% endif %}
     {% if 2 ** (bit + 1) <= pitch %}ADD LR13 LR13 LR13 ;;{% endif %}
     {% endfor %}
+    {% if vector and pack == 1 and padding == 1 and pitch == 1 and ow == 128 %}
+    SET LR12 CR0 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
+    INC LR12 128 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR12 ;;
+    INC LR12 128 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
+    {% elif vector and pack == 1 and padding == 0 and pitch == 2 and ow == 128 %}
+    SET LR12 CR0 ; SET LR13 LR10 ;; 
+    INC LR12 128 ; LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ; INC LR13 1 ;;
+    INC LR12 128 ; LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ;;
+    {% else %}
     {% if padding or (vector and pack > 1) %}{{load_chunk(tag ~ 'prev', -1, 0)}}{% endif %}
-    {% for j in range(pitch if wide else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
+    {% for j in range(stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
+    {% endif %}
     SET LR12 CR0 ;; INC LR12 {{128 - padding}} ;;
     {% if vector %}
     {# Align the source with its destination half. The coefficients mask the other half. #}
