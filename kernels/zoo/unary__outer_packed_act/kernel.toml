@@ -51,28 +51,37 @@ min = 1
 max = 65536
 default = 25
 [derived]
-pack = "2"
-chunks = "ceil(in0_d1 * pack / 128)"
-rows = "in0_d0 * in0_d2 * ceil(in0_d3 / pack) * chunks"
-outrows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
-widthend = "in0_d3 // pack - 1"
-heightend = "in0_d0 * in0_d2 - 1"
-shift = "in0_d1"
+pack = "max(1, 128 // in0_d1)"
+in_rows = "in0_d0 * in0_d2 * ceil(in0_d3 / pack) * ceil(in0_d1 * pack / 128)"
+out_rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
 full = "ds(128)"
-half = "ds(min(128, in0_d1))"
+one = "ds(1)"
+tail = "ds(in0_d1 - (ceil(in0_d1 / 128) - 1) * 128)"
+group_end = "in0_d3 // pack - 1"
+plane_end = "in0_d0 * in0_d2 - 1"
+chunk_end = "ceil(in0_d1 / 128) - 1"
+channel_end = "min(128, in0_d1) - 2"
+pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+slot_end = "pack - 1"
+remainder_end = "in0_d3 % pack - 1"
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-half = "CR7"
-shift = "CR9"
-widthend = "CR10"
-heightend = "CR11"
+one = "CR7"
+tail = "CR9"
+group_end = "CR10"
+chunk_end = "CR11"
+plane_end = "CR12"
+channel_end = "CR13"
+pixel_end = "CR14"
+slot_end = "CR8"
+remainder_end = "CR15"
 [cases.default]
