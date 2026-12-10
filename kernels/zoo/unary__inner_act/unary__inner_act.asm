@@ -18,10 +18,9 @@
 {% endfor %}
 {% endmacro %}
     {{ load_lut(cr.lut_exp2) }}
-    MULT.VE LR0 CR0 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.one }}.L {{ cr.qf_in1 }}.L {{ cr.scalar }} LR0 ; SET LR13 CR0 ;;
-    LD.MULT R1 LR0 {{ cr.scalar }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.one }}.L {{ cr.qf_in1 }}.L {{ cr.scalar }} LR9 ; SET LR13 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     {{ load_lut(cr.lut_reciprocal) }}
-    MULT.VE LR0 {{ cr.up }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.one }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.VE LR0 {{ cr.up }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.one }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ; LD.MULT R1 LR9 {{ cr.scalar }} ;;
     LD.MULT R0 LR0 {{ cr.scalar }} ;;
 {% if out0_d0 > 1 %}
 batch:
