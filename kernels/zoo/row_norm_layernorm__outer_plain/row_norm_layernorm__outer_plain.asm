@@ -48,7 +48,45 @@
 {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 {% endmacro %}
- {% if false %}
+ {% if channels % 128 == 0 and in0_d0 == 1 and in0_d1 % 128 == 0 %}
+ {# Each scratch row holds 16 channels for eight adjacent tokens. #}
+ SET LR7 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+ transpose_tile:
+ SET LR5 LR7 ; SET LR6 CR0 ;;
+ DEC LR5 {{ in0_d1 // 128 }} ;;
+ transpose_chunk:
+ SET LR0 LR14 ; SET LR1 LR15 ; SET LR9 CR0 ;;
+ ADDB LRD0 LR8 ; SET LR4 CR0 ;;
+ transpose_pack:
+ SET LR2 LR13 ; SET LR3 LR13 ; INC LR5 {{ in0_d1 // 128 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ ADDBI LRD2 64 ;;
+ SET LR2 LR13 ;;
+ {% for i in range(16) %}
+ MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0{% if i %} ; ADDBI LRD2 1{% endif %}{% if not loop.last %} ; INC LR5 {{ in0_d1 // 128 }} ; LD.MULT R0 LR5 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR9{% endif %} ;;
+ {% endfor %}
+ INC LR9 1 ;;
+ BLT.S LR9 {{ cr.tile_groups }} transpose_pack ;;
+ ADD LR10 LR11 LR6 ;;
+ {% for token in range(8) %}
+ SET LR0 LR14 ; SET LR1 LR15 ; SET LR9 CR0 ;;
+ SET LR2 LR14 ; SET LR3 LR15{% if token %} ; ADDBI LRD0 {{ token * 16 }}{% endif %} ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ transpose_unpack_{{ token }}:
+ MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ;;
+ MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD0 8 ; ADDBI LRD2 8 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ ADDBI LRD0 -8 ; ADDBI LRD2 8 ; BLT.S LR9 {{ cr.tile_groups }} transpose_unpack_{{ token }} ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR10 ;;
+ {% if not loop.last %}INC LR10 {{ channels // 128 }} ;;{% endif %}
+ {% endfor %}
+ SET LR4 CR0 ; INC LR6 1 ;;
+ INC LR4 {{ channels // 128 }} ;;
+ BLT.S LR6 LR4 transpose_chunk ;;
+ SET LR4 CR0 ; INC LR8 8 ; INC LR11 {{ channels // 16 }} ;;
+ INC LR4 128 ;;
+ BLT.S LR8 LR4 transpose_tile_next ;;
+ SET LR8 CR0 ; INC LR7 1 ;;
+ transpose_tile_next:
+ BLT.S LR11 LR12 transpose_tile ;;
+ {% elif false %}
  {% set phased = rows % 8 == 4 %}
  {# Transpose four adjacent view rows together. The input stride is a
     multiple of four, so all four lanes always share a memory row. #}
