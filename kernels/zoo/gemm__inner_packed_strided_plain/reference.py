@@ -49,41 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    tiles = (n + 127) // 128
-
-    def split(rows, digit_bits, count=3):
-        rows = rows.double()
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        bits = count * digit_bits
-        mask = (1 << digit_bits) - 1
-        digits = torch.ldexp(rows.abs(), bits - exp).round().long().clamp(max=(1 << bits) - 1)
-        return torch.stack([
-            torch.ldexp(((digits >> shift) & mask) * rows.sign(), exp + shift - bits)
-            for shift in range(bits - digit_bits, -1, -digit_bits)
-        ], dim=-2).float()
-
-    def padded(x):
-        return torch.nn.functional.pad(x, (0, tiles * 128 - n))
-
-    bias = module.op0_bias if params['s0_bias'] else module.op0_weight.new_zeros(n)
-    weights = padded(torch.cat((bias.reshape(1, n), module.op0_weight.reshape(n, k).T)))
-    weights = weights.reshape(k + 1, tiles, 128).transpose(0, 1)
-    affine = padded(torch.stack((module.op2_weight, module.op2_bias))).reshape(2, tiles, 128).transpose(0, 1)
-    inv = split(torch.full((128,), 1 / params['s2_channels'], dtype=torch.float64), 6)
-    stats = torch.cat((inv, torch.tensor([params['s2_eps'], 1.5, 0.5])[:, None].expand(-1, 128)))
-    return {'w': weights.contiguous().reshape(-1, 128),
-            'affine': split(affine, 6).reshape(-1, 128), 'stats': stats.contiguous()}
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    block = 64 if int(params['in0_d2']) % 2 and int(params['in0_d3']) == 64 else 128
+    rows = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
+    if block == 64:
+        rows = torch.nn.functional.pad(rows, (0, 64))
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    bits = 18
+    digits = torch.ldexp(rows.abs(), bits - exp).round().long().clamp(max=(1 << bits) - 1)
+    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - bits)
+              for shift in (12, 6, 0)]
+    packed = torch.stack(planes, dim=-2).reshape(n, -1, 128)
+    packed = torch.cat((bias[:, None, None].expand(-1, 1, 128), packed), dim=1)
+    return {"w": packed.reshape(-1, 128).float()}
