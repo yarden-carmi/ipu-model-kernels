@@ -1,6 +1,10 @@
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    DEC LR0 1 ; SET LR8 CR0 ; SET LR11 CR0 ;;
-    INC LR11 {{ ([in0_d2, 128 // in0_d3] | min) * in0_d3 if in0_d3 <= 128 else 128 }} ;;
+    DEC LR0 1 ; SET LR8 CR0 ; SET LR12 LR10 ;;
+    SET LR11 CR0 ; SET LR13 CR0 ;;
+    INC LR11 {{ 128 if in0_d3 > 128 else in0_d3 * (128 // in0_d3) }} ;;
+{% if in0_d3 > 128 %}
+    SET LR14 {{ cr.in0_d3 }} ;;
+{% endif %}
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
 {% endfor %}
@@ -97,13 +101,24 @@ tap:
 last:
     ACTIVATE.QUANTIZE {{ 'identity' if act_out0 in ['hardswish', 'silu'] else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; DEC LR15 1 ; INC LR8 1 ;;
-    BEQ LR15 CR0 done ;;
-{% if in0_d2 * in0_d3 == 1 %}
-    SET LR8 CR0 ; ADD LR2 LR2 {{ cr.pitch }} ;;
-{% else %}
+    DEC LR12 1 ; BEQ LR15 CR0 done ;;
+    BEQ LR12 CR0 next_batch ;;
+{% if in0_d3 > 128 %}
+    DEC LR14 1 ; BEQ LR14 CR0 next_scanline ;;
+{% endif %}
     BLT.S LR8 LR11 pixel ;;
     SET LR8 CR0 ; INC LR2 1 ;;
+    B pixel ;;
+{% if in0_d3 > 128 %}
+next_scanline:
+    SET LR14 {{ cr.in0_d3 }} ; SET LR8 CR0 ; INC LR2 1 ; B pixel ;;
 {% endif %}
-    BNE LR15 CR0 pixel ;;
+next_batch:
+    # Input rows are channel-major: the next batch starts one plane pitch later.
+    ADD LR13 LR13 {{ cr.pitch }} ; SET LR8 CR0 ; SET LR12 LR10 ;;
+{% if in0_d3 > 128 %}
+    SET LR14 {{ cr.in0_d3 }} ;;
+{% endif %}
+    SET LR2 LR13 ; B pixel ;;
 done:
     HALT ;;
