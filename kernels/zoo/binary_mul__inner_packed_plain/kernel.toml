@@ -24,7 +24,7 @@ type = "int"
 default = 56
 
 [derived]
-pack = "128 // in0_d3"
+pack = "min(2, 128 // in0_d3)"
 plane = "ceil(in0_d2 / pack)"
 pixels = "in0_d2 * in0_d3"
 width = "in0_d3 * min(pack, in0_d2)"
