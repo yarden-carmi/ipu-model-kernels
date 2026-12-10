@@ -1,0 +1,78 @@
+[kernel]
+op = "forward_record_stream_primitive__distance_key_byte_min"
+formats = ["e2"]
+
+[params.s0_numel]
+type = "int"
+default = 64
+min = 1
+[params.s1_numel]
+type = "int"
+default = 512
+min = 1
+[params.in0_d0]
+type = "int"
+default = 1
+min = 1
+[params.in0_d1]
+type = "int"
+default = 64
+min = 1
+[params.in1_d0]
+type = "int"
+default = 1
+min = 1
+[params.in1_d1]
+type = "int"
+default = 64
+min = 1
+[params.in1_d2]
+type = "int"
+default = 512
+min = 1
+[params.out0_d0]
+type = "int"
+default = 1
+min = 1
+[params.out0_d1]
+type = "int"
+default = 512
+min = 1
+
+[inputs.in0]
+shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+[outputs.out0]
+shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
+
+[inputs.control]
+shape = [3, 128]
+
+[scratch.work]
+shape = ["s0_numel + 3", 128]
+
+[derived]
+rows = "ceil(out0_d1 / 128)"
+stride = "ceil(in1_d2 / 128)"
+rows_and_predicate = "halves(rows, 274)"
+ds_full_tail = "halves(ds(128), ds(out0_d1 - (rows - 1) * 128))"
+ds_scores_one = "halves(ds(s0_numel), ds(1))"
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+qf_in1 = "CR5"
+qf_out0 = "CR6"
+ds_full_tail = "CR7"
+rows_and_predicate = "CR8"
+qf_in0 = "CR9"
+ds_scores_one = "CR10"
+control = "CR11"
+work = "CR12"
+qf_control = "CR13"
+stride = "CR14"
+s0_numel = "CR15"
+
+[cases.default]
