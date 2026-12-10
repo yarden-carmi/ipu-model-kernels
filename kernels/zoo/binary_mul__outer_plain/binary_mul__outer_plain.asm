@@ -1,65 +1,55 @@
-{% set fullds = cr.ds_full ~ '.L' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set odd = (in0_d2 % 2 == 1) %}
-{% macro group(tag, ds, mask, desthi) %}
-    SET LR4 CR0 ; SET LR8 CR0 ; SET LR9 {{ desthi }} ;;
-    SET LR1 LR10 ;;
-    DEC LR1 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR12 ; INC LR1 1 ;;
-    MULT.RC.VV LR12 R0 0 LR12 {{ fullds }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 {{ mask }} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR5 ; INC LR4 1 ;;
-{% if in0_d3 <= 2 %}    BGE.S LR4 {{ cr.t_bound }} tdone_{{ tag }} ;;
-{% endif %}pair_{{ tag }}:
-    MULT.RC.VV LR5 R0 0 LR12 {{ fullds }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 {{ mask }} ; ADDBI LRD8 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR12 ; INC LR4 1 ;;
-    MULT.RC.VV LR12 R0 0 LR12 {{ fullds }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 {{ mask }} ; ADDBI LRD8 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR5 ; INC LR4 1 ; BLT.S LR4 LR15 pair_{{ tag }} ;;
-{% if in0_d3 % 2 == 0 %}    MULT.RC.VV LR5 R0 0 LR12 {{ fullds }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 {{ mask }} ; ADDBI LRD8 1 ; INC LR4 1 ;;
-{% endif %}tdone_{{ tag }}:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; DEC LR2 1 ;;
-    SET LR3 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
-    SET LR11 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ;; DEC LR5 1 ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ fullds }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE exp2 {{ fullds }} {{ qi }} {{ cr.buf }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.buf }} ;;
-    MULT.VE LR0 {{ cr.fp_top }} 0 LR0 {{ fullds }} {{ qi }} ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 {{ cr.fp_base }} 0 LR0 {{ fullds }} {{ qi }} ; ACC.SUB ;;
-    ACTIVATE.QUANTIZE identity {{ fullds }} {{ qi }} {{ cr.buf }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.buf }} ;;
-    SET LR5 CR0 ;; INC LR5 128 ;;
-    SET LR15 {{ cr.t_bound }} ;; DEC LR15 1 ;;
-    SET LR14 CR0 ;; INC LR14 1 ;;
-{% for i in range(24) %}    ADD LR14 LR14 LR14 ;;
-{% endfor %}    SET LR13 {{ cr.t_bound }} ;;
-{% for i in range(24) %}    ADD LR13 LR13 LR13 ;;
-{% endfor %}    ADD LR13 LR13 LR14 ;;
-plane_loop:
-    SET LR11 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-{% if in0_d3 <= 64 %}
-    SET LR7 LR14 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    SET LR7 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
+{% if in0_d2 % 2 == 0 and in0_d3 >= 2 and in0_d3 <= 64 %}
+    DEC LR6 1 ;;
 {% endif %}
-{% if in0_d3 <= 64 %}
-q_loop:
-    {{ group('q', cr.ds_pair ~ '.L', 6, 'LR13') }}
-    INC LR11 1 ; ADDBI LRD6 2 ; BLT.S LR11 {{ cr.q_bound }} q_loop ;;
-{% if odd %}
-    {{ group('tail', cr.ds_pair ~ '.H', 6, 'LR13') }}
-{% endif %}
+    SET LR15 CR0 ;;
+    INC LR15 128 ;;
+block:
+    LD.MULT R0 LR8 {{ cr.in1 }} ; SET LR11 CR0 ;;
+channel:
+    SET LR5 LR8 ; SET LR9 CR0 ;;
+    SUB LR5 LR5 {{ cr.blocks }} ;;
+group:
+{% if in0_d2 % 2 == 0 and in0_d3 >= 2 and in0_d3 <= 64 %}
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
+    SET LR12 {{ cr.group_pixels }} ; INC LR9 1 ;;
+    DEC LR12 2 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; INC LR10 1 ;;
+pixel_even:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; ADDBI LRD2 1 ; INC LR10 1 ; BLT.S LR10 LR12 pixel_even ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; BLT.S LR9 {{ cr.groups }} group ;;
+    ADDBI LRD0 1 ; INC LR7 1 ;;
+    INC LR11 1 ; BEQ LR7 {{ cr.channels }} end ;;
+    BLT.S LR11 LR15 channel ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; INC LR8 1 ; BEQ CR0 CR0 block ;;
 {% else %}
-q_loop:
-    {{ group('q0', cr.ds_pair ~ '.L', 7, 'CR0') }}
-    ADDBI LRD6 1 ;;
-    {{ group('q1', cr.ds_pair ~ '.L', 7, 'CR0') }}
-    INC LR11 1 ; ADDBI LRD6 1 ; BLT.S LR11 {{ cr.q_bound }} q_loop ;;
-{% if odd %}
-    {{ group('tail', cr.ds_pair ~ '.L', 7, 'CR0') }}
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
+    SET LR12 {{ cr.group_pixels }} ;;
+    INC LR9 1 ;;
+    BLT.S LR9 {{ cr.groups }} pixel_setup ;;
+    SET LR12 {{ cr.last_pixels }} ; SET LR13 {{ cr.last_ds }} ;;
+pixel_setup:
+    DEC LR12 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; DEC LR12 1 ; BEQ LR12 CR0 single ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; INC LR10 1 ; BEQ LR12 CR0 last_pixel ;;
+pixel:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR14 ; ADD LR5 LR5 {{ cr.blocks }} ; ADDBI LRD2 1 ; INC LR10 1 ; BLT.S LR10 LR12 pixel ;;
+last_pixel:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ;;
+    BEQ LR9 {{ cr.groups }} last_store ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; BEQ CR0 CR0 group ;;
+single:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ;;
+    BEQ LR9 {{ cr.groups }} last_store ;;
+last_store:
+    ACTIVATE.QUANTIZE identity {{ cr.last_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ; ADDBI LRD0 1 ; INC LR7 1 ;;
+    INC LR11 1 ; BEQ LR7 {{ cr.channels }} end ;;
+    BLT.S LR11 LR15 channel ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; INC LR8 1 ; BEQ CR0 CR0 block ;;
 {% endif %}
-{% endif %}
-    ADD LR10 LR10 {{ cr.plane_rows }} ; INC LR3 1 ; BLT.S LR3 {{ cr.planes_m1 }} plane_loop ;;
+end:
     HALT ;;

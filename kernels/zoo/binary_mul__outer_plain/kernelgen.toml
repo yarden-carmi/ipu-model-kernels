@@ -1,15 +1,16 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Handed layouts from TASK.md: in0 lanes=d2, rows=[0,1,3] (padded to 128); out0 lanes=d3, rows=[0,1,2], pack=2 (both packed d2 items are rows of one (N,C) plane, so no channel mixing). One MULT.RC.VV per input row with ACC.RESHAPE (mask 6 for d3<=64) moves lanes 2q,2q+1 (the packed d2 pair) to dest lanes t and t+d3 in a single word, dest/source byte lists offset by templates built once (d3<<24 in the top byte, 1<<24 for the second slot). Rows alternate between cyclic slots 0 and 128 (pair-unrolled loop) so each MULT word also loads the next row into the other slot: one word per row. For d3>64 the two pack slots are separate memory rows, moved one lane per word (mask 7) and stored separately. Domain: d2 (lane dim) and d3 (row dim) <=128, as in the starting kernel."
-
 [layout.in0]
-lanes = 2
-rows = [0, 1, 3]
-
+lanes = 1
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
-
+[layout.in1]
+lanes = 1
+rows = [0, 2, 3]
+[view.in1]
+kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
