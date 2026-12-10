@@ -1,7 +1,6 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "All tensors lanes=2 (last dim on lanes), rows=[0,1]: sequential row pointer, 2 words per row with one-ahead prefetch. Deviates from handed in0 pack16 and out0 lanes=1 transposed layouts because sequential lanes=2 storage is the speed-of-light arrangement (3072 cycles at call 0) and keeps each row within one last-dimension item; in0 pack16 is a row permutation of the same rows."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
@@ -13,8 +12,5 @@ rows = [0, 1]
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
-[prefer.in0]
 lanes = 2
 rows = [0, 1]
