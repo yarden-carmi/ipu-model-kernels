@@ -1,12 +1,11 @@
 [kernel]
 op = "relayout"
 formats = ["e1", "e2"]
-
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 3072000
+default = 7840
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,12 +15,17 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 40
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 2048
+default = 14
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 14
 [params.out0_d0]
 type = "int"
 min = 1
@@ -31,67 +35,46 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 40
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 2048
-
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 14
 [derived]
-rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
-last_row = "in0_d0 * in0_d2 * ceil(in0_d1 / 128) - 1"
-penultimate = "in0_d0 * in0_d2 * ceil(in0_d1 / 128) - 2"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-last_chunk = "ceil(in0_d1 / 128) - 2"
-outer_rows = "in0_d0 * in0_d2 - 1"
-outrows = "out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)"
-half = "ds(64)"
-last_half = "ds((in0_d1 - 1) % 64 + 1)"
-widths = "in0_d2"
-chunks = "ceil(in0_d1 / 128)"
-full_chunks = "in0_d1 // 128"
+channel_chunks = "ceil(in0_d1 / 128)"
+src_rows = "in0_d0 * in0_d2 * in0_d3 * channel_chunks"
+dst_rows = "out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)"
+row_step = "in0_d3 * channel_chunks"
 active = "ds(128)"
-channel_chunks = "ceil(in0_d2 / 128)"
-single_tail = "ds((in0_d0 * ((in0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
-batch_stride = "in0_d1 * ceil(in0_d2 / 128)"
-channels_limit = "in0_d1"
-batches_limit = "in0_d0"
-full_width_step = "in0_d1 * ceil(in0_d2 / 128)"
-full_width_count = "in0_d2 // 128"
-width_loop_end = "in0_d2"
+width_tail = "ds(in0_d3)"
+width = "in0_d3 - 1"
+height = "in0_d2 - 1"
+channels = "in0_d1"
+batches = "in0_d0 - 1"
 full = "128"
-groups = "ceil(in0_d1 / 64)"
-last_count = "(in0_d1 - 1) % 64 + 1"
-pack_count = "64"
-tail_full = "(in0_d0 * ((in0_d1 - 1) % 64 + 1)) % 128"
-regular_tail = "ds((in0_d0 * 64 - 1) % 128 + 1)"
-zero = "in0_d2 // 128"
-src_stride = "ceil(in0_d1 / 128)"
-width_limit = "in0_d2"
-batch_skip = "in0_d1 * ceil(in0_d2 / 128) - in0_d2 // 128"
-out_skip = "in0_d2 * ceil(in0_d1 / 128)"
-block_count = "15"
-tail_count = "11"
-tail_groups = "((in0_d2 % 128) - 2) // 8"
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["src_rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["dst_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 active = "CR6"
-src_stride = "CR8"
-batches_limit = "CR13"
-full = "CR15"
-out_skip = "CR11"
-half = "CR14"
-last_half = "CR7"
-widths = "CR10"
-chunks = "CR12"
-full_chunks = "CR9"
+width_tail = "CR7"
+width = "CR8"
+height = "CR9"
+channels = "CR10"
+batches = "CR11"
+channel_chunks = "CR12"
+row_step = "CR13"
+full = "CR14"
 [cases.default]
