@@ -61,7 +61,7 @@ transpose_dst = "1614815232"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 + 15) // 16) * ((16 * in0_d2 + 127) // 128)", 128]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["2 * K", 128]
 [inputs.beta]
