@@ -7,8 +7,9 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
+pack = "max(1, 128 // d2)"
 [lut.out0]
 range_mode = 2
 range_exp = "2 + min(1, max(0, 3 - ceil(n / 32)))"
