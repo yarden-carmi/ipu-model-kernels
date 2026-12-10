@@ -27,11 +27,11 @@ chunk:
     LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR11 {{ cr.rhs }} ;;
     BEQ LR12 CR1 last_chunk ;;
-    DEC LR12 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.L ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ;;
+    INC LR10 1 ; INC LR11 1 ; DEC LR12 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.L ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
 more:
-    LD.MULT R0 LR11 {{ cr.rhs }} ; INC LR11 1 ; BEQ LR12 CR1 last_more ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.widths }}.L ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ; DEC LR12 1 ; B more ;;
+    LD.MULT R0 LR11 {{ cr.rhs }} ; INC LR10 1 ; BEQ LR12 CR1 last_more ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.widths }}.L ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR11 1 ; DEC LR12 1 ; B more ;;
 last_chunk:
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.widths }}.H ; B next_column ;;
 last_more:
