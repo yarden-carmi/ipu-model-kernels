@@ -9,7 +9,7 @@
 {% set full = cr.ds_dot ~ '.H' %}
 {% set one = cr.ds_dot ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set ns = 4096 if cin == groups == cout else 16 %}
+{% set ns = (4096 if in0_d3 <= 7 else 2048) if cin == groups == cout else 16 %}
 {% macro shift(r,n) %}
 {% for a in range(0,n|abs,255) %}
     {{ 'INC' if n>0 else 'DEC' }} {{r}} {{[255,(n|abs)-a]|min}} ;;
