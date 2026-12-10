@@ -53,7 +53,7 @@ max = 4096
 default = 28
 [params.in0_d3]
 type = "int"
-min = 16
+min = 9
 max = 256
 default = 28
 [params.out0_d0]
@@ -77,20 +77,21 @@ min = 1
 max = 4096
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 
 [derived]
-segments = "ceil(in0_d1 / 128)"
+segments = "ceil(in0_d2 / 128)"
 full = "ds(128)"
-tail = "ds(1 + (4 * out0_d3 - 1) % 128)"
+tail = "ds(1 + (out0_d3 - 1) % 128)"
 one = "ds(1)"
-last_y = "out0_d2"
-input_plane = "in0_d2 * in0_d3 * segments"
-batch_step = "in0_d3 * segments"
-limit = "128"
+last_y = "out0_d2 - 1"
+last_batch = "in0_d0 - 1"
+last_channel = "channels - 1"
+input_plane = "in0_d3 * segments"
+batch_step = "in0_d1 * input_plane"
 
 [abi]
 in0 = "CR2"
@@ -99,10 +100,10 @@ one = "CR4"
 full = "CR5"
 h = "CR6"
 w = "CR7"
-in0_d0 = "CR8"
+last_batch = "CR8"
 last_y = "CR9"
-limit = "CR10"
-channels = "CR11"
+batch_step = "CR10"
+last_channel = "CR11"
 tail = "CR12"
 input_plane = "CR13"
 qf_in0 = "CR14"
