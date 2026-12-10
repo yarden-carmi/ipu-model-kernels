@@ -1,7 +1,7 @@
 chain = ["row_softmax"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Input and output use uncompressed rows with dimension 3 along lanes."
+notes = "Input rows are normalized before transposing to the consumer layout."
 
 [layout.in0]
 lanes = 3
@@ -9,5 +9,5 @@ rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [1, 0, 3]
