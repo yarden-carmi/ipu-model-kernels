@@ -24,24 +24,25 @@ type = "int"
 default = 56
 
 [derived]
-pack = "min(2, 128 // in0_d3) - (in0_d2 % 2) * (min(2, 128 // in0_d3) - 1)"
-plane = "in0_d2 // pack"
+pack = "128 // in0_d3"
+plane = "ceil(in0_d2 / pack)"
 pixels = "in0_d2 * in0_d3"
-width = "in0_d3 * pack"
+width = "in0_d3 * min(pack, in0_d2)"
 tiles = "pixels // 8"
 full = "halves(ds(64), 56)"
 tile_path = "(inner // 16) * (16 // inner) * (1 - min(1, width % 8))"
-tile_last = "tiles - 1"
+tile_last = "max(0, (in0_d2 % pack) * in0_d3 - 2)"
 step = "ceil(inner / 128)"
 width_pair = "halves(width, width - 2)"
 last_channel = "inner - 1"
-last_row = "pixels - width"
+last_row = "max(0, in0_d2 // pack - 1)"
 lo = "50462976"
 hi = "117835012"
 dlo = "403703808"
 sign_bit = "256"
 dhi = "32 + 40 * 256 + 48 * 65536 + 56 * 16777216"
 valid = "ds(in0_d3 * pack)"
+tail = "ds((in0_d2 % pack) * in0_d3)"
 
 [inputs.in0]
 shape = ["pixels * ceil(inner / 128)", 128]
@@ -51,9 +52,6 @@ shape = ["(inner + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["inner * plane", 128]
-
-[scratch.tile]
-shape = ["max(1, tiles * tile_path)", 128]
 
 [abi]
 in0 = "CR2"
@@ -65,7 +63,7 @@ qf_out0 = "CR7"
 last_channel = "CR8"
 tile_last = "CR9"
 last_row = "CR10"
-tile = "CR11"
+tail = "CR11"
 step = "CR12"
 full = "CR13"
 width_pair = "CR14"
