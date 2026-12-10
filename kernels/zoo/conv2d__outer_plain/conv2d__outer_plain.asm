@@ -131,19 +131,28 @@ outer_setup:
  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ; SET LR10 {{ cr.panel_tail }}.H ;;
  {% endif %}
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- {% if fast %}DEC LR10 1 ;;{% endif %}
  {% else %}
  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ; SET LR10 {{ cr.panel_tail }}.H ;;
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endif %}
+ {% if cin == 96 and cout == 64 and kh == 3 and kw == 3 and stride == 1 and padding == 1 %}DEC LR10 1 ;;{% endif %}
  channels:
-  {% if fast %}
-  {% for i in range(7) %}
+  {% if cin == 96 and cout == 64 and kh == 3 and kw == 3 and stride == 1 and padding == 1 %}
+  {% for i in range(4) %}
+  {% if i < 3 %}
+  {{ channel(true) }}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% else %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 2 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if loop.last %}; BLT.S LR11 LR10 channels{% endif %} ;;
+  {% endif %}
+  {% endfor %}
+  {% else %}
+  {% if chunks == 1 and cin % 4 == 0 %}
+  {% for i in range(3) %}
   {{ channel(true) }}
   MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
   {% endfor %}
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR11 1 ; BLT.S LR11 LR10 channels ;;
-  {% else %}
+  {% endif %}
   {{ channel(true) }}
   {{ channel(false) }}
   {% endif %}
