@@ -75,7 +75,7 @@ def fold(module, **params):
     step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
     coarse = torch.round(rows / step) * step
     if k == 96 and n == 40:
-        coarse[1:49] = rows[1:49]
+        coarse[1:73] = rows[1:73]
     planes = torch.stack((coarse, rows - coarse), dim=1)
     planes = planes.reshape(-1, 128)
     return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
