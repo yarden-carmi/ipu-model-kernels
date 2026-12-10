@@ -1,6 +1,6 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.numel]
 type = "int"
@@ -43,11 +43,11 @@ rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
 outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 active = "ds(128)"
 tail = "ds((in0_d2 - 1) % 128 + 1)"
-source_step = "in0_d0 * ceil(in0_d2 / 128)"
+source_step = "in0_d1 * ceil(in0_d2 / 128)"
 batch_step = "ceil(in0_d2 / 128)"
 chunks = "ceil(in0_d2 / 128) - 1"
-height = "in0_d1 - 1"
-batches = "in0_d0 - 1"
+height = "in0_d0 - 1"
+batches = "in0_d1 - 1"
 lanes = "128"
 
 [inputs.in0]
