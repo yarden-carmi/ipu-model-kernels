@@ -2,7 +2,7 @@
 {% set ic = (cin+127)//128 %}
 {% set oc = (cout+127)//128 %}
 {% set ow = (w+2*padding-kw)//stride+1 %}
-{% set oh = out0_d2 %}
+{% set oh = h %}
 {% set ds = cr.ds128 ~ '.L' %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% macro shift(r,n,tag) %}
@@ -52,7 +52,6 @@
  {% if dw %}SET LR5 LR2 ;;{% endif %}
  pixel:
  SET LR13 LR3 ; SET LR9 LR7 ; SET LR4 LR5 ;;
- {% if padding %}DEC LR9 {{ padding }} ;;{% endif %}
  LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ;;
  {% set bias = 'MULT.RC.VE LR0 CR1 0 LR0 ' ~ ds ~ ' ' ~ q %}
  {{ digit(bias,true) }}
@@ -60,7 +59,7 @@
  {{ digit(bias,false,true) }}
  INC LR13 1 ;;
  {% if padding %}
- {{ shift('LR4',-padding*(w+1)*ic,'pad') }}
+ {{ shift('LR4',-padding*ic,'pad') }}
  {% endif %}
  SET LR11 LR9 ;;
  INC LR11 {{ kh }} ;;
