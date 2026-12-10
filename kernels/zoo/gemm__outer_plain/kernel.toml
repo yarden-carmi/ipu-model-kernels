@@ -1,123 +1,139 @@
 [kernel]
-op = "gemm"
-formats = ["e1", "e2"]
+op = "gemm__binary_add_none__row_norm_layernorm"
+formats = ["e2"]
 
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 768
+[params.s0_m]
 type = "int"
 min = 1
-max = 65536
-default = 384
-[params.m]
+max = 2048
+default = 128
+[params.s0_n]
+type = "int"
+min = 128
+max = 1024
+multiple_of = 128
+default = 768
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s1_inner]
+type = "int"
+default = 0
+[params.s1_numel]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.n]
+default = 98304
+[params.s2_channels]
+type = "int"
+min = 128
+max = 1024
+multiple_of = 128
+default = 768
+[params.s2_rows]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 2048
+default = 128
+[params.s2_kind]
+type = "str"
+choices = ["layernorm"]
+default = "layernorm"
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 6
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.in0_d3]
+default = 768
+[params.in1_d0]
 type = "int"
 min = 1
-max = 65536
-default = 64
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 128
+[params.in1_d2]
+type = "int"
+min = 1
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+default = 768
 [derived]
-coeffstep = "3 * ceil(k / 128) + 3"
-one = "ds(1)"
-packed = "ds(min(128, max(1, 128 // n) * ((n - 1) % 128 + 1)))"
-fullgroups = "out0_d3 // max(1, 128 // n)"
-outer = "out0_d0 * out0_d2"
-lanes = "128"
-width = "in0_d3 * ceil(in0_d2 / 128)"
-ytiles = "ceil(out0_d2 / 128)"
-xsize = "out0_d3"
-batches = "out0_d0"
-batch_stride = "in0_d1 * width"
-last_tail = "(k - 1) % 128 - 2"
-tiles = "ceil(n / 128)"
+tiles = "ceil(s0_m / 128)"
+blocks = "s0_n // 128"
 full = "ds(128)"
-tail = "ds(min(128, ((out0_d3 - 1) % max(1, 128 // n) + 1) * n))"
-rows = "out0_d0 * out0_d2 * out0_d3"
-pitch = "ceil(in0_d1 / 128)"
-chunks = "ceil(k / 128)"
-c128 = "127"
-rem = "max(0, k % 128 - 1)"
-slot = "128"
-minusone = "-1"
-tail_width = "(n - 1) % 128 + 1"
-paired = "min(1, 64 // n)"
-packed_tail = "min(1, (n - 1) // 128) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64))) * (1 - k % 2)"
-weight_rows = "tiles * (k + 1) * 2 + 1"
-bias_scale_row = "n * (2 + 2 * ceil(k / 128))"
-pair_groups = "(k - 1) // 2"
-narrow_dot = "min(1, tiles - 1) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - min(k, 64)))) * (1 - min(1, max(0, k - 128))) * (1 - min(1, max(0, tiles - 32)))"
-direct_rows = "tiles * (k + 1) + 1 - narrow_dot * (k + 1 - n % 128)"
+k_end = "s0_k * tiles"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.w]
-shape = ["n * coeffstep", 128]
+shape = ["s0_n * (s0_k // 128)", 128]
+[inputs.affine]
+shape = ["6 * blocks + 4", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.partial]
+shape = ["2 * tiles * s0_n", 128]
+[scratch.tmp]
+shape = ["2 * blocks + 12", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / max(1, 128 // out0_d1)) * ceil(out0_d1 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-n = "CR7"
-full = "CR8"
-tail = "CR9"
-coeffstep = "CR10"
-chunks = "CR11"
-one = "CR12"
-packed = "CR13"
-fullgroups = "CR14"
-outer = "CR15"
-lanes = "LR14"
-
-[golden]
-tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
+in1 = "CR3"
+w = "CR4"
+affine = "CR5"
+partial = "CR6"
+tmp = "CR7"
+out0 = "CR8"
+full = "CR9"
+qf_in0 = "CR10"
+qf_in1 = "CR11"
+qf_out0 = "CR12"
+qf_affine = "CR13"
+k_end = "CR14"
+s0_m = "CR15"
+lut_rsqrt = "LR14"
 
 [cases.default]
