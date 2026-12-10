@@ -1,14 +1,17 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "In0 exactly as handed: lanes=3, rows=[0,1,2], pack=max(1,128//d3). Out0 exactly as handed: lanes=3, rows=[1,0,2], unpacked and padded to 128 lanes. Each packed input row is loaded once into R_CYCLIC and consumed item-by-item: MULT.RC.VE with rc_idx shifted by item*d3 brings that item to lanes 0..d3-1, the matching operand row (fold lays the constant out in output order, one row per output row) is added by MULT.VE, and the store's ds(d3) writes only that item's lanes, zeroing the rest. Plane loops run in output order (d1 outer, d0 inner) and step the input pointer by the in-order plane offsets, so d0/d1 orders differ correctly. d3>=16 keeps pack<=8 items unrolled; d3>128 chunks are unrolled (<=16 chunks for d3<=2048); a partial last pack group (d2 % pack) is processed with only its valid items."
-
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
-pack = 2
+lanes = 2
+rows = [0, 1]
+pack = 16
 [view.in0]
 kind = "whole"
+[layout.in1]
+lanes = 2
+rows = [0, 1]
+[view.in1]
+kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 1
+rows = [0, 2]
