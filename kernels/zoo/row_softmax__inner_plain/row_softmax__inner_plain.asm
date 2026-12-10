@@ -277,8 +277,7 @@ direct_exp:
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
     MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR6 ;;
-    INC LR6 1 ; DEC LR14 1 ;;
-    BNE LR14 CR0 direct_exp ;;
+    INC LR6 1 ; DEC LR14 1 ; BLT.S CR1 LR14 direct_exp ;;
 {% elif n % 128 == 0 %}
 {% if n == 256 or n == 512 %}
 {% for i in range(n // 128) %}
@@ -355,7 +354,7 @@ sum_tail:
 {% elif n == 256 %}
 {{ normalize(full) }}
 {{ normalize(tail, true) }}
-{% elif chunks <= 12 %}
+{% elif chunks <= 15 %}
 {% for i in range(chunks) %}
 {{ normalize(tail if loop.last else full, not loop.first) }}
 {% endfor %}
