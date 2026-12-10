@@ -20,6 +20,12 @@ skip_{{index}}_{{interior}}:
 channel:
     SET LR2 CR0 ;;
 column:
+{% if padding %}
+    SET LR10 CR0 ; BEQ LR2 CR0 column_edge ;;
+    BGE.S LR2 {{ cr.xlast }} column_edge ;;
+    SET LR10 CR1 ;;
+column_edge:
+{% endif %}
     SET LR3 CR0 ; SET LR5 LR2 ;;
 row:
     LD.MULT R0 LR9 {{ cr.weights }} ; SET LR7 LR9 ;;
@@ -29,8 +35,7 @@ row:
 {% if padding %}
     BEQ LR3 CR0 edge ;;
     BGE.S LR3 {{ cr.ylast }} edge ;;
-    BEQ LR2 CR0 edge ;;
-    BGE.S LR2 {{ cr.xlast }} edge ; SET LR6 LR5 ; SET LR7 LR9 ;;
+    BEQ LR10 CR0 edge ; SET LR6 LR5 ; SET LR7 LR9 ;;
     DEC LR6 {{ in0_d3 + 1 }} ; INC LR7 2 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
 {% else %}
     SET LR6 LR5 ; SET LR7 LR9 ;;
@@ -48,6 +53,9 @@ edge:
     SET LR8 LR3 ;;
 taps_done:
 {% endif %}
+{% if out0_d2 <= 128 and padding == 1 %}
+    INC LR3 1 ; ADD LR5 LR5 {{ cr.width }} ; BLT.S LR3 {{ cr.ylast }} row ;;
+{% else %}
     INC LR3 1 ; ADD LR5 LR5 {{ cr.width }} ;;
     BEQ LR3 {{ cr.osize }}.L store_last ;;
     SET LR8 LR3 ;;
@@ -56,6 +64,7 @@ taps_done:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; B row ;;
 store_last:
+{% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; INC LR2 1 ;;
     BLT.S LR2 {{ cr.osize }}.H column ;;
