@@ -52,12 +52,13 @@
     SET LR14 LR15 ;;
     SET LR15 CR0 ;;
     INC LR15 121 ;;
+    DEC LR15 8 ;;
 {{ name }}_top:
     BLT.S LR14 LR15 {{ name }}_norm ;;
     B {{ name }}_tailsetup ;;
 {{ name }}_norm:
     MULT.RC.VE LR2 LR1 0 LR0 {{ dsfull }} {{ qfi }} ; ACC.RESHAPE LRD8 LRD10 0 ;;
-    ADDBI LRD8 8 ; ADDBI LRD10 8 ; INC LR14 8 ; B {{ name }}_top ;;
+    ADDBI LRD8 8 ; ADDBI LRD10 8 ; INC LR14 8 ; BLT.S LR14 LR15 {{ name }}_norm ;;
 {{ name }}_tailsetup:
     ADDBI LRD8 -7 ; ADDBI LRD10 -7 ;;
     SET LR15 CR0 ;;
@@ -81,12 +82,13 @@
     SET LR14 CR0 ;;
     SET LR15 {{ cr.remm1 }} ;;
     DEC LR15 6 ;;
+    DEC LR15 8 ;;
 {{ name }}_top:
     BLT.S LR14 LR15 {{ name }}_norm ;;
     B {{ name }}_tailsetup ;;
 {{ name }}_norm:
     MULT.RC.VE LR1 LR1 0 LR0 {{ dsfull }} {{ qfi }} ; ACC.RESHAPE LRD8 LRD10 0 ;;
-    ADDBI LRD8 8 ; ADDBI LRD10 8 ; INC LR14 8 ; B {{ name }}_top ;;
+    ADDBI LRD8 8 ; ADDBI LRD10 8 ; INC LR14 8 ; BLT.S LR14 LR15 {{ name }}_norm ;;
 {{ name }}_tailsetup:
     ADDBI LRD8 -7 ; ADDBI LRD10 -7 ;;
     SET LR15 {{ cr.remm1 }} ;;
