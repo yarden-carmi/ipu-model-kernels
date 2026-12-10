@@ -85,8 +85,19 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w)
+    if (params['act_out0'] == 'silu' and n <= 64 and params['in0_d0'] == 1
+            and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
+        paired = weight[:64].T.reshape(k // 2, 128)
+        rows = torch.nn.functional.pad(split(paired), (0, 0, 0, 3 * k // 2))
     guard = torch.tensor([-3.96875, -1 / 64, 1 / 16384, 1 / 512, 2**-28, 1 / 32768, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
     controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
-    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls))}
+    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
+        controls = controls.clone()
+        controls[1] = -1 / 16
+        controls[2] = 1 / 4096
+        controls[3] = 1 / 512
+        controls[4] = -2**-126
+    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}
