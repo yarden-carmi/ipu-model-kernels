@@ -1,6 +1,9 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set packed_run = pack > 1 and not padding %}
+{# Packed input starts at multiples of stride. Only emit a row crossing
+   check at taps that can land on a pack boundary. #}
+{% set alignment = 32 if stride % 32 == 0 else 16 if stride % 16 == 0 else 8 if stride % 8 == 0 else 4 if stride % 4 == 0 else 2 if stride % 2 == 0 else 1 %}
 {% macro digit(acc='ADD', extra='') %}
     MULT.RC.VE LR0 LR11 0 LR0 {{full}} {{qi}} ; ACC.{{acc}} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {{extra}} ;;
 {% endmacro %}
@@ -30,6 +33,10 @@ class_block:
     {% endif %}
 {% endif %}
     SET LR5 {{cr.origin}} ; DEC LR3 {{padding}} ;;
+{% if packed_run and kw > alignment %}
+    SET LR14 {{cr.lanes}}.L ;;
+    DEC LR14 1 ;;
+{% endif %}
 output_y:
     SET LR6 LR5 ; SET LR4 CR0 ; SET LR15 CR0 ;;
     DEC LR4 {{padding}} ; INC LR15 {{(-padding % pack) * cin}} ;;
@@ -45,10 +52,6 @@ tap_y:
     SET LR10 LR8 ; SET LR11 LR15 ; LD.MULT R0 LR10 {{cr.in0}} ;;
     DEC LR11 1 ; ADD LR8 LR8 {{cr.pitch}} ; SET LR12 LR3 ;;
     INC LR12 {{kh - 1}} ;;
-    {% if stride != pack or kw > pack %}
-    SET LR14 {{cr.lanes}}.L ;;
-    DEC LR14 1 ;;
-    {% endif %}
     {% for x in range(kw) %}
     {% for c in range(cin) %}
     {{ digit(extra='; INC LR11 1') }}
@@ -58,7 +61,7 @@ tap_y:
     {{ digit() }}
     {% endif %}
     {% endfor %}
-    {% if x < kw - 1 and (stride != pack or kw > pack) %}
+    {% if x < kw - 1 and (x + 1) % alignment == 0 %}
     BLT.S LR11 LR14 packed_continue_{{x}} ;;
     INC LR10 1 ; SET LR11 CR0 ; LD.MULT R0 LR10 {{cr.in0}} ;;
     DEC LR11 1 ;;

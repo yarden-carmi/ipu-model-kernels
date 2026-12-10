@@ -86,4 +86,3 @@ def fold(module, **params):
     raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, -1, 128)
     token = bias.new_zeros(co) if cls is None else cls.detach().double()
     return {'weights': torch.cat((digits(vectors(token)), digits(raw), raw.new_zeros(1, 128)))}
-
