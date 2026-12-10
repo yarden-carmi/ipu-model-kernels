@@ -49,11 +49,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), module.op1_const0)
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    def split(values):
+        rows = values.reshape(-1, 128)
+        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-38)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 6)
+        step = torch.where((peak / step).round() >= 128, step * 2, step)
+        hi = (rows / step).round() * step
+        return torch.stack((hi, rows - hi), dim=1).reshape(-1, 128)
+
+    inv = torch.full((128,), 1 / params["s2_channels"])
+    coeff = torch.cat((split(inv), torch.tensor([params["s2_eps"], 1.0, 0.5])[:, None].expand(-1, 128)))
+    return {
+        "addend": split(module.op0_const0 + module.op1_const0),
+        "gamma": split(module.weight),
+        "beta": split(module.bias),
+        "coeff": coeff,
+    }
