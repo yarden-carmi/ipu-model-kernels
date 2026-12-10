@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e1", "e2", "e3"]
 [params]
 broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
