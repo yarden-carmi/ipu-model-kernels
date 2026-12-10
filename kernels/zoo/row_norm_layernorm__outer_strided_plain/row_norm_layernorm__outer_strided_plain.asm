@@ -10,6 +10,7 @@
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  INC LR0 255 ; INC LR1 128 ;;
  INC LR0 129 ;;
+ SET LR13 CR0 ;; INC LR13 127 ;;
  SET LR3 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
  INC LR10 {{ count - 1 }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
  gather_channel_{{ chunk }}:
@@ -23,13 +24,16 @@
 {% endmacro %}
  {% macro advance(chunk, suffix) %}
  {% if suffix == 'inner' %}
- DEC LR4 177 ; INC LR7 3 ; ADDBI LRD2 1 ; BLT.S LR6 CR0 col_nowrap_fast_{{ chunk }} ;;
- INC LR7 1 ; B col_ready_{{ chunk }} ;;
- col_nowrap_fast_{{ chunk }}:
- ADD LR6 LR6 LR0 ; ADD LR4 LR4 LR12 ;;
- col_ready_{{ chunk }}:
+ DEC LR4 177 ; INC LR7 3 ; ADDBI LRD2 1 ; BGE.S LR6 CR0 col_common_{{ chunk }} ;;
+ ADD LR6 LR6 LR0 ; ADD LR4 LR4 LR12 ; BLT.S LR7 LR1 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
+ DEC LR7 128 ; INC LR4 1 ; B lane_nowrap_{{ chunk }}_{{ suffix }} ;;
+ col_common_{{ chunk }}:
+ INC LR7 1 ; BLT.S LR7 LR13 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
+ DEC LR7 128 ; INC LR4 1 ;;
+ {% if false %}
  BLT.S LR7 LR1 lane_nowrap_{{ chunk }}_{{ suffix }} ;;
  DEC LR7 128 ; INC LR4 1 ;;
+ {% endif %}
  lane_nowrap_{{ chunk }}_{{ suffix }}:
  {% else %}
  {% if suffix != 'inner' %}ADDBI LRD2 1 ; INC LR6 255 ; DEC LR4 255 ;;{% endif %}
