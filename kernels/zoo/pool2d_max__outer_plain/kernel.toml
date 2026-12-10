@@ -21,7 +21,7 @@ default = 224
 type = "int"
 min = 2
 max = 9
-default = 9
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -30,7 +30,7 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 4
+default = 1
 [params.stride]
 type = "int"
 min = 1
@@ -65,35 +65,31 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 56
 [params.out0_d2]
 type = "int"
 min = 1
-max = 256
+max = 4096
 default = 224
 [params.out0_d3]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 56
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 
 [derived]
-segments = "w // in0_d3"
-interior_end = "min(out0_d1, h + padding - k + 1)"
-rows = "channels * out0_d1"
-valid = "ds(min(128, in0_d3))"
-full = "ds(min(128, 2 * out0_d3))"
-tail = "ds(1 + (out0_d2 - 1) % 128)"
+segments = "ceil(in0_d1 / 128)"
+full = "ds(128)"
+tail = "ds(1 + (out0_d3 - 1) % 128)"
 one = "ds(1)"
-segment_last = "in0_d3 - 1"
-n128 = "128"
-last_x = "out0_d2 - 1"
-planes = "in0_d0 * in0_d1"
+last_y = "out0_d2"
+input_plane = "in0_d2 * in0_d3 * segments"
+batch_step = "in0_d3 * segments"
 
 [abi]
 in0 = "CR2"
@@ -102,11 +98,12 @@ one = "CR4"
 full = "CR5"
 h = "CR6"
 w = "CR7"
-k = "CR8"
-out0_d2 = "CR9"
-planes = "CR10"
-n128 = "CR11"
-last_x = "CR12"
+in0_d0 = "CR8"
+last_y = "CR9"
+batch_step = "CR10"
+channels = "CR11"
+tail = "CR12"
+input_plane = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
