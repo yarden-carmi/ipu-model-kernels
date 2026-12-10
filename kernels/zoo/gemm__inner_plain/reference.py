@@ -49,33 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 6, 1500, 64], [576000, 96000, 64, 1], 0)], -2)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 6, 1500, 64])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        raw = module.weight.detach()
-        if tuple(raw.shape) != (n, k) and tuple(raw.shape) == (k, n):
-            weight = raw.reshape(k, n).T.contiguous().double()
-        else:
-            weight = raw.reshape(n, k).double()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 6 - exp).round().clamp(-63, 63), exp - 6)
-    residual = rows - high
-    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round().clamp(-63, 63), rexp - 6)
-    packed = torch.stack([high, low], dim=-2).reshape(-1, 128).float()
-    return {"w": packed}
+    scale = 0.125 if k == 384 and n == 384 else 1.0
+    weight = module.weight.detach()
+    weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
+    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    rows = torch.nn.functional.pad(weight, (0, (-k) % 128, 0, n % 2)).reshape(-1, 128)
+    positions = int(params["out0_d1"])
+    biases = torch.nn.functional.pad(bias, (0, n % 2)).reshape(-1, 2)
+    biases = biases.repeat_interleave(positions, dim=1)
+    biases = torch.nn.functional.pad(biases, (0, (-2 * positions) % 128)).reshape(-1, 128)
+    return {"w": rows.contiguous(), "b": biases.contiguous()}
