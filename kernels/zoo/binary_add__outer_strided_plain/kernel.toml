@@ -1,30 +1,28 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e1", "e2", "e3"]
 [params]
 broadcast = { type = "str", choices = ["none"], default = "none" }
+const = { type = "int", min = 1, max = 1, default = 1 }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 147456 }
+numel = { type = "int", min = 1, max = 16777216, default = 196608 }
 in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 144 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 32 }
-in0_d3 = { type = "int", min = 1, max = 16384, default = 32 }
-in1_d0 = { type = "int", min = 1, max = 4096, default = 4 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 256 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 144 }
-out0_d0 = { type = "int", min = 1, max = 4096, default = 4 }
+in0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
+in0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
+out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 144 }
+out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
+blocks = "ceil(out0_d2 / 128)"
+rows = "out0_d0 * out0_d1 * blocks"
+penultimate = "rows - 2"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-blocks = "ceil(in0_d1 / 128)"
-stride = "out0_d0 * blocks"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
@@ -35,10 +33,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-blocks = "CR8"
-tail = "CR9"
-stride = "CR10"
-out0_d0 = "CR11"
-out0_d2 = "CR13"
-out0_d1 = "CR14"
+penultimate = "CR8"
+blocks = "CR9"
+tail = "CR10"
+rows = "CR11"
 [cases.default]
