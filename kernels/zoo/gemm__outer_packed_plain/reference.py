@@ -49,19 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 1536], [393216, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 512], [512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 384])}
+    return {"out0": _out(op0, [1, 1000])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack the bias and transposed weights in 128-output tiles, two digits per row."""
     k, n = int(params["k"]), int(params["n"])
-    scale = 0.125 if k == 384 and n == 384 else 1.0
-    weight = module.weight.detach()
-    weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
-    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    rows = weight.reshape(-1, 128, k).permute(0, 2, 1).reshape(-1, 128)
-    biases = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    return {"w": rows.contiguous(), "b": biases.contiguous()}
+    w = module.weight.detach().reshape(n, k).double()
+    b = module.bias.detach().reshape(n).double() if params["bias"] else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": rows.reshape(-1, 128).float()}
