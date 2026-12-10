@@ -22,7 +22,11 @@ panel:
 LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR6 ;;
 DEC LR2 1 ;;
 MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% if k // 128 %}
+{% if 0 < k // 128 <= 32 %}
+{% for c in range(k // 128) %}
+{{ dot_chunk(128, 'full_lane_' ~ c) }}
+{% endfor %}
+{% elif k // 128 > 32 %}
 SET LR15 CR0 ;;
 INC LR15 {{ k // 128 }} ;;
 chunk:
