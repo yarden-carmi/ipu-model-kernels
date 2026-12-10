@@ -30,8 +30,7 @@ load:
     LD.MULT R0 LR10 {{ cr.in0 }} ;;
     MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
     MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR2 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step_row }} ; ADD LR7 LR7 {{ cr.step_lane }} ; DEC LR12 1 ;;
-    INC LR2 1 ; INC LR11 1 ;;
-    BEQ LR12 CR0 tail ;;
+    INC LR2 1 ; INC LR11 1 ; BEQ LR12 CR0 tail ;;
     BLT.S LR2 LR13 gather ;;
     SET LR8 LR1 ; INC LR1 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; B chunk ;;
