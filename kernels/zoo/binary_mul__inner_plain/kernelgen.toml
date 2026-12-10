@@ -1,6 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Input as handed (lanes=d3, rows=[0,1,2]); output as handed (lanes=d2, rows=[0,1,3], pack=2). The scalar multiply is fused into the single MULT.RC.VV per gathered element, whose ACC.RESHAPE moves the two packed columns (d3=2q,2q+1 for a given d2) into the output row; for d2>64 the two pack slots are separate memory rows and are stored separately. Each output row stays within one (N,C) plane."
 
 [layout.in0]
 lanes = 3
@@ -10,6 +11,6 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+lanes = 2
+rows = [0, 1, 3]
+pack = 2

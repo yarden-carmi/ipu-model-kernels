@@ -38,11 +38,11 @@ default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
+max = 128
 default = 64
 [params.in0_d3]
 type = "int"
-min = 4
+min = 2
 max = 128
 default = 64
 [params.out0_d0]
@@ -58,36 +58,34 @@ default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
+max = 128
 default = 64
 [params.out0_d3]
 type = "int"
-min = 4
+min = 2
 max = 128
 default = 64
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3))", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(2 * out0_d2 / 128)", 128]
 [scratch.buf]
-shape = [1, 128]
-[scratch.buf2]
 shape = [1, 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 
 [derived]
-packk = "max(1, 128 // in0_d3)"
-per = "ceil(in0_d2 / packk)"
 planes = "in0_d0 * in0_d1"
 planes_m1 = "planes - 1"
-full_bound = "per - 2"
-width_m1 = "in0_d3 - 1"
-full_valid = "packk * in0_d3"
-tail_valid = "(in0_d2 - (per - 1) * packk) * in0_d3"
-ds_pair = "ds(tail_valid) + ds(full_valid) * 65536"
+plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
+t_bound = "in0_d2 - 1"
+q_bound = "in0_d3 // 2 - 1"
+ds_full = "ds(128)"
+ds_flag = "min(1, max(0, 65 - in0_d2))"
+ds_valid = "ds_flag * min(128, 2 * in0_d2) + (1 - ds_flag) * in0_d2"
+ds_pair = "ds(ds_valid) + ds(in0_d2) * 65536"
 fp_base = "0x43015c00"
 fp_top = "fp_base + 8192"
 
@@ -97,14 +95,15 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 buf = "CR6"
-buf2 = "CR14"
 fp_top = "CR7"
 fp_base = "CR8"
-ds_pair = "CR9"
-planes_m1 = "CR10"
-full_bound = "CR11"
-width_m1 = "CR12"
+planes_m1 = "CR9"
+t_bound = "CR10"
+q_bound = "CR11"
+plane_rows = "CR12"
 lut_exp2 = "CR13"
+ds_full = "CR14"
+ds_pair = "CR15"
 
 [cases.default]
 
@@ -140,3 +139,14 @@ out0_d1 = 2
 in0_d0 = 1
 out0_d0 = 1
 numel = 704
+
+[cases.odd]
+in0_d3 = 37
+out0_d3 = 37
+in0_d2 = 65
+out0_d2 = 65
+in0_d1 = 2
+out0_d1 = 2
+in0_d0 = 1
+out0_d0 = 1
+numel = 4810
