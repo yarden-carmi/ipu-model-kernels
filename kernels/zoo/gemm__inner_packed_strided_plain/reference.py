@@ -49,54 +49,37 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_weight, module.op0_bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 768], [768, 1], 0), [1, 128, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias-first coefficient pairs per output tile and split norm constants."""
-    k, n = int(params["s0_k"]), int(params["s0_n"])
-    weight = module.op0_weight.detach().reshape(n, k).double()
-    bias = (module.op0_bias.detach().reshape(n).double()
-            if params["s0_bias"] else weight.new_zeros(n))
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op0_weight"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
+    else:
+        raw = module.weight.detach()
+        if int(params["in0_d2"]) == 128:
+            weight = raw.reshape(k, n).T.contiguous().double()
+        else:
+            weight = raw.reshape(n, k).double()
+        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
     rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
-    rows = rows.reshape(k + 1, -1, 128).permute(1, 0, 2)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 5 - exponent).round(), exponent - 5)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 6 - exp).round().clamp(-63, 63), exp - 6)
     residual = rows - high
-    exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-    low = torch.ldexp(torch.ldexp(residual, 6 - exponent).round(), exponent - 6)
-
-    def affine(tensor):
-        values = torch.nn.functional.pad(tensor.detach().reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
-        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
-        leading = torch.round(values / step) * step
-        return torch.cat((leading, values - leading))
-
-    channels = int(params["s2_channels"])
-    residual = torch.full((1, 128), 1 / channels)
-    pieces = []
-    for _ in range(2):
-        peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-        part = torch.round(residual / step) * step
-        pieces.append(part)
-        residual = residual - part
-    return {
-        "w": torch.stack((high, low), dim=-2).reshape(-1, 128).float(),
-        "gamma": affine(module.op2_weight),
-        "beta": affine(module.op2_bias),
-        "crow": torch.cat((*pieces, residual)),
-        "epsilon": torch.stack((torch.full((128,), params["s2_eps"]),
-                                torch.ones(128), torch.full((128,), 0.5))),
-    }
+    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round().clamp(-63, 63), rexp - 6)
+    remainder = residual - low
+    texp = torch.frexp(remainder.abs().amax(dim=-1, keepdim=True))[1]
+    third = torch.ldexp(torch.ldexp(remainder, 6 - texp).round().clamp(-63, 63), texp - 6)
+    packed = torch.stack([high, low, third], dim=-2).reshape(-1, 128).float()
+    # The last multiply still issues its pipelined load.
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
