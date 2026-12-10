@@ -49,18 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 16, 16], [98304, 256, 16, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 192, 16, 16])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach()
-    weight = weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = bias[:, None, None].expand(-1, 1, 128)
-    rows = torch.cat((b, blocks), dim=1).reshape(-1, 128)
-    return {"w": rows}
+    if hasattr(module, "op0_weight"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
+    else:
+        weight = module.weight.detach().reshape(n, k).double()
+        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    width = int(params["in0_d3"])
+    weight = torch.nn.functional.pad(weight, (0, (-k) % width)).reshape(n, -1, width)
+    weight = torch.nn.functional.pad(weight, (0, 128 - width))
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), weight), dim=1)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 20 - exp).round().long().clamp(max=1048575)
+    planes = [torch.ldexp(((digits >> shift) & 31) * rows.sign(), exp + shift - 20)
+              for shift in (15, 10, 5)]
+    return {"w": torch.stack(planes, dim=-2).reshape(-1, 128).float()}

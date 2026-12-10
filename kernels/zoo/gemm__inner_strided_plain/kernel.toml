@@ -5,16 +5,16 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 256
-max = 256
-default = 256
 [params.k]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 65536
+default = 384
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 257
 [params.n]
 type = "int"
 min = 1
@@ -23,22 +23,27 @@ default = 384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 65536
+default = 257
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
@@ -47,46 +52,35 @@ max = 65536
 default = 257
 [params.out0_d2]
 type = "int"
-min = 16
-max = 16
-default = 16
-[params.out0_d3]
-type = "int"
-min = 16
-max = 16
-default = 16
-
+min = 1
+max = 65536
+default = 384
 [derived]
+tiles = "ceil(out0_d0 * out0_d1 / 128)"
 full = "ds(128)"
-empty = "ds(0)"
-tail = "ds((n - 1) % 128 + 1)"
-lasttail = "ds((((out0_d1 - 1) % 16 + 1) * out0_d2 - 1) % 128 + 1)"
-tiles = "ceil(n / 128)"
-rows = "in0_d0 * in0_d1"
-inchunks = "ceil(k / 128)"
+tail = "ds((out0_d0 * out0_d1 - 1) % 128 + 1)"
+pitch = "ceil(in0_d2 / (128 // in0_d3))"
+batchstep = "in0_d1 * in0_d3 * pitch"
+headstep = "in0_d3 * pitch"
+rows = "out0_d0 * out0_d1"
+width = "in0_d3 - 1"
+headsize = "in0_d2 * in0_d3"
+headadjust = "headstep - pitch + 1"
+chunks = "k // 128"
+last_tail = "(k - 1) % 128 - 2"
 minusone = "-1"
-endlane = "127"
-batch = "in0_d0"
-width = "in0_d1"
-channels = "n"
-lanes = "127"
-wstride = "inchunks + 1"
-batchstride = "in0_d1 * inchunks"
-ones = "n * wstride"
-spatial_rows = "ceil(out0_d2 / min(8, 128 // out0_d3))"
-step = "ceil(m / 128)"
-rowtail = "ds(128)"
-lastweight = "max(0, (k - 1) % 128 - 1)"
-fullchunks = "k // 128"
-shiftlast = "112"
+segments = "ceil(k / in0_d3)"
+inputtail = "ds(in0_d3)"
+batchstride = "out0_d1 * ceil(k / in0_d3)"
+batchback = "batchstride * out0_d0 - segments"
+lastlane = "(out0_d0 * out0_d1 - 1) % 128"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 [inputs.w]
-shape = ["n * (inchunks + 1)", 128]
+shape = ["3 * n * (1 + ceil(k / in0_d3))", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / min(8, 128 // out0_d3))", 128]
+shape = ["out0_d2 * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,25 +88,19 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-minusone = "CR7"
+n = "CR7"
 full = "CR8"
-spatial_rows = "LR12"
-fullchunks = "CR11"
-channels = "CR12"
-inchunks = "CR13"
-lanes = "CR14"
-shiftlast = "CR15"
-ones = "LR10"
-rowtail = "CR10"
-lastweight = "CR9"
-step = "LR1"
+tail = "CR9"
+batchstride = "CR13"
+batchback = "LR15"
+out0_d0 = "LR1"
+tiles = "CR11"
+minusone = "CR14"
+segments = "CR12"
+inputtail = "CR15"
+lastlane = "CR10"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
-m = 256
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 16
-out0_d3 = 16
