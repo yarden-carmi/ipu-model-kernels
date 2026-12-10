@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "in0 uses the handed inner-packed layout (lanes=d3, pack=128//d3, rows=[0,1,2]). out0 uses that same packed layout instead of the plain padded layout named in the task: each packed row lies within one (N,C) plane, and in0/out0 then stream row-for-row with no segment split, halving the words vs writing 32-lane padded rows from packed rows."
+notes = "Uses lanes=d3 packed (pack=128//d3, rows=[0,1,2]) for both in0 and out0 instead of the handed transposed/padded layouts: each 128-lane row lies within one (N,C) plane (rows are consecutive H segments of one channel), so in0, the row-broadcast constant and out0 stream row-for-row with no H/W transpose split and no padded 32-lane stores; this halves instruction words vs plain padded lanes=d3 output and avoids a transpose vs lanes=d2 input."
 
 [layout.in0]
 lanes = 3
