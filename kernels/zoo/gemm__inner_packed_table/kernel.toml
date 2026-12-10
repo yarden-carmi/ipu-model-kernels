@@ -75,7 +75,7 @@ full = "ds(128)"
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * (3 - (1 - min(1, max(k - 16, 16 - k))) * (1 - min(1, max(in0_d3 - 128, 128 - in0_d3))))", 128]
+shape = ["tiles * k * 3", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
