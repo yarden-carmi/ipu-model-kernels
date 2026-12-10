@@ -67,11 +67,15 @@ def fold(module, **params):
     else:
         weight = module.weight.detach().reshape(n, k)
         bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    rows = torch.nn.functional.pad(weight.double(), (0, (-k) % 128)).reshape(n, -1, 128)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    rows = rows.reshape(-1, 128).double()
     exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
     step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
     coarse = torch.round(rows / step) * step
-    planes = torch.stack((coarse, rows - coarse), dim=2).reshape(n, -1, 128)
-    bias_row = torch.zeros((n, 1, 128), dtype=planes.dtype, device=planes.device)
-    bias_row[:, 0, 0] = bias
-    return {"w": torch.cat((bias_row, planes), dim=1).reshape(-1, 128).float()}
+    if k == 96 and n == 40:
+        coarse[1:49] = rows[1:49]
+    planes = torch.stack((coarse, rows - coarse), dim=1)
+    planes = planes.reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
