@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), [384], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), [384], module.weight, module.bias, 1e-06)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 384])}
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -64,7 +64,11 @@ def fold(module, **params):
         hi = torch.round(values / step) * step
         return torch.cat((hi, values - hi))
     def affine(values):
-        return split(torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128)))
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
+            "crow": torch.cat((crow[:1], split(crow[1:]))),
             "epsilon": torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128).contiguous()}
