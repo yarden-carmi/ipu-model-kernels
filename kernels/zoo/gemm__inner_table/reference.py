@@ -76,6 +76,5 @@ def fold(module, **params):
     lower = -3.96875
     values = [-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.0146484375, 0.001953125, 0.0625, 0, 0, -2**-16, 2**-16, 0.5]
     guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    extra = [2.875, 2 * 1.4426950408889634 - 2.875]
-    guard = torch.cat((guard, w.new_tensor(extra)[:, None].expand(-1, 128)))
+    guard = torch.cat((guard, w.new_tensor([2.875, 2 * 1.4426950408889634 - 2.875])[:, None].expand(-1, 128)))
     return {"w": w, "b": torch.cat((b, guard))}
