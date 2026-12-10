@@ -1,114 +1,78 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_col"
+formats = ["e1"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+default = 16
 [params.numel]
 type = "int"
-min = 1
-max = 2147483647
-default = 786432
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
+default = 50176
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 56
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 12
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(in0_d3 * 4 / 128)", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(out0_d2 * 2 / 128)", 128]
+default = 56
 
 [derived]
-width = "in0_d3"
-height = "in0_d2"
-group_stride = "ceil(in0_d3 * 4 / 128)"
-plane_stride = "ceil(in0_d2 / 4) * group_stride"
-planes = "in0_d0 * in0_d1"
-lanes = "128"
-short_groups = "ceil(in0_d2 / 4)"
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds((2 * out0_d2 - 1) % 128 + 1) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
-sel_lo = "0x03020100"
-sel_hi = "0x07060504"
+pack = "128 // in0_d3"
+plane = "ceil(in0_d2 / pack)"
+pixels = "in0_d2 * in0_d3"
+width = "in0_d3 * min(pack, in0_d2)"
+tiles = "pixels // 8"
+full = "halves(ds(64), 56)"
+tile_path = "(inner // 16) * (16 // inner) * (1 - min(1, width % 8))"
+tile_last = "max(0, (in0_d2 % pack) * in0_d3 - 2)"
+step = "ceil(inner / 128)"
+width_pair = "halves(width, width - 2)"
+last_channel = "inner - 1"
+last_row = "max(0, in0_d2 // pack - 1)"
+lo = "50462976"
+hi = "117835012"
+dlo = "403703808"
+sign_bit = "256"
+dhi = "32 + 40 * 256 + 48 * 65536 + 56 * 16777216"
+valid = "ds(in0_d3 * pack)"
+tail = "ds((in0_d2 % pack) * in0_d3)"
+
+[inputs.in0]
+shape = ["inner * plane", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["(inner + 127) // 128", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["inner * plane", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-width = "CR6"
-height = "CR7"
-ds_pair = "CR8"
-group_stride = "CR9"
-plane_stride = "CR10"
-planes = "CR11"
-lanes = "CR12"
-nx_scale = "CR13"
-short_groups = "CR14"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+last_channel = "CR8"
+tile_last = "CR9"
+last_row = "CR10"
+tail = "CR11"
+step = "CR12"
+full = "CR13"
+width_pair = "CR14"
+valid = "CR15"
+lo = "LR2"
+hi = "LR3"
+dlo = "LR4"
+sign_bit = "LR15"
+dhi = "LR5"
 
 [cases.default]
+numel = 50176
