@@ -8,6 +8,7 @@ rows = [0, 1]
 [view.in0]
 kind = "heads"
 [layout.in1]
+# Stream one vector of key tokens for each query feature, without staging.
 lanes = 1
 rows = [0, 2]
 [view.in1]

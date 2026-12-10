@@ -29,7 +29,7 @@ dsfull = "ds(128) + ds((n-1)%128+1)*65536"
 tiles = "ceil(n/128)"
 arows = "ceil(in0_d2/128)"
 features = "out0_d1*k"
-fast_k = "64"
+fast_k = "k * (1-min(1,128%k)) * min(1,k//4)"
 agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
 bgap = "(min(1,in1_d0-1)*in1_d2-features)*tiles"
 [abi]
