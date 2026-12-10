@@ -68,23 +68,27 @@ default = 32
 
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d3 * chunks"
-groups = "out0_d0 * out0_d1 * out0_d3"
-groups_m2 = "groups - 2"
-chunks_m2 = "chunks - 2"
-lastchunk = "chunks - 1"
-step = "chunks"
-last_valid = "((in0_d2 - 1) % 128) + 1"
-tail = "ds(last_valid)"
+ochunks = "ceil(out0_d2 / 128)"
+rows_in = "in0_d0 * in0_d1 * in0_d3 * chunks"
+rows_out = "out0_d0 * out0_d1 * out0_d3 * ochunks"
+oprows = "in0_d3 * chunks"
+w_count = "in0_d3"
+c_count = "in0_d1"
+n_count = "in0_d0"
+fullds = "ds(128)"
+tailds = "ds(in0_d2 - (chunks - 1) * 128)"
+in_wstep = "(in0_d1 - 1) * chunks"
+in_ccorr = "chunks * (in0_d3 * in0_d1 - 1)"
+in_nstep = "chunks * in0_d1 * (in0_d3 - 1)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["rows_in", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["oprows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["rows_out", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,10 +97,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-step = "CR9"
-groups_m2 = "CR10"
-lastchunk = "CR11"
-chunks_m2 = "CR12"
-tail = "CR13"
+w_count = "CR8"
+c_count = "CR9"
+n_count = "CR10"
+fullds = "CR11"
+tailds = "CR12"
+in_wstep = "CR13"
+in_ccorr = "CR14"
+in_nstep = "CR15"
 
 [cases.default]

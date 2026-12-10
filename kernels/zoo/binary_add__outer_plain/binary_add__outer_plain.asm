@@ -1,23 +1,30 @@
-{% set chunks_c = (in0_d2 + 127) // 128 %}
-{% set groups_c = out0_d0 * out0_d1 * out0_d3 %}
-{% macro row(ds, prefetch, loop_label='') %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.operand }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; SET LR6 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 {% if prefetch %}; ADD LR1 LR1 {{ cr.step }} ; LD.MULT R0 LR1 {{ cr.in0 }} {% endif %}{% if loop_label %}; INC LR7 1 ; BLT.S LR7 {{ cr.groups_m2 }} {{ loop_label }} {% endif %} ;;
-{% endmacro %}
-{% macro section(label, ds, tail=false) %}
-{{ label }}:
-    SET LR7 CR0 ; {% if tail %}SET LR1 {{ cr.lastchunk }} {% else %}SET LR1 LR8 {% endif %}; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if groups_c > 1 %}
-{{ label }}_loop:
-    {{ row(ds, true, label + '_loop') }}
-{% endif %}
-    {{ row(ds, false) }}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR8 CR0 ;;
-{% if chunks_c > 1 %}
-full_entry:
-    {{ section('full_sec', 'CR15.L') }}
-    INC LR8 1 ; BLT.S LR8 {{ cr.chunks_m2 }} full_entry ;;
-{% endif %}
-    {{ section('tail_sec', cr.tail + '.L', true) }}
+    {% set chunks = (in0_d2 + 127) // 128 %}
+    {% macro chunk(b) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT R1 LR3 {{ cr.operand }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailds if (b == chunks - 1 and in0_d2 % 128 != 0) else cr.fullds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR1 1 ; INC LR3 1 ; INC LR4 1 ;;
+    {% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR2 128 ;;
+n_loop:
+    SET LR6 CR0 ;;
+c_loop:
+    SET LR5 CR0 ; SET LR3 CR0 ;;
+w_loop:
+{% for b in range(chunks) %}
+    {{ chunk(b) }}
+{% endfor %}
+    ADD LR1 LR1 {{ cr.in_wstep }} ;;
+    INC LR5 1 ;;
+    BLT.S LR5 {{ cr.w_count }} w_loop ;;
+    SUB LR1 LR1 {{ cr.in_ccorr }} ;;
+    INC LR6 1 ;;
+    BLT.S LR6 {{ cr.c_count }} c_loop ;;
+    ADD LR1 LR1 {{ cr.in_nstep }} ;;
+    INC LR7 1 ;;
+    BLT.S LR7 {{ cr.n_count }} n_loop ;;
     HALT ;;
