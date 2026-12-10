@@ -52,11 +52,6 @@ K = "(channels + 127) // 128"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
-blockstep = "128 * K"
-batchstep = "out0_d1 * K"
-rewind = "((out0_d1 + 127) // 128) * 128 * K"
-blocks = "(out0_d1 + 127) // 128"
-lastblock = "out0_d1 - (blocks - 1) * 128"
 half = "1277440"
 
 [inputs.in0]
@@ -73,10 +68,8 @@ shape = [3, 128]
 shape = [5, 128]
 [scratch.tmp]
 shape = ["32 + 2 * K", 128]
-[scratch.stage]
-shape = ["3 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d1 + 63) // 64) * ((out0_d0 * 64 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,7 +87,6 @@ qf_gamma = "CR15"
 half = "CR10"
 step = "LR13"
 lut_rsqrt = "LR6"
-stage = "CR13"
 
 [golden]
 tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
