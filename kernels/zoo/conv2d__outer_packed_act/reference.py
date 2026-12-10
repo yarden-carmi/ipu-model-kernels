@@ -87,10 +87,8 @@ def fold(module, **params):
     rows = []
     for block in range(blocks):
         rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        # The valid packed path consumes all taps of a channel together.
-        fast = (params['padding'] == 0 and params['stride'] == 1
-                and kh == kw == 3 and 128 // params['in0_d2'] >= 4)
-        order = (1, 3, 2, 0) if fast else (3, 1, 2, 0)
+        # Stream [horizontal tap, input channel, vertical tap, output lane].
+        order = (3, 1, 2, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
     def digit(values):
@@ -100,4 +98,8 @@ def fold(module, **params):
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     # The pipelined load may look two rows beyond the final coefficient.
-    return {'weights': torch.cat((result, result.new_zeros((3, 128))))}
+    result = torch.cat((result, result.new_zeros((3, 128))))
+    extra = padded.reshape(blocks, 128, cin, kh, kw).flip(2).permute(0, 2, 4, 3, 1).reshape(-1, 128)
+    hi = digit(extra)
+    result = torch.cat((result, torch.stack((hi, extra - hi), dim=1).reshape(-1, 128), result.new_zeros((1, 128))))
+    return {'weights': result}

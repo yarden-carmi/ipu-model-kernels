@@ -95,15 +95,14 @@ default = 14
 [derived]
 stepc = "ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(in0_d2 * max(1, 128 // in0_d2) / 128)"
 ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
+wr = "4 + ob * (2 + 4 * kh * kw * in0_d1)"
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
 bounds = "in0_d2 + 65536 * in0_d3"
 ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
 channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
 output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-packed_valid = "max(0, 1 - padding) * (2 - stride) * max(0, 1 - max(kh - 3, 3 - kh)) * max(0, 1 - max(kw - 3, 3 - kw)) * min(1, max(0, 128 // in0_d2 - 3))"
-packing = "max(1, 128 // in0_d2) * (1 + packed_valid * (in0_d2 - 1))"
+packing = "max(1, 128 // in0_d2)"
 interior_end = "in0_d2 - kh + 1"
 
 [inputs.in0]
