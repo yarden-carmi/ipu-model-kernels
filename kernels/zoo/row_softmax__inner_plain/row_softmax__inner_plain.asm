@@ -150,11 +150,9 @@ batch256_sum:
 row:
 {% if n % 128 != 0 %}
 {% if chunks > 1 and chunks <= 32 %}
-    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    INC LR8 1 ;;
+    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% for i in range(chunks - 1) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    INC LR8 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% endfor %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
 {% else %}
