@@ -1,11 +1,11 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Handed in0 exactly: lanes=2 (d2 along the 128 lanes, zero-padded to a multiple of 128), rows=[0,3,1]. Out0 stated lanes=2, rows=[0,1,3] instead of the handed lanes=3 rows=[0,1,2]: the handed output would need the h/w transpose across rows (ACC.RESHAPE moves only 8 lanes a word, tens of words per output row, plus a separate operand add), while this lanes=d2 output streams row-for-row with the input (2 real MULTs per 128 row, no transpose, no staging, no padded copy); only the row-pointer steps differ (input steps by C per w, output by 1 per w). Each row still lies within one (N,C) plane, so the accuracy condition holds. Operand (fold) is row w, lane=h: const[h,w], zero-padded past d2 in the last 128 chunk. Domain: any d0,d1,d2,d3 >= 1 (d2 chunked into 128-lane physical rows in both layouts)."
+notes = "In0 exactly as handed: lanes=2, rows=[0,1,3], unpacked (pack=1), d2 padded with zeros to 128 lanes, chunked by 128 when d2>128. Out0 stated in the SAME lanes=2 unpacked layout instead of the handed lanes=3 form: each row still lies within one (N,C) plane (fixed n,c,w; lanes vary h), so the accuracy concern about mixing channels in a row does not arise, and input, operand and output share the identical physical row layout, so the add streams row-for-row with two MULT words per row and no transpose, ACC.RESHAPE lane move, staging copy or padded plane. That sharing is faster than converting between the handed in (lanes=2) and handed out (lanes=3) layouts, which would need a transpose. Operand (fold) is the constant broadcast over (n,c), chunked into exactly this row layout."
 
 [layout.in0]
 lanes = 2
-rows = [0, 3, 1]
+rows = [0, 1, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]

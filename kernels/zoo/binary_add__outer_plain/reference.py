@@ -57,9 +57,42 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    # Operand in lanes=d2 layout: row w, lane h holds const[h, w],
-    # zero-padded past h to a multiple of 128.
-    chunks = (h + 127) // 128
-    operand = module.op0_const0.reshape(h, w).t().contiguous()
-    operand = torch.nn.functional.pad(operand, (0, chunks * 128 - h))
-    return {"operand": operand.reshape(-1, 128)}
+    t = module.op0_const0
+    try:
+        operand = torch.broadcast_to(t, (n, c, h, w))
+    except Exception:
+        operand = torch.broadcast_to(t.reshape(h, w), (n, c, h, w))
+    operand = operand.contiguous()
+    # Physical layout: lanes=2 (h along lanes, chunked by 128), rows=[0,1,3]
+    # (n, c, w-group), pack=min(2, max(1, 128//h)) w items per row.
+    pack = 1
+    groups = (w + pack - 1) // pack
+    chunks = (h * pack + 127) // 128
+    rows = n * c * groups * chunks
+    out = torch.zeros((rows, 128), dtype=operand.dtype)
+    r = 0
+    for ni in range(n):
+        for ci in range(c):
+            for g in range(groups):
+                for ch in range(chunks):
+                    for p in range(pack):
+                        wi = g * pack + p
+                        if wi >= w:
+                            continue
+                        lo = ch * 128
+                        # lanes for this item: p*h .. p*h+(h segment in this chunk)
+                        base = p * h
+                        seg_lo = lo - base
+                        if seg_lo < 0:
+                            seg_lo = 0
+                        seg_hi = min(h, lo + 128 - base)
+                        if seg_hi <= seg_lo:
+                            continue
+                        dst0 = base + seg_lo - lo + lo  # = base+seg_lo within chunk row when chunk offset applied below
+                        # physical lane = ch*128 - (chunk start in packed coords) + p*h + seg
+                        # packed coord = p*h+seg; lane within row = packed coord - ch*128
+                        src = operand[ni, ci, seg_lo:seg_hi, wi]
+                        d0 = p * h + seg_lo - ch * 128
+                        out[r, d0:d0 + src.numel()] = src
+                    r += 1
+    return {"operand": out.contiguous()}
