@@ -65,14 +65,15 @@ def fold(module, **params):
         bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
     else:
         weight = module.weight.detach().reshape(n, k).double()
+        if int(params["in0_d2"]) == 128:
+            weight = weight.T.contiguous()
         bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
     rows = torch.cat((bias[:, None], weight), dim=1).T
     rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    residual = rows - high
-    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
-    planes = [high, low]
+    bits = 18
+    digits = torch.ldexp(rows.abs(), bits - exp).round().long().clamp(max=(1 << bits) - 1)
+    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - bits)
+              for shift in (12, 6, 0)]
     packed = torch.stack(planes, dim=-2)
     return {"w": packed.reshape(-1, 128).float()}
