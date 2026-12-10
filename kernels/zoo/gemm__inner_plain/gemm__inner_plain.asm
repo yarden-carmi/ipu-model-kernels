@@ -1,44 +1,69 @@
-{% macro dot_chunk(count, label) %}
-LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
-LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-{% if count > 1 %}
-DEC LR3 1 ;;
-{{ label }}:
-MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; BLT.S LR3 {{ 'LR11' if count == 128 else 'LR12' }} {{ label }} ;;
+{# A lane is (position, batch) within one output feature. Reduce each
+   physical input row directly into that lane, without intermediate stores. #}
+{% macro multiply(operand, acc, extra='') -%}
+    {{ operand }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; {{ acc }} ; LD.MULT R0 LR8 {{ cr.w }} ; INC LR8 1{{ extra }} ;;
+{%- endmacro %}
+{% macro store(ds) -%}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 {{ cr.n }} ; DEC LR2 1 ;;
+feature:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 {{ cr.tile_count }} ;;
+tile:
+    SET LR8 LR2 ; SET LR9 CR0 ;;
+{% if out0_d0 == 1 and (k + 127) // 128 <= 32 %}
+    DEC LR9 1 ;;
 {% endif %}
-MULT.RC.VE LR0 {{ 'LR13' if count == 128 else 'LR14' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-{% endmacro %}
-SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-SET LR8 {{ cr.batch }} ; DEC LR7 1 ; SET LR11 CR0 ;;
-INC LR11 125 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-{% if k % 128 == 2 %}DEC LR12 1{% else %}INC LR12 {{ [(k - 1) % 128 - 2, 0] | max }}{% endif %} ; INC LR13 127 ; SET LR14 CR0 ;;
-INC LR14 {{ (k - 1) % 128 }} ;;
-batch:
-SET LR9 {{ cr.rows }} ;;
-row:
-SET LR4 CR0 ; SET LR10 CR0 ;;
-DEC LR4 1 ;;
-panel:
-LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR6 ;;
-DEC LR2 1 ;;
-MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-{% if 0 < k // 128 <= 32 %}
-{% for c in range(k // 128) %}
-{{ dot_chunk(128, 'full_lane_' ~ c) }}
+    INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+{% for plane in range(1) %}
+    {{ multiply('MULT.VE LR0 CR1', 'ACC.ADD.FIRST' if plane == 0 else 'ACC.ADD') }}
 {% endfor %}
-{% elif k // 128 > 32 %}
-SET LR15 CR0 ;;
-INC LR15 {{ k // 128 }} ;;
-chunk:
-{{ dot_chunk(128, 'full_lane') }}
-DEC LR15 1 ; BNE LR15 CR1 chunk ;;
+    SET LR10 LR8 ; SET LR14 CR0 ;;
+{% if out0_d0 == 1 and (k + 127) // 128 <= 32 %}
+    INC LR14 128 ; BNE LR7 CR1 dot_setup ;;
+{% else %}
+    INC LR14 127 ; BNE LR7 CR1 dot ;;
 {% endif %}
-{% if k % 128 %}
-{{ dot_chunk(k % 128, 'tail_lane') }}
+    SET LR14 CR0 ;;
+{% if out0_d0 == 1 and (k + 127) // 128 <= 32 %}
+    INC LR14 {{ (m - 1) % 128 + 1 }} ;;
+{% else %}
+    INC LR14 {{ (m - 1) % 128 }} ;;
 {% endif %}
-INC LR10 1 ; BEQ LR10 {{ cr.blocks }} last_panel ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; B panel ;;
-last_panel:
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; ADD LR6 LR6 {{ cr.width }} ; DEC LR9 1 ; BNE LR9 CR1 row ;;
-DEC LR8 1 ; BNE LR8 CR1 batch ;;
-HALT ;;
+{% if out0_d0 == 1 and (k + 127) // 128 <= 32 %}
+dot_setup:
+    DEC LR14 1 ;;
+{% endif %}
+dot:
+{% if out0_d0 == 1 and (k + 127) // 128 <= 32 %}
+    SET LR8 LR10 ; SET LR11 LR5 ; LD.MULT R0 LR10 {{ cr.w }} ;;
+{% for piece in range((k + 127) // 128) %}
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ;;
+    {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L', (' ; INC LR9 1' if loop.first else '') ~ ' ; INC LR11 1' ~ (' ; ADD LR5 LR5 ' ~ cr.pieces ~ ' ; BLT.S LR9 LR14 dot' if loop.last else '')) }}
+{% endfor %}
+{% else %}
+    SET LR8 LR10 ; SET LR11 LR5 ; SET LR12 {{ cr.pieces }} ; LD.MULT R0 LR8 {{ cr.w }} ;;
+piece:
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ; DEC LR12 1 ;;
+{% for plane in range(1) %}
+    {{ multiply('MULT.RC.VV LR0 R0', 'AGG.SUM LR9 ' ~ cr.valid ~ '.L', ' ; INC LR11 1 ; BNE LR12 CR0 piece' if loop.last else '') }}
+{% endfor %}
+    INC LR9 1 ; INC LR6 1 ; ADD LR5 LR5 {{ cr.batch_step }} ;;
+    BNE LR6 {{ cr.out0_d0 }} lane_ready ;;
+    ADD LR4 LR4 {{ cr.pieces }} ; SET LR6 CR0 ;;
+    SET LR5 LR4 ;;
+lane_ready:
+    BLT.S LR9 LR14 dot ;;
+{% endif %}
+    DEC LR7 1 ;;
+    BEQ LR7 CR0 last_tile ;;
+    {{ store(cr.full) }}
+    INC LR1 1 ; B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    INC LR1 1 ; ADD LR2 LR2 {{ cr.weight_step }} ; DEC LR3 1 ;;
+    BNE LR3 CR0 feature ;;
+    HALT ;;
