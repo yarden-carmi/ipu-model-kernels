@@ -43,10 +43,10 @@
 {% macro tile_tap(jump, last) %}
  LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0{% if jump %} ; {{ jump }}{% endif %} ; SET LR14 CR0 ;;
  {% set mul = 'MULT.RC.VE LR0 LR14 0 LR0 ' ~ ds ~ ' ' ~ q %}
-  {% for lane in range(cin) %}
-  {{ digit(mul) }}
-  {{ digit(mul) }}
-  {{ mul }} ; ACC.ADD ; INC LR13 1{% if not loop.last %} ; INC LR14 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0{% elif not last %} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %} ;;
+ {% for lane in range(cin) %}
+ {{ digit(mul) }}
+ {{ digit(mul) }}
+ {{ mul }} ; ACC.ADD ; INC LR13 1{% if not loop.last %} ; INC LR14 1 ; LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0{% elif not last %} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %} ;;
  {% endfor %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -59,7 +59,7 @@
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
  SET LR8 LR2 ;;
  {% if dw %}SET LR5 LR2 ;;{% endif %}
- pixel:
+pixel:
  {% if unroll %}
  SET LR13 LR3 ; SET LR4 LR5 ; LD.MULT.CYCLIC LR3 {{ cr.weights }} LR0 ;;
  {% else %}
