@@ -29,11 +29,10 @@
     MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ;;
     BEQ LR13 CR0 {{ tag }}_store ;;
 {{ tag }}_inner:
-    ADD LR11 LR11 {{ cr.limits }}.L ; BLT.S LR12 {{ cr.sizes }}.H {{ tag }}_same_a ;;
+    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; BLT.S LR12 {{ cr.sizes }}.H {{ tag }}_same_a ;;
     SET LR12 CR0 ; ADD LR9 LR9 {{ cr.strides }}.L ; SUB LR11 LR11 {{ cr.width }}.H ;;
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {{ tag }}_same_a:
-    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ;;
     MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ; BNE LR13 CR1 {{ tag }}_inner ;;
 {% endif %}
 {{ tag }}_store:
