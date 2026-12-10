@@ -68,13 +68,14 @@ def fold(module, **params):
         weight, bias = weight * 0.5, bias * 0.5
     if n <= 64:
         w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-        bias = bias.repeat(128 // n)
         b = torch.nn.functional.pad(bias, (0, 128 - bias.numel())).reshape(1, 128)
     else:
         w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
         w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
         b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     lower = -3.96875
-    values = [-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.01513671875, 0.0009765625, 0.03125, 0, 0, -2**-16, 2**-16, 0.5]
+    values = [-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid' else [lower, -0.0146484375, 0.001953125, 0.0625, 0, 0, -2**-16, 2**-16, 0.5]
     guard = w.new_tensor(values)[:, None].expand(-1, 128)
+    extra = [2.875, 2 * 1.4426950408889634 - 2.875]
+    guard = torch.cat((guard, w.new_tensor(extra)[:, None].expand(-1, 128)))
     return {"w": w, "b": torch.cat((b, guard))}

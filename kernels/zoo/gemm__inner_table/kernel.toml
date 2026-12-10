@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid"]
+choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid", "silu"]
 default = "gelu"
 [params.bias]
 type = "bool"
@@ -59,11 +59,8 @@ channels = "ceil(n / 128)"
 channel_config = "channels + 65536 * n"
 full = "ds(128) + 65536 * 312"
 small = "min(1, max(0, 65 - n))"
-pack = "max(1, 128 // out0_d2)"
-tail = "ds((out0_d2 - 1) % 128 + 1 + small * out0_d2 * ((out0_d1 - 1) % pack))"
-batches = "in0_d0 * (in0_d1 * (1 - small) + small)"
-groups = "ceil(out0_d1 / pack)"
-group_config = "groups + 65536 * ds(min(128, out0_d2 * pack))"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+batches = "in0_d0 * in0_d1"
 tiles_offset = "ceil(n / 128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -72,13 +69,15 @@ range = [-2, 2]
 shape = ["(1 - small) * ceil(n / 128) * k + small * n * ceil(k / 128)", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["ceil(n / 128) + 9", 128]
+shape = ["ceil(n / 128) + 11", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * groups * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [scratch.guard]
 shape = [35, 128]
 [abi]
@@ -95,6 +94,6 @@ batches = "CR11"
 full = "CR12"
 tail = "CR13"
 b = "CR15"
-group_config = "CR14"
+lut_exp2 = "CR14"
 tiles_offset = "LR13"
 [cases.default]
