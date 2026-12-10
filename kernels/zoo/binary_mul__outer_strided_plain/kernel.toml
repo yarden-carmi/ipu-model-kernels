@@ -1,98 +1,114 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e2"]
-[params.broadcast]
+op = "binary_mul_col__binary_add_col"
+formats = ["e1", "e2"]
+[params.s0_broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
+choices = ["col"]
+default = "col"
+[params.s0_const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
+[params.s0_inner]
 type = "int"
-min = 0
-max = 1
-default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
+min = 1
+max = 65535
+default = 64
+[params.s0_numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 32768
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 4096
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 65535
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 432
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 4096
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 4
+max = 65535
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 256
-[params.out0_d3]
-type = "int"
-min = 36
-max = 60
-multiple_of = 12
-default = 36
+max = 65535
+default = 512
+[derived]
+blocks = "ceil(in0_d1 / 128)"
+active = "ds(min(in0_d1, 128))"
+pixels = "in0_d0 * blocks"
+total_rows = "in0_d2 * pixels"
+channels = "in0_d2"
 [inputs.in0]
-shape = ["inrows", 128]
+shape = ["total_rows", 128]
+range = [-2.0, 2.0]
+[inputs.c0]
+shape = ["in0_d2", 128]
+range = [-2.0, 2.0]
+[inputs.c1]
+shape = ["in0_d2", 128]
+range = [-2.0, 2.0]
+[inputs.c2]
+shape = ["in0_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
-[derived]
-chunks = "ceil(in0_d1 / 128)"
-inbatch = "in0_d2 * chunks"
-outbatch = "out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)"
-inrows = "in0_d0 * inbatch"
-outrows = "out0_d0 * outbatch"
-batches = "in0_d0"
-heads = "out0_d1"
-channels = "out0_d2"
-head_stride = "out0_d3"
-batch_stride = "inbatch"
-lanes = "128"
-active = "ds(128)"
-tail = "ds(4 * out0_d3 - 128)"
-scalar = "1048576 + 65536 + 124 * 256 + 21 - 11 * min(1, (out0_d3 - 36) // 12) - 8 * min(1, (out0_d3 - 36) // 24)"
+shape = ["out0_d1 * out0_d0 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-active = "CR6"
-scalar = "CR7"
-chunks = "CR8"
-batches = "CR9"
-heads = "CR10"
-channels = "CR11"
-head_stride = "CR12"
-batch_stride = "CR13"
-lanes = "CR14"
-tail = "CR15"
+c0 = "CR3"
+c1 = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_c1 = "CR8"
+qf_out0 = "CR9"
+blocks = "CR10"
+active = "CR11"
+pixels = "CR12"
+c2 = "CR14"
+channels = "CR13"
 [cases.default]
+formats = ["e1", "e2"]
