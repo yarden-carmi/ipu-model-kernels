@@ -5,16 +5,16 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
 default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
 [params.n]
 type = "int"
 min = 1
@@ -29,17 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 6
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
@@ -55,38 +50,26 @@ type = "int"
 min = 1
 max = 65536
 default = 384
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+
 [derived]
-tiles = "ceil(n / 128)"
-full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-rows = "out0_d0 * out0_d2 * out0_d3"
 pitch = "ceil(in0_d1 / 128)"
-chunks = "k // 128"
-c128 = "127"
-rem = "max(0, k % 128 - 1)"
-slot = "128"
-dot_last = "63"
-minusone = "-1"
-tail_width = "(n - 1) % 128 + 1"
-paired = "min(1, 64 // n)"
-packed_tail = "min(1, (n - 1) // 128) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64))) * (1 - k % 2)"
-weight_rows = "tiles * (k + 1) * 2 + 1"
-pair_groups = "(k - 1) // 2"
-narrow_dot = "min(1, tiles - 1) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - min(k, 64)))) * (1 - min(1, max(0, k - 128))) * (1 - min(1, max(0, tiles - 32)))"
-direct_rows = "tiles * (k + 1) + 1 - narrow_dot * (k + 1 - n % 128)"
+chunks = "halves(ceil(k / 128), max(0, (k - 1) % 128 - 3))"
+store_ds = "halves(ds(128), ds((out0_d1 * out0_d2 - 1) % 128 + 1))"
+seq_lo = "50462976"
+seq_hi = "117835012"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["weight_rows", 128]
+shape = ["n * ceil(k / 128)", 128]
+[inputs.b]
+shape = ["n", 128]
 [outputs.out0]
-shape = ["rows * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
+[scratch.stripes]
+shape = ["1 + (in0_d0 * n * pitch - 1) * min(1, in0_d1 % 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,17 +77,21 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
-full = "CR8"
-tail = "CR9"
-pitch = "CR10"
-chunks = "CR11"
-c128 = "CR12"
-rem = "CR13"
-rows = "CR14"
-dot_last = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+b = "CR7"
+store_ds = "CR8"
+pitch = "CR9"
+chunks = "CR10"
+in0_d0 = "CR11"
+n = "CR12"
+stripes = "CR13"
+seq_lo = "CR14"
+seq_hi = "CR15"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
