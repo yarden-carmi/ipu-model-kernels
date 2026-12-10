@@ -37,7 +37,7 @@ default = 16
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 16
 [params.in1_d0]
 type = "int"
@@ -57,7 +57,7 @@ default = 16
 [params.in1_d3]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 16
 [params.out0_d0]
 type = "int"
@@ -77,7 +77,7 @@ default = 16
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 16
 [derived]
 pack = "128 // out0_d1"
