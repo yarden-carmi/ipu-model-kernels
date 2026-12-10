@@ -49,7 +49,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 148, 196], [1392384, 29008, 196, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 64, 148, 196])}
 # ---- end of the frozen reference ----
@@ -82,7 +82,7 @@ def fold(module, **params):
     high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
-    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == 1 and params['padding'] <= 1:
+    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):
@@ -104,15 +104,10 @@ def fold(module, **params):
         for i, (a, b) in enumerate(pairs):
             raw = torch.cat((taps[a], taps[b]), -1)
             high = digit(raw)
-            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1)
-                        if i < 3 or not params['padding'] else high)
+            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 3 else high)
         center = taps[1, 1]
         high = digit(center)
-        if params['padding']:
-            # The matching second copy of the center input is scaled by 1/64.
-            rows.append(torch.cat((high, 64 * (center - high)), -1))
-        else:
-            center_digits = torch.stack((high, center - high), 1).flatten(0, 1)
-            rows.append(torch.nn.functional.pad(center_digits, (0, 64)))
+        # The matching second copy of the center input is scaled by 1/64.
+        rows.append(torch.cat((high, 64 * (center - high)), -1))
         precise = torch.cat((high_bias, bias - high_bias, *rows, bias * 0, precise))
     return {'weights': torch.cat((precise, precise.new_zeros((1, 128))))}
