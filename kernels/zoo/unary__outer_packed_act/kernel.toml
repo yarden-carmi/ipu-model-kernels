@@ -51,17 +51,17 @@ min = 1
 max = 65536
 default = 25
 [derived]
-pack = "max(1, min(in0_d3, 128 // in0_d1))"
-rows = "in0_d0 * in0_d2 * ceil(in0_d3 / pack) * ceil(in0_d1 * pack / 128)"
+pack = "max(1, 128 // in0_d2)"
+rows = "in0_d0 * in0_d1 * ceil(in0_d3 / pack) * ceil(in0_d2 * pack / 128)"
 penultimate = "rows - 2"
 full = "ds(128)"
 groups = "ceil(in0_d3 / pack)"
-chunks = "ceil(in0_d1 * pack / 128)"
-normal = "ds(in0_d1 * pack - (chunks - 1) * 128)"
-tail = "ds(max(0, min(128, (in0_d3 - (groups - 1) * pack) * in0_d1 - (chunks - 1) * 128)))"
+chunks = "ceil(in0_d2 * pack / 128)"
+normal = "ds(in0_d2 * pack - (chunks - 1) * 128)"
+tail = "ds(max(0, min(128, (in0_d3 - (groups - 1) * pack) * in0_d2 - (chunks - 1) * 128)))"
 group_end = "groups - 2"
 chunk_end = "chunks - 2"
-plane_end = "in0_d0 * in0_d2 - 1"
+plane_end = "in0_d0 * in0_d1 - 1"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
