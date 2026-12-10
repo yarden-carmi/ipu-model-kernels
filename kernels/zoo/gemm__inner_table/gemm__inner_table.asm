@@ -7,7 +7,7 @@
     INC LR0 1 ;;
 {% endfor %}
     SET LR0 CR0 ; SET LR9 {{ cr.batches }} ;;
-{% if act_out0 != 'sigmoid' and n >= 96 %}
+{% if act_out0 not in ['sigmoid', 'quick_gelu'] and n >= 96 %}
     SET LR4 LR13 ;;
     INC LR4 3 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
@@ -25,7 +25,7 @@ tile:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
     SET LR8 CR0 ;;
     {% if in0_d1 % 128 %}
-    {% if in0_d1 > 128 %}DEC LR15 1 ; BEQ LR15 CR0 short_rows ; INC LR15 1 ;;{% endif %}
+    {% if in0_d1 > 128 %}DEC LR15 1 ; BEQ LR15 CR0 short_rows ;; INC LR15 1 ;;{% endif %}
     INC LR8 {{ 127 if in0_d1 >= 128 else in0_d1 - 1 }} ; B rows_start ;;
 short_rows:
     INC LR15 1 ; INC LR8 {{ in0_d1 % 128 - 1 }} ;;
@@ -33,14 +33,13 @@ rows_start:
     {% else %}
     INC LR8 127 ;;
     {% endif %}
-    SET LR5 LR11 ;;
+    SET LR5 LR11 ; LD.MULT R0 LR11 {{ cr.w }} ;;
 row_dot:
-    LD.MULT R0 LR5 {{ cr.w }} ;;
 {% for c in range(chunks) %}
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR1 {{ ds }} ; INC LR4 1 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.w }}{% else %} ; BEQ LR8 CR0 row_dot_done{% endif %} ;;
 {% endfor %}
-    SET LR5 LR11 ; INC LR1 1 ; DEC LR8 1 ; B row_dot ;;
+    SET LR5 LR11 ; INC LR1 1 ; DEC LR8 1 ; LD.MULT R0 LR11 {{ cr.w }} ; B row_dot ;;
 row_dot_done:
 {% if act_out0 == 'sigmoid' %}
     LD.MULT R0 LR13 {{ cr.b }} ; SET LR4 LR13 ;;
@@ -52,14 +51,14 @@ row_dot_done:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 {% else %}
-{% if n >= 96 %}
+{% if n >= 96 and act_out0 != 'quick_gelu' %}
     SET LR1 CR0 ;;
     INC LR1 33 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
 {% endif %}
     LD.MULT R0 LR13 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
-{% if n >= 96 %}
+{% if n >= 96 and act_out0 != 'quick_gelu' %}
     SET LR4 LR13 ;;
     INC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.b }} ;;
@@ -101,7 +100,7 @@ row_dot_done:
 {% endif %}
     DEC LR15 1 ;;
     BEQ LR15 CR0 last ;;
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 not in ['sigmoid', 'quick_gelu'] and n >= 96 else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ;;
 {% for c in range(chunks) %}
     INC LR14 64 ;;
@@ -109,7 +108,7 @@ row_dot_done:
 {% endfor %}
     B tile ;;
 last:
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 not in ['sigmoid', 'quick_gelu'] and n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; INC LR7 1 ; DEC LR12 1 ;;
     INC LR11 {{ chunks }} ; BLT.S CR0 LR12 channel ;;
     ADD LR2 LR2 {{ cr.batch_span }} ; DEC LR9 1 ;;
