@@ -48,7 +48,9 @@ batch_stride = "in0_d2 * ceil(in0_d1 / 128)"
 channels_limit = "in0_d1"
 batches_limit = "in0_d0"
 full_width_step = "128 * ceil(in0_d1 / 128)"
-full_width_count = "in0_d2 // 128 - 1"
+full_width_count = "in0_d2 // 128"
+tail_count = "in0_d2 % 128"
+tail_limit = "max(0, in0_d2 % 128 - 1)"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
@@ -67,4 +69,6 @@ channels_limit = "CR12"
 batches_limit = "CR13"
 full_width_step = "CR14"
 full_width_count = "CR15"
+tail_count = "CR11"
+tail_limit = "CR9"
 [cases.default]
