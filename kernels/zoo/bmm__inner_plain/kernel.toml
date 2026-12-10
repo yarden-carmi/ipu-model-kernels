@@ -1,54 +1,62 @@
 [kernel]
 op = "bmm"
-formats = ["e3"]
-
+formats = ["e2"]
 [params]
-b = {type="int", min=1, max=65535, default=1}
-k = {type="int", min=1, max=65535, default=512}
-m = {type="int", min=1, max=65535, default=1}
-n = {type="int", min=1, max=65535, default=1}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=512}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=512}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=1}
-
-[derived]
-astride = "ceil(in0_d1/128)"
-bstride = "ceil(in1_d1/128)"
-batchstride = "n*bstride"
-chunks = "ceil(k/128)"
-short_dot = "(1-min(1,n-1))*(1-min(1,max(chunks-4,4-chunks)))"
-widths = "ds(128)+65536*ds((k-1)%128+1)"
-outwidth = "ds((n-1)%128+1)"
-outend = "b*m*ceil(n/128)"
-
+b = {type="int", min=1, max=2147483647, default=12}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=64}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+in0_d3 = {type="int", min=1, max=4194176, default=32}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=256}
+in1_d2 = {type="int", min=1, max=4194176, default=384}
+in1_d3 = {type="int", min=1, max=4194176, default=32}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=12}
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
-shape = ["in0_d0", "astride*128"]
-range = [0, 1]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "bstride*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1/128)*128"]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2/2) * ceil(out0_d3*2/128)", 128]
+[derived]
+dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+tiles = "ceil(n/128)"
+arows = "ceil(in0_d1/128)"
+head_a = "k*arows"
+head_b = "k*tiles"
+awidth = "in0_d2*arows"
+features = "out0_d1*k"
+fast_k = "64"
+agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
+bgap = "(min(1,in1_d0-1)*in1_d2-features)*tiles"
+a_stride = "ceil(k/128)"
+widths = "ds(128)+65536*ds((k-1)%128+1)"
+out_width = "ds(2*n)"
+chunks = "ceil(k/128)"
+col_limit = "n-2"
+rows_heads = "m+65536*b"
+head_stride = "n*ceil(k/128)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-m = "CR6"
-n = "CR7"
-chunks = "CR8"
-astride = "CR9"
-bstride = "CR10"
-batchstride = "CR11"
-short_dot = "CR12"
-widths = "CR13"
-outwidth = "CR14"
-qf_in0 = "CR15"
-qf_in1 = "LR13"
-qf_out0 = "CR5"
-outend = "LR15"
-
+qf_in0 = "CR11"
+qf_in1 = "CR12"
+qf_out0 = "CR13"
+widths = "CR10"
+rows_heads = "CR7"
+head_stride = "CR15"
+a_stride = "CR14"
+out_width = "CR8"
+n = "CR9"
+chunks = "LR14"
+col_limit = "LR15"
 [cases.default]
