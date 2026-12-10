@@ -1,8 +1,13 @@
 {# Shared scalar address adjustment. #}
 {% macro step(r,n) %}
-{% for tile in range(0,n|abs,8160) %}
-{% for k in range(tile,[tile+8160,n|abs]|min,255) %}
- {{ 'INC' if n > 0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-k]|min }} ;;
+{% for group in range(0,n|abs,261120) %}
+{% for part in range(32) %}
+{% set tile = group + part * 8160 %}
+{% for k in range(0,32) %}
+{% if tile + k * 255 < n|abs %}
+ {{ 'INC' if n > 0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-tile-k*255]|min }} ;;
+{% endif %}
+{% endfor %}
 {% endfor %}
 {% endfor %}
 {% endmacro %}
@@ -68,9 +73,8 @@ packed_x:
     {{ pair(4,0,2,2,false,1) }}
     {{ pair(5,1,1,1,false,0,true) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR3 1 ; INC LR4 1 ; INC LR5 1 ;;
-    {{ step('LR9', out0_d2) }}
+    INC LR9 1 ;;
     INC LR2 1 ; BLT.S LR2 {{ cr.xend }} packed_x ;;
-    {{ step('LR9', 1 - out0_d2 * out0_d3) }}
     INC LR3 2 ; INC LR4 2 ; INC LR5 2 ; BLT.S LR9 {{ cr.input_hw }}.L packed_y ;;
     HALT ;;
 {% endif %}
@@ -193,18 +197,15 @@ outer_setup:
  INC LR13 1 ; B block ;;
  {% endif %}
  advance:
- {{ step('LR13', (out0_d2 - 1) * ((out0_d1 + 127) // 128)) }}
  {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
  INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
  {% if fork %}
   BLT.S LR2 {{ cr.xend }} ox ;;
-  {{ step('LR13', (1 - out0_d2 * out0_d3) * ((out0_d1 + 127) // 128)) }}
   INC LR0 1 ;;
  ADD LR8 LR0 CR1 ;;
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
  {% else %}
   BLT.S LR2 {{ cr.xend }} ox ;;
-  {{ step('LR13', (1 - out0_d2 * out0_d3) * ((out0_d1 + 127) // 128)) }}
  ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
