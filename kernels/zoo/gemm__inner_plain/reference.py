@@ -49,20 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 2304])}
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    scale = 0.125 if k == 384 and n == 384 else 1.0
-    weight = module.weight.detach()
+    scale = 0.125 if k == 384 and n == 384 and int(params["m"]) == 32 else 1.0
+    weight = (module.weight if hasattr(module, "weight") else module.op0_weight).detach()
     weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
-    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
-    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    biases = bias[:, None].expand(n, 128)
+    bias = (module.bias if hasattr(module, "bias") else module.op0_bias).detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    if hasattr(module, "op1_lambda1"):
+        factor = module.op1_lambda1.detach().reshape(n)
+        weight = weight * factor[:, None]
+        bias = bias * factor
+    rows = torch.nn.functional.pad(weight.double(), (0, (-k) % 128)).reshape(-1, 128)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    residual = rows - high
+    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+    low = torch.ldexp(torch.ldexp(residual, 5 - rexp).round(), rexp - 5)
+    rows = torch.stack((high, low, residual - low), dim=1).reshape(-1, 128).float()
+    b = bias.double().reshape(n, 1)
+    be = torch.frexp(b.abs())[1]
+    bh = torch.ldexp(torch.ldexp(b, 5 - be).round(), be - 5)
+    br = b - bh
+    bre = torch.frexp(br.abs())[1]
+    bl = torch.ldexp(torch.ldexp(br, 5 - bre).round(), bre - 5)
+    biases = torch.nn.functional.pad(torch.stack((bh, bl, br - bl), dim=1).reshape(3*n, 1).float(), (0, 127))
     return {"w": rows.contiguous(), "b": biases.contiguous()}

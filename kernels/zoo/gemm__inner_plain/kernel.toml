@@ -52,10 +52,14 @@ max = 65536
 default = 384
 
 [derived]
+one = "ds(1)"
+pairtail = "ds((2 * in0_d1 - 1) % 128 + 1)"
+singletail = "ds((in0_d1 - 1) % 128 + 1)"
 width = "ceil(in0_d2 / 128)"
+wstride = "2 * ceil(in0_d2 / 128)"
 runrows = "ceil(in0_d0 * 64 / 128)"
-stepk = "1"
-groups = "(in0_d1 - in0_d1 % 64) / 64"
+stepk = "ceil(in0_d1 / 128)"
+groups = "ceil(in0_d1 / 64)"
 batch = "in0_d0"
 slotstep = "in0_d0 % 128"
 chunks = "(k - k % 128) / 128"
@@ -80,17 +84,16 @@ lanes = "128"
 batch_input = "in0_d2 * ceil(in0_d1 / 128)"
 outblocks = "ceil(out0_d2 / 256) * 2"
 outgap = "(out0_d0 - 1) * outblocks"
-group_ds = "halves(ds((64 * in0_d0 - 1) % 128 + 1), ds(((in0_d1 - 1) % 64 * in0_d0 + in0_d0 - 1) % 128 + 1))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * ceil(k / 128)", 128]
+shape = ["3 * n * ceil(k / 128)", 128]
 [inputs.b]
-shape = ["n", 128]
+shape = ["3 * n", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -100,13 +103,13 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 b = "CR7"
 full = "CR8"
+one = "CR9"
 width = "CR10"
-batch_stride = "CR11"
-n = "CR12"
-group_ds = "CR13"
-batch = "CR14"
-lanes = "CR9"
-groups = "CR15"
+pairtail = "CR11"
+singletail = "CR12"
+msize = "CR13"
+pairs = "CR14"
+batch_stride = "CR15"
 
 [cases.default]
 m = 2
