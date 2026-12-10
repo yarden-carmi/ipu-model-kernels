@@ -1,30 +1,40 @@
-{# Unpack each spatial row, retaining width lanes and reordering channel rows. #}
-{% macro slots(count, suffix) %}
-    SET LR8 {{ cr.idx_lo }} ; SET LR9 {{ cr.idx_hi }} ;;
-    {% for slot in range(count) %}
-    SET LR3 LR12 ; SET LR11 CR0 ; SET LR7 {{ cr.idx_hi }} ;;
-channel_{{ suffix }}_{{ slot }}:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR4 LR8 ; SET LR5 LR9 ; SET LR6 {{ cr.idx_lo }} ;;
-    {% for part in range((in0_d3 + 7) // 8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if part > 0 %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
+{# Copy a packed group, masking its logical tail and physical padding. #}
+{% macro copy(mask) %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ;;
+{% endmacro %}
+{% macro group(n, suffix, rows_last, mask, pad_last) %}
+    {% if 0 < n // 128 <= 32 %}
+    {% for i in range(n // 128) %}
+    {{ copy(cr.active) }}
     {% endfor %}
-    ACTIVATE.QUANTIZE identity {{ cr.row_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADD LR3 LR3 {{ cr.channel_step }} ; SET LR7 {{ cr.idx_hi }} ;;
-    INC LR11 1 ; BLT.S LR11 {{ cr.channel_loop_last }} channel_{{ suffix }}_{{ slot }} ;;
-    {% if not loop.last %}ADDBI LRD8 {{ in0_d3 }} ;;{% endif %}
-    {% endfor %}
+    {% elif n // 128 > 32 %}
+    SET LR4 CR0 ;;
+rows_{{ suffix }}:
+    {{ copy(cr.active) }}
+    INC LR4 1 ; BLT.S LR4 {{ rows_last }} rows_{{ suffix }} ;;
+    {% endif %}
+    {% if n % 128 %}
+    {{ copy(mask) }}
+    {% endif %}
+    {% if ((4 * in0_d3 + 255) // 256) * 2 - (n + 127) // 128 > 0 %}
+    SET LR4 CR0 ;;
+pad_{{ suffix }}:
+    {{ copy(cr.zero_mask) }}
+    INC LR4 1 ; BLT.S LR4 {{ pad_last }} pad_{{ suffix }} ;;
+    {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR14 CR0 ;;
-batch:
-    SET LR12 LR2 ; SET LR15 CR0 ;;
-    {% set pack = [in0_d2, 128 // in0_d3] | min %}
-    {% if in0_d2 // pack %}
-group:
-    {{ slots(pack, 'full') }}
-    INC LR12 1 ; INC LR15 1 ; BLT.S LR15 {{ cr.group_loop_last }} group ;;
+    DEC LR2 1 ; SET LR5 CR0 ;;
+outer:
+    {% if in0_d1 // 4 %}
+    SET LR3 CR0 ;;
+groups:
+    {{ group(4 * in0_d3, 'full', cr.full_rows_last, cr.full_mask, cr.pad_full_last) }}
+    INC LR3 1 ; BLT.S LR3 {{ cr.full_group_last }} groups ;;
     {% endif %}
-    {% if in0_d2 % pack %}
-    {{ slots(in0_d2 % pack, 'tail') }}
+    {% if in0_d1 % 4 %}
+    {{ group((in0_d1 % 4) * in0_d3, 'tail', cr.tail_rows_last, cr.tail_mask, cr.pad_tail_last) }}
     {% endif %}
-    ADD LR2 LR2 {{ cr.actual_groups }} ; INC LR14 1 ; BLT.S LR14 {{ cr.batch_loop_last }} batch ;;
+    INC LR5 1 ; BLT.S LR5 {{ cr.outer_last }} outer ;;
     HALT ;;
