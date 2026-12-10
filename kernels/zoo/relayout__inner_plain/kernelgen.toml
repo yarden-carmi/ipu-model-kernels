@@ -12,3 +12,4 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+pack = 16
