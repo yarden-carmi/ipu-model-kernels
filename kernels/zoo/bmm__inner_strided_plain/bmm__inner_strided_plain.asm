@@ -1,84 +1,62 @@
-{% macro columns(tag, half, first) %}
-{{ tag }}:
-    SET LR7 LR15 ; SET LR8 LR12 ; SET LR9 LR11 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    DEC LR7 1 ; DEC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
-    BEQ LR8 CR0 {{ tag }}_last ;;
-{{ tag }}_loop:
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; INC LR7 1 ; DEC LR8 1 ; ADD LR9 LR9 {{ cr.strides }}.H ; BNE LR8 CR1 {{ tag }}_loop ;;
-{{ tag }}_last:
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; INC LR7 1 ; INC LR5 1 ; INC LR11 1 ;;
-    {% if half == 'L' %} DEC LR10 1 ; B more_dispatch {% else %} B segment_done {% endif %} ;;
-{% endmacro %}
-    SET LR2 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR1 CR0 ;;
-group:
-    SET LR3 {{ cr.rows_heads }}.H ;;
-head:
-    SET LR4 {{ cr.rows_heads }}.L ; SET LR15 CR0 ;;
-row:
-    SET LR13 LR2 ; SET LR14 {{ cr.n }} ;;
-segment:
-    SET LR12 CR0 ;;
-    INC LR12 128 ;;
-    SUB LR12 LR12 LR15 ;;
-    BLE.S LR12 LR14 segment_ready ;;
-    SET LR12 LR14 ;;
-segment_ready:
-    SET LR11 LR13 ; SET LR10 {{ cr.strides }}.L ;;
-    BEQ LR10 CR1 first_tail ;;
-    {{ columns('first_full', 'L', true) }}
-    {{ columns('first_tail', 'H', true) }}
-more_dispatch:
-    BEQ LR10 CR1 more_tail ;;
-    {{ columns('more_full', 'L', false) }}
-    {{ columns('more_tail', 'H', false) }}
-segment_done:
-    ADD LR15 LR15 LR12 ; SUB LR14 LR14 LR12 ; SET LR8 CR0 ;;
-    INC LR8 128 ;;
-    BNE LR15 LR8 segment_not_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR15 CR0 ;;
-    INC LR6 1 ;;
-segment_not_full:
-    BEQ LR14 CR0 row_done ;;
-    SUB LR5 LR5 {{ cr.strides }}.L ; SET LR8 LR12 ;;
-advance:
-    ADD LR13 LR13 {{ cr.strides }}.H ; DEC LR8 1 ; BNE LR8 CR1 advance ;;
-    B segment ;;
-row_done:
-    SUB LR5 LR5 {{ cr.strides }}.L ; ADD LR1 LR1 {{ cr.row_advance }}.H ; DEC LR4 1 ;;
-row_normalize:
-    SET LR8 CR0 ;;
-    INC LR8 128 ;;
-    BLT.S LR1 LR8 row_normalized ;;
-    DEC LR1 128 ; INC LR5 1 ; B row_normalize ;;
-row_normalized:
-    BEQ LR4 CR0 final_group ;;
-    SET LR8 CR0 ;;
-    INC.MODP2 LR8 LR4 2 ;;
-    BNE LR8 {{ cr.row_advance }}.L row ;;
-    BEQ LR15 CR0 full_skip ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    INC LR6 1 ;;
-full_skip:
-    SET LR8 CR0 ; SET LR15 CR0 ;;
-{% for i in range(7) %}
-    BEQ LR8 CR0 row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    INC LR6 1 ; DEC LR8 1 ;;
+{% set ds = cr.width ~ '.L' %}
+{% set one = cr.width ~ '.H' %}
+{% set qa = cr.qf_in0 ~ '.L' %}
+{% set qlog = cr.qf_out0 ~ '.L' %}
+{% set qexp = cr.internal ~ '.H' %}
+{% macro lut(base) %}
+    SET LR11 CR0 ;;
+    DEC LR11 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ base }} LR11 ; INC LR11 1 ;;
 {% endfor %}
-    B row ;;
-final_group:
-    BEQ LR15 CR0 final_skip ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    INC LR6 1 ;;
-final_skip:
-    SET LR8 CR0 ;;
-    BEQ LR8 CR0 final_pad_done ;;
-final_pad:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-    INC LR6 1 ; DEC LR8 1 ; BNE LR8 CR1 final_pad ;;
-final_pad_done:
-    ADD LR2 LR2 {{ cr.head_stride }} ; DEC LR3 1 ;;
-    BNE LR3 CR0 head ;;
-    BNE LR2 {{ cr.rhs_end }} group ;;
+{% endmacro %}
+{% macro mac(first=false) -%}
+    MULT.RC.VE LR0 LR9 0 LR0 {{ ds }} {{ qa }} ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR12 CR1 ; SET LR13 CR1 ; SET LR14 CR0 ;;
+    INC LR13 2 ; INC LR14 128 ;;
+head:
+    SET LR6 LR1 ; SET LR7 {{ cr.s0_m }} ;;
+row:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR8 LR4 ; SET LR9 LR2 ;;
+{% if 128 % s0_k != 0 %}
+    ADD LR11 LR2 {{ cr.s0_k }} ; BGE.S LR14 LR11 query_ready ;;
+    ADD LR11 LR6 CR1 ;;
+    LD.MULT R1 LR11 {{ cr.in0 }} ;;
+query_ready:
+{% endif %}
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ; SET LR10 {{ cr.s0_k }} ;;
+{% if s0_k <= 32 %}
+{% for i in range(s0_k) %}
+    {% if not loop.first %}INC LR9 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    {% endif %}{{ mac(loop.first) }} ;;
+{% endfor %}
+{% else %}
+    {{ mac(true) }} ;;
+feature:
+    INC LR9 1 ; INC LR8 1 ; DEC LR10 1 ; LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+    {{ mac() }} BLT.S CR1 LR10 feature ;;
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ qlog }} {{ cr.tmp }} LR0 ;;
+{{ lut(cr.lut_exp2) }}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qlog }} ; AGG.MAX.FIRST LR0 {{ ds }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ qlog }} {{ cr.tmp }} LR12 ;;
+    LD.MULT R1 LR12 {{ cr.tmp }} ;;
+    MULT.VE LR0 {{ cr.log_scale }} 0 LR0 {{ ds }} {{ qlog }} ; ACC.ADD.FIRST ;;
+    MULT.EE LR14 {{ cr.log_scale }} 0 LR0 {{ ds }} {{ qlog }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ qexp }} {{ cr.tmp }} LR13 ;;
+{{ lut(cr.lut_reciprocal) }}
+    LD.MULT.CYCLIC LR13 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ qexp }} ; AGG.SUM.FIRST LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ qexp }} {{ cr.tmp }} LR12 ;;
+    LD.MULT R1 LR12 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ qexp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qexp }} {{ cr.tmp }} LR12 ;;
+    LD.MULT R0 LR12 {{ cr.tmp }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ qexp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; ADD LR6 LR6 LR15 ; DEC LR7 1 ; BNE LR7 CR1 row ;;
+    ADD LR4 LR4 {{ cr.s0_k }} ; ADD LR2 LR2 {{ cr.s0_k }} ; DEC LR3 1 ; BEQ LR3 CR1 done ;;
+    BLT.S LR2 LR14 head ;;
+    DEC LR2 128 ; INC LR1 1 ; B head ;;
+done:
     HALT ;;
