@@ -28,28 +28,27 @@ pitch = "ceil(in0_d3 / 128)"
 plane = "ceil(in0_d2 / ip) * pitch"
 weight_block = "3 * (cin // groups)"
 weight_end = "6 + cout * weight_block"
-dense = "(1 - min(1, groups - 1)) * (1 - min(1, max(0, cout - 128))) * (1 - min(1, max(0, w - 256))) * (1 - min(1, max(0, 65 - w)))"
-weight_rows = "dense * (10 + 3 * cin * kh * kw) + (1 - dense) * weight_end"
+samples_n = "16 + 4080 * (1 - min(1, max(cin - groups, cout - groups)))"
 hw = "halves(h, w)"
 xb = "out0_d3 * stride"
 yb = "out0_d2 * stride"
-row_lanes = "128"
-tail_lanes = "(out0_d1 - 1) % 128 + 1"
+row_lanes = "min(128, out0_d3 * op)"
+tail_lanes = "min((out0_d3 - 1) % 128 + 1, out0_d3) * ((out0_d2 - 1) % op + 1)"
 ds_row = "halves(ds(row_lanes), ds(tail_lanes))"
 ds_dot = "halves(ds(1), ds(128))"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weight_end", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / op)", "ceil(out0_d3 / 128)", 128]
 [scratch.samples]
-shape = [16, 128]
+shape = ["samples_n", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
