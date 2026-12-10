@@ -10,9 +10,9 @@ rows = [0]
 kind = "whole"
 
 [layout.out0]
-lanes = 0
-rows = []
+lanes = 1
+rows = [0]
 
 [lut.out0]
 range_mode = 0
-range_exp = 4
+range_exp = -100

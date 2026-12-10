@@ -4,12 +4,12 @@ formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
-choices = ["log", "exp"]
+choices = ["log", "exp", "sqrt"]
 default = "log"
 
 [params.operand]
 type = "str"
-choices = ["none"]
+choices = ["none", "x"]
 default = "none"
 
 [params.numel]
@@ -36,24 +36,36 @@ min = 1
 max = 512
 default = 1
 
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 1
+
 [cases.default]
 
 [derived]
 full = "ds(128)"
-tail = "ds(1 + (out0_d0 - 1) % 128)"
-last_row = "(numel - 1) // 128"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
+chunks = "ceil(out0_d1 / 128)"
+rows = "out0_d0"
 gate_scale = "constant(0, 136, 1, 1)"
 
 [inputs.in0]
-shape = ["ceil(in0_d0 * in0_d1 / 128)", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [0.5, 2.0]
 
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 
+[inputs.lut_rsqrt]
+shape = [5, 128]
+range = [0, 0]
+
+
 [outputs.out0]
-shape = ["ceil(out0_d0 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 
 [inputs.log_floor]
 shape = [1, 128]
@@ -70,8 +82,10 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
 tail = "CR9"
-last_row = "CR10"
+chunks = "CR10"
+rows = "CR15"
 log_floor = "CR11"
 qf_log_floor = "CR12"
 correction = "CR13"
 gate_scale = "CR14"
+lut_rsqrt = { register = "CR7", offset = -1 }
