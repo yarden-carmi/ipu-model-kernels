@@ -1,14 +1,15 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Use pixel lanes on input to avoid an in-kernel transpose and intermediate stores."
 [layout.in0]
 lanes = 1
-rows = [2, 0]
+rows = [0, 2]
 [view.in0]
-kind = "other"
+kind = "heads"
 [layout.out0]
+lanes = 3
+rows = [0, 1, 2]
+pack = 2
+[prefer.in0]
 lanes = 2
-rows = [1, 0]
-[format.c1]
-format = "e1"
+rows = [0, 1]
