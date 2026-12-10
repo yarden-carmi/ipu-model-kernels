@@ -1,43 +1,25 @@
 [kernel]
-op = "gemm_binary_add"
-formats = ["e1", "e2", "e3"]
+op = "gemm"
+formats = ["e2", "e3"]
 
-[params.s0_bias]
+[params.bias]
 type = "bool"
 default = true
-[params.s0_m]
+[params.k]
 type = "int"
 min = 1
 max = 65536
-default = 4096
-[params.s0_k]
+default = 384
+[params.m]
 type = "int"
 min = 1
-max = 16384
-default = 256
-[params.s0_n]
+max = 65536
+default = 1500
+[params.n]
 type = "int"
 min = 1
-max = 16384
-default = 64
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 1073741824
-default = 262144
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -47,27 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 64
-[params.in1_d0]
-type = "int"
-min = 1
 max = 65536
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 64
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -77,47 +44,50 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
+max = 65536
+default = 1500
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
 default = 64
-
 [derived]
-tiles = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1"
-chunks = "ceil(s0_k / 128)"
-full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-end = "(s0_k - 1) % 128"
-full_end = "127"
+pitch = "ceil(in0_d2 / 128)"
+last_segment = "(k - 1) // 128"
+ds_store = "halves(ds(128), ds((k - 1) % 128 + 1))"
+ds_tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(1))"
+channel_stride = "2 + 2 * ceil(k / 128)"
+phase_stride = "out0_d3 * channel_stride"
+phase_span = "out0_d1 * phase_stride"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 [inputs.w]
-shape = ["tiles * (s0_k + 1)", 128]
+shape = ["n * channel_stride", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
-tiles = "CR11"
-chunks = "CR12"
-rows = "CR13"
-end = "CR14"
-full_end = "LR14"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+pitch = "CR7"
+phase_stride = "CR8"
+out0_d2 = "CR9"
+phase_span = "CR10"
+last_segment = "CR11"
+channel_stride = "CR12"
+ds_tail = "CR13"
+out0_d0 = "CR14"
+ds_store = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]
