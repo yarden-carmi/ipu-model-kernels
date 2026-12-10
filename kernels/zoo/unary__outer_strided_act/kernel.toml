@@ -9,47 +9,49 @@ default = "relu"
 [params.numel]
 type = "int"
 min = 1
-default = 262144
+default = 65536
 [params.in0_d0]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.in0_d1]
 type = "int"
-min = 1
-default = 512
+choices = [16, 32, 64, 128, 256, 512]
+default = 64
 [params.in0_d2]
 type = "int"
-min = 64
-multiple_of = 64
+min = 4
+max = 512
+multiple_of = 4
 default = 512
 [params.out0_d0]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.out0_d1]
 type = "int"
-min = 64
-multiple_of = 64
+min = 4
+max = 512
+multiple_of = 4
 default = 512
 [params.out0_d2]
 type = "int"
-min = 1
-default = 512
+choices = [16, 32, 64, 128, 256, 512]
+default = 64
 
 [derived]
 in_rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
-out_rows = "out0_d2 * ceil(out0_d1 / 64)"
+out_rows = "ceil(numel / 128)"
 active = "ds(128)"
-lane_full = "128"
-lane_tail = "(in0_d1 - 1) % 128 + 1"
-chunk_count = "ceil(in0_d1 / 128)"
-chunk_last = "ceil(in0_d1 / 128) - 1"
-block_count = "ceil(in0_d2 / 64)"
-step_batch = "in0_d2 * ceil(in0_d1 / 128)"
-step_block = "64 * ceil(in0_d1 / 128)"
+small_flag = "min(1, max(0, 128 - in0_d1))"
+seg_per_row = "max(1, 128 // in0_d1)"
+seg_total = "in0_d0 * in0_d2"
+full_rows = "small_flag * (seg_total // seg_per_row) + (1 - small_flag) * out_rows"
+seg_rem = "seg_total % seg_per_row"
+row_limit = "full_rows - 3"
+tail_ds = "ds(seg_rem * in0_d1)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -62,11 +64,6 @@ out0 = "CR3"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-lane_full = "CR15"
-lane_tail = "CR9"
-chunk_count = "CR10"
-chunk_last = "CR11"
-block_count = "CR12"
-step_batch = "CR14"
-step_block = "CR8"
+row_limit = "CR8"
+tail_ds = "CR9"
 [cases.default]
