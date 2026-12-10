@@ -1,0 +1,116 @@
+[kernel]
+op = "unary_builtin__binary_mul_scalar"
+formats = ["e2"]
+
+[params.act_s0]
+type = "str"
+choices = ["reciprocal"]
+default = "reciprocal"
+[params.s0_numel]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_operand]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 2147483647
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 512
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 512
+
+[inputs.in0]
+shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["in1_d0", "ceil(in1_d1 / 128) * 128"]
+range = [0.5, 2.0]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.scalar]
+shape = [1, 128]
+[scratch.clip]
+shape = [2, 128]
+[outputs.out0]
+shape = ["out0_d0", "chunks * 128"]
+
+[derived]
+chunks = "ceil(out0_d1 / 128)"
+lanes = "halves(ds(128), ds(out0_d1 - (chunks - 1) * 128))"
+one = "ds(s0_numel)"
+last = "chunks - 1"
+batches = "out0_d0"
+r1_lane0 = "128"
+slot2 = "256"
+up = "constant(0, 159, 1, 1)"
+bound = "constant(188, 222, 1, 1)"
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+scalar = "CR5"
+lut_reciprocal = { register = "CR6", offset = -1 }
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+lanes = "CR10"
+clip = "CR11"
+one = "CR12"
+last = "LR7"
+batches = "LR5"
+r1_lane0 = "LR6"
+slot2 = "LR8"
+up = "CR13"
+bound = "CR14"
+lut_exp2 = { register = "CR15", offset = -1 }
+
+[cases.default]
