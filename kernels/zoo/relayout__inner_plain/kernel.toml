@@ -65,6 +65,8 @@ zero = "ds(0)"
 src_stride = "ceil(in0_d2 / 128)"
 width_limit = "in0_d2"
 batch_skip = "in0_d1 * ceil(in0_d2 / 128) - in0_d2 // 128"
+block_count = "15"
+tail_count = "11"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
@@ -83,4 +85,6 @@ batches_limit = "CR13"
 full = "CR15"
 tail = "CR7"
 batch_skip = "CR11"
+block_count = "CR12"
+tail_count = "CR14"
 [cases.default]
