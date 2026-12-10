@@ -5,16 +5,16 @@ formats = ["e2", "e3"]
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 65536
-default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
 default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
 [params.n]
 type = "int"
 min = 1
@@ -29,17 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 6
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
@@ -55,37 +50,44 @@ type = "int"
 min = 1
 max = 65536
 default = 384
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+
 [derived]
-tiles = "ceil(n / 128)"
+end = "(k - 1) % 128"
+full_end = "127"
+width = "ceil(in0_d2 / 128)"
+runrows = "ceil(in0_d0 * 64 / 128)"
+stepk = "ceil(in0_d1 / 64) * runrows"
+groups = "ceil(in0_d1 / 64)"
+batch = "in0_d0"
+slotstep = "in0_d0 % 128"
+chunks = "ceil(k / 128)"
 full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
-rows = "out0_d0 * out0_d2 * out0_d3"
-pitch = "ceil(in0_d1 / 128)"
-chunks = "k // 128"
-c128 = "127"
-rem = "max(0, k % 128 - 1)"
-slot = "128"
+rows = "in0_d0 * in0_d1"
+blocks = "ceil(n / 128)"
+lane_end = "127"
+last_tail = "(k - 1) % 128 - 1"
 minusone = "-1"
-tail_width = "(n - 1) % 128 + 1"
-paired = "min(1, 64 // n)"
-packed_tail = "min(1, (n - 1) // 128) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64))) * (1 - k % 2)"
-weight_rows = "tiles * (k + 1) * 2 + 1"
-pair_groups = "(k - 1) // 2"
-narrow_dot = "min(1, tiles - 1) * min(1, n % 128) * (1 - min(1, max(0, n % 128 - min(k, 64)))) * (1 - min(1, max(0, k - 128))) * (1 - min(1, max(0, tiles - 32)))"
-direct_rows = "tiles * (k + 1) + 1 - narrow_dot * (k + 1 - n % 128)"
+batch_stride = "in0_d2 * ceil(in0_d1 / 128)"
+batch_count = "in0_d0"
+tiles = "ceil(in0_d1 / 128)"
+tile_rows = "128"
+row_tail = "(in0_d1 - 1) % 128 + 1"
+out_rows = "out0_d1 * ceil(out0_d2 / 128)"
+last_count = "(out0_d2 - 1) % 128 + 1"
+pairs = "ceil(n / 2)"
+msize = "in0_d1"
+pair_size = "2 * in0_d1"
+lanes = "128"
+kcount = "k"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * pitch", 128]
+shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["weight_rows", 128]
+shape = ["ceil(n / 128) * (k + 1)", 128]
 [outputs.out0]
-shape = ["rows * ceil(out0_d1 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,16 +95,21 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+kcount = "CR7"
 full = "CR8"
-tail = "CR9"
-pitch = "CR10"
-chunks = "CR11"
-c128 = "CR12"
-rem = "CR13"
-rows = "CR14"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+tiles = "CR10"
+msize = "CR11"
+blocks = "CR12"
+tail = "CR13"
+batch_stride = "CR14"
+batch_count = "CR15"
+lanes = "CR9"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
