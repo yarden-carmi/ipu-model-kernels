@@ -9,7 +9,8 @@
 {% set full = cr.ds_dot ~ '.H' %}
 {% set one = cr.ds_dot ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set ns = (4096 if in0_d3 <= 7 else 2048) if cin == groups == cout else 16 %}
+{% set ns = 4096 if cin == groups == cout else 16 %}
+{% set tight = sweep and ip == 1 and stride == 2 and kw == 3 and padding <= 1 and (out0_d3-1)*stride+kw-1-padding < w %}
 {% macro shift(r,n) %}
 {% for a in range(0,n|abs,255) %}
     {{ 'INC' if n>0 else 'DEC' }} {{r}} {{[255,(n|abs)-a]|min}} ;;
@@ -32,9 +33,9 @@ sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{oq}} ; ACC.ADD ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.samples}} LR0 ; BLT.S LR11 LR14 sum_{{tag}} ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{oq}} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
 {% endmacro %}
-{% macro dot() %}
+{% macro dot(advance=false) %}
     MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}} ;;
-    MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}} ; INC LR13 128 ;;
+    MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}} ; INC LR13 128{% if advance %} ; INC LR10 1{% endif %} ;;
     MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}} ; INC LR13 128 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
@@ -87,6 +88,7 @@ slot_found:
     SET LR3 CR0 ; LD.MULT R0 LR11 {{cr.in0}} ;;
     {% if pitch == 2 %}INC LR11 1 ; LD.MULT R1 LR11 {{cr.in0}} ;;{% endif %}
     {% if padding %}DEC LR12 {{padding}} ;;{% endif %}
+    {% if tight %}DEC LR4 1 ;;{% endif %}
 kernel_x:
 {% else %}
     ADD LR12 LR12 LR3 ;;
@@ -101,6 +103,24 @@ input_chunk_found:
 {% endif %}
 {% if pitch == 1 %}LD.MULT R0 LR11 {{cr.in0}} ;;{% endif %}
 {% endif %}
+{% if tight %}
+    {# Only the first output can have a left pad. Advance directly from
+       digit 2 of one tap to digit 0 of the next (256 lanes back, one forward). #}
+    SET LR13 LR10 ; INC LR4 1 {% if padding %}; BNE LR3 CR0 tight_left ;;{% else %};;{% endif %}
+    {% if padding %}
+    INC LR12 1 ; INC LR13 1 ; B tight_middle ;;
+tight_left:
+    {% endif %}
+    {% for x in range(3) %}
+    {% if x == 1 and padding %}tight_middle:{% endif %}
+    {% for d in range(3) %}
+    MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}}{% if d > 0 %} ; INC LR13 128{% endif %} ;;
+    {% endfor %}
+    {% if x < 2 %}DEC LR13 255 ; INC LR12 1 ;;{% endif %}
+    {% endfor %}
+    INC LR3 {{stride}} ;;
+    BLT.S LR3 {{cr.xb}} kernel_x ;;
+{% else %}
 {% for x in range(kw) %}
     {% set dx = x-padding %}
     {% if dx < 0 or (out0_d3-1)*stride+dx >= w %}
@@ -109,12 +129,12 @@ input_chunk_found:
     {% if (out0_d3-1)*stride+dx >= w %}BGE.S LR14 {{cr.hw}}.H skip_x{{x}} ;;{% endif %}
     {% endif %}
     {% if pitch > 1 and not sweep %}LD.MULT R0 LR11 {{cr.in0}} ;;{% endif %}
-    SET LR13 LR10 ;;
-    {% if x %}INC LR13 {{x}} ;;{% endif %}
-    {{dot()}}
+    {% if x == 0 or not (sweep and padding == 0) %}SET LR13 LR10 ;;
+    {% if x %}INC LR13 {{x}} ;;{% endif %}{% endif %}
+    {{dot(sweep and padding == 0 and not loop.last)}}
     {% if not loop.last %}
 skip_x{{x}}:
-    INC LR12 1 ;;
+    INC LR12 1{% if sweep and padding == 0 %} ; SET LR13 LR10{% endif %} ;;
     {% if pitch > 1 and not sweep %}
     BLT.S LR12 LR15 next_x{{x}} ;;
     DEC LR12 128 ; INC LR11 1 ;;
@@ -124,10 +144,13 @@ next_x{{x}}:
 skip_x{{x}}:
     {% endif %}
 {% endfor %}
+{% endif %}
 {% if sweep %}
-    INC LR3 {{stride}} ; INC LR4 1{% if kw-1 != stride %} ; {{'DEC' if kw-1>stride else 'INC'}} LR12 {{(kw-1-stride)|abs}}{% endif %} ;;
+    {% if not tight %}
+    INC LR3 {{stride}} ; INC LR4 1{% if kw-1 != stride %} ; {{'DEC' if kw-1>stride else 'INC'}} LR12 {{(kw-1-stride)|abs}}{% endif %}{% if padding == 0 and kw > 1 %} ; DEC LR10 {{kw-1}}{% endif %} ;;
     BLT.S LR3 {{cr.xb}} kernel_x ;;
-    DEC LR4 {{out0_d3}} ;;
+    {% endif %}
+    DEC LR4 {{out0_d3 - (1 if tight else 0)}} ;;
 {% else %}
     B next_y ;;
 {% endif %}
