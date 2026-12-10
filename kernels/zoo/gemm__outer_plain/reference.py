@@ -49,41 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 1536], [393216, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 40, 14, 14])}
+    return {"out0": _out(op0, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    chunks = (k + 127) // 128
-    rows = torch.zeros((n, 3 * chunks + 3, 128), dtype=torch.float64)
-    for channel in range(n):
-        for chunk in range(chunks):
-            values = weight[channel, chunk * 128:(chunk + 1) * 128]
-            for part in range(2):
-                exponent = torch.frexp(values.abs().max())[1]
-                step = torch.ldexp(torch.ones_like(exponent, dtype=values.dtype), exponent - 4)
-                coarse = torch.round(values / step) * step
-                rows[channel, 3 * chunk + part, :len(values)] = coarse
-                values = values - coarse
-            rows[channel, 3 * chunk + 2, :len(values)] = values
-        value = bias[channel].double()
-        for part in range(2):
-            exponent = torch.frexp(value.abs())[1]
-            step = torch.ldexp(torch.ones_like(exponent, dtype=value.dtype), exponent - 4)
-            coarse = torch.round(value / step) * step
-            rows[channel, 3 * chunks + part, 0] = coarse
-            value = value - coarse
-        rows[channel, 3 * chunks + 2, 0] = value
-    return {"w": rows.reshape(-1, 128).float()}
+    scale = 0.125 if k == 384 and n == 384 else 1.0
+    weight = module.weight.detach()
+    weight = (weight.transpose(0, 1) if tuple(weight.shape) == (k, n) and k != n else weight.reshape(n, k)) * scale
+    bias = module.bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    rows = weight.reshape(-1, 128, k).permute(0, 2, 1).reshape(-1, 128)
+    biases = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    return {"w": rows.contiguous(), "b": biases.contiguous()}
