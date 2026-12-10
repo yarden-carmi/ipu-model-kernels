@@ -1,15 +1,17 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "in0 read exactly as handed: lanes=d2, rows=[0,1,3], pack=2 (two w items packed per row, zero-padded to 128). out0 stated in the same lanes=d2/rows=[0,1,3]/pack=2 layout instead of the handed lanes=d3 plain layout: input and output then stream row-for-row with no 32x32 transpose, and every row lies within one (N,C) plane (lanes run over H of a single channel, packed items are two W columns of that channel), so no cross-channel mixing. The constant is folded into this same layout."
-
 [layout.in0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 1
 pack = 2
+rows = [0, 2]
 [view.in0]
+kind = "whole"
+[layout.in1]
+lanes = 2
+rows = [0, 1]
+[view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 2
-rows = [0, 1, 3]
-pack = 2
+rows = [0, 1]
