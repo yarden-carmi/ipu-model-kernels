@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    return {"out0": _out(op2, [1, 64, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -88,9 +88,10 @@ def fold(module, **params):
     if (k == 16 and n == 64 or k == 32 and n == 128 or k == 64 and n == 256) and params['act_out0'] == 'silu':
         rows = rows.reshape(-1, 3, 128)[:, :2, :].contiguous().reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, k * ((n + 127) // 128)))
-    # Center 32 samples over one bin of the symmetric range-exp-3 LUT.
-    guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    guard = torch.tensor([-3.96875, -0.01513671875, 0.0009765625, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
     controls = torch.tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])[:, None].expand(-1, 128)
+    if k == 16 and n == 64 and params['act_out0'] == 'silu':
+        controls = torch.tensor([-7.875, 0, 0, 1])[:, None].expand(-1, 128)
     return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls))}
