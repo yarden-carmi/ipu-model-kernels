@@ -1,14 +1,15 @@
 chain = ["row_softmax"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Handed layouts exactly: in0 lanes=3 rows=[0,1,2] pack=d2 (the whole (d0,d1) plane packed flat into 128-lane rows, no padding; at call 0 d2=32 items per plane, 2250 rows); out0 lanes=3 rows=[0,1,2] unpacked, padded to a multiple of 128 lanes (1536 at call 0, tail lanes stored zero by the store ds). Adapted row_softmax__inner_packed_plain: its reshape gather reads the flat input stream sequentially across logical rows and planes (lane offset and physical row carry over, no pack-pair reset), gathering each logical row into tmp in two complementary copies for the exp pass; the max is streamed over the input in 16-lane groups with single-lane steps at misalignments; exp results are reused from tmp for sum and normalize, output stored sequentially in the same order. Chunk-aligned (n%128==0) cases stream physical rows directly. Each output row lies within one (d0,d1) plane, as the handed layouts dictate. Verified: kg test 4/4 right (call0 272784 cycles)."
 
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "d2"
+pack = 2
+
 [view.in0]
 kind = "whole"
+
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]

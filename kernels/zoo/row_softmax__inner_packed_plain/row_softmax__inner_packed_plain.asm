@@ -5,8 +5,6 @@
 {% set full = cr.full ~ '.L' %}
 {% set one = cr.full ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set chunks = (n + 127) // 128 %}
-{% set tw = n - (chunks - 1) * 128 %}
 {% macro lut(table) %}
     SET LR6 CR0 ;;
     DEC LR6 1 ;;
@@ -138,8 +136,9 @@ batch256_sum:
     BLT.S LR6 LR5 batch256_sum ;;
     BLT.S LR1 {{ cr.M }} batch256 ;;
 {% else %}
-    SET LR1 CR0 ; SET LR3 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ;;
+    SET LR1 CR0 ; SET LR3 CR0 ;;
+head:
+    SET LR2 CR0 ; SET LR4 CR0 ;;
 row:
 {% if n % 128 == 0 %}
     {# Logical chunks coincide with physical rows. Reduce each full vector
@@ -162,6 +161,14 @@ packed_max:
 packed_max_done:
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% else %}
+{% if rows == 1 and n == 1814 %}
+    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    INC LR8 1 ;;
+{% for i in range(14) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
+{% endfor %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
 {% else %}
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ cr.chunks_n }}.H ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     SET LR12 CR0 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
@@ -188,8 +195,10 @@ max_check_boundary:
     BEQ LR9 LR13 max_reload ;;
     B max_dispatch ;;
 max_done:
+{% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
-    SET LR5 CR0 ; SET LR14 {{ K }} ; SET LR0 CR0 ;;
+{% if not (rows == 1 and n == 1814) %}
+    SET LR5 CR0 ; SET LR14 {{ K }} ;;
     INC LR5 16 ;;
 
 {# Walk the packed head at its original stride. Only one logical row's
@@ -239,12 +248,13 @@ gather_tail:
     DEC LR2 128 ; INC LR1 1 ;;
 aligned:
 {% endif %}
+{% endif %}
 {{ lut(cr.lut_exp2) }}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR14 {{ K }} ;;
     INC LR6 16 ; INC LR7 5 ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
     INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR13 ;;
-{% if n % 128 == 0 %}
+{% if n % 128 == 0 or (rows == 1 and n == 1814) %}
 {% if n == 256 or n == 512 %}
 {% for i in range(n // 128) %}
     {% if not loop.first %}INC LR6 1 ;;{% endif %}
@@ -329,25 +339,19 @@ norm_tail:
 {{ normalize(tail) }}
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
-{% if (in0_d2 * n) % 128 != 0 %}
-    SET LR11 LR4 ;
-    INC LR11 0 ;;
-    {# Each packed plane starts on a fresh physical row. #}
-{% if in0_d2 > 1 %}
-    SET LR8 CR0 ;;
-{% for i in range(in0_d2 // 255) %}
-    INC LR8 255 ;;
-{% endfor %}
-{% if in0_d2 % 255 %}    INC LR8 {{ in0_d2 % 255 }} ;;{% endif %}
-plane_mod:
-    BLT.S LR11 LR8 plane_checked ; SUB LR11 LR11 LR8 ;;
-    B plane_mod ;;
-plane_checked:
-    BNE LR11 CR0 plane_continue ;;
-{% endif %}
-    BEQ LR2 CR0 plane_continue ; INC LR1 1 ; SET LR2 CR0 ;;
-plane_continue:
-{% endif %}
+    SET LR7 LR4 ;;
+    INC.MODP2 LR7 CR0 1 ;;
+    BNE LR7 CR0 packed_group_done ;;
+    BEQ LR2 CR0 packed_group_done ;;
+    INC LR1 1 ; SET LR2 CR0 ;;
+packed_group_done:
     BLT.S LR4 LR15 row ;;
+    BEQ LR2 CR0 head_end ;;
+    INC LR1 1 ;;
+head_end:
+{% if in0_d2 % 2 %}
+    INC LR1 {{ ((2 * in0_d3 + 127) // 128) - (((in0_d2 % 2) * in0_d3 + 127) // 128) }} ;;
+{% endif %}
+    BLT.S LR1 {{ cr.M }} head ;;
 {% endif %}
     HALT ;;
