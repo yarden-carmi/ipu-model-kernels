@@ -1,135 +1,87 @@
 [kernel]
-op = "binary_add_none__binary_add_none__row_norm_layernorm"
+op = "binary_add_row"
 formats = ["e3"]
 
-[params.s0_broadcast]
+[params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
-[params.s0_const]
+choices = ["row"]
+default = "row"
+[params.const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.s0_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s0_numel]
-type = "int"
-min = 128
-default = 196608
-[params.s0_op]
+[params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_const]
+[params.inner]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 128
-default = 196608
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s2_kind]
-type = "str"
-choices = ["layernorm"]
-default = "layernorm"
-[params.s2_rows]
+max = 2147483647
+default = 4096
+[params.numel]
 type = "int"
 min = 1
-default = 256
-[params.s2_channels]
-type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 768
-[params.s2_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 1e-12
+max = 2147483647
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 256
+max = 65536
+default = 8
 [params.in0_d2]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 768
+min = 1
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 256
+max = 65536
+default = 8
 [params.out0_d2]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 768
+min = 1
+max = 65536
+default = 64
 
 [derived]
-blocks = "s2_channels // 128"
-total = "in0_d0 * in0_d1 * (in0_d2 // 128)"
-full = "ds(128) + 65536 * ds(1)"
+chunks = "ceil(in0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * chunks"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+tail = "ds(min(128, in0_d2))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2"]
-[inputs.addend]
-shape = ["2 * total", 128]
-[inputs.gamma]
-shape = ["2 * blocks", 128]
-[inputs.beta]
-shape = ["2 * blocks", 128]
-[inputs.coeff]
-shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["8 + 2 * blocks", 128]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.operand]
+shape = ["rows", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-addend = "CR4"
-gamma = "CR5"
-beta = "CR6"
-coeff = "CR7"
-tmp = "CR8"
-lut_rsqrt = "CR9"
-qf_in0 = "CR10"
-qf_out0 = "CR11"
-qf_coeff = "CR12"
-full = "CR13"
-total = "CR14"
-blocks = "CR15"
+operand = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_operand = "CR6"
+qf_out0 = "CR7"
+rows = "CR8"
+last_row = "CR9"
+penultimate_row = "CR11"
+tail = "CR10"
 
 [cases.default]
