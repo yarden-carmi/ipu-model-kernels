@@ -1,0 +1,33 @@
+{# Both branches of the frozen where read the same input. #}
+SET LR0 CR0 ; SET LR2 CR0 ; SET LR9 CR0 ;;
+SET LR11 CR0 ;;
+SET LR15 CR0 ;;
+column:
+SET LR1 LR9 ; SET LR10 LR11 ; SET LR3 CR0 ;;
+chunk:
+SET LR13 CR0 ;;
+element:
+LD.MULT R0 LR1 CR2 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+SET LR6 CR0 ; SET LR7 CR0 ; ADDB LRD4 LR10 ;;
+ADDB LRD6 LR13 ;;
+MULT.VE LR0 CR1 0 LR0 CR6.L CR4.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
+ADD LR1 LR1 CR9 ; INC LR3 1 ; INC LR13 1 ;;
+wrap:
+BLT.S LR1 CR8 nowrap ;;
+SUB LR1 LR1 CR8 ; INC LR10 1 ;;
+BEQ LR0 LR0 wrap ;;
+nowrap:
+BEQ LR3 CR10 last ;;
+BLT.S LR13 CR11 element ;;
+ACTIVATE.QUANTIZE identity CR6.L CR5.L CR3 LR15 ;;
+INC LR15 1 ;;
+BEQ LR0 LR0 chunk ;;
+last:
+ACTIVATE.QUANTIZE identity CR7.L CR5.L CR3 LR15 ;;
+INC LR15 1 ;;
+INC LR2 1 ; INC LR9 1 ;;
+BLT.S LR9 CR8 nextcol ;;
+SET LR9 CR0 ; INC LR11 1 ;;
+nextcol:
+BLT.S LR2 CR9 column ;;
+HALT ;;
