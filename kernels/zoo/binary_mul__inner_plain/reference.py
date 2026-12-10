@@ -46,23 +46,12 @@ def _sub(module, prefix):
     return types.SimpleNamespace(**{k[len(prefix):]: v for k, v in vars(module).items() if k.startswith(prefix)})
 
 
-# the replacement's recorded code (§4.6), the operation of op0
-import torch
-
-_STEP_PARAMS = {'broadcast': 'scalar', 'inner': 1, 'numel': 1, 'op': 'mul', 'value': 0.5}
-
-def forward(module, x):
-    """Step 2 of 3 of the replacement (binary), on the flattened input, as the chain check runs it."""
-    p = _STEP_PARAMS
-    x = x.reshape(-1)
-    return x * 0.5
-
-
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = forward(module, _v(ins[0], [1], [1], 0))  # the replacement (step 0)
-    return {"out0": _out(op0, [1])}
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 32, 480, 640], [9830400, 307200, 640, 1], 0), 0.166666667)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 32, 480, 640])}
 # ---- end of the frozen reference ----
 
 

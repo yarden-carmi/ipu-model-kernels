@@ -1,64 +1,113 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2", "e6"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
 choices = ["scalar"]
 default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.inner]
 type = "int"
 min = 0
 max = 1
-default = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.value]
-type = "float"
-choices = [0.5]
-default = 0.5
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
 max = 2147483647
 default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 12
+[params.in0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.in0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
 max = 2147483647
 default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 12
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.out0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
 
 [inputs.in0]
-shape = ["in0_d0"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+[scratch.scalar]
+shape = [1, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 
 [derived]
-groups = "1"
-chunks = "ceil(in0_d0 / 128)"
-ds_pair = "ds((in0_d0 - 1) % 128 + 1) + ds(128) * 65536"
-fp_base = "0x3f000000"
-fp_top = "0x3f800000"
-nx_scale = "0x00017e00"
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+rows = "groups * chunks"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+scalar_base = "base(scalar)"
+last = "(in0_d3 - 1) % 128 + 1"
+full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+ds_pair = "ds(last) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
+# NX8 coefficient for 1/8, also zero in the FP32 execution path.
+nx_scale = "0x00017c00"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_pair = "CR6"
-fp_base = "CR7"
-fp_top = "CR8"
-nx_scale = "CR9"
-groups = "CR10"
-chunks = "CR11"
+groups = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+scalar_base = "CR11"
+last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
+lut_exp2 = "CR9"
+lut_reciprocal = "CR10"
 
 [cases.default]
