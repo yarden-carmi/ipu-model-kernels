@@ -26,6 +26,10 @@
     LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ;;
     MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; ADD LR9 LR9 {{ cr.strides }}.L ; BNE LR13 CR1 {{ tag }}_inner ;;
 {% else %}
+    INC LR12 2 ; BNE {{ cr.sizes }}.H LR12 {{ tag }}_normal ;;
+    SET LR12 CR0 ; INC LR12 48 ; BEQ {{ cr.k }} LR12 {{ tag }}_paired ;;
+{{ tag }}_normal:
+    SET LR12 CR0 ;;
     MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ;;
     BEQ LR13 CR0 {{ tag }}_store ;;
 {{ tag }}_inner:
@@ -34,6 +38,17 @@
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
 {{ tag }}_same_a:
     MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ; BNE LR13 CR1 {{ tag }}_inner ;;
+    B {{ tag }}_store ;;
+{{ tag }}_paired:
+    ADD LR10 LR10 {{ cr.strides }}.H ; ADD LR9 LR9 {{ cr.strides }}.L ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; DEC LR13 2 ; ADD LR10 LR10 {{ cr.strides }}.H ;;
+{{ tag }}_pair_second:
+    BEQ LR13 CR0 {{ tag }}_pair_last ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in0 }} ; SUB LR11 LR11 {{ cr.limits }}.L ; ADD LR9 LR9 {{ cr.strides }}.L ;;
+    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR10 LR10 {{ cr.strides }}.H ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; DEC LR13 2 ; ADD LR10 LR10 {{ cr.strides }}.H ; B {{ tag }}_pair_second ;;
+{{ tag }}_pair_last:
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% endif %}
 {{ tag }}_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR8 1 ;;
