@@ -59,7 +59,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Tile output channels and split each coefficient row into two planes."""
+    """Tile output channels and split coefficients into two precision planes."""
     n, k = params["s0_n"], params["s0_k"]
     weight = module.weight.double().reshape(n, k)
     coeff = weight.new_zeros((n // 128, k + 1, 128))
@@ -73,5 +73,5 @@ def fold(module, **params):
     stream = coeff.new_zeros((2 * coeff.shape[0] + 1, 128))
     stream[:-1:2] = hi
     stream[1::2] = coeff - hi
-    assert torch.isfinite(stream).all(), "non-finite folded GEMM coefficients"
+    assert torch.isfinite(stream).all(), "non-finite folded batch normalization coefficients"
     return {"w": stream}
