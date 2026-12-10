@@ -1,7 +1,7 @@
 chain = ["row_softmax"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Adapted row_softmax__inner_plain: in0 lanes=3 rows=[0,1,2] read in place; out0 lanes=3 rows=[1,0,2] written by splitting tiles at (d0,d1) plane boundaries (d2 innermost in both orders, contiguous in both), tracking the permuted output plane base. Short-chunk path unrolled for chunks<=12 (n<=1536)."
+notes = "Adapted row_softmax__inner_plain with input rows in place and packed output rows within each channel plane."
 
 [layout.in0]
 lanes = 3
@@ -10,4 +10,5 @@ rows = [0, 1, 2]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
+pack = 2

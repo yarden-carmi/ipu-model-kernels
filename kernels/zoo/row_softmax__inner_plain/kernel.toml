@@ -63,7 +63,7 @@ scratch_qf = "328 * 65536 + 56"
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(2 * out0_d3 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
@@ -72,6 +72,8 @@ shape = [5, 128]
 shape = ["11 + K", 128]
 [scratch.roots]
 shape = [384, "K", 128]
+[scratch.unpacked]
+shape = ["M", 128]
 
 [abi]
 in0 = "CR2"
@@ -85,7 +87,7 @@ lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_reciprocal = "CR12"
-plane_k = "CR13"
+unpacked = "CR13"
 tail = "CR14"
 full = "CR15"
 out0_d2 = "LR14"

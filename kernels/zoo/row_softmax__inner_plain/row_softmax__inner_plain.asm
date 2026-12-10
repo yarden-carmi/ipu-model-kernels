@@ -90,11 +90,17 @@ count_{{ slot }}:
    LR8/LR7 delimit the tile in input/output row coordinates. #}
 {% if short %}
     SET LR9 CR0 ; SET LR15 CR0 ;;
-    ADD LR9 LR9 {{ cr.plane_k }} ;;
+{% for i in range((out0_d2 * chunks + 254) // 255) %}    INC LR9 {{ [255, out0_d2 * chunks - i * 255] | min }} ;;
+{% endfor %}
 tile:
     BEQ LR2 LR9 plane_advance ;;
     B tile_ready ;;
 plane_advance:
+    SET LR15 LR9 ;;
+{% for i in range((out0_d2 * chunks + 254) // 255) %}    INC LR9 {{ [255, out0_d2 * chunks - i * 255] | min }} ;;
+{% endfor %}    SET LR0 CR0 ;;
+    B tile_ready ;;
+{% if false %}
 {% set plane_k_t = out0_d2 * chunks %}
 {% set step_d1 = plane_k_t * out0_d0 %}
 {% set wrap_coeff = (out0_d1 - 1) * out0_d0 - 1 %}
@@ -132,6 +138,7 @@ plane_wrap:
 {% endif %}
 plane_done:
     ADD LR9 LR9 {{ cr.plane_k }} ; SET LR0 CR0 ;;
+{% endif %}
 tile_ready:
     SET LR8 LR2 ; SET LR7 LR2 ; SET LR14 CR0 ;;
 {% set parts = (batch * chunks + 254) // 255 %}
@@ -205,7 +212,8 @@ max_ready:
     SET LR2 LR8 ; SET LR14 CR0 ;;
     ADD LR8 LR15 LR2 ;;
     SUB LR8 LR8 LR9 ;;
-    ADD LR8 LR8 {{ cr.plane_k }} ;;
+{% for i in range((out0_d2 * chunks + 254) // 255) %}    INC LR8 {{ [255, out0_d2 * chunks - i * 255] | min }} ;;
+{% endfor %}
 {{ lut(cr.lut_reciprocal) }}
 normalize_row:
 {% endif %}
@@ -248,8 +256,8 @@ normalize_row:
     MULT.RC.VV LR10 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; LD.MULT R1 LR6 {{ cr.tmp }} ;;
     MULT.RC.VV LR10 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if short and last %} ; ADD LR2 LR2 {{ cr.K }} ; ADD LR8 LR8 {{ cr.K }}{% endif %} ;;
     MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
-    MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
-{% if act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
+    MULT.RC.VV LR11 R1 0 LR0 {{ ds }} {{ work }} ; ACC.ADD{% if act == 'identity' %} ; ACTIVATE.QUANTIZE relu {{ ds }} {{ qo }} {{ cr.unpacked }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %}{% endif %} ;;
+{% if act != 'identity' %}    MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.unpacked }} LR5 ; SET LR5 LR4 ; INC LR4 1{{ next_chunk('normalize',last) }}{% if short and not last %} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR12{% elif short %} ; INC LR14 {{ 2 * chunks }} ; BLT.S LR2 LR7 normalize_row{% endif %} ;;{% endif %}
 {% endcall %}
 {% if short %}
     BLT.S LR2 {{ cr.M }} tile ;;
@@ -257,4 +265,54 @@ normalize_row:
     ADD LR2 LR2 {{ cr.K }} ;;
     BLT.S LR2 {{ cr.M }} row ;;
 {% endif %}
+{# Scatter each unpacked row into its packed destination. #}
+{% macro packgroup(tag, count) %}
+{% for block in range((2 * n + 127) // 128) %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{% for slot in range(count) %}
+{% set begin = [slot * n, block * 128] | max %}
+{% set end = [(slot + 1) * n, (block + 1) * 128] | min %}
+{% if end > begin %}
+{% set srcbegin = begin - slot * n %}
+{% set srcend = end - slot * n %}
+{% for chunk in range(srcbegin // 128, (srcend + 127) // 128) %}
+{% set a = [srcbegin, chunk * 128] | max %}
+{% set b = [srcend, (chunk + 1) * 128] | min %}
+    SET LR12 LR1 ;;
+{% if slot * chunks + chunk %}    INC LR12 {{ slot * chunks + chunk }} ;;
+{% endif %}    LD.MULT R0 LR12 {{ cr.unpacked }} ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ;;
+{% if a % 128 %}    INC LR7 {{ a % 128 }} ;;
+{% endif %}{% if (slot * n + a) % 128 %}    INC LR9 {{ (slot * n + a) % 128 }} ;;
+{% endif %}{% for i in range(24) %}    ADD LR7 LR7 LR7 ; ADD LR9 LR9 LR9 ;;
+{% endfor %}    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD6 LRD8 7 ;;
+{% if b - a > 1 %}    SET LR5 CR0 ;;
+    INC LR5 {{ b - a - 1 }} ;;
+pack_{{ tag }}_{{ block }}_{{ slot }}_{{ chunk }}:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD6 LRD8 7 ; ADDBI LRD6 1 ; ADDBI LRD8 1 ; DEC LR5 1 ; BNE LR5 CR0 pack_{{ tag }}_{{ block }}_{{ slot }}_{{ chunk }} ;;
+{% endif %}
+{% endfor %}{% endif %}{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; DEC LR2 1 ;;
+pack_plane:
+    SET LR3 CR0 ;;
+{% if out0_d2 // 2 > 0 %}
+pack_pair:
+{{ packgroup('pair', 2) }}
+{% for i in range((2 * chunks + 254) // 255) %}    INC LR1 {{ [255, 2 * chunks - i * 255] | min }} ;;
+{% endfor %}    INC LR3 1 ;;
+    SET LR10 CR0 ;;
+    INC LR10 {{ out0_d2 // 2 }} ;;
+    BLT.S LR3 LR10 pack_pair ;;
+{% endif %}
+{% if out0_d2 % 2 %}{{ packgroup('odd', 1) }}
+{% for i in range((chunks + 254) // 255) %}    INC LR1 {{ [255, chunks - i * 255] | min }} ;;
+{% endfor %}{% endif %}
+    INC LR4 1 ; SET LR10 CR0 ;;
+{% for i in range((out0_d0 * out0_d1 + 254) // 255) %}    INC LR10 {{ [255, out0_d0 * out0_d1 - i * 255] | min }} ;;
+{% endfor %}    BLT.S LR4 LR10 pack_plane ;;
     HALT ;;
