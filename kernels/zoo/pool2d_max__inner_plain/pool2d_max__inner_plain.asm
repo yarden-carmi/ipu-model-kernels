@@ -12,16 +12,19 @@
    tap words: address updates and the back edge share their slots. #}
 {% macro columns(id, begin, count, taps, first) %}
     {% set base = begin - stride %}
-    SET LR4 CR0 {% if count > 1 %}; SET LR3 CR0{% endif %} ;;
-    {% if base or count > 1 %}
-        {% if base > 0 %}INC LR4 {{ base }}{% elif base < 0 %}DEC LR4 {{ -base }}{% endif %}{% if base and count > 1 %} ; {% endif %}{% if count > 1 %}DEC LR3 {{ count - 1 }}{% endif %} ;;
+    {% set unroll = count > 1 and count <= 32 %}
+    SET LR4 CR0 {% if count > 1 and not unroll %}; SET LR3 CR0{% endif %} ;;
+    {% if base or (count > 1 and not unroll) %}
+        {% if base > 0 %}INC LR4 {{ base }}{% elif base < 0 %}DEC LR4 {{ -base }}{% endif %}{% if base and count > 1 and not unroll %} ; {% endif %}{% if count > 1 and not unroll %}DEC LR3 {{ count - 1 }}{% endif %} ;;
     {% endif %}
 {{ id }}:
+    {% for iteration in range(count if unroll else 1) %}
     {% for tap in range(taps) %}
     MULT.EE {{ 'LR4' if tap == 0 else 'LR6' }} CR1 0 LR8 {{ cr.one }}.L {{ q }} ; AGG.MAX{% if first and tap == 0 %}.FIRST{% endif %} LR14 {{ cr.one }}.L
     {% if tap == 0 %}; INC LR14 1 ; INC LR4 {{ stride }}{% endif %}
     {% if tap == 1 %}; ADD LR6 LR4 CR1{% elif tap > 1 %}; INC LR6 1{% endif %}
-    {% if loop.last and count > 1 %}; INC LR3 1 ; BLT.S LR3 CR0 {{ id }}{% endif %} ;;
+    {% if loop.last and count > 1 and not unroll %}; INC LR3 1 ; BLT.S LR3 CR0 {{ id }}{% endif %} ;;
+    {% endfor %}
     {% endfor %}
 {% endmacro %}
 
