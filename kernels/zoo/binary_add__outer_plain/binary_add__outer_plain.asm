@@ -5,12 +5,11 @@
 {% set tail_count = out0_d3 - (width - 1) * pack %}
 {% macro row(count, mask) %}
 {% for slot in range(count) %}
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
-    INC LR5 1 ; SET LR14 LR10 ; SET LR15 LR11 ;;
-    {% if slot %}ADDBI LRD14 {{ slot * out0_d1 }} ;;{% endif %}
+    SET LR14 LR10 ; SET LR15 LR11 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 {% if slot %}; ADDBI LRD14 {{ slot * out0_d1 }}{% endif %} ;;
     {% for chunk in range((out0_d1 + 7) // 8) %}
     {% if loop.last and out0_d1 % 8 %}ADDBI LRD2 {{ -(8 - out0_d1 % 8) }} ; ADDBI LRD14 {{ -(8 - out0_d1 % 8) }} ;;{% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - ([8, out0_d1 - chunk * 8] | min) }} {% if chunk > 0 %}; ADDBI LRD2 8 ; ADDBI LRD14 8{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - ([8, out0_d1 - chunk * 8] | min) }} {% if chunk > 0 %}; ADDBI LRD2 8 ; ADDBI LRD14 8{% else %}; INC LR5 1{% endif %} ;;
     {% endfor %}
 {% endfor %}
     LD.MULT R0 LR6 {{ cr.in1 }} ;;
