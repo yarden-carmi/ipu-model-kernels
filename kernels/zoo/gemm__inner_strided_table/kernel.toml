@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["tanh", "gelu", "gelu_tanh", "quick_gelu", "sigmoid"]
-default = "tanh"
+choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid", "silu"]
+default = "silu"
 [params.bias]
 type = "bool"
 default = true
@@ -22,7 +22,7 @@ default = 384
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 96
 [params.in0_d0]
 type = "int"
 min = 1
@@ -47,35 +47,62 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 192
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.in1_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 96
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 16
+[params.in1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-channels = "ceil(n / 128)"
-channel_config = "channels + 65536 * n"
-full = "ds(128) + 65536 * 280"
-small = "min(1, max(0, 65 - n))"
-pack = "1"
-tail = "ds((n - 1) % 128 + 1)"
-batches = "m"
-groups = "ceil(n / 128)"
-group_config = "groups + 65536 * (small * ds(min(128, n)) + (1 - small) * 24)"
-tiles_offset = "ceil(n / 128)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+copy_tail = "ds((in1_d1 - 1) % 128 + 1)"
+tiles = "ceil(out0_d1 / 128) - in1_d1 // 128"
+copy_rows = "in1_d1 // 128"
+pitch = "128 + in0_d2 * 65536"
+pixels = "m * out0_d0"
+guard = "tiles * (2 * k + 2)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["(1 - small) * ceil(n / 128) * k + small * n * ceil(k / 128)", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["ceil(n / 128) + 9", 128]
+shape = ["tiles * (2 * k + 2) + 4", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
-[scratch.guard]
-shape = [35, 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+[scratch.activated]
+shape = [5, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -83,13 +110,15 @@ out0 = "CR4"
 lut = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR7"
-pitch = "CR8"
-channel_config = "CR9"
-guard = "CR10"
-batches = "CR11"
+copy_tail = "CR8"
+pixels = "CR9"
+in1 = "CR10"
+qf_in1 = "CR11"
 full = "CR12"
 tail = "CR13"
-b = "CR15"
-group_config = "CR14"
-tiles_offset = "LR13"
+pitch = "CR14"
+activated = "CR15"
+tiles = "LR12"
+guard = "LR11"
+k = "LR8"
 [cases.default]
