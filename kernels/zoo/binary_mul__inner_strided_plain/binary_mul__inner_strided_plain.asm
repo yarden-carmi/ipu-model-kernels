@@ -79,7 +79,7 @@ move_{{ n }}:
     {% if n != 8 %}
     ADDBI LRD8 {{ n-8 }} ; ADDBI LRD10 {{ n-8 }} ;;
     {% endif %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-n }} ; INC LR7 {{ n }} ; INC LR12 {{ n }} ; DEC LR6 {{ n }} ; BNE CR0 CR1 moved ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds_full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 {{ 8-n }} ; INC LR7 {{ n }} ; INC LR12 {{ n }} ; DEC LR6 {{ n }}{% if n != 8 %} ; BNE CR0 CR1 moved{% endif %} ;;
     {% endfor %}
 moved:
     SET LR8 CR0 ;;
@@ -107,7 +107,7 @@ final_tail:
 pad:
     SET LR13 CR0 ;;
     {% for n in range(1, 10) %}
-    {% set rows = ((9*out0_d3+1023)//1024)*8 - (n*out0_d3+127)//128 %}
+    {% set rows = ((9*out0_d3+511)//512)*4 - (n*out0_d3+127)//128 %}
     {{ literal('LR6', rows) }}
     INC LR13 1 ;;
     BEQ LR15 LR13 pad_rows ;;

@@ -10,4 +10,4 @@ kind = "heads"
 lanes = 3
 rows = [0, 1, 2]
 pack = 9
-pad = "(-9 * d3) % 1024"
+pad = "(-9 * d3) % 512"

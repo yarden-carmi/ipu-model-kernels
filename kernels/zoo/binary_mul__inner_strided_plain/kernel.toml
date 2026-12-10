@@ -69,7 +69,7 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 1024) * 1024"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 512) * 512"]
 [derived]
 chunks = "ceil(in0_d2 / 128)"
 ds_full = "halves(ds(128), ds(0))"
