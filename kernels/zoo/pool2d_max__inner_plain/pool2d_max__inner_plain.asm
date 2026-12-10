@@ -24,14 +24,12 @@
     {% set segments = (in0_d3 + 127) // 128 %}
     {% set groups = out0_d3 // 8 %}
     {% set tail = out0_d3 % 8 %}
-    ADD LR7 LR0 LR2 ; SET LR14 CR0 ; SET LR4 CR0 ;;
-    {% if segments == 2 %}ADD LR7 LR7 LR2 ;;{% endif %}
-    {% if not first %}INC LR7 {{ segments }} ;;{% endif %}
-    DEC LR14 1 ; DEC LR4 2 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR8 ; SET LR12 LR3 ; SET LR5 CR1 ;;
+    SET LR7 CR0 ; SET LR14 CR0 ; SET LR4 CR0 ;;
+    DEC LR14 1 ; DEC LR4 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR8 ; SET LR12 LR3 ; SET LR5 CR1 ;;
     {% if segments == 2 %}
-    INC LR7 1 ; LD.MULT R1 LR7 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR9 ;;
+    INC LR7 1 ; LD.MULT R1 LR7 {{ cr.tmp }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR9 ;;
     {% endif %}
     {% for group in range(groups) %}{{ fast_pairs(8, first) }}{% endfor %}
     {{ fast_pairs(tail, first) }}
@@ -99,7 +97,7 @@
     SET LR10 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
     SET LR8 CR0 ;;
     {% if fast %}SET LR3 CR0 ;; INC LR3 3 ;;{% endif %}
-    {% if fast and in0_d3 > 128 %}SET LR9 CR0 ;; INC LR9 128 ;;{% endif %}
+    {% if fast %}SET LR9 CR0 ;; INC LR9 128 ;;{% endif %}
 batch:
     SET LR0 LR10 ; SET LR13 CR0 ;;
 channel:
@@ -107,8 +105,17 @@ channel:
     {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
 output_y:
 {% if fast %}
+    {# Reduce the two vertical rows first; max selects an input value. #}
+    ADD LR7 LR0 LR2 ; SET LR6 CR0 ;;
+    {% if in0_d3 > 128 %}ADD LR7 LR7 LR2 ;;{% endif %}
+    {% for s in range((in0_d3 + 127) // 128) %}
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    MULT.VE LR8 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; ACC.MAX.FIRST ; INC LR7 {{ (in0_d3 + 127) // 128 }} ; LD.MULT R1 LR7 {{ cr.in0 }} ;;
+    MULT.VE LR9 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; ACC.MAX ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ q }} {{ cr.tmp }} LR6 ; DEC LR7 {{ (in0_d3 + 127) // 128 - 1 }} ;;
+    INC LR6 1 ;;
+    {% endfor %}
     {{ fast_row(true) }}
-    {{ fast_row(false) }}
     ACTIVATE.QUANTIZE {{ act }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ; INC LR2 {{ stride }} ;;
 {% else %}
 {% for block in range((out0_d3 + 127) // 128) %}

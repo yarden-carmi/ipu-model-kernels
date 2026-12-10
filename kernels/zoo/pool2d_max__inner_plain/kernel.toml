@@ -81,10 +81,12 @@ shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+[scratch.tmp]
+shape = [2, 128]
 
 [derived]
 segments = "ceil(in0_d3 / 128)"
-full = "ds(min(128, out0_d3))"
+full = "ds(128)"
 tail = "ds(1 + (out0_d3 - 1) % 128)"
 one = "halves(ds(1), ds(3, 1, 1, 2))"
 pair = "halves(ds(2), ds(5, 1, 1, 2))"
@@ -104,7 +106,7 @@ last_y = "CR9"
 batch_step = "CR10"
 channels = "CR11"
 tail = "CR12"
-input_plane = "CR13"
+tmp = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 in0_d0 = "LR11"
