@@ -4,12 +4,12 @@ chain_out = ["out0"]
 notes = "Preserve the producer and consumer row layout."
 
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 0
+rows = []
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 0
+rows = []
