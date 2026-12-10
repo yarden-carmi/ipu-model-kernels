@@ -56,20 +56,26 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
+    channels = int(params["channels"])
+    padding = (-channels) % 128
+
+    def split(t, pieces=2, mantissa=5):
+        residual = t.reshape(-1, 128)
         parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+        for _ in range(pieces - 1):
+            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
         return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    variance_scale = channels if channels == 384 else 1
-    return {"gamma": affine(module.weight * variance_scale**0.5), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * variance_scale), torch.ones(128)))}
+
+    def affine(t):
+        return split(torch.nn.functional.pad(t.reshape(-1).float(), (0, padding)))
+
+    return {
+        "gamma": affine(module.weight),
+        "beta": affine(module.bias),
+        "crow": torch.cat((split(torch.full((128,), 1 / channels), pieces=2, mantissa=5), torch.ones((1,128)), torch.full((1,128), 0.5))),
+        "epsilon": torch.full((128,), params["eps"]),
+    }
