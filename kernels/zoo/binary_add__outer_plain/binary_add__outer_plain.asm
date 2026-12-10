@@ -3,15 +3,27 @@
 {% set pack = 128 // out0_d1 %}
 {% set width = (out0_d3 + pack - 1) // pack %}
 {% set tail_count = out0_d3 - (width - 1) * pack %}
-{% macro row(count, mask) %}
+{% macro row(count, mask, label, limit) %}
+{% if out0_d1 <= 3 and count > 32 %}
+    SET LR2 LR10 ; SET LR3 LR11 ; SET LR14 LR10 ;;
+    SET LR15 LR11 ; SET LR13 CR0 ;;
+    ADDBI LRD2 {{ -(8 - out0_d1) }} ; ADDBI LRD14 {{ -(8 - out0_d1) }} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; INC LR5 1 ;;
+slot_loop_{{ label }}:
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD14 {{ out0_d1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; INC LR5 1 ; INC LR13 1 ; BLT.S LR13 {{ limit }} slot_loop_{{ label }} ;;
+{% else %}
 {% for slot in range(count) %}
-    SET LR14 LR10 ; SET LR15 LR11 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 {% if slot %}; ADDBI LRD14 {{ slot * out0_d1 }}{% endif %} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
+    INC LR5 1 ; SET LR14 LR10 ; SET LR15 LR11 ;;
+    {% if slot %}ADDBI LRD14 {{ slot * out0_d1 }} ;;{% endif %}
     {% for chunk in range((out0_d1 + 7) // 8) %}
     {% if loop.last and out0_d1 % 8 %}ADDBI LRD2 {{ -(8 - out0_d1 % 8) }} ; ADDBI LRD14 {{ -(8 - out0_d1 % 8) }} ;;{% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - ([8, out0_d1 - chunk * 8] | min) }} {% if chunk > 0 %}; ADDBI LRD2 8 ; ADDBI LRD14 8{% else %}; INC LR5 1{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - ([8, out0_d1 - chunk * 8] | min) }} {% if chunk > 0 %}; ADDBI LRD2 8 ; ADDBI LRD14 8{% endif %} ;;
     {% endfor %}
 {% endfor %}
+{% endif %}
     LD.MULT R0 LR6 {{ cr.in1 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
     INC LR6 1 ;;
@@ -22,11 +34,11 @@ groups:
 {% if width > 1 %}
     SET LR8 {{ cr.width }} ;;
 full_rows:
-    {{ row(pack, cr.full ~ '.L') }}
+    {{ row(pack, cr.full ~ '.L', 'full', cr.pack_limit) }}
     DEC LR8 1 ;;
     BLT.S CR0 LR8 full_rows ;;
 {% endif %}
-    {{ row(tail_count, cr.tail ~ '.L') }}
+    {{ row(tail_count, cr.tail ~ '.L', 'tail', 'LR4') }}
     DEC LR9 1 ;;
     BLT.S CR0 LR9 groups ;;
     HALT ;;
