@@ -90,7 +90,7 @@ default = 56
 full = "ds(128)"
 one = "ds(1)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-height = "in0_d2"
+chunkstep = "128 * in0_d3"
 width = "in0_d3"
 ylast = "in0_d2 - 1"
 xlast = "in0_d3 - 1"
@@ -100,7 +100,7 @@ osize = "halves(out0_d2, out0_d3)"
 shape = ["in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["20 * out0_d1 + 1", 128]
+shape = ["20 * out0_d1", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
@@ -113,7 +113,7 @@ qf_out0 = "CR6"
 full = "CR7"
 one = "CR8"
 tail = "CR9"
-height = "CR10"
+chunkstep = "CR10"
 width = "CR11"
 ylast = "CR12"
 xlast = "CR13"

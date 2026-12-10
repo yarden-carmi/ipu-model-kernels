@@ -79,12 +79,12 @@ def fold(module, **params):
     cout, cin, _, _ = weight.shape
     rows = weight.new_zeros((cout, 10, 128))
     if params['bias']:
-        rows[:, 0, :] = module.bias[:, None]
+        rows[:, 0, 0] = module.bias
     rows[:, 1:, :cin] = weight.permute(0, 2, 3, 1).reshape(cout, 9, cin)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
-    return {'weights': torch.cat((torch.stack((high, rows - high), dim=2).reshape(-1, 128), rows.new_ones((1, 128))))}
+    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
