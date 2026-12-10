@@ -27,14 +27,12 @@ default = 56
 pack = "128 // in0_d3"
 plane = "ceil(in0_d2 / pack)"
 pixels = "in0_d2 * in0_d3"
-last_pixel = "pixels - 1"
 width = "in0_d3 * min(pack, in0_d2)"
 tiles = "pixels // 8"
-full = "halves(ds(128), 56)"
+full = "halves(ds(64), 56)"
 tile_path = "(inner // 16) * (16 // inner) * (1 - min(1, width % 8))"
 tile_last = "max(0, (in0_d2 % pack) * in0_d3 - 2)"
 step = "ceil(inner / 128)"
-last_block = "ceil(inner / 128) - 1"
 width_pair = "halves(width, width - 2)"
 last_channel = "inner - 1"
 last_row = "max(0, in0_d2 // pack - 1)"
@@ -45,7 +43,6 @@ sign_bit = "256"
 dhi = "32 + 40 * 256 + 48 * 65536 + 56 * 16777216"
 valid = "ds(in0_d3 * pack)"
 tail = "ds((in0_d2 % pack) * in0_d3)"
-channel_tail = "ds((inner - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["pixels * ceil(inner / 128)", 128]
@@ -54,7 +51,7 @@ range = [-2, 2]
 shape = ["(inner + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["pixels * ceil(inner / 128)", 128]
+shape = ["inner * plane", 128]
 
 [abi]
 in0 = "CR2"
@@ -63,6 +60,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
+last_channel = "CR8"
+tile_last = "CR9"
+last_row = "CR10"
+tail = "CR11"
 step = "CR12"
 full = "CR13"
 width_pair = "CR14"
@@ -72,10 +73,6 @@ hi = "LR3"
 dlo = "LR4"
 sign_bit = "LR15"
 dhi = "LR5"
-pixels = "CR9"
-last_pixel = "CR10"
-last_block = "CR8"
-channel_tail = "CR11"
 
 [cases.default]
 numel = 50176
