@@ -9,4 +9,5 @@ kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 2
+pack = 9
+pad = "(-9 * d3) % 1024"
