@@ -156,9 +156,9 @@ def fold(module, **params):
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
     def digit(row):
         peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
-        # Five significant bits per digit are exact even in E3M4.
+        # Fit every digit on the e3m4 grid as well as the finer formats.
         step = np.exp2(peak_exp - 4.)
-        return np.rint(row / step) * step
+        return np.clip(np.rint(row / step), -31, 31) * step
 
     high = digit(rows)
     mid = digit(rows - high)

@@ -6,7 +6,18 @@
 {% set ds = cr.ds128 ~ '.L' %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set unroll = not dw and padding == 0 and cin <= 8 and kh * kw <= 9 %}
-{% set unroll_dw = dw and w <= 16 %}
+{% set unroll_dw = dw and kw <= 5 %}
+{% macro depthwise_tap(x) %}
+ {% if x < padding %}BLT.S LR10 CR0 skip_tap_{{ x }} ;;{% endif %}
+ {% if stride*(ow-1)+x-padding >= w %}BGE.S LR10 {{ cr.w }} skip_tap_{{ x }} ;;{% endif %}
+ LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR10 1 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR4 {{ ic }} ;;
+ {% set tap = 'MULT.RC.VV LR0 R0 0 LR0 ' ~ ds ~ ' ' ~ q %}
+ {{ digit(tap) }}
+ {{ digit(tap) }}
+ {{ tap }} ; ACC.ADD ; INC LR13 1 ;;
+ tap_done_{{ x }}:
+{% endmacro %}
 {% macro shift(r,n) %}
  {% for a in range(0, n|abs, 255) %}
  {{ 'INC' if n>0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-a]|min }} ;;
@@ -84,25 +95,12 @@
  kernel_y:
  {% if padding %}BLT.S LR9 CR0 invalid_y ;;{% endif %}
  {% if stride*(oh-1)+kh-1-padding >= h %}BGE.S LR9 {{ cr.h }} invalid_y ;;{% endif %}
+ SET LR10 LR6 ;;
+ {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
  {% if unroll_dw %}
- {# Channel vectors are already in lane order. Walk a tap row without
-    a per-tap loop counter, retaining the three coefficient digits. #}
- SET LR10 LR6 ;;
- {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
- {% set tap = 'MULT.RC.VV LR0 R0 0 LR0 ' ~ ds ~ ' ' ~ q %}
- {% for x in range(kw) %}
- {% if x < padding %}BLT.S LR10 CR0 skip_tap_{{ x }} ;;{% endif %}
- {% if stride*(ow-1)+x-padding >= w %}BGE.S LR10 {{ cr.w }} skip_tap_{{ x }} ;;{% endif %}
- LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR10 1 ;;
- LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR4 {{ ic }} ;;
- {{ digit(tap) }}
- {{ digit(tap) }}
- {{ tap }} ; ACC.ADD ; INC LR13 1 ;;
- tap_done_{{ x }}:
- {% endfor %}
+ {# Traverse channel vectors in place; only boundary taps need guards. #}
+ {% for x in range(kw) %}{{ depthwise_tap(x) }}{% endfor %}
  {% else %}
- SET LR10 LR6 ;;
- {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
  SET LR12 LR10 ;;
  INC LR12 {{ kw }} ;;
  kernel_x:
