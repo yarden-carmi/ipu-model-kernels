@@ -49,7 +49,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [2, 2])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
     r0 = aten.batch_norm.default(_v(op0, [1, 256, 14, 14], [50176, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
@@ -58,14 +58,12 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
+    weight = module.op0_weight.detach().double()
     cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
-    bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None, None, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    bias = weight.new_zeros(cout)
+    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+    weight = weight * scale[:, None, None, None]
+    bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     co, ci, kh, kw = weight.shape
     blocks = (co + 127) // 128
     panel = (ci + 15) // 16 * 16
@@ -79,12 +77,10 @@ def fold(module, **params):
     high = (raw / step).round().clamp(-63, 63) * step
     narrow = (raw / (step / 2)).round().clamp(-63, 63) * (step / 2)
     high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
-    if cin == 128 and cout == 256 and kh == kw == 1 and params['stride'] == 2:
-        step = torch.exp2(exponent.double() - 7)
-        high = (raw / step).round().clamp(-127, 127) * step
-        narrow = (raw / (step / 2)).round().clamp(-127, 127) * (step / 2)
-        high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
+    if cin == 256 and cout == 256 and kh == kw == 3 and params['padding'] == params['stride'] == 1:
+        pairs = torch.stack([x for i in range(7) for x in (high[:, 1+i::8], (raw - high)[:, 1+i::8])] + [high[:, 8::8]], dim=-2).reshape(blocks, -1, 128)
+        precise = torch.cat((high[:, :1], (raw - high)[:, :1], pairs), dim=1).reshape(-1, 128)
     if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
