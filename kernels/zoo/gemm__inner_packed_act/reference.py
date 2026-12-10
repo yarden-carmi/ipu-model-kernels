@@ -53,18 +53,51 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 72, 56, 56], [225792, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 72, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold normalization and split weights for the unrolled spatial path."""
+    """Arrange a padded weight row and bias for each output channel."""
+    n, k = int(params["n"]), int(params["k"])
+    chunks = (k + 127) // 128
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = getattr(module, "bias", None)
+    rows = torch.zeros((n, 3 * k + 3, 128), dtype=torch.float64)
+    for channel in range(n):
+        values = weight[channel]
+        _, exponent = torch.frexp(values.abs().max())
+        step = torch.ldexp(torch.ones_like(exponent, dtype=values.dtype), exponent - 4)
+        coarse = torch.round(values / step) * step
+        for i in range(k):
+            rem = values[i] - coarse[i]
+            _, remexp = torch.frexp(rem.abs())
+            remstep = torch.ldexp(torch.ones_like(remexp, dtype=values.dtype), remexp - 4)
+            middle = torch.round(rem / remstep) * remstep
+            rows[channel, 3 * i, :] = coarse[i]
+            rows[channel, 3 * i + 1, :] = middle
+            rows[channel, 3 * i + 2, :] = rem - middle
+        if params.get("bias") and bias is not None:
+            value = bias[channel]
+            for part in range(2):
+                _, exp = torch.frexp(value.abs())
+                step = torch.ldexp(torch.ones_like(exp, dtype=value.dtype), exp - 4)
+                coarse_bias = torch.round(value / step) * step
+                rows[channel, 3 * k + part, :] = coarse_bias
+                value = value - coarse_bias
+            rows[channel, 3 * k + 2, :] = value
+    return {"coeff": rows.reshape(-1, 128).numpy()}
     n, k = int(params["n"]), int(params["k"])
     tiles = (n + 127) // 128
     if hasattr(module, "op1_weight"):

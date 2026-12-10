@@ -64,28 +64,25 @@ max = 65536
 default = 56
 
 [derived]
-capacity = "128 // in0_d3"
-pack = "1 + (capacity - 1) * max(1 - min(1, in0_d2 % capacity), 1 - min(1, max(in0_d2 * in0_d3 - 64, 64 - in0_d2 * in0_d3) + 128 % in0_d3)) - (1 - min(1, max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4 + max(0, k - 96)))"
-pitch = "ceil(in0_d2 / pack)"
-group = "pack * in0_d3"
-group_last = "group - 1"
-m_last = "m - 1"
-paired = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, n - 128) + in0_d2 % pack))"
-compact = "paired * min(1, max(0, group - 64)) * (1 - min(1, max(0, n - 80) + max(0, 8 - k)))"
-tiles = "ceil(n / 128)"
-full_tiles = "tiles - 1"
-tile_or_last = "paired * m_last + (1 - paired) * full_tiles"
-last = "ds((n - 1) % 128 + 1)"
+coeffstep = "3 * k + 3"
+pitch = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
+groups = "in0_d2 // 4"
+width = "in0_d3"
+height = "in0_d2"
+lanes = "128"
+tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
+lasttail = "ds((max(1, in0_d2 % 4) * in0_d3 - 1) % 128 + 1)"
+one = "ds(1)"
 full = "ds(128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["tiles * (k + 1 + paired * k) + 1 - paired", 128]
+shape = ["n * coeffstep", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,14 +90,14 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-qf_coeff = "CR7"
+pitch = "CR7"
 k = "CR8"
-m = "CR9"
-pitch = "CR10"
-group = "CR11"
-group_last = "CR13"
-tile_or_last = "CR12"
-last = "CR14"
+lasttail = "CR9"
+lanes = "CR10"
+coeffstep = "CR11"
+n = "CR12"
+tail = "CR13"
+one = "CR14"
 full = "CR15"
 
 [cases.default]
