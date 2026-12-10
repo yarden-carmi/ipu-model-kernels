@@ -49,27 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 384], [576000, 1, 1500], 0), [384], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 384])}
+    return {"out0": _out(op0, [4, 256, 144])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    return {"gamma": torch.cat((affine(module.weight), split(torch.full((128,), 1 / channels)))),
-            "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"]), torch.ones(128))), masks, torch.zeros((1, 128))))}
+    def split(x):
+        step = 2.0 ** (torch.floor(torch.log2(x.abs().clamp_min(1e-30))) - 5)
+        leading = torch.round(x / step) * step
+        return leading, x - leading
+
+    inverse = split(torch.tensor(1 / channels))
+    constants = torch.stack((*inverse, torch.tensor(params["eps"]),
+                             torch.tensor(0.5), torch.tensor(1.0),
+                              torch.tensor(2.0**-9)))
+    padded = (-channels) % 128
+    def row_pieces(v):
+        v = torch.nn.functional.pad(v.flatten(), (0, padded)).reshape(-1, 128)
+        for _ in range(3):
+            step = 2.0 ** (torch.floor(torch.log2(v.abs().amax(dim=1, keepdim=True).clamp_min(1e-30))) - 4)
+            piece = torch.round(v / step) * step
+            yield piece
+            v = v - piece
+
+    affine = torch.stack([*row_pieces(module.weight), *row_pieces(module.bias)], dim=1).reshape(-1, 128)
+    return {"affine": torch.cat((constants[:, None].expand(-1, 128), affine))}
