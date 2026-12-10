@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -55,41 +55,39 @@ default = 384
 K = "(channels + 127) // 128"
 phase_limit = "2130706432"
 M = "rows * K"
-output_groups = "((out0_d1 + 63) // 64) * ((64 * out0_d0 + 127) // 128)"
-pack_width = "min(128, 64 * out0_d0)"
-pack_ds = "ds(pack_width) + 65536 * ds(rows % pack_width)"
-single_empty = "ds(1) + 65536 * ds(0)"
 tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
 half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
 transpose_dst = "1614815232"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
+shape = ["in0_d0 * ((in0_d1 + 15) // 16) * ((16 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["4 * K", 128]
+shape = ["2 * K", 128]
+[inputs.beta]
+shape = ["2 * K", 128]
 [inputs.crow]
-shape = [5, 128]
+shape = [3, 128]
+[inputs.epsilon]
+shape = [2, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
 shape = ["max(32 + 2 * K, 4 * K)", 128]
-[scratch.work]
-shape = ["2 * M", 128]
 [outputs.out0]
-shape = ["out0_d2 * output_groups", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
-single_empty = "CR4"
+beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-work = "CR10"
+phase_limit = "CR10"
 M = "LR12"
-pack_ds = "CR12"
+epsilon = "CR12"
 half = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
