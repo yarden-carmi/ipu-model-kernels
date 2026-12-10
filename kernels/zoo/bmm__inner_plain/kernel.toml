@@ -3,60 +3,51 @@ op = "bmm"
 formats = ["e2"]
 
 [params]
-b = {type="int", min=1, max=65535, default=16}
-k = {type="int", min=1, max=65535, default=48}
-m = {type="int", min=1, max=65535, default=64}
+b = {type="int", min=1, max=65535, default=8}
+k = {type="int", min=1, max=65535, default=1500}
+m = {type="int", min=1, max=65535, default=32}
 n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=4}
-in0_d1 = {type="int", min=1, max=65535, default=4}
-in0_d2 = {type="int", min=1, max=65535, default=64}
-in0_d3 = {type="int", min=1, max=65535, default=48}
-in1_d0 = {type="int", min=1, max=65535, default=4}
-in1_d1 = {type="int", min=1, max=65535, default=64}
-in1_d2 = {type="int", min=1, max=8388480, default=576}
-out0_d0 = {type="int", min=1, max=65535, default=4}
-out0_d1 = {type="int", min=1, max=65535, default=4}
-out0_d2 = {type="int", min=1, max=65535, default=64}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=65535, default=8}
+in0_d2 = {type="int", min=1, max=65535, default=32}
+in0_d3 = {type="int", min=1, max=65535, default=1500}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=8}
+in1_d2 = {type="int", min=1, max=65535, default=1500}
+in1_d3 = {type="int", min=1, max=65535, default=64}
+out0_d0 = {type="int", min=1, max=65535, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=8}
+out0_d2 = {type="int", min=1, max=65535, default=32}
 out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [derived]
-arows = "ceil(in0_d3/128)"
-brows = "ceil(in1_d1/128)"
-strides = "halves(arows, brows)"
 chunks = "ceil(k/128)"
-rhs_start = "base(in1)+(in1_d2-out0_d1*n)*brows"
-group_stride = "(in1_d2-in0_d1*n)*brows"
-head_stride = "n*brows"
-rhs_end = "in1_d0*in1_d2*brows"
-tile_stride = "128*brows"
-widths = "halves(ds(128), ds((k-1)%128+1))"
-out_width = "halves(ds((2*n-1)%128+1), ds((((m-1)%2+1)*n-1)%128+1))"
-skips = "halves(0, 0)"
-rows_heads = "halves(m, in0_d1)"
+a_batch = "m*chunks"
+widths = "halves(ds(128),ds((k-1)%128+1))"
+outds = "ds((m-1)%128+1)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "arows*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "brows*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 
 [abi]
 in0 = "CR2"
-rhs_start = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-skips = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-widths = "CR8"
-n = "CR9"
-rows_heads = "CR10"
-head_stride = "CR11"
-group_stride = "CR12"
-rhs_end = "CR13"
-strides = "CR14"
-out_width = "CR15"
+chunks = "CR8"
+widths = "CR9"
+outds = "CR10"
+m = "CR11"
+n = "CR12"
+a_batch = "CR13"
+b = "LR3"
 
 [cases.default]
