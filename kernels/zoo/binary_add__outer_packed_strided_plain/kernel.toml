@@ -21,7 +21,7 @@ width_minus1 = "width - 1"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 tail_len = "(out0_d2 - 1) % 128 + 1"
 rows = "out0_d0 * out0_d1"
-step_row = "(out0_d0 * out0_d1 // in0_d2) * width"
+step_row = "out0_d0 * out0_d1 // in0_d2"
 step_lane = "out0_d0 * out0_d1 % in0_d2"
 span = "in0_d2"
 scalar = "ds(1)"
@@ -31,24 +31,14 @@ d2 = "out0_d2"
 dims = "out0_d0 + 65536 * out0_d1"
 c128 = "128"
 d1m1 = "in0_d1 - 1"
-batch_step = "in0_d1 * ceil(in0_d2 / 128)"
-groups = "out0_d1 // 64"
-full_count = "64"
-half_count = "32"
-tail_count = "max(1, out0_d1 % 64)"
-full_mask = "ds((64 * out0_d0 - 1) % 128 + 1)"
-tail_mask = "ds((max(1, out0_d1 % 64) * out0_d0 - 1) % 128 + 1)"
-masks = "halves(full_mask, tail_mask)"
-channels = "out0_d2"
-group_step = "64 * ceil(in0_d2 / 128)"
 [inputs.in0]
-shape = ["in0_d2", "ceil(in0_d1 / 64)", "ceil(64 * in0_d0 / 128) * 128"]
+shape = ["in0_d2", "ceil(in0_d1 / 128)", "128 * in0_d0"]
 range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 64)", "ceil(64 * out0_d0 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "width * 128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -56,15 +46,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-d0 = "CR9"
-full_count = "CR12"
-scalar = "CR14"
-c128 = "LR12"
-channels = "LR15"
-masks = "CR8"
-d1 = "CR11"
+tail = "CR8"
+dims = "CR9"
 d2 = "CR10"
-half_count = "CR13"
+step_lane = "CR11"
+step_row = "CR12"
+span = "CR13"
+scalar = "CR14"
 [cases.default]
 [cases.tail]
 numel = 600
