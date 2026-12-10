@@ -49,33 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 40, 14, 14])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    rows = rows.reshape(-1, 128).double()
-    exponent = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
-    step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
-    coarse = torch.round(rows / step) * step
-    if k == 96 and n == 40:
-        coarse[1:73] = rows[1:73]
-    planes = torch.stack((coarse, rows - coarse), dim=1)
-    planes = planes.reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(planes.float(), (0, 0, 0, 1))}
+    n, k = int(params['s0_n']), int(params['s0_k'])
+    w = module.op0_weight.detach().reshape(n, k).contiguous()
+
+    def split(x):
+        x = x.detach().reshape(-1, 128).double()
+        peak = x.abs().amax(1, keepdim=True).clamp_min(1e-30)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
+        hi = torch.round(x / step) * step
+        return hi, x - hi
+
+    b = module.op0_bias if params['s0_bias'] else w.new_zeros(n)
+    inv = split(torch.full((128,), 1 / n, dtype=torch.float64))
+    eps = torch.full((1, 128), params['s2_eps'], dtype=torch.float64)
+    coeff = torch.cat((*split(b), *split(module.op2_weight), *split(module.op2_bias),
+                       w.new_zeros((n // 128, 128)), *inv, eps,
+                       w.new_full((1, 128), 1), w.new_full((1, 128), 0.5))).float()
+    return {'w': w.reshape(-1, 128), 'coeff': coeff}
