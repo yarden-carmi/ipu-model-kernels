@@ -13,60 +13,61 @@ default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
+max = 16
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
+max = 512
 default = 64
 [params.in0_d2]
 type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 64
+default = 8
 [params.in0_d3]
 type = "int"
-min = 1
-max = 512
-default = 64
+min = 8
+max = 128
+multiple_of = 8
+default = 8
 [params.out0_d0]
 type = "int"
 min = 1
+max = 16
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
+max = 512
 default = 64
 [params.out0_d2]
 type = "int"
 min = 8
 max = 512
 multiple_of = 8
-default = 64
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
-default = 64
+max = 128
+multiple_of = 8
+default = 8
 
 [derived]
 in_rows = "in0_d0 * in0_d1 * (in0_d2 // 8) * ((8 * in0_d3 + 127) // 128)"
-out_rows = "out0_d0 * out0_d1 * (out0_d2 // 8) * ((8 * out0_d3 + 511) // 512) * 4"
+out_rows = "out0_d0 * out0_d2 * out0_d1 * ((out0_d3 + 127) // 128)"
 active = "ds(128)"
-zero = "ds(0)"
-group_limit = "(in0_d2 + 1) // 2 - 1"
-normal_tail = "ds((in0_d3 * 2 - 1) % 128 + 1)"
-plane_rows = "(out0_d2 // 8) * ((8 * out0_d3 + 511) // 512) * 4"
-batch_stride = "out0_d1 * plane_rows"
-batch_limit = "in0_d0 - 1"
-channel_limit = "in0_d1 - 1"
-flat_limit = "in_rows - 1"
-packed_tail = "ds((8 * in0_d3 - 1) % 128 + 1)"
-group_count = "in0_d2 // 8 - 1"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-single_tail = "ds((((in0_d2 - 1) % 4 + 1) * in0_d3 - 1) % 128 + 1)"
-groups_limit = "(in0_d2 + 3) // 4 - 2"
-planes_limit = "in0_d0 * in0_d1 - 1"
+tail = "ds(in0_d3)"
+groups_limit = "in0_d2 // 8 - 1"
+channels_limit = "in0_d1 - 1"
+batches_limit = "in0_d0 - 1"
+batch_stride = "out0_d2 * out0_d1"
+d1_stride = "in0_d1"
+d3_val = "in0_d3"
+reshape_lo = "0 + 256 + 2 * 65536 + 3 * 16777216"
+reshape_hi = "4 + 5 * 256 + 6 * 65536 + 7 * 16777216"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -76,15 +77,16 @@ shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
+reshape_hi = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 active = "CR7"
-zero = "CR8"
-packed_tail = "CR9"
-tail = "CR4"
-group_count = "CR10"
-batch_limit = "CR11"
-channel_limit = "CR12"
-plane_rows = "CR13"
-batch_stride = "CR14"
+tail = "CR8"
+groups_limit = "CR9"
+channels_limit = "CR10"
+batches_limit = "CR11"
+batch_stride = "CR12"
+d1_stride = "CR13"
+d3_val = "CR14"
+reshape_lo = "CR15"
 [cases.default]
