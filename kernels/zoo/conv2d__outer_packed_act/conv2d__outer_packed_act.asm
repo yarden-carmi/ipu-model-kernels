@@ -6,11 +6,32 @@
 {# Stream one output-channel vector of weights per word. Each R0 load
    supplies all the vertical samples for one input channel and x tap. #}
 {% macro vertical(tag, first, end) %}
+{% if cin == 3 and kh == 7 and in0_d2 > 128 and tag.endswith('_interior') %}
+    {% for ci in range(3) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ; ADD LR13 LR9 CR1 ;;
+    LD.MULT R1 LR13 {{ cr.in0 }} ;;
+    {% for ky in range(7) %}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if ci == 2 and loop.last %}; INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{ tag.replace('_interior', '') }}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+{% elif cin == 3 and kh == 7 and padding == 0 and in0_d2 <= 128 %}
+    ADD LR14 LR6 LR2 ; SET LR9 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    {% for ci in range(3) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
+    {% for ky in range(first, end) %}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    {% endfor %}
+    {% endfor %}
+{% else %}
+{% if not (cin == 3 and kh == 7 and in0_d2 > 128 and tag.endswith('_interior')) %}
     ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ;;
 {% if first %}
     INC LR14 {{ first }} ; INC LR5 {{ 2 * first }} ;;
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+{% endif %}
 ci_{{tag}}:
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
 {% if in0_d2 > 128 %}
@@ -22,6 +43,7 @@ ci_{{tag}}:
 {% endfor %}
 {% if first %}
     DEC LR5 {{ 2 * first }} ;;
+{% endif %}
 {% endif %}
 {% endmacro %}
 
@@ -51,12 +73,13 @@ next_y_{{tag}}_{{ky}}:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
 x_tap_{{b}}:
+{% if pack == 1 %}
+    BLT.S LR7 CR0 omit_x_{{b}} ; SET LR6 CR0 ; {{ 'ADD LR4 LR7 LR7' if in0_d2 > 128 else 'SET LR4 LR7' }} ;;
+    BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
+{% else %}
     BLT.S LR7 CR0 omit_x_{{b}} ;;
     BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
     SET LR4 CR0 ; SET LR6 CR0 ; SET LR15 LR7 ;;
-{% if pack == 1 %}
-    {{ 'ADD LR4 LR7 LR7' if in0_d2 > 128 else 'SET LR4 LR7' }} ;;
-{% else %}
 split_{{b}}:
     BLT.S LR15 LR10 slot_{{b}} ;;
     SUB LR15 LR15 LR10 ; INC LR4 1 ; B split_{{b}} ;;
@@ -74,10 +97,18 @@ vertical_{{b}}:
 {% if padding == 0 and in0_d2 <= 128 %}
     {{ vertical(b ~ '_valid', 0, kh) }}
 {% elif kh == 7 and in0_d2 > 128 %}
+{% if cin == 3 %}
+    BNE LR10 CR0 edge_{{b}} ; ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+{% else %}
     BLT.S LR2 CR0 edge_{{b}} ;;
     BGE.S LR2 {{ cr.interior_end }} edge_{{b}} ;;
+{% endif %}
     {{ vertical(b ~ '_interior', 0, kh) }}
+{% if cin == 3 %}
+    B store_{{b}} ;;
+{% else %}
     B next_x_{{b}} ;;
+{% endif %}
 edge_{{b}}:
     {{ generic_vertical(b) }}
 {% elif kh == 3 and padding == 1 and in0_d2 >= 2 and in0_d2 <= 128 %}
@@ -98,6 +129,7 @@ omit_x_{{b}}:
     ADD LR5 LR5 {{ cr.channels }}.H ;;
 next_x_{{b}}:
     INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{b}} ;;
+store_{{b}}:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
 {% endmacro %}
 
@@ -107,6 +139,12 @@ next_x_{{b}}:
     DEC LR2 {{ padding }} ;;
 {% endif %}
 output_y:
+{% if cin == 3 and kh == 7 and in0_d2 > 128 %}
+    SET LR10 CR1 ; BLT.S LR2 CR0 y_edge ;;
+    BGE.S LR2 {{ cr.interior_end }} y_edge ;;
+    SET LR10 CR0 ;;
+y_edge:
+{% endif %}
     SET LR3 CR0 ;;
 {% if padding %}
     DEC LR3 {{ padding }} ;;
