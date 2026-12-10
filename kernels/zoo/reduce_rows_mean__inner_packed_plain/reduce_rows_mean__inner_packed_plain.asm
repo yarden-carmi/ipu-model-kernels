@@ -11,7 +11,14 @@ first:
  BLT.S LR4 {{ cr.rowcountm1 }} more ;;
  BEQ LR0 CR0 last ;;
 more:
+{% set count = ((in0_d2 + 1) // 2) * ((2 * in0_d3 + 127) // 128) %}
+{% if count >= 3 and count <= 32 %}
+{% for i in range(count - 2) %}
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR4 1 ;;
+{% endfor %}
+{% else %}
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.rowcountm2 }} more ;;
+{% endif %}
 last:
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
 store:
@@ -22,4 +29,11 @@ store:
  INC LR5 1 ; BEQ LR0 CR0 channel ;;
 final:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastv }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ INC LR5 1 ;;
+ BLT.S LR5 {{ cr.outrows }} padding ;;
+ HALT ;;
+padding:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ INC LR5 1 ;;
+ BLT.S LR5 {{ cr.outrows }} padding ;;
  HALT ;;
