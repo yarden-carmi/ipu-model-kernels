@@ -1,20 +1,13 @@
 chain = ["binary"]
-chain_in = ["in0", "in1"]
+chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "in0 exactly as handed: lanes=d2 (dim 2 along the 128 lanes, zero-padded), rows=[0,1,3]. out0 stated in the same lanes=2 layout instead of the handed packed lanes=d3 layout, because it is faster under the handed input layout: the packed output would need the h/w transpose across rows (ACC.RESHAPE moves only 8 lanes a word, tens of words per output row, plus a separate operand add), while the same-layout output streams row-for-row in 2 words/row with no transpose, no staging and no padded copy. Each row still lies within one (N,C) plane (rows are (n,c,w)), so the accuracy condition holds. Operand (fold) is laid out row-for-row in this layout: lane=h, element const[h,w]."
+
 [layout.in0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1, 3]
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 2
-rows = [0, 1]
-[layout.in1]
-lanes = 2
-rows = [0, 1]
-[view.in1]
-kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2]
-pack = 2
+lanes = 2
+rows = [0, 1, 3]
