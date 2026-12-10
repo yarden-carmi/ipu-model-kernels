@@ -51,10 +51,9 @@ M = "rows * K"
 full = "ds(128) + ds(1) * 65536"
 width = "n - (K - 1) * 128"
 tail = "ds(width) + width * 65536"
-scratch_qf = "40 + 56 * 65536"
+scratch_qf = "24 + ds(16) * 65536"
 byte_lo = "50462976"
-widthc = "in0_d2 - (ceil(in0_d2 / 128) - 1) * 128"
-byte_hi = "ds(widthc) + 312 * 65536"
+byte_hi = "117835012"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
@@ -64,21 +63,19 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d3", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
 shape = ["32 + 2 * K", 128]
-[scratch.plane]
-shape = ["7 * rows * K", 128]
 
 [abi]
 in0 = "CR2"
-plane = "CR3"
+out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
 chunks_n = "CR7"
 M = "CR8"
-out0 = "CR9"
+byte_lo = "CR9"
 qf_out0 = "CR10"
 byte_hi = "CR11"
 lut_exp2 = "CR12"
