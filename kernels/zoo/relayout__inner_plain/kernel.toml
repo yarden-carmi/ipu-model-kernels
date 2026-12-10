@@ -6,7 +6,7 @@ formats = ["e1", "e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 294912
+default = 3072000
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,12 +16,12 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 128
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 2304
+default = 2048
 [params.out0_d0]
 type = "int"
 min = 1
@@ -31,34 +31,44 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 128
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 2304
+default = 2048
 
 [derived]
-src_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-dst_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-full = "ds(128)"
-tail = "ds(in0_d2 % 128)"
-rows_last = "src_rows - 2"
-full_last = "in0_d2 // 128 - 1"
-items_last = "in0_d0 * in0_d1 - 1"
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+outrows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
+active = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+feature_rows = "ceil(in0_d2 / 128)"
+token_chunks = "ceil(in0_d1 / 128)"
+full_chunks = "in0_d1 // 128 - 1"
+chunk_step = "128 * ceil(in0_d2 / 128)"
+features = "in0_d2"
+input_batch = "in0_d1 * ceil(in0_d2 / 128)"
+output_batch = "in0_d2 * ceil(in0_d1 / 128)"
+batches = "in0_d0 - 1"
 [inputs.in0]
-shape = ["src_rows", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["dst_rows", 128]
+shape = ["outrows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
+active = "CR6"
 tail = "CR7"
-rows_last = "CR8"
-full_last = "CR9"
-items_last = "CR10"
+feature_rows = "CR8"
+token_chunks = "CR9"
+full_chunks = "CR10"
+chunk_step = "CR11"
+batches = "CR12"
+features = "CR13"
+input_batch = "CR14"
+output_batch = "CR15"
 [cases.default]
