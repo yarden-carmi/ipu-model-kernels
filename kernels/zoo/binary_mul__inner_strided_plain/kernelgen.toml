@@ -1,7 +1,6 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Gather the input's channel lanes into output head rows."
 [layout.in0]
 lanes = 2
 rows = [0, 1]
@@ -10,3 +9,4 @@ kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "max(1, 128 // d3)"
