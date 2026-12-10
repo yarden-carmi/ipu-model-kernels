@@ -16,16 +16,18 @@ stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
 in0_d1 = {type="int", min=1, max=640, default=120}
 in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
 out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d1 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
 weight_block = "3 + 3 * kh * kw * (dw + cin * (1 - dw))"
 ds128 = "ds(128)"
-oh = "1"
+oh = "out0_d2"
 ow = "(w + 2 * padding - kw) // stride + 1"
 window_jump = "(w - kw) * ic"
 [inputs.in0]

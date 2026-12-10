@@ -2,7 +2,7 @@
 {% set ic = (cin+127)//128 %}
 {% set oc = (cout+127)//128 %}
 {% set ow = (w+2*padding-kw)//stride+1 %}
-{% set oh = 1 %}
+{% set oh = out0_d2 %}
 {% set ds = cr.ds128 ~ '.L' %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% macro shift(r,n,tag) %}
