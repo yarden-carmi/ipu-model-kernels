@@ -329,6 +329,25 @@ norm_tail:
 {{ normalize(tail) }}
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
+{% if (in0_d2 * n) % 128 != 0 %}
+    SET LR11 LR4 ;
+    INC LR11 0 ;;
+    {# Each packed plane starts on a fresh physical row. #}
+{% if in0_d2 > 1 %}
+    SET LR8 CR0 ;;
+{% for i in range(in0_d2 // 255) %}
+    INC LR8 255 ;;
+{% endfor %}
+{% if in0_d2 % 255 %}    INC LR8 {{ in0_d2 % 255 }} ;;{% endif %}
+plane_mod:
+    BLT.S LR11 LR8 plane_checked ; SUB LR11 LR11 LR8 ;;
+    B plane_mod ;;
+plane_checked:
+    BNE LR11 CR0 plane_continue ;;
+{% endif %}
+    BEQ LR2 CR0 plane_continue ; INC LR1 1 ; SET LR2 CR0 ;;
+plane_continue:
+{% endif %}
     BLT.S LR4 LR15 row ;;
 {% endif %}
     HALT ;;
