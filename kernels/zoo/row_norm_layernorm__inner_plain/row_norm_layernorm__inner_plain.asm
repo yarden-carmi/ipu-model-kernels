@@ -226,17 +226,17 @@ transpose_piece:
   BEQ LR15 CR0 piece_ready ;; ADD LR4 LR4 {{ cr.M }} ;; BEQ LR15 CR1 piece_ready ;; ADD LR4 LR4 {{ cr.M }} ;;
 piece_ready:
   SET LR7 CR0 ;;
-  {% if out0_d1 < 128 %}
+  {% if out0_d1 < 64 %}
   INC LR7 {{ out0_d1 }} ;;
   {% else %}
-  INC LR7 128 ;;
-  {% if out0_d1 % 128 %}
+  INC LR7 64 ;;
+  {% if out0_d1 % 64 %}
   SET LR14 CR0 ;;
-  {% for b in range(((out0_d1 // 128).bit_length())-1,-1,-1) %}
+  {% for b in range(((out0_d1 // 64).bit_length())-1,-1,-1) %}
   {% if not loop.first %}ADD LR14 LR14 LR14 ;;{% endif %}
-  {% if (out0_d1 // 128 // (2**b)) % 2 %}INC LR14 1 ;;{% endif %}
+  {% if (out0_d1 // 64 // (2**b)) % 2 %}INC LR14 1 ;;{% endif %}
   {% endfor %}
-  BNE LR6 LR14 count_ready ;; SET LR7 CR0 ;; INC LR7 {{ out0_d1 % 128 }} ;;
+  BNE LR6 LR14 count_ready ;; SET LR7 CR0 ;; INC LR7 {{ out0_d1 % 64 }} ;;
 count_ready:
   {% endif %}
   {% endif %}
@@ -270,10 +270,10 @@ pieces_done:
   {% endfor %}
   {{ 'SUB' if subtract else 'ADD' }} {{ reg }} {{ reg }} LR14 ;;
   {% endmacro %}
-  {{ add_const('LR8',128*k) }}
+  {{ add_const('LR8',64*k) }}
   INC LR6 1 ;;
-  SET LR7 CR0 ;; INC LR7 {{ (out0_d1 + 127) // 128 }} ;; BLT.S LR6 LR7 transpose_block ;;
-  {{ add_const('LR8',((out0_d1 + 127) // 128)*128*k,true) }}
+  SET LR7 CR0 ;; INC LR7 {{ (out0_d1 + 63) // 64 }} ;; BLT.S LR6 LR7 transpose_block ;;
+  {{ add_const('LR8',((out0_d1 + 63) // 64)*64*k,true) }}
   INC LR10 1 ;;
   SET LR7 CR0 ;; INC LR7 128 ;; BLT.S LR10 LR7 channel_no_wrap ;; SET LR10 CR0 ; INC LR12 1 ;; channel_no_wrap:
   INC LR9 1 ;;
