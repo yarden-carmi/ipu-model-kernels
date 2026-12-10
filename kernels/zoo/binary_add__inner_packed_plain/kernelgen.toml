@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Uses lanes=d3 packed (pack=128//d3, rows=[0,1,2]) for both in0 and out0 instead of the handed transposed/padded layouts: each 128-lane row lies within one (N,C) plane (rows are consecutive H segments of one channel), so in0, the row-broadcast constant and out0 stream row-for-row with no H/W transpose split and no padded 32-lane stores; this halves instruction words vs plain padded lanes=d3 output and avoids a transpose vs lanes=d2 input."
+notes = "in0 exactly as handed: lanes=d3, rows=[0,1,2], pack=128//d3 (rows are consecutive H items of one (N,C) plane, zero-padded to 128). out0 stated in same layout instead of handed plain lanes=d3: faster because every row is full (pack*w lanes in one channel plane, no cross-channel mixing so accuracy note holds) and in0/operand/out0 stream row-for-row in 2 words/row with no transpose or 32-lane padded stores. Domain: d3<=128 so pack>=1; any d0,d1,d2 (tail H group zero-padded in both inputs)."
 
 [layout.in0]
 lanes = 3
