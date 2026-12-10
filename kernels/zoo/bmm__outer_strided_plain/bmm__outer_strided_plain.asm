@@ -1,41 +1,25 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR14 CR0 ; SET LR7 CR0 ;;
-    SET LR15 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ;;
 head:
-    SET LR8 CR0 ;;
-row:
-    SET LR10 CR0 ;;
-tile:
-    SET LR11 LR7 ; ADD LR9 LR3 LR10 ; SET LR12 {{ cr.k }} ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; DEC LR12 1 ;;
-    BEQ LR12 CR0 single ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR11 {{ cr.in0 }} ; ADD LR11 LR11 {{ cr.arows }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BEQ LR12 CR0 last ;;
-reduce:
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR11 {{ cr.in0 }} ; ADD LR11 LR11 {{ cr.arows }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-    BNE LR12 CR0 reduce ;;
-last:
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B store ;;
-single:
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    SET LR3 CR0 ;;
+column:
+    SET LR4 CR0 ; SET LR5 LR2 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    INC LR5 1 ; BEQ LR4 {{ cr.s0_k }} store ;;
+inner:
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
+    INC LR5 1 ; BLT.S LR4 {{ cr.s0_k }} inner ;;
 store:
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR8 1 ; ADD LR7 LR7 LR13 ;;
-normalize:
-    BLT.S LR7 {{ cr.awidth }} no_chunk ;;
-    SUB LR7 LR7 {{ cr.awidth }} ; INC.MODP2 LR15 CR1 7 ;;
-    BNE LR15 CR0 normalize ;;
-    INC LR7 1 ; B normalize ;;
-no_chunk:
-    BLT.S LR8 {{ cr.m }} row ;;
-    ADD LR3 LR3 {{ cr.head_b }} ; INC LR14 1 ;;
-    BLT.S LR14 {{ cr.b }} head ;;
+    ACTIVATE.QUANTIZE identity {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.s0_n }} column ;;
+    ADD LR2 LR2 {{ cr.s0_k }} ; INC LR6 1 ;;
+    BLT.S LR6 {{ cr.s0_b }} head ;;
     HALT ;;
-full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B tile ;;
