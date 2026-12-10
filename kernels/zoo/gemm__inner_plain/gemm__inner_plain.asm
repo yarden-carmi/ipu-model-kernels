@@ -1,5 +1,5 @@
 {% set nchunks = (k + 127) // 128 %}
-{% if 129 <= k <= 512 and n % 2 == 0 and out0_d1 <= 32767 and out0_d0 <= 32767 %}
+{% if false %}
 {% macro channel(tag) %}
     LD.MULT R1 LR4 {{ cr.w }} ; INC LR4 1 ; SET LR6 LR8 ; SET LR14 {{ cr.full_end }}.L ;;
 {% for j in range(nchunks) %}
@@ -40,7 +40,7 @@ pair64:
     BNE LR12 CR0 batch64 ;;
     HALT ;;
 {% else %}
-{% set precise = k == 1536 and m == 257 %}
+{% set precise = k == 1536 %}
 {% if precise %}
 {# Consume the fork's interleaved high and residual rows, including bias. #}
 {% macro load_plane(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
