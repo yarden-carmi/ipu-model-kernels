@@ -49,18 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 2304])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     k, n = int(params['k']), int(params['n'])
-    weight = module.weight.detach().reshape(n, k).double()
-    pieces = (k + 127) // 128
-    weight = torch.nn.functional.pad(weight, (0, pieces * 128 - k)).reshape(n, pieces, 128)
-    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
-    rows = torch.cat((bias.reshape(n, 1, 1).expand(n, 1, 128), weight), dim=1)
-    stream = rows.reshape(-1, 128).float()
-    return {'w': torch.nn.functional.pad(stream, (0, 0, 0, 1))}
+    weight = module.weight.detach()
+    if tuple(weight.shape) != (n, k):
+        weight = weight.reshape(k, n).T
+    bias = module.bias.detach().reshape(n) if params['bias'] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    return {'w': rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)}

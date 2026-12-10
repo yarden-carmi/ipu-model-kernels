@@ -52,20 +52,20 @@ max = 65536
 default = 240
 
 [derived]
-pieces = "ceil(k / 128)"
-batch_step = "out0_d1 * pieces"
-weight_step = "pieces + 1"
-tile_count = "ceil(m / 128)"
+tiles = "ceil(n / 128)"
+rows = "out0_d0 * out0_d1"
+chunks = "ceil(k / 128)"
+end = "(k - 1) % 128"
+full_end = "127"
 full = "ds(128)"
-tail = "ds((m - 1) % 128 + 1)"
-valid = "ds(128)"
+tail = "ds((n - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pieces", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.w]
-shape = ["n * weight_step + 1", 128]
+shape = ["tiles * (k + 1)", 128]
 [outputs.out0]
-shape = ["n * tile_count", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -73,15 +73,13 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pieces = "CR7"
-batch_step = "CR8"
-out0_d0 = "CR9"
-weight_step = "CR10"
-tile_count = "CR11"
-n = "CR12"
-full = "CR13"
-tail = "CR14"
-valid = "CR15"
+tiles = "CR7"
+full = "CR8"
+tail = "CR9"
+chunks = "CR10"
+end = "CR11"
+full_end = "CR13"
+rows = "CR14"
 
 [golden]
 tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
