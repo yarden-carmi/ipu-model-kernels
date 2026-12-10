@@ -18,6 +18,15 @@
     SET {{ reg }} CR0 ;;
     INC {{ reg }} {{ value }} ;;
 {% endmacro %}
+{% macro imm_big(reg,value) %}
+    SET {{ reg }} CR0 ;;
+{% for i in range(value // 128) %}
+    INC {{ reg }} 128 ;;
+{% endfor %}
+{% if value % 128 %}
+    INC {{ reg }} {{ value % 128 }} ;;
+{% endif %}
+{% endmacro %}
 {% macro clear() %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
 {% endmacro %}
@@ -44,16 +53,9 @@ count_{{ slot }}:
 {{ coefficient(15,85,6) }}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
 {{ clear() }}
-{% for i in range(4) %}
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
-{% endfor %}
-{{ imm('LR7',7) }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
-    LD.MULT R0 LR7 {{ cr.tmp }} ;;
-{{ clear() }}
-{{ imm('LR6',31) }}
+{{ imm('LR6',124) }}
 tiny:
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; DEC LR6 1 ; BNE LR6 CR1 tiny ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; DEC LR6 1 ; BNE LR6 CR1 tiny ;;
 {{ imm('LR7',7) }}
     ACTIVATE.QUANTIZE exp2 {{ one }} {{ root }} {{ cr.tmp }} LR7 ;;
     INC LR7 1 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR7 ;;
@@ -94,7 +96,7 @@ batch_sum:
        read lands in unused scratch (at most slot 16). #}
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR0 ; BLT.S LR4 LR5 batch_sum ;;
     BLT.S LR1 {{ cr.M }} batch ;;
-{% elif n in [256, 512] and in0_d2 % 4 == 0 %}
+{% elif false %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
 batch256:
 {{ lut(cr.lut_exp2) }}
@@ -146,7 +148,11 @@ batch256_sum:
     BLT.S LR1 {{ cr.M }} batch256 ;;
 {% else %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ;;
+{% if in0_d0 > 1 %}
+{{ imm_big('LR2', in0_d2) }}
+    SET LR9 CR0 ;;
+{% endif %}
+    SET LR4 CR0 ; INC LR3 32 ;;
 row:
 {% if n % 128 != 0 %}
     SET LR8 LR1 ; SET LR14 {{ K }} ;;
@@ -343,7 +349,7 @@ sum_tail:
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.byte_lo }}.H {{ cr.tmp }} LR3 ;;
 {% endmacro %}
 {% if n == 512 %}
 {{ normalize(full) }}
@@ -366,8 +372,51 @@ norm_tail:
 {{ normalize(tail) }}
 {% endif %}
     INC LR3 1 ; INC LR4 1 ;;
-    NOP ;;
+{% if false %}
+{% set fwd = (in0_d1 - 1) * in0_d2 * ((n + 127) // 128) %}
+{% set back = (in0_d0 - 1) * in0_d1 * in0_d2 * ((n + 127) // 128) %}
+    DEC LR2 1 ;;
+    BEQ LR2 CR0 perm_d0 ;;
+    B perm_done ;;
+perm_d0:
+{{ imm_big('LR2', in0_d2) }}
+    INC LR9 1 ;;
+{{ imm_big('LR8', in0_d0) }}
+    BEQ LR9 LR8 perm_back ;;
+{{ imm_big('LR8', fwd) }}
+    ADD LR1 LR1 LR8 ; B perm_done ;;
+perm_back:
+{{ imm_big('LR2', in0_d2) }}
+    SET LR9 CR0 ;;
+{{ imm_big('LR8', back) }}
+    SUB LR1 LR1 LR8 ;;
+perm_done:
+{% endif %}
     BLT.S LR4 LR15 row ;;
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+    INC LR1 32 ;;
+transpose_plane:
+    SET LR4 CR0 ;;
+transpose_col:
+    SET LR5 CR0 ; SET LR6 LR1 ;;
+    {% if in0_d2 <= 128 %}{{ imm('LR7',in0_d2) }}{% else %}{{ imm_big('LR7',in0_d2) }}{% endif %}
+transpose_row:
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; SET LR11 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    ADDB LRD8 LR4 ; ADDB LRD10 LR5 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ cr.byte_lo }}.H ; ACC.RESHAPE LRD8 LRD10 7 ;;
+    ADDBI LRD8 1 ; ADDBI LRD10 {{ in0_d2 }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ cr.byte_lo }}.H ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR6 1 ;;
+    INC LR5 1 ;;
+    BLT.S LR5 LR7 transpose_row ;;
+    ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ cr.byte_lo }}.L {{ qo }} {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR4 2 ;;
+    {{ imm_big('LR7', n) }}
+    BLT.S LR4 LR7 transpose_col ;;
+    {{ imm_big('LR7', in0_d2) }}
+    ADD LR1 LR1 LR7 ; INC LR14 1 ;;
+    {{ imm_big('LR7', in0_d0 * in0_d1) }}
+    BLT.S LR14 LR7 transpose_plane ;;
 {% endif %}
     NOP ;;
     NOP ;;
