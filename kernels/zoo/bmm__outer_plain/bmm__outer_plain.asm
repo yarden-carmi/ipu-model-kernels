@@ -36,6 +36,5 @@ stored:
     ADD LR2 LR2 {{ cr.astep }} ; INC LR4 1 ;;
     BLT.S LR4 {{ cr.heads }} head ;;
     INC LR3 1 ; INC LR12 1 ;;
-group_check:
     BLT.S LR12 {{ cr.groups }}.L group ;;
     HALT ;;
