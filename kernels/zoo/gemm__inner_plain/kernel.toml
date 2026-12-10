@@ -9,67 +9,77 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 240
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 64
+default = 257
 [params.n]
 type = "int"
 min = 1
 max = 65536
-default = 240
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 4
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 16
+default = 257
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 16
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 240
-
+default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [derived]
-pieces = "ceil(k / 128)"
-batch_step = "out0_d1 * pieces"
-weight_step = "2 * (pieces + 1)"
-tile_count = "ceil(m / 128)"
 full = "ds(128)"
-tail = "ds((m - 1) % 128 + 1)"
-valid = "ds(128)"
-one = "ds(1)"
-ntail = "ds((n - 1) % 128 + 1)"
-nchunks = "ceil(n / 128)"
-rows = "out0_d0 * out0_d1"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+width = "ceil(in0_d3 / 128)"
+plane = "in0_d2 * width"
+batches = "in0_d0"
+height = "in0_d2"
+batch_skip = "(in0_d1 - 1) * plane"
+c128 = "127"
+rem = "max(0, k % 128 - 1)"
+minusone = "-1"
+weight_rows = "n * (2 + 2 * ceil(k / 128))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pieces", 128]
+shape = ["in0_d0 * in0_d1 * plane", 128]
 [inputs.w]
-shape = ["n * weight_step + 1", 128]
+shape = ["weight_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * nchunks", 128]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+
 
 [abi]
 in0 = "CR2"
@@ -77,17 +87,19 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pieces = "CR7"
-weight_step = "CR10"
-n = "CR12"
-full = "CR13"
-tail = "CR14"
-valid = "CR15"
-one = "CR8"
-ntail = "CR9"
-rows = "CR11"
+width = "CR7"
+full = "CR8"
+tail = "CR9"
+plane = "CR10"
+batches = "CR11"
+c128 = "CR12"
+rem = "CR13"
+height = "CR14"
+batch_skip = "CR15"
+n = "LR12"
+minusone = "LR11"
 
 [golden]
-tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 
 [cases.default]

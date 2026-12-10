@@ -49,24 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 2304])}
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params['k']), int(params['n'])
-    raw = module.weight.detach()
-    weight = (raw.T if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)).double()
-    pieces = (k + 127) // 128
-    weight = torch.nn.functional.pad(weight, (0, pieces * 128 - k)).reshape(n, pieces, 128)
-    bias = module.bias.detach().double() if params['bias'] else weight.new_zeros(n)
-    rows = torch.cat((bias.reshape(n, 1, 1).expand(n, 1, 128), weight), dim=1)
-    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 8 - exponent).round().long().clamp(max=255)
-    planes = [torch.ldexp(((digits >> shift) & 15) * rows.sign(), exponent + shift - 8) for shift in (4, 0)]
-    stream = torch.stack(planes, dim=2).reshape(-1, 128).float()
-    return {'w': torch.nn.functional.pad(stream, (0, 0, 0, 1))}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight.double(), (0, (-k) % 128)).reshape(n, -1, 128)
+    exponent = torch.frexp(weight.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(weight[..., :1]), exponent - 4)
+    coarse = torch.round(weight / step) * step
+    bias_rows = bias.double().reshape(n, 1, 1).expand(n, 1, 128)
+    bstep = torch.ldexp(torch.ones_like(bias_rows), torch.frexp(bias_rows.abs())[1] - 4)
+    bcoarse = torch.round(bias_rows / bstep) * bstep
+    return {"w": torch.cat((bcoarse, bias_rows - bcoarse, coarse, weight - coarse), dim=1).reshape(-1, 128).float()}
