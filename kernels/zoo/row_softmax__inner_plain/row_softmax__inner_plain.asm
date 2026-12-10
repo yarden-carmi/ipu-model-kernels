@@ -142,13 +142,12 @@ batch256_sum:
     SET LR4 CR0 ;;
 row:
 {% if n % 128 != 0 %}
-{% if rows == 1 and n == 1814 %}
+{% if chunks > 1 and chunks <= 32 %}
     SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
-{% for i in range(14) %}
+{% for i in range(chunks - 1) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% endfor %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
-    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
 {% else %}
     SET LR8 LR1 ; SET LR14 {{ K }} ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR14 1 ;;
@@ -277,7 +276,8 @@ direct_exp:
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
     MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR6 ;;
-    INC LR6 1 ; DEC LR14 1 ; BLT.S CR1 LR14 direct_exp ;;
+    INC LR6 1 ; DEC LR14 1 ;;
+    BNE LR14 CR0 direct_exp ;;
 {% elif n % 128 == 0 %}
 {% if n == 256 or n == 512 %}
 {% for i in range(n // 128) %}
@@ -354,7 +354,7 @@ sum_tail:
 {% elif n == 256 %}
 {{ normalize(full) }}
 {{ normalize(tail, true) }}
-{% elif chunks <= 15 %}
+{% elif chunks <= 32 %}
 {% for i in range(chunks) %}
 {{ normalize(tail if loop.last else full, not loop.first) }}
 {% endfor %}
