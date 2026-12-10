@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 7, 7], [28224, 49, 7, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 576)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 576, 7, 7], [28224, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 576, 7, 7], [28224, 49, 7, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 576, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -156,9 +156,9 @@ def fold(module, **params):
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
     def digit(row):
         peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
-        bits = 4 if params['stride'] == 2 and dw else 5
-        step = np.exp2(peak_exp - bits)
-        return np.clip(np.rint(row / step), -(2**(bits+1)-1), 2**(bits+1)-1) * step
+        # Five significant bits per digit are exact even in E3M4.
+        step = np.exp2(peak_exp - 4.)
+        return np.rint(row / step) * step
 
     high = digit(rows)
     mid = digit(rows - high)
