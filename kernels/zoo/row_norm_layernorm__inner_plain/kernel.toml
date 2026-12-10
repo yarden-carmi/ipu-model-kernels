@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.kind]
 type = "str"
@@ -52,9 +52,6 @@ K = "(channels + 127) // 128"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
-blocks = "(out0_d1 + 127) // 128"
-lastrows = "ds(out0_d1 - (blocks - 1) * 128)"
-transpose_ds = "ds(1) + 65536 * lastrows"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
@@ -70,10 +67,8 @@ shape = [3, 128]
 shape = [5, 128]
 [scratch.tmp]
 shape = ["32 + 2 * K", 128]
-[scratch.stage]
-shape = ["2 * rows * K + K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -84,16 +79,14 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-transpose_ds = "CR10"
 M = "CR11"
 epsilon = "CR12"
 tail = "CR14"
 qf_gamma = "CR15"
 step = "LR13"
-stage = "CR13"
 lut_rsqrt = "LR6"
 
 [golden]
-tolerance = { e2 = "NX8_STEP" }
+tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
 
 [cases.default]
