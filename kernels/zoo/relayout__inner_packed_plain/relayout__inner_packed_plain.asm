@@ -1,52 +1,60 @@
-{# Transpose each pixel from packed spatial lanes into channel lanes. #}
-{% macro channels(n, bound, label) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR10 CR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.stride }} ;;
-    {% if n > 1 %}
-channel_{{ label }}:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADDBI LRD6 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.stride }} ; INC LR10 1 ; BLT.S LR10 {{ bound }} channel_{{ label }} ;;
-    {% endif %}
-{% endmacro %}
-{% macro segment(parity, start, count, tag) %}
-    SET LR11 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    INC LR11 {{ count - 1 }} ;;
-    ADDBI LRD4 {{ (parity * in0_d3 + start) % 128 }} ;;
-pixel_{{ tag }}:
-    SET LR3 LR1 ; SET LR14 CR0 ;;
-    INC LR3 {{ (parity * in0_d3 + start) // 128 }} ;;
-    {% if in0_d1 // 128 %}
-chunk_{{ tag }}:
-    {{ channels(128, cr.full, 'full_' ~ tag) }}
-    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR14 1 ;;
-    {% if in0_d1 // 128 > 1 %} BLT.S LR14 {{ cr.full_chunks }} chunk_{{ tag }} ;; {% endif %}
-    {% endif %}
-    {% if in0_d1 % 128 %}
-    {{ channels(in0_d1 % 128, cr.tail_count, 'tail_' ~ tag) }}
-    ACTIVATE.QUANTIZE identity {{ cr.tail_channels }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    {% endif %}
-    ADDBI LRD4 1 ; DEC LR11 1 ; BNE LR11 CR0 pixel_{{ tag }} ;;
-{% endmacro %}
-{% macro row(parity, suffix) %}
-    {% for b in range((in0_d3 + 127) // 128 + 1) %}
-    {% set start = [0, b * 128 - parity * in0_d3] | max %}
-    {% set end = [in0_d3, (b + 1) * 128 - parity * in0_d3] | min %}
-    {% if end > start %}{{ segment(parity, start, end-start, suffix ~ '_' ~ b) }}{% endif %}
-    {% endfor %}
-{% endmacro %}
+{% if in0_d3 == 64 and in0_d2 % 32 == 0 %}
+{# Each source row contains two complete output rows; reuse the load. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR13 CR0 ;;
-    INC LR13 {{ in0_d0 - 1 }} ;;
-batch:
-    SET LR12 CR0 ;;
-    INC LR12 {{ [0, in0_d2 // 2 - 1] | max }} ;;
-    {% if in0_d2 // 2 %}
-pair:
-    {{ row(0, 'even') }}
-    {{ row(1, 'odd') }}
-    ADD LR1 LR1 {{ cr.group_rows }} ; DEC LR12 1 ; BNE LR12 CR0 pair ;;
-    {% endif %}
-    {% if in0_d2 % 2 %}{{ row(0, 'last') }} ADD LR1 LR1 {{ cr.group_rows }} ;;{% endif %}
-    ADD LR1 LR1 {{ cr.batch_skip }} ; DEC LR13 1 ; BNE LR13 CR0 batch ;;
+fast:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    SET LR4 {{ cr.idx_lo }} ; SET LR5 {{ cr.idx_hi }} ; SET LR6 {{ cr.idx_lo }} ;;
+    SET LR7 {{ cr.idx_hi }} ;;
+    {% for i in range(8) %}
+    {% if i %}ADDBI LRD4 8 ; ADDBI LRD6 8 ;;{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0{% if i == 7 %} ; ACTIVATE.QUANTIZE identity {{ cr.width_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endif %} ;;
+    {% endfor %}
+    INC LR2 1 ; ADDBI LRD4 8 ; SET LR6 {{ cr.idx_lo }} ;;
+    SET LR7 {{ cr.idx_hi }} ;;
+    {% for i in range(8) %}
+    {% if i %}ADDBI LRD4 8 ; ADDBI LRD6 8 ;;{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0{% if i == 7 %} ; ACTIVATE.QUANTIZE identity {{ cr.width_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endif %} ;;
+    {% endfor %}
+    INC LR1 1 ; INC LR2 1 ;;
+    BLT.S LR1 {{ cr.fast_rows }} fast ;;
     HALT ;;
+{% else %}
+{# Walk each packed group in linear order and scatter its elements to padded rows. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+plane:
+    SET LR12 CR0 ;;
+group:
+    SET LR13 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR14 LR1 ; SET LR15 CR0 ;;
+row:
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+element:
+    LD.MULT.CYCLIC LR14 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; INC LR15 1 ;;
+    ADDBI LRD4 1 ; ADDBI LRD6 1 ; INC LR8 1 ; BLT.S LR15 {{ cr.lanes }} source_ok ;;
+    INC LR14 1 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR15 CR0 ;;
+source_ok:
+    BLT.S LR8 {{ cr.lanes }} output_ok ;;
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    INC LR2 1 ;;
+output_ok:
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.width }} element ;;
+    {% if in0_d3 % 128 %}
+    ACTIVATE.QUANTIZE identity {{ cr.width_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    {% endif %}
+    SET LR3 CR0 ; INC LR12 1 ; INC LR13 1 ;;
+    BLT.S LR12 {{ cr.height }} more_height ;;
+    ADD LR1 LR1 {{ cr.packed_group_rows }} ; INC LR11 1 ;;
+    BLT.S LR11 {{ cr.plane_total }} plane ;;
+    HALT ;;
+more_height:
+    {% set unused = 0 %}
+    SET LR9 CR0 ;;
+    INC LR9 32 ;;
+    BLT.S LR13 LR9 row ;;
+    ADD LR1 LR1 {{ cr.packed_group_rows }} ; BEQ CR0 CR0 group ;;
+{% endif %}
