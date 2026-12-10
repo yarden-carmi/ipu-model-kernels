@@ -1,7 +1,6 @@
-chain = ["bmm"]
+chain = ["bmm", "binary", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 1
 rows = [0, 2]
@@ -15,11 +14,3 @@ kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e2"
-scale = 8
-
-[format.in1]
-format = "e2"
-scale = 8
