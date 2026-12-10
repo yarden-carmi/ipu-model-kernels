@@ -76,7 +76,7 @@ blocksm2 = "max(0, ceil(in0_d3 / 128) - 2)"
 heightm1 = "in0_d2 - 1"
 rowsm1 = "rows - 1"
 tail = "ds(in0_d3 - 128 * (ceil(in0_d3 / 128) - 1))"
-pack = "min(in0_d2, max(1, (128 + 128 * min(1, max(0, 16 - in0_d2))) // in0_d3))"
+pack = "min(in0_d2, max(1, 128 // in0_d3))"
 rowcount = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
 rowcountm1 = "rowcount - 1"
 rowcountm2 = "max(0, rowcount - 2)"
@@ -85,14 +85,14 @@ fullds = "ds(min(128, pack * in0_d3))"
 [inputs.in0]
 shape = ["in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["out0_d1", 128]
+shape = ["ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-rowcount = "CR8"
+lastv = "CR8"
 rowcountm1 = "CR9"
 rowcountm2 = "CR13"
 lastds = "CR14"
@@ -100,6 +100,7 @@ fullds = "CR11"
 valid = "CR15"
 one = "CR10"
 rowsm1 = "CR12"
+rows = "CR7"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
