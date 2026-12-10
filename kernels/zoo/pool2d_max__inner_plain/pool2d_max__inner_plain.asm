@@ -25,10 +25,11 @@
     {% endfor %}
 {% endmacro %}
 
-{% macro row(id, start, end, first) %}
+{% macro row(id, start, end, first, offset) %}
     {{ load_row() }}
     SET LR14 CR0 ;;
     DEC LR14 1 ;;
+    {% if offset %}INC LR14 {{ offset }} ;;{% endif %}
     {% set lo = [end, [start, (padding + stride - 1) // stride] | max] | min %}
     {% set hi = [lo, [end, (w + padding - k) // stride + 1] | min] | max %}
     {% for x in range(start, lo) %}
@@ -44,21 +45,37 @@
     {% endfor %}
 {% endmacro %}
 
-{% macro pixels(id, start, end) %}
+{% macro pixels(id, start, end, offset) %}
     SET LR5 LR2 ; ADD LR9 LR2 {{ cr.k }} ;;
     {% if padding %}
     BGE.S LR5 CR0 {{ id }}_first ;;
     SET LR5 CR0 ;;
 {{ id }}_first:
     {% endif %}
-    {{ row(id ~ '_first', start, end, true) }}
-{{ id }}_next:
+    {{ row(id ~ '_first', start, end, true, offset) }}
+{% for tap in range(k - 1) %}
     INC LR5 1 ;;
     BGE.S LR5 LR9 {{ id }}_done ;;
     BGE.S LR5 {{ cr.h }} {{ id }}_done ;;
-    {{ row(id ~ '_more', start, end, false) }}
-    BEQ CR0 CR0 {{ id }}_next ;;
+    {{ row(id ~ '_more' ~ tap, start, end, false, offset) }}
+{% endfor %}
 {{ id }}_done:
+{% endmacro %}
+
+{% macro group(id, count) %}
+{% for block in range((4 * out0_d3 + 127) // 128) %}
+    {% for slot in range(count) %}
+        {% set start = [0, block * 128 - slot * out0_d3] | max %}
+        {% set end = [out0_d3, (block + 1) * 128 - slot * out0_d3] | min %}
+        {% if end > start %}
+            {% if slot %}INC LR2 {{ slot * stride }} ;;{% endif %}
+            {{ pixels(id ~ '_b' ~ block ~ '_s' ~ slot, start, end, slot * out0_d3 + start - block * 128) }}
+            {% if slot %}DEC LR2 {{ slot * stride }} ;;{% endif %}
+        {% endif %}
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail if loop.last else cr.full }}.L {{ qo }} {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+{% endfor %}
 {% endmacro %}
 
     SET LR10 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
@@ -68,14 +85,13 @@ batch:
 channel:
     SET LR2 CR0 ; SET LR7 CR0 ; SET LR14 CR0 ;;
     {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
+{% if out0_d2 // 4 > 0 %}
 output_y:
-{% for block in range((out0_d3 + 127) // 128) %}
-    {{ pixels('p' ~ block, block * 128, [out0_d3, (block + 1) * 128] | min) }}
-    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail if (block + 1) * 128 >= out0_d3 else cr.full }}.L {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-{% endfor %}
-    INC LR2 {{ stride }} ;;
+    {{ group('full', 4) }}
+    INC LR2 {{ 4 * stride }} ;;
     BLT.S LR2 {{ cr.last_y }} output_y ;;
+{% endif %}
+{% if out0_d2 % 4 %}{{ group('last', out0_d2 % 4) }}{% endif %}
     ADD LR0 LR0 {{ cr.batch_step }} ; INC LR13 1 ;;
     BLT.S LR13 {{ cr.channels }} channel ;;
     ADD LR10 LR10 {{ cr.input_plane }} ; INC LR15 1 ;;
