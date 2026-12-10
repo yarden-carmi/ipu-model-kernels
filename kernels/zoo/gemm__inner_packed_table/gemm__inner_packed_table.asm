@@ -1,6 +1,6 @@
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     DEC LR0 1 ; SET LR8 CR0 ; SET LR11 CR0 ;;
-    INC LR11 128 ;;
+    INC LR11 {{ ([in0_d2, 128 // in0_d3] | min) * in0_d3 if in0_d3 <= 128 else 128 }} ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
 {% endfor %}
@@ -20,8 +20,8 @@ tile:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    SET LR7 CR0 ;;
-    INC LR7 {{ k - 1 }} ;;
+    SET LR7 LR9 ;;
+    DEC LR7 1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
 {% if k > 1 %}
