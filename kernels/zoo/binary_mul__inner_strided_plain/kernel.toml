@@ -69,7 +69,7 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
 [derived]
 pack = "128"
 chunks = "ceil(in0_d2 / 128)"
@@ -85,6 +85,13 @@ fp_hi = "0x43012aab"
 fp_lo = "0x43010000"
 nx_scale = "0x00017c08"
 scalar_last = "out0_d3 - 1"
+totalrows = "in0_d0 * ceil(in0_d2 / 128)"
+batchrows = "out0_d1 * ceil(out0_d2 / 2) * ceil(out0_d3 * 2 / 128)"
+inputstride = "ceil(in0_d2 / 128)"
+active = "ds(min(128, out0_d3 * 2))"
+index_lo = "0x03020100"
+index_hi = "0x07060504"
+pair_count = "ceil(out0_d2 / 2)"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -94,14 +101,15 @@ lut_rsqrt = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 ds_full = "CR9"
-last = "CR10"
-skip = "CR11"
-looplimit = "CR12"
+index_lo = "CR11"
+index_hi = "CR12"
 batches_last = "LR15"
-ds_active = "CR14"
+pair_count = "CR14"
 scalar_last = "CR15"
 chunks = "CR13"
-perbatch = "LR8"
-pack = "LR9"
 headstep = "LR7"
+totalrows = "LR6"
+batchrows = "LR8"
+inputstride = "LR9"
+active = "CR10"
 [cases.default]
