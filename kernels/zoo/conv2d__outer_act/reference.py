@@ -55,9 +55,9 @@ def reference(module, *ins, _round=None, **params):
                                       for k, v in vars(module).items()})
     r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 256, 28, 28], [200704, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 28, 28])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
