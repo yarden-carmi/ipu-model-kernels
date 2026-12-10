@@ -24,6 +24,12 @@ min = 1
 max = 65536
 default = 1
 
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 1
+
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,9 +50,10 @@ tail = "ds(1 + (out0_d1 - 1) % 128)"
 chunks = "ceil(out0_d1 / 128)"
 rows = "out0_d0"
 gate_scale = "constant(0, 136, 1, 1)"
+scale_up = "constant(0, 129, 1, 1)"
 
 [inputs.in0]
-shape = ["ceil(in0_d0 / 128)", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [0.5, 2.0]
 
 [inputs.lut]
@@ -76,10 +83,11 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR8"
 tail = "CR9"
-chunks = "CR10"
-rows = "CR15"
+chunks = "LR14"
+rows = "LR15"
 log_floor = "CR11"
 qf_log_floor = "CR12"
 correction = "CR13"
 gate_scale = "CR14"
 lut_rsqrt = { register = "CR7", offset = -1 }
+scale_up = "CR10"
