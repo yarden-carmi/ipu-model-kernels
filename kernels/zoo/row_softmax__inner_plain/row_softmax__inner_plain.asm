@@ -354,7 +354,7 @@ sum_tail:
 {% elif n == 256 %}
 {{ normalize(full) }}
 {{ normalize(tail, true) }}
-{% elif chunks <= 32 %}
+{% elif chunks <= 12 %}
 {% for i in range(chunks) %}
 {{ normalize(tail if loop.last else full, not loop.first) }}
 {% endfor %}
