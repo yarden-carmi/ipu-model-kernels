@@ -1,0 +1,63 @@
+[kernel]
+op = "reduce_rows"
+formats = ["e3"]
+
+[params.kind]
+type = "str"
+choices = ["sum"]
+default = "sum"
+[params.n]
+type = "int"
+min = 1
+max = 65535
+default = 512
+[params.rows]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.in0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 263169
+[params.out0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 513
+
+[derived]
+n_minus_one = "n - 1"
+rows_minus_one = "rows - 1"
+last_lane = "127"
+before_last = "ceil(n / 128) - 1"
+before_penultimate = "before_last - 1"
+last_row = "rows - 1"
+loop_end = "rows - 2"
+neg1 = "0 - 1"
+advance = "1"
+full = "ds(128)"
+tail = "ds(out0_d0 - 128 * (ceil(out0_d0 / 128) - 1))"
+scalar = "ds(1)"
+
+[inputs.in0]
+shape = ["128 * ceil(in0_d0 / 128)"]
+[outputs.out0]
+shape = ["128 * ceil(out0_d0 / 128)"]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR8"
+tail = "CR9"
+scalar = "CR10"
+n = "CR6"
+rows = "CR7"
+n_minus_one = "CR11"
+rows_minus_one = "CR12"
+last_lane = "CR13"
+
+[cases.default]
