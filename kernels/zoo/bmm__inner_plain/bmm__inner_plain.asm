@@ -1,45 +1,59 @@
-{# Dot products fill one output column, with matrix rows on the lanes. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-batch:
-    SET LR4 {{ cr.n }} ;;
-column:
-    SET LR5 {{ cr.m }} ; SET LR6 LR0 ;;
-tile:
-    SET LR7 LR5 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    INC LR9 128 ;;
-    BLE.S LR7 LR9 tile_ready ;;
-    SET LR7 LR9 ;;
-tile_ready:
-    SET LR10 LR6 ; SET LR11 LR1 ; SET LR12 {{ cr.chunks }} ;;
-chunk:
-    LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR8 ; SET LR13 LR10 ; SET LR14 LR7 ; SET LR15 CR0 ;;
-    DEC LR15 1 ;;
-    BEQ LR12 {{ cr.chunks }} first_chunk ;;
-    BEQ LR12 CR1 tail_loop ;;
-    B full_loop ;;
-    {% macro dots(label, half, first) %}
-{{ label }}:
-    LD.MULT R0 LR13 {{ cr.in0 }} ;;
-    MULT.RC.VV LR8 R0 0 LR8 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR15 {{ cr.widths }}.{{ half }} ; INC LR15 1 ; ADD LR13 LR13 {{ cr.chunks }} ; DEC LR14 1 ; BNE LR14 CR1 {{ label }} ;;
-    {% endmacro %}
-first_chunk:
-    BEQ LR12 CR1 first_tail_loop ;;
-    {{ dots('first_loop', 'L', true) }}
-    B next_chunk ;;
-    {{ dots('full_loop', 'L', false) }}
-next_chunk:
-    INC LR10 1 ; INC LR11 1 ; DEC LR12 1 ; B chunk ;;
-    {{ dots('first_tail_loop', 'H', true) }}
-    B store ;;
-    {{ dots('tail_loop', 'H', false) }}
-store:
-    BNE LR5 LR7 store_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    B stored ;;
-store_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-stored:
-    INC LR2 1 ; SUB LR5 LR5 LR7 ; ADD LR6 LR13 CR0 ; BNE LR5 LR7 tile ;;
-    ADD LR1 LR1 {{ cr.chunks }} ; DEC LR4 1 ; BNE LR4 CR1 column ;;
-    ADD LR0 LR0 {{ cr.a_batch }} ; DEC LR3 1 ; BNE LR3 CR1 batch ;;
+{% macro columns(tag, half, first) %}
+{{ tag }}:
+    SET LR7 LR15 ; SET LR8 LR12 ; SET LR9 LR11 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
+    DEC LR7 1 ; DEC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
+    BEQ LR8 CR0 {{ tag }}_last ;;
+{{ tag }}_loop:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; INC LR7 1 ; DEC LR8 1 ; ADD LR9 LR9 {{ cr.strides }}.H ; BNE LR8 CR1 {{ tag }}_loop ;;
+{{ tag }}_last:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; INC LR7 1 ; INC LR5 1 ; INC LR11 1 ;;
+    {% if half == 'L' %} DEC LR10 1 ; B more_dispatch {% else %} B segment_done {% endif %} ;;
+{% endmacro %}
+    SET LR2 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+group:
+    SET LR3 {{ cr.rows_heads }}.H ;;
+head:
+    SET LR4 {{ cr.rows_heads }}.L ; SET LR15 CR0 ;;
+row:
+    SET LR13 LR2 ; SET LR14 {{ cr.n }} ;;
+segment:
+    SET LR12 CR0 ;;
+    INC LR12 128 ;;
+    SUB LR12 LR12 LR15 ;;
+    BLE.S LR12 LR14 segment_ready ;;
+    SET LR12 LR14 ;;
+segment_ready:
+    SET LR11 LR13 ; SET LR10 {{ cr.strides }}.L ;;
+    BEQ LR10 CR1 first_tail ;;
+    {{ columns('first_full', 'L', true) }}
+    {{ columns('first_tail', 'H', true) }}
+more_dispatch:
+    BEQ LR10 CR1 more_tail ;;
+    {{ columns('more_full', 'L', false) }}
+    {{ columns('more_tail', 'H', false) }}
+segment_done:
+    ADD LR15 LR15 LR12 ; SUB LR14 LR14 LR12 ; SET LR8 CR0 ;;
+    INC LR8 128 ;;
+    BNE LR15 LR8 segment_not_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR15 CR0 ;;
+    INC LR6 1 ;;
+segment_not_full:
+    BEQ LR14 CR0 row_done ;;
+    SUB LR5 LR5 {{ cr.strides }}.L ; SET LR8 LR12 ;;
+advance:
+    ADD LR13 LR13 {{ cr.strides }}.H ; DEC LR8 1 ; BNE LR8 CR1 advance ;;
+    B segment ;;
+row_done:
+    BEQ LR15 CR0 full_skip ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ;;
+full_skip:
+    SET LR15 CR0 ; DEC LR4 1 ;;
+    BNE LR4 CR0 row ;;
+    ADD LR5 LR5 {{ cr.head_jump }} ;;
+    ADD LR2 LR2 {{ cr.head_stride }} ; DEC LR3 1 ;;
+    BNE LR3 CR0 head ;;
+    SUB LR5 LR5 LR1 ;;
+    ADD LR2 LR2 {{ cr.group_stride }} ;;
+    BNE LR2 {{ cr.rhs_end }} group ;;
     HALT ;;
