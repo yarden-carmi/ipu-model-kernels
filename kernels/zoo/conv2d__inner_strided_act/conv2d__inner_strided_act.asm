@@ -4,6 +4,37 @@
 {% set chunks = (in0_d3 + 127) // 128 %}
 {% set compact_wide = chunks == 2 and cin == 64 and groups == 1 and kh == 3 and kw == 3 %}
 {% set single_tile = chunks == 2 and cin == 1 and kh == 3 and kw == 3 and padding == 0 and stride == 1 %}
+{% set serpentine = single_tile and ob == 1 and out0_d3 % 2 == 0 %}
+{% if serpentine %}
+{% macro pixel(reverse) %}
+    SET LR6 LR3 ; SET LR7 LR3 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ; INC LR6 1 ; INC LR7 2 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ; SET LR4 LR12 ;;
+    {% for y in range(3) %}
+    {% if y > 0 %}
+    ADD LR9 LR4 CR1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT R1 LR9 {{ cr.in0 }} ;;
+    {% endif %}
+    {% for sel in ['LR3','LR6','LR7'] %}
+    MULT.RC.VE LR0 {{ sel }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if y == 2 and loop.last %}; SET LR5 CR0{% else %}; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1{% endif %}{% if reverse and y == 0 and loop.first %} ; INC LR4 4{% endif %}{% if y < 2 and loop.last %} ; {{ 'DEC' if reverse else 'INC' }} LR4 2{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 1 {% if not reverse %}; INC LR5 11{% else %}; BLT.S LR3 {{ cr.xend }} out_x_fast{% endif %} ;;
+{% endmacro %}
+    SET LR12 CR0 ; SET LR1 CR0 ; SET LR0 CR0 ;;
+    DEC LR1 1 ;;
+out_y_fast:
+    SET LR3 CR0 ; SET LR9 LR12 ; SET LR5 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }} ;;
+out_x_fast:
+    {{ pixel(false) }}
+    {{ pixel(true) }}
+    BLT.S LR12 LR10 next_y_fast ;;
+    HALT ;;
+next_y_fast:
+    INC LR12 2 ; B out_y_fast ;;
+    HALT ;;
+{% else %}
 {% macro offset(reg, value) %}
 {% for n in range(0, value | abs, 255) %}
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
@@ -125,7 +156,7 @@ kx_{{b}}:
     INC LR7 1 ; INC LR13 1 ; BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
     INC LR6 1 ; INC LR11 1 ; ADD LR4 LR4 {{ cr.offsets }} ; BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% if single_tile and ob == 1 %}; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% if single_tile and ob == 1 %}; INC LR3 {{ stride }} ; SET LR5 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;
     {% if not (single_tile and ob == 1) %}INC LR1 1 {% if single_tile and b == ob-1 %}; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.xend }} out_x{% endif %} ;;{% endif %}
 {% endmacro %}
     SET LR14 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -140,6 +171,7 @@ kx_{{b}}:
 out_y:
     {% if single_tile %}SET LR2 LR12 ;; INC LR2 1 ;;{% endif %}
     SET LR3 CR0 ;;
+    {% if single_tile and ob == 1 %}SET LR5 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;{% endif %}
     {% if chunks == 1 %}{{ offset('LR3', -padding) }}{% endif %}
 out_x:
 {% if chunks > 1 and not (padding == 0 and kw == 3) %}
@@ -159,7 +191,7 @@ selector_ready_{{ loop.index }}:
     {% endif %}
 {% endfor %}
 {% endif %}
-    SET LR5 CR0 {% if single_tile %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} ;;
+    {% if not (single_tile and ob == 1) %}SET LR5 CR0 {% if single_tile %}; LD.MULT R0 LR12 {{ cr.in0 }}{% endif %} ;;{% endif %}
 {% for b in range(ob) %}
     {{ block(b) }}
 {% endfor %}
@@ -175,3 +207,4 @@ wide_next_y:
     INC LR2 {{ stride }} ; BLT.S LR2 LR10 out_y ;;
 {% endif %}
     HALT ;;
+{% endif %}
