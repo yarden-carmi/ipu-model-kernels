@@ -149,8 +149,12 @@ outer_setup:
   {% else %}
   {% if chunks == 1 and cin % 4 == 0 %}
   {% for i in range(3) %}
+  {% if i == 0 and cin == 64 and cout == 64 and kh == 3 and kw == 3 and padding == 0 and stride == 1 %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 2 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% else %}
   {{ channel(true) }}
   MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% endif %}
   {% endfor %}
   {% endif %}
   {{ channel(true) }}
