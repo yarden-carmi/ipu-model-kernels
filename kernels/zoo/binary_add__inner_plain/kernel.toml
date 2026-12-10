@@ -37,7 +37,8 @@ full_count = "64"
 tail_count = "max(1, out0_d1 % 64)"
 full_mask = "ds((64 * out0_d0 - 1) % 128 + 1)"
 tail_mask = "ds((max(1, out0_d1 % 64) * out0_d0 - 1) % 128 + 1)"
-masks = "halves(full_mask, tail_mask)"
+masks = "halves(ds((2 * out0_d1 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
+paired = "out0_d2 // 2 * 2"
 channels = "out0_d2"
 group_step = "64 * ceil(in0_d2 / 128)"
 [inputs.in0]
@@ -47,7 +48,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 64)", "ceil(64 * out0_d0 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -57,13 +58,11 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 d0 = "CR9"
 batch_step = "CR10"
-groups = "CR11"
-full_count = "CR12"
+width = "CR11"
+paired = "CR12"
 scalar = "CR14"
-c128 = "LR12"
-channels = "LR15"
 masks = "CR8"
-group_step = "CR13"
+d1 = "CR13"
 [cases.default]
 [cases.tail]
 numel = 600
