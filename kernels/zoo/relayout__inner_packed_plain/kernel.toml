@@ -25,7 +25,7 @@ default = 256
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 36
 [params.out0_d0]
 type = "int"
@@ -45,7 +45,7 @@ default = 256
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 36
 
 [derived]
@@ -53,7 +53,10 @@ src_pack = "min(in0_d2, 128 // in0_d3)"
 src_stride = "ceil(in0_d2 / src_pack)"
 src_skip = "(in0_d1 - 1) * src_stride"
 src_rows = "in0_d0 * in0_d1 * src_stride"
-dst_rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
+dst_rows = "out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)"
+idx_lo = "50462976"
+idx_hi = "117835012"
+width_tail = "ds(in0_d3)"
 pack = "8"
 height = "in0_d2"
 group_size = "ceil(in0_d3 * pack / 512) * 4"
@@ -162,13 +165,13 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 active = "CR6"
-tail_channels = "CR7"
+width_tail = "CR7"
 src_stride = "CR8"
 src_skip = "CR9"
 channels_limit = "CR10"
-width_limit = "CR11"
+idx_lo = "CR11"
 height = "CR12"
 src_pack = "CR13"
 batches_limit = "CR14"
-full = "CR15"
+idx_hi = "CR15"
 [cases.default]
