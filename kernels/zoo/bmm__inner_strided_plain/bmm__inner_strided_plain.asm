@@ -1,76 +1,31 @@
-{# Key tokens occupy the lanes; each cyclic load supplies a full output tile. #}
-{% macro mac(first=false) -%}
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{%- endmacro %}
-{% macro product(first) %}
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(first) }} DEC LR12 1 ; ADD LR9 LR9 {{ cr.tiles }} ;;
-{% endmacro %}
-{% macro store(half) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4
-{%- endmacro %}
-{% macro advance_head(target) %}
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.b }} done ;;
-    SUB LR3 LR9 LR10 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.k }} ;;
-    {% if target != 'fast_head' %}INC LR3 1 ; {% endif %}SET LR11 CR0 ;;
-    INC LR11 128 ;;
-{{ target }}_normalize:
-    BLT.S LR2 LR11 {{ target }}_normalized ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ; B {{ target }}_normalize ;;
-{{ target }}_normalized:
-    BLT.S LR6 {{ cr.out0_d1 }} {{ target }} ;;
-    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
-    SET LR2 CR0 ; B {{ target }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; DEC LR4 1 ; BEQ {{ cr.k }} LR10 fast_init ;;
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR7 LR15 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+    INC LR10 128 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.factor }} LR10 ;;
+    LD.MASK LR2 {{ cr.mask }} ;;
 head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
+    SET LR6 LR13 ; SET LR9 CR0 ; SET LR8 LR0 ;;
 row:
-    SET LR10 CR0 ;;
-tile:
-    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR12 {{ cr.k }} ;;
-    SET LR15 LR2 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    {{ product(true) }}
-    B advance ;;
-inner:
-    {{ product(false) }}
-advance:
-    BEQ LR12 CR0 store_tile ; INC.MODP2 LR15 CR1 7 ;;
-    BNE LR15 CR0 inner ;;
-    INC LR11 1 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    B inner ;;
-store_tile:
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full ;;
-    {{ store('H') }} ; INC LR4 1 ;;
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ;;
-    BLT.S LR8 {{ cr.m }} row ;;
-    {{ advance_head('head') }}
-full:
-    {{ store('L') }} ; INC LR4 1 ; B tile ;;
-fast_init:
-    DEC LR3 1 ;;
-fast_head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
-fast_row:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
-fast_tile:
-    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 4 ;;
-fast_reduce:
-{% for i in range(2) %}
-    {{ mac() }} LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; {% if i == 1 %}DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce {% endif %};;
-{% endfor %}
-    {{ mac() }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
-    {{ store('H') }} ; ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
-    BLT.S LR8 {{ cr.m }} fast_row ;;
-    {{ advance_head('fast_head') }}
-fast_more:
-    {{ store('L') }} ; INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR2 ; ADD LR1 LR0 {{ cr.offset }} ; SET LR5 CR0 ; SET LR11 LR14 ;;
+    DEC LR5 1 ; BEQ LR3 CR0 dot_low ;;
+dot_high:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR2 R0 0 LR2 {{ cr.fullds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.fullds }}.L ; ADD LR1 LR1 {{ cr.step }} ; INC LR5 1 ; DEC LR11 1 ; BNE LR11 CR1 dot_high ;;
+    B dot_done ;;
+dot_low:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR2 R0 1 LR2 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.dotds }}.L ; ADD LR1 LR1 {{ cr.step }} ; INC LR5 1 ; DEC LR11 1 ; BNE LR11 CR1 dot_low ;;
+dot_done:
+    ACTIVATE.QUANTIZE identity {{ cr.outds }}.L {{ cr.qf_in0 }}.L {{ cr.temp }} LR2 ;;
+    LD.MULT R0 LR2 {{ cr.temp }} ;;
+    MULT.RC.VV LR10 R0 1 LR2 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR9 {{ cr.bias }} ;;
+    MULT.VE LR10 CR1 1 LR2 {{ cr.outds }}.L {{ cr.qf_bias }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; INC LR9 1 ; ADD LR8 LR8 {{ cr.step }} ;;
+    DEC LR6 1 ; BNE LR6 CR1 row ;;
+    DEC LR7 1 ; BEQ LR7 CR1 done ;;
+    BNE LR3 CR0 next_pair ;;
+    INC LR3 64 ; B head ;;
+next_pair:
+    SET LR3 CR0 ; INC LR0 1 ; B head ;;
 done:
     HALT ;;
