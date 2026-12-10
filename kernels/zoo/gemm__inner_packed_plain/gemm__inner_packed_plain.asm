@@ -1,4 +1,4 @@
-{% set group = 32 if out0_d2 * out0_d3 >= 128 and out0_d2 * out0_d3 % 128 == 0 else 16 %}
+{% set group = 16 %}
 {% set pipeline = out0_d2 * out0_d3 % 128 == 0 and s0_k > 1 %}
 # Precompute one spatial sum per input block and reuse it for all channels.
 {% macro sum_group(count, repeat=false) %}
@@ -35,18 +35,17 @@ sum_blocks:
 {% endif %}
     {{sum_group((s0_k - 1) % group + 1)}}
     INC LR9 1 ; DEC LR3 1 ; BNE LR3 CR1 sum_tile ;;
-    SET LR9 CR0 ;;
-batch:
-    SET LR7 CR0 ; SET LR8 {{cr.s0_n}} ;;
 channel:
+    SET LR9 CR0 ; SET LR10 {{cr.out0_d0}} ;;
+batch:
     SET LR3 {{cr.tiles}} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR11 ;;
 tile:
-    SET LR4 LR7 ; SET LR5 LR9 ; SET LR6 {{cr.blocks}} ; LD.MULT R1 LR7 {{cr.w}} ;;
+    SET LR4 LR7 ; SET LR5 LR9 ; SET LR6 {{cr.blocks if pipeline else 'LR14'}} ; LD.MULT R1 LR7 {{cr.w}} ;;
 # Full tiles enter here directly: the final correction prefetches the next
 # tile's first input, and the residual word prefetches its high bias.
 bias:
     MULT.EE LR11 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R1 LR4 {{cr.w}} ; SET LR12 LR9 ; INC LR2 1 ;;
-    MULT.EE LR11 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{cr.w}} ; SET LR13 LR11{% if pipeline %} ; SET LR5 LR9{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{cr.w}} ; SET LR13 LR11 ; {% if pipeline %}SET LR5 LR9{% else %}DEC LR6 1{% endif %} ;;
 {% if s0_k > group %}
 next_group:
     {{dot_group(group, true)}}
@@ -59,8 +58,6 @@ next_group:
 tail:
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
     {% endif %}
-    ADD LR7 {{'LR5' if pipeline else 'LR4'}} CR1 ; DEC LR8 1 ; BEQ LR8 CR1 batch_end ;;
-    SUB LR9 LR9 {{cr.tiles}} ; B channel ;;
-batch_end:
-    {% if out0_d0 > 1 %}BLT.S LR2 LR10 batch ;;{% endif %}
+    {% if out0_d0 > 1 %}DEC LR10 1 ; BNE LR10 CR1 batch ;;{% endif %}
+    ADD LR7 {{'LR5' if pipeline else 'LR4'}} CR1 ; DEC LR8 1 ; BNE LR8 CR1 channel ;;
     HALT ;;

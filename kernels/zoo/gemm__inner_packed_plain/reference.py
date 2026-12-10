@@ -75,8 +75,7 @@ def fold(module, **params):
     pad = torch.nn.functional.pad
     # Translating a block tunes its shared coefficient grid. Subtracting the
     # translation times the corresponding input sum preserves the affine map.
-    plane = params["out0_d2"] * params["out0_d3"]
-    group = 32 if plane >= 128 and plane % 128 == 0 else 16
+    group = 16
     original = pad(weight, (0, (-k) % group)).reshape(n, -1, group)
     radius = original.abs().amax(-1, keepdim=True)
     step = torch.ldexp(torch.ones_like(radius), torch.frexp(radius)[1] - 11)

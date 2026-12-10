@@ -103,12 +103,10 @@ default = 64
 [derived]
 tiles = "ceil(out0_d2 * out0_d3 / 128)"
 stride = "in0_d0 * ceil(in0_d2 * in0_d3 / 128)"
-group = "32 - 16 * min(1, out0_d2 * out0_d3 % 128)"
-blocks = "(s0_k - 1) // group"
-groups = "ceil(s0_k / group)"
-full = "ds(min(128, out0_d2 * out0_d3))"
+blocks = "(s0_k - 1) // 16"
+groups = "ceil(s0_k / 16)"
+full = "ds(128)"
 tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-last_row = "out0_d0 * s0_n * tiles - 1"
 
 [inputs.in0]
 shape = ["in0_d1 * stride", 128]
@@ -136,8 +134,9 @@ tail = "CR10"
 tiles = "CR11"
 stride = "CR12"
 blocks = "CR13"
-s0_n = "CR14"
+out0_d0 = "CR14"
 sums = "CR15"
-last_row = "LR10"
+groups = "LR14"
+s0_n = "LR8"
 
 [cases.default]
