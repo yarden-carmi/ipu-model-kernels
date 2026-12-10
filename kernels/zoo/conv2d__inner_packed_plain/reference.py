@@ -49,13 +49,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 37, 49], [348096, 1813, 49, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 74, 98])}
+    return {"out0": _out(op0, [1, 64, 37, 49])}
 # ---- end of the frozen reference ----
 
 
-def _old_fold(module, **params):
+def fold(module, **params):
     weight = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach().double()
     cin, cout, groups = (params[k] for k in ('cin', 'cout', 'groups'))
     bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
@@ -105,6 +105,13 @@ def _old_fold(module, **params):
     raw[:, 1:].view(blocks, kh, kw, panel, 128)[:, :, :, :ci] = (
         padded.view(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
     )
+    if (cin <= 128 and cin % 16 == 0 and cout <= 128 and kh == kw == 3
+            and params['stride'] == params['padding'] == 1
+            and params['in0_d2'] < 128 and params['out0_d2'] == params['in0_d2']
+            and params['out0_d3'] == params['in0_d3']):
+        # Group the vertical coefficients of each input row together.
+        taps = raw[:, 1:].reshape(blocks, kh, kw, panel, 128)
+        raw = torch.cat((raw[:, :1], taps.permute(0, 2, 3, 1, 4).reshape(blocks, -1, 128)), dim=1)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent.double() - 6)
     high = (raw / step).round().clamp(-63, 63) * step

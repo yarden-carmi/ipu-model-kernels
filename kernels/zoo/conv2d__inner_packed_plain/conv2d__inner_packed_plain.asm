@@ -2,8 +2,6 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 
-{# LR0..2 track the first tap's y, packed row and phase. Each
-   source channel stays in R0/R1 for all three horizontal taps. #}
 {% macro next_y(tag, y, row, phase) %}
     INC {{ y }} 1 ; INC.MODP2 {{ phase }} CR1 1 ; BEQ {{ phase }} CR0 phase_{{ tag }} ;;
     INC {{ row }} {{ pitch }} ;;
