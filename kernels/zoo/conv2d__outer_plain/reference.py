@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 19, 25], [182400, 475, 25, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 37, 49], [116032, 1813, 49, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 19, 25])}
+    return {"out0": _out(op0, [1, 64, 37, 49])}
 # ---- end of the frozen reference ----
 
 
@@ -61,12 +61,12 @@ def fold(module, **params):
     bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
     bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 0.001)
+        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
-    if 128 < cin <= 384 and cout <= 96:
+    if (128 < cin <= 256 and cout <= 96) or (cin <= 128 and cout <= 32):
         # Stream coefficients in output-channel order. For a short final
         # chunk use one fine, signed 8-bit digit rather than two digits.
         chunks = (ci + 127) // 128
@@ -110,14 +110,9 @@ def fold(module, **params):
     high = (raw / step).round().clamp(-63, 63) * step
     narrow = (raw / (step / 2)).round().clamp(-63, 63) * (step / 2)
     high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
-    if cin == 3 or cin == 256:
-        # A fixed grid with four mantissa bits is exactly representable in
-        # every supported input format, including E3M4.
-        step = torch.exp2(exponent.double() - 5)
-        high = (raw / step).round().clamp(-31, 31) * step
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
-    if False and cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
+    if False:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):
@@ -139,7 +134,7 @@ def fold(module, **params):
         for i, (a, b) in enumerate(pairs):
             raw = torch.cat((taps[a], taps[b]), -1)
             high = digit(raw)
-            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 2 else high)
+            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 3 else high)
         center = taps[1, 1]
         high = digit(center)
         # The matching second copy of the center input is scaled by 1/64.
