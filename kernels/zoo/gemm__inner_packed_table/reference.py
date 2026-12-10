@@ -85,7 +85,7 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w)
-    if (k, n) in [(32, 128), (64, 256)] and params['act_out0'] == 'silu':
+    if (k == 32 and n == 128 or k == 64 and n == 256) and params['act_out0'] == 'silu':
         rows = rows.reshape(-1, 3, 128)[:, :2, :].contiguous().reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, k * ((n + 127) // 128)))
     guard = torch.tensor([-3.96875, -0.01513671875, 0.0009765625, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
