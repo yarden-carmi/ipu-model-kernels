@@ -344,6 +344,16 @@ row_loop{{ suffix }}:
      MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
    {% endif %}
   {% endfor %}{% else %}
+  {% if channels % 128 == 0 and chunks <= 6 %}
+  {% for chunk in range(chunks) %}
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3 ;;
+ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ;;
+ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR9 1 ; INC LR5 1 ;;
+  {% endfor %}
+  {% else %}
   variance_loop:
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
@@ -351,6 +361,7 @@ row_loop{{ suffix }}:
  {% for slot in ['LR3','LR0','LR3'] %}
  MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT R0 LR9 {{ cr.tmp }}{% elif loop.last %} ; INC LR9 1 ; INC LR5 1 ; BLT.S LR5 LR6 variance_loop{% endif %} ;;
   {% endfor %}
+  {% endif %}
   {% endif %}
   {% endif %}
  {% if false %}
@@ -468,13 +479,12 @@ row_loop{{ suffix }}:
    uses the out0 allocation), so a lookahead load past the last row stays in allocation. #}
 {% macro scatter_part(uid, pl, tok_start, tok_count, lane_start) %}
  SET LR7 CR0 ;;
+ SET LR10 CR0 ; SET LR11 CR0 ;;{% if lane_start %}ADDBI LRD10 {{ lane_start }} ;;{% endif %}
  ADD LR8 LR9 LR5 ;;
  {% if tok_start %}
- SET LR12 {{ cr.K }} ;;
- {% set advn = tok_start %}
- {% for b in range(advn.bit_length() - 2, -1, -1) %}
- ADD LR12 LR12 LR12 ;;{% if (advn // 2**b) % 2 %}ADD LR12 LR12 {{ cr.K }} ;;{% endif %}
- {% endfor %}
+ SET LR12 CR0 ;;
+ {% for i in range((tok_start * chunks) // 255) %}INC LR12 255 ;;{% endfor %}
+ {% if (tok_start * chunks) % 255 %}INC LR12 {{ (tok_start * chunks) % 255 }} ;;{% endif %}
  ADD LR8 LR8 LR12 ;;
  {% endif %}
  SET LR12 CR0 ;;{% if tok_count > 1 %}INC LR12 {{ tok_count - 1 }} ;;{% endif %}
@@ -482,11 +492,14 @@ row_loop{{ suffix }}:
  ADD LR6 LR6 LR8 ;;
  {% if pl %}INC LR6 {{ pl }} ;;{% endif %}
  LD.MULT R0 LR6 {{ cr.stage }} ;;
- SET LR8 {{ cr.K }} ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 {{ cr.K }} ;;
+ SET LR8 CR0 ;; INC LR8 {{ 3 * chunks }} ;;
+{% if tok_count > 1 %}
+ MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADD LR6 LR6 LR8 ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.stage }} ;;
 scat_{{ uid }}_{{ pl }}:
- SET LR10 CR0 ; SET LR11 CR0 ;;
- {% if lane_start %}ADDBI LRD10 {{ lane_start }} ;;{% endif %}
- MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADDB LRD10 LR7 ; ADD LR6 LR6 LR8 ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.stage }} ; BLT.S LR7 LR12 scat_{{ uid }}_{{ pl }} ;;
+ MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADDBI LRD10 1 ; ADD LR6 LR6 LR8 ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.stage }} ; BLT.S LR7 LR12 scat_{{ uid }}_{{ pl }} ;;
+{% else %}
+ MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADD LR6 LR6 LR8 ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.stage }} ;;
+{% endif %}
 {% endmacro %}
 transpose_phase:
  SET LR13 CR0 ;;
