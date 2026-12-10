@@ -160,13 +160,24 @@ def fold(module, **params):
     cout = weight.shape[0]
     bias = getattr(module, 'bias', None)
     bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(cout)
+    def split(rows):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exponent.double() - 6)
+        high = (rows / step).round().clamp(-63, 63) * step
+        narrow = (rows / (step / 2)).round().clamp(-63, 63) * (step / 2)
+        high = torch.where(((rows - narrow) ** 2).sum(-1, keepdim=True) <
+                           ((rows - high) ** 2).sum(-1, keepdim=True), narrow, high)
+        return torch.stack((high, rows - high), dim=-2)
+
+    # Keep independent coefficient scales on narrow images and longer sums.
+    if params['in0_d3'] > 64 and cout <= 64 and params['cin'] <= 64 and params['cin'] % 2 == 0:
+        taps = torch.nn.functional.pad(weight.permute(2, 1, 3, 0), (0, 64 - cout))
+        pair = torch.cat((taps[:, :, 0], taps[:, :, 2]), dim=-1)
+        center = torch.nn.functional.pad(taps[:, :, 1], (0, 64))
+        digits = torch.cat((split(pair), split(center)), dim=-2).reshape(-1, 128)
+        bias_row = torch.nn.functional.pad(bias, (0, 128 - cout))
+        return {'weights': torch.cat((split(bias_row), digits, weight.new_zeros((1, 128))))}
     taps = weight.permute(2, 1, 3, 0).reshape(-1, cout)
     rows = torch.nn.functional.pad(torch.cat((bias[None], taps)), (0, 128 - cout))
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent.double() - 6)
-    high = (rows / step).round().clamp(-63, 63) * step
-    narrow = (rows / (step / 2)).round().clamp(-63, 63) * (step / 2)
-    high = torch.where(((rows - narrow) ** 2).sum(-1, keepdim=True) <
-                       ((rows - high) ** 2).sum(-1, keepdim=True), narrow, high)
-    digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    digits = split(rows).reshape(-1, 128)
     return {'weights': torch.cat((digits, rows.new_zeros((1, 128))))}
