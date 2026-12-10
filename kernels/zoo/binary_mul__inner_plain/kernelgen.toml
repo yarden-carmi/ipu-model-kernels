@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Input as handed (lanes=d3, rows=[0,1,2]); output as handed (lanes=d2, rows=[0,1,3], pack=2). One MULT.RC.VV per input row: its ACC.RESHAPE (mask 6 for d2<=64) moves both packed columns (d3=2q,2q+1) to dest lanes t and t+d2 in a single word, with dest/source byte lists offset by templates built once (d2<<24 in the top byte, 1<<24 for the second column). Rows alternate between cyclic slots 0 and 128 (pair-unrolled loop) so each MULT word also loads the next row into the other slot: one word per row. For d2>64 the two pack slots are separate memory rows, moved one lane per word (mask 7) and stored separately. Each output row stays within one (N,C) plane. Call 0: 50475 -> 18019 cycles."
+notes = "Output uses the input's unpacked layout to avoid repacking and permit direct rowwise multiplication."
 
 [layout.in0]
 lanes = 3
@@ -11,6 +11,5 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
-pack = 2
+lanes = 3
+rows = [0, 1, 2]
