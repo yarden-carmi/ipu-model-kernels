@@ -11,16 +11,15 @@
 packed_loop:
     SET LR4 {{ cr.indices }} ; SET LR5 LR10 ; SET LR6 {{ cr.indices }} ;;
     SET LR7 LR10 ;;
-{% for r in range(4) %}
+{% for r in range(2) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     INC LR1 1 ;;
 {% for j in range(4) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-    ADDBI LRD4 8 ; ADDBI LRD6 8 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if not loop.first %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
 {% endfor %}
-    {% if not loop.last %}SET LR4 {{ cr.indices }} ; SET LR5 LR10 ;;{% endif %}
+    {% if not loop.last %}SET LR4 {{ cr.indices }} ; SET LR5 LR10 ; ADDBI LRD6 8 ;;{% endif %}
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; BLT.S LR2 LR11 packed_loop ;;
     HALT ;;
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -37,7 +36,7 @@ chunk:
     INC LR1 1 ; INC LR2 1 ; INC LR10 1 ; BLT.S LR10 {{ cr.chunks }} chunk ;;
 tail:
     {{ row(cr.ds_pair ~ '.L') }}
-    INC LR1 1 ; INC LR2 1 ; INC LR9 1 ; BLT.S LR9 {{ cr.group_end }} group ;;
+    INC LR1 1 ; INC LR2 1 ; INC LR9 1 ; BLT.S LR9 LR14 group ;;
     BEQ CR0 CR0 channel_end ;;
 dense:
     LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.plane }} CR1 dense_single ;;
