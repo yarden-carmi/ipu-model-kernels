@@ -27,7 +27,7 @@ oc = "ceil(out0_d1 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
 weight_block = "3 + 3 * kh * kw * (dw + cin * (1 - dw))"
 ds128 = "ds(128)"
-oh = "(h + 2 * padding - kh) // stride + 1"
+oh = "out0_d2"
 ow = "(w + 2 * padding - kw) // stride + 1"
 window_jump = "(w - kw) * ic"
 [inputs.in0]
