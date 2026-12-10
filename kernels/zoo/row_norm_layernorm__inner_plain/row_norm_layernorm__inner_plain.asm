@@ -414,7 +414,7 @@ row_loop{{ suffix }}:
     {% endfor %}
    {% endif %}
    {{ scalar() }} ; ADD LR10 LR10 {{ cr.K }} ; LD.MULT R0 LR10 {{ cr.beta }} ; INC LR11 1 ;;
-   {{ scalar() }} ; {{ store(full) | replace(' ;;','') }}{% if chunk + 1 < chunks %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %} ;;
+   {{ scalar() }} ;; {{ store(full) }}{% if chunk + 1 < chunks %}LD.MULT R0 LR11 {{ cr.gamma }} ;;{% endif %}
  {% else %}
   SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;
   {% for i in range(2) %}
@@ -466,22 +466,26 @@ row_loop{{ suffix }}:
    and lanes d1..2*d1-1 for channel c+1, zero padded by the zeroed accumulator. Staging is
    the tmp scratch (out0's abi base is tmp; the normalize phase's own tmp scratch
    uses the out0 allocation), so a lookahead load past the last row stays in allocation. #}
-{% macro scatter_loop(tag, pl, second) %}
+{% macro scatter_part(uid, pl, tok_start, tok_count, lane_start) %}
  SET LR7 CR0 ;;
  ADD LR8 LR9 LR5 ;;
-scat{{ tag }}:
- SET LR10 CR0 ; SET LR11 CR0 ; ADD LR6 LR8 LR8 ;;{% if second %}
- ADDB LRD10 LR13 ; ADD LR6 LR6 LR8 ;;
- ADDB LRD10 LR7 ;;{% else %}
- ADDB LRD10 LR7 ; ADD LR6 LR6 LR8 ;;{% endif %}{% if pl %}
- INC LR6 {{ pl }} ;;{% endif %}
- LD.MULT R0 LR6 {{ cr.stage }} ;;
- MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADD LR8 LR8 {{ cr.K }} ; INC LR7 1 ;;
- BLT.S LR7 LR13 scat{{ tag }} ;;
+ {% if tok_start %}
+ SET LR12 CR0 ;; INC LR12 {{ tok_start - 1 }} ;;
+adv_{{ uid }}_{{ pl }}:
+ ADD LR8 LR8 {{ cr.K }} ; DEC LR12 1 ; BLT.S CR0 LR12 adv_{{ uid }}_{{ pl }} ;;
+ {% endif %}
+ SET LR12 CR0 ;;{% if tok_count > 1 %}INC LR12 {{ tok_count - 1 }} ;;{% endif %}
+scat_{{ uid }}_{{ pl }}:
+ SET LR10 CR0 ; SET LR11 CR0 ; ADD LR6 LR8 LR8 ;;
+ {% if lane_start %}ADDBI LRD10 {{ lane_start }} ;;{% endif %}
+ ADDB LRD10 LR7 ; ADD LR6 LR6 LR8{% if not pl %} ; LD.MULT R0 LR6 {{ cr.stage }}{% endif %} ;;{% if pl %}
+ INC LR6 {{ pl }} ;;
+ LD.MULT R0 LR6 {{ cr.stage }} ;;{% endif %}
+ MULT.EE LR4 CR1 0 LR15 {{ full }} {{ q }} ; ACC.RESHAPE LRD14 LRD10 0 ; ADD LR8 LR8 {{ cr.K }} ; INC LR7 1 ; BLT.S LR7 LR12 scat_{{ uid }}_{{ pl }} ;;
 {% endmacro %}
 transpose_phase:
  SET LR13 CR0 ;;
- INC LR13 {{ out0_d1 }} ;;
+ {% for i in range(out0_d1 // 255) %}INC LR13 255 ;; {% endfor %}{% if out0_d1 % 255 %}INC LR13 {{ out0_d1 % 255 }} ;; {% endif %}
  SET LR6 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
  {% if chunks > 1 %}INC LR8 {{ chunks - 1 }} ;;{% endif %}
 step_loop:
@@ -509,13 +513,21 @@ chunk_loop:
  SET LR12 CR0 ;;
  INC LR12 63 ;;
 pair_loop:
- SET LR14 CR0 ; SET LR15 CR0 ;;
- MULT.VE LR14 CR0 0 LR14 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+ {% set segcount = (2 * out0_d1 + 127) // 128 %}
+ {% for seg in range(segcount) %}
+ {% set g0 = seg * 128 %}{% set g1 = g0 + 128 %}
+ {% set ecount = [0, [g1, out0_d1] | min - g0] | max %}
+ {% set olo = [g0, out0_d1] | max %}{% set ocount = [0, [g1, 2 * out0_d1] | min - olo] | max %}
+ {% set otok = olo - out0_d1 %}{% set olane = olo - g0 %}
  {% for plane in range(3) %}
- {{ scatter_loop('0_' ~ plane, plane, false) }}
- INC LR4 1 ;;
- {{ scatter_loop('1_' ~ plane, plane, true) }}
+ {% if plane == 0 %}SET LR14 CR0 ; SET LR15 CR0 ;;
+ MULT.VE LR14 CR0 0 LR14 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+ {% endif %}
+ {% if ecount %}{{ scatter_part('e' ~ seg, plane, g0, ecount, 0) }}{% endif %}
+ {% if ocount %}INC LR4 1 ;;
+ {{ scatter_part('o' ~ seg, plane, otok, ocount, olane) }}
  DEC LR4 1 ;;
+ {% endif %}
  {% if plane == 0 %}
  ACTIVATE.QUANTIZE identity {{ full }} {{ oq }} {{ cr.stage }} LR2 ;;
  {% elif plane == 1 %}
@@ -528,7 +540,10 @@ pair_loop:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ oq }} {{ cr.out0 }} LR3 ;;
  {% endif %}
  {% endfor %}
- INC LR3 1 ; INC LR4 2 ; INC LR1 1 ; BLT.S LR1 LR12 pair_loop ;;
+ INC LR3 1 ;;
+ {% endfor %}
+ SET LR12 CR0 ;; INC LR12 63 ;;
+ INC LR4 2 ; INC LR1 1 ; BLT.S LR1 LR12 pair_loop ;;
  INC LR5 1 ;;
  SET LR12 CR0 ;;
  INC LR12 {{ chunks }} ;;
