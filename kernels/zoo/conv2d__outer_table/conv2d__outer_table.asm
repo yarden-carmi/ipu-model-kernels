@@ -6,6 +6,18 @@
 {% set ds = cr.ds128 ~ '.L' %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set unroll = not dw and padding == 0 and cin <= 8 and kh * kw <= 9 %}
+{% set unroll_dw = dw and kw <= 5 %}
+{% macro depthwise_tap(x) %}
+ {% if x < padding %}BLT.S LR10 CR0 skip_tap_{{ x }} ;;{% endif %}
+ {% if stride*(ow-1)+x-padding >= w %}BGE.S LR10 {{ cr.w }} skip_tap_{{ x }} ;;{% endif %}
+ LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR10 1 ;;
+ LD.MULT.CYCLIC LR13 {{ cr.weights }} LR0 ; INC LR4 {{ ic }} ;;
+ {% set tap = 'MULT.RC.VV LR0 R0 0 LR0 ' ~ ds ~ ' ' ~ q %}
+ {{ digit(tap) }}
+ {{ digit(tap) }}
+ {{ tap }} ; ACC.ADD ; INC LR13 1 ;;
+ tap_done_{{ x }}:
+{% endmacro %}
 {% macro shift(r,n) %}
  {% for a in range(0, n|abs, 255) %}
  {{ 'INC' if n>0 else 'DEC' }} {{ r }} {{ [255,(n|abs)-a]|min }} ;;
@@ -59,7 +71,7 @@
  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
  SET LR8 LR2 ;;
  {% if dw %}SET LR5 LR2 ;;{% endif %}
-pixel:
+ pixel:
  {% if unroll %}
  SET LR13 LR3 ; SET LR4 LR5 ; LD.MULT.CYCLIC LR3 {{ cr.weights }} LR0 ;;
  {% else %}
@@ -70,17 +82,15 @@ pixel:
  {{ digit(bias,true) }}
  {{ digit(bias) }}
  {% if unroll %}
+ {# Load each next input pixel while accumulating the current digit. #}
  {{ bias }} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
- {% else %}
- {{ digit(bias,false,true) }}
- INC LR13 1 ;;
- {% endif %}
- {% if unroll %}
  {% for tap in range(kh * kw) %}
  {% set jump = '' if loop.last else ('ADD LR4 LR4 LR11' if tap % kw == kw - 1 else 'INC LR4 1') %}
  {{ tile_tap(jump, loop.last) }}
  {% endfor %}
  {% else %}
+ {{ digit(bias,false,true) }}
+ INC LR13 1 ;;
  {% if padding %}
  DEC LR9 {{ padding }} ;;
  {{ shift('LR4',-padding*(w+1)*ic) }}
@@ -92,6 +102,10 @@ pixel:
  {% if stride*(oh-1)+kh-1-padding >= h %}BGE.S LR9 {{ cr.h }} invalid_y ;;{% endif %}
  SET LR10 LR6 ;;
  {% if padding %}DEC LR10 {{ padding }} ;;{% endif %}
+ {% if unroll_dw %}
+ {# Traverse channel vectors in place; only boundary taps need guards. #}
+ {% for x in range(kw) %}{{ depthwise_tap(x) }}{% endfor %}
+ {% else %}
  SET LR12 LR10 ;;
  INC LR12 {{ kw }} ;;
  kernel_x:
@@ -117,6 +131,7 @@ pixel:
  {% endif %}
  INC LR10 1 ;;
  BLT.S LR10 LR12 kernel_x ;;
+ {% endif %}
  ADD LR4 LR4 {{ cr.window_jump }} ;;
  {% if padding or stride*(oh-1)+kh-1-padding >= h %}
  B next_y ;;
@@ -149,3 +164,11 @@ pixel:
  INC LR15 {{ oc }} ;;
  BLT.S LR2 LR15 output_chunk ;;
  HALT ;;
+ {% if unroll_dw %}
+ {% for x in range(kw) %}
+ {% if x < padding or stride*(ow-1)+x-padding >= w %}
+ skip_tap_{{ x }}:
+ INC LR4 {{ ic }} ; INC LR10 1 ; INC LR13 3 ; B tap_done_{{ x }} ;;
+ {% endif %}
+ {% endfor %}
+ {% endif %}
