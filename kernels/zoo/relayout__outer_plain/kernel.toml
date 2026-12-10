@@ -49,7 +49,6 @@ channels_limit = "in0_d1"
 batches_limit = "in0_d0"
 full_width_step = "128 * ceil(in0_d1 / 128)"
 full_width_count = "in0_d2 // 128 - 1"
-loop_count = "125"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
@@ -63,7 +62,6 @@ qf_out0 = "CR5"
 active = "CR6"
 channel_chunks = "CR7"
 single_tail = "CR8"
-loop_count = "CR9"
 batch_stride = "CR10"
 channels_limit = "CR12"
 batches_limit = "CR13"
