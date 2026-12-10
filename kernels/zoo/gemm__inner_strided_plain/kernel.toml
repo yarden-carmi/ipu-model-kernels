@@ -1,25 +1,46 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
+op = "gemm__binary_add_none"
+formats = ["e2"]
 
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
+type = "int"
+min = 1
+max = 4096
+multiple_of = 128
+default = 256
+[params.s0_m]
 type = "int"
 min = 1
 max = 65536
+default = 4096
+[params.s0_n]
+type = "int"
+min = 1
+max = 4096
+multiple_of = 128
 default = 384
-[params.m]
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.n]
-type = "int"
-min = 1
-max = 65536
-default = 384
+max = 8388608
+default = 262144
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,17 +49,32 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 6
+max = 4096
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 64
 [params.in0_d3]
 type = "int"
 min = 1
 max = 128
+default = 64
+[params.in1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 65536
 default = 64
 [params.out0_d0]
 type = "int"
@@ -49,49 +85,59 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
+default = 64
+
 [derived]
-tiles = "ceil(out0_d2 / 128)"
+irows = "in0_d0 * in0_d1 * in0_d2"
+rrows = "in1_d0 * in1_d1 * ceil(in1_d2 / 128)"
+orows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+tiles = "s0_n / 128"
+kblocks = "s0_k // in0_d3"
+last_lane = "in0_d3 - 1"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-pitch = "ceil(in0_d2 / (128 // in0_d3))"
-batchstep = "in0_d1 * in0_d3 * pitch"
-headstep = "in0_d1"
-wrapadjust = "(in0_d2 - 1) * in0_d1 - 1"
-rows = "out0_d0 * out0_d1"
-width = "in0_d3 - 1"
-headsize = "in0_d2 * in0_d3"
-headadjust = "headstep - pitch + 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d1 * ceil(in0_d3 / 128)", 128]
+shape = ["irows", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["rrows", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) * 3", 128]
+shape = ["2 * tiles * (s0_k + 1) + 1", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["orows", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-rows = "CR7"
-full = "CR8"
-tail = "CR9"
-k = "CR13"
-tiles = "CR11"
-wrapadjust = "CR10"
-in0_d2 = "CR12"
-in0_d3 = "CR15"
-headstep = "CR14"
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+last_lane = "CR9"
+s0_m = "CR10"
+tiles = "CR12"
+kblocks = "CR13"
+full = "CR15"
 
 [golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
+tolerance = {e2 = "NX8_STEP"}
 [cases.default]
+s0_k = 384
+s0_m = 59
+s0_n = 384
+s1_numel = 22656
+in0_d1 = 6
+in0_d2 = 59
+in0_d3 = 64
+in1_d1 = 59
+in1_d2 = 384
+out0_d1 = 59
+out0_d2 = 384

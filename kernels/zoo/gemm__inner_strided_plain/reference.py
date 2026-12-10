@@ -49,31 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1814, 384])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        weight = module.weight.detach().reshape(n, k).double()
-        if int(params["in0_d2"]) == 128:
-            weight = weight.T.contiguous()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    bits = 18
-    digits = torch.ldexp(rows.abs(), bits - exp).round().long().clamp(max=(1 << bits) - 1)
-    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - bits)
-              for shift in (12, 6, 0)]
-    packed = torch.stack(planes, dim=-2)
-    return {"w": packed.reshape(-1, 128).float()}
+    """Tile output channels and split each coefficient row into two planes."""
+    n, k = params["s0_n"], params["s0_k"]
+    weight = module.weight.double().reshape(n, k)
+    coeff = weight.new_zeros((n // 128, k + 1, 128))
+    if params["s0_bias"] and getattr(module, "bias", None) is not None:
+        coeff[:, 0, :] = module.bias.double().reshape(-1, 128)
+    coeff[:, 1:, :] = weight.reshape(-1, 128, k).transpose(1, 2)
+    coeff = coeff.reshape(-1, 128)
+    exponent = torch.frexp(coeff.abs().amax(dim=1, keepdim=True))[1]
+    quantum = torch.ldexp(torch.ones_like(coeff[:, :1]), exponent - 5)
+    hi = torch.round(coeff / quantum) * quantum
+    stream = coeff.new_zeros((2 * coeff.shape[0] + 1, 128))
+    stream[:-1:2] = hi
+    stream[1::2] = coeff - hi
+    assert torch.isfinite(stream).all(), "non-finite folded GEMM coefficients"
+    return {"w": stream}
