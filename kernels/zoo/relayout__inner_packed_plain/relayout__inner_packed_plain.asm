@@ -4,14 +4,15 @@
 gather_{{ tag }}:
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.width_step }} ; INC LR9 1 ;;
-    ADDBI LRD6 1 ; ADDB LRD4 {{ cr.width_rem }} ; ADD LR8 LR8 {{ cr.width_rem }} ;;
-    BLT.S LR8 {{ cr.lanes }} no_carry_{{ tag }} ;;
+    ADDBI LRD6 1 ; ADDB LRD4 {{ cr.width_rem }} ; ADD LR8 LR8 {{ cr.width_rem }} ; BLT.S LR8 LR1 no_carry_{{ tag }} ;;
     DEC LR8 128 ; INC LR3 1 ; ADDBI LRD4 -128 ;;
 no_carry_{{ tag }}:
     BLT.S LR9 {{ limit }} gather_{{ tag }} ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
+    SET LR1 {{ cr.lanes }} ;;
+    SUB LR1 LR1 {{ cr.width_rem }} ;;
     SET LR13 CR0 ; DEC LR2 1 ;;
 plane:
     SET LR15 LR12 ; SET LR14 CR0 ; SET LR11 CR0 ;;
