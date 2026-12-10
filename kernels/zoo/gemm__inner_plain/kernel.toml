@@ -100,8 +100,9 @@ width = "CR10"
 rows = "CR11"
 blocks = "CR12"
 tail = "CR13"
-k = "CR14"
 lanes = "CR9"
+chunks = "CR15"
+minusone = "CR14"
 
 [cases.default]
 m = 2
