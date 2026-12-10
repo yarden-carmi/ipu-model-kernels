@@ -299,17 +299,21 @@ tile_next:
   SET LR4 LR8 ; SET LR6 LR14 ;;
  padded_lane_{{ chunk }}:
   BLT.S LR6 LR13 padded_load_{{ chunk }} ;;
+  {% if channels <= 256 %}
+  SUB LR6 LR6 LR13 ; INC LR4 1 ;;
+  {% else %}
   SUB LR6 LR6 LR13 ; INC LR4 1 ; B padded_lane_{{ chunk }} ;;
+  {% endif %}
  padded_load_{{ chunk }}:
   LD.MULT R0 LR4 {{ cr.in0 }} ;;
-  MULT.EE LR6 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
+  MULT.EE LR6 CR1 0 LR5 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; DEC LR10 1 ;;
   ADDBI LRD2 1 ;;
   {% for n in range(0, rows % channels, 255) %}INC LR14 {{ [255, rows % channels - n] | min }} ;;{% endfor %}
   {% for n in range(0, (rows // channels) * ((channels + 127) // 128), 255) %}INC LR8 {{ [255, (rows // channels) * ((channels + 127) // 128) - n] | min }} ;;{% endfor %}
   BLT.S LR14 LR15 padded_advance_{{ chunk }} ;;
   SUB LR14 LR14 LR15 ; INC LR8 {{ (channels + 127) // 128 }} ;;
  padded_advance_{{ chunk }}:
-  DEC LR10 1 ;; BNE LR10 CR0 padded_channel_{{ chunk }} ;;
+  BNE LR10 CR0 padded_channel_{{ chunk }} ;;
   ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ iq }} {{ cr.out0 }} LR9 ;;
   INC LR9 1 ;;
   {% endfor %}
