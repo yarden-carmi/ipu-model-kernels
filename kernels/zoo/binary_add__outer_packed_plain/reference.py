@@ -59,15 +59,11 @@ def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
     pack = 2
     operand = module.op0_const0.reshape(1, 1, h, w).expand(n, c, h, w)
-    wg = (w + pack - 1) // pack
-    # Pad the packed (d3) axis to whole groups of `pack` items.
-    operand = torch.nn.functional.pad(operand, (0, wg * pack - w))
-    operand = operand.reshape(n, c, h, wg, pack)
-    # Row order [d0, d1, d3-groups], lanes = d2 items packed along the row:
-    # permute to [n, c, wg, pack, h] so each row holds `pack` d2-vectors.
-    operand = operand.permute(0, 1, 3, 4, 2).reshape(n, c, wg, pack * h)
-    # Split/pad the lane axis into whole rows of 128 (lane chunks innermost).
-    lane_rows = (pack * h + 127) // 128
-    operand = torch.nn.functional.pad(operand, (0, lane_rows * 128 - pack * h))
-    operand = operand.reshape(n, c, wg, lane_rows, 128)
+    # lanes = d2 (h), rows = [0, 1, 3], pack = 2 items of d3 (w) per row
+    operand = operand.permute(0, 1, 3, 2).contiguous()  # [n, c, w, h]
+    groups = (w + pack - 1) // pack
+    operand = torch.nn.functional.pad(operand, (0, 0, 0, groups * pack - w))
+    operand = operand.reshape(n, c, groups, pack, h).reshape(n, c, groups, pack * h)
+    run = pack * h + ((-pack * h) % 128)
+    operand = torch.nn.functional.pad(operand, (0, run - pack * h))
     return {"operand": operand.contiguous().reshape(-1, 128)}
