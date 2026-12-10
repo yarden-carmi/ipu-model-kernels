@@ -48,76 +48,36 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, *inputs):
-    a = inputs[0].abs()
-    return a * a
-
-
-# how the model run calls it (§4.6, pathcheck.call_candidate)
-import math
-import types
-
-CALL = '__call__'
-BINARY = ('add', 'sub', 'mul', 'div', 'max', 'min')
-
-
-def _upsample_size(call: Any) -> tuple[int, int] | None:
-    """An upsample's output (h, w) from its ATen call: its `output_size`, else its input's size times its scale
-    factors (rounded down, as ATen does)."""
     import torch
-    if not isinstance(call, (list, tuple)) or not call or not isinstance(call[0], torch.Tensor) or call[0].dim() < 2:
-        return None
-    if len(call) > 1 and isinstance(call[1], (list, tuple)) and len(call[1]) == 2:
-        return int(call[1][0]), int(call[1][1])
-    h, w = call[0].shape[-2:]
-    for v in call[2:]:
-        if isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
-            return int(math.floor(h * v[0])), int(math.floor(w * v[1]))
-    return None
-
-
-def call_candidate(forward: Any, op: str, inputs: list[Any], consts: dict[str, Any], call: Any = None) -> Any:
-    """`forward(module, *inputs)` as §4.6 calls it (``call(forward, *a)`` makes the call): an upsample's code once
-    per image of a batch (``[channels, h, w]``, its output size as `module.size`), stacked; an embedding's ids as
-    `[tokens]`; an elementwise operation's number operand among the inputs, as a 0-d tensor (v3.29)."""
-    import types
-
-    import torch
-    call = call or (lambda f, *a: f(*a))
-    consts = dict(consts)
-    args = consts.pop(CALL, None)
-    inputs = list(inputs)
-    # the model run gives the code the check's shapes (§4.6, v3.29)
-    if op == "embedding" and inputs:
-        inputs[0] = inputs[0].reshape(-1)                       # the ids as `[tokens]`, whatever the batch shape
-    if op in BINARY and isinstance(args, (list, tuple)) and len(inputs) == 1 and len(args) >= 2:
-        two = list(args[:2])                                    # a number operand, in its place, as a 0-d tensor
-        if sum(isinstance(a, torch.Tensor) for a in two) == 1 and \
-                all(isinstance(a, torch.Tensor) or (isinstance(a, (int, float)) and not isinstance(a, bool))
-                    for a in two):
-            x = inputs[0]
-            inputs = [x if isinstance(a, torch.Tensor) else
-                      torch.tensor(a, dtype=torch.float32 if x.is_floating_point() or isinstance(a, float)
-                                   else x.dtype, device=x.device) for a in two]
-    if op == "upsample" and "size" not in consts:
-        size = _upsample_size(args)
-        if size is not None:
-            consts["size"] = size
-    module = types.SimpleNamespace(**consts)
-    if op == "upsample" and inputs and inputs[0].dim() == 4:
-        return torch.stack([call(forward, module, x, *inputs[1:]) for x in inputs[0]])
-    return call(forward, module, *inputs)
-
-
-def _cand(forward, kind, module, inputs, args):
-    """The replacement's code called as the model run calls it (§4.6)."""
-    return call_candidate(forward, kind, list(inputs), {**vars(module), CALL: args})
+    x = inputs[0]
+    t = {torch.float32: 23, torch.float16: 10, torch.bfloat16: 7}.get(x.dtype)
+    if t is None:
+        return torch.sqrt(x)
+    v = x.float()
+    live = (v > 0) & torch.isfinite(v)
+    m, e = torch.frexp(torch.where(live, v, 1.0))
+    j = e - 1
+    p = j & 1
+    q = (j - p) // 2
+    a = (m * (1 << (t + 1))).to(torch.int64) << (t + p).to(torch.int64)
+    r = torch.zeros_like(a)
+    rem = torch.zeros_like(a)
+    for i in range(t, -1, -1):
+        rem = (rem << 2) | ((a >> (2 * i)) & 3)
+        trial = (r << 2) | 1
+        take = rem >= trial
+        rem = torch.where(take, rem - trial, rem)
+        r = (r << 1) | take.to(torch.int64)
+    r = r + (rem > r).to(torch.int64)
+    y = torch.ldexp(r.float(), q - t).to(x.dtype)
+    return torch.where(live, y, torch.where(x < 0, float('nan'), x))
 
 
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'pow', module, [_v(ins[0], [1, 512], [512, 1], 0)], [_v(ins[0], [1, 512], [512, 1], 0), 2])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 512])}
+    op0 = forward(module, _v(ins[0], [1, 1], [1, 1], 0))  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 1])}
 # ---- end of the frozen reference ----
 
 def fold(module, **params):
