@@ -11,6 +11,7 @@
 {# On these 3x3 paths, use the leading digit alone for every fourth channel.
    Keep the interleaved weight layout so the fallback still has both digits. #}
 {% set sparse_residual = (cin == 96 and padding == 1 or cin == 48 and padding == 0) and cout == 64 and kh == 3 and kw == 3 and stride == 1 %}
+{% set unroll_spatial = cin == 3 and cout <= 128 and padding == 0 and kh == 3 and kw == 3 and stride == 1 %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -126,21 +127,32 @@ outer_setup:
  {% if fork %}INC LR4 1 ;{% endif %} LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
- ky:
+ {% for yy in range(3 if unroll_spatial else 1) %}{% if not unroll_spatial %}ky:{% endif %}
  SET LR6 CR0 ; SET LR9 LR14 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
  {% if padding %}
  BLT.S LR7 CR0 skip_row ;;
  BGE.S LR7 {{ cr.input_hw }}.L skip_row ;;
  {% endif %}
- kx:
+ {% for xx in range(3 if unroll_spatial else 1) %}{% if not unroll_spatial %}kx:{% endif %}
  {% if padding %}
  ADD LR8 LR2 LR6 {% if chunks > 1 %}; SET LR7 CR0{% endif %} ;;
  BLT.S LR8 CR0 skip ;;
  BGE.S LR8 {{ cr.input_hw }}.H skip ;;
  {% endif %}
- {% if dot %}
- {{ dot_tap() }}
- {% else %}
+  {% if dot %}
+  {{ dot_tap() }}
+  {% elif unroll_spatial %}
+  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ;;
+  LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% for i in range(3) %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% if i < 2 %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+  {% else %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 27 ; INC LR9 1 ;;
+  {% endif %}
+  {% endfor %}
+  {% else %}
  {% if chunks > 1 %}
  {% if not padding %}SET LR7 CR0 ;;{% endif %}
  INC LR7 {{ chunks }} ;;
@@ -167,10 +179,10 @@ outer_setup:
  DEC LR10 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endif %}
   {% if sparse_residual %}DEC LR10 1 ;;{% endif %}
- channels:
+ {% if not unroll_spatial %}channels:{% endif %}
    {% if sparse_residual %}
   {% for i in range(4) %}
-  {% if i < 2 or (cin != 96 and i == 2) %}
+  {% if i < 3 %}
   {{ channel(true) }}
   MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
   {% else %}
@@ -198,28 +210,34 @@ outer_setup:
  DEC LR7 1 ; INC LR9 1 ; BNE LR7 CR1 chunk ;;
  {% endif %}
  {% endif %}
- {% if not dot and not fork and cin % 16 %}
+  {% if not dot and not fork and cin % 16 and not unroll_spatial %}
  {{ step('LR4', 2 * (16 - cin % 16)) }}
  {% endif %}
  {% if padding and kw > 1 %}next:{% endif %}
  {% if fork %}
  INC LR6 1 ; INC LR9 1 ; BLT.S LR6 LR12 kx ;;
  {% else %}
+  {% if unroll_spatial %}{% else %}
   {% if kw > 1 %}INC LR6 1 {% if chunks == 1 and not dot %}; INC LR9 1{% endif %} ; BLT.S LR6 {{ cr.kernel_last }}.L kx ;;{% endif %}
+  {% endif %}
  {% endif %}
+ {% endfor %}
  {% if padding %}next_row:{% endif %}
  {% if fork %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 LR12 ky ;;
  {% else %}
- {% if kh > 1 %}
+  {% if unroll_spatial %}{% if yy < 2 %}ADD LR14 LR14 {{ cr.input_hw }}.H ;;{% endif %}{% else %}
+  {% if kh > 1 %}
  {% if chunks == 1 %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
  {% else %}
  {{ step('LR14', in0_d3 * chunks) }}
  INC LR5 1 ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
- {% endif %}
- {% endif %}
- {% endif %}
+  {% endif %}
+  {% endif %}
+  {% endif %}
+  {% endif %}
+  {% endfor %}
  {% if not fork %}
  INC LR3 1 ;;
  BLT.S LR3 {{ cr.blocks }} fullstore ;;
