@@ -74,22 +74,15 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [scratch.scalar]
 shape = [1, 128]
 
 [derived]
-planes = "in0_d0 * in0_d1"
-pairs = "ceil(in0_d2 / 2)"
-d2 = "in0_d2"
-full = "(in0_d3 - (in0_d3 % 128)) / 128"
-och = "ceil(2 * in0_d3 / 128)"
-remm1 = "(in0_d3 % 128) - 1"
-byte_lo = "0x03020100"
-byte_hi = "0x07060504"
-ds_pair = "ds((2 * in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-c127 = "127"
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+ds_pair = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
 
 [abi]
 in0 = "CR2"
@@ -100,14 +93,8 @@ ds_pair = "CR6"
 scalar = "CR7"
 lut_exp2 = "CR8"
 lut_reciprocal = "CR9"
-byte_lo = "CR10"
-d2 = "CR11"
-full = "CR12"
-och = "CR13"
-remm1 = "CR14"
-byte_hi = "CR15"
-planes = "LR12"
-pairs = "LR13"
+groups = "CR10"
+chunks = "CR11"
 
 [cases.default]
 
