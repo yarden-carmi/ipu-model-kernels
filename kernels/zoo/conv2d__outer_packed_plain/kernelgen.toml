@@ -10,7 +10,5 @@ pack = "1 + 31 * min(1, max(0, 5 - d1))"
 kind = "whole"
 
 [layout.out0]
-lanes = 1
-rows = [0, 2]
-pack = 2
-pad = "(-2 * d1) % 256"
+lanes = 2
+rows = [0, 1]

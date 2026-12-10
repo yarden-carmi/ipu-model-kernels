@@ -87,36 +87,29 @@ max = 2048
 default = 16
 
 [derived]
-patch = "min(1, max(0, 5 - cin)) * (1 - min(1, 32 - kw + 32 - stride + padding))"
-px = "ceil(in0_d3 / 32)"
-oy = "(h - kh) // stride + 1"
-ox = "(w - kw) // stride + 1"
-out0_d3 = "max(1, (w + 2 * padding - kw) // stride + 1)"
-spatial_y = "max(1, (h + 2 * padding - kh) // stride + 1)"
-fork = "(1 - min(1, max(cin - 64, 64 - cin))) * min(1, max(0, 129 - cout)) * (1 - min(1, max(0, 3 - kw, kw - 3, 3 - kh, kh - 3, stride - 1, 1 - padding, padding - 1)))"
+pack = "1 + 31 * min(1, max(0, 5 - in0_d1))"
 chunks = "ceil(in0_d1 / 128)"
-blocks = "patch * (cout + 65536 * ds(1)) + (1 - patch) * ((1 - fork) * ceil(out0_d1 / 128) + fork * (17 * 65536 + 121 * 256))"
-panel = "32 * ceil(cin / 16)"
-row_delta = "patch * px * (stride + 65536) + (1 - patch) * ((1 - fork) * chunks * stride * (in0_d3 - out0_d3) + fork * base(upper))"
-input_hw = "(1 - patch) * (in0_d2 + 65536 * in0_d3) + patch * (ox + 65536 * oy)"
-kernel_last = "(1 - fork) * (kw - 1 + 65536 * (kh - 1)) + fork * (in0_d2 + 2) * (in0_d3 + 2)"
-panel_tail = "patch * 65536 * ds(min(128, cin * kw)) + (1 - patch) * ((1 - fork) * (panel + 65536 * (ceil(cin / 16) * 16 - (chunks - 1) * 128)) + fork * out0_d0 * spatial_y * out0_d3)"
-yend = "patch * 65536 * ds(0) + (1 - patch) * ((1 - fork) * (spatial_y * stride - padding) + fork * (base(upper) + kernel_last))"
-xend = "patch * 2 * ceil(out0_d1 / 128) + (1 - patch) * ((1 - fork) * (out0_d3 * stride - padding) + fork * (out0_d3 - 1))"
-tail = "ds((1 - patch) * (1 + (out0_d1 - 1) % 128) + patch * (1 + (2 * out0_d1 - 1) % 128)) + patch * 65536 * ds(1 + (out0_d1 - 1) % 128)"
-full = "ds(128) + 65536 * ((1 - fork) * 65535 + fork * 280)"
+ob = "ceil(cout / 128)"
+channels = "ob + 65536 * cin"
+lanes = "pack * min(128, cin) + 65536 * 127"
+ox = "max(1, (w + 2 * padding - kw) // stride + 1)"
+oy = "max(1, (h + 2 * padding - kh) // stride + 1)"
+pitch = "ceil(in0_d3 / pack) * chunks"
+ystep = "pitch * stride"
+origin = "-(padding * pitch + ceil(padding / pack) * chunks)"
+limits = "oy * stride - padding + 65536 * (ox * stride - padding)"
+input_hw = "in0_d2 + 65536 * in0_d3"
+tap = "2 * cin + 65536 * 2 * cin * kw"
+full = "ds(128) + 65536 * ds(1 + (cout - 1) % 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ((1 - min(1, max(0, 5 - in0_d1))) * in0_d3 * chunks + min(1, max(0, 5 - in0_d1)) * px)", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + patch * cout * (2 * kh + 2) + (1 - patch) * (ceil(out0_d1 / 128) * (2 + kh * kw * panel) + fork * (3 + 8 * cout))", 128]
+shape = ["1 + ob * (4 + 2 * kh * kw * cin)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * 2 * ceil(out0_d1 / 128)", 128]
-
-[scratch.upper]
-shape = ["2 + fork * 2 * (in0_d2 + 2) * (in0_d3 + 2)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -124,14 +117,14 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-row_delta = "CR7"
-blocks = "CR8"
+pitch = "CR7"
+ystep = "CR8"
 input_hw = "CR9"
-kernel_last = "CR10"
-panel_tail = "CR11"
-yend = "CR12"
-xend = "CR13"
-tail = "CR14"
+origin = "CR10"
+limits = "CR11"
+tap = "CR12"
+channels = "CR13"
+lanes = "CR14"
 full = "CR15"
 
 [golden]
