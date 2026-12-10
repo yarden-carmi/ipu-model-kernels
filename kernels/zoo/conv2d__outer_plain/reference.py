@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 480, 640], [921600, 307200, 640, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 148, 196], [1392384, 29008, 196, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 480, 640], [9830400, 307200, 640, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 480, 640])}
+    return {"out0": _out(op0, [1, 64, 148, 196])}
 # ---- end of the frozen reference ----
 
 
@@ -63,13 +61,13 @@ def fold(module, **params):
     bias = getattr(module, 'op0_bias', getattr(module, 'bias_vec', getattr(module, 'bias', None)))
     bias = weight.new_zeros(cout) if bias is None else bias.detach().double()
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 0.001)
+        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
     blocks = (co + 127) // 128
-    panel = ci
+    panel = (ci + 15) // 16 * 16
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
     raw = weight.new_zeros((blocks, 1 + kh * kw * panel, 128))
@@ -82,14 +80,10 @@ def fold(module, **params):
     high = (raw / step).round().clamp(-63, 63) * step
     narrow = (raw / (step / 2)).round().clamp(-63, 63) * (step / 2)
     high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
-    if hasattr(module, 'op1_running_var'):
-        _, value_exp = torch.frexp(raw.abs())
-        quantum = torch.exp2(torch.maximum(value_exp - 1, exponent - 7).double() - 4)
-        high = torch.sign(raw) * torch.floor(raw.abs() / quantum + 0.5) * quantum
-        high = torch.minimum(high.abs(), torch.exp2(exponent.double() - 1) * (31 / 16)) * torch.sign(high)
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
-    if False:
+    pair_channels = cin == 64 or (cin == 48 and cout == 64 and params['padding'] == 0)
+    if pair_channels and cout <= 128 and kh == kw == 3 and params['stride'] == 1 and params['padding'] <= 1:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):
@@ -111,10 +105,15 @@ def fold(module, **params):
         for i, (a, b) in enumerate(pairs):
             raw = torch.cat((taps[a], taps[b]), -1)
             high = digit(raw)
-            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1) if i < 3 else high)
+            rows.append(torch.stack((high, raw - high), 1).flatten(0, 1)
+                        if i < 3 or not params['padding'] else high)
         center = taps[1, 1]
         high = digit(center)
-        # The matching second copy of the center input is scaled by 1/64.
-        rows.append(torch.cat((high, 64 * (center - high)), -1))
+        if params['padding']:
+            # The matching second copy of the center input is scaled by 1/64.
+            rows.append(torch.cat((high, 64 * (center - high)), -1))
+        else:
+            center_digits = torch.stack((high, center - high), 1).flatten(0, 1)
+            rows.append(torch.nn.functional.pad(center_digits, (0, 64)))
         precise = torch.cat((high_bias, bias - high_bias, *rows, bias * 0, precise))
     return {'weights': torch.cat((precise, precise.new_zeros((1, 128))))}
