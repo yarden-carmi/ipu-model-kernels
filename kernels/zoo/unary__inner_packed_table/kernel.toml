@@ -1,0 +1,77 @@
+[kernel]
+op = "unary_table"
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["log", "exp"]
+default = "log"
+
+[params.operand]
+type = "str"
+choices = ["none"]
+default = "none"
+
+[params.numel]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 1
+
+[cases.default]
+
+[derived]
+full = "ds(128)"
+tail = "ds(1 + (out0_d0 - 1) % 128)"
+last_row = "(numel - 1) // 128"
+gate_scale = "constant(0, 136, 1, 1)"
+
+[inputs.in0]
+shape = ["ceil(in0_d0 * in0_d1 / 128)", 128]
+range = [0.5, 2.0]
+
+[inputs.lut]
+shape = [5, 128]
+range = [0, 0]
+
+[outputs.out0]
+shape = ["ceil(out0_d0 / 128)", 128]
+
+[inputs.log_floor]
+shape = [1, 128]
+range = [13.8629436, 13.8629436]
+
+[scratch.correction]
+shape = [1, 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+lut = { register = "CR4", offset = -1 }
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR8"
+tail = "CR9"
+last_row = "CR10"
+log_floor = "CR11"
+qf_log_floor = "CR12"
+correction = "CR13"
+gate_scale = "CR14"
