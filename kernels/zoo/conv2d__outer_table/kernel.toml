@@ -25,25 +25,20 @@ out0_d3 = {type="int", min=1, max=4100, default=14}
 ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d1 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
-pc = "dw + (1 - dw) * ic"
-weight_block = "2 + 2 * kh * kw * dw + kh * kw * cin * (1 - dw)"
-tail_base = "1 + oc * weight_block"
-tail_rows = "(cout % 128) * kh * kw * ic"
+weight_block = "3 + 3 * kh * kw * (dw + cin * (1 - dw))"
 ds128 = "ds(128)"
-oh = "(h + 2 * padding * min(1, h + kh - 2) - kh) // stride + 1"
+oh = "(h + 2 * padding - kh) // stride + 1"
 ow = "(w + 2 * padding - kw) // stride + 1"
-window_jump = "w * (1 - min(1, h - 1 + kh - 1 + dw)) + (w + 2 * padding - kw) * pc * min(1, h - 1 + kh - 1 + dw)"
+window_jump = "(w - kw) * ic"
 [inputs.in0]
 shape = ["in0_d0", "h", "w", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["oc * weight_block + 1 + tail_rows", 128]
+shape = ["oc * weight_block + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[scratch.pad]
-shape = ["max(1, min(1, h + kh - 2 + dw) * (h + 2 * padding) * (w + 2 * padding) * pc)", 128]
 [outputs.out0]
 shape = ["out0_d0", "oh", "ow", "oc", 128]
 [abi]
@@ -51,7 +46,7 @@ in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-pad = "CR6"
+h = "CR6"
 qf_in0 = "CR7"
 qf_weights = "CR8"
 qf_out0 = "CR9"
@@ -59,5 +54,6 @@ ds128 = "CR10"
 window_jump = "CR12"
 oh = "CR13"
 weight_block = "CR14"
-tail_base = "CR11"
+w = "CR11"
+ow = "CR15"
 [cases.default]

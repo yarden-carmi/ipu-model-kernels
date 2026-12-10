@@ -1,7 +1,7 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "The unpacked output layout stores each computed channel vector directly, avoiding repacking output pixels."
+notes = "Channel vectors are stored directly, with no transpose or padded input staging. Sharing the output row scale across channels also preserves the table activation's verified NX8 tolerance."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
@@ -12,4 +12,4 @@ lanes = 1
 rows = [0, 2, 3]
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = 3

@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op2, [1, 16, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -154,25 +154,14 @@ def fold(module, **params):
     rows = torch.cat((bias[None], taps)).numpy()
     rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
-    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-    element_exp = np.frexp(np.abs(rows))[1] - 1
-    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
-    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5) * step,
-                                     np.exp2(peak_exp) * (31. / 16.))
-    if dw:
-        hi[:, 1:6] = rows[:, 1:6]
-        if params['stride'] == 2:
-            hi[:, 1:] = rows[:, 1:]
-        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
-    else:
-        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    extra = []
-    direct_tail = (kh == kw == 3 and params['stride'] == 1
-                   and params['padding'] == 1 and params['w'] >= 3 and 0 < cout % 128 <= 32)
-    if not dw and direct_tail:
-        tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
-        tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
-        extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
-    else:
-        extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
-    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
+    def digit(row):
+        peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
+        step = np.exp2(peak_exp - 5.)
+        return np.clip(np.rint(row / step), -63, 63) * step
+
+    high = digit(rows)
+    mid = digit(rows - high)
+    low = digit(rows - high - mid)
+    values = np.stack((high, mid, low), axis=2).reshape(-1, 128)
+    clamp = -7.75 if params.get('act_out0') == 'silu' else -3.75
+    return {'weights': np.concatenate([np.full((1, 128), clamp), values])}
