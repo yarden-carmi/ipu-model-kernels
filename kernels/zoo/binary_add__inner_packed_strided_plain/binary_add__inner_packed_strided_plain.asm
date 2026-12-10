@@ -13,7 +13,7 @@ chunk:
     INC LR3 1 ;;
 gather:
     BLT.S LR7 {{ cr.span }} locate ;;
-    SUB LR7 LR7 {{ cr.span }} ; INC LR6 1 ; B gather ;;
+    SUB LR7 LR7 {{ cr.span }} ; INC LR6 1 ; B locate ;;
 locate:
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.scalar }}.L ;;
@@ -26,9 +26,9 @@ tail:
     SET LR8 LR1 ; INC LR1 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; DEC LR15 1 ; ADD LR5 LR5 {{ cr.dims }}.L ;;
     BNE LR15 CR0 origin ;;
-{% if out0_d1 % 256 %}
+{% if out0_d1 % 16 %}
     SET LR4 CR0 ;;
-    INC LR4 {{ (256 - out0_d1 % 256) * ((out0_d2 + 127) // 128) }} ;;
+    INC LR4 {{ (16 - out0_d1 % 16) * ((out0_d2 + 127) // 128) }} ;;
 pad:
     SET LR8 LR1 ; INC LR1 1 ; DEC LR4 1 ;;
     ACTIVATE.QUANTIZE identity {{ cr.scalar }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; BNE LR4 CR0 pad ;;
