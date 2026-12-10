@@ -101,11 +101,11 @@ tile:
     {{ mac('LR10', 'CR1') }} ; {{ load_weight() }} ;;
 {% if k in (72, 144, 240) and n <= 64 %}
     SET LR7 CR0 ;;
-    INC LR7 {{ 34 if k == 72 else (16 if k == 240 else k // 4) }} ;;
+    INC LR7 {{ 34 if k == 72 else (8 if k == 144 else (16 if k == 240 else k // 4)) }} ;;
 pairs:
     {{ pair(2) }}
     INC LR10 {{ pn }} ; SET LR7 CR0 ;;
-    INC LR7 {{ (k - (68 if k == 72 else (32 if k == 240 else k // 2))) // 2 - 1 }} ;;
+    INC LR7 {{ (k - (68 if k == 72 else (16 if k == 144 else (32 if k == 240 else k // 2)))) // 2 - 1 }} ;;
 singles:
     {{ single() }}
     {{ single(true) }}

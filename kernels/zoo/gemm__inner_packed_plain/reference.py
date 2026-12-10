@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 28, 28])}
+    return {"out0": _out(op1, [1, 48, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -93,7 +93,7 @@ def fold(module, **params):
         taps = torch.nn.functional.pad(planes[1:, :, :n], (0, pn - n, 0, 0, 0, k % 2))
         taps = taps.reshape(-1, 2, 2, pn).transpose(1, 2).reshape(-1, 2 * pn)
         if k in (72, 144, 240):
-            split = 68 if k == 72 else (32 if k == 240 else k // 2)
+            split = 68 if k == 72 else (16 if k == 144 else (32 if k == 240 else k // 2))
             raw = torch.nn.functional.pad(rows[1 + split:, :n], (0, pn - n))
             raw = raw.reshape(-1, 2 * pn)
             taps = torch.cat((taps[:split], raw, taps.new_zeros(((k - split) // 2, 2 * pn))))
