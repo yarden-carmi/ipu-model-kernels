@@ -1,57 +1,33 @@
-{% set f = cr.full ~ '.L' %}
- SET LR0 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
-head:
- SET LR12 {{ cr.columns }} ;;
-column:
- SET LR11 LR14 ; SET LR10 {{ cr.rowcount }} ; SET LR5 CR0 ;;
+{% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{cr.rows}} ;;
 row:
- # Convert the flattened output position into an input row and a weight channel.
- SET LR8 LR11 ; SET LR9 CR0 ;;
-divide:
- BLT.S LR8 {{ cr.n }} divided ;;
- SUB LR8 LR8 {{ cr.n }} ; ADD LR9 LR9 {{ cr.width }} ; B divide ;;
-divided:
- SET LR4 CR0 ;;
- {% for bit in range(7, -1, -1) %}
- ADD LR4 LR4 LR4 ;;
- {% if (((k + 127) // 128) // (2 ** bit)) % 2 %}
- ADD LR4 LR4 LR8 ;;
- {% endif %}
- {% endfor %}
- SET LR3 LR9 ; SET LR2 {{ cr.width }} ;;
- {% if (k + 127) // 128 <= 32 %}
- LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
- {% for j in range((k + 127) // 128) %}
- LD.MULT R0 LR4 {{ cr.w }} ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR5 {{ cr.ds_pair if loop.last else cr.full }}.L{% if not loop.last %} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ; INC LR4 1{% endif %} ;;
- {% endfor %}
- {% else %}
- LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;; LD.MULT R0 LR4 {{ cr.w }} ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.full }}.L ; INC LR3 1 ; INC LR4 1 ; DEC LR2 1 ;;
-chunks:
- LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;; LD.MULT R0 LR4 {{ cr.w }} ;;
- {% if k % 128 %} BEQ LR2 CR1 last_chunk ;;
- {% endif %}
- MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ f }} ; INC LR3 1 ; INC LR4 1 ; DEC LR2 1 ; BNE LR2 CR1 chunks ;;
- {% if k % 128 %} B dot_done ;;
-last_chunk:
- MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.ds_pair }}.L ;;
-dot_done:
- {% endif %}{% endif %}
- LD.MULT R0 LR8 {{ cr.b }} ;;
- MULT.EE LR0 CR1 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.one }}.L ; ADD LR11 LR11 {{ cr.columns }} ; DEC LR10 1 ;;
- BEQ LR10 CR0 last_row ;;
- INC LR5 1 ;;
- {% if out0_d2 > 128 %}
- SET LR6 CR0 ;; INC LR6 128 ;;
- BNE LR5 LR6 row ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ f }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 1 ; SET LR5 CR0 ; B row ;;
- {% else %}
- B row ;;
- {% endif %}
-last_row:
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
- INC LR13 1 ; INC LR14 1 ; DEC LR12 1 ; BNE LR12 CR1 column ;;
- ADD LR14 LR14 {{ cr.headskip }} ; DEC LR15 1 ; BNE LR15 CR1 head ;;
- HALT ;;
+    # Initialize before pre-incrementing: LR operations in a word read in parallel.
+    SET LR4 CR0 ; SET LR6 {{cr.tiles}} ;;
+    DEC LR4 1 ;;
+tile:
+    SET LR2 LR8 ; SET LR9 {{cr.chunks}} ;;
+    {{load()}} ; DEC LR2 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+chunk:
+    LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1 ; DEC LR9 1 ;;
+    SET LR3 CR0 ; SET LR7 LR14 ; BNE LR9 CR0 single_lane ;;
+    SET LR7 {{cr.end}} ;;
+single_lane:
+    # MULT sees the incremented lane; branches see the cycle-start lane.
+    DEC LR3 1 ;;
+    {{load()}} ; DEC LR7 1 ; BEQ LR7 CR0 single_last ;;
+    DEC LR7 1 ;;
+loop_single:
+    MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR3 1 ; {{load()}} ; BLT.S LR3 LR7 loop_single ;;
+single_last:
+    MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR3 1 ; BNE LR9 CR0 chunk ;;
+    LD.MULT.CYCLIC LR5 {{cr.in1}} LR0 ; DEC LR6 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD ; BEQ LR6 CR0 last_tile ;;
+    # AAQ sees the forwarded address, so advance it after the store.
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
+    INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; DEC LR10 1 ;;
+    INC LR5 1 ; ADD LR8 LR8 {{cr.chunks}} ; BNE LR10 CR0 row ;;
+    HALT ;;
