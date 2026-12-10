@@ -19,6 +19,7 @@ default = 1536
 type = "int"
 min = 1
 max = 65536
+multiple_of = 64
 default = 384
 [params.in0_d0]
 type = "int"
@@ -50,6 +51,11 @@ type = "int"
 min = 1
 max = 65536
 default = 384
+[params.out0_d3]
+type = "int"
+min = 64
+max = 64
+default = 64
 
 [derived]
 width = "ceil(in0_d2 / 128)"
@@ -60,9 +66,10 @@ batch = "in0_d0"
 slotstep = "in0_d0 % 128"
 chunks = "(k - k % 128) / 128"
 full = "ds(128)"
+out_ds = "ds(64)"
 tail = "ds((n - 1) % 128 + 1)"
 rows = "in0_d0 * in0_d1"
-blocks = "ceil(n / 128)"
+blocks = "ceil(n / 64)"
 lane_end = "127"
 last_tail = "(k - 1) % 128 - 1"
 minusone = "-1"
@@ -82,11 +89,11 @@ lanes = "128"
 shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * k", 128]
+shape = ["ceil(n / 64) * k", 128]
 [inputs.b]
-shape = ["ceil(n / 128)", 128]
+shape = ["ceil(n / 64)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -100,15 +107,15 @@ width = "CR10"
 rows = "CR11"
 blocks = "CR12"
 tail = "CR13"
+k = "CR14"
 lanes = "CR9"
-chunks = "CR15"
-minusone = "CR14"
+out_ds = "CR15"
 
 [cases.default]
 m = 2
 k = 129
-n = 135
+n = 128
 in0_d1 = 2
 in0_d2 = 129
 out0_d1 = 2
-out0_d2 = 135
+out0_d2 = 2
