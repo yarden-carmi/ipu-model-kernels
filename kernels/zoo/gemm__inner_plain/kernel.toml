@@ -50,6 +50,11 @@ type = "int"
 min = 1
 max = 65536
 default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
 
 [derived]
 width = "ceil(in0_d2 / 128)"
@@ -57,7 +62,7 @@ tilepitch = "128 * width"
 batchpitch = "in0_d1 * width"
 tilecount = "128"
 rowtail = "(in0_d1 - 1) % 128 + 1"
-rowds = "ds((in0_d1 - 1) % 128 + 1)"
+rowds = "ds((out0_d2 - 1) % 128 + 1)"
 ktail = "ds((k - 1) % 128 + 1)"
 ds_pair = "halves(ktail, rowds)"
 one = "ds(1)"
@@ -85,6 +90,10 @@ pairs = "ceil(n / 2)"
 msize = "in0_d1"
 pair_size = "2 * in0_d1"
 lanes = "128"
+rowcount = "out0_d2"
+columns = "out0_d3"
+headskip = "(out0_d2 - 1) * out0_d3"
+heads = "out0_d0 * out0_d1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * width", 128]
@@ -94,7 +103,7 @@ shape = ["n * width", 128]
 [inputs.b]
 shape = ["n", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -105,12 +114,12 @@ qf_out0 = "CR6"
 b = "CR7"
 full = "CR8"
 width = "CR10"
-tilepitch = "CR11"
-tiles = "CR12"
+rowcount = "CR11"
+columns = "CR12"
 ds_pair = "CR13"
 n = "CR14"
-batchpitch = "CR9"
-batch = "LR15"
+headskip = "CR9"
+heads = "LR15"
 one = "CR15"
 
 [cases.default]
