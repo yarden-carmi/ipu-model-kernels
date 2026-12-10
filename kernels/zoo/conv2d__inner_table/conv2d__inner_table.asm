@@ -49,12 +49,21 @@ first_half_{{tag}}:
 phase_block_{{tag}}:
     SET LR13 LR11 ; SET LR15 LR11 ;;
     LD.MULT R0 LR13 {{cr.weights}} ; INC LR15 48 ;;
+    {% if ow == 112 and stride == 2 and not vector %}
+    {% for phase in range(16) %}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else ' ; BGE.S LR14 LR6 source_end_' ~ tag)}}
+    {% endfor %}
+    INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
+    {% else %}
 phase_{{tag}}:
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     LD.MULT R0 LR13 {{cr.weights}} ; BLT.S LR13 LR15 phase_{{tag}} ;;
     INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
+    {% endif %}
     {% endif %}
 {% endmacro %}
 
