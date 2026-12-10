@@ -163,8 +163,7 @@ packed_max_done:
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
 {% else %}
 {% if rows == 1 and n == 1814 %}
-    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    INC LR8 1 ;;
+    SET LR8 LR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% for i in range(14) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR8 1 ;;
 {% endfor %}
@@ -197,7 +196,6 @@ max_check_boundary:
 max_done:
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
-{% if not (rows == 1 and n == 1814) %}
     SET LR5 CR0 ; SET LR14 {{ K }} ;;
     INC LR5 16 ;;
 
@@ -205,6 +203,17 @@ max_done:
    chunks are live in scratch, and its exp pass replaces them in place. #}
 gather:
 {% macro gather_part(tag, second) %}
+{% if rows == 1 and n == 1814 %}
+    SET LR12 CR0 ;;
+    INC LR12 8 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} {{ 'LR0' if second else 'LR13' }} ;;
+    {% if second %}LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR13 ;{% else %}LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;{% endif %} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+    {% if second %}ADD LR12 LR5 {{ K }} ;{% else %}SET LR12 LR5 ;{% endif %} BEQ LR14 CR1 {{ tag }}_tile_tail ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR12 ; B {{ tag }}_tile_done ;;
+{{ tag }}_tile_tail:
+    ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR12 ;;
+{{ tag }}_tile_done:
+{% else %}
     SET LR12 CR0 ;;
     INC LR12 8 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} {{ 'LR0' if second else 'LR13' }} ;;
 {% if second %}
@@ -237,6 +246,7 @@ gather:
 {{ tag }}_tail:
     ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.tmp }} LR12 ;;
 {{ tag }}_done:
+{% endif %}
 {% endmacro %}
 {{ gather_part('low',false) }}
 {{ gather_part('high',true) }}
@@ -248,13 +258,12 @@ gather_tail:
     DEC LR2 128 ; INC LR1 1 ;;
 aligned:
 {% endif %}
-{% endif %}
 {{ lut(cr.lut_exp2) }}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR14 {{ K }} ;;
     INC LR6 16 ; INC LR7 5 ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
     INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR13 ;;
-{% if n % 128 == 0 or (rows == 1 and n == 1814) %}
+{% if n % 128 == 0 %}
 {% if n == 256 or n == 512 %}
 {% for i in range(n // 128) %}
     {% if not loop.first %}INC LR6 1 ;;{% endif %}
@@ -338,6 +347,9 @@ norm_chunk:
 norm_tail:
 {{ normalize(tail) }}
 {% endif %}
+{% if rows == 1 and n == 1814 %}
+    HALT ;;
+{% else %}
     INC LR3 1 ; INC LR4 1 ;;
     SET LR7 LR4 ;;
     INC.MODP2 LR7 CR0 1 ;;
@@ -353,5 +365,6 @@ head_end:
     INC LR1 {{ ((2 * in0_d3 + 127) // 128) - (((in0_d2 % 2) * in0_d3 + 127) // 128) }} ;;
 {% endif %}
     BLT.S LR1 {{ cr.M }} head ;;
+{% endif %}
 {% endif %}
     HALT ;;
