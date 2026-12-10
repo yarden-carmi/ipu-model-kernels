@@ -12,10 +12,9 @@ origin_done:
 chunk:
     SET LR2 CR0 ;;
 gather:
-    BLT.S LR7 {{ cr.span }} locate ;;
+    SET LR9 LR7 ; SET LR10 LR6 ; BLT.S LR7 {{ cr.span }} locate ;;
     SUB LR7 LR7 {{ cr.span }} ; INC LR6 {{ (in0_d2 + 127) // 128 }} ; B gather ;;
 locate:
-    SET LR9 LR7 ; SET LR10 LR6 ;;
 {% if (in0_d2 + 127) // 128 <= 32 %}
 {% for i in range((in0_d2 - 1) // 128) %}
     BLT.S LR9 LR13 load ;;
