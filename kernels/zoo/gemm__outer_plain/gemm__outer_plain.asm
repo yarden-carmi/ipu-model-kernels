@@ -1,10 +1,9 @@
-{% macro group(tag, slots, ds) %}
-    SET LR12 CR0 ; SET LR7 CR0 ;;
-    DEC LR7 1 ;;
-    INC LR12 {{ slots }} ;;
-{{tag}}_pixel:
+{% macro group(tag) %}
     SET LR4 CR0 ; SET LR5 CR0 ;;
 {{tag}}_channel:
+    SET LR11 LR6 ; SET LR12 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+{{tag}}_pixel:
     SET LR2 LR11 ; SET LR9 LR4 ; SET LR10 CR0 ;;
 {{tag}}_chunk:
     LD.MULT.CYCLIC LR2 {{cr.in0}} LR0 ;;
@@ -27,8 +26,7 @@
     LD.MULT.CYCLIC LR9 {{cr.w}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR7 {{cr.one}}.L ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.w}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR7 {{cr.one}}.L ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.w}} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR7 {{cr.one}}.L ; INC LR5 1 ; ADD LR4 LR4 {{cr.coeffstep}} ;;
-{% if n > 128 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR7 {{cr.one}}.L ; ADD LR11 LR11 {{cr.chunks}} ; INC LR12 1 ;;
     INC LR7 1 ;;
     BLT.S LR7 LR14 {{tag}}_next ;;
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; INC LR3 1 ; SET LR7 CR0 ;;
@@ -37,28 +35,18 @@
 {{tag}}_next:
     DEC LR7 1 ;;
 {{tag}}_check:
+    BLT.S LR12 {{cr.xsize}} {{tag}}_pixel ;;
+{% if out0_d3 % 128 %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; INC LR3 1 ;;
 {% endif %}
+    INC LR5 1 ; ADD LR4 LR4 {{cr.coeffstep}} ;;
     BLT.S LR5 {{cr.n}} {{tag}}_channel ;;
-    ADD LR11 LR11 {{cr.chunks}} ; DEC LR12 1 ;;
-    BNE LR12 CR0 {{tag}}_pixel ;;
-{% if n <= 128 or n % 128 %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; INC LR3 1 ;;
-{% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR11 CR0 ;;
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR6 CR0 ;;
     SET LR13 CR0 ; DEC LR3 1 ;;
 outer:
-    SET LR6 CR0 ;;
-{% set pack = [1, 128 // n] | max %}
-{% if out0_d3 // pack > 0 %}
-full_group:
-    {{ group('full', pack, cr.packed) }}
-    INC LR6 1 ;;
-    BLT.S LR6 {{cr.fullgroups}} full_group ;;
-{% endif %}
-{% if out0_d3 % pack %}
-    {{ group('tail', out0_d3 % pack, cr.tail) }}
-{% endif %}
+    {{ group('full') }}
+    SET LR6 LR11 ;;
     INC LR13 1 ;;
     BLT.S LR13 {{cr.outer}} outer ;;
     HALT ;;
