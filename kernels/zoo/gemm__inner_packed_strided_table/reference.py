@@ -70,17 +70,13 @@ def fold(module, **params):
     scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    leading = int(params['in1_d1']) % 128
-    values = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(values, (leading, (-(leading + n)) % 128))
-    if n <= 128 and leading + n > 128:
-        # The two fragments occupy disjoint lane ranges at their final indices.
-        rows = torch.cat((rows[:, :128] + rows[:, 128:], torch.zeros_like(rows[:, :128])), dim=1)
-    rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+    if not params['bias']:
+        bias = torch.zeros_like(bias)
+    rows = torch.nn.functional.pad(weight, (0, -k % 128)).reshape(n, -1, 128)
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
     coarse = torch.round(rows / step) * step
-    rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
-    controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])
-    mask = (torch.arange(128, device=rows.device) >= leading).to(rows.dtype)
-    return {"w": torch.cat((rows, controls[:, None].expand(-1, 128), mask[None]))}
+    rows = torch.stack((coarse, rows - coarse), dim=2).reshape(n, -1, 128)
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), rows), dim=1).reshape(-1, 128)
+    controls = rows.new_tensor([-7.875, -1 / 32, 1 / 2048, 1 / 128, -1 / 32, 1 / 2])
+    return {"w": torch.cat((rows, controls[:, None].expand(-1, 128)))}

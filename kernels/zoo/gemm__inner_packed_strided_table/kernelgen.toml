@@ -8,13 +8,17 @@ pack = "d1"
 [view.in0]
 kind = "other"
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
+pad = "(-d3 * 9) % 256"
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
+pad = "(-d3 * 9) % 256"
 [lut.out0]
 range_mode = 2
 range_exp = 3
