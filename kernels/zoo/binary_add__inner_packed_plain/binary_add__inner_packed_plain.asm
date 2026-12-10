@@ -1,4 +1,4 @@
-    {% set packv = 128 // in0_d3 if in0_d3 <= 128 else 1 %}
+    {% set packv = 2 %}
     {% set groups = (in0_d2 + packv - 1) // packv %}
     {% set rem = in0_d2 % packv %}
     {% set main_groups = groups - (1 if rem else 0) %}
@@ -14,8 +14,7 @@
     {% if in0_d0 == 1 and in0_d3 <= 128 and rem == 0 %}
         SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
         SET LR7 CR0 ; SET LR8 CR0 ; SET LR0 CR0 ;;
-        INC LR8 128 ; DEC LR3 1 ;;
-        LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR7 ;;
+        INC LR8 128 ; DEC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR7 ;;
         {% if total_rows_in > 1 %}
     fast_loop:
             {% for p in range(packv) %}

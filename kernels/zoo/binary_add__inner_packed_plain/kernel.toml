@@ -67,7 +67,7 @@ max = 2048
 default = 64
 
 [derived]
-packv = "max(1, 128 // in0_d3)"
+packv = "2"
 rows_in_plane = "ceil(in0_d2 / packv) * ceil(in0_d3 * packv / 128)"
 rows_out_plane = "in0_d2 * ceil(in0_d3 / 128)"
 total_in_rows = "in0_d0 * in0_d1 * rows_in_plane"
