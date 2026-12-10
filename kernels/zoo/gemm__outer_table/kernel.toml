@@ -1,96 +1,149 @@
 [kernel]
-op = "gemm_table"
-formats = ["e1", "e2"]
-[params.act_out0]
+op = "gemm_binary_add"
+formats = ["e1", "e2", "e3"]
+
+[params.act_s0]
 type = "str"
-choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid"]
-default = "gelu"
-[params.bias]
+choices = ["hardsigmoid"]
+default = "hardsigmoid"
+
+[params.s0_bias]
 type = "bool"
 default = true
-[params.m]
+[params.s0_m]
 type = "int"
 min = 1
-max = 16384
+max = 65536
+default = 4096
+[params.s0_k]
+type = "int"
+min = 1
+max = 2032
 default = 256
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 384
-[params.n]
+[params.s0_n]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 64
+[params.s1_broadcast]
+type = "str"
+choices = ["none", "col"]
+default = "col"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 16384
+default = 16
+[params.s1_numel]
+type = "int"
+min = 1
+max = 1073741824
+default = 262144
+[params.s1_op]
+type = "str"
+choices = ["add", "mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
+max = 65536
 default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
-[params.out0_d0]
+max = 16384
+default = 64
+[params.in1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.in1_d2]
 type = "int"
 min = 1
 max = 16384
+default = 64
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 64
+
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.in1_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
+
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-channels = "n"
-batch_span = "in0_d2 * ceil(in0_d1 / 128)"
-full = "ds(128) + 65536 * 312"
-tail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
-batches = "in0_d0"
-tiles_offset = "n"
+pack = "max(1, 128 // out0_d3)"
+tiles = "ceil(out0_d2 / pack) * ceil(out0_d3 / 128)"
+groups = "ceil(s0_k / 128)"
+full = "ds(128)"
+spatial = "ds(min(128, pack * out0_d3))"
+tail = "ds(min(128, (out0_d2 - 1) % pack * out0_d3 + (out0_d3 - 1) % 128 + 1))"
+one = "ds(1)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / max(1, 128 // in1_d3)) * ceil(in1_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * ceil(k / 128)", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["n + 9", 128]
-range = [-1, 1]
+shape = ["1 + s0_n * (1 + 2 * groups)", 128]
 [inputs.lut]
 shape = [5, 128]
-range = [0, 0]
+[scratch.gate]
+shape = [2, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
-[scratch.guard]
-shape = [35, 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-lut = "CR5"
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
 qf_in0 = "CR6"
-qf_out0 = "CR7"
-pitch = "CR8"
-channels = "CR9"
-guard = "CR10"
-batches = "CR11"
-full = "CR12"
-tail = "CR13"
-batch_span = "CR14"
-b = "CR15"
-tiles_offset = "LR13"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+tiles = "CR11"
+one = "CR12"
+lut = "CR13"
+gate = "CR14"
+spatial = "CR15"
+s0_n = "LR8"
+
 [cases.default]
