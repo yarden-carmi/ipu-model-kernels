@@ -48,43 +48,51 @@
 {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 {% endmacro %}
- {% if channels % 128 == 0 and in0_d0 == 1 and in0_d1 % 128 == 0 %}
- {# Each scratch row holds 16 channels for eight adjacent tokens. #}
+ {% if in0_d0 == 1 and out0_d0 == 1 and in0_d1 == rows and out0_d1 == rows and rows % 128 == 0 and channels % 128 == 0 %}
+ {# Transpose eight tokens at once, using a 16-channel scratch microtile.
+    The output rows are then consumed in place by the normalization pass. #}
  SET LR7 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
- transpose_tile:
- SET LR5 LR7 ; SET LR6 CR0 ;;
- DEC LR5 {{ in0_d1 // 128 }} ;;
- transpose_chunk:
- SET LR0 LR14 ; SET LR1 LR15 ; SET LR9 CR0 ;;
- ADDB LRD0 LR8 ; SET LR4 CR0 ;;
- transpose_pack:
- SET LR2 LR13 ; SET LR3 LR13 ; INC LR5 {{ in0_d1 // 128 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
- ADDBI LRD2 64 ;;
- SET LR2 LR13 ;;
- {% for i in range(16) %}
- MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0{% if i %} ; ADDBI LRD2 1{% endif %}{% if not loop.last %} ; INC LR5 {{ in0_d1 // 128 }} ; LD.MULT R0 LR5 {{ cr.in0 }}{% else %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR9{% endif %} ;;
+ SET LR13 CR0 ;;
+ {{ at('LR10',128) }}
+transpose_tile:
+ SET LR0 LR14 ; SET LR1 LR15 ; SET LR5 LR7 ;;
+ ADDB LRD0 LR8 ; SET LR9 CR0 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+ {{ at('LR6',channels // 16) }}
+transpose_slice:
+ SET LR2 LR14 ; SET LR3 LR15 ; SET LR4 CR0 ;;
+ {% for shift in range(4) %}
+ ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3 ;;
  {% endfor %}
- INC LR9 1 ;;
- BLT.S LR9 {{ cr.tile_groups }} transpose_pack ;;
- ADD LR10 LR11 LR6 ;;
- {% for token in range(8) %}
- SET LR0 LR14 ; SET LR1 LR15 ; SET LR9 CR0 ;;
- SET LR2 LR14 ; SET LR3 LR15{% if token %} ; ADDBI LRD0 {{ token * 16 }}{% endif %} ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
- transpose_unpack_{{ token }}:
- MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ;;
- MULT.VE LR4 CR1 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD0 8 ; ADDBI LRD2 8 ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
- ADDBI LRD0 -8 ; ADDBI LRD2 8 ; BLT.S LR9 {{ cr.tile_groups }} transpose_unpack_{{ token }} ;;
- ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR10 ;;
- {% if not loop.last %}INC LR10 {{ channels // 128 }} ;;{% endif %}
+ {# The fused branch sees the counter before DEC: 13 through 0. #}
+ INC LR4 13 ;;
+ MULT.VE LR13 CR1 0 LR13 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR5 {{ rows // 128 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+transpose_channel:
+ MULT.VE LR13 CR1 0 LR13 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR5 {{ rows // 128 }} ; DEC LR4 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD2 1 ; BNE LR4 CR0 transpose_channel ;;
+ MULT.VE LR13 CR1 0 LR13 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD2 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR9 ;;
+ INC LR9 1 ; INC LR5 {{ rows // 128 }} ; DEC LR6 1 ;;
+ BEQ LR6 CR0 transpose_unpack ;;
+ LD.MULT R0 LR5 {{ cr.in0 }} ; B transpose_slice ;;
+transpose_unpack:
+ SET LR4 CR0 ;;
+transpose_token:
+ SET LR5 CR0 ; SET LR6 CR0 ;;
+ INC LR6 {{ channels // 128 }} ;;
+transpose_chunk:
+ SET LR2 LR14 ; SET LR3 LR15 ;;
+ {% for piece in range(8) %}
+ SET LR0 LR14 ; SET LR1 LR15 ; LD.MULT R0 LR5 {{ cr.tmp }}{% if piece %} ; ADDBI LRD2 8{% endif %} ;;
+ MULT.VE LR13 CR1 0 LR13 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDB LRD0 LR4 ;;
+ MULT.VE LR13 CR1 0 LR13 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD2 8 ; ADDBI LRD0 8 ; INC LR5 1 ;;
  {% endfor %}
- SET LR4 CR0 ; INC LR6 1 ;;
- INC LR4 {{ channels // 128 }} ;;
- BLT.S LR6 LR4 transpose_chunk ;;
- SET LR4 CR0 ; INC LR8 8 ; INC LR11 {{ channels // 16 }} ;;
- INC LR4 128 ;;
- BLT.S LR8 LR4 transpose_tile_next ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.out0 }} LR11 ;;
+ INC LR11 1 ; DEC LR6 1 ;;
+ BNE LR6 CR0 transpose_chunk ;;
+ INC LR4 16 ;;
+ BLT.S LR4 LR10 transpose_token ;;
+ INC LR8 8 ;;
+ BLT.S LR8 LR10 transpose_next ;;
  SET LR8 CR0 ; INC LR7 1 ;;
- transpose_tile_next:
+transpose_next:
  BLT.S LR11 LR12 transpose_tile ;;
  {% elif false %}
  {% set phased = rows % 8 == 4 %}
