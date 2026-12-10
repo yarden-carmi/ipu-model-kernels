@@ -1,11 +1,10 @@
 chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "In0 exactly as handed: lanes=2, rows=[0,1,3], unpacked (pack=1), d2 padded with zeros to 128 lanes, chunked by 128 when d2>128. Out0 stated in the SAME lanes=2 unpacked layout instead of the handed lanes=3 form: each row still lies within one (N,C) plane (fixed n,c,w; lanes vary h), so the accuracy concern about mixing channels in a row does not arise, and input, operand and output share the identical physical row layout, so the add streams row-for-row with two MULT words per row and no transpose, ACC.RESHAPE lane move, staging copy or padded plane. That sharing is faster than converting between the handed in (lanes=2) and handed out (lanes=3) layouts, which would need a transpose. Operand (fold) is the constant broadcast over (n,c), chunked into exactly this row layout."
 
 [layout.in0]
 lanes = 2
-rows = [0, 1, 3]
+rows = [0, 3, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]

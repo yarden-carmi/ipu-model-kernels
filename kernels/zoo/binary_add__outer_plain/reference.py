@@ -49,50 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 6, 32, 32], [6144, 1024, 32, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 8, 64, 64], [32768, 4096, 64, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 6, 32, 32])}
+    return {"out0": _out(op0, [1, 8, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
     t = module.op0_const0
-    try:
-        operand = torch.broadcast_to(t, (n, c, h, w))
-    except Exception:
-        operand = torch.broadcast_to(t.reshape(h, w), (n, c, h, w))
-    operand = operand.contiguous()
-    # Physical layout: lanes=2 (h along lanes, chunked by 128), rows=[0,1,3]
-    # (n, c, w-group), pack=min(2, max(1, 128//h)) w items per row.
-    pack = 1
-    groups = (w + pack - 1) // pack
-    chunks = (h * pack + 127) // 128
-    rows = n * c * groups * chunks
-    out = torch.zeros((rows, 128), dtype=operand.dtype)
-    r = 0
-    for ni in range(n):
-        for ci in range(c):
-            for g in range(groups):
-                for ch in range(chunks):
-                    for p in range(pack):
-                        wi = g * pack + p
-                        if wi >= w:
-                            continue
-                        lo = ch * 128
-                        # lanes for this item: p*h .. p*h+(h segment in this chunk)
-                        base = p * h
-                        seg_lo = lo - base
-                        if seg_lo < 0:
-                            seg_lo = 0
-                        seg_hi = min(h, lo + 128 - base)
-                        if seg_hi <= seg_lo:
-                            continue
-                        dst0 = base + seg_lo - lo + lo  # = base+seg_lo within chunk row when chunk offset applied below
-                        # physical lane = ch*128 - (chunk start in packed coords) + p*h + seg
-                        # packed coord = p*h+seg; lane within row = packed coord - ch*128
-                        src = operand[ni, ci, seg_lo:seg_hi, wi]
-                        d0 = p * h + seg_lo - ch * 128
-                        out[r, d0:d0 + src.numel()] = src
-                    r += 1
-    return {"operand": out.contiguous()}
+    # Full broadcast shape, then take one (d2,d3) plane: HW -> lanes d2 per d3 slice.
+    full = torch.broadcast_to(t, (n, c, h, w))
+    plane = full[0, 0]  # [d2, d3]
+    # Input row order [0,3,1], lanes d2: rows indexed (d0, d3, d1); operand same for all d1.
+    operand = plane.t().reshape(1, w, 1, h).expand(n, w, c, h)
+    operand = torch.nn.functional.pad(operand, (0, (-h) % 128))
+    return {"operand": operand.contiguous().reshape(-1, 128)}

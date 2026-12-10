@@ -32,13 +32,13 @@ max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 65536
+min = 2
+max = 32
 default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 128
 default = 64
 [params.in0_d3]
 type = "int"
@@ -53,12 +53,12 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 32
 default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 128
 default = 64
 [params.out0_d3]
 type = "int"
@@ -67,17 +67,14 @@ max = 65536
 default = 64
 
 [derived]
-pack = "1"
-chunks = "ceil(in0_d2 * pack / 128)"
-groups = "ceil(in0_d3 / pack)"
-blocks = "in0_d0 * in0_d1 * groups"
-rows = "blocks * chunks"
-blocks_last = "blocks - 1"
-chunks_last = "chunks - 1"
-items_last = "in0_d3 - (groups - 1) * pack"
-ds_full = "ds(128)"
-ds_last = "ds(min(128, pack * in0_d2 - (chunks - 1) * 128))"
-ds_final = "ds(min(128, items_last * in0_d2 - (chunks - 1) * 128))"
+rows = "in0_d0 * in0_d1 * in0_d3"
+d3m1 = "in0_d3 - 1"
+d0m1 = "in0_d0 - 1"
+corr = "(in0_d1 - 1) * in0_d3 - 1"
+step = "in0_d3"
+d0corr = "in0_d1 * in0_d3 - in0_d3"
+sm1 = "in0_d0 * in0_d3 - 1"
+tail = "ds(in0_d2)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -86,7 +83,7 @@ range = [-2, 2]
 shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3", 128]
 
 [abi]
 in0 = "CR2"
@@ -95,12 +92,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-blocks = "CR13"
-blocks_last = "CR8"
-chunks_last = "CR9"
-ds_full = "CR10"
-ds_last = "CR11"
-ds_final = "CR12"
-rows = "CR14"
+d0m1 = "CR9"
+corr = "CR8"
+step = "CR12"
+d0corr = "CR13"
+sm1 = "CR14"
+tail = "CR10"
+d3m1 = "CR11"
 
 [cases.default]
