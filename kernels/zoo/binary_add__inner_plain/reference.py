@@ -49,14 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 6, 32, 32], [6144, 1024, 32, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 6, 32, 32])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), module.op1_const0)
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.weight, module.bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    channels = params["s2_channels"]
+
+    def split(tensor):
+        rows = tensor.reshape(-1, 128)
+        peak = rows.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
+        hi = torch.round(rows / step) * step
+        return hi, rows - hi
+
+    return {"constants": torch.cat(split(module.op0_const0 + module.op1_const0)),
+            "norm": torch.cat((*split(module.weight), *split(module.bias),
+                               *split(torch.full((1, 128), 1.0 / channels)),
+                               torch.full((1, 128), params["s2_eps"]),
+                               torch.ones((1, 128)), torch.full((1, 128), 0.5))) }

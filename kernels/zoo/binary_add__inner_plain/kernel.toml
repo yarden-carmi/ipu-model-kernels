@@ -1,107 +1,55 @@
 [kernel]
-op = "binary_add_row"
+op = "binary_add_none__binary_add_none__row_norm_layernorm"
 formats = ["e3"]
-
-[params.broadcast]
-type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 32768
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 8
-[params.in0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 8
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
-
+[params]
+s0_broadcast = { type = "str", choices = ["none"], default = "none" }
+s0_const = { type = "int", min = 1, max = 1, default = 1 }
+s0_inner = { type = "int", min = 0, max = 0, default = 0 }
+s0_numel = { type = "int", min = 1, max = 16777216, default = 98304 }
+s0_op = { type = "str", choices = ["add"], default = "add" }
+s1_broadcast = { type = "str", choices = ["none"], default = "none" }
+s1_const = { type = "int", min = 1, max = 1, default = 1 }
+s1_inner = { type = "int", min = 0, max = 0, default = 0 }
+s1_numel = { type = "int", min = 1, max = 16777216, default = 98304 }
+s1_op = { type = "str", choices = ["add"], default = "add" }
+s2_channels = { type = "int", min = 128, max = 768, multiple_of = 128, default = 384 }
+s2_rows = { type = "int", min = 1, max = 4096, default = 256 }
+s2_eps = { type = "float", min = 0.0, max = 1.0, default = 1e-12 }
+s2_kind = { type = "str", choices = ["layernorm"], default = "layernorm" }
+in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 4096, default = 256 }
+in0_d2 = { type = "int", min = 128, max = 768, multiple_of = 128, default = 384 }
+out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 4096, default = 256 }
+out0_d2 = { type = "int", min = 128, max = 768, multiple_of = 128, default = 384 }
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-height = "in0_d2 - 1"
-batches = "in0_d0 - 1"
-channels = "in0_d1 - 1"
-plane = "in0_d2 * chunks"
-batch_skip = "(in0_d1 - 1) * plane"
-fast = "(1 - min(1, in0_d0 - 1)) * (1 - min(1, chunks - 1))"
-loop_limit = "fast * (rows - 2) + (1 - fast) * (chunks - 2)"
-
+rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+chunks = "s2_channels // 128"
+scalar = "ds(1)"
 [inputs.in0]
-shape = ["rows", 128]
-range = [-2, 2]
-[inputs.operand]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * (in0_d2 // 128)", 128]
+[inputs.constants]
+shape = ["2 * rows", 128]
+[inputs.norm]
+shape = ["4 * chunks + 5", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["2 * chunks + 4", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-operand = "CR3"
+constants = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_constants = "CR6"
 qf_out0 = "CR7"
-tail = "CR10"
-height = "CR12"
-batches = "CR13"
-channels = "CR14"
-plane = "CR8"
-batch_skip = "CR9"
-loop_limit = "CR11"
-
+rows = "CR8"
+chunks = "CR9"
+norm = "CR10"
+qf_norm = "CR11"
+tmp = "CR12"
+lut_rsqrt = "CR13"
+scalar = "CR14"
 [cases.default]
