@@ -12,6 +12,5 @@ rows = [0, 1]
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = "1 + 63 * (1 // d0)"
+lanes = 2
+rows = [0, 1]

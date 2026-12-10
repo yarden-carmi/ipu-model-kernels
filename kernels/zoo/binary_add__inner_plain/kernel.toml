@@ -20,15 +20,6 @@ blocks = "ceil(out0_d2 / 128)"
 rows = "out0_d0 * out0_d1 * blocks"
 penultimate = "rows - 2"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-groups = "ceil(out0_d1 / (1 + 63 * (1 // out0_d0)))"
-outrows = "out0_d2 * groups * ceil(out0_d0 * (1 + 63 * (1 // out0_d0)) / 128)"
-one = "ds(1)"
-active = "ds((out0_d0 * (1 + 63 * (1 // out0_d0) - 1) % 128) + 1)"
-lastactive = "ds((out0_d0 * ((out0_d1 - 1) % (1 + 63 * (1 // out0_d0)) + 1) - 1) % 128 + 1)"
-group_limit = "groups - 2"
-lastcount = "(out0_d1 - 1) % 64"
-channel_limit = "out0_d2"
-fullcount = "63"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2, 2]
@@ -36,7 +27,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -44,11 +35,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-fullcount = "CR8"
-group_limit = "CR9"
-lastcount = "CR10"
-channel_limit = "CR11"
-one = "CR12"
-active = "CR13"
-lastactive = "CR14"
+penultimate = "CR8"
+tail = "CR10"
+blocks = "CR11"
+rows = "CR12"
 [cases.default]
