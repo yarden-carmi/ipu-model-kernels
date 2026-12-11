@@ -455,7 +455,9 @@ variance_loop:
   SET LR9 CR0 ; SET LR10 CR0 ;;
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
-     {{ newton(1) }} {{ newton(2) }}
+   {# One refinement suffices for the full-width single-chunk row. #}
+   {{ newton(1) }}
+   {% if not (narrow and channels == 128) %}{{ newton(2) }}{% endif %}
    SET LR1 LR5 ; ADD LR4 LR3 LR3 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
    INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
    {% if narrow %}
