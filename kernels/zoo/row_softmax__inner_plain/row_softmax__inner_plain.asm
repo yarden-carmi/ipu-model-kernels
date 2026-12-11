@@ -79,7 +79,7 @@ dispatch_single:
 partial_pair_batch:
     SET LR14 LR2 ; SET LR3 CR0 ; SET LR12 {{ cr.M }} ;;
     SET LR9 LR2 ;;
-    INC LR9 63 ;;
+    INC LR9 127 ;;
     BLT.S LR12 LR9 partial_exp_setup ;;
     SET LR12 LR9 ;;
 partial_exp_setup:
