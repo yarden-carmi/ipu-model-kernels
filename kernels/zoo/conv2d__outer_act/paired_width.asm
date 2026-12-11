@@ -1,5 +1,4 @@
-{# One input scalar contributes to two neighboring output columns. The
-   lower and upper halves contain the respective output-channel sums. #}
+{# Two neighboring output columns occupy the lower and upper channel halves. #}
 {% set tail = cr.tail ~ '.L' %}
 {% set qt = cr.full ~ '.H' %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -8,8 +7,6 @@
     SET LR7 CR1 ; SET LR14 CR0 ; SET LR13 CR0 ;;
     INC LR14 255 ; INC LR13 255 ;;
     INC LR14 193 ; INC LR13 1 ; SET LR12 {{ cr.channels }}.L ;;
-{# The trailing zero row is at 6 * kw * cin + 2. Slots 1 and 3
-   remain zero, so windows around slot 0 isolate either edge tap. #}
     SET LR5 CR0 ; INC LR12 1 ;;
 {% for i in range(18) %}    ADD LR5 LR5 LR12 ;;
 {% endfor %}

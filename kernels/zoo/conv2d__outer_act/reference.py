@@ -110,8 +110,6 @@ def fold(module, **params):
             and params['in0_d2'] <= 128 and cout <= 64 and params['out0_d3'] % 2 == 0):
         def pairs(digits):
             taps = digits[1:, :64].reshape(kw, cin, kh, 64).permute(1, 0, 2, 3)
-            # Edge coefficients share a row; the program selects either half
-            # by reading an overlapping window with an adjacent zero slot.
             taps = torch.cat((taps[:, [2, 1, 2]], taps[:, [0, 0, 1]]), dim=3)
             return torch.cat((digits[:1, :64].repeat(1, 2), taps.reshape(-1, 128)))
         packed = pairs(rows)
