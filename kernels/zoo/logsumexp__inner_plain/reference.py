@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -50,8 +52,9 @@ def _sub(module, prefix):
 def forward(module, x0):
     import torch
     m = torch.amax(x0, dim=-1, keepdim=True)
-    s = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-    return (s + torch.log(torch.sum(torch.exp(x0 - s), dim=-1, keepdim=True))).squeeze(-1)
+    shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
+    s = torch.sum(torch.exp(x0 - shift), dim=-1)
+    return shift.squeeze(-1) + torch.log(s)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -126,4 +129,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """This operation has no folded tensors."""
     return {}

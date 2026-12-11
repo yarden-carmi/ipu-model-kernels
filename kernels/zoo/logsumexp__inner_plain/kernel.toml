@@ -1,9 +1,9 @@
 [kernel]
-op = "guarded_lse_last"
+op = "guarded_lastaxis_lse_terra26_primitive"
 formats = ["e1"]
 [params]
 rows = { type = "int", min = 1, multiple_of = 1, default = 513 }
-width = { type = "int", min = 1, max = 1073741824, multiple_of = 1, default = 513 }
+n = { type = "int", min = 1, max = 1073741824, multiple_of = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
@@ -11,7 +11,7 @@ out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-ds_pair = "halves(ds(128), ds((width - 1) % 128 + 1))"
+ds_pair = "halves(ds(128), ds((n - 1) % 128 + 1))"
 work_format = "halves(qf(0, 4, 8), qf(0, 1, 8))"
 chunks_cr = "chunks"
 ds_output = "halves(ds(1), ds((rows - 1) % 128 + 1))"
@@ -48,5 +48,5 @@ log_b = "CR15"
 tiles = "LR14"
 out0_d0 = "LR15"
 tail_rows = "LR13"
-width = "LR12"
+n = "LR12"
 [cases.default]

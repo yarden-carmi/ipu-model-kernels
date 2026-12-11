@@ -101,7 +101,7 @@ log_next:
     LD.MULT R0 LR4 {{ cr.work }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ scalar }} ; ACC.ADD.FIRST ; {{ save(one, scalar, 'LR7') }} ;;
     ADD LR6 LR6 LR6 ; INC LR7 1 ;;
-    BGE.S LR6 LR12 log_done ;;
+    BGE.S LR6 LR12 log_done ;; # LR12 holds n, the logical width.
     LD.MULT R0 LR5 {{ cr.work }} ;;
     {{ ve(cr.half, scalar) }} ; ACC.ADD.FIRST ; {{ save(one, scalar, 'LR5') }} ; BEQ CR0 CR0 log_next ;;
 log_done:
