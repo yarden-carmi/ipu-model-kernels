@@ -93,16 +93,16 @@ max = 224
 default = 14
 
 [derived]
-weight_rows = "3 + ceil(out0_d1 / 128) * (2 + 2 * kh * kw * in0_d1)"
+weight_rows = "out0_d1 * (2 + 2 * (cin // groups))"
 full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 width = "in0_d3"
 plane = "in0_d3 * ceil(in0_d2 / 128)"
-channels = "in0_d1 - 1"
-height = "in0_d2"
-skipx = "2 * kh * in0_d1"
-xtaps = "kw - 1"
-ends = "halves((out0_d3 - 1) * stride - padding, (out0_d2 - 1) * stride - padding)"
+channels = "cin // groups - 1"
+weights_end = "weight_rows"
+out_group = "cout // groups"
+group_plane = "plane * (cin // groups)"
+weight_step = "2 + 2 * (cin // groups)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]
@@ -111,7 +111,7 @@ range = [-1, 1]
 shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d3", "ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -124,9 +124,9 @@ tail = "CR8"
 width = "CR9"
 plane = "CR10"
 channels = "CR11"
-height = "CR12"
-skipx = "CR13"
-xtaps = "CR14"
-ends = "CR15"
+weights_end = "CR12"
+out_group = "CR13"
+group_plane = "CR14"
+weight_step = "CR15"
 
 [cases.default]

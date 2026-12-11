@@ -163,30 +163,16 @@ def _old_fold(module, **params):
 
 def fold(module, **params):
     weight = module.weight.detach().double()
-    cout, ci, kh, kw = weight.shape
+    cout, cin, kh, kw = weight.shape
     bias = getattr(module, 'bias', None)
     bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(cout)
-    total = params['cin']
-    groups = params['groups']
-    expanded = weight.new_zeros((cout, total, kh, kw))
-    for g in range(groups):
-        n = cout // groups
-        expanded[g*n:(g+1)*n, g*ci:(g+1)*ci] = weight[g*n:(g+1)*n]
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks*128, total, kh, kw))
-    padded[:cout] = expanded
-    b = weight.new_zeros(blocks*128)
-    b[:cout] = bias
-    rows = []
-    for block in range(blocks):
-        rows.append(b[block*128:(block+1)*128].reshape(1, 128))
-        rows.append(padded[block*128:(block+1)*128].permute(3, 1, 2, 0).reshape(-1, 128))
-    raw = torch.cat(rows)
+    raw = weight.new_zeros((cout, 1 + cin, 128))
+    raw[:, 0, 0] = bias
+    raw[:, 1:, :kh * kw] = weight.reshape(cout, cin, kh * kw)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 5)
     high = (raw / step).round().clamp(-31, 31) * step
-    result = torch.stack((high, raw-high), dim=1).reshape(-1, 128)
-    return {'weights': torch.cat((result, raw.new_zeros((3, 128))))}
+    return {'weights': torch.stack((high, raw - high), dim=2).reshape(-1, 128)}
 
 def _prior_fold(module, **params):
     if hasattr(module, 'weight'):
