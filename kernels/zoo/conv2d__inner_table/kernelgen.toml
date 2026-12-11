@@ -13,4 +13,5 @@ rows = [0, 1, 2]
 pack = "max(1, 128 // d3)"
 [lut.out0]
 range_mode = 2
-range_exp = "2 + stride"
+# The two-row stride-two stencil uses a narrower table and four sub-bin samples.
+range_exp = "2 + stride - (1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 3, 2 * out0_d3 - in0_d3, in0_d3 - 256, 129 - in0_d3)))"

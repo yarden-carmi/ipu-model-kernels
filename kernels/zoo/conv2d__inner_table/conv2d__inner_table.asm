@@ -136,6 +136,7 @@ skip_{{tag}}:
 
 {% macro activate() %}
     {% set oq = cr.qf_out0 ~ '.L' %}
+    {% set samples = (4 if pitch == 2 else 8) if spatial else 32 %}
     {% if pipe %}
     SET LR15 LR14 ; SET LR13 CR1 ; SET LR10 CR0 ;;
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
@@ -146,12 +147,12 @@ skip_{{tag}}:
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endif %}
-    {% for i in range(7 if spatial else 31) %}
+    {% for i in range(samples - 1) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endfor %}
     INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; SET LR10 CR0 ;;
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    {% for i in range(8 if spatial else 32) %}
+    {% for i in range(samples) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0{% endif %} ;;
     {% endfor %}
 {% endmacro %}
