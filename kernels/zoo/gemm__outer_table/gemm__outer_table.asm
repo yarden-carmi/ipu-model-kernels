@@ -1,107 +1,135 @@
-{% set iq = cr.qf_in0 ~ '.L' %}
-{% set ds = cr.full ~ '.L' %}
-{% set chunks = (k + 127) // 128 %}
-    SET LR0 CR0 ; SET LR10 CR0 ; SET LR2 CR0 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;; DEC LR0 1 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
-    INC LR0 1 ;;
+    LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
 {% endfor %}
-    SET LR0 CR0 ; SET LR9 {{ cr.batches }} ;;
-{% if act_out0 != 'sigmoid' and n >= 96 %}
-    SET LR4 LR13 ;;
-    INC LR4 3 ;;
-    LD.MULT R0 LR4 {{ cr.b }} ;;
-    SET LR1 CR0 ;;
-    INC LR1 16 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
+    SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+    SET LR13 CR0 ; SET LR5 CR0 ;; INC LR5 128 ;;
+{% set average = act_out0 in ['hardsigmoid', 'hardswish'] %}
+{% if average %}
+    SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
+    DEC LR1 {{ 7 if act_out0 == 'hardswish' else 9 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
 {% endif %}
 batch:
-    SET LR7 CR0 ; SET LR11 CR0 ; SET LR12 {{ cr.channels }} ;;
-channel:
-    SET LR15 {{ cr.pitch }} ; SET LR14 CR0 ;;
-tile:
-    ADD LR4 LR2 LR14 ; SET LR5 LR11 ; SET LR1 CR0 ;;
-    LD.MULT R0 LR7 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
-{% for c in range(chunks) %}
-    SET LR1 CR0 ; SET LR8 CR0 ;;
-    INC LR8 {{ [128, k - 128*c] | min - 3 if [128, k - 128*c] | min > 2 else 0 }} ;;
-{% if [128, k - 128*c] | min == 2 %}    DEC LR8 1 ;;{% endif %}
-    LD.MULT R0 LR5 {{ cr.w }} ;;
-    INC LR5 1 ;;
-{% if [128, k - 128*c] | min > 1 %}
-    DEC LR1 1 ;;
-dot_{{ c }}:
-    MULT.RC.VE LR0 LR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR1 1 ; BLT.S LR1 LR8 dot_{{ c }} ;;
-    INC LR1 1 ;;
+{% if in0_d2 * in0_d3 >= 32768 %}
+    SET LR12 CR0 ;;
+{% for bit in range(22, -1, -1) %}
+    ADD LR12 LR12 LR12 ;;
+{% if (in0_d2 * in0_d3 // (2 ** bit)) % 2 %}
+    INC LR12 1 ;;
 {% endif %}
-    MULT.RC.VE LR0 LR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% endif %} ;;
 {% endfor %}
-{% if act_out0 == 'sigmoid' %}
-    LD.MULT R0 LR13 {{ cr.b }} ; SET LR4 LR13 ;;
-    INC LR4 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; LD.MULT R0 LR4 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR0 ; INC LR4 1 ;;
-    LD.MULT R0 LR0 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 {% else %}
-{% if n >= 96 %}
-    SET LR1 CR0 ;;
-    INC LR1 17 ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
+    SET LR12 {{ cr.channel_config }}.L ;;
 {% endif %}
-    LD.MULT R0 LR13 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
-{% if n >= 96 %}
-    SET LR4 LR13 ;;
-    INC LR4 1 ;;
-    LD.MULT R0 LR4 {{ cr.b }} ;;
-    SET LR1 CR0 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.b }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
-{% for i in range(7) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
+    SET LR2 LR13 ; SET LR8 CR0 ;;
+pixel:
+    # LR8 selects a pixel in the original packed input row. Each tile
+    # accumulates 128 output channels for that pixel.
+    SET LR11 CR0 ; SET LR14 CR0 ;;
+tile:
+    SET LR8 CR0 ;;
+    LD.MULT R1 LR11 {{ cr.b }} ; SET LR1 LR11 ;;
+    MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.b }} ;;
+    MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.b }} ;;
+    MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    SET LR4 LR2 ; SET LR6 LR14 ; SET LR7 LR9 ;;
+    BNE {{ cr.qf_in0 }}.L {{ cr.full }}.H split_dot ;;
+    # E1 has enough mantissa bits for unsplit weights. Other formats
+    # accumulate the high and residual rows separately.
+    ADD LR6 LR6 {{ cr.weight_span }} ; DEC LR7 1 ;;
+{% if k <= 128 %}
+    DEC LR8 1 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BEQ LR7 CR0 fast_last ;;
+fast_tap:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 2 ; INC LR8 1 ; DEC LR7 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S CR1 LR7 fast_tap ;;
+fast_last:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR8 1 ; INC LR6 2 ;;
+{% else %}
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BEQ LR7 CR0 fast_last ;;
+fast_tap:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 2 ; DEC LR7 1 ;;
+    INC LR8 1 ;;
+    BNE LR8 LR5 fast_same ;;
+    SET LR8 CR0 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+fast_same:
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S CR0 LR7 fast_tap ;;
+fast_last:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 2 ;;
+{% endif %}
+    SUB LR14 LR6 {{ cr.weight_span }} ; B activate ;;
+split_dot:
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; DEC LR7 1 ;;
+{% macro dot(load_next) %}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 {% if load_next %}; DEC LR7 1{% endif %} ;;
+    {% if load_next %}INC LR8 1 ;;{% endif %}
+{% endmacro %}
+    BEQ LR7 CR0 last_tap ;;
+tap:
+    {{ dot(true) }}
+    BNE LR8 LR5 split_same ;;
+    SET LR8 CR0 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+split_same:
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S CR0 LR7 tap ;;
+last_tap:
+    {{ dot(false) }}
+    SET LR14 LR6 ;;
+activate:
+{% if act_out0 == 'hardsigmoid' %}
+{% if average %}
+    SET LR1 CR0 ;; INC LR1 15 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% endif %}
+    LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.channel_config }}.H {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.neg }} LR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.channel_config }}.H ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+{% elif act_out0 == 'hardswish' %}
+    SET LR1 CR0 ;; INC LR1 14 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    BEQ {{ cr.qf_in0 }}.L {{ cr.full }}.H generic_store ;;
+{% endif %}
+{% if average %}
+    # Average evenly spaced sub-bin samples to retain small activation values.
+    SET LR1 CR0 ; SET LR6 CR0 ;;
+    INC LR1 9 ;;
+    LD.MULT R0 LR1 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
+    INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
+{% if act_out0 == 'hardswish' %}
+{% for i in range(2) %}
+    INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
 {% endfor %}
-    SET LR1 CR0 ;;
-    INC LR1 16 ;;
-    LD.MULT R0 LR1 {{ cr.guard }} ;;
-    SET LR1 CR0 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;
-{% for i in range(8) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 {% endif %} ;;
-    {% if not loop.last %}LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;{% endif %}
+{% endif %}
+    DEC LR1 {{ 6 if act_out0 == 'hardswish' else 8 }} ;;
+    LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+{% for i in range(4 if act_out0 == 'hardswish' else 2) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} {% if not loop.last %}; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 {% endif %} ;;
 {% endfor %}
-    SET LR1 CR0 ; SET LR4 LR13 ;;
-    INC LR1 18 ; INC LR4 6 ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.guard }} LR1 ;;
-    DEC LR1 1 ;;
-    LD.MULT R0 LR1 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.MAX ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
-    LD.MULT R0 LR1 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.SUB.FIRST ; LD.MULT R0 LR4 {{ cr.b }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.MAX ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
-    LD.MULT R0 LR1 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.SUB.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.full }}.H {{ cr.guard }} LR1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;
-    INC LR1 1 ;;
-    LD.MULT R0 LR1 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; INC LR4 2 ; LD.MULT R0 LR4 {{ cr.b }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.full }}.H ; ACC.ADD ;;
+{% set activation = 'identity' %}
+{% else %}
+{% set activation = 'generic' %}
 {% endif %}
+{% macro store_tiles(fn, suffix) %}
+    BEQ LR14 {{ cr.weight_span }} last_tile_{{ suffix }} ;;
+    ACTIVATE.QUANTIZE {{ fn }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR11 3 ; B tile ;;
+last_tile_{{ suffix }}:
+    ACTIVATE.QUANTIZE {{ fn }} {{ cr.spatial_tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 {% if act_out0 == 'hardswish' and suffix == 'main' %}; B advance_pixel{% endif %} ;;
+{% endmacro %}
+    {{ store_tiles(activation, 'main') }}
+{% if act_out0 == 'hardswish' %}
+generic_store:
+    {{ store_tiles('generic', 'fast') }}
+advance_pixel:
 {% endif %}
-    DEC LR15 1 ;;
-    BEQ LR15 CR0 last ;;
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; INC LR14 1 ; B tile ;;
-last:
-    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 != 'sigmoid' and n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; INC LR7 1 ; DEC LR12 1 ;;
-    INC LR11 {{ chunks }} ; BLT.S CR0 LR12 channel ;;
-    ADD LR2 LR2 {{ cr.batch_span }} ; DEC LR9 1 ;;
-    BLT.S CR0 LR9 batch ;;
+    INC LR3 1 ; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR12 1 ;; BEQ LR12 CR0 next_batch ;;
+    B pixel ;;
+next_batch:
+    DEC LR15 1 ;; BEQ LR15 CR0 done ;;
+    ADD LR13 LR13 LR10 ; B batch ;;
+done:
     HALT ;;
