@@ -49,7 +49,7 @@ K = "(channels + 127) // 128"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 input_scale = "constant(0, 133, 1, 1)"
-transpose_ds = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
+transpose_ds = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1 + max(0, 2 - out0_d1)))"
 final_scale = "constant(0, 112, 1, 1)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
@@ -66,7 +66,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["8 + K + 3 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2) * ((2 * out0_d1 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 weight = "CR3"
