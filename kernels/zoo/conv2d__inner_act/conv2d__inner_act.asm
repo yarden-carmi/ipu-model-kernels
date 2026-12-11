@@ -74,8 +74,7 @@
    Short chunks use the high entries of the reshape descriptor. #}
 {% macro pack(count) %}
     SET LR4 CR0 ; SET LR6 {{ cr.src_lo }} ; SET LR7 {{ cr.src_hi }} ;;
-    DEC LR4 1 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.spatial }} LR0 ; SET LR14 {{ cr.dst_lo }} ; SET LR15 {{ cr.dst_hi }} ; INC LR4 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.spatial }} LR0 ; SET LR14 {{ cr.dst_lo }} ; SET LR15 {{ cr.dst_hi }} ;;
     {% set prev = namespace(src=0, dst=0) %}
     {% for start in range(0, count * ow, 128) %}
     {% set end = [start + 128, count * ow] | min %}
