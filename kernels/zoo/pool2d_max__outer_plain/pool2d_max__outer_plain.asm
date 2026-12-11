@@ -1,4 +1,3 @@
-{% set pack = 2 if 32 < out0_d3 <= 64 else 1 %}
 {% set chunks = (in0_d1 + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
@@ -52,58 +51,44 @@ skip_{{ tap }}:
 {% endif %}
 {% endmacro %}
 
-{% macro gather(n, tag, ds) %}
-    SET LR11 CR0 ; SET LR14 CR0 ;; DEC LR11 1 ; {% if n >= 2 %}INC LR14 {{ n - 2 }}{% else %}DEC LR14 1{% endif %} ; LD.MULT R0 LR12 {{ cr.pooled }} ;;
+{% macro gather(n, tag) %}
+    LD.MULT R0 LR12 {{ cr.pooled }} ; SET LR11 LR13 ;;
 gather_{{ tag }}:
-    MULT.EE LR4 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; AGG.SUM.FIRST LR11 {{ cr.gather_ds }}.L ; INC LR11 1 ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.pooled }} ; BLT.S LR11 LR14 gather_{{ tag }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR13 ; INC LR13 1 ;;
+    MULT.EE LR4 CR1 0 LR8 {{ cr.full }}.L {{ q }} ; AGG.SUM.FIRST LR11 {{ cr.gather_ds }}.L ; INC LR11 1 ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.pooled }} ; BLT.S LR11 {{ cr.full_end if n == 128 else cr.gather_end }} gather_{{ tag }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full ~ '.L' if n == 128 else cr.gather_ds ~ '.H' }} {{ qo }} {{ cr.out0 }} LR1 ; INC LR1 1 ;
+{% if tag + n == out0_d3 %}
+    SET LR12 CR0 ; INC LR4 1 ;
+    {% if chunks == 1 %} BLT.S LR4 {{ cr.channel_end }} channel {% endif %}
+{% else %}
+    INC LR12 1
+{% endif %} ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-    SET LR10 CR0 ;;
+    SET LR10 CR0 ; SET LR13 CR0 ;; DEC LR13 1 ; DEC LR1 1 ;;
 {% if padding %}
     SUB LR0 LR0 {{ cr.row_step }} ; DEC LR0 {{ chunks }} ;;
 {% endif %}
 batch:
     SET LR2 CR0 ;; {% if padding %}DEC LR2 {{ padding }} ;;{% endif %}
 group:
-    SET LR3 LR0 ; SET LR9 CR0 ; SET LR13 LR1 ;; DEC LR13 1 ;;
+    SET LR3 LR0 ; SET LR9 CR0 ;;
 chunk:
     SET LR5 LR3 ; SET LR15 LR2 ; SET LR11 CR0 ;; DEC LR11 1 ;;
-    {{ pool_row('first') }}
-{% if pack == 2 %}
-    INC LR15 {{ stride }} ;;
-    {% if out0_d2 % 2 %}
-    SET LR14 CR0 ;; INC LR14 {{ y_end }} ;; BGE.S LR15 LR14 end_second ;;
-    {% endif %}
-    ADD LR5 LR3 {{ cr.row_step }} ;;
-    {% if stride == 2 %}ADD LR5 LR5 {{ cr.row_step }} ;;{% endif %}
-    {{ pool_row('second') }}
-{% endif %}
-{% if pack == 2 and out0_d2 % 2 %}end_second:{% endif %}
-    SET LR4 CR0 ;;
+    {{ pool_row('row') }}
+    SET LR4 CR0 ; SET LR12 CR0 ;;
 channel:
-    SET LR12 CR0 ;;
-{% if pack == 2 and out0_d2 % 2 %}
-    SET LR14 CR0 ;; INC LR14 {{ y_end }} ;; BLT.S LR15 LR14 pair ;;
-    {{ gather(out0_d3, 'odd', cr.odd_ds ~ '.L') }}
-    B channel_done ;;
-pair:
-{% endif %}
-{% set width = pack * out0_d3 %}
-{% for start in range(0, width, 128) %}
-    {% set n = [128, width - start] | min %}
-    {{ gather(n, start, cr.full ~ '.L' if n == 128 else cr.gather_ds ~ '.H') }}
+{% for start in range(0, out0_d3, 128) %}
+    {{ gather([128, out0_d3 - start] | min, start) }}
 {% endfor %}
-channel_done:
-    ADD LR13 LR13 {{ cr.plane_step }} ; INC LR4 1 ; INC LR9 1 ;;
-    DEC LR13 {{ (width + 127) // 128 }} ; SET LR14 CR0 ;;
-    INC LR14 {{ out0_d1 }} ;; BGE.S LR9 LR14 group_done ;;
+{% if chunks > 1 %}
+    INC LR9 1 ; BGE.S LR9 {{ cr.channel_end }} group_done ;;
     SET LR14 CR0 ;; INC LR14 128 ;; BLT.S LR4 LR14 channel ;;
     INC LR3 1 ; B chunk ;;
+{% endif %}
 group_done:
-    ADD LR0 LR0 {{ cr.group_step }} ; INC LR1 {{ (width + 127) // 128 }} ; INC LR2 {{ pack * stride }} ;;
+    ADD LR0 LR0 {{ cr.y_step }} ; INC LR2 {{ stride }} ;;
     SET LR14 CR0 ;; INC LR14 {{ y_end }} ;; BLT.S LR2 LR14 group ;;
-    ADD LR0 LR0 {{ cr.input_fix }} ; ADD LR1 LR1 {{ cr.output_fix }} ; INC LR10 1 ;;
+    ADD LR0 LR0 {{ cr.input_fix }} ; INC LR10 1 ;;
     SET LR14 CR0 ;; INC LR14 {{ in0_d0 }} ;; BLT.S LR10 LR14 batch ;;
     HALT ;;
