@@ -49,17 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 8, 256, 256], [524288, 65536, 256, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 8, 256, 256])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), module.op1_const0)
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if params.get("broadcast") == "scalar":
-        return {}
-    value = module.op0_const0
-    width = params["out0_d3"]
-    rows = value.reshape(-1, width)
-    padded = torch.nn.functional.pad(rows, (0, (-width) % 128))
-    return {"bias": padded.reshape(-1, 128)}
+    bias = (module.op0_const0 + module.op1_const0).reshape(-1, 128)
+    # Split on the row's coarsest e3m4 grid, then encode the residual
+    # with its own scale to preserve small results after cancellation.
+    exponent = torch.frexp(bias.abs().amax(-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(bias[:, :1]), exponent - 5)
+    coarse = torch.round(bias / step) * step
+    return {"bias": coarse, "residual": bias - coarse}
