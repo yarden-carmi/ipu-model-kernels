@@ -126,7 +126,7 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), module.op3_const0)
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
     r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
@@ -139,11 +139,11 @@ def fold(module, **params):
     rows = params['in0_d1']
     width = params['in0_d2']
     chunks = (params['out0_d1'] + 127) // 128
-    bias = module.op3_const0.flatten()
-    coeff = torch.zeros(chunks + width + 40, 128, dtype=bias.dtype)
-    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten() + bias[width]
-    coeff[:chunks].view(-1)[rows] = torch.logsumexp(module.op2_const0.flatten() + bias, 0)
-    coeff[chunks:chunks + width] = bias[:width, None]
+    bottom = module.op2_const0.flatten()
+    coeff = torch.zeros(chunks + width + 41, 128, dtype=bottom.dtype)
+    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
+    coeff[:chunks].view(-1)[rows] = bottom[width]
+    coeff[chunks:chunks + width, rows % 128] = bottom[:width]
     start = chunks + width
     coeff[start] = 1
     # Concave linear spline: log(s) ≈ intercept + slope*s + sum(weight*min(s,knot)).
@@ -154,4 +154,6 @@ def fold(module, **params):
         coeff[start + 2 + 2*i] = slopes[i] - slopes[i + 1]
     coeff[start + 37] = slopes[-1]
     coeff[start + 38] = -slopes[0]
+    coeff[start + 39] = 2.0 ** 100
+    coeff[start + 40] = 6
     return {'coeff': coeff}
