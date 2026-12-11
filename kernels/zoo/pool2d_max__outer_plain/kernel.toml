@@ -77,27 +77,27 @@ min = 1
 max = 4096
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 
 [derived]
 segments = "ceil(in0_d2 / 128)"
 chunks = "ceil(in0_d1 / 128)"
-row_step = "in0_d3 * chunks"
-y_step = "stride * row_step"
-x_step = "stride * chunks"
+row_step = "stride * in0_d2 * chunks"
+y_step = "k * in0_d2 * chunks - chunks"
+x_step = "in0_d2 * chunks"
 batch_input = "in0_d2 * row_step"
-full = "ds(128)"
-tail = "ds(1 + (out0_d3 - 1) % 128)"
+full = "ds(min(128, out0_d1))"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
 one = "halves(ds(1), ds(2))"
-last_y = "out0_d2 - 1"
+last_y = "padding * chunks * (in0_d2 + 1)"
 last_batch = "in0_d0"
-last_channel = "channels"
+last_channel = "out0_d2 * out0_d3 * chunks - chunks"
 input_plane = "in0_d3 * segments"
-batch_step = "batch_input"
-out_row_skip = "(out0_d1 - 1) * ceil(out0_d3 / 128)"
+batch_step = "out0_d2 * out0_d3 * chunks - 1"
+out_row_skip = "in0_d2 * in0_d3 * chunks - chunks"
 
 [abi]
 in0 = "CR2"
