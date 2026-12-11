@@ -1,0 +1,100 @@
+[kernel]
+op = "fill_bitclear_lane__binary_add_row__guarded_lastaxis_lse"
+formats = ["e2"]
+
+[params.in0_d0]
+type = "int"
+default = 1
+[params.in0_d1]
+type = "int"
+default = 512
+[params.in0_d2]
+type = "int"
+default = 512
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 512
+[params.in1_d2]
+type = "int"
+default = 512
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 513
+[params.s0_numel]
+type = "int"
+default = 262144
+[params.s1_numel]
+type = "int"
+default = 263169
+[params.s1_inner]
+type = "int"
+default = 513
+[params.s1_const]
+type = "int"
+default = 1
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s1_broadcast]
+type = "str"
+choices = ["row"]
+default = "row"
+[params.s2_rows]
+type = "int"
+default = 513
+[params.s2_width]
+type = "int"
+default = 513
+
+[derived]
+k = "ceil(in0_d1 / 128)"
+ko = "ceil(out0_d1 / 128)"
+last = "in0_d2 - 1"
+span = "in0_d2 * k"
+w = "in0_d2"
+shape_ds = "halves(ds(128), ds(out0_d1 - (ko - 1)*128))"
+log2e = "65536 + 127*256 + 57"
+gate_scale = "65536 + 227*256"
+sq_qf = "qf(0, 3, 8, 0)"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d2", "k", 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "k", 128]
+[inputs.coeff]
+shape = ["w + ko + 40", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0", "ko", 128]
+[scratch.work]
+shape = ["2*w + 4", 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+coeff = "CR5"
+lut_exp2 = "CR6"
+work = "CR7"
+qf_in0 = "CR8"
+qf_in1 = "CR9"
+qf_out0 = "CR10"
+qf_coeff = "CR11"
+shape_ds = "CR12"
+log2e = "CR14"
+gate_scale = "CR15"
+sq_qf = "CR13"
+k = "LR10"
+w = "LR11"
+ko = "LR12"
+span = "LR13"
+
+[cases.default]
