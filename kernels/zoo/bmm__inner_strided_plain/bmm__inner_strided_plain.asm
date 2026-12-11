@@ -1,59 +1,61 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR2 {{ cr.keybase }}.L ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR3 {{ cr.keybase }}.H ;;
-    SET LR14 CR0 ;;
-    INC LR14 128 ; DEC LR4 1 ;;
-pack_head:
-    SET LR8 LR2 ; SET LR9 CR0 ;;
-pack_row:
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR3 CR1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR4 ; ADD LR8 LR8 {{ cr.rowstep }} ; INC LR4 1 ; INC LR9 1 ;;
-    BLT.S LR9 {{ cr.n }} pack_row ;;
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.b }} pack_done ;;
-    ADD LR3 LR3 {{ cr.k }} ;;
-    BLT.S LR3 LR14 pack_head ;;
-    DEC LR3 128 ; INC LR2 1 ; B pack_head ;;
-pack_done:
-    SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR14 CR0 ;;
-    SET LR2 CR0 ; INC LR14 128 ; SET LR15 CR0 ;;
-    INC LR15 125 ; DEC LR4 1 ;;
-{# Ping-pong key registers: LD.MULT can forward to the multiplier in the
-   same word, so each product loads the opposite register. #}
-{% macro columns(tag) %}
-    SET LR10 CR0 ; LD.MULT R0 LR8 {{ cr.packed }} ; INC LR8 1 ;;
-    DEC LR10 1 ;;
-    BGT.S LR10 LR11 {{ tag }}_last0 ;;
-{{ tag }}_loop:
-    MULT.RC.VV LR3 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.dotds }}.L ; LD.MULT R1 LR8 {{ cr.packed }} ; INC LR10 1 ; INC LR8 1 ; BLT.S LR10 LR11 {{ tag }}_odd ;;
-    MULT.RC.VV LR3 R1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.dotds }}.L ; INC LR10 1 ; B {{ tag }}_store ;;
-{{ tag }}_odd:
-    MULT.RC.VV LR3 R1 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.dotds }}.L ; LD.MULT R0 LR8 {{ cr.packed }} ; INC LR10 1 ; INC LR8 1 ; BLT.S LR10 LR11 {{ tag }}_loop ;;
-{{ tag }}_last0:
-    MULT.RC.VV LR3 R0 0 LR0 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.dotds }}.L ; INC LR10 1 ;;
-{{ tag }}_store:
-{% endmacro %}
+{# The original row/tile traversal now broadcasts query features into the
+   output lanes, eliminating the packed-key copy and scalar dot reductions. #}
+{% macro mac(first=false) -%}
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{%- endmacro %}
+{% macro key() -%}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;
+{%- endmacro %}
+{% macro store(half) -%}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; DEC LR4 1 ;;
 head:
-    SET LR6 CR0 ; SET LR7 LR1 ;;
+    SET LR7 LR1 ; SET LR8 CR0 ;;
 row:
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; SET LR8 LR2 ; SET LR9 {{ cr.n }} ;;
-    DEC LR8 1 ;;
+    SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
 tile:
-    SET LR11 LR15 ; BLE.S LR9 LR14 last_tile ;;
-    {{ columns('full') }}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; DEC LR9 128 ; B tile ;;
-last_tile:
-    SET LR11 LR9 ;;
-    DEC LR11 3 ;;
-    {{ columns('tail') }}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; ADD LR7 LR7 {{ cr.rowstep }} ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.m }} row ;;
-    INC LR5 1 ;;
+    SET LR15 LR2 ; ADD LR9 LR3 LR10 ; ADD LR11 LR2 {{ cr.k }} ;;
+    BGT.S LR11 {{ cr.limits }}.L split_tile ;;
+    BLE.S {{ cr.k }} {{ cr.limits }}.H split_tile ; DEC LR11 3 ; {{ key() }} ;;
+    {{ mac(true) }} {{ key() }} ADD LR9 LR9 {{ cr.tiles }} ;;
+stream:
+    {{ mac() }} {{ key() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; BLT.S LR15 LR11 stream ;;
+    {{ mac() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; B store_tile ;;
+split_tile:
+    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR11 LR7 ;;
+    SET LR12 {{ cr.k }} ;;
+    {{ key() }} ;;
+    {{ mac(true) }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; B advance ;;
+generic:
+    {{ key() }} ;;
+    {{ mac() }} ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
+advance:
+    BEQ LR12 CR0 store_tile ; INC.MODP2 LR15 CR1 7 ;;
+    BNE LR15 CR0 generic ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ; B generic ;;
+store_tile:
+    INC LR10 1 ;;
+    BLT.S LR10 {{ cr.tiles }} full ;;
+    {{ store('H') }} ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ;;
+    BLT.S LR8 {{ cr.m }} row ;;
+    INC LR5 1 ; INC LR6 1 ;;
     BEQ LR5 {{ cr.b }} done ;;
-    ADD LR2 LR2 {{ cr.n }} ; ADD LR3 LR3 {{ cr.k }} ;;
-    BLT.S LR3 LR14 head ;;
-    DEC LR3 128 ; INC LR1 1 ; B head ;;
+    SUB LR3 LR9 LR10 ; ADD LR2 LR2 {{ cr.k }} ;;
+    INC LR3 1 ; SET LR11 CR0 ;;
+    INC LR11 128 ;;
+normalize:
+    BLT.S LR2 LR11 normalized ;;
+    SUB LR2 LR2 LR11 ; INC LR1 1 ; B normalize ;;
+normalized:
+    BLT.S LR6 {{ cr.out0_d1 }} head ;;
+    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
+    SET LR2 CR0 ; B head ;;
+full:
+    {{ store('L') }} B tile ;;
 done:
     HALT ;;
