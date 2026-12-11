@@ -4,7 +4,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
-{% set samples = 8 if dw and in0_d3 > 7 else 16 %}
+{% set samples = 8 if dw and in0_d3 > 7 else 16 if in0_d3 > 7 else 32 %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
@@ -31,13 +31,14 @@ dot_{{tag}}:
     {% endif %}
 {% endmacro %}
 
-{% macro tap(tag) %}
+{% macro tap(tag, advance=false) %}
     {% if dw %}
     LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ; SET LR11 LR7 ;;
     LD.MULT R0 LR11 {{cr.weights}} ;;
     {% for digit in range(3) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-        {% if not loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+        {% if not loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %}
+        {% if loop.last and advance %}; ADD LR7 LR7 {{cr.tapstep}} ; INC LR8 {{ib}} ; INC LR10 1{% endif %} ;;
     {% endfor %}
     {% else %}
     SET LR12 LR8 ; SET LR11 LR7 ;;
@@ -68,6 +69,24 @@ block:
         ; INC LR7 1{% if not loop.last %} ; LD.MULT R0 LR7 {{cr.weights}}{% elif dw %} ; ADD LR8 LR4 LR5 ; SET LR9 LR2{% endif %} ;;
     {% endfor %}
     {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
+    {% if dw and kh == 3 and kw == 3 and padding == 1 and stride == 1 %}
+    BLE.S LR2 CR0 slow_window ;;
+    BLE.S LR3 CR0 slow_window ;;
+    SET LR15 {{cr.idims}}.L ;;
+    DEC LR15 1 ;;
+    BGE.S LR2 LR15 slow_window ;;
+    SET LR15 {{cr.idims}}.H ;;
+    DEC LR15 1 ;;
+    BGE.S LR3 LR15 slow_window ;;
+    {% for y in range(3) %}
+    {% for x in range(3) %}
+    {{tap('fast_' ~ y ~ '_' ~ x, true)}}
+    {% endfor %}
+    {% if not loop.last %}ADD LR8 LR8 {{cr.rowsteps}}.L ;;{% endif %}
+    {% endfor %}
+    B window_done ;;
+slow_window:
+    {% endif %}
     {% if padding %}DEC LR9 {{padding}} ;;{% endif %}
 ky:
     SET LR10 LR3 ;;
@@ -76,9 +95,11 @@ ky:
     {% for x in range(kw) %}
     {% if x < padding %}BLT.S LR10 CR0 skip_{{x}} ;;{% endif %}
     BGE.S LR10 {{cr.idims}}.H skip_{{x}} ;;
-    {{tap(x)}}
+    {{tap(x, dw)}}
+    {% if dw %}B next_{{x}} ;;{% endif %}
 skip_{{x}}:
     ADD LR7 LR7 {{cr.tapstep}} ; INC LR8 {{ib}} ; INC LR10 1 ;;
+    {% if dw %}next_{{x}}:{% endif %}
     {% endfor %}
     B next_ky ;;
 skip_ky:
@@ -88,6 +109,7 @@ next_ky:
     SET LR15 LR2 ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% if kh > 1 %}BLE.S LR9 LR15 ky ;;{% endif %}
+    {% if dw and kh == 3 and kw == 3 and padding == 1 and stride == 1 %}window_done:{% endif %}
 
     # Average sub-bin samples of the activation table, not the preactivations.
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
