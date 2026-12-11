@@ -1,6 +1,7 @@
 [kernel]
-op = "axis1_guarded_fused_lse_new"
+op = "axis1_guarded_lse"
 formats = ["e1"]
+
 [params]
 columns = { type = "int", min = 1, default = 513 }
 reduction = { type = "int", min = 1, default = 513 }
@@ -9,35 +10,38 @@ in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
 out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
+
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-last = "ceil(in0_d2 / 128) - 1"
+chunks = "ceil(columns / 128)"
 full = "ds(128)"
-otail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
+tail = "ds(columns - (chunks - 1) * 128)"
 eighth = "constant(0, 123, 1, 1)"
+sixteenth = "constant(0, 122, 1, 1)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "chunks", 128]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
+
 [inputs.lut_exp2]
 shape = [5, 128]
-[outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
+
 [scratch.ones]
 shape = [1, 128]
-[scratch.floor]
-shape = [1, 128]
+
+[outputs.out0]
+shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-last = "CR7"
-chunks = "CR9"
-reduction = "CR10"
-eighth = "CR11"
-lut_exp2 = "CR12"
-ones = "CR13"
-floor = "CR14"
-otail = "CR8"
+tail = "CR7"
+chunks = "LR12"
+reduction = "LR13"
+eighth = "CR8"
+lut_exp2 = "CR9"
+ones = "CR10"
+sixteenth = "CR11"
+
 [cases.default]
