@@ -18,9 +18,6 @@ kind = "heads"
 format = "e2"
 scale = 0
 
-[format.in1]
-format = "e2"
-
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
