@@ -39,6 +39,10 @@ max = 65535
 default = 720
 
 [derived]
+rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
+full_limit = "in0_d2 // 128 - 1"
+item_limit = "in0_d0 * in0_d1 - 1"
+row_tail = "ds((in0_d2 - 1) % 128 + 1)"
 chunks = "ceil(in0_d2 / 128)"
 batch_stride = "in0_d1 * chunks"
 width = "in0_d2"
@@ -57,7 +61,7 @@ lanes = "128"
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / min(4, max(1, 128 // out0_d1)))", "ceil(out0_d1 * min(4, max(1, 128 // out0_d1)) / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -74,6 +78,9 @@ full_groups = "CR14"
 count = "LR1"
 tailcount = "LR13"
 channel_groups = "CR9"
-channel_tail = "CR15"
 batches = "LR10"
+rows = "LR9"
+full_limit = "LR8"
+item_limit = "LR7"
+row_tail = "CR15"
 [cases.default]
