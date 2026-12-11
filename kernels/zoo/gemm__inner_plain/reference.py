@@ -49,20 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 1536], [49152, 1536, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 384], [12288, 384, 1], 0), _v(op0, [1, 32, 384], [12288, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 2304], [2304, 1], 0), [1, 512, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 2304])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """For each output tile, store its bias then one row per K index."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    values = torch.cat((bias[:, None], weight), dim=1)
-    tiles = torch.nn.functional.pad(values, (0, 0, 0, (-n) % 128))
-    return {"w": tiles.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float()}
+    """Store each weight chunk and bias as coarse and residual planes."""
+    k, n = int(params["k"]), int(params["n"])
+    raw = module.weight.detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    def planes(rows):
+        rows = rows.double()
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    result = {"w": planes(padded.reshape(n, -1, 128))}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().reshape(n, 1).expand(-1, 128))
+    return result
