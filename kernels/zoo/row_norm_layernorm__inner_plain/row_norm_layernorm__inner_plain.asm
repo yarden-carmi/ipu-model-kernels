@@ -6,7 +6,7 @@
 {% set k = (channels + 127) // 128 %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
-{% macro inputptr() %}{{number('LR1',stage)}} ADD LR5 LR5 LR1 ;; ADD LR5 LR5 {{cr.M}} ;; ADD LR5 LR5 {{cr.M}} ;; ADD LR5 LR5 {{cr.M}} ;;{% endmacro %}
+{% macro inputptr() %}{% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
  {% for bit in range(n.bit_length()-1,-1,-1) %}
@@ -69,7 +69,7 @@
  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }}
 {% endmacro %}
 {% macro center(ds,advance) %}
- LD.MULT R0 LR5 {{ cr.tmp }} ; SET LR1 LR8 ;;
+ LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR1 LR8 ;;
  {{ scalar('ADD.FIRST',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
  {% for i in range(3) %}
  {{ scalar('SUB') }}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
@@ -130,7 +130,7 @@
  {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
  {% endfor %}
  {# Stage the input directly in its channel-major lane layout. #}
- {% if true %}
+ {% if false %}
  SET LR1 CR0 ; SET LR8 CR0 ;;
  {{number('LR8',stage)}}
  {% for i in range(3) %}ADD LR8 LR8 {{cr.M}} ;;{% endfor %}
@@ -140,7 +140,7 @@
  {{input_store(full)}}
  INC LR8 1 ; INC LR1 1 ;;
  BLT.S LR1 {{cr.M}} input_direct ;;
-  {% elif true %}
+  {% elif false %}
  {# Gather the strided logical pixels from the packed storage. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  {{number('LR8',stage)}}
@@ -274,7 +274,7 @@ sum_tail:
   ADD LR6 LR5 {{step}} ;; DEC LR6 1 ;;
   {{scalar('ADD.FIRST','CR0')}} ;;
   {% macro sum_pair(ds) %}
-  LD.MULT R0 LR5 {{cr.tmp}} ;;
+  LD.MULT R0 LR5 {{cr.in0}} ;;
   MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR0 {{ds}} ;;
   {% endmacro %}
   {% if k > 1 %}
@@ -359,13 +359,13 @@ variance_loop:
   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
   INC LR7 32 ; SET LR8 CR0 ; SET LR12 CR0 ;;
   INC LR8 27 ; INC LR12 9 ; SET LR9 LR7 ;;
-  {% if k <= 2 %}SET LR10 CR0{% else %}SET LR5 LR2{% endif %} ;;
-   {% if k > 2 %}ADD LR6 LR2 {{ step }} ;; DEC LR6 1 ;;{% endif %}
-  {% if k <= 2 %}LD.MULT R0 LR0 {{ cr.gamma }} ;;{% endif %}
- {% if k <= 2 %}
+  {% if k == 1 %}SET LR10 CR0{% else %}SET LR5 LR2{% endif %} ;;
+   {% if k > 1 %}ADD LR6 LR2 {{ step }} ;; DEC LR6 1 ;;{% endif %}
+  {% if k == 1 %}LD.MULT R0 LR0 {{ cr.gamma }} ;;{% endif %}
+ {% if k == 1 %}
  {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last,true,loop.first) }}{% endfor %}
- {% elif k <= 8 %}
- {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
+  {% elif false %}
+  {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
    {% else %}
  affine_loop:
  BEQ LR5 LR6 affine_tail ;;
@@ -404,8 +404,8 @@ affine_tail:
    BLT.S CR0 LR12 output_row ;;
    HALT ;;
    {% endif %}
-    B output_transpose ;;
-    {% if false %}
+    {# packed output follows #}
+    {% if true %}
    {# Gather each packed output row from the three residual planes. #}
    SET LR8 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
    {{number('LR14',stage)}}
@@ -470,7 +470,7 @@ affine_tail:
    BLT.S LR14 LR7 packed_batch ;;
    HALT ;;
     {% endif %}
-    {% if true %}
+    {% if false %}
    output_transpose:
    SET LR8 CR0 ;;
    {{number('LR4',stage)}}
