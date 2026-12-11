@@ -7,9 +7,12 @@ lanes = 1
 rows = [0, 2]
 [view.in0]
 kind = "whole"
-[layout.out0]
+[prefer.in0]
 lanes = 2
 rows = [0, 1]
+[layout.out0]
+lanes = 1
+rows = [0, 2]
 [format.gamma]
 format = "e2"
 [format.beta]
