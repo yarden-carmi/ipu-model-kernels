@@ -1,26 +1,24 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-    SET LR4 CR0 ; SET LR10 CR0 ;;
-    INC LR4 128 ;;
-{% for batch in range(in0_d0) %}
-{% for group in range((in0_d1 + 127) // 128) %}
-    SET LR1 LR10 ;;
-{% for chunk in range((in0_d2 + 127) // 128) %}
-    SET LR6 CR0 ;;
-col_{{ batch }}_{{ group }}_{{ chunk }}:
-    SET LR2 LR8 ; SET LR3 {{ cr.minus_one }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
-gather_{{ batch }}_{{ group }}_{{ chunk }}:
-    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; INC LR3 1 ; INC LR2 {{ (in0_d2 + 127) // 128 }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S LR3 {{ cr.gather_limit }} gather_{{ batch }}_{{ group }}_{{ chunk }} ;;
-    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; LD.MULT R1 LR1 {{ cr.operand }} ; INC LR3 1 ; SET LR7 LR1 ;;
-    MULT.VE LR4 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR1 {{ (in0_d1 + 127) // 128 }} ; INC LR6 1 ; BLT.S LR6 {{ cr.limit }} col_{{ batch }}_{{ group }}_{{ chunk }} ;;
-    INC LR8 1 ;;
-{% endfor %}
-    INC LR8 {{ 128 * ((in0_d2 + 127) // 128) - ((in0_d2 + 127) // 128) }} ;;
-    INC LR10 1 ;;
-{% endfor %}
-{% if batch + 1 < in0_d0 %}
-{% for j in range((in0_d2 - 1) * ((in0_d1 + 127) // 128)) %}
-    INC LR10 1 ;;
-{% endfor %}
+{% macro fast(mask, prefetch) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} fast_loop{% endif %} ;;
+{% endmacro %}
+{% if out0_d2 <= 128 or out0_d2 % 128 == 0 %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) > 1 %}
+fast_loop:
+    {{ fast(cr.tail ~ '.L', true) }}
 {% endif %}
-{% endfor %}
+    {{ fast(cr.tail ~ '.L', false) }}
+{% else %}
+group:
+    SET LR5 CR0 ;;
+full_loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ fast('CR15.L', false) }}
+    INC LR1 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.full_blocks }} full_loop ;;
+tail_row:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {{ fast(cr.tail ~ '.L', false) }}
+    INC LR1 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.rows }} group ;;
+{% endif %}
     HALT ;;
