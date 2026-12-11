@@ -25,10 +25,6 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR10 CR0 ;;
-    {{ init('LR12', width) }}
-    {{ init('LR13', (rows - 1) % 128 + 1) }}
-    {{ init('LR14', (out0_d1 + 127) // 128) }}
-    {{ init('LR15', out0_d0) }}
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
     INC LR0 1 ;;
