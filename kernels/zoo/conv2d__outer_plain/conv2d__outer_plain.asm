@@ -28,7 +28,7 @@ small_x:
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% for y in range(3) %}
  SET LR9 LR14 ; LD.MULT R0 LR14 {{ cr.in0 }} ;;
- {% for x in range(3) %}{{ small_tap(y != 0, x < 2) }}{% endfor %}
+ {% for x in range(3) %}{{ small_tap(y == 2, x < 2) }}{% endfor %}
  {% if y < 2 %}ADD LR14 LR14 {{ cr.input_hw }}.H ;;{% endif %}
  {% endfor %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR1 1 ; INC LR2 1 ;;
