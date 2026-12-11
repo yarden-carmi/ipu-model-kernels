@@ -44,11 +44,11 @@ phase_{{ tag }}:
 {% endif %}
 ci_{{tag}}:
 {% if ((cin == 64 and cout == 64 and in0_d3 == 162) or (cin == 32 and cout == 32 and in0_d3 == 322)) and kh == 3 and kw == 3 and padding == 0 %}
-{% set nc = 4 if cin == 32 else 2 %}
+{% set nc = 16 if cin == 32 else 4 %}
 {% for c in range(nc) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
     {% for ky in range(first, end) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 {{ 1 if c == nc - 1 else 2 }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} {% if c != nc - 1 and loop.last %}; INC LR12 1{% endif %} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 {{ 2 if c < nc - 1 else 1 }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} {% if c < nc - 1 and loop.last %}; INC LR12 1{% endif %} ;;
     {% if c == nc - 1 %}
     MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L ci_{{tag}}{% endif %} ;;
     {% endif %}
