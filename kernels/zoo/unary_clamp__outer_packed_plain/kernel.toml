@@ -1,0 +1,98 @@
+[kernel]
+op = "unary_clamp"
+formats = ["e1"]
+
+[params.fn]
+type = "str"
+choices = ["clamp"]
+default = "clamp"
+[params.numel]
+type = "int"
+min = 1
+default = 784
+[params.lo]
+type = "float"
+min = -6
+max = 1
+default = 1e-12
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 1
+[params.in0_d2]
+type = "int"
+min = 1
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 1
+[params.out0_d2]
+type = "int"
+min = 1
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
+[derived]
+rows = "in0_d0 * in0_d1 * ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(in0_d2 * max(1, 128 // in0_d2) / 128)"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+active = "ds(min(in0_d2 * max(1, 128 // in0_d2), 128))"
+full = "ds(128)"
+slot = "128"
+minus_one = "-1"
+floor_scalar = "1048576 + 65536 + 87 * 256 + 6"
+scale_up = "constant(0, 133, 1, 1)"
+neg_scale_down = "constant(128, 121, 1, 1)"
+upper_scalar = "constant(128, 127, 1, 1)"
+six = "constant(32, 129, 1, 1)"
+neg_six = "constant(160, 129, 1, 1)"
+sixth = "constant(21, 124, 1, 1)"
+lower = "constant(0, 133, 1, 1)"
+active_full = "halves(active, full)"
+scale_down = "constant(0, 121, 1, 1)"
+
+[inputs.in0]
+shape = ["rows", 128]
+range = [-1.0, 1.0]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.work]
+shape = [1, 128]
+[scratch.work2]
+shape = [1, 128]
+[outputs.out0]
+shape = ["rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+active_full = "CR7"
+penultimate = "CR12"
+work = "CR10"
+scale_down = "CR11"
+scale_up = "CR13"
+minus_one = "LR3"
+lower = "CR8"
+floor_scalar = "CR9"
+lut_exp2 = "CR14"
+work2 = "CR15"
+slot = "LR5"
+
+[cases.default]
