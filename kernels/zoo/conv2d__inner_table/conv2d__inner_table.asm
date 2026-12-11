@@ -6,7 +6,10 @@
 {% set tile = stride == 2 and padding == 0 and pitch == 3 and 64 < ow <= 128 and kw <= 3 and 2 * ow <= in0_d3 %}
 {% set wide = tile or (stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4) %}
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
-{% set pipe = spatial and kh == 3 and kw == 3 and cin // groups == 3 and (tile or (padding == 1 and (out0_d2 - 1) * stride + 1 < in0_d2)) %}
+{% set short = spatial and act_out0 == 'hardswish' %}
+{% set sweep = 2 if short else 8 %}
+{% set small_dw = compact and cin == groups == cout and ow <= 8 and cout > 120 %}
+{% set pipe = spatial and padding == 1 and kh == 3 and kw == 3 and cin // groups == 3 and (out0_d2 - 1) * stride + 1 < in0_d2 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
@@ -157,8 +160,7 @@ skip_{{tag}}:
 {% macro activate(spatial_loop=false) %}
     {% set oq = cr.qf_out0 ~ '.L' %}
     {% if pipe %}
-    SET LR15 LR14 ; SET LR13 CR1 ; SET LR10 CR0 ;;
-    MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    MULT.EE LR14 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; SET LR10 CR0 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     INC LR13 1 ; MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% else %}
     SET LR15 CR0 ; SET LR13 CR1 ; SET LR10 CR0 ;;
@@ -166,18 +168,20 @@ skip_{{tag}}:
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endif %}
-    {% for outer in range(2 if compact and cout > 120 else 1) %}
-    {% for i in range(7 if spatial else 32 if compact and cout > 120 and outer == 0 else 31) %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last and (not compact or cout <= 120 or outer == 1) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% set samples = sweep if spatial else 16 if small_dw else 32 %}
+    {% for block in range(2 if compact and cout > 120 and not small_dw else 1) %}
+    {% for i in range(samples - 1 if block == 0 else samples) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last and (not compact or cout <= 120 or small_dw or block == 1) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
     {% endfor %}
     SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    {% for outer in range(2 if compact and cout > 120 else 1) %}
-    {% for i in range(8 if spatial else 32) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first and outer == 0 else ''}}
-    {%- if not loop.last or (compact and cout > 120 and outer == 0) %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
+    {% for block in range(2 if compact and cout > 120 and not small_dw else 1) %}
+    {% for i in range(samples) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first and block == 0 else ''}}
+     {%- if not loop.last or (compact and cout > 120 and not small_dw and block == 0) %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
     {%- if spatial_loop and loop.revindex == 2 %} ; INC LR5 2{% endif %}
-    {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1
+     {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1
+     {%- if pipe %} ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}}{% endif %}
     {%- if spatial_loop %} ; BLT.S LR5 {{cr.limits}}.L row{% else %} ; INC LR5 2{% endif %}
     {%- endif %} ;;
     {% endfor %}
@@ -190,12 +194,12 @@ skip_{{tag}}:
 {% macro pipelined_rows(chunk, ci, top) %}
     {% for y in range(1 if top else 0, 3) %}
     {% if loop.first %}
-    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR11 1 {% if ci %}; SET LR10 LR8 ; DEC LR9 {{6 if top else 9}}{% endif %} ;;
-    {% if chunk or tile %}LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ; INC LR10 1 ;;{% endif %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR11 1 {% if ci %}; SET LR10 LR8 ; DEC LR9 {{6 if top else 9}}{% else %}; {{'INC LR9 2 ; INC LR13 3' if top else 'DEC LR9 1'}}{% endif %} ;;
+    {% if chunk %}LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ; INC LR10 1 ;;{% endif %}
     {% endif %}
     {% for x in range(3) %}
-    {% set shift = ['LR0', 'LR15', 'LR12'][x] if tile else ['LR12', 'LR14' if chunk else 'LR0', 'LR15'][x] %}
-    {% set mask = 'LR6' if not tile and not chunk and x == 0 else 'LR0' %}
+    {% set shift = ['LR12', 'LR14' if chunk else 'LR0', 'LR15'][x] %}
+    {% set mask = 'LR6' if not chunk and x == 0 else 'LR0' %}
     {% for d in range(2) %}
     MULT.RC.VE {{shift}} {{'LR9' if d else 'LR13'}} 0 {{mask}} {{ds}} {{q}} ; ACC.ADD
     {%- if y == 2 and x == 2 and ci < 2 %}
@@ -207,7 +211,7 @@ skip_{{tag}}:
      {%- if ci == 2 and y == 2 and x == 1 and not d %} ; SET LR10 CR0{% endif %}
      {%- if ci == 2 and y == 2 and x == 2 and not d %} ; INC LR10 {{32 + 2 * chunk}}{% endif %}
     {%- if y < 2 and x == 2 %}
-    {%- if chunk or tile or d %} ; INC LR10 {{(1 if d else 2) if tile else 1 if chunk else 2}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR14' if (chunk or tile) and d else 'LR0'}}{% endif %}
+    {%- if chunk or d %} ; INC LR10 {{1 if chunk else 2}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR14' if chunk and d else 'LR0'}}{% endif %}
     {%- endif %}
     ;;
     {% endfor %}
@@ -218,9 +222,7 @@ skip_{{tag}}:
 {% macro spatial_half(chunk, top=false) %}
     {# Keep the two adjacent XMEM rows at cyclic offsets 0 and 128. #}
     {% if not pipe %}SET LR14 CR0 ;; INC LR14 128 ;;{% endif %}
-    {% if pipe %}
-    SET LR7 LR5 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
-    {% else %}
+    {% if not pipe %}
     SET LR8 LR3 ; SET LR11 LR2 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
     {% endif %}
     {# On the pipelined path, prepare the source address and shifts in the
@@ -228,14 +230,13 @@ skip_{{tag}}:
     {% for d in range(3) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
     {%- if pipe %}
-    {%- if d == 0 %} {% if not top and not tile %}; DEC LR7 1 {% endif %}; SET LR12 {{'LR14' if chunk and not tile else 'CR0'}}
-    {%- elif d == 1 %} ; ADD LR8 LR7 LR7 ; SET LR15 {{'LR14' if chunk else 'CR0'}}
-    {%- else %} ; {{'INC LR12 2' if tile else 'DEC LR12 1'}} ; INC LR15 1{% endif %}
+    {%- if d == 0 %} ; SET LR7 LR5 ; SET LR12 {{'LR14' if chunk else 'CR0'}}
+    {%- elif d == 1 %} {% if not top %}; DEC LR7 1{% endif %} ; SET LR15 {{'LR14' if chunk else 'CR0'}}
+    {%- else %} ; ADD LR8 LR7 LR7 ; DEC LR12 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
     {%- endif %} ;;
     {% endfor %}
     {% if pipe %}
-    SET LR11 LR13 ; ADD LR8 LR8 LR3 {% if tile %}; ADD LR8 LR8 LR7{% else %}; SET LR6 CR1{% endif %} ;;
-    {% if tile and chunk %}INC LR8 1 ;;{% endif %}
+    ADD LR10 LR8 LR3 ; ADD LR8 LR8 LR3 ; INC LR15 1 ;;
     {% else %}
     SET LR11 LR13 ;;
     {% endif %}
@@ -245,8 +246,7 @@ sp_ci_{{chunk}}:
     {% endif %}
     {% if pipe %}
     {% if loop.first %}
-    LD.MULT R0 LR11 {{cr.weights}} ; SET LR13 CR0 ; SET LR10 LR8 ; SET LR9 LR14 ;;
-    LD.MULT R1 LR11 {{cr.weights}} ; INC LR11 1 ; {{'INC LR9 2 ; INC LR13 3' if top else 'DEC LR9 1'}} ;;
+    ADD LR11 LR13 CR1 ; SET LR13 CR0 ; SET LR9 LR14 ; LD.MULT R1 LR11 {{cr.weights}} ;;
     {% endif %}
     {{pipelined_rows(chunk, ci, top)}}
     {% else %}
@@ -296,14 +296,13 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
     INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
     {% endif %}
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 {% if chunk %}; SET LR12 CR1{% endif %} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 {% if chunk %}; SET LR12 CR1{% elif pipe %}; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}}{% endif %} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
 {% endmacro %}
 
 {% macro spatial_join(first) %}
-    SET LR10 CR0 {% if first == 33 %}; INC LR12 1{% endif %} ;;
-    INC LR10 {{first}} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    DEC LR10 {{2 if first == 33 else 4}} {% if first == 33 %}; INC LR12 1{% endif %} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR0 ; INC LR10 2 ; LD.MULT R0 LR10 {{cr.samples}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR12 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR12 {% if first == 32 %}; INC LR10 2 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0{% endif %} ;;
 {% endmacro %}
 
 {% macro bias() %}
@@ -334,14 +333,15 @@ compact_ci:
     DEC LR14 {{padding + 1}} ;;
     {% for x in range(kw) %}
     MULT.RC.VE LR14 LR13 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; INC LR14 1 ;;
-    MULT.RC.VE LR14 LR12 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR12 1 {% if loop.last and y + 1 < kh %}; INC LR9 1{% endif %} ;;
+    MULT.RC.VE LR14 LR12 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR12 1 ;;
     {% endfor %}
     {% if lower or upper %}
     B compact_next_{{y}} ;;
 compact_skip_{{y}}:
-    INC LR13 {{kw}} ; INC LR12 {{kw}} {% if y + 1 < kh %}; INC LR9 1{% endif %} ;;
+    INC LR13 {{kw}} ; INC LR12 {{kw}} ;;
 compact_next_{{y}}:
     {% endif %}
+    {% if not loop.last %}INC LR9 1 ;;{% endif %}
     {% endfor %}
     ADD LR8 LR8 {{cr.plane}} ; BGE.S LR8 LR7 compact_finish ;;
     BLT.S LR13 {{cr.widths}}.H compact_ci ;;
@@ -384,8 +384,7 @@ stored_{{tag}}:
     {{spatial_join(33)}}
     INC LR10 1 ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{q}} {{cr.samples}} LR10 ;;
     {{spatial_join(32)}}
-    INC LR10 2 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; SET LR15 CR1 ; SET LR13 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ;;
     {{activate(not top)}}
 {% endmacro %}
 
@@ -400,11 +399,12 @@ stored_{{tag}}:
     {% if compact %}SET LR15 {{cr.widths}}.L ; LD.MASK LR15 CR0 ;;{% endif %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
     {% if pipe %}
-    SET LR14 CR0 ;; INC LR14 128 ;;
+    SET LR14 CR0 ; SET LR6 CR1 ;; INC LR14 128 ;;
     {% endif %}
 group:
     {% if not narrow %}SET LR7 CR0 ;{% endif %} SET LR5 CR0 ;;
-    {% if pipe and not tile %}
+    {% if pipe %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
     {# Peel the padded top row so the interior stencil needs no tap guards. #}
     {{spatial_row(true)}}
     {% if out0_d2 == 1 %}B channel_done ;;{% endif %}
