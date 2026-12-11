@@ -1,12 +1,12 @@
 {# Each A row supplies 128 successive K scalars. Stream B vectors into
    the cyclic register, loading a second row only for a straddling tile. #}
-    SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR15 CR0 ; SET LR0 CR0 ;;
     INC LR15 128 ; SET LR13 CR0 ; SET LR14 CR0 ;;
     MULT.VE LR0 CR0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.results }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.results }} ;;
-    BNE {{ cr.group_rows }}.H CR0 contiguous_group ;;
+    BGE.S {{ cr.group_rows }}.H LR15 contiguous_group ;;
 group:
-    SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
+    SET LR2 LR1 ; SET LR3 {{ cr.group_rows }}.H ; SET LR4 {{ cr.mh }}.H ;;
 head:
     SET LR5 {{ cr.mh }}.L ;;
     BNE {{ cr.k_config }}.H CR0 aligned_head ;;
@@ -101,7 +101,7 @@ next_group:
 {# The heads view may cover a contiguous prefix of a wider stored tensor.
    Walk its flattened head matrices, rather than interleaving heads. #}
 contiguous_group:
-    SET LR12 CR1 ;;
+    SET LR12 LR15 ;;
     INC LR12 1 ;;
     BEQ {{ cr.group_rows }}.H LR12 pair_group ;;
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
