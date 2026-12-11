@@ -42,14 +42,14 @@ gather_rows_{{ i }}:
 {{ gather_lane() }} ; ADDBI LRD2 1 ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }}{% if n > 3 %} ; DEC LR6 1 ; BNE LR6 CR0 gather_rows_{{ i }}{% endif %} ;;
 {% endif %}
 {% endif %}
-{{ gather_lane() }}{% if n > 1 %} ; ADDBI LRD2 1{% endif %} ; INC LR13 {{ in0_d1 // 128 }} ;;
-SET LR5 CR0 ;; INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
+{{ gather_lane() }}{% if n > 1 %} ; ADDBI LRD2 1{% endif %} ; INC LR13 {{ in0_d1 // 128 }} ; SET LR5 CR0 ;;
+INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
 {% endfor %}
 SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
 {% endif %}
-SET LR5 LR2 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
+SET LR5 {% if in0_d1 == 1 or in0_d1 % 128 == 0 %}CR0{% else %}LR2{% endif %} ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
 {% for i in range(k) %}
-{% if in0_d1 == 1 or in0_d1 % 128 == 0 %}SET LR5 CR0 ;; INC LR5 {{ 8 + i }} ;{% endif %} LD.MULT.CYCLIC LR5 {{ cr.tmp if in0_d1 == 1 or in0_d1 % 128 == 0 else cr.input_view }} LR3 ;;
+{% if (in0_d1 == 1 or in0_d1 % 128 == 0) and loop.first %}INC LR5 8 ;{% endif %} LD.MULT.CYCLIC LR5 {{ cr.tmp if in0_d1 == 1 or in0_d1 % 128 == 0 else cr.input_view }} LR3 ;;
 MULT.RC.VS LR3 0 LR0 {{ tail if loop.last else full }} {{ gq if in0_d1 == 1 or in0_d1 % 128 == 0 else iq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ tail if loop.last else full }}{% if not loop.last %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
 ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.scale }} LR0 ;;
@@ -76,7 +76,7 @@ LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9 ; SET LR5 LR2 ; SET LR7 CR0 ;;
 {% for i in range(k) %}
-{% if in0_d1 == 1 or in0_d1 % 128 == 0 %}SET LR8 CR0 ;; INC LR8 {{ 8 + i }} ; LD.MULT R0 LR8 {{ cr.tmp }}{% else %}LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+{% if in0_d1 == 1 or in0_d1 % 128 == 0 %}INC LR8 {{ 3 if loop.first else 9 - k }}{% if not loop.first %} ; INC LR5 1{% endif %} ; LD.MULT R0 LR8 {{ cr.tmp }}{% else %}{% if not loop.first %}INC LR5 1 ; {% endif %}LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
 MULT.VE LR0 {{ 'CR1' if in0_d1 == 1 or in0_d1 % 128 == 0 else cr.input_scale }} 0 LR0 {{ full }} {{ gq if in0_d1 == 1 or in0_d1 % 128 == 0 else iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
 LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
@@ -90,11 +90,10 @@ LD.MULT R0 LR7 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; SET LR8 LR7 ;;
 INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-INC LR5 1 ;;
 {% endfor %}
-SET LR2 LR5 ;;
+INC LR5 1 ;; SET LR2 LR5{% if in0_d1 > 1 and in0_d1 % 128 == 0 %} ; SET LR8 CR0{% endif %} ;;
 {% if in0_d1 > 1 and in0_d1 % 128 == 0 %}
-INC LR11 1 ; SET LR8 CR0 ;; INC LR8 128 ;; BLT.S LR11 LR8 no_row_carry ;;
+INC LR11 1 ; INC LR8 128 ;; BLT.S LR11 LR8 no_row_carry ;;
 SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
