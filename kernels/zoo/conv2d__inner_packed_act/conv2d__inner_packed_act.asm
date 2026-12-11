@@ -9,6 +9,17 @@
     {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
 {% endfor %}
 {% endmacro %}
+{% macro rewind_output(tag, value) %}
+{% if value > 8160 %}
+    SET LR15 CR0 ;;
+    {{ offset('LR15', value // 255) }}
+rewind_{{tag}}:
+    DEC LR1 255 ; DEC LR15 1 ; BLT.S CR0 LR15 rewind_{{tag}} ;;
+    {{ offset('LR1', -(value % 255)) }}
+{% else %}
+    {{ offset('LR1', -value) }}
+{% endif %}
+{% endmacro %}
 {% set dot = false %}
 {% set dw = groups == cin and groups == cout %}
 {% set vec = false %}
@@ -17,7 +28,7 @@
 {# Weight rows pair two channels in their low and high halves. Preserve
    tap-major accumulation order while sharing each coefficient load. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR13 CR0 ; SET LR14 CR0 ; DEC LR1 1 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ;;
     INC LR13 128 ; INC LR14 128 ;;
     INC LR14 128 ;;
     SET LR6 LR0 ; SET LR7 LR13 ; SET LR12 LR14 ;;
@@ -73,8 +84,10 @@ pair_skip_y:
 pair_next_y:
 {% endif %}
     INC LR4 2 ; INC LR11 1 ; BLT.S LR11 {{ cr.v11 }}.H pair_ky ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {{ offset('LR1', out0_d2) }}
     INC LR10 1 ; BLT.S LR10 {{ cr.v10 }}.H pair_x ;;
+    {{ rewind_output('pair', out0_d2 * out0_d3 - 1) }}
     INC LR2 2 ; BLT.S LR2 {{ cr.v9 }}.H pair_y ;;
     HALT ;;
 {% elif spatial %}
@@ -478,7 +491,7 @@ reuse_skip_{{tag}}_{{ky}}:
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
-    DEC LR10 1 ; DEC LR12 1 ; DEC LR1 1 ;;
+    DEC LR10 1 ; DEC LR12 1 ;;
 {% if stride == 2 %}    DEC LR10 1 ;;{% endif %}
 reuse_y:
 {% if packed %}
@@ -583,9 +596,12 @@ reuse_left_{{b}}:
     {{ row_taps(b ~ '_single', 'CR0', 'CR0') }}
 {% endif %}
 reuse_store_{{b}}:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
 {% endfor %}
+    {{ offset('LR1', (out0_d2 - 1) * ob) }}
     INC LR7 {{ stride }} ; BLT.S LR7 LR10 reuse_x ;;
+    {{ rewind_output('reuse', (out0_d2 * out0_d3 - 1) * ob) }}
     INC LR2 {{ stride }} ;;
     BLT.S LR2 LR12 reuse_y ;;
     HALT ;;
@@ -663,9 +679,11 @@ tap_end_{{b}}_{{kx}}:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endfor %}
+    {{ offset('LR1', (out0_d2 - 1) * ob) }}
     INC LR10 1 ; {{ offset('LR3', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
     BLT.S LR10 LR15 out_x ;;
+    {{ rewind_output('generic', (out0_d2 * out0_d3 - 1) * ob) }}
     {{ offset('LR12', stride * chunks) }}
     {{ offset('LR2', stride) }}
     SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}

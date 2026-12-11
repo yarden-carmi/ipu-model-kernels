@@ -132,7 +132,7 @@ range = [-1, 1]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d3", "out0_d2", "ob", 128]
 [scratch.staged]
 shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 1), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
 
