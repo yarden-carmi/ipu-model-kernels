@@ -62,32 +62,27 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack bias and weight planes in the order the output tile streams them."""
-    k, n = params['s0_k'], params['s0_n']
-    weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
-    data = torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1),
-                                  (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    exp = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 12)
-              for shift in (6, 0)]
-    packed = torch.stack(planes, dim=1).reshape(-1, 128)
+    k, n = params["s0_k"], params["s0_n"]
 
-    def split(tensor):
-        residual = torch.nn.functional.pad(tensor.detach().flatten(),
-                                           (0, (-tensor.numel()) % 128)).reshape(-1, 128)
-        parts = []
-        for _ in range(2):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = torch.exp2(torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat((*parts, residual))
+    def split(rows, bits=4, count=3):
+        exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        total = bits * count
+        digits = torch.ldexp(rows.abs(), total - exponent).round().long().clamp(max=(1 << total) - 1)
+        return torch.stack([
+            torch.ldexp(((digits >> shift) & ((1 << bits) - 1)) * rows.sign(), exponent + shift - total)
+            for shift in range(total - bits, -1, -bits)
+        ], dim=-2)
 
-    return {'w': torch.nn.functional.pad(packed, (0, 0, 0, 1)),
-            'gamma': split(module.op2_weight), 'beta': split(module.op2_bias),
-            'scale': split(torch.full((128,), 1.0 / params['s2_channels'])),
-            'epsilon': torch.full((128,), params['s2_eps'])}
+    def padded(vector):
+        return torch.nn.functional.pad(vector.reshape(n), (0, (-n) % 128)).reshape(-1, 128)
+
+    weight = module.op0_weight.reshape(n, k)
+    bias = module.op0_bias.reshape(n) if params["s0_bias"] else weight.new_zeros(n)
+    linear = torch.cat([bias[:, None], weight], dim=1)
+    linear = torch.nn.functional.pad(linear, (0, 0, 0, (-n) % 128))
+    linear = linear.reshape(-1, 128, k + 1).transpose(1, 2)
+    affine = torch.cat([split(padded(module.op2_weight)), split(padded(module.op2_bias))], dim=1)
+    average = split(torch.full((1, 128), 1 / params["s2_channels"]))[0]
+    return {"w": torch.nn.functional.pad(split(linear, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
+            "affine": affine.reshape(-1, 128),
+            "stats": torch.cat([average, torch.full((1, 128), params["s2_eps"])])}

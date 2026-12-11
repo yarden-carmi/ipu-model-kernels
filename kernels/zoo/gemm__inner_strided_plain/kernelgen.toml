@@ -18,11 +18,7 @@ rows = [0, 1]
 
 [format.w]
 format = "e2"
-[format.gamma]
+[format.affine]
 format = "e3"
-[format.beta]
-format = "e3"
-[format.scale]
-format = "e3"
-[format.epsilon]
+[format.stats]
 format = "e3"
