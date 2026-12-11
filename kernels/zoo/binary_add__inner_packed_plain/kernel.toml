@@ -67,12 +67,17 @@ max = 65536
 default = 64
 
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
+inrows = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
 last_row = "rows - 1"
-tail = "ds(min(128, 2 * in0_d3))"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+one = "ds(1)"
+width = "in0_d3"
+height = "in0_d2"
+plane = "ceil(4 * in0_d3 / 128)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["inrows", 128]
 range = [-2, 2]
 [inputs.operand]
 shape = ["rows", 128]
@@ -90,5 +95,9 @@ qf_out0 = "CR7"
 rows = "CR8"
 last_row = "CR9"
 tail = "CR10"
+one = "CR11"
+width = "CR12"
+height = "CR13"
+plane = "CR14"
 
 [cases.default]
