@@ -6,8 +6,8 @@ channel:
     SET LR3 LR12 ; SET LR6 CR0 ; SET LR7 CR0 ;;
     SET LR8 CR0 ;;
 pixel:
-    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDB LRD4 LR11 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.row_step }} ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; INC LR8 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDB LRD4 LR11 ; ADD LR3 LR3 {{ cr.row_step }} ;;
     ADDBI LRD6 1 ; BEQ LR8 {{ cr.height }} final_store ;;
     BNE LR6 {{ cr.replicated128 }} pixel ;;
     INC LR2 1 ;;
