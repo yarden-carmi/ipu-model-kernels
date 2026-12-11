@@ -1,11 +1,21 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
-{% set paired = act_out0 == 'silu' and n <= 64 and in0_d0 == 1 and out0_d3 == 128 and k % 2 == 0 and k <= 32 %}
-{% set samples = 16 if paired else 32 %}
+{% set paired = false %}
+{% set packed = in0_d3 <= 128 and in0_d3 % 64 == 0 %}
+{% set group_rows = 4 * ((9 * in0_d3 + 511) // 512) %}
+{% set chunks = (in0_d3 + 127) // 128 %}
+{% set samples = 16 if out0_d3 >= 128 and k >= 32 else 32 %}
 {% set parts = 2 if act_out0 == 'silu' and out0_d3 >= 64 else 3 %}
 {% macro mac(op, extra='') %}
-    MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; {{ op }} {{ extra }} ;;
+    MULT.RC.VE {{ 'LR11' if packed else 'LR0' }} LR8 0 LR0 {{ ds }} {{ iq }} ; {{ op }} {{ extra }} ;;
+{% endmacro %}
+{% macro number(reg, value) %}
+    SET {{ reg }} CR0 ;;
+    {% for bit in range(29, -1, -1) if value >= 2 ** bit %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+    {% if value // (2 ** bit) % 2 %}INC {{ reg }} 1 ;;{% endif %}
+    {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     DEC LR0 1 ; SET LR8 CR0 ; SET LR9 CR0 ;;
@@ -32,7 +42,8 @@ channel:
     INC LR7 64 ; INC LR11 128 ; INC LR15 192 ;;
 {% endif %}
 batch:
-    SET LR2 CR0 {% if not paired %}; SET LR11 LR13 {% endif %} ;;
+    SET LR2 CR0 ;;
+    {% if not packed and chunks > 1 %}{{ number('LR11', chunks) }}{% endif %}
 tile:
 {% if paired %}
     {# Each weight row holds the same component for two adjacent taps. #}
@@ -52,7 +63,29 @@ tile:
 {% endfor %}
 {% else %}
     {# Consume each bias component while loading the next; load the first input on the last component. #}
-    LD.MULT R0 LR5 {{ cr.b }} ; ADD LR4 LR2 LR15 ; SET LR7 {{ cr.k }} ;;
+{% if packed %}
+    SET LR4 LR15 ; SET LR1 LR2 ; SET LR7 CR0 ;;
+    INC LR1 1 ; INC LR7 10 ;;
+packed_group:
+    BLT.S LR1 LR7 packed_slot ;;
+    DEC LR1 9 ; INC LR4 {{ group_rows }} ; B packed_group ;;
+packed_slot:
+    SET LR11 CR0 ;;
+    {% for i in range(8) %}
+    BEQ LR1 CR1 packed_ready ;;
+    DEC LR1 1 {% if ((i+1)*in0_d3)//128 != (i*in0_d3)//128 %}; INC LR4 1{% endif %} ;;
+    {% if ((i+1)*in0_d3)//128 != (i*in0_d3)//128 %}
+    SET LR11 CR0 ;;
+    {% if ((i+1)*in0_d3)%128 %}INC LR11 {{ ((i+1)*in0_d3)%128 }} ;;{% endif %}
+    {% else %}
+    INC LR11 {{ in0_d3 }} ;;
+    {% endif %}
+    {% endfor %}
+packed_ready:
+{% else %}
+    ADD LR4 LR2 LR15 ;;
+{% endif %}
+    LD.MULT R0 LR5 {{ cr.b }} ; SET LR7 {{ cr.k }} ;;
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; DEC LR7 1 ;;
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ;;
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
@@ -62,7 +95,7 @@ tile:
     {{ ld_weight() }} ; INC LR6 1 ;;
 {% if k > 1 %}
 tap:
-    {{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1 ; ADD LR4 LR4 ' ~ cr.pitch) }}
+    {{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1 ; ADD LR4 LR4 ' ~ cr.plane_stride) }}
     {% if parts == 3 %}{{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1') }}{% endif %}
     {{ mac('ACC.ADD', '; DEC LR7 1 ; ' ~ ld_weight() ~ ' ; INC LR6 1') }}
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; BLT.S CR0 LR7 tap ;;
@@ -71,12 +104,6 @@ tap:
     {% if parts == 3 %}{{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1') }}{% endif %}
     {{ mac('ACC.ADD') }}
     INC LR2 1 ;;
-{% endif %}
-{% if in0_d0 > 1 %}
-    {# At the end of a plane, the final tap points to the end of this batch. #}
-    BNE LR2 {{ cr.pitch }} activate ;;
-    ADD LR15 LR4 CR1 ;;
-activate:
 {% endif %}
 {% if act_out0 == 'hardswish' %}
     SET LR1 LR10 ;; INC LR1 1 ;;
@@ -206,7 +233,7 @@ silu_sum:
     DEC LR11 1 ; B advance ;;
 tail_chunk:
     {{ store(fn, cr.tail ~ '.L') }}
-    SET LR11 LR13 ;;
+    {{ number('LR11', chunks) }}
 advance:
 {% elif not paired %}
     {{ store(fn, ds) }}
@@ -214,15 +241,21 @@ advance:
 {% if paired %}
     INC LR3 1 ; SET LR6 LR12 ; DEC LR5 2 ; BLT.S LR2 {{ cr.pitch }} tile ;;
 {% else %}
-    INC LR3 1 ; BEQ LR2 {{ cr.pitch }} batch_end ;;
+    INC LR3 1 ; BEQ LR2 LR13 batch_end ;;
     SET LR6 LR12 ; DEC LR5 2 ; B tile ;;
 {% endif %}
 {% if in0_d0 > 1 %}
 batch_end:
-    BEQ LR15 {{ cr.input_rows }} channel_end ;;
-    SET LR6 LR12 ; DEC LR5 2 ; B batch ;;
+    ADD LR15 LR15 LR14 ;;
+    {{ number('LR1', in0_d0 * in0_d1 * (group_rows * ((in0_d2 + 8)//9) if packed else in0_d2 * chunks)) }}
+    BEQ LR15 LR1 channel_end ;;
+    {{ number('LR1', (n - 1) * in0_d2 * chunks) }}
+    ADD LR3 LR3 LR1 ; SET LR6 LR12 ; DEC LR5 2 ; B batch ;;
+channel_end:
+    {{ number('LR1', (in0_d0 - 1) * n * in0_d2 * chunks) }}
+    SUB LR3 LR3 LR1 ;;
 {% endif %}
-{{ 'channel_end' if in0_d0 > 1 else 'batch_end' }}:
+{% if in0_d0 == 1 %}batch_end:{% endif %}
     INC LR9 1 ; INC.MODP2 LR8 CR1 7 ;;
     BEQ LR9 {{ cr.n }} done ;;
     BNE LR8 CR0 same_weights ;;
