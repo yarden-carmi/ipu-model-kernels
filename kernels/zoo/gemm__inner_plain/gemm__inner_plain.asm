@@ -193,16 +193,18 @@ copy_out1:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     INC LR2 {{ (out0_d2 - 2 * out1_d3) // 128 }} ; INC LR4 {{ out1_d3 }} ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
-    INC LR6 {{ out1_d2 }} ;;
+{% for i in range(out1_d2 // 255) %}    INC LR6 255 ;;
+{% endfor %}{% if out1_d2 % 255 %}    INC LR6 {{ out1_d2 % 255 }} ;;
+{% endif %}
 copy_out1_row:
     LD.MULT.CYCLIC LR2 {{ cr.out0 }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ADD LR2 LR2 {{ cr.tiles }} ;;
     ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out1 }}.L {{ cr.out1 }} LR3 ;;
-    INC LR3 {{ out1_d2 }} ;;
+    ADD LR3 LR3 LR6 ;;
     ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out1 }}.L {{ cr.out1 }} LR3 ;;
-    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; INC LR3 {{ out1_d2 }} ;;
+    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ADD LR3 LR3 LR6 ;;
     ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out1 }}.L {{ cr.out1 }} LR3 ;;
-    INC LR3 {{ out1_d2 }} ;;
+    ADD LR3 LR3 LR6 ;;
     ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out1 }}.L {{ cr.out1 }} LR3 ;;
     INC LR5 1 ;;
     SET LR3 LR5 ; BLT.S LR5 LR6 copy_out1_row ;;
