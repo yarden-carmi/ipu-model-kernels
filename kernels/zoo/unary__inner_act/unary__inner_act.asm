@@ -3,7 +3,7 @@
 {% macro clamp(ds) %}
     MULT.EE LR5 {{cr.floor}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0
 {% endmacro %}
-{% macro mul_store(ds, tag) %}
+{% macro mul_store(ds) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_s0}} {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0 ;;
     LD.MULT.CYCLIC LR0 {{cr.product}} LR0 ;;
     MULT.RC.VE LR0 {{cr.down}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_s0}} {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0 ;;
@@ -31,12 +31,12 @@ row:
 {% endif %}
 {% if chunks <= 32 %}
 {% for i in range(chunks - 1) %}
-    {{mul_store(cr.sizes, i)}} ; {{load_next()}} ;;
+    {{mul_store(cr.sizes)}} ; {{load_next()}} ;;
 {% endfor %}
 {% else %}
     SET LR4 {{lr.body}} ;;
 body:
-    {{mul_store(cr.sizes, 'body')}} ; {{load_next()}} ; DEC LR4 1 ; BNE LR4 CR0 body ;;
+    {{mul_store(cr.sizes)}} ; {{load_next()}} ; DEC LR4 1 ; BNE LR4 CR0 body ;;
 {% endif %}
-    {{mul_store(cr.tail, 'last')}}{% if out0_d0 > 1 %} ; BLT.S LR2 {{lr.rows}} row ;;
+    {{mul_store(cr.tail)}}{% if out0_d0 > 1 %} ; BLT.S LR2 {{lr.rows}} row ;;
     HALT{% else %} ; HALT{% endif %} ;;
