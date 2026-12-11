@@ -110,18 +110,18 @@ tiles = "ceil(s0_n / 128)"
 rows = "s0_m"
 chunks = "ceil(s0_k / 128)"
 full = "ds(128)"
-tail = "ds((s0_n - 1) % 128 + 1)"
-width = "128"
+tail = "ds((s0_m - 1) % 128 + 1)"
+width = "ds(1)"
 [inputs.in0]
 shape = ["rows * chunks", 128]
 [inputs.in1]
 shape = ["rows * tiles", 128]
 [inputs.w]
-shape = ["tiles * (s0_k + 1)", 128]
+shape = ["s0_n * (chunks + 1)", 128]
 [inputs.c]
 shape = ["rows * tiles", 128]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
