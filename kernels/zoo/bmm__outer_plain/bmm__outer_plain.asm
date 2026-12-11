@@ -10,18 +10,16 @@ tile:
     ADD LR9 LR5 LR12 ; SET LR10 LR7 ; SET LR11 {{ cr.k }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR10 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.arows }} ;;
-    ADD LR10 LR10 {{ cr.bstep }} ;;
-    BEQ LR11 CR1 single ;;
+    ADD LR10 LR10 {{ cr.bstep }} ; BEQ LR11 CR1 single ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 1 ;;
 dot:
     LD.MULT R0 LR10 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.arows }} ; BEQ LR11 CR1 last ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; ADD LR10 LR10 {{ cr.bstep }} ; DEC LR11 1 ; B dot ;;
 last:
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.bstep }} ; B store ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.bstep }} ; INC LR12 1 ; B store ;;
 single:
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR12 1 ;;
 store:
-    ADD LR12 LR12 CR1 ;;
     BLT.S LR12 {{ cr.arows }} store_full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
     B stored ;;
