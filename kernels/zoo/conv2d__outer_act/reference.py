@@ -106,7 +106,7 @@ def fold(module, **params):
         return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
     low = rows - high
-    if (params['padding'] == 0 and params['stride'] == 1 and kh == kw == 3
+    if (False and params['padding'] == 0 and params['stride'] == 1 and kh == kw == 3
             and params['in0_d2'] <= 128 and cout <= 64 and params['out0_d3'] % 2 == 0):
         def pairs(digits):
             taps = digits[1:, :64].reshape(kw, cin, kh, 64).permute(1, 0, 2, 3)
@@ -119,7 +119,7 @@ def fold(module, **params):
         limit = torch.exp2(exp.double() - 5) * 31
         leading = ((packed / step).round() * step).clamp(-limit, limit)
         result = torch.stack((leading, packed - leading), dim=1).reshape(-1, 128)
-    elif (params['padding'] == 0 and kh == kw == 3 and params['in0_d2'] <= 128
+    elif (False and params['padding'] == 0 and kh == kw == 3 and params['in0_d2'] <= 128
             and cout <= 64 and cin >= 4 and cin % 2 == 0):
         hi = high[1:].reshape(-1, 3, 128)
         lo = low[1:].reshape(-1, 3, 128)
@@ -133,3 +133,38 @@ def fold(module, **params):
     # The pipelined load may look two rows beyond the final coefficient.
     result = torch.cat((result, result.new_zeros((3, 128))))
     return {'weights': result}
+
+
+def _unused_fold(module, **p):
+    weight = module.weight.detach().double()
+    co, ci, kh, kw = weight.shape
+    bias = getattr(module, 'bias', None) if p['bias'] else None
+    if bias is None:
+        bias = weight.new_zeros(co)
+    ow = p['out0_d3']
+    fast = (p['stride'] == 1 and kh <= 3 and kw <= 3 and ow % 16 == 0
+            and ow <= 256 and ci <= 4 and p['out0_d2'] % 2 == 0)
+    rows = [weight.new_zeros((1, 128))]
+    for c in range(co):
+        rows.append(bias[c].expand(1, 128))
+        if fast:
+            for b in range((2 * ow + 127) // 128):
+                for slot in range(2):
+                    lo = max(b * 128, slot * ow)
+                    hi = min((b + 1) * 128, (slot + 1) * ow)
+                    if lo >= hi:
+                        continue
+                    plane = weight.new_zeros((ci, kh, kw, 128))
+                    plane[..., lo - b * 128:hi - b * 128] = weight[c, ..., None]
+                    rows.append(plane.reshape(-1, 128))
+        else:
+            plane = weight.new_zeros((ci, kh, 16, 128))
+            for phase in range(16):
+                start = phase + 3 - p['padding']
+                plane[:, :, phase, start:start + kw] = weight[c]
+            rows.append(plane.reshape(-1, 128))
+    rows = torch.cat(rows)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    hi = (rows / step).round().clamp(-63, 63) * step
+    return {'weights': torch.cat((rows[:1], torch.stack((hi[1:], rows[1:] - hi[1:]), dim=1).reshape(-1, 128)))}
