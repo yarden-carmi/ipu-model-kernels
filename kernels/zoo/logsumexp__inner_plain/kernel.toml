@@ -1,41 +1,70 @@
 [kernel]
-op = "stable_row_lse"
+op = "column_lse_tile"
 formats = ["e1"]
-[params]
-n = { type = "int", min = 1, max = 16384, default = 513 }
-rows = { type = "int", min = 1, max = 16384, default = 513 }
-in0_d0 = { type = "int", min = 1, max = 16384, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 513 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 513 }
-out0_d0 = { type = "int", min = 1, max = 16384, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 513 }
+
+[params.columns]
+type = "int"
+min = 1
+max = 65536
+default = 513
+[params.reduction]
+type = "int"
+min = 1
+max = 65536
+default = 513
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 513
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 513
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 513
 [derived]
-chunks = "ceil(n / 128)"
-last = "ds((n - 1) % 128 + 1)"
-full = "ds(128)"
-outtail = "ds((rows - 1) % 128 + 1)"
+tiles = "ceil(in0_d2 / 128)"
+inrows = "in0_d0 * in0_d1 * tiles"
+outrows = "out0_d0 * ceil(out0_d1 / 128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 eighth = "constant(0, 124, 1, 1)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["inrows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
+shape = ["outrows", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [scratch.ones]
-shape = [2, 128]
+shape = [1, 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-chunks = "CR6"
-last = "CR7"
-full = "CR8"
-outtail = "CR9"
-rows = "CR10"
-lut_exp2 = "CR11"
-ones = "CR12"
-qf_ones = "CR13"
-eighth = "CR14"
+tiles = "CR6"
+reduction = "CR7"
+tail = "CR8"
+eighth = "CR9"
+lut_exp2 = "CR10"
+ones = "CR11"
+qf_ones = "CR12"
+
 [cases.default]
