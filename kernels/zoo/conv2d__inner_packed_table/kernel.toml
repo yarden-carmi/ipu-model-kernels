@@ -23,24 +23,26 @@ out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 pitch = "ceil(in0_d3 / 128)"
-ip = "max(1, 128 // in0_d3)"
+ip = "1 + max(0, 128 // (in0_d3 * (1 + (stride - 1) * min(1, max(0, 17 - in0_d3)))) - 1) * min(1, stride - 1 + max(0, 64 - in0_d3))"
 iy = "ceil(in0_d2 / ip)"
 plane = "pitch * iy"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "min(2, max(1, 128 // out0_d3))"
+op = "min(2, max(1, 128 // out0_d3)) - min(1, max(0, 9 - out0_d3))"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
 vector = "1 - min(1, ip - 1 + stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
 wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 4, kw - padding - 4, pitch - 2, 2 - pitch))"
 packed = "min(1, ip - 1)"
-fast = "1 - min(1, 2 - stride + max(out0_d3 - 64, 64 - out0_d3) + max(cin - groups, groups - cin) + max(cout - groups, groups - cout) + max(0, 127 - in0_d3, in0_d3 - 130, kw - 3, padding - 1) + out0_d2 % 2)"
-tap_rows = "48 * (1 - vector - packed - fast) + 3 * kw * (op * vector + fast) - 16 * wide + 3 * packed"
+narrow = "1 - min(1, max(0, in0_d3 - 32))"
+center = "plane * (1 - packed) + (constant(32, 113, 1, 1) * (1 - narrow) + constant(1, 113, 1, 1) * narrow) * packed"
+short_vector = "vector * (1 - min(1, max(out0_d3 - 128, 128 - out0_d3) + cin - groups + cout - groups))"
+tap_rows = "48 * (1 - vector - packed) + (3 - short_vector) * kw * op * vector - 16 * wide + 3 * packed"
 weight_block = "3 + tap_rows * kh * ci"
-weight_end = "5 + 5 * (stride - 1) * max(0, 1 - max(0, in0_d3 - 32) - max(cin - groups, groups - cin) - max(cout - groups, groups - cout)) + cout * weight_block"
+weight_end = "8 + cout * weight_block"
 full_ds = "halves(ds(128), ds(min(128, op * out0_d3)))"
 tail_ds = "halves(ds(min(128, ((out0_d2 - 1) % op + 1) * ((out0_d3 - 1) % 128 + 1))), in0_d2)"
-widths = "halves(pitch * (1 - packed) + ds(1) * packed, (ox - 1) * stride)"
+widths = "halves(pitch * (1 - packed) + ds(1) * packed, (ox - 1) * stride * (1 - packed) + qf(1, 2, 8) * packed)"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "iy", "pitch", 128]
@@ -54,7 +56,7 @@ range = [0, 0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
 [scratch.samples]
-shape = ["32 + 2 * fast + 4064 * packed", 128]
+shape = ["32 + (480 + (512 + 3072 * narrow) * (stride - 1)) * packed", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -67,7 +69,7 @@ full_ds = "CR9"
 tail_ds = "CR10"
 widths = "CR11"
 limits = "CR12"
-plane = "CR13"
+center = "CR13"
 groupstep = "CR14"
 weight_end = "CR15"
 [cases.default]
