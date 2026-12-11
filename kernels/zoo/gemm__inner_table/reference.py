@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [1, 1, 560], [560, 560, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 512, 560], [286720, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 560])}
+    return {"out0": _out(op1, [1, 512, 560])}
 # ---- end of the frozen reference ----
 
 
@@ -91,6 +91,10 @@ def fold(module, **params):
         controls = controls.clone()
         controls[1] = -31 / 512
         controls[2] = 1 / 256
+        if params['m'] == 1:
+            controls[1] = -1 / 16
+            controls[2] = 1 / 4096
+            controls[3] = 1 / 512
     refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params.get('out0_d3', 1) > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
     masks = []
     width = params.get('in0_d3', 1)

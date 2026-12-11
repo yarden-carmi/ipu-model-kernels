@@ -55,11 +55,14 @@ max = 65535
 default = 1
 [derived]
 pitch = "ceil(in0_d2 / 128)"
-tail = "ds((n - 1) % 128 + 1)"
-full = "ds(128)"
+tail = "halves(ds((n - 1) % 128 + 1), ds(1))"
+full = "halves(ds(128), ds((m - 1) % 128 + 1))"
 weight_end = "3 * k"
 output_end = "m * ceil(n / 128) - 1"
 tiles = "ceil(n / 128)"
+plane_size = "m * ceil(n / 128)"
+lane_count = "min(m, 128)"
+transpose_end = "n * ceil(m / 128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
@@ -76,9 +79,11 @@ range = [0, 0]
 shape = [24, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
-shape = [68, 128]
+shape = [516, 128]
+[scratch.plane]
+shape = ["2 * m * ceil(n / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -95,4 +100,8 @@ weight_end = "CR15"
 output_end = "LR14"
 neg = "CR9"
 tmp = "CR11"
+plane = "CR14"
+lane_count = "LR10"
+plane_size = "LR13"
+transpose_end = "LR15"
 [cases.default]
