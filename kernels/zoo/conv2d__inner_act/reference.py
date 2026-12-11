@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 122, 162], [1264896, 19764, 162, 1], 0), module.op0_const0)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 120, 160])}
+    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -212,10 +218,7 @@ def _prior_fold(module, **params):
 
 
 def fold(module, **params):
-    if hasattr(module, "op0_const0"):
-        weight = module.op0_const0.double()
-        bias = weight.new_zeros(weight.shape[0])
-    elif hasattr(module, "op0_weight"):
+    if hasattr(module, "op0_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = module.op0_weight.double() * scale[:, None, None, None]
         bias = module.op1_bias.double() - module.op1_running_mean.double() * scale

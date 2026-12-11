@@ -86,17 +86,15 @@ end_{{ name }}:
 channels_{{ tag }}:
     SET LR7 LR2 ;;
     {{ step('LR7', slot * stride - padding) }}
-    SET LR4 LR7 ;;
-    INC LR4 {{ kh }} ;;
     ADD LR8 LR14 LR7 ;;
     {% if pitch == 2 %}ADD LR8 LR8 LR7 ;;{% endif %}
-vertical_{{ tag }}:
-    BLT.S LR7 CR0 skip_{{ tag }} ;;
-    BGE.S LR7 {{ cr.width }} skip_{{ tag }} ;;
-    {{ horizontal(tag, b * 128, [ow, (b + 1) * 128] | min, slot * ow) }}
-skip_{{ tag }}:
+    {% for ky in range(kh) %}
+    BLT.S LR7 CR0 skip_{{ tag }}_{{ ky }} ;;
+    BGE.S LR7 {{ cr.width }} skip_{{ tag }}_{{ ky }} ;;
+    {{ horizontal(tag ~ '_' ~ ky, b * 128, [ow, (b + 1) * 128] | min, slot * ow) }}
+skip_{{ tag }}_{{ ky }}:
     INC LR6 32 ; INC LR7 1 ; INC LR8 {{ pitch }} ;;
-    BLT.S LR7 LR4 vertical_{{ tag }} ;;
+    {% endfor %}
     ADD LR14 LR14 {{ cr.plane }} ; ADD LR9 LR5 {{ cr.group_plane }} ;;
     BLT.S LR14 LR9 channels_{{ tag }} ;;
 {% endmacro %}
