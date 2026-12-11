@@ -10,13 +10,18 @@ batch_loop:
     SET LR4 CR0 ; SET LR5 CR0 ;;
 {% if out0_d1 <= 128 %}
     LD.MULT R0 LR2 {{ cr.in1 }} ;;
+    {% if nrows <= 32 %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    {% endif %}
 {% endif %}
 channel_loop:
 {% if nrows <= 32 %}
     {% if out0_d1 > 128 %}
     LD.MULT R0 LR2 {{ cr.in1 }} ; INC LR4 1 ;;
     {% endif %}
+    {% if out0_d1 > 128 %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    {% endif %}
     {% for i in range(nrows) %}
     {{ packed_row(loop.last) }}
     {% endfor %}
@@ -33,7 +38,7 @@ last_row:
 {% endif %}
 {% if out0_d1 <= 128 %}
     {% if nrows <= 32 %}
-    INC LR5 1 ; BLT.S LR5 {{ cr.channels_last }} channel_loop ;;
+    INC LR5 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR5 {{ cr.channels_last }} channel_loop ;;
     {% else %}
     INC LR5 1 ; BLT.S LR4 {{ cr.channels }} channel_loop ;;
     {% endif %}
