@@ -8,13 +8,75 @@
 {% endfor %}
 {% endfor %}
 {% endmacro %}
-{% if cin <= 3 and cout <= 128 and kh == 3 and kw == 3 and stride == 1 and padding == 0 %}
+{% if spatial %}
+{# Sum input-channel vectors directly into the corresponding spatial lane. #}
+ SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+ SET LR12 CR0 ; SET LR13 CR0 ;;
+ INC LR13 128 ;;
+spatial_channel:
+ SET LR1 CR0 ; SET LR14 CR0 ;;
+ {{ step('LR1', -padding) }}
+ {{ step('LR14', -padding * in0_d3 * chunks) }}
+spatial_y:
+ SET LR5 CR0 ; SET LR15 LR14 ;;
+ {{ step('LR5', -padding) }}
+ {{ step('LR15', -padding * chunks) }}
+spatial_chunk:
+ SET LR6 CR0 ; SET LR10 LR4 ; LD.MULT R0 LR4 {{ cr.weights }} ;;
+ MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR10 1 ;;
+ LD.MULT R0 LR10 {{ cr.weights }} ;;
+ MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+spatial_pixel:
+ SET LR10 LR4 ; SET LR7 LR1 ; SET LR11 LR15 ;;
+ INC LR10 1 ;;
+ {% for y in range(3) %}
+ BLT.S LR7 CR0 spatial_skip_y_{{ y }} ;;
+ BGE.S LR7 {{ cr.input_hw }}.L spatial_skip_y_{{ y }} ;;
+ SET LR8 LR5 ; SET LR9 LR11 ;;
+ {% for x in range(3) %}
+ BLT.S LR8 CR0 spatial_skip_{{ y }}_{{ x }} ;;
+ BGE.S LR8 {{ cr.input_hw }}.H spatial_skip_{{ y }}_{{ x }} ;;
+ {% for c in range(chunks) %}
+ {% if c == 0 %}
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+ {% endif %}
+ LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+ MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
+ MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if c + 1 < chunks %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
+ {% endfor %}
+ B spatial_after_{{ y }}_{{ x }} ;;
+spatial_skip_{{ y }}_{{ x }}:
+ INC LR10 {{ 2 * chunks }} ; INC LR9 {{ chunks }} ;;
+spatial_after_{{ y }}_{{ x }}:
+ INC LR8 1 ;;
+ {% endfor %}
+ B spatial_after_y_{{ y }} ;;
+spatial_skip_y_{{ y }}:
+ INC LR10 {{ 6 * chunks }} ;;
+spatial_after_y_{{ y }}:
+ INC LR7 1 ; ADD LR11 LR11 {{ cr.row_delta }} ;;
+ {% endfor %}
+ INC LR5 1 ; INC LR6 1 ; INC LR15 {{ chunks }} ;;
+ BGE.S LR5 {{ cr.xend }} spatial_last ;;
+ BLT.S LR6 LR13 spatial_pixel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+ INC LR3 1 ; B spatial_chunk ;;
+spatial_last:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+ INC LR3 1 ;;
+ ADD LR14 LR14 {{ cr.row_delta }} ; INC LR1 1 ;;
+ BLT.S LR1 {{ cr.yend }} spatial_y ;;
+ INC LR4 {{ 2 + 18 * chunks }} ; INC LR0 1 ;;
+ BLT.S LR0 {{ cr.blocks }} spatial_channel ;;
+ HALT ;;
+{% elif cin <= 3 and cout <= 128 and kh == 3 and kw == 3 and stride == 1 and padding == 0 %}
 {% macro small_tap() %}
  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ;;
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR9 1 ;;
  {% for c in range(cin) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 {% if loop.first %}; INC LR9 1{% endif %} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% if loop.last %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} ;;
  {% else %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endif %}
@@ -25,7 +87,7 @@ small_y:
 small_x:
  SET LR4 CR0 ; SET LR14 LR1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% for y in range(3) %}
  SET LR9 LR14 ;;
  {% for x in range(3) %}{{ small_tap() }}{% endfor %}
