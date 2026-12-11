@@ -1,56 +1,79 @@
-{% if out0_d1 == 4 and out0_d3 == 64 and out0_d0 == 1 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; DEC LR2 1 ; SET LR3 {{ cr.penultimate }} ;;
-    ADD LR4 LR3 {{ cr.out0_d2 }} ; SET LR8 CR1 ;;
-    ADD LR5 LR4 {{ cr.out0_d2 }} ; ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR6 {{ cr.in1 }} ;;
-fast_row:
-{% macro row(cur, next, branch) %}
-    MULT.RC.VV LR0 {{ cur }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    MULT.RC.VV LR8 {{ cur }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VV LR0 {{ cur }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR6 1 ; LD.MULT {{ next }} LR6 {{ cr.in1 }} ;;
-    MULT.RC.VV LR8 {{ cur }} 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 {% if branch %}; BLT.S LR6 {{ cr.out0_d2 }} fast_row {% endif %};;
-{% endmacro %}
-    {{ row('R0', 'R1', false) }}
-    {{ row('R1', 'R0', true) }}
-    HALT ;;
-{% else %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SUB LR2 LR2 CR1 ;;
-batch:
-    SET LR4 CR0 ; SET LR9 LR1 ;;
-head:
-    SET LR5 LR1 ; SET LR6 CR0 ; SET LR7 LR4 ;;
-    {% if out0_d3 == 64 %}
-    SET LR8 LR4 ;; INC.MODP2 LR8 CR0 1 ;;
-    ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;;
-    {% else %}
-    SET LR8 CR0 ;;
-    {% endif %}
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR6 {{ cr.in1 }} ;;
-    {% if out0_d2 > 1 %}
+    SET LR0 CR0 ;;
+    {% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ;;
+    {% endfor %}
+    SET LR0 CR0 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.scalar }} ;;
+    MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    BNE LR8 CR0 fast_plane ;;
+plane:
+    SET LR4 CR0 ;;
+group:
+    SET LR7 CR0 ; SET LR6 CR0 ; SET LR9 LR3 ;;
 row:
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR6 1 ; ADD LR5 LR5 {{ cr.chunks }} ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR6 {{ cr.in1 }} ; BLT.S LR6 {{ cr.penultimate }} row ;;
-    {% endif %}
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    INC LR4 1 ;
-    {% if out0_d3 == 64 %}
-    INC.MODP2 LR7 CR0 1 ;; BEQ LR7 CR0 next_head ;; INC LR1 1 ;;
-    {% else %}
-    INC LR1 2 ;;
-    {% endif %}
-next_head:
-    BLT.S LR4 {{ cr.out0_d1 }} head ;;
-    ADD LR1 LR9 {{ cr.batch_stride }} ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.out0_d0 }} batch ;;
+    SET LR5 CR0 ; SET LR8 CR0 ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    INC LR2 1 ;;
+element:
+    SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ;;
+    ADDB LRD12 LR5 ; ADDB LRD14 LR6 ;;
+    BNE LR10 CR0 identity ;;
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ; B moved ;;
+identity:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ;;
+moved:
+    INC LR5 1 ; INC LR6 1 ; INC LR8 1 ;;
+    BLT.S LR6 {{ cr.full }}.H no_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; SET LR6 CR0 ;;
+no_store:
+    BGE.S LR8 LR11 end_row ;;
+    BLT.S LR5 {{ cr.full }}.H element ;;
+    SET LR5 CR0 ; B chunk ;;
+end_row:
+    INC LR4 1 ; INC LR7 1 ;;
+    BGE.S LR4 {{ cr.height }} end_group ;;
+    SET LR8 CR0 ;;
+    INC LR8 2 ;;
+    BLT.S LR7 LR8 row ;;
+end_group:
+    BEQ LR6 CR0 skip_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
+skip_store:
+    ADD LR8 LR9 {{ cr.group_rows }} ;;
+    BGE.S LR3 LR8 group_done ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+zero_padding:
+    ACTIVATE.QUANTIZE identity {{ cr.group_tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
+    BLT.S LR3 LR8 zero_padding ;;
+group_done:
+    BLT.S LR4 {{ cr.height }} group ;;
+    DEC LR1 1 ; ADD LR2 LR2 {{ cr.input_skip }} ;;
+    BNE LR1 CR0 plane ;;
     HALT ;;
-{% endif %}
+
+fast_plane:
+    SET LR4 CR0 ;;
+fast_group:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on LR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on_inv LR0 ; INC LR2 1 ; INC LR3 1 ; INC LR4 4 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; BLT.S LR4 {{ cr.height }} fast_group ;;
+    DEC LR1 1 ;;
+    BNE LR1 CR0 fast_plane ;;
+    HALT ;;
