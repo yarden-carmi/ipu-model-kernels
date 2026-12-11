@@ -69,12 +69,12 @@ chunk_count = "ceil(in0_d3 / 128)"
 pitch = "in0_d2 * chunk_count"
 input_rows = "in0_d0 * in0_d1 * pitch"
 plane_stride = "pitch"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
+tail = "halves(ds((out0_d3 - 1) % 128 + 1), ds(min(128, out0_d3 + 5)))"
 full = "ds(128)"
 samples = "512"
 lane_indices = "50462976"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * k * 3", 128]

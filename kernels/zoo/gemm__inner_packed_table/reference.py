@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 640, 8, 8], [40960, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 640, 8, 8], [40960, 64, 8, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    return {"out0": _out(op2, [1, 640, 8, 8])}
 # ---- end of the frozen reference ----
 
 
@@ -75,7 +75,7 @@ def fold(module, **params):
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
     w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    def split(x, bits=5):
+    def split(x, bits=6):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
         step = torch.ldexp(torch.ones_like(x), e - bits)
         h = (x / step).round() * step
@@ -113,7 +113,7 @@ def fold(module, **params):
         controls[2] = 1 / 4096
         controls[3] = 1 / 512
         controls[4] = -2**-126
-    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    refine = torch.tensor([0, 1 / 8, 1 / 4, 2.5e-6, 128, 6, 1, 1 / 2])[:, None].expand(-1, 128)
     masks = []
     width = params['in0_d3']
     for slot in range(4):

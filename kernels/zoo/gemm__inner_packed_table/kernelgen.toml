@@ -4,7 +4,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
+pack = 2
 [view.in0]
 kind = "whole"
 [layout.out0]
@@ -12,6 +12,6 @@ lanes = 3
 rows = [1, 0, 2]
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = 4
 [format.masks]
 format = "e1"
