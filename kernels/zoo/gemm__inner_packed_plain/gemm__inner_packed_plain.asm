@@ -2,6 +2,13 @@
 {% macro loadw() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
 {% macro mac(scalar, first=false) %}MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
 {% set packed = n <= 64 and k >= 2 and k % 2 == 0 %}
+{% set single_pairs = 20 if n == 64 and k == 64 and in0_d3 > 384 else 0 %}
+{# Two unsplit channel vectors share one weight row. #}
+{% macro single_pair() %}
+    {{ mac('LR1') }} ; LD.MULT R1 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
+    MULT.RC.VE LR2 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
+    {{ loadw() }} ;;
+{% endmacro %}
 {# Both weight digits share one row. The high multiply prefetches the next
    input channel into the other Ra bank; the low multiply prefetches weights. #}
 {% macro packed_pair(scalar, next_bank, last=false) %}
@@ -30,7 +37,15 @@ tile:
     {{ mac('CR1', true) }} ; {{ loadw() }} ;;
     {{ mac('CR1') }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
     {{ loadw() }} ; SET LR12 {{ cr.tiles }} ;;
-{% if k > 2 %}
+{% if k == 64 %}
+{% for i in range(single_pairs) %}
+    {{ single_pair() }}
+{% endfor %}
+{% for i in range(31 - single_pairs) %}
+    {% call packed_pair('LR1', 'R1') %}{% endcall %}
+    {% call packed_pair('LR11', 'R0') %}{% endcall %}
+{% endfor %}
+{% elif k > 2 %}
 packed_channel:
     {% call packed_pair('LR1', 'R1') %}{% endcall %}
     {% call packed_pair('LR11', 'R0') %} ; DEC LR12 1 ; BNE LR12 CR1 packed_channel{% endcall %}
@@ -75,8 +90,7 @@ channel_done:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
 last_tile:
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-    INC LR7 1 ; INC LR8 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR7 1 ; INC LR8 1 ;;
     BLT.S LR7 {{ cr.pitch }} lane_ok ;;
     SET LR7 CR0 ; INC LR6 1 ;;
 lane_ok:

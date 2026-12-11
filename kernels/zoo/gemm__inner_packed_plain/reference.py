@@ -188,5 +188,9 @@ def fold(module, **params):
     rows = torch.nn.functional.pad(rows, (0, pad)).reshape(k + 1, -1, 128).permute(1, 0, 2)
     if n <= 64 and k >= 2 and k % 2 == 0:
         digits = _digits(rows, 6)
+        if n == k == 64 and params['in0_d3'] > 384:
+            direct = weight[:, :40].T.reshape(-1, 128)
+            precise = digits[0, 41:, :, :64].reshape(-1, 128)
+            return {'w': torch.cat((digits[0, 0], direct, precise, direct.new_zeros(20, 128)))}
         return {'w': torch.cat((digits[0, 0], digits[0, 1:, :, :64].reshape(k, 128)), dim=0)}
     return {'w': _digits(rows, 6).reshape(-1, 128)}
