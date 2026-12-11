@@ -15,3 +15,5 @@ format = "e3"
 format = "e3"
 [format.epsilon]
 format = "e3"
+[format.half]
+format = "e3"
