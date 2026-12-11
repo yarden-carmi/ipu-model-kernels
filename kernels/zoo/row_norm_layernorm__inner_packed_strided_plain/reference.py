@@ -49,25 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    # The affine loop reads one channel chunk from each of three residual planes.
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    return {"gamma": split(torch.nn.functional.pad(module.weight.flatten(), (0, (-channels) % 128))),
-            "beta": split(torch.nn.functional.pad(module.bias.flatten(), (0, (-channels) % 128))),
-            "crow": torch.cat((split(torch.full((128,), 1 / channels)),
-                               torch.full((1, 128), params["eps"])))}
+    def split(values):
+        values = values.reshape(-1, 128)
+        magnitude = values.abs()
+        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
+        scale = torch.floor(torch.log2(peak))
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
+        step = torch.exp2(exponent - 5)
+        limit = 1.96875 * torch.exp2(scale)
+        hi = (torch.round(values / step) * step).clamp(-limit, limit)
+        return torch.cat((hi, values - hi))
+    def affine(values):
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128),
+                                  crow[:1], split(crow[1:])))}
