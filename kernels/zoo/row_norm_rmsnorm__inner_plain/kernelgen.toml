@@ -10,10 +10,10 @@ kind = "whole"
 lanes = 1
 rows = [0, 2]
 [format.weight]
-format = "e4"
+format = "e3"
 [format.scale]
-format = "e4"
+format = "e3"
 [format.epsilon]
-format = "e4"
+format = "e3"
 [format.half]
-format = "e4"
+format = "e3"
