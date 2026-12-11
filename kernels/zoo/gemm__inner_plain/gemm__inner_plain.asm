@@ -1,34 +1,60 @@
-{% set nchunks = (s0_k + 127) // 128 %}
-{% macro mac(prefetch, lane='LR3') %}
-    MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if prefetch %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %}
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR12 CR0 ; SET LR7 CR0 ;;
-    SET LR8 {{ cr.rows }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
-    SET LR13 CR0 ; SET LR14 CR0 ;;
-    INC LR9 125 ; INC LR10 {{ (s0_k - 1) % 128 + 1 }} ; DEC LR12 1 ;;
-    DEC LR10 3 ; SET LR7 LR12 ; SET LR5 LR12 ;;
-    INC LR13 127 ; INC LR14 {{ (s0_k - 1) % 128 }} ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR15 {{ cr.batches }} ;;
+    DEC LR5 1 ; SET LR12 CR0 ; SET LR6 CR0 ;;
+    INC LR6 2 ;;
+    {% if (k + 127) // 128 <= 4 %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    INC LR1 128 ; INC LR2 255 ; INC LR3 255 ;;
+    INC LR2 1 ; INC LR3 129 ;;
+    {% endif %}
+batch:
+    SET LR9 {{ cr.tiles }} ; SET LR4 CR0 ;;
+pair:
+    SET LR11 CR0 ; SET LR14 CR0 ;;
+channel:
+    {% if (k + 127) // 128 <= 4 %}
+    INC LR4 1 ;;
+    {% for i in range((k + 127) // 128) %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ ['LR0','LR1','LR2','LR3'][i] }} ;;
+    INC LR4 1 ;;
+    {% endfor %}
+    SUB LR4 LR4 {{ cr.step }} ;;
+    DEC LR4 1 ;;
+    {% endif %}
+    SET LR8 LR12 ; SET LR13 {{ cr.batch_rows }} ;;
 row:
-    SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
-tile:
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR6 LR5 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
-{% for j in range(nchunks) %}
-{% set count = [128, s0_k - 128 * j] | min %}
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR3 {{ 'LR12' if count > 1 else 'CR0' }} ;;
-{% if count > 1 %}
-k_chunk_{{ j }}:
-    {{ mac(true) }} ; INC LR3 1 ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} k_chunk_{{ j }} ;;
-{% endif %}
-    {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }} ;;
-{% endfor %}
-    LD.MULT R0 LR7 {{ cr.in1 }} ; INC LR7 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    BEQ LR11 CR1 tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile ;;
-    B next_row ;;
-tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-next_row:
-    SET LR5 LR6 ; DEC LR8 1 ; BNE LR8 CR1 row ;;
+    {% if (k + 127) // 128 <= 4 %}
+    LD.MULT R0 LR4 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.full }}.L ;;
+    {% for i in range((k + 127) // 128) %}
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.RC.VV {{ ['LR0','LR1','LR2','LR3'][i] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR8 1 ;;
+    {% endfor %}
+    INC LR11 1 ;;
+    {% else %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.full }}.L ; SET LR10 {{ cr.step }} ;;
+dot:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR4 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 dot ;;
+    SUB LR4 LR4 {{ cr.step }} ; INC LR11 1 ;;
+    DEC LR4 1 ;;
+    {% endif %}
+    DEC LR13 1 ; BLT.S LR11 {{ cr.lanes }} no_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR11 CR0 ;;
+no_store:
+    BNE LR13 CR0 row ;;
+    ADD LR4 LR4 {{ cr.step }} ; INC LR14 1 ;;
+    INC LR4 1 ;;
+    {% if n % 2 %}
+    BEQ LR9 CR1 last_pair ;;
+    {% endif %}
+    BLT.S LR14 LR6 channel ;;
+last_pair:
+    {% if (2 * out0_d1) % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    {% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 pair ;;
+    SET LR12 LR8 ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
     HALT ;;
