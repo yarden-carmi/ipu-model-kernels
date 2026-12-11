@@ -62,10 +62,10 @@ small = "1 - min(1, max(spatial - 64, 64 - spatial) + k % 2 + 128 % in0_d3 + in0
 ic = "min(in0_d2, max(1, 128 // in0_d3))"
 oc = "min(out0_d2, max(1, 128 // out0_d3))"
 pack3 = "1 - min(1, max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4 + max(0, k - 96))"
-ip = "1 + (ic - 1) * (1 - min(1, in0_d2 % ic))"
+ip = "128 // in0_d3"
 packed_width = "ip * in0_d3"
 op = "1 + (oc - 1) * (1 - min(1, out0_d2 % oc)) - pack3"
-pitch = "in0_d0 * ceil(in0_d2 / ip) * ceil(ip * in0_d3 / 128)"
+pitch = "ceil(in0_d2 / ip)"
 out_pitch = "ceil(out0_d2 / op) * ceil(op * out0_d3 / 128)"
 full = "ds(128)"
 active = "ds(min(128, ip * in0_d3))"
@@ -85,13 +85,13 @@ width_rows = "(1 - small) * ceil(in0_d3 / 128) + small * (packed_start + k // 2)
 batches = "in0_d0"
 
 [inputs.in0]
-shape = ["in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (2 + 2 * k)", 128]
+shape = ["tiles * (2 + 2 * k) * max(1, 128 // out0_d1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / max(1, 128 // out0_d1)) * ceil(out0_d1 * max(1, 128 // out0_d1) / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -106,6 +106,7 @@ packed_width = "CR10"
 pitch = "CR11"
 k = "CR12"
 tail = "CR13"
+batch_stride = "CR14"
 batches = "LR10"
 
 [cases.default]
