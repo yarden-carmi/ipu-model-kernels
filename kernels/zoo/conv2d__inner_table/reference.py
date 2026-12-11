@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 144, 14, 14])}
+    return {"out0": _out(op2, [1, 16, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -142,7 +142,9 @@ def fold(module, **params):
     stride = params['stride']
     ow, pad = params['out0_d3'], params['padding']
     vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
-    wide = stride == 2 and 64 < ow <= 128 and (params['in0_d3'] + 127) // 128 == 2 and kw <= 4
+    pitch = (params['in0_d3'] + 127) // 128
+    tile = pad == 0 and pitch == 3 and kw <= 3 and 2 * ow <= params['in0_d3']
+    wide = stride == 2 and 64 < ow <= 128 and (tile or (pitch == 2 and kw <= 4))
     spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
     phases = kw if spatial else (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
