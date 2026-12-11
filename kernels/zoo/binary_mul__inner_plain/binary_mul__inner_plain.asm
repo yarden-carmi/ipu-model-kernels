@@ -19,5 +19,7 @@ chunk_loop:
     INC LR3 1 ;; BLT.S LR3 {{ cr.chunks }} chunk_loop ;;
     {{ row(cr.tail) }}
 {% endif %}
-    INC LR2 1 ;; BLT.S LR2 {{ cr.outer }} outer_loop ;;
+{% if out0_d0 * out0_d1 > 1 %}
+    INC LR2 1 ; BLT.S LR2 {{ cr.outer }} outer_loop ;;
+{% endif %}
     HALT ;;

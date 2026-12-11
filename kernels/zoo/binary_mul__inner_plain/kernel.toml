@@ -81,7 +81,7 @@ penultimate = "rows - 2"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 chunks = "ceil(out0_d2 / 128)"
-outer = "out0_d0 * out0_d1"
+outer = "out0_d0 * out0_d1 - 1"
 
 [abi]
 in0 = "CR2"
