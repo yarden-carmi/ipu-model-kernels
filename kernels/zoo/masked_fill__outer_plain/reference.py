@@ -126,10 +126,10 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 513, 1], [513, 1, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
-    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
+    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [1])
     op4 = _pick(r0, 0)  # step 2
     return {"out0": _out(op4, [1, 513])}
 # ---- end of the frozen reference ----
@@ -138,13 +138,12 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     rows = params['in0_d1']
     width = params['in0_d2']
-    chunks = (params['s2_rows'] + 127) // 128
-    coeff = torch.zeros(chunks + width + 73, 128, dtype=module.op2_const0.dtype)
-    last = module.op2_const0.flatten()
-    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
-    coeff[:chunks].view(-1)[rows] = last[width]
-    coeff[chunks:chunks + width, rows % 128] = last[:width]
-    start = chunks + width
+    chunks = (params['out0_d1'] + 127) // 128
+    reduction_chunks = (rows + 127) // 128
+    coeff = torch.zeros(chunks + reduction_chunks + 73, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[chunks:chunks + reduction_chunks].view(-1)[:rows] = module.bin_score.flatten()
+    start = chunks + reduction_chunks
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
     for i in range(24):
