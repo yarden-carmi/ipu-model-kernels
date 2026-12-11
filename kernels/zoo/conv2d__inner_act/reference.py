@@ -49,11 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 242, 322], [2493568, 77924, 322, 1], 0), module.op0_const0)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 64, 224, 224], [3211264, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 240, 320])}
+    return {"out0": _out(op1, [1, 64, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -74,16 +78,7 @@ def _fast_weights(weight, bias):
         rows.append(weight.new_zeros((1, 128)))
         return {"weights": torch.cat(rows)}
 
-def fold(module, **params):
-    if hasattr(module, "op0_const0") or hasattr(module, "weight"):
-        weight = module.op0_const0 if hasattr(module, "op0_const0") else module.weight
-        co, ci, kh, kw = weight.shape
-        rows = weight.new_zeros((co, ci, kh, 128))
-        rows[..., :kw] = weight
-        _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        high = (rows / step).round().clamp(-63, 63) * step
-        return {"weights": torch.stack((high, rows - high), dim=3).reshape(-1, 128)}
+def _previous_fold(module, **params):
     if hasattr(module, "weight"):
         weight = module.weight
         bias = module.bias if params["bias"] else weight.new_zeros(weight.shape[0])
@@ -172,3 +167,13 @@ def fold(module, **params):
             taps[:, :cin] = result[2:].reshape(3, cin, 3, 128)
             result = torch.cat((result[:2], taps.reshape(-1, 128)))
     return {'weights': torch.cat((result, result.new_zeros((1, 128))))}
+
+
+def fold(module, **params):
+    weight = module.weight
+    cout, cin, kh, kw = weight.shape
+    rows = weight.new_zeros((cout, cin + 1, 128))
+    if params["bias"]:
+        rows[:, 0, 0] = module.bias
+    rows[:, 1:, :kh * kw] = weight.flatten(2)
+    return {"weights": torch.cat((rows.flatten(0, 1), rows.new_zeros((1, 128))))}
