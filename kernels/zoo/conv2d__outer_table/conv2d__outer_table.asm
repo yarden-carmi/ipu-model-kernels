@@ -128,6 +128,23 @@ next_ky:
     {% endif %}
 
     # Average sub-bin samples of the activation table, not the preactivations.
+    {% if stream %}
+    {# Four samples are fixed on this path. Carry the scratch offset through
+       the unrolled stores and rewind it before the pipelined reduction. #}
+    SET LR10 CR0 ; SET LR11 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
+    {% for i in range(4) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD
+        ; ACTIVATE.QUANTIZE generic {{ds}} {{q}} {{cr.samples}} LR10
+        {% if loop.first or loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %}
+        {% if not loop.first %}; INC LR10 1{% endif %} ;;
+    {% endfor %}
+    LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ; SET LR10 CR0 ;;
+    {% for i in range(4) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+        {% if not loop.last %}; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0{% endif %} ;;
+    {% endfor %}
+    {% else %}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
     INC LR14 {{samples - 2}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
@@ -143,6 +160,7 @@ sample:
 sum:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
+    {% endif %}
     {% if ob > 1 %}
     SET LR14 {{cr.ob}} ;;
     DEC LR14 1 ;;
