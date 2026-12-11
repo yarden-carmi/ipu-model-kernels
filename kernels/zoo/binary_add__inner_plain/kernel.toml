@@ -2,8 +2,7 @@
 op = "binary_add"
 formats = ["e1", "e2", "e3"]
 [params]
-broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
-const = { type = "int", min = 1, max = 1, default = 1 }
+broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
 numel = { type = "int", min = 1, max = 16777216, default = 30400 }
@@ -11,40 +10,47 @@ in0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
 in0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
 in0_d2 = { type = "int", min = 1, max = 16384, default = 19 }
 in0_d3 = { type = "int", min = 1, max = 16384, default = 25 }
+in1_d0 = { type = "int", min = 1, max = 1024, default = 1 }
+in1_d1 = { type = "int", min = 1, max = 16384, default = 64 }
+in1_d2 = { type = "int", min = 1, max = 16384, default = 19 }
+in1_d3 = { type = "int", min = 1, max = 16384, default = 25 }
 out0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 64 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 19 }
 out0_d3 = { type = "int", min = 1, max = 16384, default = 25 }
 [derived]
-width = "ceil(out0_d3 / 128)"
-full_limit = "width - 2"
-planes = "out0_d0 * out0_d1 * out0_d2"
-rows = "planes * width"
-limit = "rows - 1"
-penultimate = "max(0, rows - 2)"
-tail = "ds(out0_d3 - (width - 1) * 128)"
-three = "constant(32, 128, 1, 1)"
+blocks = "ceil(out0_d3 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d2 * blocks - 1"
+penultimate = "out0_d0 * out0_d1 * out0_d2 * blocks - 2"
+tail = "ds(out0_d3 - (blocks - 1) * 128)"
+channelstep = "out0_d1 * blocks"
+batchstep = "out0_d1 * out0_d2 * blocks"
+lastchannel = "out0_d1 - 1"
+lastheight = "out0_d2 - 1"
+penheight = "out0_d2 - 2"
+lastbatch = "out0_d0 - 1"
+full = "ds(128)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2, 2]
-[inputs.lut_exp2]
-shape = [5, 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3 / 128) * 128"]
+range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
-[scratch.ones]
-shape = [128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ones = "CR6"
-lut_exp2 = "CR7"
-limit = "CR8"
-width = "CR9"
-full_limit = "CR13"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+blocks = "CR9"
 tail = "CR10"
-three = "CR11"
-planes = "CR12"
-penultimate = "CR14"
+rows = "CR13"
+lastchannel = "CR14"
+penheight = "CR15"
+lastbatch = "CR11"
+penultimate = "CR12"
 [cases.default]

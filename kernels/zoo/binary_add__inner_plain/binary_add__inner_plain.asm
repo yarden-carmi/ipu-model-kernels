@@ -1,39 +1,21 @@
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    SET LR0 CR0 ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 CR15.L {{ cr.qf_in0 }}.L {{ cr.ones }} LR0 ;;
-    LD.MULT R1 LR0 {{ cr.ones }} ; INC LR8 128 ;;
-{% if out0_d3 % 128 == 0 %}
-{% macro fast(prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR8 {{ cr.three }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} fast_loop{% endif %} ;;
+{% macro add_row(mask, prefetch, branch=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR4 LR1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if branch %} ; BLT.S LR1 {{ cr.penultimate }} loop{% endif %} ;;
 {% endmacro %}
-    DEC LR4 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d0 * out0_d1 * out0_d2 * ((out0_d3 + 127) // 128) > 1 %}
-fast_loop:
-    {{ fast(true) }}
+    SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d3 <= 128 %}
+{% if out0_d0 * out0_d1 * out0_d2 > 1 %}
+loop:
+    {{ add_row(cr.tail ~ '.L', true, true) }}
 {% endif %}
-    {{ fast(false) }}
-    HALT ;;
+    {{ add_row(cr.tail ~ '.L', false) }}
 {% else %}
-{% macro row(mask) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR8 {{ cr.three }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-{% endmacro %}
-plane:
-    SET LR2 CR0 ;;
-{% if (out0_d3 + 127) // 128 > 1 %}
-full:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ row('CR15.L') }}
-    INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.full_limit }} full ;;
+outer:
+    SET LR3 {{ cr.blocks }} ; DEC LR3 1 ;;
+block:
+    {{ add_row(cr.full ~ '.L', true) }}
+    DEC LR3 1 ; BLT.S CR0 LR3 block ;;
+    {{ add_row(cr.tail ~ '.L', true) }}
+    BLT.S LR1 {{ cr.rows }} outer ;;
 {% endif %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ row(cr.tail ~ '.L') }}
-    INC LR1 1 ; INC LR3 1 ; BLT.S LR1 {{ cr.limit }} plane ;;
     HALT ;;
-{% endif %}
