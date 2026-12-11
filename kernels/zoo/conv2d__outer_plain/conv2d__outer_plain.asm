@@ -11,11 +11,10 @@
 {% if cin <= 3 and cout <= 128 and kh == 3 and kw == 3 and stride == 1 and padding == 0 %}
 {% macro small_tap() %}
  LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ;;
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR9 1 ;;
  {% for c in range(cin) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 {% if loop.first %}; INC LR9 1{% endif %} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% if loop.last %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% else %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% endif %}
@@ -26,7 +25,7 @@ small_y:
 small_x:
  SET LR4 CR0 ; SET LR14 LR1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  {% for y in range(3) %}
  SET LR9 LR14 ;;
  {% for x in range(3) %}{{ small_tap() }}{% endfor %}
