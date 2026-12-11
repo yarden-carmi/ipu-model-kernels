@@ -10,11 +10,16 @@ default = "clamp"
 type = "int"
 min = 1
 default = 784
+[params.hi]
+type = "int"
+min = 1
+max = 6
+default = 1
 [params.lo]
-type = "float"
-min = 1e-12
-max = 1e-12
-default = 1e-12
+type = "int"
+min = -6
+max = -1
+default = -1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -26,7 +31,11 @@ default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-default = 512
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -39,23 +48,31 @@ default = 1
 type = "int"
 min = 1
 default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
 [derived]
-pack = "1"
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+pack = "max(1, 128 // in0_d1)"
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
 last_row = "rows - 1"
-penultimate = "rows - 2"
-active = "ds(min(in0_d2, 128))"
+penultimate = "rows - 2 + min(1, in0_d3 % 128)"
+active = "ds(min(in0_d3, 128))"
 full = "ds(128)"
 slot = "128"
 minus_one = "-1"
-floor_scalar = "1048576 + 65536 + 87 * 256 + 6"
+floor_scalar = "constant(128, 127, 1, 1)"
 scale_up = "constant(0, 133, 1, 1)"
 neg_scale_down = "constant(128, 121, 1, 1)"
 upper_scalar = "constant(128, 127, 1, 1)"
-six = "constant(32, 129, 1, 1)"
-neg_six = "constant(160, 129, 1, 1)"
-sixth = "constant(21, 124, 1, 1)"
+hi_e = "min(1, max(0, hi - 1)) + min(1, max(0, hi - 3))"
+lo_e = "min(1, max(0, -lo - 1)) + min(1, max(0, -lo - 3))"
+hi_div = "1 + min(1, max(0, hi - 1)) + 2 * min(1, max(0, hi - 3))"
+lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
+neg_hi = "constant(128 + hi * 64 // hi_div - 64, 133 + hi_e, 1, 1)"
+lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 133 + lo_e, 1, 1)"
 active_full = "halves(active, full)"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
 scale_down = "constant(0, 121, 1, 1)"
 
 [inputs.in0]
@@ -68,7 +85,7 @@ shape = [1, 128]
 [scratch.work2]
 shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -77,10 +94,13 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 active_full = "CR7"
 penultimate = "LR6"
+tail = "CR12"
 work = "CR10"
 scale_down = "CR11"
 scale_up = "CR13"
 minus_one = "LR3"
+neg_hi = "CR4"
+lower = "CR8"
 floor_scalar = "CR9"
 lut_exp2 = "CR14"
 work2 = "CR15"
