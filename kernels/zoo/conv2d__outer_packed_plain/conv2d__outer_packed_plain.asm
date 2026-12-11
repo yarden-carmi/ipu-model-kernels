@@ -12,27 +12,25 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.{{'ADD.FIRST' if first else 'ADD'}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ; INC LR1 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ;;
 {% endmacro %}
-{% macro store(tag) %}
-    {% if cout % 128 and cout > 128 %}
-    BEQ LR13 CR1 tail_{{tag}} ;;
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; B done_{{tag}} ;;
-tail_{{tag}}:
-    {% endif %}
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.full}}.{{'H' if cout % 128 else 'L'}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-done_{{tag}}:
-    INC LR2 1 ; DEC LR13 1 ;;
+{# Keep the quantization residual so the transpose does not round twice. #}
+{% macro store_patch() %}
+    ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patch_rows}} LR2 ; DEC LR13 1 ;;
+    LD.MULT.CYCLIC LR2 {{cr.patch_rows}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.SUB ; INC LR2 1 ;;
+    ACTIVATE.QUANTIZE identity {{full}} {{qi}} {{cr.patch_rows}} LR2 ;;
+    INC LR2 1 ;;
 {% endmacro %}
 
 {% if out0_d1 > ox * oy %}
     SET LR13 {{cr.channels}}.L ;;
 class_block:
     {{ pair(true) }}
-    {{ store('class') }}
+    {{ store_patch() }}
     {% if ob > 1 %}
     BNE LR13 CR0 class_block ;;
     {% endif %}
 {% endif %}
-    SET LR5 {{cr.origin}} ; DEC LR3 {{padding}} ;;
+    DEC LR3 {{padding}} ;;
 {% if packed_run and kw > alignment %}
     SET LR14 {{cr.lanes}}.L ;;
     DEC LR14 1 ;;
@@ -121,7 +119,7 @@ next_y:
     INC LR12 {{kh}} ;;
     BLT.S LR7 LR12 tap_y ;;
     {% endif %}
-    {{ store('patch') }}
+    {{ store_patch() }}
     BNE LR13 CR0 output_block ;;
     INC LR4 {{stride}} ;;
     BGE.S LR4 {{cr.limits}}.H output_next_y ;;
@@ -135,17 +133,51 @@ next_y:
     B output_x ;;
     {% endif %}
 output_next_y:
-    INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.ystep}} ;;
+    INC LR3 {{stride}} ;;
+    {% for i in range(stride) %}ADD LR5 LR5 {{cr.pitch}} ;;{% endfor %}
     BLT.S LR3 {{cr.limits}}.L output_y ;;
+
+    {# Scratch is token-major, then channel block, then high/residual.
+       Gather one channel in token order, reconstructing it before the final store. #}
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR6 CR0 ;;
+    INC LR10 64 ; INC LR11 128 ;;
+    SET LR12 {{cr.channels}}.L ;;
+    ADD LR12 LR12 {{cr.channels}}.L ;;
+    DEC LR12 1 ;;
+transpose_channel:
+    SET LR7 LR5 ;;
+transpose_row:
+    SET LR8 CR0 ;;
+transpose_pixel:
+    LD.MULT R0 LR7 {{cr.patch_rows}} ;;
+    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR8 {{cr.transpose_ds}}.H ; INC LR7 1 ; LD.MULT R0 LR7 {{cr.patch_rows}} ;;
+    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM LR8 {{cr.transpose_ds}}.H ; ADD LR7 LR7 LR12 ;;
+    INC LR8 1 ;;
+    {% if out0_d1 % 64 %}BGE.S LR7 LR2 transpose_tail_check ;;{% endif %}
+    BLT.S LR8 LR10 transpose_pixel ;;
+transpose_full:
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.transpose_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
+    INC LR6 1 ; BLT.S LR7 LR2 transpose_row ;;
+transpose_next:
+    INC LR3 1 ; INC LR4 1 ;;
+    {% if cout > 128 %}
+    BNE LR4 LR11 transpose_continue ;;
+    SET LR4 CR0 ; INC LR5 2 ;;
+transpose_continue:
+    {% endif %}
+    BLT.S LR3 {{cr.tap}}.H transpose_channel ;;
     HALT ;;
+{% if out0_d1 % 64 %}
+transpose_tail_check:
+    BEQ LR8 LR10 transpose_full ;;
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
+    INC LR6 1 ; B transpose_next ;;
+{% endif %}
 {% if padding %}
 skip_x:
     ADD LR1 LR1 {{cr.tap}}.L ; {% if chunks > 1 %}INC LR10 {{chunks - 1}} ;{% endif %} B next_x ;;
 skip_y:
-    {% if 2 * cin * kw >= 32768 %}
     {% for i in range(kw) %}ADD LR1 LR1 {{cr.tap}}.L ;;{% endfor %}
     B next_y ;;
-    {% else %}
-    ADD LR1 LR1 {{cr.tap}}.H ; B next_y ;;
-    {% endif %}
 {% endif %}
