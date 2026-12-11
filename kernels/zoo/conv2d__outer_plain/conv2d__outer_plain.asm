@@ -8,7 +8,64 @@
 {% endfor %}
 {% endfor %}
 {% endmacro %}
-{% if spatial %}
+{% if spatial and chunks == 1 and stride == 1 and out0_d3 <= 128 %}
+{# Keep the two weight digits resident while sweeping the valid columns
+   of a tap. The accumulator holds the whole output row. #}
+{% set full = cr.full ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% macro sweep(y, x) %}
+ {% set lo = [0, padding - x] | max %}
+ {% set hi = [out0_d3, in0_d3 + padding - x] | min %}
+ {% if hi > lo %}
+ SET LR9 LR11 ; SET LR6 CR0 ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+ SET LR8 CR0 ; LD.MULT R1 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+ {{ step('LR9', lo + x - 1) }}
+ {{ step('LR6', lo - 1) }}
+ {% if hi - lo > 1 %}{{ step('LR8', hi - 2) }}{% endif %}
+ LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; INC LR9 1 ;;
+ {% if hi - lo > 1 %}
+ sweep_{{ y }}_{{ x }}:
+ MULT.RC.VV LR12 R0 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; INC LR6 1 ;;
+ MULT.RC.VV LR12 R1 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; INC LR9 1 ; BLT.S LR6 LR8 sweep_{{ y }}_{{ x }} ;;
+ {% endif %}
+ MULT.RC.VV LR12 R0 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; INC LR6 1 ;;
+ MULT.RC.VV LR12 R1 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ;;
+ {% else %}
+ INC LR10 2 ;;
+ {% endif %}
+{% endmacro %}
+ SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+ SET LR12 CR0 ;;
+ sweep_channel:
+ SET LR1 CR0 ; SET LR14 CR0 ;;
+ {{ step('LR1', -padding) }}
+ {{ step('LR14', -padding * (in0_d3 + 1)) }}
+ sweep_row:
+ SET LR10 LR4 ; SET LR11 LR14 ; SET LR7 LR1 ; LD.MULT R0 LR4 {{ cr.weights }} ;;
+ MULT.VE LR12 CR1 0 LR12 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR10 1 ;;
+ LD.MULT R0 LR10 {{ cr.weights }} ;;
+ MULT.VE LR12 CR1 0 LR12 {{ full }} {{ qi }} ; ACC.ADD ;;
+ {% for y in range(3) %}
+ {% if padding %}
+ BLT.S LR7 CR0 sweep_skip_{{ y }} ;;
+ BGE.S LR7 {{ cr.input_hw }}.L sweep_skip_{{ y }} ;;
+ {% endif %}
+ {% for x in range(3) %}{{ sweep(y, x) }}{% endfor %}
+ {% if padding %}
+ B sweep_next_{{ y }} ;;
+ sweep_skip_{{ y }}:
+ INC LR10 6 ;;
+ sweep_next_{{ y }}:
+ {% endif %}
+ {% if y < 2 %}INC LR7 1 ; ADD LR11 LR11 {{ cr.row_delta }} ;;{% endif %}
+ {% endfor %}
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; ADD LR14 LR14 {{ cr.row_delta }} ;;
+ INC LR3 1 ; INC LR1 1 ;;
+ BLT.S LR1 {{ cr.yend }} sweep_row ;;
+ INC LR4 20 ; INC LR0 1 ;;
+ BLT.S LR0 {{ cr.blocks }} sweep_channel ;;
+ HALT ;;
+{% elif spatial %}
 {# Sum input-channel vectors directly into the corresponding spatial lane. #}
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
  SET LR12 CR0 ; SET LR13 CR0 ;;
@@ -39,13 +96,15 @@ spatial_pixel:
  SET LR9 LR11 ;;
  {% for x in range(3) %}
  {% if x == 0 %}LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;{% endif %}
- LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
- {% if cin == 96 and (y * 3 + x) % 2 == 0 %}
- MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR10 1 {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
- {% else %}
- MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
- MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
- {% endif %}
+  LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
+  {# Use just the leading weight digit on alternating taps for the
+     96-channel interior; retain both digits at the padded edges. #}
+  {% if cin == 96 and (y * 3 + x) % 2 == 0 %}
+  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR10 1 {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
+  {% else %}
+  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
+  {% endif %}
  {% endfor %}
  {% if y < 2 %}ADD LR11 LR11 {{ cr.row_delta }} ;;{% endif %}
  {% endfor %}
