@@ -84,6 +84,7 @@ def fold(module, **params):
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)
     high = (rows / step).round().clamp(-63, 63) * step
+    high[:, 1:3] = rows[:, 1:3]
     return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
     if hasattr(module, "weight"):
         weight = module.weight

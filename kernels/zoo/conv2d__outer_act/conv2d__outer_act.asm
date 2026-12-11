@@ -22,15 +22,19 @@
     LD.MULT R1 LR7 {{ cr.weights }} ; SET LR11 CR0 ; INC LR7 1 ;;
     {{ adjust('LR6', (first + dy) * in0_d3 + dx) }}
     {{ adjust('LR3', first - 1) }}
-    {{ adjust('LR11', end - 2) }}
+    {{ adjust('LR11', end - (3 if ky == 0 and kx < 2 else 2)) }}
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
     {% if end - first > 1 %}
 scan_{{ tag }}:
+    {% if ky == 0 and kx < 2 %}
+    {{ dot('R0') }} ; INC LR3 1 ; ADD LR6 LR6 {{ cr.width }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; BLT.S LR3 LR11 scan_{{ tag }} ;;
+    {% else %}
     {{ dot('R0') }} ; INC LR3 1 ; ADD LR6 LR6 {{ cr.width }} ;;
     {{ dot('R1') }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; BLT.S LR3 LR11 scan_{{ tag }} ;;
     {% endif %}
+    {% endif %}
     {{ dot('R0') }} ; INC LR3 1 ;;
-    {{ dot('R1') }} ;;
+    {% if ky != 0 or kx >= 2 %}{{ dot('R1') }} ;;{% endif %}
     {% if padding and dx %}
     B next_{{ tag }} ;;
 skip_{{ tag }}:
