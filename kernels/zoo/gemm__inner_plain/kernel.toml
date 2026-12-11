@@ -1,52 +1,130 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
+op = "gemm_binary_add"
+formats = ["e2"]
 
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 65536, default = 192}
-m = {type = "int", min = 1, max = 65536, default = 256}
-n = {type = "int", min = 1, max = 65536, default = 576}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-in0_d2 = {type = "int", min = 1, max = 65536, default = 192}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
+[params.s0_bias]
+type = "bool"
+default = true
+[params.s0_k]
+type = "int"
+min = 1
+max = 8192
+default = 384
+[params.s0_m]
+type = "int"
+min = 1
+max = 2080800
+default = 256
+[params.s0_n]
+type = "int"
+min = 1
+max = 4096
+default = 192
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 8522956800
+default = 49152
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.in0_d0]
+type = "int"
+min = 1
+max = 255
+default = 4
+[params.in0_d1]
+type = "int"
+min = 1
+max = 8160
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 8192
+default = 384
+[params.in1_d0]
+type = "int"
+min = 1
+max = 255
+default = 4
+[params.in1_d1]
+type = "int"
+min = 1
+max = 8160
+default = 64
+[params.in1_d2]
+type = "int"
+min = 1
+max = 4096
+default = 192
+[params.out0_d0]
+type = "int"
+min = 1
+max = 255
+default = 4
+[params.out0_d1]
+type = "int"
+min = 1
+max = 8160
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 192
 
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1"
-chunks = "k // 128"
-last_full = "125"
-last_tail = "(k - 1) % 128 - 2"
-tiles = "ceil(n / 128)"
+chunks = "ceil(in0_d2 / 128)"
+blocks = "ceil(s0_m / 128)"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
+tail = "ds((s0_n - 1) % 128 + 1)"
+rows = "in0_d0 * in0_d1"
+tiles = "ceil(s0_n / 128)"
+last = "(s0_k - 1) % 128"
+lastfull = "127"
+slot = "128"
+quotient = "s0_m // 128"
+batch_size = "in1_d1 * in1_d2"
+batch_rows = "ceil(batch_size / 128)"
+block_stride = "128 * chunks"
 
 [inputs.in0]
-shape = ["rows * pitch", 128]
+shape = ["in0_d0 * in0_d1 * chunks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["tiles * (s0_k + 1)", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "tiles * 128"]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-tiles = "CR7"
-full = "CR8"
-tail = "CR9"
-pitch = "CR10"
-rows = "CR11"
-chunks = "CR12"
-last_full = "CR13"
-last_tail = "CR14"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+chunks = "CR11"
+rows = "CR12"
+tiles = "CR13"
+last = "CR14"
+lastfull = "CR15"
 
 [cases.default]
