@@ -1,50 +1,42 @@
 {% set chunks = (out0_d1 + 127) // 128 %}
-{% macro numerator() %}INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endmacro %}
-{% macro reciprocal(first) %}
-    # A separate scale per scalar preserves small reciprocals next to large ones.
-    MULT.EE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST {% if first %}; {{ numerator() }}{% endif %} ;;
-    # Compensate for the reciprocal unit's extra epsilon on subnormal inputs.
-    MULT.RC.VE LR7 {{ cr.negative_epsilon }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
-{% endmacro %}
-{% macro products(more, label='', limit='') %}
-{% for c in range(chunks) %}
-    {% set ds = cr.channels_tail if c == chunks - 1 else cr.full %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST {% if c != chunks - 1 %}; {{ numerator() }}{% elif more %}; LD.MULT R0 LR0 {{ cr.recip }}{% endif %} ;;
-    # Keep negative overflows at a finite saturation magnitude for row scaling.
-    MULT.RC.VE LR7 {{ cr.negative_max }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {% if c == chunks - 1 and more %}; {{ numerator() }} ; INC LR4 1 ; BLT.S LR4 {{ limit }} {{ label }}{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-{% macro pixels(label, limit, count) %}
-    INC LR2 1 ; LD.MULT R1 LR2 {{ cr.in1 }} ; SET LR4 LR7 ;;
-    {{ reciprocal(true) }}
-    LD.MULT R0 LR0 {{ cr.recip }} ; INC LR4 1 ;;
-{% if count > 1 %}
+{% macro group(width, label) %}
+    LD.MULT R1 LR2 {{ cr.in1 }} ; ADD LR10 LR13 LR5 ; SET LR4 LR7 ; SET LR11 CR0 ;;
 {{ label }}:
-    {{ reciprocal(false) }}
-    {{ products(true, label, limit) }}
-{% endif %}
-    {{ products(false) }}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; DEC LR2 1 ; SET LR3 CR0 ;;
-    SET LR6 LR1 ;;
-{% for i in range(5) %}
-    INC LR3 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR3 ;;
+    SET LR1 LR10 ; SET LR3 LR4 ;;
+{% for x in range(width) %}
+    # Scale the denominator into the normal range before reciprocal; restore the factor in ACC.
+    MULT.EE LR3 {{ cr.two }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ;;
+{% for c in range(chunks) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR7 {{ cr.negative_max }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.channels_tail if c == chunks-1 else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 {% if c == chunks-1 %}; INC LR3 {{ in1_d2 }}{% else %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
 {% endfor %}
-    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR3 CR0 ;;
+{% endfor %}
+    ADD LR10 LR10 LR8 ; INC LR11 1 ; INC LR4 1 ;;
+    BLT.S LR11 LR9 {{ label }} ;;
+    INC LR2 1 ; INC LR5 {{ width * chunks }} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ;;
+    SET LR6 CR0 ; SET LR1 CR0 ;;
+{% for i in range(5) %}
+    INC LR1 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR1 ;;
+{% endfor %}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.recip }} LR7 ;;
 {% for i in range(5) %}
-    INC LR3 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3 ;;
+    INC LR1 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1 ;;
 {% endfor %}
-plane:
-{% if out0_d3 > 128 %}
-    SET LR5 LR14 ;;
-block:
-    {{ pixels('pixels_full', 'LR8', 128) }}
-    DEC LR5 1 ;;
-    BNE LR5 CR1 block ;;
+batch:
+    SET LR5 CR0 ; SET LR14 CR0 ;;
+{% if out0_d3 > 4 %}
+    INC LR14 {{ (out0_d3-1)//4 }} ;;
+groups:
+    {{ group(4, 'rows') }}
+    DEC LR14 1 ;;
+    BNE LR14 CR0 groups ;;
 {% endif %}
-    {{ pixels('pixels_tail', 'LR9', 1 + (out0_d3 - 1) % 128) }}
-    DEC LR15 1 ;;
-    BNE LR15 CR0 plane ;;
+    {{ group(1 + (out0_d3-1)%4, 'tail_rows') }}
+    ADD LR13 LR13 LR12 ; INC LR6 1 ;;
+    BLT.S LR6 LR15 batch ;;
     HALT ;;
