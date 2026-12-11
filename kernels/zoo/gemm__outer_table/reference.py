@@ -49,39 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [512, 3072], [3072, 1], 0), [1, 512, 3072])
-    op0 = _pick(r2, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.5)
-    r1 = aten.pow.Tensor_Scalar(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), 3.0)
-    r2 = aten.mul.Tensor(_l(r1, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.044715)
-    r3 = aten.add.Tensor(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), _l(r2, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    r4 = aten.mul.Tensor(_l(r3, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.7978845608028654)
-    r5 = aten.tanh.default(_l(r4, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    r6 = aten.add.Tensor(_l(r5, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 1.0)
-    r7 = aten.mul.Tensor(_l(r0, 0, [1, 512, 3072], [1572864, 3072, 1], 0), _l(r6, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    op1 = _pick(r7, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 3072])}
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
+    op1 = _pick(r0, 0)  # step 0
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 96, 14, 14], [18816, 196, 14, 1], 0), _v(op1, [1, 96, 1, 1], [96, 1, 1, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 96, 14, 14])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
-        weight = weight.transpose(0, 1)
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if params['act_out0'] == 'sigmoid':
-        weight, bias = weight * 0.5, bias * 0.5
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    if params['act_out0'] == 'sigmoid':
-        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
-    else:
-        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
-        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
-    values += [2.875, 2 * 1.4426950408889634 - 2.875]
-    guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    return {"w": w, "b": torch.cat((b, guard))}
+    n, k = int(params['s0_n']), int(params['s0_k'])
+    w = module.weight.detach().double().reshape(n, k)
+    b = module.bias.detach().double().reshape(n) if params['s0_bias'] else w.new_zeros(n)
+    rows = []
+    for start in range(0, n, 128):
+        tile = torch.nn.functional.pad(w[start:start+128].T, (0, 128 - min(128, n-start)))
+        bias = torch.nn.functional.pad(b[start:start+128], (0, 128 - min(128, n-start)))
+        rows.append(torch.cat((bias[None], tile), dim=0))
+    guard = w.new_tensor([-3., 3.])[:, None].expand(-1, 128)
+    return {'w': torch.cat(rows + [guard])}
