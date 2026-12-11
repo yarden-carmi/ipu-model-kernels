@@ -1,47 +1,42 @@
-{# Traverse packed output rows; gather each channel from its input row. #}
-{% macro gather(label) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR5 CR0 ;;
-    SET LR4 CR0 ; ADDB LRD6 LR10 ;;
-    ADDB LRD4 LR11 ; SUB LR3 LR14 {{ cr.stride }} ; SET LR8 CR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.stride }} ;;
-{% if in0_d1 > 1 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.stride }} ; INC LR8 1 ;;
-{% if in0_d1 > 2 %}
+{# Input rows are [channel, batch, height, width_block]. Transpose directly
+   into the channel lanes, using a one-lane reduction of a broadcast. #}
+{% macro gather(label, limit, mask, size) %}
+    SET LR8 LR7 ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
+{% if size > 1 %}
 {{ label }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.stride }} ; ADDBI LRD6 1 ; INC LR8 1 ; BLT.S LR8 {{ lr.channel_loop }} {{ label }} ;;
+    MULT.EE LR12 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ; INC LR8 1 {% if size > 2 %}; BLT.S LR8 {{ limit }} {{ label }}{% endif %} ;;
 {% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ;;
-{% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-{% endif %}
+    MULT.EE LR12 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; INC LR8 1 ;;
+    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
-    SET LR15 CR0 ; DEC LR2 1 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
+    SET LR7 CR0 ; SET LR6 CR0 ;;
+    DEC LR2 1 ; DEC LR7 1 ; INC LR6 1 ;;
 batch:
-    SET LR14 LR12 ; SET LR11 CR0 ; SET LR13 CR0 ;;
-group:
-    SET LR9 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ; SET LR14 LR15 ;;
+height:
+    SET LR9 CR0 ; SET LR12 CR0 ;;
 pixel:
-    {{ gather('channel') }}
-    ADD LR10 LR10 {{ cr.channels }} ; INC LR9 1 ; INC LR11 1 ;;
-    BLT.S LR11 {{ cr.lanes }} nowrap ;;
-    SET LR11 CR0 ; INC LR14 1 ;;
-nowrap:
-{% set p = [1, 128 // in0_d1] | max %}
-{% if in0_d2 % p %}
-    SET LR3 LR13 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.groups }} full_pixels ;;
-    SET LR8 CR0 ; INC LR8 {{ in0_d2 % p }} ;;
-    BLT.S LR9 LR8 pixel ;;
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ cr.tail_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    B group_done ;;
-full_pixels:
+    SUB LR3 LR14 {{ cr.channel_stride }} ;;
+{% if in0_d1 // 128 %}
+    SET LR1 CR0 ;;
+chunk:
+    {{ gather('full_channel', cr.full_loop, cr.active, 128) }}
+    INC LR1 1 ;;
+    BLT.S LR1 {{ cr.full_chunks }} chunk ;;
 {% endif %}
-    BLT.S LR9 {{ cr.pack }} pixel ;;
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ cr.regular_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-group_done:
-    INC LR13 1 ;;
-    BLT.S LR13 {{ cr.groups }} group ;;
-    ADD LR12 LR12 {{ cr.batch_stride }} ; INC LR15 1 ;;
-    BLT.S LR15 {{ cr.batches }} batch ;;
+{% if in0_d1 % 128 %}
+    {{ gather('tail_channel', cr.channels_limit, cr.tail_channels, in0_d1 % 128) }}
+{% endif %}
+    INC LR9 1 ; INC.MODP2 LR12 LR6 7 ;;
+    BNE LR12 CR0 width_check ;;
+    INC LR14 1 ;;
+width_check:
+    BLT.S LR9 {{ cr.width }} pixel ;;
+{% if in0_d3 % 128 %}
+    INC LR14 1 ;;
+{% endif %}
+    INC LR11 1 ;;
+    BLT.S LR11 {{ cr.height }} height ;;
+    ADD LR15 LR15 {{ cr.batch_stride }} ; DEC LR10 1 ; BLT.S CR0 LR10 batch ;;
     HALT ;;
