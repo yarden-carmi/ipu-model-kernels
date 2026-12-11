@@ -2,12 +2,6 @@
 op = "binary_add"
 formats = ["e1", "e2"]
 
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -41,6 +35,21 @@ type = "int"
 min = 1
 max = 16384
 default = 64
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -50,30 +59,35 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 64
 
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-penultimate = "rows - 2"
-more = "min(1, max(0, rows - 1))"
-tail = "ds(128)"
-item_tail = "ds(out0_d2 % 128)"
-full_rows = "out0_d2 // 128"
-end_row = "rows"
+ones = "ds(1)"
+full = "ds(128)"
+tail = "ds(max(1, out0_d2 % 128))"
+stride0 = "ceil(in0_d1 / 128)"
+batch0 = "in0_d2 * stride0"
+step_col = "out0_d1 % in0_d2"
+step_q = "out0_d1 // in0_d2"
+step0 = "halves(step_col, step_q % 128)"
+width = "halves(in0_d2 - step_col, in0_d2)"
+row_batch = "halves(out0_d1 - 1, out0_d0 - 1)"
+limits = "halves(max(0, out0_d2 // 128 - 1), 128 - step_q % 128)"
+step_mem = "step_col * stride0 + step_q // 128"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "stride0", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["rows", 128]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -82,11 +96,15 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
-more = "CR9"
+ones = "CR8"
+full = "CR9"
 tail = "CR10"
-item_tail = "CR11"
-full_rows = "CR12"
-end_row = "CR13"
+step0 = "CR11"
+width = "CR12"
+row_batch = "CR13"
+batch0 = "CR14"
+limits = "CR15"
+step_mem = "LR8"
+stride0 = "LR9"
 
 [cases.default]
