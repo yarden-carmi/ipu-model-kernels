@@ -93,15 +93,15 @@ max = 224
 default = 14
 
 [derived]
-weight_rows = "3 * out0_d1 + 1"
+weight_rows = "(3 + 6 * (2 - stride)) * out0_d1 + 1"
 widths = "halves(ds(128), ds(in0_d3))"
-interior_end = "halves(18 * (out0_d2 // 9), ds(0))"
-src_lo = "100925952"
-src_hi = "235670024"
+interior_end = "halves(9 * stride * (out0_d2 // 9), in0_d2)"
+src_lo = "50462976 * stride"
+src_hi = "117835012 * stride"
 dst_lo = "50462976"
 dst_hi = "117835012"
 packds = "halves(ds((9 * out0_d3 - 1) % 128 + 1), ds((max(1, out0_d2 % 9) * out0_d3 - 1) % 128 + 1))"
-bounds = "halves(3, 3 * out0_d1)"
+bounds = "halves(ds(0), 3 * out0_d1)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d2", 128]

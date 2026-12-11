@@ -189,4 +189,10 @@ def fold(module, **params):
     mask = rows.new_ones((1, 128))
     mask[0, :16] = (1 + 21 / 32) / 4
     mask[0, 16:32] = -(1 + 10 / 32) / 2
-    return {'weights': torch.cat((mask, rows.reshape(-1, 128)))}
+    parts = [mask, rows.reshape(-1, 128)]
+    if params['stride'] == 1:
+        right = torch.stack((high[:, 2::3], (taps - high)[:, 2::3]), dim=-1)
+        vectors = rows.new_zeros((weight.shape[0], 6, 128))
+        vectors[:, :, :params['out0_d3'] - 1] = right.reshape(-1, 6, 1)
+        parts.append(vectors.reshape(-1, 128))
+    return {'weights': torch.cat(parts)}
