@@ -6,69 +6,62 @@ formats = ["e2"]
 type = "int"
 min = 1
 max = 4096
-default = 197
+default = 50
 [params.rows]
 type = "int"
 min = 1
-default = 2364
+default = 600
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-min = 1
-default = 197
+default = 50
 [params.in0_d3]
 type = "int"
-min = 1
-default = 197
+default = 50
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-min = 1
-default = 197
+default = 50
 [params.out0_d3]
 type = "int"
-min = 1
-default = 197
+default = 50
 
 [derived]
-K = "ceil(in0_d2 / 128)"
-# Chunk count in the low half, row stride HK = d1 * K in the high half.
-KP = "K + K * 65536"
-# Step from one batch block's first column to the next: (n - 1) * d1 * K rows.
-rg = "(n - 1) * K"
-M = "in0_d0 * in0_d1 * n * K"
-full = "344 * 65536 + ds(128)"
-tail = "ds(in0_d2 - (K - 1) * 128) + 72 * 65536"
+K = "ceil(n / 128)"
+M = "rows * K"
+P = "ceil(in0_d2 / 128)"
+planes = "in0_d0 * in0_d1"
+plane_stride = "P * in0_d3"
+edge = "halves(in0_d2 % 128 + 128, in0_d2 // 128)"
+stride = "halves(P, in0_d2)"
+full = "ds(128) + ds(1) * 65536"
+tail = "ds(n - (K - 1) * 128)"
 # Unsigned e2 scratch format.
-scratch_qf = "328 * 65536 + 56"
+scratch_qf = "halves(24, n)"
+# Unsigned e1 constant: 185/128.
+log2e = "constant(28,126,1,1)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "P", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [scratch.tmp]
-shape = [14, 128]
-[scratch.roots]
-shape = [4, "n", 128]
+shape = ["12 + rows + out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -76,15 +69,15 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-KP = "CR7"
-M = "CR8"
-lut_exp2 = "CR9"
+log2e = "CR9"
 qf_out0 = "CR10"
-roots = "CR11"
-rg = "CR12"
+stride = "CR11"
+lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-n = "LR15"
+planes = "LR14"
+plane_stride = "CR8"
+edge = "CR7"
 
 [cases.default]
