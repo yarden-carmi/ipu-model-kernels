@@ -49,22 +49,44 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [4, 64, 192], [1, 4, 256], 0), _v(op0, [4, 64, 192], [12288, 192, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 64, 192])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each output tile as a bias row followed by one row per K lane."""
-    weight = module.weight.detach()
-    n, k = weight.shape
-    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    """Arrange linear weights by output tile and retain norm parameter residuals."""
+    k, n = int(params["s0_k"]), int(params["s0_n"])
+    weight = module.op0_weight.detach().reshape(n, k)
+    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    # The final MAC still issues its load-ahead, so give it a valid row.
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+
+    def split(tensor):
+        residual = torch.nn.functional.pad(tensor.detach().flatten(), (0, (-tensor.numel()) % 128)).reshape(-1, 128)
+        parts = []
+        for _ in range(2):
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            part = torch.round(residual / step) * step
+            parts.append(part)
+            residual = residual - part
+        return torch.cat((*parts, residual))
+
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 12)
+              for shift in (6, 0)]
+    packed = torch.stack(planes, dim=1).reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1)),
+            "gamma": split(module.op2_weight), "beta": split(module.op2_bias),
+            "scale": split(torch.full((128,), 1.0 / int(params["s2_channels"]))),
+            "epsilon": torch.full((128,), float(params["s2_eps"]))}

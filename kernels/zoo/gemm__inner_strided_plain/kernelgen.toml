@@ -1,4 +1,4 @@
-chain = ["gemm", "binary"]
+chain = ["gemm", "binary", "row_norm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -7,14 +7,22 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in0]
 kind = "merge"
-
 [layout.in1]
 lanes = 2
 rows = [0, 1]
-pack = "d1"
 [view.in1]
-kind = "other"
-
+kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+
+[format.w]
+format = "e2"
+[format.gamma]
+format = "e3"
+[format.beta]
+format = "e3"
+[format.scale]
+format = "e3"
+[format.epsilon]
+format = "e3"
