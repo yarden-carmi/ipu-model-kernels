@@ -49,19 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 720])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and weights in output-channel tiles."""
-    k, n = int(params["k"]), int(params["n"])
-    raw = module.weight.detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    packed_bias = bias.repeat_interleave(int(params["in0_d1"]))
-    packed_bias = torch.nn.functional.pad(packed_bias, (0, (-packed_bias.numel()) % 128))
-    return {"w": weight.reshape(-1, 128).contiguous(), "b": packed_bias.reshape(-1, 128).contiguous()}
+    n = params['s0_n']
+    w = module.op0_weight.reshape(n // 128, 128, -1).transpose(1, 2)
+
+    def split(x):
+        exp = torch.frexp(x.abs().amax(dim=-1, keepdim=True))[1]
+        hi = torch.ldexp(torch.ldexp(x, 5 - exp).round(), exp - 5)
+        return hi, x - hi
+
+    gamma, beta = module.op2_weight.reshape(-1, 128) * .5, module.op2_bias.reshape(-1, 128)
+    bias = module.op0_bias.reshape(-1, 128) if params['s0_bias'] else torch.zeros_like(gamma)
+    aff = torch.stack((*split(bias), *split(gamma), *split(beta)), dim=1)
+    recip = torch.full((1, 128), 1.0 / n)
+    scalars = torch.tensor([params['s2_eps'], .5, 3.0])[:, None].expand(-1, 128)
+    return {'w': torch.stack(split(w), dim=-2).reshape(-1, 128), 'aff': aff.reshape(-1, 128),
+            'norm': torch.cat((*split(recip), scalars))}
