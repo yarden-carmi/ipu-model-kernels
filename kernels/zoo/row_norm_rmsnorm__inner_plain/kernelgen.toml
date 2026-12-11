@@ -5,12 +5,13 @@ chain_out = ["out0"]
 lanes = 2
 rows = [0, 1]
 [view.in0]
-dim = 1
+kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [2, 1]
+pack = 64
 [format.weight]
-format = "e3"
+format = "e4"
 [format.scale]
 format = "e3"
 [format.epsilon]
