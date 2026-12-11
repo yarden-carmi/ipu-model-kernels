@@ -79,9 +79,13 @@
 # LR5 is the stored column's row base; LR6 is stored h*b + stored b.
 # Advance the mixed-radix cursor instead of decoding a flat address per lane.
 {% macro row(tag, count, mask) %}
+    {% set single = b * h <= 128 and h <= 64 %}
     LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR8 CR0 ;;
     MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; SET LR9 {{ count }} ;;
 {{ tag }}_value:
+    {% if single %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; DEC LR9 1 ;;
+    {% else %}
     SET LR4 LR6 ; SET LR10 LR5 ;;
     {% if b % 2 and h > 64 %}
     {{ literal('LR7', 64 * b) }}
@@ -89,12 +93,21 @@
     BLT.S LR4 LR7 {{ tag }}_lane ;;
     SUB LR4 LR4 LR7 ; INC LR10 {{ group }} ; B {{ tag }}_group ;;
     {% endif %}
+    {% if b % 2 == 0 and b * h <= 1024 %}
+    {# A bounded gather needs no backward branches to select its source row. #}
+    {% for step in range((b * h - 1) // 128) %}
+    BLT.S LR4 LR2 {{ tag }}_load ;;
+    DEC LR4 128 ; INC LR10 1 ;;
+    {% endfor %}
+    {% else %}
 {{ tag }}_lane:
     BLT.S LR4 LR2 {{ tag }}_load ;;
     DEC LR4 128 ; INC LR10 1 ; B {{ tag }}_lane ;;
+    {% endif %}
 {{ tag }}_load:
     LD.MULT R0 LR10 {{ cr.in0 }} ; DEC LR9 1 ;;
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ;;
+    {% endif %}
+    MULT.EE {{ 'LR6' if single else 'LR4' }} CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ;;
     {{ add_const('LR5', dw_rows) }}
     {{ add_const('LR6', dh_words) }}
     {% if dw_rows %}
