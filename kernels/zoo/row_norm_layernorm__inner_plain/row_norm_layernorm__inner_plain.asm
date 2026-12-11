@@ -6,7 +6,7 @@
 {% set k = (channels + 127) // 128 %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
-{% macro inputptr() %}{% endmacro %}
+{% macro inputptr() %}{{number('LR1',(in0_d1-out0_d1)*k)}} ADD LR5 LR5 LR1 ;;{% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
  {% for bit in range(n.bit_length()-1,-1,-1) %}
@@ -265,8 +265,9 @@ sum_tail:
   {% endif %}
   {{sum_pair(tail)}}
   {{ average() }}
- SET LR1 LR8 ; SET LR5 LR2 ;;
+ SET LR5 LR2 ;;
  {{inputptr()}}
+ SET LR1 LR8 ;;
   {% if false %}
   {% if k <= 2 %}
   {{ encode('LR1',3) }}
@@ -389,6 +390,7 @@ affine_tail:
    BLT.S CR0 LR12 output_row ;;
    HALT ;;
    {% endif %}
+   B output_transpose ;;
    {# Gather each packed output row from the three residual planes. #}
    SET LR8 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
    {{number('LR14',stage)}}
@@ -403,7 +405,7 @@ affine_tail:
    {% macro gather_piece(piece, count) %}
    SET LR3 LR0 ; SET LR4 LR1 ; SET LR5 LR2 ;; SET LR6 CR0 ;; DEC LR6 1 ;;
    {% for i in range(piece) %}ADD LR5 LR5 {{cr.M}} ;;{% endfor %}
-   {{number('LR7',count-2 if out0_d1 % 64 == 0 and count == 64 else count-1)}}
+   {% if count != 1 %}{{number('LR7',count-2 if out0_d1 % 64 == 0 and count == 64 else count-1)}}{% endif %}
    LD.MULT R0 LR5 {{cr.tmp}} ;;
    gather_{{piece}}_{{count}}:
    {% if out0_d1 % 64 == 0 and count == 64 %}
@@ -429,7 +431,7 @@ affine_tail:
    {{number('LR7',count-1)}}
    {% endif %}
    gather_next_{{piece}}_{{count}}:
-   LD.MULT R0 LR5 {{cr.tmp}} ; BLT.S LR6 LR7 gather_{{piece}}_{{count}} ;;
+   {% if count != 1 %}LD.MULT R0 LR5 {{cr.tmp}} ; BLT.S LR6 LR7 gather_{{piece}}_{{count}} ;;{% endif %}
    {% endif %}
    {% if piece == 2 %}
    SET LR0 LR3 ; SET LR1 LR4 ; SET LR2 LR5 ;; SUB LR2 LR2 {{cr.M}} ;; SUB LR2 LR2 {{cr.M}} ;;
@@ -452,7 +454,8 @@ affine_tail:
    {{number('LR7',stage+out0_d0*out0_d1*k)}}
    BLT.S LR14 LR7 packed_batch ;;
    HALT ;;
-   {% if false %}
+   {% if true %}
+   output_transpose:
    SET LR8 CR0 ;;
    {{number('LR4',stage)}}
    {{number('LR12',k)}}
@@ -477,7 +480,7 @@ affine_tail:
      MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR10 3 ;;
      {% endfor %}
      ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-     INC LR8 1 ; INC LR6 {{k*out0_d0}} ;;
+     INC LR8 1 ; INC LR6 {{k}} ;;
      SET LR11 LR6 ;;
    {% endmacro %}
    {% if tiles > 1 %}
