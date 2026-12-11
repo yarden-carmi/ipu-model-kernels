@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__blocked_column_lse"
+op = "fill_bitclear_lane__binary_add_row__stable_row_lse"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -71,30 +71,26 @@ default = "add"
 [params.s1_broadcast]
 type = "str"
 choices = ["row", "col"]
-default = "col"
-[params.s2_columns]
+default = "row"
+[params.s2_rows]
 type = "int"
 min = 2
 max = 65536
 default = 513
-[params.s2_reduction]
+[params.s2_n]
 type = "int"
 min = 2
-max = 4096
+max = 65536
 default = 513
-[params.s2_block]
-type = "int"
-min = 1
-default = 64
 [derived]
 stride = "ceil(in0_d1 / 128)"
-ko = "ceil(s2_columns / 128)"
+ko = "ceil(s2_rows / 128)"
 ki = "ceil(in2_d1 / 128)"
-last_bias = "(s2_reduction - 1) // 128"
-r = "s2_reduction - 1"
-shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
+shape_ds = "halves(ds(128), ds(s2_rows - (ko - 1)*128))"
 log2e = "65536 + 127*256 + 57"
 coeff_ds = "halves(qf_coeff, ds(1))"
+coeff_start = "ceil(s2_n / 128) + stride"
+work_base = "2*s2_n"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "stride", 128]
@@ -103,13 +99,13 @@ shape = ["in1_d0", "in1_d2", "ceil(in1_d1 / 128)", 128]
 [inputs.in2]
 shape = ["in2_d0", "ki", 128]
 [inputs.coeff]
-shape = ["ko + stride + 74", 128]
+shape = ["coeff_start + 103", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ko", 128]
 [scratch.work]
-shape = ["2*stride + 260", 128]
+shape = ["work_base + 35", 128]
 
 [abi]
 in0 = "CR2"
@@ -129,6 +125,8 @@ qf_in2 = "CR15"
 stride = "LR10"
 in0_d2 = "LR11"
 ko = "LR12"
-last_bias = "LR13"
+s2_n = "LR13"
+coeff_start = "LR8"
+work_base = "LR9"
 
 [cases.default]
