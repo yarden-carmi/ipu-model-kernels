@@ -9,6 +9,9 @@ n = {type="int", min=1, max=4194176, default=256}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
 in0_d1 = {type="int", min=1, max=2147483647, default=256}
 in0_d2 = {type="int", min=1, max=4194176, default=384}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=256}
+in1_d2 = {type="int", min=1, max=4194176, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
@@ -16,18 +19,20 @@ out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2*out0_d3/128)", 128]
 [scratch.packed]
-shape = ["b*n", 128]
+shape = ["max(1,(m+n)*ceil((k+127)/128)*min(1,b-1)*min(1,k%128))", 128]
 [derived]
-outds = "ds(128) + ds((n-1)%128+1)*65536"
-dotds = "ds(min(k,128))"
-rowstep = "ceil(in0_d2/128)"
-split = "min(1,max(0,(in0_d1//m)-1))"
-keybase = "split*n*rowstep + (1-split)*((in0_d2//3)//128 + 65536*((in0_d2//3)%128))"
+outds = "ds(128) + ds((m*n-1)%128+1)*65536"
+dotds = "ds((k-1)%128+1) + ds(1)*65536"
+rowstep = "halves(ceil(in0_d2/128),ceil(in1_d2/128))"
 [abi]
 in0 = "CR2"
+in1 = "CR3"
 out0 = "CR4"
 b = "CR5"
 k = "CR6"
@@ -38,6 +43,6 @@ outds = "CR10"
 qf_in0 = "CR11"
 dotds = "CR12"
 qf_out0 = "CR13"
-keybase = "CR14"
+qf_in1 = "CR14"
 packed = "CR15"
 [cases.default]
