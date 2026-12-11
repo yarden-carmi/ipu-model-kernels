@@ -1,0 +1,57 @@
+[kernel]
+op = "layout_h"
+formats = ["e1"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 65535
+default = 1
+
+[params.hout]
+type = "int"
+min = 4
+max = 65532
+multiple_of = 4
+default = 148
+
+[params.wout]
+type = "int"
+min = 1
+max = 65535
+default = 2
+
+[derived]
+in_elements = "channels * wout * hout"
+column_rows = "ceil(hout / 128)"
+output_rows = "channels * wout * column_rows"
+full_rows = "column_rows - 1"
+tail_lanes = "hout - 128 * full_rows"
+tail_groups = "tail_lanes // 4"
+full = "ds(128)"
+tail = "ds(tail_lanes)"
+lane_bytes = "50462976"
+last_source = "127 * 16777216 + 126 * 65536 + 125 * 256 + 124"
+full_groups = "32"
+
+[inputs.in0]
+shape = ["128 * ceil(in_elements / 128)"]
+
+[outputs.out0]
+shape = ["output_rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+tail = "CR7"
+lane_bytes = "CR8"
+last_source = "CR9"
+full_groups = "CR10"
+tail_groups = "CR11"
+full_rows = "CR12"
+output_rows = "CR13"
+
+[cases.default]

@@ -1,0 +1,16 @@
+chain = ["layout_h"]
+chain_in = ["in0"]
+chain_out = ["out0"]
+
+[layout.in0]
+lanes = 0
+rows = []
+
+[view.in0]
+kind = "whole"
+
+# A row-aligned H-run input would avoid reshaping, but the handed
+# rank-one shape cannot express padding between H runs.
+[layout.out0]
+lanes = 2
+rows = [0, 1, 3]
