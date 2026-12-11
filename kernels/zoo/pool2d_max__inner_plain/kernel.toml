@@ -11,12 +11,12 @@ default = 1
 type = "int"
 min = 9
 max = 4096
-default = 224
+default = 28
 [params.w]
 type = "int"
 min = 9
 max = 256
-default = 224
+default = 28
 [params.k]
 type = "int"
 min = 2
@@ -33,7 +33,7 @@ max = 0
 default = 0
 [params.stride]
 type = "int"
-min = 1
+min = 2
 max = 2
 default = 2
 [params.in0_d0]
@@ -44,8 +44,8 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 65
+max = 4096
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
@@ -53,7 +53,7 @@ max = 4096
 default = 28
 [params.in0_d3]
 type = "int"
-min = 9
+min = 16
 max = 256
 default = 28
 [params.out0_d0]
@@ -64,51 +64,47 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 4096
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 4096
-default = 56
+max = 128
+default = 14
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d1", 128]
+[scratch.tmp]
+shape = [2, 128]
 
 [derived]
-row_step = "ceil(in0_d3 / 128)"
-y_step = "stride * row_step"
-input_fix = "(in0_d1 * in0_d2 - out0_d2 * stride) * row_step"
-one = "ds(1)"
-tail = "ds(1 + (out0_d1 - 1) % 128)"
-full = "ds(128)"
-plane = "in0_d2 * row_step"
-height = "out0_d2 - 1"
-width = "out0_d3"
-channel_limit = "in0_d1 - 1"
-batches = "in0_d0 - 1"
+segments = "ceil(in0_d3 / 128)"
+masks = "halves(ds(128), ds(128, 1, 1, 2))"
+tail = "ds(out0_d3)"
+height = "out0_d2"
+input_fix = "(in0_d2 - 2 * out0_d2) * segments"
+output_fix = "channels * (out0_d2 - 1)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-one = "CR4"
-tail = "CR5"
-row_step = "CR6"
-y_step = "CR7"
-input_fix = "CR8"
-plane = "CR9"
-height = "CR10"
-width = "CR11"
-channel_limit = "CR12"
-batches = "CR13"
+masks = "CR4"
+segments = "CR5"
+height = "CR6"
+input_fix = "CR7"
+output_fix = "CR8"
+channels = "CR11"
+tail = "CR12"
+tmp = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
+in0_d0 = "LR11"
 
 [cases.default]
