@@ -1,118 +1,97 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e1", "e2", "e3"]
+op = "binary_add"
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.inner]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 32768
+max = 16777216
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 1024
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 8
+max = 16384
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 64
-[params.in0_d3]
+max = 16384
+multiple_of = 128
+default = 256
+[params.in1_d0]
 type = "int"
 min = 1
-max = 65536
-default = 64
+max = 1024
+default = 2
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+multiple_of = 128
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 1024
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 8
+max = 16384
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 16384
+multiple_of = 128
+default = 256
 
 [derived]
-width_chunks = "ceil(in0_d3 / 128)"
-batch_stride = "in0_d1 * in0_d2 * width_chunks"
-gather_limit = "min(in0_d2, 128) - 2"
-chunk_last = "ceil(in0_d2 / 128) - 1"
-channel_last = "in0_d1 - 1"
-column_last = "in0_d3"
-batch_last = "in0_d0 - 1"
-lane_last = "127"
-one = "ds(1)"
-chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-columns = "in0_d0 * in0_d3"
-compact = "min(1, max(0, in0_d2 * in0_d3 - inner)) * min(1, max(0, in0_d2 - 128))"
-operand_rows = "compact * columns + (1 - compact) * rows"
-column_limit = "columns - 1"
-channel_limit = "in0_d1 - 1"
-chunk_limit = "chunks - 2"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-full_chunks = "chunks - 1"
+penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
+more = "min(1, max(0, out0_d0 * out0_d1 * out0_d2 // 128 - 1))"
+tail = "ds(128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * width_chunks", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
-[inputs.operand]
-shape = ["operand_rows", 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-width_chunks = "CR8"
-gather_limit = "CR9"
+penultimate = "CR8"
+more = "CR9"
 tail = "CR10"
-chunk_last = "CR11"
-channel_last = "CR12"
-column_last = "CR13"
-batch_stride = "CR14"
-batch_last = "LR15"
-one = "CR15"
 
 [cases.default]
