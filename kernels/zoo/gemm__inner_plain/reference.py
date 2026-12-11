@@ -49,22 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    """Use channel tiles for GEMV and contiguous K rows for packed dots."""
-    k, n = int(params["k"]), int(params["n"])
-    raw = module.weight.detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if int(params["in0_d0"]) != 1 or int(params["in0_d1"]) != 1 or k % 128:
-        bias_rows = torch.nn.functional.pad(bias[:, None], (0, 127))
-        dot_rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-        return {"w": torch.cat((bias_rows[:, None, :], dot_rows), dim=1).reshape(-1, 128)}
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
+    k, n = int(params['s0_k']), int(params['s0_n'])
+    w = module.weight.detach().reshape(n, k)
+    b = module.bias.detach().reshape(n, 1)
+    rows = torch.cat((b, w), dim=1)
+    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
+    return {'w': rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous(),
+            'c': module.op2_const0.detach().reshape(-1, 128).contiguous()}
