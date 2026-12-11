@@ -160,13 +160,8 @@
   {% for i in range(3) %}
      {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% endif %} ;;
    {% endfor %}
-     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR14 ;;
-     LD.MULT R0 LR14 {{ cr.tmp }} ; ADD LR1 LR14 {{ cr.M }} ;;
-     {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR1 ;;
-     LD.MULT R0 LR1 {{cr.tmp}} ;;
-     ADD LR1 LR1 {{cr.M}} ;;
-     {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ; INC LR14 1 ;;
-     {% if advance %}INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% else %}ADD LR2 LR2 LR13{% endif %} ;;
+      ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR14 ;;
+      INC LR14 1 ; {% if advance %}INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% else %}ADD LR2 LR2 LR13{% endif %} ;;
 {% endmacro %}
 
  {% for i in range(5) %}
@@ -192,19 +187,8 @@
   SET LR14 LR10 ;; DEC LR14 1 ;;
  {{number('LR11',128)}}
   gather_row:
-  {# Decode the logical row [d0,d1] to the view's storage offset. #}
-  SET LR7 LR12 ; SET LR4 CR0 ;;
-  {{number('LR15',in0_d1)}}
-  gather_row_decode:
-  BLT.S LR7 LR15 gather_row_decoded ;;
-  SUB LR7 LR7 LR15 ; INC LR4 1 ; B gather_row_decode ;;
-  gather_row_decoded:
-  {{number('LR15',in0_d0)}}
-  gather_row_scale:
-  BEQ LR7 CR0 gather_row_scaled ;;
-  ADD LR4 LR4 LR15 ; DEC LR7 1 ; B gather_row_scale ;;
-  gather_row_scaled:
-  SET LR3 CR0 ;;
+   {# Output's [d1,d0] order is the view's base-offset order. #}
+   SET LR4 LR12 ; SET LR3 CR0 ;;
   gather_row_physical:
   BLT.S LR4 LR10 gather_row_ready ;;
   SUB LR4 LR4 LR10 ; INC LR3 {{k}} ; B gather_row_physical ;;
@@ -330,7 +314,6 @@
  SET LR4 LR3 ; INC LR8 27 ; SET LR7 CR0 ;;
  INC LR4 128 ; INC LR7 32 ; SET LR12 CR0 ;;
  ADD LR15 LR4 LR3 ; INC LR12 9 ;;
-  INC LR14 {{stage}} ;;
 row_loop:
 {% if false %}
  {% if k <= 2 %}
@@ -475,6 +458,8 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
+   HALT ;;
+   {% if false %}
    {% if true %}
    {# Results are staged in logical [d0,d1,channel] order; output rows
       interchange d0 and d1 without changing the lane dimension. #}
@@ -554,4 +539,5 @@ affine_tail:
    next_batch:
    ADD LR4 LR4 LR12 ; BLT.S LR8 LR14 batch_out ;;
     HALT ;;
+   {% endif %}
    {% endif %}
