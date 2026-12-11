@@ -119,8 +119,8 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'norm', module, [_v(ins[0], [1, 256, 28, 28], [200704, 784, 28, 1], 0)], [_v(ins[0], [1, 256, 28, 28], [200704, 784, 28, 1], 0), 2, [1], True])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 1, 28, 28])}
+    op0 = _cand(forward, 'norm', module, [_v(ins[0], [1, 256, 512], [131072, 512, 1], 0)], [_v(ins[0], [1, 256, 512], [131072, 512, 1], 0), 2, [1], True])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 1, 512])}
 # ---- end of the frozen reference ----
 
 def fold(module, **params):
