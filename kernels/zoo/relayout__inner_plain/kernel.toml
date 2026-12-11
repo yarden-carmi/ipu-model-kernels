@@ -42,17 +42,22 @@ default = 720
 chunks = "ceil(in0_d2 / 128)"
 batch_stride = "in0_d1 * chunks"
 width = "in0_d2"
-groups = "ceil(in0_d1 / 16)"
-full_groups = "in0_d1 // 16"
+groups = "ceil(in0_d2 / min(4, max(1, 128 // in0_d1)))"
+full_groups = "in0_d2 // min(4, max(1, 128 // in0_d1))"
 active = "ds(128)"
-mask = "ds(min(128, 16 * in0_d0))"
-tailmask = "ds(min(128, ((in0_d1 - 1) % 16 + 1) * in0_d0))"
+mask = "ds(min(128, in0_d1 * min(4, max(1, 128 // in0_d1))))"
+tailmask = "ds(min(128, in0_d1 * ((in0_d2 - 1) % min(4, max(1, 128 // in0_d1)) + 1)))"
+count = "min(128, in0_d1) - 1"
+tailcount = "(in0_d1 - 1) % 128"
+channel_groups = "in0_d1 // 128"
+channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
+batches = "in0_d0"
 lanes = "128"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 16)", "ceil(16 * out0_d0 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d2 / min(4, max(1, 128 // out0_d1)))", "ceil(out0_d1 * min(4, max(1, 128 // out0_d1)) / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -61,10 +66,14 @@ qf_out0 = "CR5"
 chunks = "CR6"
 batch_stride = "CR7"
 width = "CR8"
-groups = "CR9"
 active = "CR10"
 mask = "CR11"
 tailmask = "CR12"
 lanes = "CR13"
 full_groups = "CR14"
+count = "LR1"
+tailcount = "LR13"
+channel_groups = "CR9"
+channel_tail = "CR15"
+batches = "LR10"
 [cases.default]
