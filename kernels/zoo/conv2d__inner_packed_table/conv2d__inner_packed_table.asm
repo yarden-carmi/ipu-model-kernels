@@ -282,7 +282,7 @@ sum_dw:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; BLT.S LR10 LR14 sum_dw ;;
     {% if correct_curve %}{{curve()}}{% endif %}
     {% elif ip > 1 and not packed_dw %}
-    {% set samples = 128 if dense_pair else 4096 if in0_d3 <= 7 else 2048 %}
+    {% set samples = 128 %}
     SET LR14 CR0 ;;
     {% for i in range((samples-3)//255) %}INC LR14 255 ;;{% endfor %}
     INC LR14 {{(samples-3)%255}} ;;
