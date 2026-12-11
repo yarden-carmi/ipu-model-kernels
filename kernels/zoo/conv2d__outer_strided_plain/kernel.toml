@@ -1,0 +1,130 @@
+[kernel]
+op = "conv2d"
+formats = ["e1", "e2"]
+
+[params.bias]
+type = "bool"
+default = true
+[params.cin]
+type = "int"
+min = 1
+max = 1024
+default = 64
+[params.cout]
+type = "int"
+min = 1
+max = 2048
+default = 64
+[params.groups]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 1024
+default = 16
+[params.w]
+type = "int"
+min = 1
+max = 1024
+default = 16
+[params.kh]
+type = "int"
+min = 1
+max = 32
+default = 3
+[params.kw]
+type = "int"
+min = 1
+max = 32
+default = 3
+[params.padding]
+type = "int"
+min = 0
+max = 16
+default = 1
+[params.stride]
+type = "int"
+min = 1
+max = 32
+default = 1
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 1048576
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 1024
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2048
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 1056
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 1056
+default = 16
+
+[derived]
+ob = "ceil(cout / 128)"
+channels = "halves(cin, 2 * cin)"
+plane = "ceil(in0_d1 / 128)"
+origin = "(-padding * w - padding) // 128"
+limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+input_hw = "h + 65536 * w"
+tap = "2 * cin"
+skip_column = "kw * tap"
+weights_end = "ob * (2 + kh * kw * tap)"
+tail = "ds(1 + (cout - 1) % 128)"
+full = "halves(ds(128), 128)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d2 * plane", 128]
+range = [-2, 2]
+[inputs.weights]
+shape = ["1 + ob * (2 + 2 * kh * kw * cin)", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
+
+[abi]
+in0 = "CR2"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+origin = "CR7"
+plane = "CR10"
+input_hw = "CR9"
+limits = "CR11"
+skip_column = "CR12"
+channels = "CR13"
+weights_end = "CR8"
+tail = "CR14"
+full = "CR15"
+
+[golden]
+tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+
+[cases.default]
