@@ -1,7 +1,7 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read packed spatial rows in place and accumulate output channels in the consumer's lane order."
+notes = "Spatial input lanes let a horizontal stencil read a source row directly, without a transpose. Output row scales stay within a channel."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
@@ -9,8 +9,9 @@ pack = "max(1, 128 // d3)"
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = "min(2, max(1, 128 // d3))"
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = "4 - (2 - stride) * min(1, max(0, in0_d3 - 64))"
