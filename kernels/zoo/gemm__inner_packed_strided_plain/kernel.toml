@@ -8,7 +8,7 @@ default = true
 [params.s0_k]
 type = "int"
 min = 1
-default = 384
+default = 768
 [params.s0_m]
 type = "int"
 min = 1
@@ -17,7 +17,7 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 384
+default = 768
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -28,7 +28,7 @@ default = 0
 [params.s1_numel]
 type = "int"
 min = 1
-default = 98304
+default = 196608
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -37,7 +37,7 @@ default = "add"
 type = "int"
 min = 128
 multiple_of = 128
-default = 384
+default = 768
 [params.s2_rows]
 type = "int"
 min = 1
@@ -67,7 +67,7 @@ default = 256
 [params.in0_d3]
 type = "int"
 choices = [32, 64]
-default = 32
+default = 64
 [params.in1_d0]
 type = "int"
 min = 1
@@ -80,7 +80,7 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 384
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -93,7 +93,7 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 384
+default = 768
 
 [derived]
 pack = "2"

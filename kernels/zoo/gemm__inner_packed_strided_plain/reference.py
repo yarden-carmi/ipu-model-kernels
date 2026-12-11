@@ -60,16 +60,19 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
     n, k = params['s0_n'], params['s0_k']
     w = module.op0_weight.detach().reshape(n, k)
     b = module.op0_bias.detach().reshape(n) if params['s0_bias'] else w.new_zeros(n)
     rows = torch.cat((b[:, None], w), dim=1).reshape(-1, 128, k + 1).transpose(1, 2)
+
     def digits(rows):
         exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
         value = torch.ldexp(rows.abs(), 15 - exp).round().long().clamp(max=32767)
         return torch.stack([torch.ldexp(((value >> shift) & 31) * rows.sign(), exp + shift - 15)
                             for shift in (10, 5, 0)], dim=-2).reshape(-1, 128)
+
     affine = torch.stack((module.op2_weight.detach().reshape(-1, 128),
                           module.op2_bias.detach().reshape(-1, 128)), dim=1)
     aux = w.new_tensor([1 / n, params['s2_eps'], 1.5, 0.5, 0.0])[:, None].expand(-1, 128).clone()
