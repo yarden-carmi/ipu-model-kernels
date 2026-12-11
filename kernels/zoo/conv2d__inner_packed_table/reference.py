@@ -183,8 +183,14 @@ def fold(module, **params):
     low = digit(rows - high - mid)
     values = np.stack((high, mid, low), axis=2)
     if paired_tile or wide or (vector and ow == 128 and cin == groups == cout):
-        values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
-                                 values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
+        tap_values = values[:, 1:, :2].reshape(cout, -1, 128)
+        if paired_tile:
+            odd = np.zeros_like(tap_values)
+            odd[..., 1::2] = tap_values[..., ::2]
+            tap_values = np.concatenate((tap_values, odd), axis=1)
+        bias_digits = 2 if paired_tile else 3
+        values = np.concatenate((values[:, :1, :bias_digits].reshape(cout, bias_digits, 128),
+                                 tap_values), axis=1)
     values = values.reshape(-1, 128)
     packed_dw = packed and cin == groups == cout
     bin_scale = 2 if packed_dw else 0.5 if packed else stride
@@ -195,7 +201,7 @@ def fold(module, **params):
                   and params['in0_d2'] % (128 // width) == 0)
     if dense_pair and params.get('act_out0') == 'silu':
         clamp = -7.875
-    sweep_samples = 2 if paired_tile else 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32
+    sweep_samples = 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32
     if packed_dw and stride == 2:
         sweep_samples = 2048 if width <= 32 else 256
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else

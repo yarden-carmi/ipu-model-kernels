@@ -10,7 +10,7 @@
 {% set sample_slot = 'LR4' if pitch == 1 else 'LR7' %}
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {# The sliding depthwise tile needs only two centered LUT samples. #}
-{% set sweep_samples = 2 if paired_tile else 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32 %}
+{% set sweep_samples = 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
@@ -19,7 +19,8 @@
 {% set direct = short_vector and pitch <= 2 and padding <= 1 and kw <= 3 %}
 {% set stream = direct and pitch == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {% set vd = 2 if short_vector else 3 %}
-{% set tap_rows = 3 if ip > 1 else (2 if paired_tile else 3) * kw if fast else vd * kw * pack if vector else 16 * digits %}
+{% set tile_digits = 2 %}
+{% set tap_rows = 3 if ip > 1 else (tile_digits if paired_tile else 3) * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
@@ -412,44 +413,34 @@ stored_{{tag}}:
     {% endif %}
 {% endmacro %}
 
-{# Keep the last source row for the next window: slot 128 for a single
-   chunk, slots 0/128 for two chunks. The LUT sweep uses a disjoint slot. #}
+{# Interleave the two output rows in the even and odd lanes throughout
+   accumulation and activation. The odd row's source window starts one
+   lane earlier, and its coefficients are zero on even lanes. #}
 {% macro tile_row(half) %}
-    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
-    {% for d in range(3) %}
+    {% if not half %}
+    {% for d in range(2) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     {% endfor %}
+    {% endif %}
     {% for y in range(3) %}
     {% if y %}
-    LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR7' if y == 1 else 'LR9' if pitch == 1 else 'LR0'}} ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR7' if y == 1 else 'LR9' if pitch == 1 else 'LR0'}}{% if y == 1 and (pitch == 1 or half) %} ; DEC LR14 {{(pitch == 1)|int + half}}{% endif %} ;;
     {% if pitch == 2 %}
     INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR4' if y == 1 else 'LR9'}} ;;
     {% endif %}
     {% endif %}
     {% for x in range(3) %}
-    {# Two residual digits per tap; retain all three for the bias. #}
-    {% for d in range(2) %}
-    MULT.RC.VV {{'LR14' if y == 1 else (['LR6','LR9','LR8'] if pitch == 1 else ['LR0','LR6','LR8'])[x]}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-    {% if y != 2 or x != 2 or not loop.last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% for d in range(tile_digits) %}
+    {% set shifts = (['LR15','LR6','LR9'] if half else ['LR6','LR9','LR8']) if pitch == 1 else (['LR15','LR0','LR6'] if half else ['LR0','LR6','LR8']) %}
+    MULT.RC.VV {{'LR14' if y == 1 else shifts[x]}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if not half or y != 2 or x != 2 or not loop.last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
     {% if y and x == 0 and d == 0 %}; INC LR10 1{% endif %}
     {% if y == 1 and x > 0 and d == 0 %}; INC LR14 1{% endif %}
-    {% if y == 0 and x == 2 and d == 0 %}; SET LR14 LR7{% endif %}
-    {% if y == 0 and x == 2 and loop.last and pitch == 1 %}; DEC LR14 1{% endif %}
-    {% if y == 2 and x == 2 and d == 0 %}; SET LR11 CR1{% endif %}
-    {% if y == 2 and x == 2 and loop.last %}; SET LR12 CR0 ; INC LR11 1{% endif %} ;;
+    {% if y == 0 and x == 2 and loop.last %}; SET LR14 LR7{% endif %}
+    {% if half and y == 2 and x == 2 and loop.last %}; SET LR12 CR0{% endif %}
+    {% if half and y == 2 and x == 2 and d == 0 %}; SET LR11 CR1{% endif %} ;;
     {% endfor %}
     {% endfor %}
-    {% endfor %}
-    MULT.EE LR9 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    {% for i in range(sweep_samples) %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD {% if i %}; INC LR12 1{% endif %} ; ACTIVATE.QUANTIZE generic {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR12
-    {% if loop.first or loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
-    {% endfor %}
-    SET LR12 CR0 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
-    {% for i in range(sweep_samples) %}
-    MULT.RC.VE {{sample_slot}} LR0 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR12 {{1 if not loop.last else 1 + half}}
-    {% if not loop.last %}; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}}
-    {% else %}; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR12{% endif %} ;;
     {% endfor %}
 {% endmacro %}
 
@@ -464,7 +455,8 @@ stored_{{tag}}:
     INC LR8 2 ; INC LR9 128 ; SET LR7 CR0 ;;
     INC LR7 128 ; INC LR4 192 ; INC LR15 1 ;;
     INC LR7 128 ; INC LR4 192 ;;
-    {% if pitch == 1 %}INC LR6 126 ; INC LR8 127 ;;{% endif %}
+    {% if pitch == 1 %}INC LR6 126 ; INC LR8 127 ; INC LR15 124 ;;
+    {% else %}DEC LR15 3 ;;{% endif %}
 tile_channel:
     {% if pitch == 1 %}
     SET LR10 LR3 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR9 ;;
@@ -473,14 +465,26 @@ tile_channel:
     INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR9 ;;
     INC LR10 1 ;;
     {% endif %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
 tile_pair:
     {{tile_row(0)}}
     {{tile_row(1)}}
-    DEC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
-    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR0 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
-    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR15 ; INC LR1 1 ; INC LR5 4 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
+    MULT.EE LR9 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for i in range(sweep_samples) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{% if i %} ; INC LR12 1{% endif %} ; ACTIVATE.QUANTIZE generic {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR12
+    {% if loop.first or loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    SET LR12 CR0 ; LD.MULT.CYCLIC LR0 {{cr.samples}} {{sample_slot}} ;;
+    {% for i in range(sweep_samples) %}
+    MULT.RC.VE {{sample_slot}} LR0 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+    {% if loop.last %}; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR0
+    {% else %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}}{% endif %} ;;
+    {% endfor %}
+    LD.MULT.CYCLIC LR0 {{cr.samples}} {{sample_slot}} ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR0 ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on_inv off {{'LR15' if pitch == 1 else 'LR8'}} ; INC LR1 1 ; INC LR5 4 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
     BLT.S LR5 {{cr.limits}}.L tile_pair ;;
-    INC LR2 {{3 + kh * tap_rows}} ; ADD LR3 LR3 {{cr.plane}} ;;
+    INC LR2 {{2 + 2 * kh * tap_rows}} ; ADD LR3 LR3 {{cr.plane}} ;;
     BLT.S LR2 {{cr.weight_end}} tile_channel ;;
     {% else %}
 group:
