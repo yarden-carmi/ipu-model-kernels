@@ -1,3 +1,5 @@
+// The quantized intermediate rows preserve tiny values' signs across the
+// two nonlinear branches; R_ACC cannot be used directly as a MULT operand.
 {% macro compute(ds=cr.active_full ~ '.L') %}
     MULT.RC.VE LR5 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     MULT.EE LR5 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
@@ -14,9 +16,9 @@
     INC LR7 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR7 ;;
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
-    LD.MULT R1 LR0 {{ cr.work }} ;;
+    LD.MULT R1 LR0 {{ cr.work }} ; DEC LR3 1 ;;
 group:
-{% for i in range((in0_d1 + 127) // 128) %}
+{% for i in range((in0_d2 + 127) // 128) %}
     {{ compute(cr.tail ~ '.L' if loop.last else cr.active_full ~ '.L') }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 {% if loop.last %}; BLT.S LR2 LR6 group{% endif %} ;;
 {% endfor %}
     HALT ;;
