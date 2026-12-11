@@ -83,6 +83,18 @@ zero_{{tag}}:
     {{shift('LR15',hi)}}
     {{shift('LR14',lo)}}
     {{shift('LR12',lo*stride+dx)}}
+    {% if stride == 1 and ow == 14 and kw == 5 and cin == groups == cout %}
+    SET LR13 CR0 ; SET LR10 CR0 ; SET LR15 CR0 ;;
+    {% if x %}INC LR13 {{16*x}} ; INC LR10 {{16*x}} ; INC LR15 {{16*x}} ;;{% endif %}
+    INC LR10 128 ; INC LR15 128 ;;
+    INC LR15 128 ;;
+    {% for pixel in range(hi-lo) %}
+    {% for d in range(pd) %}
+    MULT.RC.VE {{['LR13','LR10','LR15'][d]}} LR12 0 LR0 {{cr.widths}}.L {{q}} ; AGG.SUM LR14 {{cr.widths}}.L{% if loop.first %} ; INC LR14 1{% endif %} ;;
+    {% endfor %}
+    INC LR12 1 ;;
+    {% endfor %}
+    {% else %}
 packed_dot_{{tag}}_{{x}}:
     SET LR13 CR0 ;;
     {% if x %}INC LR13 {{16*x}} ;;{% endif %}
@@ -91,6 +103,7 @@ packed_dot_{{tag}}_{{x}}:
     MULT.RC.VE LR13 LR12 0 LR0 {{cr.widths}}.L {{q}} ; AGG.SUM LR14 {{cr.widths}}.L{% if loop.first %} ; INC LR14 1{% endif %} ;;
     {% endfor %}
     INC LR12 {{stride}} ; BLT.S LR14 LR15 packed_dot_{{tag}}_{{x}} ;;
+    {% endif %}
     {{shift('LR14',-hi)}}
     {{shift('LR12',-hi*stride-dx)}}
     {% endif %}
