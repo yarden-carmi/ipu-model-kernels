@@ -49,39 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 384], [12288, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 384], [12288, 384, 1], 0), _v(op0, [1, 32, 384], [12288, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 32, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.op0_weight.detach().contiguous()
+    """Pack each output tile as bias followed by K weight rows."""
+    weight = module.weight.detach()
     n, k = weight.shape
-    bias = module.op0_bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    def split(rows, count):
-        residual = rows.double()
-        parts = []
-        for _ in range(count - 1):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (peak.log2().floor() - 4)
-            part = (residual / step).round() * step
-            parts.append(part)
-            residual = residual - part
-        return torch.stack([*parts, residual], dim=1).reshape(-1, 128)
-
-    gamma = torch.nn.functional.pad(module.op2_weight.detach().flatten(), (0, (-n) % 128)).reshape(-1, 128)
-    beta = torch.nn.functional.pad(module.op2_bias.detach().flatten(), (0, (-n) % 128)).reshape(-1, 128)
-    inv = torch.full((1, 128), 1.0 / params["s2_channels"])
-    eps = torch.full((1, 128), params["s2_eps"])
-    return {"w": torch.nn.functional.pad(split(rows, 2), (0, 0, 0, 1)),
-            "norm_constants": torch.cat((split(inv, 3), eps, split(gamma, 3), split(beta, 3), torch.full_like(eps, 0.5)))}
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
