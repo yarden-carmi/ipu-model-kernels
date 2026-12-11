@@ -13,18 +13,17 @@ in0_d2 = {type="int", min=1, max=4194176, default=384}
 in1_d0 = {type="int", min=1, max=2147483647, default=1}
 in1_d1 = {type="int", min=1, max=4194176, default=256}
 in1_d2 = {type="int", min=1, max=2147483647, default=384}
-in1_d3 = {type="int", min=1, max=4194176, default=64}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
 out0_d3 = {type="int", min=1, max=4194176, default=256}
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ceil(in0_d0/128)*128"]
+shape = ["in0_d0", "in0_d2", "arows*128"]
 range = [-1, 1]
 
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/4)", "4*in1_d3"]
+shape = ["in1_d0", "ceil(in1_d2/2)", "pair_rows*128"]
 range = [-1, 1]
 
 [outputs.out0]
@@ -32,36 +31,26 @@ shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 
 [derived]
 dsfull = "ds(128) + ds((m-1)%128+1)*65536"
-dsone = "ds(1)"
+arows = "ceil(in0_d1/128)"
 tiles = "ceil(m/128)"
-pairrows = "2*ceil(in1_d1/128)"
-oddrow = "in1_d1//128"
-oddlane = "in1_d1%128"
-lastcol = "halves(n-1,0)"
-endout = "b*n*tiles"
-agap = "(min(1,in0_d0-1)*in0_d2-out0_d1*k)*tiles"
-bgap = "(min(1,in1_d0-1)*ceil(in1_d2/2)-(out0_d1*k)//2)*pairrows"
-bstep = "ceil(in1_d1/4)*4*in1_d3//128"
+pair_rows = "ceil(2*in1_d1/128)"
+reduce_count = "(k%2)*k + (1-k%2)*max(0,k//2-2)"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-endout = "CR5"
-k = "CR6"
-lastcol = "CR7"
+b = "CR5"
+reduce_count = "CR6"
+n = "CR7"
 tiles = "CR8"
-pairrows = "CR9"
+arows = "CR9"
 dsfull = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
-dsone = "CR14"
-m = "CR15"
-oddlane = "LR13"
-agap = "LR1"
-bgap = "LR2"
-bstep = "LR4"
+pair_rows = "CR14"
+out0_d1 = "CR15"
 
 [cases.default]
 b = 12
