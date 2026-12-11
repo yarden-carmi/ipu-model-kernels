@@ -7,13 +7,13 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
 [format.weight]
-format = "e3"
+format = "e4"
 [format.scale]
-format = "e3"
+format = "e4"
 [format.epsilon]
-format = "e3"
+format = "e4"
 [format.half]
-format = "e3"
+format = "e4"
