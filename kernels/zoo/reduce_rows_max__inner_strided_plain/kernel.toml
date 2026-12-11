@@ -44,6 +44,8 @@ default = 512
 valid = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
 outtail = "ds((rows - 1) % 128 + 1)"
+chunk_last = "ceil(n / 128) - 1"
+pitch_step = "ceil(in0_d2 / 128) - ceil(n / 128) + 1"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 [outputs.out0]
@@ -57,6 +59,8 @@ rows = "CR6"
 valid = "CR7"
 tail = "CR8"
 outtail = "CR9"
+chunk_last = "CR10"
+pitch_step = "CR11"
 [golden]
 tolerance = { e1 = "NX8_STEP" }
 [cases.default]
