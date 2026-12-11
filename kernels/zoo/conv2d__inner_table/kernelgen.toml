@@ -5,17 +5,13 @@ notes = "Spatial input lanes let a horizontal stencil read a source row directly
 [layout.in0]
 lanes = 3
 rows = [1, 0, 2]
-[prefer.in0]
-lanes = 3
-rows = [1, 0, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "1 + min(1, stride - 1 + max(0, d3 - 63)) * max(0, 128 // d3 - 1)"
+rows = [0, 2, 1]
 [lut.out0]
 range_mode = 2
-range_exp = "2 + stride - 2 * (1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 3, 2 * out0_d3 - in0_d3, in0_d3 - 384))) + (1 - min(1, stride - 1 + max(0, out0_d3 - 63, in0_d3 - 128, kw - padding - 4))) - 2 * (1 - min(1, stride - 1 + max(0, out0_d3 - 63, in0_d3 - 128, kw - padding - 4, 121 - cout)))"
+range_exp = "2 + stride + (1 - min(1, stride - 1 + max(0, out0_d3 - 63, in0_d3 - 128, kw - padding - 4)))"
 [format.mask]
 format = "e1"
