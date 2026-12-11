@@ -70,7 +70,7 @@ default = 32
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(out0_d3 * 4 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128) * 128"]
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
@@ -81,6 +81,13 @@ penultimate = "rows - 2"
 packed_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) - 1"
 indices0 = "0x03020100"
 indices1 = "0x07060504"
+planes = "in0_d0 * in0_d1"
+height = "in0_d2"
+width = "in0_d3"
+plane_tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+lanes = "128"
+thirtytwo = "32"
+height_remainder = "in0_d2 % 4"
 last = "(in0_d3 - 1) % 128 + 1"
 full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
 ds_pair = "ds(last) + ds(128) * 65536"
@@ -102,11 +109,15 @@ fp_base = "CR9"
 fp_top = "CR10"
 nx_scale = "LR12"
 last = "LR13"
-full_lanes = "CR13"
-last_row = "CR14"
-penultimate = "CR15"
+lanes = "CR15"
 packed_rows = "LR15"
-indices0 = "CR11"
-indices1 = "CR12"
+planes = "CR11"
+height = "CR12"
+width = "CR13"
+plane_tail = "CR14"
+indices0 = "LR4"
+indices1 = "LR5"
+thirtytwo = "LR14"
+height_remainder = "LR6"
 
 [cases.default]
