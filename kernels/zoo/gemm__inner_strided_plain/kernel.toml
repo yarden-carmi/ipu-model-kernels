@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.bias]
 type = "bool"
@@ -50,31 +50,32 @@ default = 16
 type = "int"
 min = 1
 default = 16
-
 [derived]
-pack = "max(1, min(2, 128 // out0_d3))"
-xtiles = "ceil(out0_d3 / 128)"
-pairs = "ceil(n / pack)"
-groups = "out0_d2 * xtiles"
-batch_rows = "in0_d1 * ceil(in0_d2 / 128)"
-fast = "(1 - min(1, in0_d2 % 128)) * min(1, max(0, 114 - out0_d3))"
-tap_rows = "fast * (out0_d2 * out0_d3 // 128) + (1 - fast) * halves(ds(1), xtiles)"
-sizes = "halves(ds(128), ds(pack * ((out0_d3 - 1) % 128 + 1)))"
-bound = "halves(128, 64)"
-seq0 = "fast * 50462976 + (1 - fast) * in0_d2"
-seq1 = "fast * 117835012 + (1 - fast) * ceil(in0_d2 / 128)"
+pitch = "ceil(in0_d2 / 128)"
+batch_rows = "in0_d1 * pitch"
+width = "out0_d3"
+pixels = "out0_d2 * width"
+height_last = "out0_d2 - 1"
+aligned = "1 - min(1, in0_d2 % 128)"
+tap_step = "aligned * (pixels // 128) + (1 - aligned) * (pixels // in0_d2) * pitch"
+out_rows = "out0_d0 * out0_d1 * width * ceil(out0_d2 / 128)"
+weight_end = "(2 * ceil(n / 128) - aligned * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64)))) * (k + 1)"
+sizes = "halves(ds(128), ds(1))"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+counts = "halves(k, 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * batch_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["pairs * (2 + 2 * ceil(k / 64))", 128]
+shape = ["weight_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * groups * pairs", 128]
-
-[scratch.tmp]
-shape = ["pack * (k + 1)", 128]
+shape = ["out_rows", 128]
+[scratch.hi]
+shape = ["out0_d2", 128]
+[scratch.lo]
+shape = ["out0_d2", 128]
 
 [abi]
 in0 = "CR2"
@@ -82,14 +83,14 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tmp = "CR7"
+hi = "CR7"
 sizes = "CR8"
-groups = "CR9"
-k = "CR10"
-tap_rows = "CR11"
-bound = "CR12"
-seq0 = "CR13"
-seq1 = "CR14"
-pairs = "CR15"
+lo = "CR9"
+tail = "CR10"
+counts = "CR11"
+tap_step = "CR12"
+height_last = "CR13"
+width = "CR14"
+batch_rows = "CR15"
 
 [cases.default]

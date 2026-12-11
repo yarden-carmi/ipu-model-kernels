@@ -80,7 +80,7 @@ def _balance(high, low, split, factor=0.65):
     return high + delta, low - delta
 
 
-def fold(module, **params):
+def _legacy_fold(module, **params):
     """Fold convolution and inference BN, then pack coarse/residual rows."""
     n, k = params['n'], params['k']
     chunks = (k + 127) // 128
@@ -183,17 +183,12 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    width = params['out0_d3']
-    pack = 2 if width <= 64 else 1
-    span = min(width, 128)
-    pairs = (n + pack - 1) // pack
-    pad = torch.nn.functional.pad
-    def rows(t):
-        return pad(pad(t, (0, pairs * pack - n)).reshape(-1, pairs, pack, 1)
-                   .expand(-1, -1, -1, span).flatten(-2), (0, 128 - pack * span)).transpose(0, 1)
-    bias_rows = _digits(rows(bias[None]).squeeze(1), 4)
-    blocks = (k + 63) // 64
-    weights = pad(weight, (0, 64 * blocks - k, 0, pairs * pack - n)).reshape(pairs, pack, blocks, 64)
-    high, low = _digits(weights, 5).unbind(-2)
-    packed = torch.stack((high, low), 2).permute(0, 3, 2, 1, 4).reshape(pairs, blocks * 2, pack * 64)
-    return {'w': torch.cat((bias_rows, pad(packed, (0, 128 - pack * 64))), 1).reshape(-1, 128)}
+    data = torch.cat((bias[:, None], weight), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    data = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    digits = _digits(data, 5)
+    if params['in0_d2'] % 128 == 0 and 0 < n % 128 <= 64:
+        full = digits[:-1].reshape(-1, 128)
+        packed = digits[-1, :, :, :64].reshape(-1, 128)
+        return {'w': torch.cat((full, packed))}
+    return {'w': digits.reshape(-1, 128)}
