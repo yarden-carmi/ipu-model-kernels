@@ -54,7 +54,7 @@
     {% endif %}
     {% endif %}
     SET LR11 CR0 ; SET LR9 LR6 ;;
-    {% if stride == 2 and (stop - start) % period == 0 %}
+    {% if (stop - start) % period == 0 %}
     {# Keep one window in the cyclic registers. Stream both coefficient
        digits through R0, loading the next digit in the multiply word. #}
     INC LR11 {{ 109 + start * stride - chunk * 128 }} ; LD.MULT R0 LR6 {{ cr.weights }} ;;
