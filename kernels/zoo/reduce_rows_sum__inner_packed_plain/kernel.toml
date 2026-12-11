@@ -57,6 +57,8 @@ tail = "ds(out0_d0 - 128 * (ceil(out0_d0 / 128) - 1))"
 scalar = "ds(1)"
 group = "in0_d2 * in0_d3 - 1"
 lanes = "128"
+pair_group_last = "in0_d2"
+two = "2"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "128 * ceil(in0_d2 * in0_d3 / 128)"]
@@ -78,5 +80,8 @@ rows_minus_one = "CR12"
 last_lane = "CR13"
 group = "CR14"
 lanes = "CR15"
+pair_group_last = "LR8"
+two = "LR9"
+in0_d3 = "LR10"
 
 [cases.default]

@@ -1,6 +1,30 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR6 CR0 ; SET LR7 CR0 ;;
+    BNE {{ cr.n }} LR9 row ;;
+    BNE LR10 LR9 row ;;
+pair_row:
+    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; INC LR7 1 ; INC LR2 1 ;;
+    INC LR1 1 ;;
+    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ;;
+    INC LR1 1 ;;
+    BEQ LR7 LR8 pair_group ;;
+    BEQ LR1 {{ cr.lanes }} pair_wrap ;;
+pair_continue:
+    INC LR4 1 ; BEQ LR4 {{ cr.last_lane }} pair_store ;;
+    BLT.S LR2 {{ cr.rows }} pair_row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    HALT ;;
+pair_group:
+    SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    BEQ CR0 CR0 pair_continue ;;
+pair_wrap:
+    SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    BEQ CR0 CR0 pair_continue ;;
+pair_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR4 CR0 ;;
+    INC LR5 1 ; BLT.S LR2 {{ cr.rows }} pair_row ;;
+    HALT ;;
 row:
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; SET LR3 CR1 ; INC LR7 1 ; BEQ LR7 {{ cr.group }} first_group ;;
     BEQ LR1 {{ cr.last_lane }} first_wrap ;;
