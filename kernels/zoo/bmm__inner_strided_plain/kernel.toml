@@ -1,58 +1,78 @@
 [kernel]
-op = "bmm"
-formats = ["e3"]
+op = "bmm__binary_mul_scalar__binary_add_row__row_softmax"
+formats = ["e2"]
+
 [params]
-b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=128, default=64}
-m = {type="int", min=1, max=32767, default=512}
-n = {type="int", min=1, max=4194176, default=512}
-in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=512}
-in0_d2 = {type="int", min=1, max=4194176, default=2304}
-in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=2147483647, default=12}
-in1_d2 = {type="int", min=1, max=2147483647, default=512}
-in1_d3 = {type="int", min=1, max=4194176, default=64}
-out0_d0 = {type="int", min=1, max=2147483647, default=1}
-out0_d1 = {type="int", min=1, max=32767, default=12}
-out0_d2 = {type="int", min=1, max=2147483647, default=512}
-out0_d3 = {type="int", min=1, max=4194176, default=512}
+s0_b = {type="int", min=1, max=128, default=8}
+s0_k = {type="int", min=1, max=128, default=64}
+s0_m = {type="int", min=1, max=2048, default=64}
+s0_n = {type="int", min=1, max=128, default=64}
+s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
+s1_const = {type="int", min=1, max=1, default=1}
+s1_inner = {type="int", min=0, max=0, default=0}
+s1_numel = {type="int", min=1, max=2147483647, default=32768}
+s1_op = {type="str", choices=["mul"], default="mul"}
+s2_broadcast = {type="str", choices=["row"], default="row"}
+s2_const = {type="int", min=1, max=1, default=1}
+s2_inner = {type="int", min=1, max=2147483647, default=4096}
+s2_numel = {type="int", min=1, max=2147483647, default=32768}
+s2_op = {type="str", choices=["add"], default="add"}
+s3_n = {type="int", min=1, max=128, default=64}
+s3_rows = {type="int", min=1, max=2147483647, default=512}
+in0_d0 = {type="int", min=1, max=1, default=1}
+in0_d1 = {type="int", min=1, max=2048, default=64}
+in0_d2 = {type="int", min=1, max=65536, default=512}
+in1_d0 = {type="int", min=1, max=1, default=1}
+in1_d1 = {type="int", min=1, max=2048, default=64}
+in1_d2 = {type="int", min=1, max=65536, default=512}
+out0_d0 = {type="int", min=1, max=1, default=1}
+out0_d1 = {type="int", min=1, max=128, default=8}
+out0_d2 = {type="int", min=1, max=2048, default=64}
+out0_d3 = {type="int", min=1, max=128, default=64}
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
-range = [-1, 1]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)", 128]
+range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/2)", "ceil(in1_d3*2/128)*128"]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)", 128]
+range = [-2, 2]
+[inputs.operand]
+shape = ["s0_m + 2", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/4)", "ceil(out0_d3*4/128)*128"]
-[scratch.query]
-shape = ["b*m", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", 128]
+[scratch.tmp]
+shape = [4, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+
 [derived]
-dot = "ds(k)"
-outds = "ds(128) + ds((n-1)%128+1)*65536"
-ntail = "n%128"
-stride = "ceil(in0_d2/128)"
-lastpair = "n-2"
-keyoff = "m*stride"
-rhsrows = "ceil(n/2)"
-rhs_shift = "k"
-four = "4"
+dotds = "ds(s0_k) + 24 * 65536"
+outds = "ds(s0_n) + ds(1) * 65536"
+step0 = "ceil(in0_d2/128)"
+rows = "s0_m"
+cols = "s0_n"
+width = "s0_k"
+log2e = "constant(28,127,1,1)"
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-query = "CR4"
-in1 = "CR5"
-b = "CR6"
-k = "CR7"
-m = "CR8"
-n = "CR9"
-lastpair = "CR10"
-rhsrows = "CR11"
-dot = "CR12"
-outds = "CR13"
-qf_in0 = "CR14"
-qf_out0 = "CR15"
-ntail = "LR12"
-rhs_shift = "LR11"
-four = "LR13"
+in1 = "CR3"
+out0 = "CR4"
+operand = "CR5"
+qf_in0 = "CR6"
+tmp = "CR7"
+qf_out0 = "CR8"
+dotds = "CR9"
+outds = "CR10"
+step0 = "CR11"
+lut_exp2 = "CR12"
+lut_reciprocal = "CR13"
+rows = "LR13"
+cols = "CR15"
+width = "LR14"
+log2e = "CR14"
+
 [cases.default]
