@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2"]
 
 [params.kind]
 type = "str"
@@ -57,8 +57,8 @@ K = "ceil(channels / 128)"
 M = "rows * K"
 tail = "ds((channels - 1) % 128 + 1) + 65536 * ds(128)"
 half = "1277440"
-pack_indices = "50462976"
- pack_rows = "286261504"
+indices_lo = "50462976"
+indices_hi = "117835012"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -68,17 +68,15 @@ shape = ["3 * K", 128]
 [inputs.beta]
 shape = ["3 * K", 128]
 [inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [128]
+shape = [4, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * K", 128]
+shape = ["max(32 + 2 * K, 2 * out0_d0 * ceil(out0_d1 / 4) * ceil(4 * out0_d2 / 128))", 128]
 [scratch.normalized]
-shape = ["6 * M", 128]
+shape = ["3 * M", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,13 +90,12 @@ qf_in0 = "CR9"
 K = "CR10"
 M = "LR13"
 out0_d1 = "LR12"
-out0_d2 = "LR14"
-epsilon = "CR12"
+qf_gamma = "CR12"
 half = "CR15"
 tail = "CR14"
 normalized = "CR11"
-pack_indices = "LR15"
-pack_rows = "LR3"
+indices_lo = "LR14"
+indices_hi = "LR15"
 lut_rsqrt = "CR13"
 
 [cases.default]
