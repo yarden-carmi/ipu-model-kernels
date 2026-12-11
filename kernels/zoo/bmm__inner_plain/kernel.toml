@@ -23,37 +23,50 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "in0_d2", "arows*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "brows*128"]
+shape = ["in1_d0", "in1_d1", "brows*128"]
 range = [-1, 1]
 [outputs.out0]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
+
+[scratch.results]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
 [derived]
 arows = "ceil(in0_d3/128)"
-brows = "ceil(in1_d1/128)"
+brows = "ceil(in1_d2/128)"
 stride = "brows + arows*65536"
 ds = "ds(128) + ds((n-1)%128+1)*65536"
 mh = "m + in0_d1*65536"
-group_rows = "in1_d2*brows"
-all_group_rows = "(b//in0_d1)*group_rows"
-rhs_start = "base(in1)+(in1_d2-in0_d1*n)*brows"
-k_config = "ceil(k/128) + 65536*ds((k-1)%128+1)"
-head_rows = "n*brows"
+head_width = "in0_d1*n"
+# The heads view of a fused QKV projection selects the final block (V).
+qkv = "1-min(1,max(in1_d2-3*head_width,3*head_width-in1_d2))"
+rhs_start = "2*head_width*qkv"
+rhs_start_row = "rhs_start//128"
+flat_view = "(1-qkv)*min(1,max(in1_d2-head_width,head_width-in1_d2))"
+# Upper half: a starting lane (0–127), or a flattened-view mode (128–129).
+group_rows = "brows + 65536*(rhs_start%128 + flat_view*(128+(1-min(1,max(n-64,64-n)))*(1-min(1,k%128))))"
+all_group_rows = "in1_d0*brows + rhs_start_row"
+sentinel = "constant(0,154,2,1)"
+k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
+direct = "(1-min(1,m-1))*(1-min(1,in0_d1-1))*(1-min(1,max(n-64,64-n)))*(1-flat_view)*min(1,max(0,k-128))*min(1,k%128)"
 
 [abi]
 in0 = "CR2"
-rhs_start = "CR3"
-out0 = "CR4"
+in1 = "CR3"
+results = "CR4"
 all_group_rows = "CR5"
 k_config = "CR6"
 n = "CR7"
 mh = "CR8"
 stride = "CR9"
 ds = "CR10"
-qf_in0 = "CR11"
+qf_in0 = "LR0"
+rhs_start_row = "LR1"
+direct = "LR2"
+sentinel = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
 group_rows = "CR14"
-head_rows = "CR15"
+out0 = "CR15"
 
 [cases.default]
