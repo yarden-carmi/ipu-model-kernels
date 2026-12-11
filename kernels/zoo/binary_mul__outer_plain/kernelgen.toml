@@ -1,14 +1,21 @@
-chain = ["binary", "binary"]
-chain_in = ["in0"]
+chain = ["binary"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Preserve the input layout for the output."
+
 [layout.in0]
 lanes = 1
-rows = [0, 3, 2]
+rows = [0, 2, 3]
+
 [view.in0]
 kind = "whole"
+
+[layout.in1]
+lanes = 1
+rows = [0, 2, 3]
+
+[view.in1]
+kind = "whole"
+
 [layout.out0]
 lanes = 1
-rows = [0, 3, 2]
-[format.c1]
-format = "e1"
+rows = [0, 2, 3]

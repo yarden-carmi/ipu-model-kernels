@@ -1,20 +1,22 @@
-{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
-{% macro affine(next_load, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
+{% macro run_chunk(ds, label) %}
+    ADD LR1 LR8 LR6 ; ADD LR7 LR4 LR6 ;;
+    LD.MULT R0 LR7 {{ cr.in1 }} ; SUB LR3 LR1 {{ cr.chunks }} ; SET LR5 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    BEQ LR5 {{ cr.pixels }} last_{{ label }} ;;
+pixel_{{ label }}:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; ADD LR1 LR1 {{ cr.chunks }} ; ADD LR3 LR3 {{ cr.chunks }} ; INC LR5 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR5 {{ cr.pixels_loop }} pixel_{{ label }} ;;
+last_{{ label }}:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; ADD LR3 LR3 {{ cr.chunks }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
-    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
-    INC LR2 128 ;;
-chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
-tail:
-    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
+    SET LR8 CR0 ;;
+batch_loop:
+    SET LR6 CR0 ; BEQ {{ cr.chunks_last }} CR0 final_chunk ;;
+chunk_loop:
+    {{ run_chunk(cr.active, 'full') }}
+    INC LR6 1 ;;
+    BLT.S LR6 {{ cr.chunks_last }} chunk_loop ;;
+final_chunk:
+    {{ run_chunk(cr.tail, 'tail') }}
+    ADD LR8 LR8 {{ cr.pixel_rows }} ; ADD LR4 LR4 {{ cr.chunks }} ; INC LR2 1 ; BLT.S LR2 {{ cr.batch }} batch_loop ;;
     HALT ;;
