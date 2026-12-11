@@ -1,25 +1,48 @@
-{% macro row(mask, counter='', limit='', label='') %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 {% if counter %}; INC {{ counter }} 1 ; BLT.S {{ counter }} {{ limit }} {{ label }}{% endif %} ;;
+{% macro product(ds, next=true, control='') %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
+    ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.EE LR3 {{ cr.negative_max }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX
+    ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    {% if next %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} {{ control }} ;;
 {% endmacro %}
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-channel:
-    SET LR6 CR0 ; SET LR7 LR3 ; SET LR8 LR4 ;;
-batch:
-    SET LR1 LR7 ; SET LR2 LR8 ;;
-    DEC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-{% if in0_d3 <= 128 or in0_d3 % 128 == 0 %}
-    SET LR9 CR0 ;;
-rows:
-    {{ row(cr.width_tail if in0_d3 <= 128 else cr.full, 'LR9', cr.plane_limit, 'rows') }}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+{% for i in range(5) %}
+    INC LR1 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR1 {% if loop.first %}; INC LR3 128{% endif %} ;;
+{% endfor %}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR1 CR0 ;;
+    LD.MULT R1 LR0 {{ cr.recip }} ;;
+    LD.MULT R0 LR0 {{ cr.in1 }} ;;
+{% for i in range(5) %}
+    INC LR1 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1
+    {% if loop.last %}; MULT.EE LR0 {{ cr.two }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR1 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ;;
+{% set chunks = (out0_d1 + 127) // 128 %}
+{% if out0_d1 % 128 == 0 or chunks == 1 %}
+    {% set count = chunks * out0_d0 %}
+    {% if count <= 32 %}
+        {% for i in range(count) %}
+            {{ product(cr.tail, not loop.last, '; HALT' if loop.last else '') }}
+        {% endfor %}
+    {% else %}
+stream:
+    {{ product(cr.tail, true, '; BLT.S LR1 LR14 stream') }}
+    {{ product(cr.tail, false, '; HALT') }}
+    {% endif %}
 {% else %}
-    SET LR9 CR0 ;;
-height:
-    SET LR10 CR0 ;;
-width:
-    {{ row(cr.full, 'LR10', cr.width_blocks, 'width') }}
-    {{ row(cr.width_tail) }}
-    INC LR9 1 ; BLT.S LR9 {{ in0_d2 - 1 }} height ;;
+row:
+    SET LR2 CR0 ;;
+    {% if chunks <= 32 %}
+        {% for i in range(chunks - 1) %}{{ product(cr.full) }}{% endfor %}
+    {% else %}
+chunk:
+    {{ product(cr.full, true, '; INC LR2 1 ; BLT.S LR2 LR15 chunk') }}
+    {% endif %}
+    BEQ LR1 LR14 final ;;
+    {{ product(cr.tail, true, '; B row') }}
+final:
+    {{ product(cr.tail, false, '; HALT') }}
 {% endif %}
-    ADD LR7 LR7 {{ cr.plane_size }} ; ADD LR8 LR8 {{ cr.output_batch_step }} ; INC LR6 1 ; BLT.S LR6 {{ cr.batch_limit }} batch ;;
-    ADD LR3 LR3 {{ cr.input_channel_step }} ; ADD LR4 LR4 {{ cr.plane_size }} ; INC LR5 1 ; BLT.S LR5 {{ cr.channel_limit }} channel ;;
-    HALT ;;
