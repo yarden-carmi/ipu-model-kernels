@@ -5,6 +5,7 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {% set exact_recip = channels == 2**(channels.bit_length()-1) %}
+{% set direct_mean = k == 1 and exact_recip %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
 {% set period3 = k == 2 and channels >= 132 and rows % channels != 0 and (3*rows) % channels == 0 and (3*rows // channels)*k <= 127 %}
@@ -80,7 +81,7 @@
  {{ scalar('ADD.FIRST',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
  {% endif %}
  {% for i in range(3) %}
- {{ scalar('SUB') }}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
+ {% if direct_mean %}MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% else %}{{ scalar('SUB') }}{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
  {% endfor %}
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9 ;;
@@ -354,9 +355,10 @@ sum_tail:
   {% endif %}
  {% endif %}
    {% if k == 1 %}
-   SET LR9 LR7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR4 ;;
-   {{scalar('ADD.FIRST','CR0')}} ;;
-   MULT.RC.VE LR4 CR1 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ;;
+    {# A CR scalar carries its own format. Scale before reducing so the
+       exact power-of-two reciprocal needs no intermediate sum store. #}
+    {{scalar('ADD.FIRST','CR0')}} ; SET LR9 LR7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR4 ;;
+    MULT.RC.VE LR4 {{cr.mean_scale if direct_mean else 'CR1'}} 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ;;
    {% else %}
    SET LR5 LR2 ; SET LR9 LR7 ;;
     ADD LR6 LR5 {{step}} ;; DEC LR6 1 ;;
@@ -372,7 +374,7 @@ sum_tail:
   {% endif %}
    {{sum_pair(tail)}}
    {% endif %}
-   {{ average() }}
+    {% if not direct_mean %}{{ average() }}{% endif %}
  SET LR1 LR8{% if k > 1 %} ; SET LR5 LR2{% endif %} ;;
    {% if false %}
   {% if k <= 2 %}
@@ -445,7 +447,7 @@ variance_loop:
   SET LR9 CR0 ; SET LR10 CR0 ;;
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
-  {{ newton(1) }} {{ newton(2) }}
+   {{ newton(1) }} {% if not direct_mean %}{{ newton(2) }}{% endif %}
   SET LR4 CR0 ;; INC LR4 128 ;; INC LR4 128 ;;
   SET LR1 LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;

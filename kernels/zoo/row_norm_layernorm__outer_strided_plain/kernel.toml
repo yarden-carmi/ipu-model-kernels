@@ -57,7 +57,8 @@ M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
 half = "1277440"
-outtail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
+# NX8 scalar 2^-log2(channels), used only for single-chunk powers of two.
+mean_scale = "1245184 + 256 * (127 - min(1, channels - 1) - min(1, max(0, channels - 3)) - min(1, max(0, channels - 7)) - min(1, max(0, channels - 15)) - min(1, max(0, channels - 31)) - min(1, max(0, channels - 63)) - min(1, max(0, channels - 127)))"
 
 [inputs.in0]
 shape = ["rows * K", 128]
@@ -87,7 +88,7 @@ tmp = "CR8"
 qf_in0 = "CR9"
 M = "CR11"
 epsilon = "CR12"
-outtail = "CR13"
+mean_scale = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
 half = "CR10"
