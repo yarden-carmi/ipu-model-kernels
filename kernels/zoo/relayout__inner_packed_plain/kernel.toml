@@ -57,13 +57,18 @@ full_ds = "ds(128)"
 tail_ds = "ds((in0_d1 - 1) % 128 + 1)"
 before_lane_zero = "4278190080"
 width = "in0_d3"
-full_groups = "in0_d2 // pack"
+full_groups = "in0_d2 // pack - 1"
+total = "in0_d0 * in0_d1 * groups - 1"
+planes = "in0_d0 * in0_d1"
+group_rows = "ceil(pack * in0_d3 / 128) - 2"
+group_tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+last_tail = "ds((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / pack)", "ceil(pack * out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -74,10 +79,13 @@ full_ds = "CR6"
 tail_ds = "CR7"
 groups = "CR8"
 batch_stride = "CR9"
-chunk_stride = "CR10"
-before_lane_zero = "CR11"
 width = "CR12"
 full_groups = "CR13"
 in0_d0 = "LR14"
+total = "CR14"
+planes = "LR13"
+group_rows = "CR15"
+group_tail = "CR10"
+last_tail = "CR11"
 
 [cases.default]
