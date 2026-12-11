@@ -66,7 +66,7 @@ pad_tail_last = "ceil(4 * in0_d3 / 256) * 2 - ceil((in0_d1 % 4) * in0_d3 / 128) 
 dst_rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
 idx_lo = "50462976"
 idx_hi = "117835012"
-width_tail = "ds((in0_d3 - 1) % 128 + 1)"
+width_tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
 pack = "8"
 height = "in0_d2"
 group_size = "ceil(in0_d3 * pack / 512) * 4"
@@ -165,7 +165,7 @@ group_mask = "ds((4 * in0_d3 - 1) % 128 + 1)"
 groups_last = "in0_d0 * in0_d2 * in0_d1 - 1"
 row_step = "in0_d3 * ceil(in0_d1 / 128)"
 full_width_step = "128 * ceil(in0_d1 / 128)"
-full_width_count = "in0_d3 // 128 - 1"
+full_width_count = "in0_d2 * in0_d3 // 128 - 1"
 full = "125 * 16843009"
 full_chunks = "in0_d1 // 128"
 tail_count = "in0_d1 % 128 - 2"
@@ -242,12 +242,12 @@ input_batch_stride = "in0_d2 * height_chunks"
 odd_params = "halves(in0_d3 // 128, 128 - in0_d3 % 128)"
 tail_params = "halves(in0_d3 % 128, max(0, (in0_d2 % 128) // 2 - 1))"
 full_params = "halves(max(0, in0_d2 // 128 - 1), 63)"
-gather_limit = "halves(126, max(0, in0_d3 % 128 - 2))"
+gather_limit = "halves(125, max(0, (in0_d2 * in0_d3) % 128 - 3))"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
