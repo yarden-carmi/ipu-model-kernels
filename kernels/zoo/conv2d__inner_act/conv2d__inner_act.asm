@@ -4,6 +4,7 @@
 {% set pack = [2, [1, 128 // ow] | max] | min %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
+{% set paired_dw = cin == groups == cout and kh == 3 and kw == 3 and stride == 2 and padding == 1 and pitch == 1 and in0_d3 % 16 == 0 and ow * 2 == in0_d3 and oh * 2 == in0_d2 and oh % 2 == 0 %}
 
 {% macro step(reg, delta) %}
 {% for n in range(0, delta | abs, 255) %}
@@ -11,6 +12,46 @@
 {% endfor %}
 {% endmacro %}
 
+{% if paired_dw %}
+{# Both packed rows use complete eight-pixel blocks. Keep slot zero
+   zero for the left halo. The rightmost tap stays within the input. #}
+{% macro paired_tap(y) %}
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4 ; SET LR11 CR0 ; SET LR10 LR6 ; SET LR12 LR7 ;;
+    INC LR11 109 ; LD.MULT R0 LR6 {{ cr.weights }} ; INC LR8 1 ;;
+paired_block_{{ y }}:
+    {% for digit in range(16) %}
+    MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR12 {{ ds }}{% if digit % 2 == 0 %} ; INC LR12 1{% endif %}{% if loop.first %} ; INC LR11 16{% endif %}{% if not loop.last %} ; INC LR10 1{% else %} ; SET LR10 LR6 ; BLT.S LR12 LR13 paired_block_{{ y }}{% endif %} ; LD.MULT R0 LR10 {{ cr.weights }} ;;
+    {% endfor %}
+    INC LR6 32 ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR0 ;;
+    INC LR4 128 ; SET LR5 CR0 ; SET LR3 CR0 ;;
+    INC LR1 1 ;;
+paired_channel:
+    SET LR2 CR0 ;;
+paired_rows:
+    SET LR6 LR1 ; SET LR7 CR0 ; SET LR13 CR0 ; LD.MULT R0 LR1 {{ cr.weights }} ;;
+    INC LR6 1 ; DEC LR7 1 ; INC LR13 {{ ow - 2 }} ; LD.MULT R1 LR6 {{ cr.weights }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ADD LR8 LR5 LR2 ; INC LR6 1 ;;
+    MULT.EE LR4 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; DEC LR8 1 ; BEQ LR2 CR0 paired_top ;;
+    {{ paired_tap(0) }}
+paired_middle:
+    {{ paired_tap(1) }}
+    {{ paired_tap(2) }}
+    DEC LR8 1 ; DEC LR6 96 ; INC LR7 {{ ow }} ;;
+    INC LR13 {{ ow }} ;;
+    {{ paired_tap(3) }}
+    {{ paired_tap(4) }}
+    {{ paired_tap(5) }}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 4 ;;
+    INC LR3 1 ; BLT.S LR2 {{ cr.width }} paired_rows ;;
+    ADD LR1 LR1 {{ cr.weight_step }} ; ADD LR5 LR5 {{ cr.plane }} ;;
+    BLT.S LR1 {{ cr.weights_end }} paired_channel ;;
+    HALT ;;
+paired_top:
+    INC LR6 32 ; INC LR8 1 ; B paired_middle ;;
+{% else %}
 {# A source window advances sixteen columns at a time. The coefficient
    rows encode each output phase within that window, including stride. #}
 {% macro horizontal(tag, first, end, dest) %}
@@ -143,3 +184,4 @@ rows:
 same_group:
     BLT.S LR1 {{ cr.weights_end }} channel ;;
     HALT ;;
+{% endif %}
