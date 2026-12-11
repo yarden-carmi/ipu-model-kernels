@@ -14,7 +14,8 @@
     ; {{ control }} ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BNE {{ cr.full_lanes }} CR0 identity_dispatch ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    BNE {{ cr.full_lanes }} CR0 identity_stream_setup ;;
     BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
 group:
     SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 partial_stream_setup ;;
@@ -46,14 +47,22 @@ partial_single:
 identity_dispatch:
     SET LR3 CR0 ; DEC LR1 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BNE {{ cr.chunks }} CR1 identity_long_loop ;;
 identity_short_loop:
-    {% for i in range(15) %}
+    {% for i in range(3) %}
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1', true) }}
     {% endfor %}
-    {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1 ; INC LR3 16 ; BLT.S LR3 ' ~ cr.full_lanes ~ ' identity_short_loop', true) }}
-    {% for i in range(15) %}
+    {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1 ; INC LR3 4 ; BLT.S LR3 ' ~ cr.full_lanes ~ ' identity_short_loop', true) }}
+    {% for i in range(3) %}
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1', true) }}
     {% endfor %}
     {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1 ; HALT') }}
+identity_stream_setup:
+    LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} identity_single ;;
+    DEC LR1 1 ;;
+identity_stream:
+    {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1 ; BLT.S LR2 ' ~ cr.penultimate ~ ' identity_stream', true) }}
+    {{ copyrow(cr.ds_pair ~ '.L', 'INC LR1 1 ; HALT') }}
+identity_single:
+    {{ copyrow(cr.ds_pair ~ '.L', 'HALT') }}
 identity_long_loop:
     {% for i in range(11) %}
     {{ copyrow(cr.ds_pair ~ '.H', 'INC LR1 1', true) }}

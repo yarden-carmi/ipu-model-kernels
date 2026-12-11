@@ -79,7 +79,7 @@ rows = "groups * chunks"
 last_row = "rows - 1"
 penultimate = "rows - 2"
 last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+full_lanes = "1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))"
 ds_pair = "ds(last) + ds(128) * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43015c00"
