@@ -1,20 +1,13 @@
 {% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
 {% macro slot(id) %}
-    SET LR9 {{ cr.chunks }} ;;
+    SET LR9 {{ cr.kcount }} ;;
 chunk_{{ id }}:
     LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
-    SET LR3 CR0 ; SET LR7 CR0 ; BNE LR9 CR0 full_width_{{ id }} ;;
-    SET LR7 {{ cr.last }} ;;
-    DEC LR7 1 ;;
-    B lane_{{ id }} ;;
-full_width_{{ id }}:
-    INC LR7 127 ;;
-lane_{{ id }}:
     {{ load() }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; BLT.S LR3 LR7 lane_{{ id }} ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
+    MULT.RC.VE LR0 LR12 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
     BNE LR9 CR0 chunk_{{ id }} ;;
 {% endmacro %}
 {% macro group(valid, label) %}
@@ -52,7 +45,7 @@ last_{{ label }}:
 {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    DEC LR5 1 ; SET LR10 {{ cr.rows }} ;;
+    DEC LR5 1 ; SET LR10 {{ cr.rows }} ; SET LR12 CR0 ;;
 plane:
     SET LR11 {{ cr.width_last }} ;;
 group:
@@ -67,5 +60,6 @@ final_group:
     {{ group(out0_d3 % 4, 'partial') }}
 {% endif %}
 next_plane:
+    SET LR8 CR0 ; INC LR12 1 ;;
     DEC LR10 1 ; BNE LR10 CR1 plane ;;
     HALT ;;
