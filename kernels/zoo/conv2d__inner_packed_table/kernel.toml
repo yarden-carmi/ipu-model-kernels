@@ -42,7 +42,7 @@ weight_end = "5 + 5 * (stride - 1) * max(0, 1 - max(0, in0_d3 - 64) - max(cin - 
 full_ds = "halves(ds(128), ds(min(128, op * out0_d3)))"
 tail_ds = "halves(ds(min(128, ((out0_d2 - 1) % op + 1) * ((out0_d3 - 1) % 128 + 1))), in0_d2)"
 pair_width = "max(0, 1 - min(max(in0_d3 - 16, 16 - in0_d3), max(in0_d3 - 32, 32 - in0_d3)))"
-dense_pair = "pair_width * max(0, 1 - (stride - 1) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - in0_d2 % ip) * min(1, cin - groups + cout - groups)"
+dense_pair = "pair_width * max(0, 1 - (stride - 1) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - max(out0_d3 - in0_d3, in0_d3 - out0_d3) - in0_d2 % ip) * min(1, cin - groups + cout - groups)"
 widths = "halves(pitch * (1 - packed) + ds(1) * packed * (1 - dense_pair) + ds(128 // (8 - 4 * min(1, max(0, in0_d3 - 16))), 8 - 4 * min(1, max(0, in0_d3 - 16))) * dense_pair, (ox - 1) * stride + (iy - 1) * dense_pair)"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
