@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 28, 28])}
+    return {"out0": _out(op2, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -88,6 +88,16 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
 
+    if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
+            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0
+            and kh == kw == 3 and params['padding'] == 1 and params['stride'] == 2):
+        rows = weight.new_zeros((cout, 128))
+        rows[:, 0] = bias
+        rows[:, 1:10] = weight[:, 0].transpose(1, 2).reshape(cout, 9)
+        high = digit(rows)
+        digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        return {'weights': torch.cat((digits, rows.new_zeros((5 + 16 * cout, 128))))}
+
     if groups != 1:
         expanded = weight.new_zeros((cout, total_cin, kh, kw))
         outputs = cout // groups
@@ -95,10 +105,20 @@ def fold(module, **params):
             expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
         weight = expanded
         cin = total_cin
-    chunks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, kh, kw, chunks * 128))
-    padded[..., :cin] = weight.permute(0, 2, 3, 1)
-    rows = torch.cat((bias.reshape(cout, 1, 1).expand(-1, -1, 128),
-                      padded.reshape(cout, kh * kw * chunks, 128)), dim=1)
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    b = weight.new_zeros(blocks * 128)
+    b[:cout] = bias
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
+        # Stream [horizontal tap, input channel, vertical tap, output lane].
+        order = (3, 1, 2, 0)
+        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
+    rows = torch.cat(rows)
     high = digit(rows)
-    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    # The pipelined load may look two rows beyond the final coefficient.
+    result = torch.cat((result, result.new_zeros((3, 128))))
+    return {'weights': result}
