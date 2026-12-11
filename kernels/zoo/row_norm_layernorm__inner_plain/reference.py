@@ -57,18 +57,18 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
+    def split(values):
+        values = values.reshape(-1, 128)
+        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
+        hi = torch.round(values / step) * step
+        return torch.cat((hi, values - hi))
+    def affine(values):
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"]), torch.ones(128)))}
+            "crow": torch.cat((crow[:1], split(crow[1:]))),
+            "epsilon": torch.tensor([params["eps"], 1.0, 0.5, 2.0**-80])[:, None].expand(-1, 128).contiguous()}
