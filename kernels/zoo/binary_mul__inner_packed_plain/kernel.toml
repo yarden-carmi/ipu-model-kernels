@@ -70,7 +70,7 @@ default = 256
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 4)", "ceil(in0_d3 * 4 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 2)", "ceil(out0_d2 * 2 / 128) * 128"]
 [scratch.scalar]
 shape = [1, 128]
 [inputs.lut_exp2]
@@ -89,11 +89,13 @@ tail = "ds((in0_d2 * 2 - 1) % 128 + 1)"
 total = "in0_d2 * 2"
 group_rows = "ceil(in0_d3 * 2 / 128)"
 groups = "in0_d0 * in0_d1 * ceil(in0_d2 / 4)"
-group_tail = "ds((in0_d3 * 2 - 1) % 128 + 1) + 65536 * ds(0)"
+group_tail = "ds((in0_d3 * 2 - 1) % 128 + 1) + 65536 * ds(2)"
 identity_width = "1 - min(1, (in0_d3 - 32) * (in0_d3 - 32) * (in0_d3 - 1500) * (in0_d3 - 1500))"
 fast32 = "(1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * (1 - min(1, in0_d2 % 4))"
-sequence_lo = "0x03020100"
-sequence_hi = "0x07060504"
+sequence_lo = "0x60402000"
+sequence_hi = "0x61412101"
+dest_lo = "0x03020100"
+dest_hi = "0x23222120"
 fp_hi = "0x43015c00"
 fp_lo = "0x43010000"
 nx_scale = "0x00017c00"
@@ -119,5 +121,7 @@ group_tail = "CR10"
 fast32 = "LR8"
 sequence_lo = "LR12"
 sequence_hi = "LR13"
+dest_lo = "LR14"
+dest_hi = "LR15"
 
 [cases.default]

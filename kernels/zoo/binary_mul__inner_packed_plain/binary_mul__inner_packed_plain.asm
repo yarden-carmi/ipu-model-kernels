@@ -1,3 +1,8 @@
+{% macro transpose_step(i) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 0
+    {% if i > 0 %}; ADDBI LRD14 4{% endif %}
+    {% if i < 7 %}; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1{% endif %} ;;
+{% endmacro %}
     SET LR0 CR0 ;;
     {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
@@ -13,7 +18,11 @@
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    BNE LR8 CR0 fast_plane ;;
+    BEQ {{ cr.height }} CR1 single_plane ;;
+    BNE {{ cr.height }} {{ cr.full }}.H not_square128 ;;
+    BEQ LR11 {{ cr.full }}.H square_plane ;;
+not_square128:
+    BNE LR8 CR0 transpose_test ;;
 plane:
     SET LR4 CR0 ;;
 group:
@@ -63,6 +72,61 @@ group_done:
     BLT.S LR4 {{ cr.height }} group ;;
     DEC LR1 1 ; ADD LR2 LR2 {{ cr.input_skip }} ;;
     BNE LR1 CR0 plane ;;
+    HALT ;;
+
+square_plane:
+    SET LR4 CR0 ;;
+square_column:
+    SET LR5 LR2 ; SET LR6 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+    ADDB LRD12 LR4 ;;
+square_rows:
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ;;
+    INC LR5 1 ; INC LR6 1 ; ADDBI LRD14 1 ;;
+    BLT.S LR6 {{ cr.height }} square_rows ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR4 1 ;;
+    BLT.S LR4 LR11 square_column ;;
+    ADD LR2 LR2 {{ cr.height }} ; DEC LR1 1 ;;
+    BNE LR1 CR0 square_plane ;;
+    HALT ;;
+
+single_plane:
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+single_pair:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ; ADDB LRD12 LR5 ;;
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ;;
+    INC LR5 1 ; ADDBI LRD12 1 ; ADDBI LRD14 1 ;;
+    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR5 1 ; INC LR4 2 ;;
+    BLT.S LR5 {{ cr.full }}.H single_next ;;
+    SET LR5 CR0 ; INC LR2 1 ;;
+single_next:
+    BLT.S LR4 LR11 single_pair ;;
+    ADD LR2 LR2 {{ cr.input_skip }} ; DEC LR1 1 ;;
+    BNE LR1 CR0 single_plane ;;
+    HALT ;;
+
+transpose_test:
+    BNE {{ cr.height }} LR11 fast_plane ;;
+transpose_plane:
+    SET LR4 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
+    INC LR7 8 ; INC LR9 16 ;;
+transpose_pair:
+    SET LR5 LR2 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {% for i in range(8) %}{{ transpose_step(i) }}{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR4 1 ; ADDBI LRD12 2 ;;
+    ADDBI LRD14 -28 ;;
+    BLT.S LR4 LR9 transpose_pair ;;
+    ADDBI LRD12 -32 ;;
+    ADD LR2 LR2 LR7 ; DEC LR1 1 ;;
+    BNE LR1 CR0 transpose_plane ;;
     HALT ;;
 
 fast_plane:
