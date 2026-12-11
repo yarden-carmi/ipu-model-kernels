@@ -9,7 +9,7 @@ rows = [1, 0, 2]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
 pack = "max(1, 128 // d3)"
 [lut.out0]
 range_mode = 2
