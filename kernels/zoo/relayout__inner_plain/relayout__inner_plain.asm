@@ -10,7 +10,7 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if i %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% elif not (h * in0_d3 % 128) %}; SET LR7 {{ cr.idx_hi }} ; ADD LR3 LR3 {{ cr.row_step }}{% endif %} ;;
     {% endfor %}
     {% endfor %}
-    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if loop.last %}; INC LR11 1{% endif %} ;;
     {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
@@ -22,7 +22,6 @@ channel:
     {% if in0_d2 // pack %}
 full_group:
     {{ group(pack, 'full', cr.packed_mask) }}
-    INC LR11 1 ;;
     {% if in0_d2 // pack > 1 %}
     SET LR1 CR0 ;; INC LR1 {{ in0_d2 // pack }} ;;
     BLT.S LR11 LR1 full_group ;;
@@ -31,7 +30,7 @@ full_group:
     {% if in0_d2 % pack %}
     {{ group(in0_d2 % pack, 'tail', cr.output_tail) }}
     {% endif %}
-    INC LR14 1 ; ADD LR12 LR12 {{ cr.width_stride }} ;;
+    INC LR14 1 ; SET LR12 LR3 ;;
     BLT.S LR14 {{ cr.channels_limit }} channel ;;
     ADD LR15 LR15 {{ lr.plane }} ; SET LR1 CR0 ;;
     {# batch counter uses LR13 #}
