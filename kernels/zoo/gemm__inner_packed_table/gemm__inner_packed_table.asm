@@ -1,7 +1,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
-{% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 in [64, 128] and k % 2 == 0 and k <= 64 %}
+{% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 == 128 and k % 2 == 0 and k <= 64 %}
 {% set samples = 16 if paired and n <= 64 else 32 %}
 {# Paired weights wrap every 64 output channels; the bias rows still hold 128. #}
 {% set bias_idx = 'LR8' if n <= 64 else 'LR13' %}
@@ -119,14 +119,15 @@ sum_samples:
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 {% elif act_out0 == 'silu' %}
-    {% set fine = out0_d3 <= 16 %}
+    {% set fine = out0_d3 <= 64 %}
+    {% set xq = cr.full ~ '.H' if out0_d3 > 16 else iq %}
     {% set sq = oq if out0_d3 > 8 else iq %}
     {# Clamp the negative tail inside the LUT; the positive tail passes through.
        Average symmetric sub-bin samples to recover precision near zero. #}
     {% if not paired %}SET LR1 CR0 ; SET LR4 CR0 ;;{% endif %}
 {% if fine %}
     SET LR7 LR10 ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ xq }} {{ cr.tmp }} LR7 ;;
 {% endif %}
     {% if not paired %}INC LR4 9 ;;{% endif %}
     {% if not paired %}LD.MULT R0 LR4 {{ cr.neg }} ;;{% endif %}
@@ -136,7 +137,7 @@ sum_samples:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR4 4 ; LD.MULT R0 LR4 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; DEC LR7 2 ;;
 silu_sample:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 silu_sample ;;
-{% else %}
+ {% else %}
 {# On the paired path, preload the averaging coefficient in R1 while R0
    still supplies the sample step; fetch scratch row zero on the last sample. #}
 {% for i in range(samples - 1) %}
@@ -162,17 +163,17 @@ silu_sum:
     INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
     LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
     INC LR4 7 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB.FIRST ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.SUB.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB ; INC LR7 1 ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ; DEC LR4 4 ;;
     LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR4 5 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.ADD.FIRST ; INC LR4 5 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ xq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; DEC LR7 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ xq }} ; ACC.ADD.FIRST ; DEC LR7 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.SUB ; INC LR7 2 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
     DEC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;

@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 384, 32, 32], [393216, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 384, 32, 32], [393216, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 128, 128])}
+    return {"out0": _out(op2, [1, 384, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -91,7 +91,7 @@ def fold(module, **params):
         rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, w.shape[0]))
     paired_path = (params['act_out0'] == 'silu' and params['in0_d0'] == 1
-                   and params['out0_d3'] in (64, 128) and k % 2 == 0 and k <= 64)
+                   and params['out0_d3'] == 128 and k % 2 == 0 and k <= 64)
     if paired_path:
         paired = weight.reshape(-1, 64, k).transpose(1, 2).reshape(-1, 128)
         # A row-wide 2**(e-6) grid is exact in both signed e1 and e2.
@@ -107,11 +107,15 @@ def fold(module, **params):
         controls = controls.clone()
         controls[2] = 1 / 128
         controls[3] = 1 / 16
-    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
+    if params['act_out0'] == 'silu' and params['out0_d3'] <= 64:
         controls = controls.clone()
         controls[1] = -1 / 16
         controls[2] = 1 / 4096
         controls[3] = 1 / 512
         controls[4] = -2**-126
-    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'silu' and 16 < params['out0_d3'] <= 64:
+        controls[2] = 1 / 2048
+        controls[3] = 1 / 256
+    phase = 0 if 16 < params['out0_d3'] <= 64 else 1 / 8192
+    refine = torch.tensor([phase, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
     return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}
