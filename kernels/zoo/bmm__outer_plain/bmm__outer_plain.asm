@@ -7,8 +7,7 @@ head:
 column:
     SET LR12 CR0 ;;
 tile:
-    ADD LR9 LR5 LR12 ; SET LR10 LR7 ; SET LR11 {{ cr.k }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; ADD LR9 LR5 LR12 ; SET LR10 LR7 ; SET LR11 {{ cr.k }} ;;
     LD.MULT R0 LR10 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.arows }} ;;
     ADD LR10 LR10 {{ cr.bstep }} ; BEQ LR11 CR1 single ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 1 ;;
@@ -26,8 +25,7 @@ store:
 store_full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 stored:
-    INC LR4 1 ;;
-    BLT.S LR12 {{ cr.arows }} tile ;;
+    INC LR4 1 ; BLT.S LR12 {{ cr.arows }} tile ;;
     INC LR6 1 ; INC LR8 1 ;;
     BLT.S LR8 LR13 col_check ;;
     SET LR8 CR0 ; INC LR7 1 ;;
