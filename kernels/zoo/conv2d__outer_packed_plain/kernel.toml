@@ -4,127 +4,133 @@ formats = ["e1", "e2"]
 
 [params.bias]
 type = "bool"
-default = false
-[params.groups]
-type = "int"
-choices = [1]
-default = 1
+default = true
 [params.cin]
 type = "int"
 min = 1
-max = 4
-default = 3
+max = 1024
+default = 64
 [params.cout]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 2048
+default = 64
+[params.groups]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.h]
 type = "int"
 min = 1
 max = 1024
-default = 32
+default = 16
 [params.w]
 type = "int"
 min = 1
 max = 1024
-default = 32
+default = 16
 [params.kh]
 type = "int"
 min = 1
 max = 32
-default = 32
+default = 3
 [params.kw]
 type = "int"
 min = 1
 max = 32
-default = 32
+default = 3
 [params.padding]
 type = "int"
-choices = [0]
-default = 0
+min = 0
+max = 16
+default = 1
 [params.stride]
 type = "int"
 min = 1
 max = 32
-default = 32
+default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4
-default = 3
+max = 1024
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 1024
-default = 32
+default = 16
 [params.in0_d3]
 type = "int"
 min = 1
 max = 1024
-default = 32
+default = 16
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 2
-max = 16385
-default = 2
+min = 1
+max = 2048
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 384
+max = 1056
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 1056
+default = 16
 
 [derived]
-pack = "128 // cin"
-used_lanes = "pack * cin"
-last_lane = "used_lanes - 1"
-lane_bounds = "halves(used_lanes, last_lane)"
-pitch = "ceil(in0_d3 / pack)"
-patch_pitch = "pitch * stride"
-nx_minus_one = "(in0_d3 - kw) // stride"
-ny_minus_one = "(in0_d2 - kh) // stride"
-kh_minus_one = "kh - 1"
-blocks = "ceil(cout / 128)"
-blocks_minus_one = "blocks - 1"
-full = "ds(128)"
+ob = "ceil(cout / 128)"
+channels = "halves(cin, 2 * cin)"
+pitch = "ceil(4 * in0_d2 / 128)"
+plane = "ceil(in0_d3 / 4) * pitch"
+origin = "(-padding // 4) * pitch + (((-padding) % 4) * in0_d2 - padding) // 128"
+limits = "(out0_d3 * stride - padding) % 65536 + 65536 * (out0_d2 * stride - padding)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+tap = "2 * cin"
+skip_column = "kh * tap"
+weights_end = "ob * (2 + kh * kw * tap)"
 tail = "ds(1 + (cout - 1) % 128)"
+full = "halves(ds(128), 128)"
 
 [inputs.in0]
-shape = ["in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * plane", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + blocks * (1 + kh * kw * cin)", 128]
-range = [-1, 1]
-[inputs.token]
-shape = ["blocks", 128]
+shape = ["1 + ob * (2 + 2 * kh * kw * cin)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1 * blocks", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-token = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-pitch = "CR9"
-patch_pitch = "CR10"
-kw = "CR11"
-kh_minus_one = "CR12"
-lane_bounds = "CR13"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+origin = "CR7"
+plane = "CR10"
+input_hw = "CR9"
+limits = "CR11"
+skip_column = "CR12"
+channels = "CR13"
+weights_end = "CR8"
 tail = "CR14"
-blocks_minus_one = "LR13"
-nx_minus_one = "CR15"
-ny_minus_one = "LR14"
+full = "CR15"
+
+[golden]
+tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 
 [cases.default]
