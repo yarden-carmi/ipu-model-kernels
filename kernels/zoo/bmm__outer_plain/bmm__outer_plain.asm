@@ -14,8 +14,7 @@ tile:
     BEQ LR11 CR1 single ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 1 ;;
 dot:
-    LD.MULT R0 LR10 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.arows }} ;;
-    BEQ LR11 CR1 last ;;
+    LD.MULT R0 LR10 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.arows }} ; BEQ LR11 CR1 last ;;
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; ADD LR10 LR10 {{ cr.bstep }} ; DEC LR11 1 ; B dot ;;
 last:
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR10 LR10 {{ cr.bstep }} ; B store ;;
