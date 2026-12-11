@@ -1,16 +1,11 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul"
 formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
+choices = ["none"]
+default = "none"
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +19,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 286720
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +29,27 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-[params.in0_d3]
+default = 560
+[params.in1_d0]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 560
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,103 +59,41 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+default = 560
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
-range = [-2.0, 2.0]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128) * 128"]
-[scratch.scalar]
-shape = [1, 128]
-[inputs.lut_exp2]
-shape = [5, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [derived]
-stream_rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-stream_last = "stream_rows - 1"
-stream_ds = "ds((in0_d3 - 1) % 128 + 1)"
-planes = "in0_d0 * in0_d1"
-batch = "in0_d0"
-wrap = "0x80808080"
-channels = "in0_d1"
-height_rows = "ceil(in0_d2 / 128)"
-height_tail = "ds((in0_d2 - 1) % 128 + 1)"
-width_chunks = "ceil(in0_d3 / 128)"
-input_plane = "in0_d2 * width_chunks"
-packed_rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)"
-packed_penultimate = "packed_rows - 2"
-group_size = "ceil(in0_d3 / 64)"
-last_valid = "ceil(in0_d3 / 128)"
-last_ds = "ds(min(128, in0_d0 * ((in0_d3 - 1) % 64 + 1)))"
-row_ds = "ds(min(128, in0_d0 * 64))"
-group_count = "in0_d2"
-height = "in0_d2"
-width = "in0_d3"
-chunks = "ceil(in0_d3 / 128)"
-input_skip = "0"
-plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
-full = "ds(128) + ds(0) * 65536"
-outrows = "ceil(in0_d2 * 2 / 128)"
-tail = "ds((in0_d2 * 2 - 1) % 128 + 1)"
-total = "in0_d2 * 2"
-group_rows = "ceil(in0_d3 * 2 / 128)"
-groups = "in0_d0 * in0_d1 * ceil(in0_d2 / 4)"
-group_tail = "ds((in0_d3 * 2 - 1) % 128 + 1) + 65536 * ds(2)"
-identity_width = "1 - min(1, (in0_d3 - 32) * (in0_d3 - 32) * (in0_d3 - 1500) * (in0_d3 - 1500))"
-fast32 = "(1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) * (1 - min(1, in0_d2 % 4))"
-sequence_lo = "0x60402000"
-sequence_hi = "0x61412101"
-dest_lo = "0x03020100"
-dest_hi = "0x23222120"
-rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-last_row = "rows - 1"
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 penultimate = "rows - 2"
-ds_tail = "ds((in0_d3 - 1) % 128 + 1)"
-scale_a = "0x00017c2a"
-scale_b = "0x0001742a"
-scale_eighth = "0x00017c00"
-eighth_width = "1 - min(1, (in0_d3 - 512) * (in0_d3 - 512) * (in0_d3 - 128) * (in0_d3 - 128))"
-fp_hi = "0x43015c00"
-fp_lo = "0x43010000"
-nx_scale = "0x00017c00"
-packed_plane = "ceil(in0_d2 / 4) * ceil(in0_d3 * 4 / 128)"
-packed_pad = "(-in0_d3 * 4) % 128 + 65536 * ds((in0_d2 * 2 - 1) % 128 + 1)"
-out_tail = "ds((in0_d2 * 2 - 1) % 128 + 1)"
+full = "ds(128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+chunks = "ceil(out0_d2 / 128)"
+outer = "out0_d0 * out0_d1"
 
 [abi]
-stream_rows = "CR6"
-stream_last = "CR7"
-stream_ds = "CR9"
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-lut_exp2 = "CR8"
-full = "CR11"
-nx_scale = "CR14"
-scalar = "CR15"
-scale_a = "CR12"
-scale_b = "CR10"
-identity_width = "LR11"
-eighth_width = "LR10"
-packed_rows = "LR9"
-packed_penultimate = "LR8"
-channels = "CR13"
-height = "LR15"
-width = "LR6"
-plane_rows = "LR12"
-chunks = "LR13"
-batch = "LR14"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+penultimate = "CR8"
+full = "CR9"
+tail = "CR10"
+chunks = "CR11"
+outer = "CR12"
 
 [cases.default]
