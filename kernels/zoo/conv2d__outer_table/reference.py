@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 16, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -127,10 +127,14 @@ def _old_fold(module, **params):
 
 def fold(module, **params):
     import numpy as np
+    params = dict(params)
+    params['in0_d2'], params['in0_d3'] = params['in0_d3'], params['in0_d2']
+    params['out0_d2'], params['out0_d3'] = params['out0_d3'], params['out0_d2']
     fused = not hasattr(module, 'weight')
     w = (module.op0_weight if fused else module.weight).double()
     if w.ndim == 3:
         w = w.unsqueeze(2)
+    w = w.transpose(-1, -2)
     cout, ni, kh, kw = w.shape
     cin, groups = params['cin'], params['groups']
     bias = getattr(module, 'op0_bias' if fused else 'bias', None)
@@ -139,46 +143,55 @@ def fold(module, **params):
         scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
         w = w * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    dw = groups == cin == cout
-    if dw:
-        taps = w[:, 0].flatten(1).T
+    stride = params['stride']
+    ow, pad = params['out0_d3'], params['padding']
+    vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
+    pitch = (params['in0_d3'] + 127) // 128
+    tile = pad == 0 and pitch == 3 and kw <= 3 and 2 * ow <= params['in0_d3']
+    wide = stride == 2 and 64 < ow <= 128 and (tile or (pitch == 2 and kw <= 4))
+    spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
+    phases = kw if spatial else kw if vector else 16
+    rows = np.zeros((cout, 1 + ni * kh * phases, 128))
+    rows[:, 0] = bias.numpy()[:, None]
+    taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
+    if spatial:
+        taps[..., ::2] = w.numpy()[..., None]
+    elif vector:
+        for slot in range(1):
+            taps[:, :, :, slot * kw:(slot + 1) * kw, slot * ow:(slot + 1) * ow] = w.numpy()[..., None]
     else:
-        if groups != 1:
-            expanded = w.new_zeros(cout, cin, kh, kw)
-            no = cout // groups
-            for g in range(groups):
-                expanded[g*no:(g+1)*no, g*ni:(g+1)*ni] = w[g*no:(g+1)*no]
-            w = expanded
-        taps = w.permute(2, 3, 1, 0).reshape(-1, cout)
-    chunks = (cout + 127) // 128
-    rows = torch.cat((bias[None], taps)).numpy()
-    rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
-    rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
-    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-    element_exp = np.frexp(np.abs(rows))[1] - 1
-    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
-    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5) * step,
-                                      np.exp2(peak_exp) * (31. / 16.))
-    if params['h'] == 7 or (not dw and groups == 1 and cin <= 3 and kh*kw <= 9 and params['padding'] == 0):
-        # Use a shared dyadic grid so the high digit survives row quantization
-        # before adding the separately quantized residual.
-        grid = np.exp2(peak_exp - 4.)
-        hi = np.clip(np.rint(rows / grid), -31, 31) * grid
-    if dw:
-        single = 25 if params['stride'] == 2 and params['h'] != 14 else 0 if params['h'] == 7 else 5 if params['stride'] == 2 else 15
-        hi[:, 1:1+single] = rows[:, 1:1+single]
-        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
-    elif groups == 1 and cin <= 3 and kh*kw <= 9 and params['padding'] == 0:
-        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
-    else:
-        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
-    extra = []
-    direct_tail = (kh == kw == 3 and params['stride'] == 1
-                   and params['padding'] == 1 and params['w'] >= 3 and 0 < cout % 128 <= 32)
-    if not dw and direct_tail:
-        tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
-        tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
-        extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
-    else:
-        extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
-    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
+        for phase in range(16):
+            taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
+    def digit(row):
+        peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
+        # Keep narrow stride-two taps on a grid representable in e3m4.
+        # The next two rows carry the residual against that grid.
+        bits = 4 if stride == 2 and ow < 16 else 5
+        step = np.exp2(peak_exp - bits)
+        return np.clip(np.rint(row / step), -(2**(bits+1)-1), 2**(bits+1)-1) * step
+
+    def residual_digit(row):
+        if not spatial:
+            return digit(row)
+        # Retain the common horizontal-dot scale across all taps of a source row.
+        tap = row[:, 1:].reshape(cout, ni, kh, 1, kw * 128)
+        return np.concatenate((digit(row[:, :1]), digit(tap).reshape(cout, -1, 128)), axis=1)
+
+    high = residual_digit(rows)
+    mid = residual_digit(rows - high)
+    low = residual_digit(rows - high - mid)
+    values = np.stack((high, mid, low), axis=2)
+    if spatial:
+        # Pack each input channel's high and residual taps separately so
+        # each digit keeps its own NX8 row scale (R0 high, R1 residual).
+        scalar = values[:, 1:, :2, 0].reshape(cout, ni, kh * kw, 2).transpose(0, 1, 3, 2)
+        packed = np.pad(scalar, ((0, 0), (0, 0), (0, 0), (0, 128 - kh * kw))).reshape(cout, 2 * ni, 128)
+        values = np.concatenate((values[:, :1].reshape(cout, 3, 128), packed), axis=1)
+    elif wide:
+        values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
+                                 values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
+    values = values.reshape(-1, 128)
+    bin_scale = stride
+    clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
+    controls = np.broadcast_to(np.array([0, clamp, (-7 / 256 if spatial else -31 / 1024) * bin_scale, bin_scale / (128 if spatial else 512), 1 / (8 if spatial else 32)])[:, None], (5, 128))
+    return {'weights': np.concatenate([controls, values])}
