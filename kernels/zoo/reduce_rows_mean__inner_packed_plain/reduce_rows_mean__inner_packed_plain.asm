@@ -1,5 +1,5 @@
-{# Each spatial row is reduced directly into lane zero of its channel output. #}
-{% set pack = [1, 128 // in0_d3] | max %}
+{# Reduce packed spatial rows directly into the channel output lane. #}
+{% set pack = [2, [1, 128 // in0_d3] | max] | min + (1 if 64 < in0_d3 <= 128 else 0) %}
 {% set groups = (in0_d2 + pack - 1) // pack %}
 {% set per = (pack * in0_d3 + 127) // 128 %}
 {% set unroll = groups <= 32 and per <= 32 and groups * per <= 200 %}
@@ -41,8 +41,7 @@ row_end:
  INC LR3 1 ; BEQ LR7 {{ cr.rows }} final ;;
  BLT.S LR3 {{ cr.block }} channel ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; SET LR3 CR0 ;;
- INC LR6 1 ;;
- B channel ;;
+ INC LR6 1 ; B channel ;;
 final:
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastout }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
  HALT ;;
