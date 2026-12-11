@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
+choices = ["hardsigmoid", "hardswish"]
 default = "hardsigmoid"
 [params.bias]
 type = "bool"
@@ -26,7 +26,7 @@ default = 120
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
@@ -40,13 +40,13 @@ max = 65535
 default = 1
 [params.in0_d3]
 type = "int"
-min = 64
-max = 128
-default = 128
+min = 1
+max = 65535
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
@@ -60,25 +60,28 @@ max = 65535
 default = 1
 [params.out0_d3]
 type = "int"
-min = 64
-max = 128
-default = 128
+min = 1
+max = 65535
+default = 1
 [derived]
 tiles = "ceil(n / 128)"
 chunk_count = "ceil(in0_d3 / 128)"
-in_pack = "2 - ceil((max(64, in0_d3) - 64) / max(64, in0_d3))"
-out_pack = "2 - ceil((max(64, out0_d3) - 64) / max(64, out0_d3))"
-pitch = "ceil(in0_d2 / in_pack) * chunk_count"
+pitch = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
 input_rows = "in0_d0 * in0_d1 * pitch"
 plane_stride = "pitch"
-tail = "halves(ds(out0_d3 * out_pack), ds(out0_d3))"
-full = "halves(ds(128), qf(1, 3, 8, 0))"
-samples = "512 - 256 * min(1, max(0, out0_d3 - 16)) * min(1, max(0, 65 - out0_d3))"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128)"
+samples = "8"
+group_pixels = "4 * in0_d3"
+plane_pixels = "in0_d2 * in0_d3"
+batch_skip = "(in0_d1 - 1) * pitch"
+parts = "3 - min(1, max(0, in0_d3 - 23)) * min(1, max(0, 33 - k))"
+weight_end = "tiles * k * parts - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 3", 128]
+shape = ["tiles * k * parts", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
@@ -90,9 +93,9 @@ range = [0, 0]
 shape = [23, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
 [scratch.tmp]
-shape = [524, 128]
+shape = [11, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -101,13 +104,14 @@ b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-k = "CR14"
+batch_skip = "CR14"
 pitch = "CR10"
 samples = "LR10"
-chunk_count = "LR13"
+group_pixels = "LR12"
+plane_pixels = "LR13"
 tail = "CR12"
 full = "CR13"
-n = "CR15"
+weight_end = "CR15"
 input_rows = "LR14"
 neg = "CR9"
 tmp = "CR11"
