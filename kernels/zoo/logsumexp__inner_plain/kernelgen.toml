@@ -1,4 +1,4 @@
-chain = ["lse_columns_guard_v30"]
+chain = ["stable_row_lse"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
