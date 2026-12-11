@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 16, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -144,7 +144,7 @@ def fold(module, **params):
     vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
     wide = stride == 2 and 64 < ow <= 128 and (params['in0_d3'] + 127) // 128 == 2 and kw <= 4
     spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
-    phases = kw if spatial else (128 // ow) * kw if vector else min(16, ow)
+    phases = kw if spatial else (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
@@ -154,7 +154,7 @@ def fold(module, **params):
         for slot in range(128 // ow):
             taps[:, :, :, slot * kw:(slot + 1) * kw, slot * ow:(slot + 1) * ow] = w.numpy()[..., None]
     else:
-        for phase in range(phases):
+        for phase in range(16):
             taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
     def digit(row):
         peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
@@ -175,7 +175,7 @@ def fold(module, **params):
     mid = residual_digit(rows - high)
     low = residual_digit(rows - high - mid)
     values = np.stack((high, mid, low), axis=2)
-    if wide or ow <= 16:
+    if wide:
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)

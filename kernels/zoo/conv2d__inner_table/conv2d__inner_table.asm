@@ -6,9 +6,9 @@
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
-{% set digits = 2 if wide or ow <= 16 else 3 %}
-{% set tap_rows = 3 * kw * pack if vector else [ow,16]|min * digits %}
-{% set q = cr.qf_in0 ~ '.L' %}
+{% set digits = 2 if wide else 3 %}
+{% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
+{% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if wide and ow <= 128 %}
@@ -46,7 +46,7 @@ loaded_{{tag}}:
     {% if 2 ** (bit + 1) <= pitch %}ADD LR13 LR13 LR13 ;;{% endif %}
     {% endfor %}
     {% if padding or (vector and pack > 1) %}{{load_chunk(tag ~ 'prev', -1, 0)}}{% endif %}
-    {% for j in range(pitch if ow <= 128 else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
+    {% for j in range(pitch if wide else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
     SET LR12 CR0 ;; INC LR12 {{128 - padding}} ;;
     {% if vector %}
     {# Align the source with its destination half. The coefficients mask the other half. #}
@@ -66,16 +66,16 @@ first_half_{{tag}}:
     {% endfor %}
     {% else %}
 phase_block_{{tag}}:
-    {% if ow <= 16 or (stride == 2 and ow <= 128 and ow % 16 == 0) %}
+    {% if stride == 2 and ow <= 128 and ow % 16 == 0 %}
     {# A full block has no per-pixel tail check. Preload each digit in
        the preceding multiply word and check the limit once per block. #}
     SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    {% for phase in range([ow,16]|min) %}
+    {% for phase in range(16) %}
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
     {% if digits == 3 %}{{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}{% endif %}
-    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else (' ; BGE.S LR14 LR6 source_end_' ~ tag if ow > 16 else ''))}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else ' ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     {% endfor %}
-    {% if ow > 16 %}INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;{% endif %}
+    INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
     {% else %}
     SET LR13 LR11 ; SET LR15 LR11 ;;
     LD.MULT R0 LR13 {{cr.weights}} ; INC LR15 {{tap_rows}} ;;
@@ -157,9 +157,9 @@ skip_{{tag}}:
 sp_ci_{{chunk}}:
     SET LR7 LR5 ; SET LR9 CR0 ;;
     {% if padding %}DEC LR7 {{padding}} ;;{% endif %}
-sp_ky_{{chunk}}:
-    {% if padding %}BLT.S LR7 CR0 sp_skip_{{chunk}} ;;{% endif %}
-    BGE.S LR7 {{cr.tail_ds}}.H sp_skip_{{chunk}} ;;
+    {% for ky_unroll in range(kh) %}
+    {% if padding %}BLT.S LR7 CR0 sp_skip_{{chunk}}_{{ky_unroll}} ;;
+    BGE.S LR7 {{cr.tail_ds}}.H sp_skip_{{chunk}}_{{ky_unroll}} ;;{% endif %}
     ADD LR10 LR8 LR7 ;;
     ADD LR10 LR10 LR7 ;;
     {% if chunk %}INC LR10 1 ;;{% endif %}
@@ -182,13 +182,14 @@ sp_ky_{{chunk}}:
     MULT.RC.VV LR12 R0 0 {{'LR6' if not chunk and x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 {% if x + 1 < kw or d == 0 %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %} {% if x and d == 0 %}; INC LR12 1 {% if not chunk and x <= padding %}; DEC LR6 1 {% endif %}{% endif %} ;;
     {% endfor %}
     {% endfor %}
-    B sp_next_{{chunk}} ;;
-sp_skip_{{chunk}}:
+    {% if padding %}B sp_next_{{chunk}}_{{ky_unroll}} ;;
+sp_skip_{{chunk}}_{{ky_unroll}}:
     INC LR11 {{2 * kw}} ;;
-sp_next_{{chunk}}:
-    INC LR7 1 ; INC LR9 1 ; SET LR15 CR0 ;;
-    INC LR15 {{kh}} ;;
-    BLT.S LR9 LR15 sp_ky_{{chunk}} ;;
+sp_next_{{chunk}}_{{ky_unroll}}:
+    {% if not loop.last %}INC LR7 1 ;;{% endif %}
+    {% elif not loop.last %}INC LR7 1 ;;
+    {% endif %}
+    {% endfor %}
     {% if cin > groups %}
     ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR8 LR15 sp_ci_{{chunk}} ;;
