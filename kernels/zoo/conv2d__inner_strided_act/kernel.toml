@@ -93,53 +93,42 @@ max = 512
 default = 14
 
 [derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d3 / 128)"
-plane = "in0_d2 * ic"
-ni = "cin // groups"
-ciend = "2 * ni * (1 + kh * kw)"
-wr = "cout * ciend + 1"
-ds_pair = "ds(128) + 65536 * ds(1)"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-heights = "in0_d2 + 65536 * (out0_d2 * stride - padding)"
-wend = "wr - 1"
-groupend = "(cout // groups) * ciend"
-slot = "128 + 65536 * kh"
-groupstep = "ni * plane"
+stepc = "in0_d2 * ceil(in0_d3 / 128)"
+chunks = "ceil(2 * out0_d3 / 128)"
+fast = "(2 - stride) * min(1, max(0, 4 - kh)) * min(1, max(0, 4 - kw)) * (1 - min(1, out0_d3 % 16)) * min(1, max(0, 257 - out0_d3)) * min(1, max(0, 5 - cin // groups)) * (1 - out0_d2 % 2)"
+segments = "chunks + min(1, out0_d3 % 128)"
+wstep = "2 + (cin // groups) * kh * (2 * kw * segments * fast + 32 * (1 - fast))"
+wr = "1 + cout * wstep"
+full = "halves(ds(128), ds(1))"
+tail = "halves(ds((2 * out0_d3 - 1) % 128 + 1), ds((out0_d3 - 1) % 128 + 1))"
+bounds = "halves(in0_d2, out0_d2 * stride)"
+ends = "halves(128, (out0_d3 - 1) * stride + 1)"
+channels = "halves(cout // groups, cin // groups)"
+output_ends = "wr"
+interior_end = "stepc * (cin // groups)"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ic", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "oc", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "chunks", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-ds_pair = "CR7"
+full = "CR7"
 tail = "CR8"
-heights = "CR9"
-plane = "CR10"
-wend = "CR11"
-ciend = "CR12"
-groupend = "CR13"
-slot = "CR14"
-groupstep = "CR15"
+bounds = "CR9"
+ends = "CR10"
+stepc = "CR11"
+channels = "CR12"
+output_ends = "CR13"
+wstep = "CR14"
+interior_end = "CR15"
 
 [cases.default]
-cin = 4
-cout = 4
-groups = 2
-h = 7
-w = 130
-in0_d1 = 4
-in0_d2 = 7
-in0_d3 = 130
-out0_d1 = 4
-out0_d2 = 4
-out0_d3 = 65
