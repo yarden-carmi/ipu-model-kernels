@@ -287,6 +287,7 @@ silu_sum_{{ tag }}:
 {% endif %}
 {% elif act_out0 == 'hardswish' %}
     {# Clamp the negative identity tail, then average centered sub-bin samples.
+       Scratch preserves independently quantized samples for the reduction.
        Wider output exponents need wider scratch exponents, too. #}
     LD.MULT R0 LR0 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
@@ -299,7 +300,7 @@ silu_sum_{{ tag }}:
     {% if out0_d3 >= 24 %}
     {{ swish_samples(ds, oq, 8, 23, tag ~ '_std') }}
     {% else %}
-    {{ swish_samples(ds, cr.full ~ '.H', 128, 10, tag ~ '_std') }}
+    {{ swish_samples(ds, cr.full ~ '.H', 64, 26, tag ~ '_std') }}
     {% endif %}
     B swish_end_{{ tag }} ;;
 swish_medium_{{ tag }}:
