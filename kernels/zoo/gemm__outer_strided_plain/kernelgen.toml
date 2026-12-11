@@ -4,12 +4,11 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 1
-rows = [0, 2]
+rows = [0, 2, 3]
 
 [view.in0]
-kind = "other"
+kind = "merge"
 
 [layout.out0]
-lanes = 0
-pack = 64
-rows = [2, 1]
+lanes = 2
+rows = [0, 1]
