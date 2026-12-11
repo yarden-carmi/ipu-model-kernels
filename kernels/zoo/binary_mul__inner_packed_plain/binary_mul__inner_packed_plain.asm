@@ -1,13 +1,16 @@
-{% set pack = [2, [1, 128 // in0_d3] | max] | min %}
+{% set pack = [1, 128 // in0_d3] | max %}
 {% set rows = (in0_d2 + pack - 1) // pack %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; DEC LR2 1 ;;
-    DEC LR0 1 ; DEC LR1 1 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR0 1 ; DEC LR2 1 ; DEC LR5 1 ;;
 channel:
-    LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR1 1 ;;
+    LD.MULT R0 LR1 {{ cr.in1 }} ; INC.MODP2 LR5 CR1 7 ;;
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR3 ; INC LR0 1 ;;
 {% for i in range(rows) %}
-    MULT.RC.VE LR3 LR3 0 LR3 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.tail_ds if loop.last else cr.packed_ds) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if not loop.last %}; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR3 ; INC LR0 1 {% endif %} ;;
+    MULT.RC.VE LR3 LR5 0 LR3 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.tail_ds if loop.last else cr.packed_ds) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if not loop.last %}; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR3 ; INC LR0 1 {% else %}; INC LR4 1 {% endif %} ;;
 {% endfor %}
-    INC LR4 1 ; BLT.S LR4 {{ cr.channels_last }} channel ;;
+    BNE LR5 {{ cr.lane_last }} no_advance ;;
+    INC LR1 1 ;;
+no_advance:
+    BLT.S LR4 {{ cr.channels_last }} channel ;;
     HALT ;;
