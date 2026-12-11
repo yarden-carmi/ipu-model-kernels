@@ -1,20 +1,62 @@
-{% macro copy(n, mask, group_loop=false) %}
-{% for k in range((n + 127) // 128) %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ mask if k == (n-1)//128 else 'CR15' }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if group_loop and k == (n-1)//128 %}; INC LR4 1 ; BLT.S LR4 {{ cr.groups }} group{% endif %} ;;
+{# Unpack rows in place, retaining each packed group's physical stride. #}
+{% macro segment(row, src, dst, n, tag) %}
+    SET LR3 LR8 ; SET LR4 {{ cr.idxlo }} ; SET LR5 {{ cr.idxhi }} ;;
+{% for z in range(0, row, 255) %}
+    INC LR3 {{ [255, row-z] | min }} ;;
+{% endfor %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR6 {{ cr.idxlo }} ; SET LR7 {{ cr.idxhi }} ;;
+{% if src %}    ADDBI LRD4 {{ src }} ;; {% endif %}
+{% if dst %}    ADDBI LRD6 {{ dst }} ;; {% endif %}
+{% if n // 8 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
+{% if n // 8 > 1 %}
+    SET LR12 CR0 ; SET LR13 CR0 ;;
+{% if n // 8 > 2 %}    INC LR13 {{ n // 8 - 2 }} ;; {% endif %}
+{{ tag }}:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD4 8 ; ADDBI LRD6 8 ; INC LR12 1 ; BNE LR12 LR13 {{ tag }} ;;
+{% endif %}
+{% endif %}
+{% if n % 8 %}
+    ADDBI LRD4 {{ (n // 8 and n % 8 or 256-(8-n%8)) }} ; ADDBI LRD6 {{ (n // 8 and n % 8 or 256-(8-n%8)) }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8-n%8 }} ;;
+{% endif %}
+{% endmacro %}
+{% macro items(count, prefix) %}
+{% for i in range(count) %}
+{% for oc in range((in0_d2+127)//128) %}
+{% set first = i*in0_d2 + oc*128 %}
+{% set length = [128, in0_d2-oc*128] | min %}
+{% for sc in range(first//128, (first+length+127)//128) %}
+{% set lo = [first, sc*128] | max %}
+{% set hi = [first+length, (sc+1)*128] | min %}
+    {{ segment(sc, lo-sc*128, lo-first, hi-lo, prefix ~ '_' ~ i ~ '_' ~ oc ~ '_' ~ sc) }}
+{% endfor %}
+    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ cr.tail if oc == (in0_d2-1)//128 else cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+{% endfor %}
 {% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; DEC LR2 1 ; SET LR3 CR0 ;;
-plane:
-{% if in0_d2 >= 4 %}
-    SET LR4 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; DEC LR2 1 ;;
+{% if in0_d2 % 128 == 0 %}
+    SET LR3 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+copy:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BLT.S LR3 {{ cr.total }} copy ;;
+{% else %}
+{% set unit = 8 if (8*in0_d2) % 128 == 0 else 16 %}
+batch:
+    SET LR8 LR1 ; SET LR9 {{ cr.blocks }} ;;
+{% if in0_d1 >= 16 %}
 group:
-    {{ copy(4 * in0_d3, cr.full_mask, true) }}
+{% if unit == 8 %}    SET LR10 CR0 ;; {% endif %}
+{% if unit == 8 %}subgroup:{% endif %}
+    {{ items(unit, 'full') }}
+{% for z in range(0, (unit*in0_d2+127)//128, 255) %}
+    INC LR8 {{ [255, (unit*in0_d2+127)//128-z] | min }} ;;
+{% endfor %}
+{% if unit == 8 %}    INC LR10 1 ; BEQ LR10 CR0 subgroup ;; {% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 group ;;
 {% endif %}
-{% if in0_d2 % 4 %}
-    {{ copy((in0_d2 % 4) * in0_d3, cr.tail_mask) }}
+{% if in0_d1 % 16 %}
+    {{ items(in0_d1 % 16, 'tail') }}
 {% endif %}
-    INC LR3 1 ; BLT.S LR3 {{ cr.planes }} plane ;;
+    ADD LR1 LR1 {{ cr.batch_rows }} ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+{% endif %}
     HALT ;;
