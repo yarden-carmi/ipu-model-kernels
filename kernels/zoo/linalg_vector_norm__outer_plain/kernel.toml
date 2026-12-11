@@ -1,0 +1,79 @@
+[kernel]
+op = "wide_plane_norm"
+formats = ["e3"]
+[params.channels]
+type = "int"
+min = 1
+default = 256
+[params.sites]
+type = "int"
+min = 1
+default = 784
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 1
+[params.out0_d2]
+type = "int"
+min = 1
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
+[derived]
+chunks = "(channels + 127) // 128"
+full = "ds(128)"
+tail = "ds(channels - (chunks - 1) * 128)"
+outds = "ds(out0_d2 * max(1, 128 // out0_d2))"
+one = "ds(1)"
+count = "out0_d2 * max(1, 128 // out0_d2)"
+step = "in0_d3 * chunks"
+pack = "max(1, 128 // out0_d2)"
+rows = "out0_d0 * out0_d1 * ((out0_d3 + pack - 1) // pack)"
+[inputs.in0]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = [130, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ((out0_d3 + pack - 1) // pack)", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+tmp = "CR6"
+full = "CR7"
+tail = "CR8"
+outds = "CR9"
+step = "CR10"
+pack = "CR11"
+rows = "CR12"
+chunks = "CR13"
+in0_d2 = "CR14"
+lut_rsqrt = "LR6"
+one = "CR15"
+count = "LR14"
+[cases.default]
