@@ -4,15 +4,13 @@ chain_out = ["out0"]
 notes = "Spatial input lanes let a horizontal stencil read a source row directly, without a transpose. Output row scales stay within a channel."
 [layout.in0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "1 + min(1, stride - 1 + max(0, d3 - 63)) * max(0, 128 // d3 - 1)"
+pack = "min(2, max(1, 128 // d3))"
 [lut.out0]
 range_mode = 2
-range_exp = 2
-[format.mask]
-format = "e1"
+range_exp = "2 + stride * min(1, max(0, in0_d3 - 64)) + 2 * max(0, 1 - max(0, in0_d3 - 64) - max(cin - groups, groups - cin) - max(cout - groups, groups - cout)) + max(0, 1 - min(max(in0_d3 - 16, 16 - in0_d3), max(in0_d3 - 32, 32 - in0_d3)) - max(out0_d3 - in0_d3, in0_d3 - out0_d3) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - (stride - 1) - in0_d2 % max(1, 128 // in0_d3)) * min(1, max(cin - groups, cout - groups))"
