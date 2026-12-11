@@ -4,6 +4,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
+{% set exact_recip = 2**(channels.bit_length()-1) == channels %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
 {% macro inputptr() %}{% for i in range(3) %}ADD LR5 LR5 {{cr.M}} ;;{% endfor %} INC LR5 {{stage}} ;;{% endmacro %}
@@ -56,8 +57,10 @@
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
- {% for i in range(3) %}
- SET LR1 CR0 ;; {% if i %}INC LR1 {{ i }} ;;{% endif %} LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0 ;;
+ {# The folded reciprocal has no residual pieces for powers of two. #}
+ {% for i in range(1 if exact_recip else 3) %}
+ SET LR1 CR0 {% if not i %}; LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0{% endif %} ;;
+ {% if i %}INC LR1 {{ i }} ; LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0 ;;{% endif %}
  SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {% for j in range(3) %}
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
@@ -312,11 +315,10 @@ sum_tail:
  {{ sum_chunk(tail) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;
   {% endif %}
 {% endif %}
-  SET LR5 LR2 ; SET LR9 LR7 ;;
-   {% macro sum_input(first,last) %}
+    {% macro sum_input(first,last) %}
    MULT.VE LR0 CR1 0 LR0 {{tail if last else full}} {{iq}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{tail if last else full}}{% if not last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.in0}}{% endif %} ;;
    {% endmacro %}
-   {{scalar('ADD.FIRST','CR0')}} ; LD.MULT R0 LR5 {{cr.in0}} ;;
+    {{scalar('ADD.FIRST','CR0')}} ; SET LR5 LR2 ; SET LR9 LR7 ; LD.MULT R0 LR5 {{cr.in0}} ;;
    {% if k <= 8 %}
    {% for i in range(k) %}{{sum_input(loop.first,loop.last)}}{% endfor %}
    {% else %}
@@ -399,7 +401,7 @@ variance_loop:
   SET LR9 CR0 ; SET LR10 CR0 ;;
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
-   {{ newton(1) }} {{ newton(2) }}
+    {{ newton(1) }}{% if k > 1 or not exact_recip %} {{ newton(2) }}{% endif %}
   SET LR4 CR0 ;; INC LR4 128 ;; INC LR4 128 ;;
   SET LR1 LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
