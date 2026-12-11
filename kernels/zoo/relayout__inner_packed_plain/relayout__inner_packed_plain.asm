@@ -1,7 +1,7 @@
 {# Repack directly from nine-height source groups into one/two-height rows. #}
 {% set w = in0_d3 %}
-{% set p = [2, [1, 128 // w] | max] | min %}
-{% set stride = ((9*w + 511)//512)*4 %}
+{% set p = 1 %}
+{% set stride = (9*w + 127)//128 %}
 {% macro step(reg, amount) %}
 {% for z in range(0, amount, 255) %}
     INC {{ reg }} {{ [255, amount-z] | min }} ;;
@@ -10,7 +10,6 @@
 {% macro indexes(src, dst) %}
     SET LR4 {{ cr.indices_lo }} ; SET LR5 {{ cr.indices_hi }} ; SET LR6 {{ cr.indices_lo }} ;;
     SET LR7 {{ cr.indices_hi }} ; ADDBI LRD4 {{ src }} ;;
-    ADDBI LRD6 {{ dst }} ;;
 {% endmacro %}
 {% macro segment(srcrow, src, dst, n, tag) %}
     SET LR3 LR8 ;;
@@ -20,7 +19,7 @@
 {% set rem = n % 8 %}
 {% if full %}
     {{ indexes(src, dst) }}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
+    ADDBI LRD6 {{ dst }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
 {% if full > 1 %}
 {% for i in range(full - 1) %}
     ADDBI LRD4 8 ; ADDBI LRD6 8 ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
@@ -29,7 +28,7 @@
 {% endif %}
 {% if rem %}
     {{ indexes(src + full*8 - (8-rem), dst + full*8 - (8-rem)) }}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8-rem }} ;;
+    ADDBI LRD6 {{ dst + full*8 - (8-rem) }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8-rem }} ;;
 {% endif %}
 {% endmacro %}
 {% macro groups(start, count, prefix) %}

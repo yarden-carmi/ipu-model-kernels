@@ -49,20 +49,20 @@ max = 65535
 default = 56
 
 [derived]
-pack = "min(2, max(1, 128 // in0_d3))"
-out_pack = "min(2, max(1, 128 // out0_d3))"
+pack = "1"
+out_pack = "1"
 packed_pixels = "pack * in0_d3"
 last_pixels = "((in0_d2 - 1) % pack + 1) * in0_d3"
 full_ds = "halves(ds(128), ds(min(128, packed_pixels)))"
 tail_ds = "ds((last_pixels - 1) % 128 + 1)"
-plane_stride = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 512) * 4"
-block_stride = "ceil(9 * in0_d3 / 512) * 8"
+plane_stride = "ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)"
+block_stride = "ceil(9 * in0_d3 / 128) * 2"
 planes = "in0_d0 * in0_d1"
 indices_lo = "50462976"
 indices_hi = "117835012"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 9)", "ceil(9 * in0_d3 / 512) * 512"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 9)", "ceil(9 * in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / out_pack)", "ceil(out_pack * out0_d3 / 128) * 128"]
