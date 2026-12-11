@@ -16,26 +16,23 @@ out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
-input_step = "out0_d0 * out0_d1"
-input_batch = "in0_d1 * in0_d2"
-input_pitch = "ceil(input_batch / 128)"
-width_last = "out0_d2 - 1"
+unaligned = "min(1, (in0_d1 * in0_d2) % 128)"
+step_rows = "(1 - unaligned) * (in0_d0 * in0_d1 // 128) + unaligned * in0_d0 * in0_d1"
+step_lane = "(1 - unaligned) * ((in0_d0 * in0_d1) % 128) + unaligned * in0_d1 * in0_d2"
+plane_rows = "ceil(in0_d1 * in0_d2 / 128)"
 width = "out0_d2"
 items = "out0_d1"
 batches = "out0_d0"
-tail = "ds(((16 * out0_d2 - 1) % 128) + 1)"
-batch_tail = "ds((((out0_d1 - 1) % 16 + 1) * out0_d2 - 1) % 128 + 1)"
-skip = "ceil(16 * out0_d2 / 128) - ceil(((out0_d1 - 1) % 16 + 1) * out0_d2 / 128)"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
-group_items = "16"
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 * in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1 / 16)", "ceil(16 * in1_d2 / 128)", 128]
+shape = ["in1_d0", "ceil(in1_d1 * in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128)", 128]
+shape = ["out0_d0", "ceil(out0_d1 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -43,16 +40,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-input_step = "CR9"
-input_batch = "LR11"
-input_pitch = "LR12"
-width_last = "LR10"
-width = "CR10"
+step_rows = "CR8"
+step_lane = "CR9"
+batches = "CR10"
 items = "CR11"
-batches = "CR12"
+width = "CR12"
 tail = "CR13"
-batch_tail = "CR14"
-skip = "LR14"
-one = "CR8"
-group_items = "LR15"
+one = "CR14"
+plane_rows = "LR12"
 [cases.default]
