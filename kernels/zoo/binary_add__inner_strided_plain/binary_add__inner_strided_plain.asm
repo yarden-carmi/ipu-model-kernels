@@ -5,11 +5,8 @@ channel:
     SET LR6 CR0 ;;
 feature:
 {% for block in range(4) %}
-    SET LR1 LR5 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    {% if block == 0 %}SET LR1 LR5 ; {% endif %}SET LR2 CR0 ; SET LR3 CR0 ;;
     DEC LR3 1 {% if block == 0 %}; LD.MULT R0 LR1 {{ cr.in2 }}{% endif %} ;;
-{% for step in range(block * 2) %}
-    INC LR1 128 {% if loop.last %}; LD.MULT R0 LR1 {{ cr.in2 }}{% endif %} ;;
-{% endfor %}
 loop{{ block }}:
     MULT.EE LR6 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in2 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; INC LR1 2 ; INC LR2 1 ; INC LR3 1 ; LD.MULT R0 LR1 {{ cr.in2 }} ; BLT.S LR2 {{ cr.limit_last if block == 3 else cr.limit_full }} loop{{ block }} ;;
 {% if block == 3 %}
