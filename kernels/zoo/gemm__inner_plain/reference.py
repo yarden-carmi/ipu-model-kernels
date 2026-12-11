@@ -49,24 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 3072], [605184, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 197, 768], [151296, 768, 1], 0), _v(op0, [1, 197, 768], [151296, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    return {"out0": _out(op1, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
+    n, k = params["s0_n"], params["s0_k"]
     weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n, 1) if params["s0_bias"] else weight.new_zeros(n, 1)
-    pad = torch.nn.functional.pad
-    panels = pad(torch.cat((bias, weight), dim=1), (0, 0, 0, (-n) % 128))
-    panels = panels.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    addend = pad(module.op2_const0.detach().reshape(-1, n)[:m], (0, (-n) % 128))
-    return {"w": pad(panels, (0, 0, 0, 1)), "addend": addend.reshape(-1, 128)}
+    bias = module.bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
