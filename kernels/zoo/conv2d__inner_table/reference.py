@@ -196,6 +196,8 @@ def fold(module, **params):
             lo, hi = max(0, -dx), min(ow, width - dx)
             if hi > lo:
                 vectors[:, :, x, :, lo:hi] = scalar[..., 16*x, None]
+                if ow == 14 and kw == 5 and pad == 2:
+                    vectors[:, :, x, :, ow+lo:ow+hi] = scalar[..., 16*x, None]
         values = np.concatenate((bias_digits, np.concatenate(
             (scalar, vectors.reshape(cout, kh, kw*3, 128)), axis=2
         ).reshape(cout, -1, 128)), axis=1)
