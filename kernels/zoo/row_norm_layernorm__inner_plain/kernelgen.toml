@@ -6,7 +6,9 @@ chain_out = ["out0"]
 lanes = 2
 rows = [0, 1]
 [view.in0]
-kind = "whole"
+dim = 1
+start = "in0_d1 - out0_d1"
+size = "out0_d1"
 [layout.out0]
 lanes = 1
 rows = [0, 2]

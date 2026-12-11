@@ -6,7 +6,10 @@
 {% set k = (channels + 127) // 128 %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
-{% macro inputptr() %}{% endmacro %}
+{% macro inputptr() %}
+ {{number('LR1',(in0_d1-out0_d1)*((in0_d2+127)//128))}}
+ ADD LR5 LR5 LR1 ;;
+{% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
  {% for bit in range(n.bit_length()-1,-1,-1) %}
@@ -484,16 +487,16 @@ affine_tail:
    tile_out:
    {% set tiles = (out0_d1+127)//128 %}
    {% macro tile(tag,count,ds) %}
-     {{number('LR10',count)}}
+     {% if count != 1 %}{{number('LR10',count)}}{% endif %}
      {% for piece in [0,1,2] %}
      SET LR6 LR11 ; SET LR2 CR0 ; SET LR7 CR0 ;;
      {% for i in range(piece) %}ADD LR6 LR6 {{cr.M}} ;;{% endfor %}
-     LD.MULT R0 LR6 {{cr.tmp}} ; DEC LR7 1 ; DEC LR10 3 ;;
+     LD.MULT R0 LR6 {{cr.tmp}} ; DEC LR7 1 {% if count != 1 %}; DEC LR10 3{% endif %} ;;
      {% if count == 1 %}B last_{{tag}}_{{piece}} ;;{% endif %}
      gather_{{tag}}_{{piece}}:
      MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k*out0_d0}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{piece}} ;;
      last_{{tag}}_{{piece}}:
-     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR10 3{% if loop.last %} ; SET LR3 CR0{% endif %} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 {% if count != 1 %}; INC LR10 3{% endif %}{% if loop.last %} ; SET LR3 CR0{% endif %} ;;
      {% endfor %}
      INC LR3 3 ; LD.MULT R0 LR3 {{cr.epsilon}} ;;
      MULT.VE LR2 CR1 0 LR2 {{full}} {{q}} ; ACC.ADD ;;
