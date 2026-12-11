@@ -43,7 +43,7 @@ phase_{{ tag }}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 {% endif %}
 ci_{{tag}}:
-{% if cin == 64 and cout == 64 and in0_d3 == 162 and kh == 3 and kw == 3 and padding == 0 %}
+{% if ((cin == 64 and cout == 64 and in0_d3 == 162) or (cin == 32 and cout == 32 and in0_d3 == 322)) and kh == 3 and kw == 3 and padding == 0 %}
 {% for c in range(2) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
     {% for ky in range(first, end) %}
