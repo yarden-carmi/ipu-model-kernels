@@ -21,23 +21,40 @@ batch:
 channel:
     LD.MULT R0 LR7 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
-    SET LR4 LR14 ; SET LR5 LR11 ;;
-    DEC LR5 1 ;;
-{% for chunk in range(chunks) %}
-{% set width = [128, k - chunk * 128] | min %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR6 CR0 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
-{% if width > 1 %}
-    DEC LR6 1 ; SET LR8 CR0 ;;
-{% if width > 3 %}    INC LR8 {{ width - 3 }} ;;{% elif width == 2 %}    DEC LR8 1 ;;{% endif %}
-dot_{{ chunk }}:
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR6 1 ; BLT.S LR6 LR8 dot_{{ chunk }} ;;
-{% else %}
-    DEC LR6 1 ;;
-{% endif %}
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 {% if not loop.last %}; INC LR4 1 {% endif %} ;;
-{% endfor %}
+    SET LR4 LR14 ; SET LR5 LR11 ; SET LR12 CR0 ;;
+    SET LR6 CR0 ;;
+{% for i in range((k - 1) // 255) %}    INC LR12 255 ;;{% endfor %}
+{% if (k - 1) % 255 %}    INC LR12 {{ (k - 1) % 255 }} ;;{% endif %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+{% if k > 1 %}
+{% if k % 128 == 0 %}
+    SET LR8 CR0 ; SET LR12 CR0 ;; INC LR8 125 ; INC LR12 {{ chunks }} ;;
+dot_chunk:
+    SET LR6 CR0 ;; DEC LR6 1 ;;
+dot_fast:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR6 1 ; BLT.S LR6 LR8 dot_fast ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR12 1 ; INC LR4 1 ; INC LR6 1 ;;
+    BEQ LR12 CR0 dot_done ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; B dot_chunk ;;
+dot_done:
     INC LR5 1 ;;
+{% else %}
+    SET LR8 CR0 ;; INC LR8 128 ;;
+dot:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; DEC LR12 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR6 1 ;;
+    BLT.S LR6 LR8 no_wrap ;;
+    SET LR6 CR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+no_wrap:
+    BLT.S CR0 LR12 dot ;;
+{% endif %}
+{% endif %}
+{% if k % 128 != 0 %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ;;
+{% endif %}
     SET LR11 LR5 ;;
 {% if act_out0 == 'sigmoid' %}
     SET LR1 CR0 ;;
