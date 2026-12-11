@@ -79,12 +79,11 @@ min = 1
 max = 16384
 default = 16
 [derived]
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-copy_tail = "ds((in1_d1 - 1) % 128 + 1)"
-tiles = "ceil(out0_d1 / 128) - in1_d1 // 128"
+full = "ds(128) + 65536 * ds(1)"
+copy_tail = "360 + 65536 * ds((2 * out0_d3 - 1) % 128 + 1)"
+tiles = "ceil(n / 128)"
 copy_rows = "in1_d1 // 128"
-pitch = "128 + in0_d2 * 65536"
+pitch = "128 + ds((out0_d3 - 1) % 128 + 1) * 65536"
 pixels = "m * out0_d0"
 guard = "tiles * (2 * k + 2)"
 [inputs.in0]
@@ -100,9 +99,11 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+[scratch.pixel_rows]
+shape = ["pixels * tiles * 5", 128]
 [scratch.activated]
-shape = [5, 128]
+shape = [16, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -115,7 +116,7 @@ pixels = "CR9"
 in1 = "CR10"
 qf_in1 = "CR11"
 full = "CR12"
-tail = "CR13"
+pixel_rows = "CR13"
 pitch = "CR14"
 activated = "CR15"
 tiles = "LR12"
