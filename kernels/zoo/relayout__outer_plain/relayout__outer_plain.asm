@@ -1,43 +1,49 @@
-{% macro gather(label, size, mask, limit) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SUB LR3 LR3 {{ cr.width }} ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.width }} ; SET LR13 CR0 ;;
-{% if size > 1 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.width }} ;;
-{% if size > 2 %}
-{{ label }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.width }} ; ADDBI LRD6 1 ; INC LR13 1 ; BLT.S LR13 {{ limit }} {{ label }} ;;
+{# Transpose channel lanes into width lanes, gathering one pixel per input row. #}
+{% macro gather(n, mask, tag, limit) %}
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR1 CR0 ;;
+    SUB LR3 LR3 {{ cr.channel_chunks }} ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ;;
+{% if n > 1 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ;;
+{% if n > 2 %}
+{% if n <= 32 %}
+{% for i in range(n - 2) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ;;
+{% endfor %}
+{% else %}
+{{ tag }}:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ; INC LR1 1 ; BLT.S LR1 {{ limit }} {{ tag }} ;;
 {% endif %}
 {% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 {% if size > 1 %}; ADDBI LRD6 1{% endif %} ; ADD LR3 LR3 {{ cr.width }} ;;
+{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 {% if n > 1 %}; ADDBI LRD6 1{% endif %} ;;
     ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
-    SET LR15 CR0 ; DEC LR2 1 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+    SET LR11 CR0 ; SET LR12 CR0 ; DEC LR2 1 ;;
 batch:
-    SET LR10 LR12 ; SET LR11 CR0 ; SET LR14 CR0 ;;
+    SET LR15 CR0 ; SET LR13 CR0 ; SET LR14 LR10 ;;
 channel:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR3 LR10 ;;
-    ADDB LRD4 LR11 ;;
-{% if in0_d2 // 128 %}
-{% if in0_d2 // 128 > 1 %}
-    SET LR8 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+    ADDB LRD4 LR13 ;;
+    SET LR9 CR0 ; SET LR8 LR14 ;;
+height:
+    SET LR3 LR8 ;;
+{% if in0_d3 // 128 %}
+    SET LR12 CR0 ;;
 full_chunk:
+    {{ gather(128, cr.active, 'full_gather', cr.gather_limit ~ '.L') }}
+    ADD LR3 LR3 {{ cr.channel_chunks }} ; INC LR12 1 ; BLT.S LR12 {{ cr.full_width_count }} full_chunk ;;
 {% endif %}
-    {{ gather('full_gather', 128, cr.active, cr.limit) }}
-{% if in0_d2 // 128 > 1 %}
-    INC LR8 1 ; BLT.S LR8 {{ cr.full_chunks }} full_chunk ;;
+{% if in0_d3 % 128 %}
+    {{ gather(in0_d3 % 128, cr.width_tail, 'tail', cr.gather_limit ~ '.H') }}
 {% endif %}
-{% endif %}
-{% if in0_d2 % 128 %}
-    {{ gather('tail_gather', in0_d2 % 128, cr.tail, cr.tail_limit) }}
-{% endif %}
-    INC LR11 1 ; INC LR14 1 ;;
-    SET LR9 CR0 ;;
-    INC LR9 128 ;;
-    BLT.S LR11 LR9 no_wrap ;;
-    SET LR11 CR0 ; INC LR10 1 ;;
+    ADD LR8 LR8 {{ cr.row_step }} ; INC LR9 1 ; BLT.S LR9 {{ cr.height_last }} height ;;
+    SET LR1 CR0 ;;
+    INC LR1 127 ;;
+    INC LR15 1 ; INC LR13 1 ; BLT.S LR13 LR1 no_wrap ;;
+    SET LR13 CR0 ; INC LR14 1 ;;
 no_wrap:
-    BLT.S LR14 {{ cr.channels }} channel ;;
-    ADD LR12 LR12 {{ cr.plane }} ; INC LR15 1 ;;
-    BLT.S LR15 {{ cr.batches }} batch ;;
+    BLT.S LR15 {{ cr.channels }} channel ;;
+    ADD LR10 LR10 {{ cr.batch_rows }} ; INC LR11 1 ; BLT.S LR11 {{ cr.batches }} batch ;;
     HALT ;;
