@@ -1,38 +1,15 @@
 [kernel]
-op = "unary_builtin__binary_mul_scalar"
-formats = ["e3"]
-[params.act_s0]
+op = "unary_builtin"
+formats = ["e1"]
+[params.act_out0]
 type = "str"
-choices = ["reciprocal"]
-default = "reciprocal"
-[params.s0_numel]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s0_operand]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s1_broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
+choices = ["relu"]
+default = "relu"
+[params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 512
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
+default = 30400
 [params.in0_d0]
 type = "int"
 min = 1
@@ -42,17 +19,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 512
-[params.in1_d0]
+default = 64
+[params.in0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.in1_d1]
+max = 65536
+default = 19
+[params.in0_d3]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 65536
+default = 25
 [params.out0_d0]
 type = "int"
 min = 1
@@ -62,52 +39,57 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 512
-[inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / 128) * 128"]
-range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1 * 128"]
-range = [0.5, 2.0]
-[inputs.lut_reciprocal]
-shape = [5, 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-[scratch.scalar]
-shape = [2, 128]
-[scratch.clip]
-shape = [2, 128]
-[outputs.out0]
-shape = ["out0_d0", "chunks * 128"]
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 19
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 25
 [derived]
-chunks = "ceil(out0_d1 / 128)"
-lanes = "halves(ds(128), ds(out0_d1 - (chunks - 1) * 128))"
-one = "ds(s0_numel)"
-last = "chunks - 1"
-batches = "out0_d0"
-up = "constant(0, 159, 1, 1)"
-bound = "constant(188, 222, 1, 1)"
-clip_slot = "1"
-pos_slot = "128"
-neg_slot = "256"
+pack = "max(1, 128 // in0_d1)"
+in_rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+full = "ds(min(128, in0_d1))"
+one = "ds(1)"
+tail = "ds(in0_d1 - (ceil(in0_d1 / 128) - 1) * 128)"
+group_end = "ceil(in0_d1 / 128) - 2"
+plane_end = "in0_d0 * in0_d2 - 1"
+chunk_end = "in0_d3 // 128 - 1"
+channel_end = "in0_d1 - 1"
+pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+slot_end = "pack - 1"
+remainder_end = "(in0_d3 % 128) // pack - 1"
+row_end = "in_rows - 1"
+pixel_rows_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+groups_end = "ceil(in0_d1 / 4)"
+rows_end = "in0_d0 * in0_d2 - 1"
+all_groups_end = "out0_d0 * out0_d1 * out0_d2 - 1"
+blocks_end = "ceil(out0_d3 / 128) - 2"
+out_full = "ds(128)"
+out_tail = "ds((out0_d3 - 1) % 128 + 1)"
+[inputs.in0]
+shape = ["in_rows", 128]
+range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["out_rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-scalar = "CR5"
-lut_reciprocal = { register = "CR6", offset = -1 }
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-lanes = "CR10"
-one = "CR11"
-last = "LR7"
-batches = "LR5"
-clip_slot = "LR9"
-pos_slot = "LR6"
-neg_slot = "LR8"
-up = "CR12"
-bound = "CR13"
-clip = "CR14"
-lut_exp2 = { register = "CR15", offset = -1 }
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+one = "CR7"
+tail = "CR9"
+groups_end = "CR10"
+rows_end = "CR12"
+out_full = "CR13"
+out_tail = "CR14"
+row_end = "CR15"
+all_groups_end = "CR8"
+blocks_end = "CR11"
 [cases.default]
