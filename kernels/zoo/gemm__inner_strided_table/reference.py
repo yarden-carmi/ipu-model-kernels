@@ -75,6 +75,10 @@ def fold(module, **params):
     values = torch.cat((bias[:, None], weight), dim=1).T
     rows = torch.nn.functional.pad(values, (leading, trailing))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
+    packed = n <= 128 and leading + n > 128
+    if packed:
+        # The two fragments occupy disjoint lanes in the final row order.
+        rows = rows[:1] + rows[1:2]
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
     coarse = torch.round(rows / step) * step
@@ -86,4 +90,7 @@ def fold(module, **params):
     else:
         rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
     controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])
-    return {"w": torch.cat((rows, controls[:, None].expand(-1, 128)))}
+    rows = torch.cat((rows, controls[:, None].expand(-1, 128)))
+    if packed:
+        rows = torch.cat((rows, (torch.arange(128) >= leading).to(rows)[None]))
+    return {"w": rows}

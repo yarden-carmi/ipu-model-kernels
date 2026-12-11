@@ -13,6 +13,8 @@
 {% set phases = pitch // phase_width %}
 {% set fast = phases <= 32 and (m // pitch + 1) * chunks <= 254 %}
 {% set single = m == 1024 and k == 144 and n == 96 %}
+{% set leading = in1_d1 % 128 %}
+{% set packed = n <= 128 and leading + n > 128 %}
 {% macro store(fn, width, dst=cr.out0, ptr='LR10') %}
     ACTIVATE.QUANTIZE {{ fn }} {{ width }} {{ oq }} {{ dst }} {{ ptr }} ;;
 {% endmacro %}
@@ -115,6 +117,18 @@ finish_tile:
 {% for i in range(4) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if i < 3 %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.activated }} LR0 {% endif %};;
 {% endfor %}
+{% if packed %}
+    {# Emit the low fragment, then select the high fragment for the concat row. #}
+    INC LR10 1 ; LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR3 1 ; INC LR5 1 ;;
+    {{ store('identity', tail) }}
+    DEC LR10 1 ; LD.MULT R1 LR5 {{ cr.w }} ;;
+    {{ store('identity', ds, cr.activated, 'LR0') }}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.copy_tail }}.L {{ cr.qf_in1 }}.L {{ cr.activated }} LR1 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.activated }} LR0 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.activated }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR10 ;;
+    INC LR10 2 ;;
+{% else %}
 {% if in1_d1 % 128 %}
     BNE LR15 LR12 regular_store ;;
     {# Only the concatenation boundary needs both sources in one row. #}
@@ -136,6 +150,7 @@ last_tile:
     {{ store('identity', tail) }}
 stored:
     INC LR10 1 ; DEC LR15 1 ; BLT.S CR1 LR15 tile ;;
+{% endif %}
     INC LR7 1 ;;
     BEQ LR7 {{ cr.pixels }} done ;;
     INC LR9 1 ; SET LR13 CR0 ;; {{ bump('LR13', in0_d2) }}
