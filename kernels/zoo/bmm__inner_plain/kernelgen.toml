@@ -10,7 +10,7 @@ kind = "whole"
 
 [layout.in1]
 lanes = 2
-rows = [0, 1]
+rows = [1, 0]
 [view.in1]
 kind = "heads"
 

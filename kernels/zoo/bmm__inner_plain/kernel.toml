@@ -31,11 +31,11 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [derived]
 arows = "ceil(in0_d3/128)"
 brows = "ceil(in1_d2/128)"
-stride = "brows + arows*65536"
+stride = "(brows*in1_d0) + arows*65536"
 ds = "ds(128) + ds((n-1)%128+1)*65536"
 mh = "m + in0_d1*65536"
-group_rows = "in1_d1*brows"
-all_group_rows = "(b//in0_d1)*group_rows"
+group_rows = "brows"
+all_group_rows = "in1_d0*brows"
 b_next = "base(in1)+1"
 k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
 
