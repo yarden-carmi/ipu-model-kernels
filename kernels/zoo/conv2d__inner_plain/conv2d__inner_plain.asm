@@ -1,7 +1,7 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% macro digit(extra='') %}
- MULT.RC.VE LR0 LR11 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {{extra}} ;;
+ MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {{extra}} ;;
 {% endmacro %}
  SET LR2 CR0 ; SET LR3 CR0 ;;
  DEC LR3 {{padding}} ;;
@@ -21,19 +21,24 @@ tap_y:
  BGE.S LR7 {{cr.input_hw}}.L skip_y ;;
  {% endif %}
  SET LR9 LR4 ; SET LR10 LR8 ; SET LR14 LR15 ;;
+ {% if cin <= 32 %}
+ SET LR12 LR4 ;;
+ INC LR12 {{kw - 1}} ;;
+ {% endif %}
 tap_x:
  {% if padding %}
  BLT.S LR9 CR0 skip_x ;;
  BGE.S LR9 {{cr.input_hw}}.H skip_x ;;
  {% endif %}
- SET LR11 LR14 ; LD.MULT R0 LR10 {{cr.in0}} ;;
- LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ; SET LR12 {{cr.channels}}.H ;;
+ {# Keep the spatial row pointer intact while walking the channel planes. #}
+ SET LR11 LR10 ; LD.MULT R0 LR10 {{cr.in0}} ;;
+ LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if cin > 32 %}; SET LR12 {{cr.channels}}.H {% endif %} ;;
  {% if cin <= 32 %}
  {% for c in range(cin) %}
  {{ digit() }}
  {{ digit() }}
  {% if not loop.last %}
- ADD LR10 LR10 {{cr.plane}} ; LD.MULT R0 LR10 {{cr.in0}} ;;
+ ADD LR11 LR11 {{cr.plane}} ; LD.MULT R0 LR11 {{cr.in0}} ;;
  {% endif %}
  {% endfor %}
  {% else %}
@@ -41,33 +46,19 @@ tap_x:
  {{ digit() }}
  {{ digit(extra='; DEC LR12 1') }}
  BEQ LR12 CR0 channel_done ;;
- {% if pack > 1 %}
- INC LR11 {{in0_d3}} ;;
- BLT.S LR11 {{cr.lanes}}.L channel ;;
- SUB LR11 LR11 {{cr.lanes}}.L ; INC LR10 1 ;;
- {% else %}
- ADD LR10 LR10 {{cr.plane}} ;;
- {% endif %}
- LD.MULT R0 LR10 {{cr.in0}} ; B channel ;;
+ ADD LR11 LR11 {{cr.plane}} ; LD.MULT R0 LR11 {{cr.in0}} ; B channel ;;
  channel_done:
  NOP ;;
  {% endif %}
- {% if (cin - 1) * in0_d2 * chunks <= 8160 %}
- {% for i in range(0, (cin - 1) * in0_d2 * chunks, 255) %}DEC LR10 {{[255, (cin - 1) * in0_d2 * chunks - i]|min}} ;;{% endfor %}
- {% else %}
- SET LR12 {{cr.channels}}.H ;;
- DEC LR12 1 ;;
- rewind_channel:
- BEQ LR12 CR0 rewind_done ;;
- SUB LR10 LR10 {{cr.plane}} ; DEC LR12 1 ; B rewind_channel ;;
- rewind_done:
- NOP ;;
- {% endif %}
 next_x:
+ {% if cin <= 32 %}
+ INC LR9 1 ; INC LR14 1 ; BGE.S LR9 LR12 next_y ;;
+ {% else %}
  INC LR9 1 ; SET LR12 LR4 ;;
  INC LR12 {{kw}} ;;
  BGE.S LR9 LR12 next_y ;;
  INC LR14 1 ;;
+ {% endif %}
  BLT.S LR14 {{cr.lanes}}.H tap_x ;;
  SET LR14 CR0 ; INC LR10 1 ; B tap_x ;;
 next_y:
