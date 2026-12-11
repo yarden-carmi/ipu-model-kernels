@@ -1,29 +1,21 @@
-{% macro gather(tag, size, span, mask) %}
-    ADD LR3 LR3 {{ cr.step }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR7 {{ cr.before }} ; ADD LR8 LR3 {{ span }} ;;
-{% if size > 1 %}
-{{ tag }}:
-    MULT.RC.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 {{ cr.before }} ; ADD LR3 LR3 {{ cr.step }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; BNE LR3 LR8 {{ tag }} ;;
-{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 {{ cr.before }} ; INC LR2 1 ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+{% if in0_d3 == 64 and in0_d2 % 2 == 0 %}
+{% macro pair(prefetch) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.RC.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if prefetch %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 {% if prefetch %}; INC LR1 1 ; INC LR5 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR2 ; BLT.S LR5 {{ cr.last }} loop{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.bias }} ;;
-batch:
-    SET LR12 LR1 ; SET LR10 {{ cr.columns }} ; SET LR13 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-column:
-    SUB LR3 LR12 {{ cr.step }} ; SET LR9 {{ cr.blocks }} ;;
-{% if in0_d1 > 128 %}
-block:
-    {{ gather('full_gather', 128, cr.span, 'CR15') }}
-    DEC LR9 1 ; BNE LR9 CR1 block ;;
+    INC LR2 128 ; INC LR3 64 ; DEC LR4 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR2 ;;
+{% if out0_d0 * out0_d1 * ((out0_d2 + 1) // 2) > 1 %}
+loop:
+    {{ pair(true) }}
 {% endif %}
-    {{ gather('tail_gather', (in0_d1 - 1) % 128 + 1, cr.tail_span, cr.tail) }}
-    DEC LR10 1 ; BEQ LR10 CR1 next_batch ;;
-    ADDBI LRD4 1 ; INC LR13 1 ;;
-    BLT.S LR13 {{ cr.width }} column ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR13 CR0 ;;
-    ADD LR12 LR12 LR14 ; B column ;;
-next_batch:
-    ADD LR1 LR1 {{ cr.batch_rows }} ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+    {{ pair(false) }}
+{% else %}
+    DEC LR1 1 ;;
+loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; BLT.S LR1 {{ cr.last_row }} loop ;;
+{% endif %}
     HALT ;;
