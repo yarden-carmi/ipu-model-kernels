@@ -75,21 +75,23 @@ def fold(module, **params):
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
     w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    def split(x):
+    def split(x, bits=5):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 5)
+        step = torch.ldexp(torch.ones_like(x), e - bits)
         h = (x / step).round() * step
         rem = x - h
         _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - 5)
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - bits)
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w)
     if (params['act_out0'] == 'silu' and n <= 64 and params['in0_d0'] == 1
             and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
         paired = weight[:64].T.reshape(k // 2, 128)
-        parts = split(paired).reshape(-1, 3, 128)
-        rows = torch.cat([parts[i, :2 if i < 3 else 3] for i in range(k // 2)])
+        # A row-wide 2**(e-6) grid is exact in both signed e1 and e2.
+        # Round the residual on its own finer grid before dropping the third part.
+        parts = split(paired, bits=6).reshape(-1, 3, 128)
+        rows = parts[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, 3 * k - rows.shape[0]))
     guard = torch.tensor([-3.96875, -1 / 64, 1 / 16384, 1 / 512, 2**-28, 1 / 32768, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
@@ -98,7 +100,6 @@ def fold(module, **params):
     if (params['act_out0'] == 'silu' and n <= 64 and params['in0_d0'] == 1
             and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
         controls = controls.clone()
-        controls[1] = -31 / 512
         controls[2] = 1 / 128
         controls[3] = 1 / 16
     if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:

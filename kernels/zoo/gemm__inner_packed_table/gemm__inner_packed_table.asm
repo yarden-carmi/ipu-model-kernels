@@ -46,11 +46,7 @@ tile:
     MULT.RC.VE {{ a }} LR11 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ c }}{% endif %} ;;
     MULT.RC.VE {{ b }} LR15 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ;;
     MULT.RC.VE {{ a }} LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ d }}{% endif %} ;;
-    MULT.RC.VE {{ b }} LR7 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if p >= 3 %}; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }}{% elif not loop.last %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }}{% else %}; INC LR2 1 ; SET LR1 CR0 ; SET LR4 CR0 {% endif %} ;;
-    {% if p >= 3 %}
-    MULT.RC.VE {{ a }} LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }}{% endif %} ;;
-    MULT.RC.VE {{ b }} LR7 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if loop.last %}; INC LR2 1 ; SET LR1 CR0 ; SET LR4 CR0 {% endif %} ;;
-    {% endif %}
+    MULT.RC.VE {{ b }} LR7 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }}{% else %}; INC LR2 1 ; SET LR1 CR0 ; SET LR4 CR0 {% endif %} ;;
 {% endfor %}
 {% else %}
     {# Consume each bias component while loading the next; load the first input on the last component. #}
@@ -186,7 +182,7 @@ silu_sum:
     {% endif %}
 {% else %}
 {% for i in range(16 if paired else 32) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 {% endif %};;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 {% elif paired %}; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR3 {% endif %};;
 {% endfor %}
 {% endif %}
 {% else %}
@@ -210,7 +206,7 @@ tail_chunk:
     {{ store(fn, cr.tail ~ '.L') }}
     SET LR11 LR13 ;;
 advance:
-{% else %}
+{% elif not paired %}
     {{ store(fn, ds) }}
 {% endif %}
     INC LR3 1 {% if paired %}; SET LR1 CR0 {% endif %} ; BEQ LR2 {{ cr.pitch }} batch_end ;;
