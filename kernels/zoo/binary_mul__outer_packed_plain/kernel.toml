@@ -4,7 +4,7 @@ formats = ["e1", "e2", "e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["col", "none"]
+choices = ["col", "none", "row"]
 default = "col"
 [params.inner]
 type = "int"
@@ -81,13 +81,16 @@ min = 1
 max = 2147483647
 default = 56
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)"
-plane = "ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)"
+rows = "in0_d3"
+plane = "in0_d2"
 lastds = "ds(2 * in0_d2 - (ceil(2 * in0_d2 / 128) - 1) * 128)"
 sixtyfour = "ds(128)"
 odd_ds = "ds(in0_d2 - (ceil(in0_d2 / 128) - 1) * 128)"
 group_count = "in0_d3 // 2"
 channels = "in0_d0 * in0_d1"
+groups = "ceil(in0_d1 / max(1, 128 // in0_d3))"
+pack = "max(1, 128 // in0_d3)"
+shift = "in0_d3"
 indices_lo = "50462976"
 indices_hi = "117835012"
 [inputs.in0]
@@ -114,4 +117,5 @@ indices_lo = "LR9"
 indices_hi = "LR10"
 odd_ds = "CR13"
 group_count = "CR14"
+shift = "LR8"
 [cases.default]
