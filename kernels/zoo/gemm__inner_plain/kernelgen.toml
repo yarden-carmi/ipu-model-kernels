@@ -1,4 +1,4 @@
-chain = ["gemm", "binary", "row_norm"]
+chain = ["gemm", "binary", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -15,5 +15,3 @@ rows = [0, 1]
 kind = "whole"
 [view.in1]
 kind = "whole"
-[format.coeff]
-format = "e2"
