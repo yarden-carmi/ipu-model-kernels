@@ -246,7 +246,13 @@ generic_row:
 {# One exp2 table serves the full chunks and the tail. #}
 {{ lut_loads(cr.lut_exp2, '; BEQ LR8 CR0 ' ~ label ~ '_exp_tail') }}
 {{ label }}_exp_loop:
+{% if 1 < (n + 127) // 128 <= 32 %}
+{% for i in range((n + 127) // 128 - 1) %}
+{{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', with_lut=false) }}
+{% endfor %}
+{% else %}
 {{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR5 ' ~ label ~ '_exp_loop', with_lut=false) }}
+{% endif %}
 {{ label }}_exp_tail:
 {{ exp_store(tail, '; INC LR3 1', with_lut=false) }}
 {{ label }}_exp_ready:
@@ -470,7 +476,6 @@ single_done:
 {% endmacro %}
 transpose_output:
     HALT ;;
-    B transpose_outer_setup ;;
 {% if false %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
     SET LR13 CR0 ;;
