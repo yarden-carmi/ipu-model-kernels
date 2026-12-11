@@ -7,17 +7,14 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "other"
-[prefer.in0]
-lanes = 1
-rows = [0, 2]
 [layout.out0]
 lanes = 2
-rows = [0, 1]
+rows = [1, 0]
 [format.gamma]
-format = "e1"
+format = "e2"
 [format.beta]
-format = "e1"
+format = "e2"
 [format.crow]
-format = "e1"
+format = "e2"
 [format.epsilon]
-format = "e1"
+format = "e2"

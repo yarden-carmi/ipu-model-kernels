@@ -1,20 +1,20 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2", "e3"]
+
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
-default = 384
+min = 1
+max = 4096
+default = 192
 [params.rows]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 256
 [params.eps]
 type = "float"
@@ -24,50 +24,43 @@ default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.in0_d2]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
-default = 384
+min = 1
+default = 192
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+default = 256
 [params.out0_d2]
 type = "int"
-min = 128
-max = 768
-multiple_of = 16
-default = 384
+min = 1
+max = 4096
+default = 192
 [derived]
 K = "(channels + 127) // 128"
-phase_limit = "56 + 57 * 256 + 120 * 65536 + 121 * 16777216"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-half = "95744 + (1277440 - 95744) * min(1, (channels - 512) * (channels - 512) + (in0_d0 - 1) * (in0_d0 - 1))"
-transpose_dst = "256 + 64 * 65536 + 65 * 16777216 + (256 + 16777216) * min(1, (rows % 8 - 4) * (rows % 8 - 4))"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+step = "K"
+half = "1277440"
+outtail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["3 * K", 128]
 [inputs.beta]
-shape = ["2 * K", 128]
+shape = ["3 * K", 128]
 [inputs.crow]
 shape = [3, 128]
 [inputs.epsilon]
@@ -75,9 +68,10 @@ shape = [3, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, channels // 8 + 4)", 128]
+shape = ["32 + 2 * K + 5 * M", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
 gamma = "CR3"
@@ -87,14 +81,16 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-phase_limit = "CR10"
-M = "LR12"
+M = "CR11"
 epsilon = "CR12"
-half = "CR13"
+outtail = "CR13"
 tail = "CR14"
 qf_gamma = "CR15"
-lut_rsqrt = "CR11"
-transpose_dst = "LR13"
-lanes_lo = "LR14"
-lanes_hi = "LR15"
+half = "CR10"
+step = "LR13"
+lut_rsqrt = "LR6"
+
+[golden]
+tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+
 [cases.default]
