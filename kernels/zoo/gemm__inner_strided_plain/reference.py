@@ -62,31 +62,32 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Arrange linear weights by output tile and retain norm parameter residuals."""
-    k, n = int(params["s0_k"]), int(params["s0_n"])
+    """Pack bias and weight planes in the order the output tile streams them."""
+    k, n = params['s0_k'], params['s0_n']
     weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
+    data = torch.nn.functional.pad(torch.cat((bias[:, None], weight), dim=1),
+                                  (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    exp = torch.frexp(rows.abs().amax(dim=1, keepdim=True))[1]
+    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
+    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 12)
+              for shift in (6, 0)]
+    packed = torch.stack(planes, dim=1).reshape(-1, 128)
 
     def split(tensor):
-        residual = torch.nn.functional.pad(tensor.detach().flatten(), (0, (-tensor.numel()) % 128)).reshape(-1, 128)
+        residual = torch.nn.functional.pad(tensor.detach().flatten(),
+                                           (0, (-tensor.numel()) % 128)).reshape(-1, 128)
         parts = []
         for _ in range(2):
             peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            step = torch.exp2(torch.floor(torch.log2(peak)) - 4)
             part = torch.round(residual / step) * step
             parts.append(part)
             residual = residual - part
         return torch.cat((*parts, residual))
 
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    digits = torch.ldexp(rows.abs(), 12 - exp).round().long().clamp(max=4095)
-    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - 12)
-              for shift in (6, 0)]
-    packed = torch.stack(planes, dim=1).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1)),
-            "gamma": split(module.op2_weight), "beta": split(module.op2_bias),
-            "scale": split(torch.full((128,), 1.0 / int(params["s2_channels"]))),
-            "epsilon": torch.full((128,), float(params["s2_eps"]))}
+    return {'w': torch.nn.functional.pad(packed, (0, 0, 0, 1)),
+            'gamma': split(module.op2_weight), 'beta': split(module.op2_bias),
+            'scale': split(torch.full((128,), 1.0 / params['s2_channels'])),
+            'epsilon': torch.full((128,), params['s2_eps'])}
