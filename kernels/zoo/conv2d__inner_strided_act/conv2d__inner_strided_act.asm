@@ -6,12 +6,12 @@
 {% set full = cr.ds_pair ~ '.L' %}
 {% set one = cr.ds_pair ~ '.H' %}
 
-{% if cin == 1 and groups == 1 and kh == 3 and kw == 3 and stride == 1 and padding == 0 and ic == 2 and oc == 2 %}
-{# The pre-padded two-chunk tile needs only a right halo for chunk zero.
-   Keep fixed window indices and issue the next input load on the last tap
-   of each vertical stencil row. Coefficient rows are unchanged. #}
+{% if cin == 1 and groups == 1 and kh == 3 and kw == 3 and stride == 1 and padding == 0 and ic == 2 and oc == 2 and out0_d2 + 2 == in0_d2 and out0_d3 + 2 == in0_d3 %}
+{# Two-chunk, pre-padded stencil. Keep both chunks in adjacent cyclic
+   slots when a shift crosses their boundary. Pipeline the next weight or
+   source row on each multiply; the layout and split digits are unchanged. #}
 {% macro tile_chunk(chunk) %}
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; ADD LR9 LR2 {{ 'CR1' if chunk else 'CR0' }} ; SET LR13 LR2 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; ADD LR9 LR2 {{ 'CR1' if chunk else 'CR0' }} {% if chunk == 0 %}; SET LR13 LR2{% endif %} ;;
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
     {% for y in range(3) %}
     {% if chunk == 0 %}LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR12 ; INC LR13 {{ 1 if y == 0 else 2 }} ;;{% endif %}
