@@ -1,15 +1,21 @@
 [kernel]
-op = "binary_mul_col"
+op = "binary_mul_scalar"
 formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
-choices = ["scalar", "col", "none"]
-default = "col"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 2147483647
-default = 16
+max = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -18,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,37 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 16
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 56
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 56
-[params.in1_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 16
-[params.in1_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -68,61 +54,62 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 16
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 56
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 56
-[derived]
-transpose_step = "ceil(in0_d1 / 128)"
-transpose_rowstep = "in0_d3 * transpose_step"
-transpose_batch_adjust = "in0_d2 * in0_d3 * transpose_step - in0_d1 // 128"
-transpose_groups_last = "max(0, out0_d3 // max(1, 128 // out0_d2) - 1)"
-transpose_height_last = "in0_d2 - 1"
-transpose_widths = "halves(max(1, 128 // out0_d2), out0_d3 % max(1, 128 // out0_d2))"
-transpose_masks = "halves(ds(128), ds(min(128, out0_d2 * max(1, 128 // out0_d2))))"
-transpose_channels_last = "in0_d1"
-transpose_batches_last = "in0_d0 - 1"
-pack = "max(1, 512 // in0_d3)"
-group_rows = "ceil(in0_d3 * pack / 512) * 4"
-rows = "ceil(in0_d2 / pack) * group_rows"
-channels = "in0_d0 * in0_d1"
-channel_limit = "channels - 1"
-full = "ds(128)"
-out_tail = "ds(min(128, out0_d2 * max(1, 128 // out0_d2)))"
-tail = "ds((in0_d3 * (in0_d2 % pack)) % 128)"
-zero = "ds(0)"
-fulltail = "ds((in0_d3 * pack) % 128)"
-groups = "in0_d2 // pack"
-group_limit = "max(0, groups - 1)"
+default = 256
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
-range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d3", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / max(1, 128 // out0_d2)) * ceil(out0_d2 * max(1, 128 // out0_d2) / 128)", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+
+[inputs.lut_exp2]
+shape = [5, 128]
+
+[derived]
+next_in = "base(in0) + 1"
+oc = "ceil(out0_d2 / 128)"
+htail = "(out0_d2 - 1) % 128 + 1"
+groups = "in0_d0 * in0_d3 * in0_d1"
+chunks = "oc"
+rows = "groups * chunks"
+penultimate = "rows - 2"
+stream_end = "penultimate - chunks"
+# The ABI omits the scalar literal; retain the scaled narrow-plane variant.
+scaled = "1 - min(1, max(in0_d3 - 49, 49 - in0_d3))"
+ds_pair = "ds(htail) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+fp_base = "0x43010080"
+fp_top = "fp_base + 8192"
+# NX8 coefficient for 1/8, also zero in the FP32 execution path.
+nx_scale = "0x00017c00"
+e2_qf = "qf(1, 2, 8)"
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-transpose_masks = "CR8"
-transpose_height_last = "CR9"
-transpose_rowstep = "CR10"
-transpose_step = "CR11"
-transpose_groups_last = "CR12"
-transpose_channels_last = "CR13"
-transpose_batch_adjust = "CR14"
-transpose_widths = "CR15"
-transpose_batches_last = "LR15"
+next_in = "CR6"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+nx_scale = "CR7"
+ds_pair = "CR12"
+lut_exp2 = "CR13"
+fp_base = "CR14"
+fp_top = "CR15"
+chunks = "LR9"
+groups = "LR11"
+penultimate = "LR10"
+stream_end = "LR7"
+scaled = "LR12"
+e2_qf = "LR8"
+
 [cases.default]
