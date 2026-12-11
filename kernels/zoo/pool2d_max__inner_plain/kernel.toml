@@ -6,22 +6,22 @@ formats = ["e3"]
 type = "int"
 min = 1
 max = 128
-default = 1
+default = 64
 [params.h]
 type = "int"
 min = 9
 max = 4096
-default = 224
+default = 56
 [params.w]
 type = "int"
 min = 9
 max = 256
-default = 224
+default = 56
 [params.k]
 type = "int"
 min = 2
 max = 9
-default = 9
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -30,12 +30,12 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 4
+default = 0
 [params.stride]
 type = "int"
 min = 1
 max = 2
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -45,17 +45,17 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 65
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 56
 [params.in0_d3]
 type = "int"
 min = 16
 max = 256
-default = 28
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
@@ -65,54 +65,50 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 28
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "ceil(out0_d3 / min(out0_d3, max(1, 128 // out0_d2)))", "ceil(out0_d2 * min(out0_d3, max(1, 128 // out0_d2)) / 128)", 128]
 
 [derived]
-segments = "ceil(in0_d3 / 128)"
-narrow = "(1 - min(1, k - 2)) * (stride - 1) * (1 - min(1, padding)) * (1 - min(1, max(0, in0_d3 - 128))) * min(1, max(0, out0_d3 - 2))"
-full = "halves(narrow * ds(18, 1, 1, 2) + (1 - narrow) * ds(min(128, out0_d3)), qf(1, 1, 8, 0))"
-tail = "ds(1 + (out0_d3 - 1) % 128)"
-one = "halves(ds(1, 1, 1, narrow), ds(3, 1, 1, 2))"
-pair = "halves(ds(2), ds(5, 1, 1, 2))"
-last_y = "out0_d2 * stride - padding"
-batch_step = "in0_d2 * segments"
-narrow_limit = "out0_d2 - 1"
-# Narrow path: factors times 6 round to the mask bytes in signed e1.
-# Other paths use the same registers for their spatial loop bounds.
-mask_base = "narrow * constant(43, 126, 1, 0) + (1 - narrow) * h"
-mask_prefix = "narrow * constant(125, 126, 1, 0) + (1 - narrow) * k"
-mask_pair = "narrow * constant(59, 126, 1, 0) + (1 - narrow) * last_y"
+one = "halves(ds(1), ds(min(128, out0_d2 * min(out0_d3, max(1, 128 // out0_d2)))))"
+tail = "ds(min(128, out0_d2 * (1 + (out0_d3 - 1) % min(out0_d3, max(1, 128 // out0_d2)))))"
+row_step = "ceil(in0_d3 / 128)"
+y_step = "stride * row_step"
+x_step = "stride * ceil(in0_d1 / 128)"
+origin = "0 - padding * (in0_d3 + 1) * ceil(in0_d1 / 128)"
+batch_step = "in0_d1 * in0_d2 * row_step"
+channel_step = "in0_d2 * row_step"
+height = "in0_d2"
+width = "in0_d3"
+out_width = "out0_d3"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 one = "CR4"
-full = "CR5"
-mask_base = "CR6"
-pair = "CR7"
-mask_prefix = "CR8"
-mask_pair = "CR9"
-batch_step = "CR10"
-channels = "CR11"
-tail = "CR12"
-narrow_limit = "CR13"
+tail = "CR5"
+height = "CR6"
+width = "CR7"
+row_step = "CR8"
+y_step = "CR9"
+channel_step = "CR10"
+origin = "CR11"
+batch_step = "CR12"
+out_width = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-in0_d0 = "LR11"
 
 [cases.default]
