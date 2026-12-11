@@ -15,25 +15,14 @@
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
-{% if in0_d3 % pack and in0_d1 <= 128 %}
 group:
-{% for i in range((in0_d3 - 1) // pack) %}
-    {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
-{% endfor %}
-    {{ compute(cr.tail ~ '.L') }} ; INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR6 next_group ;;
-    HALT ;;
-next_group:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ; B group ;;
-{% elif rows <= 32 %}
-{% for i in range(rows) %}
-    {% if not loop.last %}
-    {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ;;
+{% for i in range(((in0_d2 * 2 + 511) // 512) * 4) %}
+    {% if i * 128 >= in0_d2 * 2 %}
+    {{ compute(cr.tail ~ '.H') }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 {% if loop.last %}; BLT.S LR2 LR6 group{% endif %} ;;
+    {% elif (i + 1) * 128 > in0_d2 * 2 %}
+    {{ compute(cr.tail ~ '.L') }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 {% if loop.last %}; BLT.S LR2 LR6 group{% endif %} ;;
     {% else %}
-    {{ compute() }} ; INC LR3 1 ; HALT ;;
+    {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 {% if loop.last %}; BLT.S LR2 LR6 group{% endif %} ;;
     {% endif %}
 {% endfor %}
-{% else %}
-row:
-    {{ compute() }} ; INC LR2 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ; BLT.S LR2 LR6 row ;;
-    {{ compute() }} ; INC LR3 1 ; HALT ;;
-{% endif %}
+    HALT ;;
