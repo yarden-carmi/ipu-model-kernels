@@ -63,7 +63,7 @@ default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -78,7 +78,7 @@ default = 1536
 [params.in1_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in1_d1]
 type = "int"
@@ -93,7 +93,7 @@ default = 384
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -119,7 +119,7 @@ shape = ["s0_n * ceil(s0_k / 128)", 128]
 [inputs.b]
 shape = ["ceil(s0_n / 128)", 128]
 [inputs.c]
-shape = ["ceil(s2_numel / 128)", 128]
+shape = ["s0_m * ceil(s0_n / 128)", 128]
 [outputs.out0]
 shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
 [abi]
