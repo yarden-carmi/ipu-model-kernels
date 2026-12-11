@@ -66,7 +66,7 @@ default = 64
 type = "int"
 min = 1
 max = 65535
-default = 512
+default = 160
 [params.out0_d0]
 type = "int"
 min = 1
@@ -86,11 +86,12 @@ default = 512
 type = "int"
 min = 1
 max = 65535
-default = 512
+default = 160
 [derived]
 blocks = "ceil(in0_d1 / 128)"
-active = "ds(128)"
-pixels = "s0_numel / in0_d1 / max(1, 128 // in0_d1)"
+pack = "max(1, 128 // in0_d1)"
+active = "ds(min(in0_d1 * pack, 128))"
+pixels = "in0_d0 * in0_d2 * ceil(in0_d3 / pack)"
 total_rows = "pixels * blocks"
 [inputs.in0]
 shape = ["total_rows", 128]
@@ -102,9 +103,6 @@ range = [-2.0, 2.0]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["blocks", 128]
-range = [-2.0, 2.0]
-[inputs.c3]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
@@ -121,6 +119,5 @@ blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
 c2 = "CR14"
-c3 = "CR15"
 [cases.default]
 formats = ["e1", "e2"]
