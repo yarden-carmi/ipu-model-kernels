@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op2, [1, 16, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -126,6 +126,58 @@ def _old_fold(module, **params):
 
 
 def fold(module, **params):
+    return inner_fold(module, **params)
+
+def inner_fold(module, **params):
+    import numpy as np
+    w = module.op0_weight.double()
+    cout, ni, kh, kw = w.shape
+    bias = getattr(module, 'op0_bias', None)
+    bias = w.new_zeros(cout) if bias is None else bias.double()
+    scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
+    w = w * scale[:, None, None, None]
+    bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    w = w.transpose(-1, -2)
+    kh, kw = kw, kh
+    stride = params['stride']
+    ow, pad = params['out0_d2'], params['padding']
+    vector = stride == 1 and 8 <= ow <= 128 and kw - pad <= 4
+    wide = stride == 2 and 64 < ow <= 128 and 2 <= (params['in0_d2'] + 127) // 128 <= 3 and kw <= 4 and kw - pad <= 4
+    spatial = wide and kw <= 3 and 2 * ow <= params['in0_d2']
+    phases = kw if spatial or vector else min(16, ow)
+    rows = np.zeros((cout, 1 + ni * kh * phases, 128))
+    rows[:, 0] = bias.numpy()[:, None]
+    taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
+    if spatial:
+        taps[..., ::2] = w.numpy()[..., None]
+    elif vector:
+        taps[..., :ow] = w.numpy()[..., None]
+    else:
+        for phase in range(phases):
+            taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
+    def digit(row):
+        peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
+        bits = 4 if stride == 2 and ow < 16 else 5
+        step = np.exp2(peak_exp - bits)
+        return np.clip(np.rint(row / step), -(2**(bits+1)-1), 2**(bits+1)-1) * step
+    def residual_digit(row):
+        if not spatial:
+            return digit(row)
+        tap = row[:, 1:].reshape(cout, ni, kh, 1, kw * 128)
+        return np.concatenate((digit(row[:, :1]), digit(tap).reshape(cout, -1, 128)), axis=1)
+    high = residual_digit(rows)
+    mid = residual_digit(rows - high)
+    low = residual_digit(rows - high - mid)
+    values = np.stack((high, mid, low), axis=2)
+    if wide:
+        values = np.concatenate((values[:, :1].reshape(cout, 3, 128), values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
+    values = values.reshape(-1, 128)
+    bin_scale = stride
+    clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
+    controls = np.broadcast_to(np.array([0, clamp, -31 / 1024 * bin_scale, bin_scale / 512, 1 / 32])[:, None], (5, 128))
+    return {'weights': np.concatenate([controls, values])}
+
+def outer_fold(module, **params):
     import numpy as np
     w = module.op0_weight.double()
     cout, ni, kh, kw = w.shape

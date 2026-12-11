@@ -1,19 +1,18 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Spatial input lanes let a horizontal stencil read a source row directly, without a transpose. Output row scales stay within a channel."
 [layout.in0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 2
+rows = [0, 3, 1]
 [prefer.in0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 2
+rows = [0, 3, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
-[format.out0]
-format = "e1"
+lanes = 2
+rows = [0, 3, 1]
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = "2 + stride"
