@@ -31,10 +31,17 @@ height:
     SET LR5 CR0 ;;
     ADDB LRD4 LR13 ; SET LR6 CR0 ; SET LR7 CR0 ;;
 {% if in0_d1 // 128 %}
+{% if in0_d1 // 128 <= 32 %}
+{% for chunk in range(in0_d1 // 128) %}
+    {{ gather(128, cr.active, 'full_gather_' ~ chunk) }}
+    ADD LR14 LR14 {{ cr.full_width_count }} ;;
+{% endfor %}
+{% else %}
     SET LR8 CR0 ;;
 channel_chunk:
     {{ gather(128, cr.active, 'full_gather') }}
     ADD LR14 LR14 {{ cr.full_width_count }} ; INC LR8 1 ; BLT.S LR8 {{ cr.gather_limit }} channel_chunk ;;
+{% endif %}
 {% endif %}
 {% if in0_d1 % 128 %}
     {{ gather(in0_d1 % 128, cr.width_tail, 'tail_gather') }}
