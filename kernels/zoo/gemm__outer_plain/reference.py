@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 144, 32, 32])}
+    return {"out0": _out(op0, [1, 64, 148, 196])}
 # ---- end of the frozen reference ----
 
 
@@ -183,13 +183,11 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    values = torch.cat((bias[:, None, None].expand(-1, 1, 128), dots), dim=1)
-    _, exponent = torch.frexp(values.abs())
-    step = torch.ldexp(torch.ones_like(values), exponent - 4)
-    hi = torch.round(values / step) * step
-    rest = values - hi
-    _, e2 = torch.frexp(rest.abs())
-    s2 = torch.ldexp(torch.ones_like(rest), e2 - 4)
-    mid = torch.round(rest / s2) * s2
-    return {'w': torch.stack((hi, mid, rest - mid), dim=-2).reshape(-1, 128).contiguous()}
+    groups = (n + 3) // 4
+    width = params['out0_d3']
+    rowcount = (4 * width + 127) // 128
+    padded_bias = torch.nn.functional.pad(bias, (0, groups * 4 - n))
+    bias_rows = torch.nn.functional.pad(padded_bias.reshape(groups, 4, 1).expand(-1, -1, width).reshape(groups, 4 * width), (0, rowcount * 128 - 4 * width)).reshape(-1, 128)
+    chunks = (k + 127) // 128
+    weights = torch.nn.functional.pad(weight, (0, chunks * 128 - k, 0, groups * 4 - n)).reshape(groups * 4, chunks, 128)
+    return {'w': torch.cat((bias_rows, _digits(weights, 6).reshape(-1, 128)), 0)}
