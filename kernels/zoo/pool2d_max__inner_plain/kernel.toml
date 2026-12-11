@@ -80,19 +80,20 @@ default = 56
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 
 [derived]
 row_step = "ceil(in0_d3 / 128)"
 y_step = "stride * row_step"
-input_fix = "(in0_d2 - out0_d2 * stride) * row_step"
+input_fix = "(in0_d1 * in0_d2 - out0_d2 * stride) * row_step"
 one = "ds(1)"
-tail = "ds(1 + (out0_d3 - 1) % 128)"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
 full = "ds(128)"
-out_step = "out0_d1 * ceil(out0_d3 / 128) - (ceil(out0_d3 / 128) - 1)"
-batch_output_fix = "(out0_d2 - 1) * out0_d1 * ceil(out0_d3 / 128)"
+plane = "in0_d2 * row_step"
 height = "out0_d2 - 1"
-total_channels = "in0_d0 * in0_d1 - 1"
+width = "out0_d3"
+channel_limit = "in0_d1 - 1"
+batches = "in0_d0 - 1"
 
 [abi]
 in0 = "CR2"
@@ -102,11 +103,11 @@ tail = "CR5"
 row_step = "CR6"
 y_step = "CR7"
 input_fix = "CR8"
-out_step = "CR9"
+plane = "CR9"
 height = "CR10"
-total_channels = "CR11"
-full = "CR12"
-batch_output_fix = "CR13"
+width = "CR11"
+channel_limit = "CR12"
+batches = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
