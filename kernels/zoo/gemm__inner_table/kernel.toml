@@ -54,7 +54,7 @@ min = 1
 max = 16384
 default = 1536
 [derived]
-pitch = "ds(0)"
+pitch = "ceil(2 * in0_d1 / 128)"
 channels = "ceil(n / 128)"
 channel_ds = "ceil(n / 128)"
 batch_span = "ceil(in0_d1 / 128) * in0_d2"
@@ -77,9 +77,9 @@ range = [0, 0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(64 * out0_d0 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [scratch.guard]
-shape = ["19 + in0_d0 * in0_d1 * ceil(n / 128)", 128]
+shape = [19, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
