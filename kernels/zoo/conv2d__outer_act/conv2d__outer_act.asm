@@ -14,9 +14,8 @@
 phase_{{ tag }}:
 {% endmacro %}
 
-{# The first two vertical taps share a coefficient row per precision digit.
-   Keep the high and residual rows in separate cyclic slots; the freed load
-   slot on the last multiply brings in the next channel's input. #}
+{# Stream one output-channel vector of weights per word. Each R0 load
+   supplies all the vertical samples for one input channel and x tap. #}
 {% macro packed_pair(tag, final) %}
     {% for bank in range(2) %}
     MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR11 {{ 'LR14' if bank == 0 else 'LR15' }} ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR6 ;;
@@ -28,8 +27,6 @@ phase_{{ tag }}:
     {% endfor %}
 {% endmacro %}
 
-{# Stream one output-channel vector of weights per word. Each R0 load
-   supplies all the vertical samples for one input channel and x tap. #}
 {% macro vertical(tag, first, end) %}
 {% if packed_weights %}
     SET LR9 LR4 ; SET LR14 LR2 ; SET LR12 CR0 ;;
