@@ -49,24 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 384], [24576, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [4, 64, 192], [1, 4, 256], 0), _v(op0, [4, 64, 192], [12288, 192, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    return {"out0": _out(op1, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n, 1) if params["s0_bias"] else weight.new_zeros(n, 1)
-    data = torch.cat((bias, weight), dim=1)
-    pad = (-n) % 128
-    w = torch.nn.functional.pad(data, (0, 0, 0, pad))
-    w = w.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    addend = module.op2_const0.detach().reshape(m, n)
-    return {"w": w, "addend": torch.nn.functional.pad(addend, (0, pad)).reshape(-1, 128)}
+    """K-contiguous weight rows and bias in the output's lane order."""
+    weight = module.weight.detach().float()
+    n, k = weight.shape
+    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
+    bias = bias.repeat(params["out0_d1"])
+    return {"w": torch.nn.functional.pad(torch.nn.functional.pad(weight, (0, -k % 128)).reshape(-1, 128), (0, 0, 0, 1)),
+            "b": torch.nn.functional.pad(bias, (0, -bias.numel() % 128)).reshape(-1, 128)}
