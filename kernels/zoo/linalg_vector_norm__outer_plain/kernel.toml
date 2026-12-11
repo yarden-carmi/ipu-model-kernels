@@ -1,5 +1,5 @@
 [kernel]
-op = "plane_wide_energy_root"
+op = "wide_plane_norm"
 formats = ["e3"]
 [params.channels]
 type = "int"
@@ -37,24 +37,25 @@ default = 1
 type = "int"
 min = 1
 default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
 [derived]
 chunks = "(channels + 127) // 128"
 full = "ds(128)"
 one = "ds(1)"
 tail = "ds(channels - (chunks - 1) * 128)"
-site_tail = "ds(sites - ((sites - 1) // 128) * 128)"
-site_blocks = "(sites + 127) // 128"
-lanes = "128"
+group = "min(128, 2 * out0_d3)"
+group_ds = "ds(min(128, 2 * out0_d3))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)", 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
 [scratch.tmp]
 shape = [130, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 1) // 2) * ((2 * out0_d3 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -66,9 +67,7 @@ one = "CR8"
 tail = "CR9"
 sites = "CR10"
 chunks = "CR11"
-site_tail = "CR12"
-site_blocks = "CR13"
-lanes = "CR14"
 lut_rsqrt = "LR6"
-lut_reciprocal = "LR5"
+group = "CR12"
+group_ds = "CR13"
 [cases.default]
