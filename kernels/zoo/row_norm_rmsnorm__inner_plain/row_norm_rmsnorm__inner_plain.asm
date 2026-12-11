@@ -9,7 +9,6 @@
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
-SET LR10 CR0 ; SET LR11 CR0 ; SET LR15 CR0 ;;
 row_loop:
 SET LR5 LR2 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
 {% for i in range(k) %}
@@ -78,11 +77,6 @@ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else
 INC LR5 1 ;;
 {% endfor %}
 SET LR2 LR5 ;;
-INC LR11 1 ;; 
-SET LR14 CR0 ;; INC LR14 64 ;;
-BLT.S LR11 LR14 row_next ;;
-SET LR11 CR0 ; INC LR10 1 ;;
-row_next:
 BLT.S LR2 {{ cr.M }} row_loop ;;
 
 HALT ;;
