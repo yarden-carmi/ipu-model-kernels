@@ -4,6 +4,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
+{% set exact_recip = channels == 2**(channels.bit_length()-1) %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
 {% set period3 = k == 2 and channels >= 132 and rows % channels != 0 and (3*rows) % channels == 0 and (3*rows // channels)*k <= 127 %}
@@ -57,8 +58,10 @@
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
- {% for i in range(3) %}
- SET LR1 CR0 ;; {% if i %}INC LR1 {{ i }} ;;{% endif %} LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0 ;;
+ {# For power-of-two widths only the first folded reciprocal piece is nonzero. #}
+ {% for i in range(1 if exact_recip else 3) %}
+ {% if i %}SET LR1 CR0 ;; INC LR1 {{ i }} ; LD.MULT.CYCLIC LR1 {{ cr.crow }} LR0 ;;
+ {% else %}LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;{% endif %}
  SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {% for j in range(3) %}
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
@@ -70,8 +73,12 @@
  MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }}
 {% endmacro %}
 {% macro center(ds,advance) %}
+ {% if k == 1 %}
+ MULT.RC.VE LR4 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; SET LR1 LR8 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+ {% else %}
  LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR1 LR8 ;;
  {{ scalar('ADD.FIRST',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
+ {% endif %}
  {% for i in range(3) %}
  {{ scalar('SUB') }}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
  {% endfor %}
@@ -315,8 +322,8 @@
 row_loop:
 {% if false %}
  {% if k <= 2 %}
- SET LR5 LR2 ; SET LR9 LR7 ;;
- {{inputptr()}}
+   SET LR5 LR2 ; SET LR9 LR7 ;;
+  {{inputptr()}}
  {{ scalar('ADD.FIRST','CR0') }} ; LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR4 ;;
  {% for i in range(k) %}
  {% set ds = tail if loop.last else full %}
@@ -345,9 +352,14 @@ sum_loop:
 sum_tail:
  {{ sum_chunk(tail) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;
   {% endif %}
-{% endif %}
-  SET LR5 LR2 ; SET LR9 LR7 ;;
-   ADD LR6 LR5 {{step}} ;; DEC LR6 1 ;;
+ {% endif %}
+   {% if k == 1 %}
+   SET LR9 LR7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR4 ;;
+   {{scalar('ADD.FIRST','CR0')}} ;;
+   MULT.RC.VE LR4 CR1 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ;;
+   {% else %}
+   SET LR5 LR2 ; SET LR9 LR7 ;;
+    ADD LR6 LR5 {{step}} ;; DEC LR6 1 ;;
   {{scalar('ADD.FIRST','CR0')}} ;;
   {% macro sum_pair(ds) %}
   LD.MULT R0 LR5 {{cr.in0}} ;;
@@ -358,9 +370,10 @@ sum_tail:
   {{sum_pair(full)}}
   INC LR5 1 ;; BLT.S LR5 LR6 mean_chunks ;;
   {% endif %}
-  {{sum_pair(tail)}}
-  {{ average() }}
- SET LR1 LR8 ; SET LR5 LR2 ;;
+   {{sum_pair(tail)}}
+   {% endif %}
+   {{ average() }}
+ SET LR1 LR8{% if k > 1 %} ; SET LR5 LR2{% endif %} ;;
    {% if false %}
   {% if k <= 2 %}
   {{ encode('LR1',3) }}
@@ -411,7 +424,7 @@ variance_loop:
  {% endif %}
   {% if k > 2 %}LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;{% endif %}
   {% endif %}
-  SET LR9 LR7 ; SET LR5 CR0 ;;
+   SET LR9 LR7{% if k > 1 %} ; SET LR5 CR0{% endif %} ;;
   {% if k > 1 %}
   {{variance(true)}} ; INC LR5 1 ;;
   {% if k > 2 %}
