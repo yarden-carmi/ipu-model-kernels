@@ -13,6 +13,15 @@
 {% macro save(off, fmt=q, act='identity') -%}
     ; ACTIVATE.QUANTIZE {{ act }} {{ d }} {{ fmt }} {{ cr.work }} {{ off }}
 {%- endmacro %}
+{% macro bias_load(col_row, lane, acc, extra='') %}
+{% if s1_broadcast == 'row' %}
+    LD.MULT R0 LR1 {{ cr.in2 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ iq }} ; {{ acc }} {{ extra }} ;;
+{% else %}
+    LD.MULT R0 {{ col_row }} {{ cr.in2 }} ;;
+    MULT.RC.VE LR15 {{ lane }} 0 LR0 {{ d }} {{ iq }} ; {{ acc }} {{ extra }} ;;
+{% endif %}
+{% endmacro %}
 {% macro reduce(tag, acc) %}
     SET LR3 CR0 ;;
     LD.MULT R0 LR3 {{ cr.work }} ;;
@@ -25,9 +34,9 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
     INC LR14 128 ; ADD LR5 LR11 LR11 ;;
     ADD LR15 LR14 LR14 ; INC LR5 2 ;;
-    ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ;;
+    ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ; SET LR9 CR0 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.coeff }} LR9 ;;
+    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR9 ;;
     INC LR9 1 ;;
 {% endfor %}
 {{ vec('LR2',cr.coeff,'CR1','ACC.ADD.FIRST',q,save('LR6',iq)) }}
@@ -36,8 +45,7 @@ tile:
     # The appended row is always eligible for the maximum.
     SET LR4 CR0 ;;
     INC.MODP2 LR4 LR11 7 ;;
-    LD.MULT R0 LR13 {{ cr.in2 }} ;;
-    MULT.RC.VE LR15 LR4 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.coeff }} ;;
+    {{ bias_load('LR13','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR11') }} ; SET LR3 CR0 ; SET LR2 LR1 ;;
     LD.MULT.CYCLIC LR11 {{ cr.work }} LR14 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR4 LR11 ;;
 prepare:
@@ -53,8 +61,7 @@ all_bin:
     MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST {{ save('LR4') }} ;;
     MULT.RC.VE LR15 CR0 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
 bias:
-    LD.MULT R0 LR9 {{ cr.in2 }} ;;
-    MULT.RC.VE LR15 LR8 0 LR0 {{ d }} {{ iq }} ; ACC.ADD ;;
+    {{ bias_load('LR9','LR8','ACC.ADD') }}
     ADD LR6 LR1 CR1 ;;
     BLT.S LR6 LR12 no_bin ;;
     # The bin column is either alone or occupies the input tile's first padded lane.

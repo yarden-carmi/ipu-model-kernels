@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_stream_lse_guard"
+op = "fill_bitclear_lane__binary_add_col__lse_columns_guard_v30"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -86,10 +86,9 @@ default = 513
 stride = "ceil(in0_d2 / 128)"
 ko = "ceil(s2_columns / 128)"
 ki = "ceil(in2_d1 / 128)"
-last_bias = "ki - 1"
+last_bias = "(s2_reduction - 1) // 128"
 r = "s2_reduction - 1"
 shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
-lut_offset = "base(lut_exp2) - base(coeff)"
 log2e = "65536 + 127*256 + 57"
 
 [inputs.in0]
@@ -112,7 +111,7 @@ in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 coeff = "CR5"
-lut_offset = "LR9"
+lut_exp2 = "CR6"
 work = "CR7"
 qf_in0 = "CR8"
 qf_in1 = "CR9"
