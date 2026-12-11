@@ -1,26 +1,25 @@
-{# The packed input layout matches the required output layout, avoiding a
-   padded-to-packed lane rearrangement and its extra loads and multiplies. #}
-    LD.LUT 0 {{ cr.lut_exp2 }} LR7 ;;
-{% for i in range(1, 5) %}
-    INC LR7 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR7 ;;
+{% set w = in0_d3 %}
+{% set chunks = (w + 127) // 128 %}
+{% macro rows(count) %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR5 CR0 ;;
+{% for s in range(count) %}
+{% for k in range(chunks) %}
+    MULT.RC.VE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR3 {{ cr.operand }} ; INC LR5 {{ (s * w + k * 128) % 128 }} ; SET LR7 LR3 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR3 1 ; SET LR5 CR0 {% if k+1 < chunks or s+1 == count or ((s+1)*w)//128 != (s*w+k*128)//128 %}; INC LR1 1 {% if k+1 < chunks or s+1 < count %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 {% endif %}{% endif %} ;;
 {% endfor %}
-    MULT.EE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 CR15.L {{ cr.qf_in0 }}.L {{ cr.one }} LR0 ;;
-    LD.MULT R1 LR0 {{ cr.one }} ; INC LR8 128 ;;
-{% macro row(mask, last=false) %}
-    MULT.EE LR8 {{ cr.three }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR4 LR1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 {% if last %}; INC LR3 1 ; BLT.S LR3 {{ cr.group_limit }} group{% endif %} ;;
+{% endfor %}
 {% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+channel:
+{% if in0_d2 // 4 > 0 %}
+    SET LR6 CR0 ;;
 group:
-{% set n = (4 * out0_d3 + 127) // 128 %}
-{% if n <= 32 %}
-{% for i in range(n) %}
-    {{ row(cr.tail ~ '.L' if loop.last else 'CR15.L', loop.last) }}
-{% endfor %}
-{% else %}
-    SET LR2 CR0 ;;
-row:
-    {{ row('CR15.L') }}
-    INC LR2 1 ; BLT.S LR2 {{ cr.loop_limit }} row ;;
-    {{ row(cr.tail ~ '.L', true) }}
+    {{ rows(4) }}
+    INC LR6 1 ; BLT.S LR6 {{ cr.group_limit }} group ;;
 {% endif %}
+{% if in0_d2 % 4 %}
+    {{ rows(in0_d2 % 4) }}
+{% endif %}
+    INC LR4 1 ; BLT.S LR4 {{ cr.channel_limit }} channel ;;
     HALT ;;
