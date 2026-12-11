@@ -75,27 +75,25 @@
  BLT.S LR0 {{ cr.blocks }} sweep_channel ;;
  HALT ;;
 {% elif spatial %}
-{% set pack = [1, 128 // out0_d3] | max %}
-{% set pitch = (out0_d3 + 127) // 128 %}
 {# Sum input-channel vectors directly into the corresponding spatial lane. #}
- SET LR3 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
- INC LR13 {{ pack * out0_d3 if pack > 1 else 128 }} ;;
- SET LR1 CR0 ; SET LR14 CR0 ;;
+ SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+ SET LR12 CR0 ; SET LR13 CR0 ;;
+ INC LR13 128 ;;
+spatial_channel:
+ SET LR1 CR0 ; SET LR14 CR0 ; SET LR2 CR0 ;;
  {{ step('LR1', -padding) }}
  {{ step('LR14', -padding * in0_d3 * chunks) }}
 spatial_y:
- SET LR0 CR0 ; SET LR4 CR0 ;;
-spatial_group:
- SET LR2 CR0 ;;
-spatial_channel:
  SET LR5 CR0 ; SET LR15 LR14 ;;
  {{ step('LR5', -padding) }}
  {{ step('LR15', -padding * chunks) }}
- SET LR6 LR2 ;;
+spatial_chunk:
+ SET LR6 LR2 ; SET LR10 LR4 ; LD.MULT R0 LR4 {{ cr.weights }} ;;
+ {% if out0_d3 <= 64 %}BNE LR2 CR0 spatial_pixel ;;{% endif %}
+ MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR10 1 ;;
+ LD.MULT R0 LR10 {{ cr.weights }} ;;
+ MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 spatial_pixel:
- SET LR10 LR4 ; LD.MULT R0 LR4 {{ cr.weights }} ;;
- MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.kernel_last }}.H ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
- MULT.VE LR12 CR1 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.kernel_last }}.H ;;
  {% if chunks == 1 %}
  BLT.S LR1 CR0 spatial_edges ; SET LR7 LR1 ; SET LR8 LR5 ;;
  BLT.S LR5 CR0 spatial_edges ;;
@@ -126,13 +124,13 @@ spatial_pixel:
  SET LR10 LR4 ; SET LR7 LR1 ; SET LR11 LR15 ;;
  INC LR10 1 ;;
  {% for y in range(3) %}
- {% if padding and y != 1 %}
+ {% if padding %}
  BLT.S LR7 CR0 spatial_skip_y_{{ y }} ;;
  BGE.S LR7 {{ cr.input_hw }}.L spatial_skip_y_{{ y }} ;;
  {% endif %}
  SET LR8 LR5 ; SET LR9 LR11 ;;
  {% for x in range(3) %}
- {% if padding and x != 1 %}
+ {% if padding %}
  BLT.S LR8 CR0 spatial_skip_{{ y }}_{{ x }} ;;
  BGE.S LR8 {{ cr.input_hw }}.H spatial_skip_{{ y }}_{{ x }} ;;
  {% endif %}
@@ -144,14 +142,14 @@ spatial_pixel:
  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if c + 1 < chunks %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
  {% endfor %}
- {% if padding and x != 1 %}B spatial_after_{{ y }}_{{ x }} ;;
+ {% if padding %}B spatial_after_{{ y }}_{{ x }} ;;
 spatial_skip_{{ y }}_{{ x }}:
  INC LR10 {{ 2 * chunks }} ; INC LR9 {{ chunks }} ;;
 spatial_after_{{ y }}_{{ x }}:
  {% endif %}
  INC LR8 1 ;;
  {% endfor %}
- {% if padding and y != 1 %}B spatial_after_y_{{ y }} ;;
+ {% if padding %}B spatial_after_y_{{ y }} ;;
 spatial_skip_y_{{ y }}:
  INC LR10 {{ 6 * chunks }} ;;
 spatial_after_y_{{ y }}:
@@ -160,29 +158,32 @@ spatial_after_y_{{ y }}:
  {% endfor %}
  {% if chunks == 1 %}spatial_pixel_done:{% endif %}
  INC LR5 {{ stride }} ; INC LR6 1 ; INC LR15 {{ chunks * stride }} ;;
- BGE.S LR5 {{ cr.xend }} spatial_channel_done ;;
- {% if pack == 1 %}
+ BGE.S LR5 {{ cr.xend }} spatial_last ;;
  BLT.S LR6 LR13 spatial_pixel ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
- INC LR3 1 ; SET LR6 CR0 ; B spatial_pixel ;;
- {% else %}B spatial_pixel ;;{% endif %}
-spatial_channel_done:
- INC LR4 {{ 2 + 18 * chunks }} ; INC LR0 1 ;;
- {% if pack > 1 %}
- {{ step('LR2', out0_d3) }}
- BGE.S LR0 {{ cr.blocks }} spatial_tail ;;
- BLT.S LR2 LR13 spatial_channel ;;
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.kernel_last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
- INC LR3 1 ; B spatial_group ;;
- spatial_tail:
+ INC LR3 1 ; B spatial_chunk ;;
+spatial_last:
+ {% if out0_d3 <= 64 %}
+ BNE LR2 CR0 spatial_packed_store ;;
+ {% if out0_d2 > 1 %}
+ SET LR2 {{ cr.kernel_last }}.H ;
+ {% for s in range(stride) %}ADD LR14 LR14 {{ cr.row_delta }} {% if loop.last %}; INC LR1 {{ stride }}{% endif %} ;;{% endfor %}
+ BLT.S LR1 {{ cr.yend }} spatial_y ;;
+ {% endif %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
- INC LR3 1 ;;
+ INC LR3 1 ; B spatial_channel_done ;;
+ spatial_packed_store:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.kernel_last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+ SET LR2 CR0 ; INC LR3 1 ;;
  {% else %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
- INC LR3 1 ; BLT.S LR0 {{ cr.blocks }} spatial_channel ;;
+ INC LR3 1 ;;
  {% endif %}
  {% for s in range(stride) %}ADD LR14 LR14 {{ cr.row_delta }} {% if loop.last %}; INC LR1 {{ stride }}{% endif %} ;;{% endfor %}
  BLT.S LR1 {{ cr.yend }} spatial_y ;;
+ {% if out0_d3 <= 64 %}spatial_channel_done:{% endif %}
+ INC LR4 {{ 2 + 18 * chunks }} ; INC LR0 1 ;;
+ BLT.S LR0 {{ cr.blocks }} spatial_channel ;;
  HALT ;;
 {% elif cin <= 3 and cout <= 128 and kh == 3 and kw == 3 and stride == 1 and padding == 0 %}
 {% macro small_tap() %}

@@ -101,21 +101,21 @@ blocks = "spatial * cout + (1 - spatial) * ((1 - fork) * ceil(out0_d1 / 128) + f
 panel = "(1 - dot) * 32 * ceil(cin / 16) + dot * dot_digits * cout"
 row_delta = "spatial * chunks * in0_d3 + (1 - spatial) * ((1 - fork) * chunks * stride * (in0_d3 - out0_d3) + fork * base(upper))"
 input_hw = "in0_d2 + 65536 * in0_d3"
-kernel_last = "spatial * (ds(min(128, max(1, 128 // out0_d3) * out0_d3)) + 65536 * ds(1)) + (1 - spatial) * ((1 - fork) * (kw - 1 + 65536 * (kh - 1)) + fork * (in0_d2 + 2) * (in0_d3 + 2))"
+kernel_last = "spatial * (ds(2 * min(64, out0_d3)) + 65536 * out0_d3) + (1 - spatial) * ((1 - fork) * (kw - 1 + 65536 * (kh - 1)) + fork * (in0_d2 + 2) * (in0_d3 + 2))"
 panel_tail = "(1 - fork) * (panel + 65536 * (cin - (chunks - 1) * 128)) + fork * out0_d0 * out0_d2 * out0_d3"
 yend = "(1 - fork) * (out0_d2 * stride - padding) + fork * (base(upper) + kernel_last)"
 xend = "(1 - fork) * (out0_d3 * stride - padding) + fork * (out0_d3 - 1)"
-tail = "ds((out0_d3 - (ceil(out0_d3 / 128) - 1) * 128) * (1 + (out0_d1 - 1) % max(1, 128 // out0_d3)))"
+tail = "ds(out0_d3 - (ceil(out0_d3 / 128) - 1) * 128)"
 full = "ds(128) + 65536 * ((1 - fork) * 65535 + fork * 280)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["spatial * cout * (2 + 2 * kh * kw * chunks) + (1 - spatial) * (1 + ceil(out0_d1 / 128) * (2 + kh * kw * panel) + fork * (3 + 7 * cout))", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / max(1, 128 // out0_d3)) * out0_d2 * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / min(2, max(1, 128 // out0_d3))) * ceil(out0_d3 * min(2, max(1, 128 // out0_d3)) / 128)", 128]
 
 [scratch.upper]
 shape = ["2 + fork * 2 * (in0_d2 + 2) * (in0_d3 + 2)", 128]
