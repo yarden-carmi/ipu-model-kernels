@@ -2,11 +2,8 @@
 {% set one = cr.dspec ~ '.H' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set q = cr.qf_aff ~ '.L' %}
-{% macro ve(op, fmt=q, src='LR0') -%}
-    MULT.VE LR0 CR1 0 {{ src }} {{ full }} {{ fmt }} ; ACC.{{ op }}
-{%- endmacro %}
-{% macro ee(op, index='LR0') -%}
-    MULT.EE {{ index }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.{{ op }}
+{% macro ve(op, fmt=q) -%}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.{{ op }}
 {%- endmacro %}
 {% macro vv(op, slot='LR0') -%}
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ q }} ; ACC.{{ op }}
@@ -20,6 +17,7 @@
 {% macro save(ptr, ds=full, act='identity', base=cr.tmp, fmt=q) -%}
     ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ fmt }} {{ base }} {{ ptr }}
 {%- endmacro %}
+{# Store the rounded leading piece, then encode the remainder in place. #}
 {% macro split(ptr, count, ds=full) %}
     {{ save(ptr, ds) }} ;;
 {% for i in range(count - 1) %}
@@ -29,9 +27,6 @@
 {% endmacro %}
 {% macro mac(scalar, first=false, extra='') -%}
     MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first %}.FIRST{% endif %} ; {{ cyc('LR4', base=cr.w) }} ; INC LR4 1 {{ extra }} ;;
-{%- endmacro %}
-{% macro reduce() -%}
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}
 {%- endmacro %}
 {% macro average(eps=false) %}
     SET LR2 CR0 ;;
@@ -49,17 +44,19 @@
     {{ ve('ADD') }} ;;
 {% endif %}
 {% endmacro %}
-
+{% macro rsqrt_lut() %}
 {% for i in range(5) %}
     {% if i %}INC LR1 1 ; {% endif %}LD.LUT {{ i }} CR0 LR1 ;;
 {% endfor %}
+{% endmacro %}
+
+    {{ rsqrt_lut() }}
     SET LR0 CR0 ; SET LR15 CR0 ; SET LR14 CR0 ;;
     SET LR11 CR0 ; SET LR10 CR0 ; SET LR9 CR0 ;;
     INC LR11 128 ; SET LR6 CR0 ;;
     DEC LR6 1 ;;
 row:
-    {# LR14/LR6 track a flat merge cursor (packed row, lane minus one).
-       Restart each output tile at that cursor; commit it after the last tile. #}
+    {# Flat merge cursor: physical packed row and lane minus one. #}
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR1 CR0 ;;
     INC LR1 11 ; {{ cyc('LR4', base=cr.w) }} ;;
 tile:
@@ -73,16 +70,15 @@ segment:
 lane:
     {{ mac('LR10', extra='; INC LR10 1') }}
     {{ mac('LR10', extra='; BLT.S LR10 LR9 lane') }}
-    INC LR10 1 ; DEC LR3 1 ; SET LR9 CR0 ;;
-    INC LR9 {{ 2 * in0_d3 }} ;;
+    DEC LR3 1 ; SET LR9 CR0 ;;
+    INC LR9 {{ 2 * in0_d3 - 1 }} ;;
     BLT.S LR10 LR9 same_input_row ;;
     SET LR10 CR0 ; INC LR2 1 ;;
     DEC LR10 1 ; BNE LR3 CR0 input_row ;;
     B residual ;;
 same_input_row:
-    DEC LR10 1 ; BNE LR3 CR0 segment ;;
+    BNE LR3 CR0 segment ;;
 residual:
-    {# Fuse the residual add into the GEMM accumulator before encoding it for layer norm. #}
     {{ ld('LR15', cr.in1) }} ;;
     {{ ve('ADD', cr.qf_in1 ~ '.L') }} ;;
     {{ split('LR1', 3) }}
@@ -95,7 +91,7 @@ residual:
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
 sum:
 {% for i in range(3) %}
-    {{ reduce() }} ; INC LR1 1{% if not loop.last %} ; {{ ld('LR1') }}{% else %} ; INC LR5 1{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR1 1{% if not loop.last %} ; {{ ld('LR1') }}{% else %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
     BLT.S LR5 {{ cr.tiles }} sum_next ;;
     B mean ;;
@@ -113,7 +109,7 @@ center:
 {% for i in range(3) %}
     {% if loop.first %}SET LR3 CR1{% else %}INC LR3 1{% endif %} ; LD.MULT R1 LR3 {{ cr.tmp }} ;;
     {{ ve('ADD.FIRST' if loop.first else 'ADD') }} ;;
-    {{ ee('SUB', 'LR11') }}{% if not loop.last %} ; INC LR1 1 ; {{ ld('LR1') }}{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% if not loop.last %} ; INC LR1 1 ; {{ ld('LR1') }}{% endif %} ;;
 {% endfor %}
     {{ split('LR2', 3) }}
     INC LR1 1 ; INC LR5 1 ;;
@@ -123,7 +119,7 @@ center:
     INC LR1 11 ; {{ cyc('LR1') }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
 var:
-    {# Use hi² + 2 hi lo for variance; retain all three centered pieces for affine. #}
+    {# Leading square and twice the leading/second-piece cross term. #}
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR1 1 ; {{ ld('LR1') }} ;;
 {% for i in range(2) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.last %} ; INC LR1 2 ; INC LR5 1{% endif %} ;;
