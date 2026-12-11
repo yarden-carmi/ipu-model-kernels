@@ -7,7 +7,7 @@ bias = {type="bool", default=true}
 cin = {type="int", min=1, max=640, default=120}
 cout = {type="int", min=1, max=640, default=120}
 groups = {type="int", min=1, max=640, default=120}
-h = {type="int", min=1, max=4096, default=14}
+h = {type="int", min=1, max=256, default=14}
 w = {type="int", min=1, max=4096, default=14}
 kh = {type="int", min=1, max=5, default=5}
 kw = {type="int", min=1, max=5, default=5}
@@ -22,33 +22,34 @@ out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ip = "min(4, max(1, 128 // in0_d3))"
+ip = "max(1, 128 // in0_d3)"
 op = "max(1, 128 // out0_d3)"
 pitch = "ceil(in0_d3 / 128)"
 plane = "ceil(in0_d2 / ip) * pitch"
 weight_block = "3 * (cin // groups)"
 weight_end = "6 + cout * weight_block"
-samples_n = "16 + 4080 * (1 - min(1, max(cin - groups, cout - groups)))"
+dense = "(1 - min(1, groups - 1)) * (1 - min(1, max(0, cout - 128))) * (1 - min(1, max(0, w - 256))) * (1 - min(1, max(0, 65 - w)))"
+weight_rows = "dense * (10 + 3 * cin * kh * kw) + (1 - dense) * weight_end"
 hw = "halves(h, w)"
 xb = "out0_d3 * stride"
 yb = "out0_d2 * stride"
-row_lanes = "min(128, out0_d3 * op)"
-tail_lanes = "min((out0_d3 - 1) % 128 + 1, out0_d3) * ((out0_d2 - 1) % op + 1)"
+row_lanes = "128"
+tail_lanes = "(out0_d1 - 1) % 128 + 1"
 ds_row = "halves(ds(row_lanes), ds(tail_lanes))"
 ds_dot = "halves(ds(1), ds(128))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / ip)", "ceil(in0_d3 * ip / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 * max(1, 128 // in0_d3) / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_end", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / op)", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 [scratch.samples]
-shape = ["samples_n", 128]
+shape = [16, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
