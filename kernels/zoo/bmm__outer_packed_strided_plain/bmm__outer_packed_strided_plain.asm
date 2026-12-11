@@ -1,77 +1,110 @@
-{% macro fast_mac(first=false) -%}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BEQ {{ cr.sizes }}.H CR1 fast_start ;;
-{% macro program(tag, fast) %}
-{{ tag }}_start:
-    SET LR7 CR0 ;;
-{{ tag }}_group:
-    SET LR3 CR0 ; SET LR6 LR2 ;;
-{{ tag }}_head:
-    SET LR4 LR1 ; SET LR5 LR3 ; SET LR14 {{ cr.limits }}.L ;;
-{{ tag }}_row:
-    SET LR8 CR0 ;;
-{{ tag }}_tile:
-    SET LR9 LR4 ; ADD LR10 LR6 LR8 ; SET LR11 LR5 ;;
-    SET LR12 CR0 ; SET LR13 {{ cr.k }} ;;
-    INC LR12 128 ;;
-    BLT.S LR11 LR12 {{ tag }}_lane_ready ;;
-    SUB LR11 LR11 LR12 ; INC LR9 1 ;;
-{{ tag }}_lane_ready:
-    SET LR12 CR0 ;;
-    LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ;;
-{% if fast %}
-    {{ fast_mac(true) }} DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; ADD LR9 LR9 {{ cr.strides }}.L ;;
-    BEQ LR13 CR0 {{ tag }}_store ;;
-    {# A load in a MAC word replaces B only after the current product.
-       Count the prefetched product separately so the last MAC never loads past K. #}
-    LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; DEC LR13 1 ; BEQ LR13 CR1 {{ tag }}_last ;;
-{{ tag }}_inner:
-    {{ fast_mac() }} LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR10 LR10 {{ cr.strides }}.H ;;
-    LD.MULT R0 LR9 {{ cr.in0 }} ; ADD LR9 LR9 {{ cr.strides }}.L ; DEC LR13 1 ; BNE LR13 CR1 {{ tag }}_inner ;;
-{{ tag }}_last:
-    {{ fast_mac() }} ;;
-{% else %}
-    INC LR12 2 ; BNE {{ cr.sizes }}.H LR12 {{ tag }}_normal ;;
-    SET LR12 CR0 ; INC LR12 48 ; BEQ {{ cr.k }} LR12 {{ tag }}_paired ;;
-{{ tag }}_normal:
-    SET LR12 CR0 ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ;;
-    BEQ LR13 CR0 {{ tag }}_store ;;
-{{ tag }}_inner:
-    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; BLT.S LR12 {{ cr.sizes }}.H {{ tag }}_same_a ;;
-    SET LR12 CR0 ; ADD LR9 LR9 {{ cr.strides }}.L ; SUB LR11 LR11 {{ cr.width }}.H ;;
-    LD.MULT R0 LR9 {{ cr.in0 }} ;;
-{{ tag }}_same_a:
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR13 1 ; ADD LR10 LR10 {{ cr.strides }}.H ; INC LR12 1 ; BNE LR13 CR1 {{ tag }}_inner ;;
-    B {{ tag }}_store ;;
-{{ tag }}_paired:
-    ADD LR10 LR10 {{ cr.strides }}.H ; ADD LR9 LR9 {{ cr.strides }}.L ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; DEC LR13 2 ; ADD LR10 LR10 {{ cr.strides }}.H ;;
-{{ tag }}_pair_second:
-    BEQ LR13 CR0 {{ tag }}_pair_last ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.in0 }} ; SUB LR11 LR11 {{ cr.limits }}.L ; ADD LR9 LR9 {{ cr.strides }}.L ;;
-    LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR10 LR10 {{ cr.strides }}.H ;;
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR10 {{ cr.bstart }} LR0 ; ADD LR11 LR11 {{ cr.limits }}.L ; DEC LR13 2 ; ADD LR10 LR10 {{ cr.strides }}.H ; B {{ tag }}_pair_second ;;
-{{ tag }}_pair_last:
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-{% endif %}
-{{ tag }}_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR8 1 ;;
-    INC LR7 1 ;;
-    BLT.S LR8 {{ cr.strides }}.H {{ tag }}_tile ;;
-    ADD LR5 LR5 {{ cr.sizes }}.L ; DEC LR14 1 ;;
-    BEQ LR14 CR0 {{ tag }}_next_head ;;
-    BLT.S LR5 {{ cr.limits }}.L {{ tag }}_row ;;
-    SUB LR5 LR5 {{ cr.limits }}.L ; ADD LR4 LR4 {{ cr.aplane }} ;;
-    B {{ tag }}_row ;;
-{{ tag }}_next_head:
-    INC LR3 1 ; ADD LR6 LR6 {{ cr.bstep }} ;;
-    BLT.S LR3 {{ cr.sizes }}.L {{ tag }}_head ;;
-    ADD LR1 LR1 {{ cr.agroup }} ; ADD LR2 LR2 {{ cr.bgroup }} ; BNE LR7 LR15 {{ tag }}_group ;;
-    HALT ;;
+{% set q = cr.qf_in0 ~ '.L' %}
+{% set root = cr.root_qf ~ '.L' %}
+{% set scalar = cr.root_qf ~ '.H' %}
+{% set full = cr.widths ~ '.L' %}
+{% set tail = cr.widths ~ '.H' %}
+{% set act = act_out0 | default('identity') %}
+{% set tiles = cr.tile_wrap ~ '.L' %}
+
+{# One packed query load serves all K positions in its row. The key
+   vector is prefetched into the cyclic slot while the previous one runs. #}
+{% macro mac(ds, op, extra='') %}
+    MULT.RC.VE LR0 LR9 0 LR0 {{ ds }} {{ q }} ; ACC.{{ op }} {{ extra }} ;;
 {% endmacro %}
-{{ program('generic', false) }}
-{{ program('fast', true) }}
+{% macro dot(tag, ds, next) %}
+{{ tag }}:
+    SET LR7 LR2 ; ADD LR8 LR3 LR6 ; SET LR10 LR13 ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ; SUB LR9 LR5 LR14 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+{% for first in [true, false] %}
+{% if not first %}
+{{ tag }}_group:
+    INC LR7 1 ; LD.MULT R0 LR7 {{ cr.in0 }} ; SUB LR9 LR5 LR14 ;;
+    ADD LR8 LR8 {{ tiles }} ; LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR0 ;;
+{% endif %}
+{% for i in range(pack) %}
+{% set op = 'ADD.FIRST' if first and loop.first else 'ADD' %}
+{% if loop.last %}
+{{ mac(ds, op, '; ADD LR9 LR9 LR14 ; DEC LR10 1 ; BGT.S LR10 CR1 ' ~ tag ~ '_group') }}
+{% else %}
+{{ mac(ds, op, '; ADD LR8 LR8 ' ~ tiles ~ ' ; LD.MULT.CYCLIC LR8 ' ~ cr.in1 ~ ' LR0 ; ADD LR9 LR9 LR14') }}
+{% endif %}
+{% endfor %}
+{% if first %}    B {{ tag }}_store ;;{% endif %}
+{% endfor %}
+{{ tag }}_store:
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.logits }} LR6 ; B {{ next }} ;;
+{% endmacro %}
+
+{% macro lut(table) %}
+    SUB LR8 LR0 CR1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ table }} LR8 ; INC LR8 1 ;;
+{% endfor %}
+{% endmacro %}
+
+{% macro reduce(tag, base, fmt, op, finish) %}
+    SET LR8 LR0 ; LD.MULT R0 LR8 {{ base }} ; BEQ LR8 LR11 {{ tag }}_single ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; AGG.{{ op }}.FIRST LR0 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ base }} ;;
+    B {{ tag }}_check ;;
+{{ tag }}_loop:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; AGG.{{ op }} LR0 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ base }} ;;
+{{ tag }}_check:
+    BLT.S LR8 LR11 {{ tag }}_loop ;;
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ fmt }} ; AGG.{{ op }} LR0 {{ tail }} ; {{ finish }} ; B {{ tag }}_done ;;
+{{ tag }}_single:
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ fmt }} ; AGG.{{ op }}.FIRST LR0 {{ tail }} ; {{ finish }} ;;
+{{ tag }}_done:
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR5 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    DEC LR4 1 ; SET LR11 {{ tiles }} ;;
+    DEC LR11 1 ;;
+head:
+    SET LR1 LR14 ;;
+query:
+    SET LR6 CR0 ;;
+tile_select:
+    BEQ LR6 LR11 dot_tail ;;
+{{ dot('dot_full', full, 'tile_next') }}
+tile_next:
+    INC LR6 1 ; B tile_select ;;
+{{ dot('dot_tail', tail, 'softmax') }}
+softmax:
+    SET LR6 CR0 ; SET LR7 {{ tiles }} ;;
+    INC LR6 128 ;;
+{{ lut(cr.lut_exp2) }}
+{{ reduce('max', cr.logits, q, 'MAX', 'ACTIVATE.QUANTIZE identity ' ~ scalar ~ ' ' ~ q ~ ' ' ~ cr.logits ~ ' LR7') }}
+    SET LR8 LR0 ; LD.MULT R1 LR7 {{ cr.logits }} ;;
+    LD.MULT R0 LR8 {{ cr.logits }} ; BEQ LR8 LR11 exp_tail ;;
+{% for last in [false, true] %}
+{% set ds = tail if last else full %}
+exp_{{ 'tail' if last else 'loop' }}:
+    MULT.EE LR6 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB.FIRST ;;
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR8 ;;
+{% if not last %}
+    INC LR8 1 ; LD.MULT R0 LR8 {{ cr.logits }} ;;
+    BLT.S LR8 LR11 exp_loop ;;
+{% endif %}
+{% endfor %}
+{{ lut(cr.lut_reciprocal) }}
+{{ reduce('sum', cr.roots, root, 'SUM', 'ACTIVATE.QUANTIZE reciprocal ' ~ scalar ~ ' ' ~ root ~ ' ' ~ cr.logits ~ ' LR7') }}
+    SET LR8 LR0 ; LD.MULT R1 LR7 {{ cr.logits }} ;;
+    LD.MULT.CYCLIC LR8 {{ cr.roots }} LR0 ; BEQ LR8 LR11 norm_tail ;;
+{% for last in [false, true] %}
+{% set ds = tail if last else full %}
+norm_{{ 'tail' if last else 'loop' }}:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST {% if not last %} ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.roots }} LR0 {% endif %} ;;
+    # Flush the exp2 unit's tiny positive floor without changing normal probabilities.
+    MULT.EE LR6 {{ cr.epsilon }} 0 LR0 {{ ds }} {{ root }} ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE {{ 'relu' if act == 'identity' else act }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+{% if not last %}    BLT.S LR8 LR11 norm_loop ;;{% endif %}
+{% endfor %}
+    ADD LR2 LR2 LR13 ; BEQ LR2 {{ cr.tile_wrap }}.H wrap_query ;;
+    B next_query ;;
+wrap_query:
+    SET LR2 CR0 ; INC LR5 1 ;;
+next_query:
+    DEC LR1 1 ; BGT.S LR1 CR1 query ;;
+    ADD LR3 LR3 LR12 ; DEC LR15 1 ; BGT.S LR15 CR1 head ;;
+    HALT ;;
