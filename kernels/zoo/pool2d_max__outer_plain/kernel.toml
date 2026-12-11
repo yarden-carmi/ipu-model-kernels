@@ -20,8 +20,8 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 9
-default = 3
+max = 3
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -29,8 +29,8 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 4
-default = 1
+max = 1
+default = 0
 [params.stride]
 type = "int"
 min = 1
@@ -77,41 +77,43 @@ min = 1
 max = 4096
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "groups", "blocks", 128]
+
+[scratch.pooled]
+shape = ["pack * out0_d3 + 1", 128]
 
 [derived]
-segments = "ceil(in0_d2 / 128)"
 chunks = "ceil(in0_d1 / 128)"
-row_step = "stride * in0_d2 * chunks"
-y_step = "k * in0_d2 * chunks - chunks"
-x_step = "in0_d2 * chunks"
-batch_input = "in0_d2 * row_step"
-full = "ds(min(128, out0_d1))"
-tail = "ds(1 + (out0_d1 - 1) % 128)"
-one = "halves(ds(1), ds(2))"
-last_y = "padding * chunks * (in0_d2 + 1)"
-last_batch = "in0_d0"
-last_channel = "out0_d2 * out0_d3 * chunks - chunks"
-input_plane = "in0_d3 * segments"
-batch_step = "out0_d2 * out0_d3 * chunks - 1"
-out_row_skip = "in0_d2 * in0_d3 * chunks - chunks"
+pack = "1 + min(1, max(0, out0_d3 - 32)) * (1 - min(1, max(0, out0_d3 - 64)))"
+groups = "ceil(out0_d2 / pack)"
+blocks = "ceil(pack * out0_d3 / 128)"
+row_step = "in0_d3 * chunks"
+y_step = "stride * row_step"
+tap_wrap = "row_step - (k - 1) * chunks"
+group_step = "pack * y_step"
+input_fix = "(in0_d2 - groups * pack * stride) * row_step"
+plane_step = "groups * blocks"
+output_fix = "(out0_d1 - 1) * plane_step"
+full = "ds(128)"
+gather_ds = "halves(ds(1), ds(1 + (pack * out0_d3 - 1) % 128))"
+odd_ds = "ds(1 + (out0_d3 - 1) % 128)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-one = "CR4"
+pooled = "CR4"
 full = "CR5"
 row_step = "CR6"
-y_step = "CR7"
-out_row_skip = "CR8"
-last_y = "CR9"
-batch_step = "CR10"
-last_channel = "CR11"
-tail = "CR12"
-x_step = "CR13"
+tap_wrap = "CR7"
+group_step = "CR8"
+input_fix = "CR9"
+plane_step = "CR10"
+output_fix = "CR11"
+gather_ds = "CR12"
+odd_ds = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
