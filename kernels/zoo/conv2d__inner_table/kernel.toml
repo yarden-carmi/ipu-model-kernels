@@ -26,7 +26,7 @@ pitch = "ceil(in0_d3 / 128)"
 plane = "pitch * in0_d2"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "min(2, max(1, 128 // out0_d3))"
+op = "max(1, 128 // out0_d3)"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
 vector = "1 - min(1, stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
@@ -49,7 +49,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
+shape = ["out0_d1", "out0_d0", "oy", "ox", 128]
 [scratch.samples]
 shape = ["32 + 5 * spatial", 128]
 [abi]
