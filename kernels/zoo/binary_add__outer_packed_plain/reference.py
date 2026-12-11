@@ -49,19 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), 3.0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 240, 320])}
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if params["broadcast"] == "scalar":
-        n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-        return {"operand": torch.zeros((n * c * ((h + 1) // 2) * ((2 * w + 127) // 128), 128))}
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, 0, 0, h % 2))
-    operand = operand.reshape(n, c, (h + 1) // 2, 2 * w)
-    operand = torch.nn.functional.pad(operand, (0, (-2 * w) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    x = module.op0_const0
+    a, b, c = x.shape
+    padded = torch.zeros((a, (c + 1) // 2, ((2 * b + 127) // 128) * 128), dtype=x.dtype, device=x.device)
+    padded[:, :, :b] = x[:, :, 0::2].transpose(1, 2)
+    padded[:, :c // 2, b:2*b] = x[:, :, 1::2].transpose(1, 2)
+    return {"in1": padded}
