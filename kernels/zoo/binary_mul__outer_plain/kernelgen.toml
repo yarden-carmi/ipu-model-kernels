@@ -1,14 +1,14 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
+notes = "Keep the producer's channel-lane layout."
 [layout.in0]
-lanes = 2
-rows = [0, 3, 1]
-
+lanes = 1
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
-
 [layout.out0]
-lanes = 2
-rows = [0, 3, 1]
+lanes = 1
+rows = [0, 2, 3]
+[format.c1]
+format = "e1"
