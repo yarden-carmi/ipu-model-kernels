@@ -7,7 +7,6 @@
     INC LR10 1 ;;
     ADD LR1 LR10 LR12 ; ADD LR2 LR10 LR13 ;;
 row:
-    {# Keep the first K chunk in R1 across all output panels. #}
     INC LR7 1 ; LD.MULT R1 LR7 {{ cr.in0 }} ; SET LR4 {{ cr.minusone }} ; SET LR11 {{ cr.tiles }} ;;
 panel:
     {{ weight() }} ; SET LR6 LR7 ;;

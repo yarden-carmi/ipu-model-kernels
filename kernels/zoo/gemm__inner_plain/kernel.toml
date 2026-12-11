@@ -1,7 +1,6 @@
 [kernel]
 op = "gemm_binary_add_binary_add"
 formats = ["e2"]
-
 [params.s0_bias]
 type = "bool"
 default = true
@@ -111,7 +110,6 @@ min = 128
 max = 16384
 multiple_of = 128
 default = 384
-
 [derived]
 chunks = "s0_k / 128"
 tiles = "s0_n / 128"
@@ -119,7 +117,6 @@ full = "ds(128)"
 minusone = "-1"
 penultimate = "125"
 last = "127"
-
 [inputs.in0]
 shape = ["s0_m * chunks", 128]
 range = [-2, 2]
@@ -132,7 +129,6 @@ shape = ["tiles * (s0_k + 1)", 128]
 shape = ["s0_m * tiles", 128]
 [outputs.out0]
 shape = ["s0_m * tiles", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -150,5 +146,4 @@ last = "CR14"
 tiles = "CR15"
 s0_m = "LR8"
 chunks = "LR9"
-
 [cases.default]
