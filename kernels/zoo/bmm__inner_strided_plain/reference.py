@@ -49,13 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [4, 4, 64, 48], [12288, 48, 192, 1], 0), _v(ins[1], [4, 4, 48, 64], [36864, 48, 1, 576], 192))
+    r0 = aten.matmul.default(_v(ins[0], [1, 6, 32, 64], [12288, 2048, 64, 1], 0), _v(ins[1], [1, 6, 64, 1500], [576000, 96000, 1, 64], 0))
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.softmax.int(_v(op0, [4, 4, 64, 64], [16384, 4096, 64, 1], 0), -1)
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 4, 64, 64])}
+    return {"out0": _out(op0, [1, 6, 32, 1500])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     return {}
