@@ -1,0 +1,120 @@
+[kernel]
+op = "gemm_builtin"
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 16
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 72
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 3136
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 16
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 72
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 56
+
+[derived]
+group_rows = "ceil((32 * out0_d3) / 512) * 4"
+channel_stride = "in0_d2 * ceil(in0_d3 / 128)"
+coeff_step2 = "3 * (k + 1)"
+y_groups = "ceil(out0_d2 / 32)"
+full_ds = "ds(128)"
+capacity = "8"
+pack = "8"
+single = "1 - min(1, m - 1)"
+pitch = "single * ds(4) + (1 - single) * ds((4 * in0_d3 - 1) % 128 + 1)"
+group = "single * ds((n - 1) % 4 + 1) + (1 - single) * ds((max(1, n % 4) * in0_d3 - 1) % 128 + 1)"
+width = "in0_d3 * ceil(k / 128)"
+height = "ds(0)"
+coeff_step = "3 * (k + 1)"
+pixel_last = "in0_d3"
+channel_last = "n - 1"
+out_ds = "halves(ds((32 * out0_d3 - 1) % 128 + 1), ds(((out0_d2 - 1) % 32 * out0_d3 + out0_d3 - 1) % 128 + 1))"
+k_last = "in0_d2"
+lanes = "128"
+one = "halves(ds(1), ds(0))"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128)"
+coeff_rows = "n * (3 * ceil(k / 128) + 3)"
+input_chunks = "k - 1"
+chunks = "max(0, n // 4 - 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+range = [-2, 2]
+[inputs.coeff]
+shape = ["n * 3 * (k + 1)", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 32) * ceil(32 * out0_d3 / 512) * 4", 128]
+
+[abi]
+in0 = "CR2"
+coeff = "CR3"
+out0 = "CR4"
+one = "CR5"
+qf_out0 = "CR6"
+qf_coeff = "CR7"
+coeff_step = "CR8"
+k_last = "CR9"
+pixel_last = "CR10"
+channel_last = "CR11"
+out_ds = "CR12"
+full = "CR15"
+lanes = "LR9"
+width = "LR1"
+input_chunks = "LR13"
+channel_stride = "CR13"
+group_rows = "CR14"
+
+[cases.default]
