@@ -54,22 +54,22 @@ min = 1
 max = 16384
 default = 1536
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-channels = "ceil(n / 128)"
-channel_ds = "ceil(n / 128)"
-batch_span = "ceil(in0_d1 / 128) * in0_d2"
+pitch = "in0_d1 * ceil(in0_d2 / 128)"
+channels = "n"
+channel_ds = "channels"
 full = "ds(128) + 65536 * 312"
-tail = "ds((out0_d2 - 1) % 128 + 1) + 65536 * ds(1)"
-batches = "in0_d0 * in0_d1"
+pack = "max(64, 128 // out0_d0)"
+tail = "ds((((out0_d1 - 1) % pack + 1) * out0_d0 - 1) % 128 + 1) + 65536 * ds((pack * out0_d0 - 1) % 128 + 1)"
+group_info = "ceil(out0_d1 / pack) + 65536 * out0_d0"
 tiles_offset = "channels"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 128) * k", 128]
+shape = ["n * ceil(k / 128)", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["channels + 11", 128]
+shape = ["channels + 21", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -77,7 +77,7 @@ range = [0, 0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["(ceil(out0_d1 / pack) - 1) * ceil(pack * out0_d0 / 128) + ceil(((out0_d1 - 1) % pack + 1) * out0_d0 / 128)", "out0_d2", 128]
 [scratch.guard]
 shape = [19, 128]
 [abi]
@@ -90,7 +90,7 @@ qf_out0 = "CR7"
 pitch = "CR8"
 channel_ds = "CR9"
 guard = "CR10"
-batches = "CR11"
+group_info = "CR11"
 full = "CR12"
 tail = "CR13"
 lut_exp2 = "CR14"
