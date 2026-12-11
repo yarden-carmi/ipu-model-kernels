@@ -49,37 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1814, 384])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and weights in output-channel tiles."""
-    k, n = int(params["k"]), int(params["n"])
-    raw = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)).detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if hasattr(module, 'op1_lambda1'):
-        scale = module.op1_lambda1.detach().reshape(n)
-        weight = weight * scale[:, None]
-        bias = bias * scale
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    parts = []
-    for _ in range(3):
-        maximum = weight.abs().amax(dim=-1, keepdim=True).clamp(min=1e-30)
-        step = torch.pow(2.0, torch.floor(torch.log2(maximum)) - 5)
-        hi = torch.round(weight / step) * step
-        parts.append(hi)
-        weight = weight - hi
-    weight = torch.stack(parts, dim=2).reshape(n, -1, 128)
-    b = weight.new_zeros((n, 3, 128))
-    for i in range(3):
-        bs = torch.pow(2.0, torch.floor(torch.log2(bias.abs().clamp(min=1e-30))) - 5)
-        bh = torch.round(bias / bs) * bs
-        b[:, i, 0] = bh
-        bias = bias - bh
-    return {"w": torch.cat((b, weight), dim=1).reshape(-1, 128).contiguous()}
+    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n, 1) if params["s0_bias"] else weight.new_zeros(n, 1)
+    data = torch.cat((bias, weight), dim=1)
+    pad = (-n) % 128
+    w = torch.nn.functional.pad(data, (0, 0, 0, pad))
+    w = w.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    addend = module.op2_const0.detach().reshape(m, n)
+    return {"w": w, "addend": torch.nn.functional.pad(addend, (0, pad)).reshape(-1, 128)}
