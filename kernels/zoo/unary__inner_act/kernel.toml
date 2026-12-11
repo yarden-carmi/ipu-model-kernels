@@ -1,5 +1,5 @@
 [kernel]
-op = "unary_builtin__binary_mul_scalar"
+op = "unary_builtin__binary_mul_none"
 formats = ["e3"]
 
 [params.act_s0]
@@ -14,22 +14,22 @@ default = 1
 [params.s0_numel]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 16777216
+default = 131072
 [params.s1_numel]
 type = "int"
 min = 1
-max = 1048576
-default = 512
+max = 16777216
+default = 131072
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
 [params.s1_inner]
 type = "int"
 min = 0
 max = 0
 default = 0
-[params.s1_broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
 [params.s1_op]
 type = "str"
 choices = ["mul"]
@@ -42,18 +42,33 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 4096
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 4096
 default = 512
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1
+max = 4096
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
 max = 1
 default = 1
+[params.in1_d2]
+type = "int"
+min = 1
+max = 4096
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -62,49 +77,57 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
+max = 4096
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+max = 4096
 default = 512
 
-[cases.default]
-
 [derived]
-sizes = "halves(ds(128), ds(1))"
-tail = "ds(1 + (out0_d1 - 1) % 128)"
-rows = "out0_d0 * ceil(out0_d1 / 128)"
-body = "ceil(out0_d1 / 128) - 1"
-neg_up = "constant(128, 159, 1, 1)"
-floor = "constant(188, 125, 1, 1)"
-down = "constant(0, 97, 1, 1)"
-neg_four = "constant(128, 129, 1, 1)"
+chunks = "ceil(out0_d2 / 128)"
+full = "ds(128)"
+tail = "ds(1 + (out0_d2 - 1) % 128)"
+two = "constant(0, 128, 1, 1)"
+negative_max = "constant(188, 254, 1, 1)"
+batch_stride = "chunks * out0_d1"
+last_channel = "out0_d1 - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 range = [0.5, 2]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 range = [0, 0]
+[inputs.lut_exp2]
+shape = [5, 128]
+range = [0, 0]
 [outputs.out0]
-shape = ["rows", 128]
-[scratch.product]
+shape = ["out0_d0 * batch_stride", 128]
+[scratch.recip]
 shape = [1, 128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-lut_reciprocal = { register = "CR5", offset = -1 }
-neg_four = "CR6"
+lut_reciprocal = "CR5"
+recip = "CR6"
 qf_in0 = "CR7"
 qf_in1 = "CR8"
 qf_out0 = "CR9"
-sizes = "CR10"
+full = "CR10"
 tail = "CR11"
-neg_up = "CR12"
-floor = "CR15"
-down = "CR14"
-product = "CR13"
-rows = "LR14"
-body = "LR15"
+two = "CR12"
+negative_max = "CR13"
+lut_exp2 = "CR14"
+chunks = "CR15"
+out0_d0 = "LR10"
+last_channel = "LR11"
+batch_stride = "LR12"
+
+[cases.default]
