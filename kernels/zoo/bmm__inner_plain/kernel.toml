@@ -1,72 +1,51 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
-
 [params]
-b = {type="int", min=1, max=65535, default=6}
-k = {type="int", min=1, max=65535, default=257}
-m = {type="int", min=1, max=65535, default=257}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=6}
-in0_d2 = {type="int", min=1, max=65535, default=257}
-in0_d3 = {type="int", min=1, max=65535, default=257}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=257}
-in1_d2 = {type="int", min=1, max=8388480, default=384}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=257}
-out0_d3 = {type="int", min=1, max=65535, default=64}
-
+b = {type="int", min=1, max=2147483647, default=6}
+k = {type="int", min=1, max=2147483647, default=1500}
+m = {type="int", min=1, max=32767, default=32}
+n = {type="int", min=1, max=4194176, default=64}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=6}
+in0_d2 = {type="int", min=1, max=4194176, default=32}
+in0_d3 = {type="int", min=1, max=4194176, default=1500}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=6}
+in1_d2 = {type="int", min=1, max=4194176, default=1500}
+in1_d3 = {type="int", min=1, max=4194176, default=64}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=6}
+out0_d2 = {type="int", min=1, max=2147483647, default=32}
+out0_d3 = {type="int", min=1, max=4194176, default=64}
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "arows*128"]
-range = [0, 1]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "brows*128"]
+shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
-
-[scratch.results]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-
 [derived]
 arows = "ceil(in0_d3/128)"
-brows = "ceil(in1_d2/128)"
-stride = "brows + arows*65536"
+tiles = "ceil(in1_d3/128)"
+bhead = "in1_d2*tiles"
+limit = "128"
 ds = "ds(128) + ds((n-1)%128+1)*65536"
-mh = "m + in0_d1*65536"
-head_width = "in0_d1*n"
-# The heads view of a fused QKV projection selects the final block (V).
-qkv = "1-min(1,max(in1_d2-3*head_width,3*head_width-in1_d2))"
-rhs_start = "2*head_width*qkv"
-rhs_start_row = "rhs_start//128"
-flat_view = "(1-qkv)*min(1,max(in1_d2-head_width,head_width-in1_d2))"
-# Upper half: a starting lane (0–127), or a flattened-view mode (128–129).
-group_rows = "brows + 65536*(rhs_start%128 + flat_view*(128+(1-min(1,max(n-64,64-n)))*(1-min(1,k%128))))"
-all_group_rows = "in1_d0*brows + rhs_start_row"
-sentinel = "constant(0,154,2,1)"
-k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
-direct = "(1-min(1,m-1))*(1-min(1,in0_d1-1))*(1-min(1,max(n-64,64-n)))*(1-flat_view)*min(1,max(0,k-128))*min(1,k%128)"
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
-results = "CR4"
-all_group_rows = "CR5"
-k_config = "CR6"
-n = "CR7"
-mh = "CR8"
-stride = "CR9"
-ds = "CR10"
-qf_in0 = "LR0"
-rhs_start_row = "LR1"
-direct = "LR2"
-sentinel = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-group_rows = "CR14"
-out0 = "CR15"
-
+out0 = "CR4"
+b = "CR5"
+k = "CR6"
+m = "CR7"
+n = "CR8"
+arows = "CR9"
+qf_in1 = "CR10"
+ds = "CR11"
+qf_in0 = "CR12"
+tiles = "CR13"
+qf_out0 = "CR14"
+bhead = "CR15"
+limit = "LR15"
 [cases.default]
