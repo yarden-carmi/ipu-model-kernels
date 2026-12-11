@@ -6,6 +6,7 @@
 {% set no = cout//groups %}
 {% set sweep = out0_d3 <= 128 and pitch <= 2 %}
 {% set tap_sweep = cin == groups == cout and pitch == 1 and w <= 32 and sweep %}
+{% set short_sweep = tap_sweep and stride == 2 and out0_d3 <= 8 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.ds_dot ~ '.H' %}
 {% set one = cr.ds_dot ~ '.L' %}
@@ -92,6 +93,34 @@ slot_found:
     LD.MULT R0 LR11 {{cr.in0}} ; SET LR13 LR10 ; SET LR15 LR10 ; SET LR3 LR10 ;;
     INC LR15 128 ; INC LR3 255 ;;
     INC LR3 1 ;;
+{% if short_sweep %}
+    {# Walk the valid (tap, column) pairs with no inner branches. The
+       pointer changes ride on the three residual products. #}
+    {% set pairs = namespace(items=[]) %}
+    {% for x in range(kw) %}
+        {% for col in range(out0_d3) %}
+            {% set lane = col * stride + x - padding %}
+            {% if 0 <= lane < w %}
+                {% set pairs.items = pairs.items + [(x,col,lane)] %}
+            {% endif %}
+        {% endfor %}
+    {% endfor %}
+    {% macro step(r, d) %}{% if d %} ; {{ 'INC' if d > 0 else 'DEC' }} {{r}} {{d|abs}}{% endif %}{% endmacro %}
+    {% if pairs.items %}
+    SET LR11 LR4 ;;
+    {% for chunk in pairs.items|batch(8) %}
+    {% set base = loop.index0 * 8 %}
+    {% for x,col,lane in chunk %}
+    {% set i = base + loop.index0 %}
+    {% set px,pc,pl = pairs.items[i-1] if i else (0,0,0) %}
+    MULT.RC.VE LR13 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}}{{step('LR4',col-pc)}}{{step('LR13',x-px)}}{{step('LR12',lane-pl)}} ;;
+    MULT.RC.VE LR15 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}}{{step('LR15',x-px)}} ;;
+    MULT.RC.VE LR3 LR12 0 LR0 {{one}} {{q}} ; AGG.SUM LR4 {{one}}{{step('LR3',x-px)}} ;;
+    {% endfor %}
+    {% endfor %}
+    SET LR4 LR11 ;;
+    {% endif %}
+{% else %}
 {% for x in range(kw) %}
     {% set dx = x-padding %}
     {% set lo = [0, (stride-1-dx)//stride]|max %}
@@ -110,6 +139,7 @@ tap_columns_{{x}}:
     {% endif %}
     {% if not loop.last %}INC LR13 1 ; INC LR15 1 ; INC LR3 1 ;;{% endif %}
 {% endfor %}
+{% endif %}
 {% else %}
 {% if sweep %}
     SET LR3 CR0 ; LD.MULT R0 LR11 {{cr.in0}} ;;
