@@ -56,16 +56,18 @@ max_tail:
 max_single:
     {{ ve('CR1') }} ; AGG.MAX.FIRST LR0 {{ tail }} ;;
 max_done:
+    # NX8 inputs have no infinity encoding. Preserve the finite row maximum
+    # without rescaling it before subtraction (large equal values must cancel).
     {{ save(one, qi, 'LR0') }} ;;
     LD.MULT R1 LR0 {{ cr.work }} ; SET LR5 LR3 ; SET LR7 LR3 ;;
     INC LR5 36 ; INC LR7 36 ;;
 exp_next:
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    {{ ee('LR3', cr.log2e) }} ; ACC.ADD.FIRST ; INC LR6 1 ;;
+    {{ ee('LR3', 'CR1') }} ; ACC.ADD.FIRST ; INC LR6 1 ;;
     SET LR4 CR1 ;;
-    {{ ve(cr.log2e) }} ; ACC.SUB ; {{ save(full, wide, 'LR4', 'relu') }} ;;
+    {{ ve('CR1') }} ; ACC.SUB ; {{ save(full, wide, 'LR4', 'relu') }} ;;
     LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ ve('CR1', wide) }} ; ACC.SUB.FIRST ; {{ save(full, wide, 'LR7', 'exp2') }} ;;
+    {{ ve(cr.log2e, wide) }} ; ACC.SUB.FIRST ; {{ save(full, wide, 'LR7', 'exp2') }} ;;
     INC LR7 1 ; BLT.S LR6 LR1 exp_next ;;
 
     ADD LR4 LR5 CR1 ;;
