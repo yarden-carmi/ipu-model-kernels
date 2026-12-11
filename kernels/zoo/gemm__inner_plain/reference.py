@@ -49,26 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [512, 2304], [2304, 1], 0), [1, 512, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 2304])}
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 6, 1500, 64], [576000, 96000, 64, 1], 0)], -2)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 6, 1500, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each weight chunk and bias as coarse and residual planes."""
     k, n = int(params["k"]), int(params["n"])
-    raw = module.weight.detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    def planes(rows):
-        rows = rows.double()
+    if hasattr(module, "op0_weight"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
+    else:
+        raw = module.weight.detach()
+        # The full lane-tile merge is recorded as addmm (K by N); the
+        # inherited partial-tile records supply linear's N-by-K constants.
+        if params.get("weight_kn", False):
+            weight = raw.reshape(k, n).T.double()
+        else:
+            weight = raw.reshape(n, k).double()
+        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    # Bias rows are indexed by the first live channel, not by spatial row.
+    # The store masks any bias entries beyond the live part of a group.
+    rows = bias[(torch.arange(n)[:, None] + torch.arange(128)) % n]
+    def split(rows):
         exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    result = {"w": planes(padded.reshape(n, -1, 128))}
-    if params["bias"]:
-        result["b"] = planes(module.bias.detach().reshape(n, 1).expand(-1, 128))
-    return result
+        high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        residual = rows - high
+        rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+        low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
+        return torch.stack((high, low), dim=1).reshape(-1, 128).float()
+    return {"w": torch.nn.functional.pad(w, (0, 0, 0, 1)).float(), "b": split(rows)}
