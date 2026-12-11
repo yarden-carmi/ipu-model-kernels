@@ -1,0 +1,95 @@
+[kernel]
+op = "interp_w_align"
+formats = ["e2"]
+
+[params.win]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[params.wout]
+type = "int"
+min = 1
+max = 65536
+default = 98
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 98
+
+[derived]
+input_rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+output_rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
+tail = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
+pitch = "ceil(in0_d1 / 128)"
+plane = "in0_d3 * pitch"
+rows = "ceil(out0_d1 / 128)"
+denom = "max(1, out0_d3 - 1)"
+step = "in0_d3 - 1"
+outer = "in0_d0 * in0_d2"
+unit = "constant(0, 114, 1, 1)"
+medium = "constant(0, 120, 1, 1)"
+eighth = "constant(0, 124, 1, 1)"
+sixteen = "1024"
+
+[inputs.in0]
+shape = ["input_rows", 128]
+range = [-2, 2]
+[outputs.out0]
+shape = ["output_rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+pitch = "CR6"
+plane = "CR7"
+rows = "CR8"
+denom = "CR9"
+step = "CR10"
+tail = "CR11"
+medium = "CR12"
+unit = "CR13"
+eighth = "CR14"
+sixteen = "CR15"
+out0_d3 = "LR15"
+outer = "LR3"
+
+[cases.default]
