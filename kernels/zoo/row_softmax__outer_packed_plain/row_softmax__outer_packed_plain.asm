@@ -6,12 +6,17 @@
 {% set one = cr.full ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
 {% set step = cr.stride ~ '.L' %}
+{% set packed_pair = in0_d2 <= 64 and n % 2 == 0 %}
 {% macro lut(table) %}
     SET LR15 CR0 ;; 
     DEC LR15 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ table }} LR15 ; INC LR15 1 ;;
 {% endfor %}
+{% endmacro %}
+{% macro gather_pair(next_load) %}
+    MULT.EE LR3 {{ cr.log }} 0 LR0 {{ one }} {{ q }} ; AGG.SUM.FIRST LR6 {{ one }} ; INC LR6 1 ;;
+    MULT.EE LR9 {{ cr.log }} 0 LR0 {{ one }} {{ q }} ; AGG.SUM.FIRST LR6 {{ one }} ; INC LR6 1 ; INC LR8 1 ; {{ next_load }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
     INC LR12 128 ; SET LR13 CR0 ;;
@@ -20,6 +25,22 @@ plane:
     SET LR3 CR0 ; SET LR4 {{ cr.edge }}.L ; SET LR5 CR0 ;;
     ADD LR2 LR1 {{ cr.edge }}.H ;;
 row:
+{% if packed_pair %}
+    {# Both members of a pair are in R0. Peel the last pair to avoid
+       a lookahead read beyond the plane. #}
+    SET LR8 LR1 ; SET LR9 LR4 ; SET LR10 {{ nreg }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    DEC LR9 128 ; DEC LR10 2 ; SET LR15 CR0 ;;
+    MULT.EE LR3 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ;;
+{% if n > 2 %}
+    INC LR15 2 ; B max_pair_odd ;;
+max_pair:
+    MULT.EE LR3 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
+max_pair_odd:
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR10 2 ; BNE LR10 LR15 max_pair ;;
+    MULT.EE LR3 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ;;
+{% endif %}
+    MULT.EE LR9 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX LR0 {{ one }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% else %}
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ nreg }} ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
     MULT.EE LR3 CR1 0 LR0 {{ one }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; B max_even_done ;;
@@ -34,7 +55,25 @@ max_even_done:
     BNE LR10 CR0 max_even ;;
 max_ready:
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% endif %}
 {{ lut(cr.lut_exp2) }}
+{% if packed_pair %}
+    SET LR8 LR1 ; SET LR7 CR1 ;;
+{% for i in range((n + 127) // 128) %}
+{% set width = [128, n - i * 128] | min %}
+    SET LR6 CR0 ; SET LR10 CR0 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    DEC LR6 1 {% if width > 4 %}; INC LR10 {{ width - 4 }}{% endif %} ;;
+{% if width > 2 %}
+gather_pair_{{ i }}:
+{{ gather_pair('LD.MULT R0 LR8 ' ~ cr.in0 ~ ' ; BLT.S LR6 LR10 gather_pair_' ~ i) }}
+{% endif %}
+{{ gather_pair('LD.MULT R0 LR0 ' ~ cr.tmp) }}
+    MULT.EE LR0 {{ cr.log }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ tail if loop.last else full }} {{ root }} {{ cr.tmp }} LR7 ;;
+{% if not loop.last %}
+    INC LR7 1 ;;
+{% endif %}
+{% endfor %}
+{% else %}
     SET LR8 LR1 ; SET LR9 LR2 ; SET LR10 {{ nreg }} ;;
     SET LR7 CR1 ;;
     SET LR15 LR12 ;;
@@ -60,6 +99,7 @@ gather_single:
 gather_done:
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.EE LR0 {{ cr.log }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ tail }} {{ root }} {{ cr.tmp }} LR7 ;;
+{% endif %}
 {{ lut(cr.lut_reciprocal) }}
     SET LR8 CR1 ;;
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
