@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 122, 162], [1264896, 19764, 162, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 64, 120, 160])}
 # ---- end of the frozen reference ----
 
 
@@ -83,25 +77,6 @@ def fold(module, **params):
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
     total_cin = params["cin"]
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
-
-    if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
-            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0
-            and kh == kw == 3 and params['padding'] == 1 and params['stride'] == 2):
-        b = weight.new_zeros((1, 128))
-        b[0, :cout] = bias
-        high = digit(b)
-        # Each phase places all three vertical taps in one reduction window.
-        windows = weight.new_zeros((cout, 3, 3, 128))
-        for phase in range(3):
-            windows[:, phase, :, 2 + 6 * phase:5 + 6 * phase] = weight[:, 0].transpose(1, 2)
-        lead = digit(windows)
-        rows = torch.stack((lead, windows - lead), dim=3).reshape(-1, 128)
-        return {'weights': torch.cat((high, b - high, rows, b.new_zeros((3, 128))))}
-
     if groups != 1:
         expanded = weight.new_zeros((cout, total_cin, kh, kw))
         outputs = cout // groups
@@ -121,6 +96,10 @@ def fold(module, **params):
         order = (3, 1, 2, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
+    def digit(values):
+        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        return (values / step).round().clamp(-63, 63) * step
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     # The pipelined load may look two rows beyond the final coefficient.
