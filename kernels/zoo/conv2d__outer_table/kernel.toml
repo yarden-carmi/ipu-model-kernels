@@ -1,40 +1,39 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 [params]
-act_out0 = {type="str", choices=["hardswish", "silu"], default="hardswish"}
+act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
-cin = {type="int", min=1, max=640, default=3}
-cout = {type="int", min=1, max=640, default=16}
-groups = {type="int", min=1, max=640, default=1}
-h = {type="int", min=2, max=4096, default=224}
-w = {type="int", min=7, max=258, default=224}
-kh = {type="int", choices=[3], default=3}
-kw = {type="int", choices=[3], default=3}
-padding = {type="int", min=0, max=1, default=1}
-stride = {type="int", min=1, max=2, default=2}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=4096, default=14}
+w = {type="int", min=1, max=4096, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
-in0_d1 = {type="int", min=1, max=640, default=3}
-in0_d2 = {type="int", min=2, max=4096, default=224}
-in0_d3 = {type="int", min=7, max=258, default=224}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
-out0_d1 = {type="int", min=1, max=640, default=16}
-out0_d2 = {type="int", min=1, max=2048, default=112}
-out0_d3 = {type="int", min=1, max=128, default=112}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ic = "ceil(in0_d2 / 128)"
-oc = "ceil(out0_d2 / 128)"
-ni = "cin // groups"
-weight_end = "6 + 2 * ceil(out0_d2 * stride / 128) + cout * 3 * ceil(ni / 14)"
-ds_pair = "halves(ds(min(128, out0_d2 * stride)), ds((out0_d2 - 1) % 128 + 1))"
-channels = "halves(ni, cout // groups)"
-widths = "halves(in0_d3 - kw + 1, out0_d3 * stride - padding)"
-plane = "in0_d3 * ic"
-chunks = "halves(ic, ceil(out0_d2 * stride / 128))"
-groupstep = "ni * plane"
-output_rows = "out0_d1 * out0_d0 * out0_d3 * oc"
+ib = "ceil(in0_d1 / 128)"
+ob = "ceil(out0_d1 / 128)"
+dense = "min(1, max(cin - groups, cout - groups))"
+tapstep = "3 * (1 + dense * (cin - 1))"
+weight_end = "4 + ob * (3 + kh * kw * tapstep)"
+ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
+idims = "halves(in0_d2, in0_d3)"
+odims = "halves(out0_d2 * stride, out0_d3 * stride)"
+rowsteps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
+origin = "padding * (in0_d3 + 1) * ib"
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d3", "ic", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -43,9 +42,9 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
 [scratch.samples]
-shape = [132, 128]
+shape = [32, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -55,10 +54,10 @@ qf_in0 = "CR7"
 samples = "CR6"
 qf_out0 = "CR8"
 ds_pair = "CR9"
-channels = "CR10"
-widths = "CR11"
-plane = "CR12"
-chunks = "CR13"
-groupstep = "CR14"
-output_rows = "CR15"
+idims = "CR10"
+odims = "CR11"
+rowsteps = "CR12"
+tapstep = "CR13"
+ob = "CR14"
+origin = "CR15"
 [cases.default]
