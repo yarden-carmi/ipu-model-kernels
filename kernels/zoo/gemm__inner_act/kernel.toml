@@ -55,18 +55,18 @@ max = 65536
 default = 2048
 [derived]
 full = "ds(128)"
-full_count = "126"
+full_lane_limit = "126"
+tail_lane_limit = "max(0, (k % 128) - 2)"
 tail = "ds((n - 1) % 128 + 1)"
 chunks = "ceil(k / 128)"
 blocks = "ceil(n / 128) - 1"
 rows = "in0_d0 * in0_d1 - 1"
-tail_count = "max(0, k % 128 - 2)"
-last_full_chunk = "max(0, k // 128 - 1)"
+full_chunk_limit = "max(0, k // 128 - 1)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["ceil(n / 128) * 3 * (k + 1)", 128]
+shape = ["ceil(n / 128) * 2 * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
@@ -78,10 +78,10 @@ full = "CR5"
 tail = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-tail_count = "CR9"
+full_chunk_limit = "CR9"
 chunks = "CR10"
 blocks = "CR11"
 rows = "CR12"
-full_count = "CR13"
-last_full_chunk = "CR14"
+full_lane_limit = "CR13"
+tail_lane_limit = "CR14"
 [cases.default]
