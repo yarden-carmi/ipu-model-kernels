@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,9 +39,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.weight, module.bias, [4, 4], [3, 3])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 74, 98])}
+    return {"out0": _out(op0, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -71,11 +61,32 @@ def fold(module, **params):
     raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
-    raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 4, 3, 2, 1).reshape(blocks, -1, 128)
+    stride, padding = params['stride'], params['padding']
+    fast = (ci <= 4 and co <= 128 and stride == 4 and padding == 3 and kw == 7
+            and kh > padding
+            and (params['out0_d3'] - 1) * stride - padding + kw <= params['in0_d3']
+            and (params['out0_d2'] - 1) * stride - padding + kh <= params['in0_d2'])
+    order = (0, 3, 2, 4, 1) if fast else (0, 3, 4, 2, 1)
+    raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(order).reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 5)
-    high = (raw / step).round().clamp(-31, 31) * step
-    return {'weights': torch.cat((torch.stack((high, raw - high), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
+    step = torch.exp2(exponent - 6)
+    high = (raw / step).round().clamp(-63, 63) * step
+    digits = torch.stack((high, raw - high), dim=-2)
+    rows = [digits.reshape(-1, 128)]
+    if fast and co <= 64:
+        span = kw + stride
+        pair = weight.new_zeros((kh, ci, span, 128))
+        taps = weight.permute(2, 1, 3, 0)
+        pair[:, :, :kw, :co] = taps
+        pair[:, :, stride:, 64:64 + co] = taps
+        b = weight.new_zeros((1, 128))
+        b[0, :co] = b[0, 64:64 + co] = bias
+        pair = torch.cat((b, pair.reshape(-1, 128)))
+        _, exp = torch.frexp(pair.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp - 6)
+        hi = (pair / step).round().clamp(-63, 63) * step
+        rows.append(torch.stack((hi, pair - hi), dim=1).reshape(-1, 128))
+    return {'weights': torch.cat((*rows, raw.new_zeros((7, 128))))}
     if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
         if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:
             raw = torch.cat((bias[:, None], weight.reshape(co, -1)), dim=1)
