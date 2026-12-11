@@ -1,70 +1,135 @@
 [kernel]
-op = "bmm"
-formats = ["e2"]
+op = "bmm__binary_mul_scalar__binary_add_row__row_softmax"
+formats = ["e3"]
 
-[params]
-b = {type="int", min=1, max=65535, default=6}
-k = {type="int", min=1, max=65535, default=257}
-m = {type="int", min=1, max=65535, default=257}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=6}
-in0_d2 = {type="int", min=1, max=65535, default=257}
-in0_d3 = {type="int", min=1, max=65535, default=257}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=257}
-in1_d2 = {type="int", min=1, max=8388480, default=384}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=257}
-out0_d3 = {type="int", min=1, max=65535, default=64}
-
-[inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "arows*128"]
-range = [0, 1]
-[inputs.in1]
-shape = ["in1_d1", "ceil(in1_d2/bpack)", "btiles*128"]
-range = [-1, 1]
-[outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
-
-[scratch.mask]
-shape = [128]
+[params.s0_b]
+type = "int"
+min = 1
+max = 170
+default = 12
+[params.s0_k]
+type = "int"
+choices = [64]
+default = 64
+[params.s0_m]
+type = "int"
+min = 1
+max = 8160
+default = 512
+[params.s0_n]
+type = "int"
+min = 1
+max = 640
+default = 512
+[params.s1_broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.s1_const]
+type = "int"
+choices = [1]
+default = 1
+[params.s1_inner]
+type = "int"
+default = 0
+[params.s1_numel]
+type = "int"
+default = 3145728
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s2_broadcast]
+type = "str"
+choices = ["row"]
+default = "row"
+[params.s2_const]
+type = "int"
+choices = [1]
+default = 1
+[params.s2_inner]
+type = "int"
+default = 262144
+[params.s2_numel]
+type = "int"
+default = 3145728
+[params.s2_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s3_n]
+type = "int"
+min = 1
+max = 640
+default = 512
+[params.s3_rows]
+type = "int"
+default = 6144
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+default = 512
+[params.in0_d2]
+type = "int"
+multiple_of = 192
+max = 32640
+default = 2304
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+default = 12
+[params.out0_d2]
+type = "int"
+default = 512
+[params.out0_d3]
+type = "int"
+default = 512
 
 [derived]
-arows = "ceil(in0_d3/128)"
-btiles = "ceil(in1_d0/128)"
-bpack = "32"
-heads = "in0_d1"
-astep_tail = "(heads-1)*arows+1"
-head_width = "heads*k"
-qkv = "1-min(1,max(in1_d2-3*head_width,3*head_width-in1_d2))"
-start = "qkv*head_width"
-rhs = "base(in1)"
-bcol = "halves(ceil(in1_d2/bpack)*btiles,112)"
-ds = "halves(ds(128),ds((m-1)%128+1))"
-k_ds = "halves(k//4,ds(16))"
-achunk = "halves(arows,ds(1))"
-grow = "constant(0,254,2,1)"
-bit0 = "constant(1,254,2,1)"
-bit4 = "constant(16,254,2,1)"
-batch = "halves(heads,in0_d0)"
+chunks = "ceil(s0_n / 128)"
+ds_f = "halves(ds(128), qf(1, 4, 8))"
+ds_t = "halves(ds(s0_n - (chunks - 1) * 128), ds(1))"
+q_s = "halves(qf(1, 1, 8), qf(0, 3, 8))"
+log2e = "57 + 124 * 256 + 65536"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+range = [-1, 1]
+[inputs.bias]
+shape = ["s0_m * chunks", 128]
+[inputs.mask]
+shape = [128]
+[inputs.floor]
+shape = [128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+[scratch.tmp]
+shape = ["2 * chunks + 2", 128]
 
 [abi]
 in0 = "CR2"
-rhs = "CR3"
-mask = "CR4"
-achunk = "CR5"
-k_ds = "CR6"
-grow = "CR7"
-bit0 = "CR8"
-astep_tail = "CR9"
-ds = "CR10"
-qf_in0 = "CR11"
-bcol = "CR12"
-qf_out0 = "CR13"
-bit4 = "CR14"
-out0 = "CR15"
-qf_in1 = "LR15"
+out0 = "CR3"
+bias = "CR4"
+tmp = "CR5"
+lut_exp2 = "CR6"
+lut_reciprocal = "CR7"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
+ds_f = "CR10"
+ds_t = "CR11"
+q_s = "CR12"
+mask = "CR13"
+floor = "CR14"
+log2e = "CR15"
 
 [cases.default]
