@@ -1,7 +1,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
-{% set pack = [1, 128 // n]|max %}
+{% set pack = 1 %}
 {% macro advance_pixel() %}
     INC LR2 1 ; INC LR15 1 ; INC.MODP2 LR8 CR1 7 ;;
     BNE LR8 CR0 pixel_advanced ;;
@@ -132,7 +132,7 @@ packed_tail:
     BEQ LR8 CR0 group_aligned ;;
     INC LR9 1 ;;
 group_aligned:
-    SET LR8 CR0 ; SET LR15 CR0 ; B pixel ;;
+    ADD LR9 LR9 {{ cr.batch_skip }} ; SET LR8 CR0 ; SET LR15 CR0 ; B pixel ;;
 next_batch:
     BEQ LR8 CR0 batch_aligned ;;
     INC LR9 1 ;;
