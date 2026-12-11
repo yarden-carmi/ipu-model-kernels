@@ -1,4 +1,5 @@
-{# A pair of query rows shares every loaded RHS column. #}
+{# A pair of query rows shares every loaded RHS column. K is on the lanes:
+   only the final K chunk is masked, avoiding a transpose of the inputs. #}
 {% macro dot(slot, lane, half, first) %}
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} {{ lane }} {{ cr.widths }}.{{ half }}
 {%- endmacro %}
