@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 40, 14, 14])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -185,7 +183,13 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    pad = (-n) % 128
-    rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, pad)).reshape(k + 1, -1, 128).permute(1, 0, 2)
-    return {'w': _digits(rows, 4).reshape(-1, 128)}
+    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    values = torch.cat((bias[:, None, None].expand(-1, 1, 128), dots), dim=1)
+    _, exponent = torch.frexp(values.abs())
+    step = torch.ldexp(torch.ones_like(values), exponent - 4)
+    hi = torch.round(values / step) * step
+    rest = values - hi
+    _, e2 = torch.frexp(rest.abs())
+    s2 = torch.ldexp(torch.ones_like(rest), e2 - 4)
+    mid = torch.round(rest / s2) * s2
+    return {'w': torch.stack((hi, mid, rest - mid), dim=-2).reshape(-1, 128).contiguous()}
