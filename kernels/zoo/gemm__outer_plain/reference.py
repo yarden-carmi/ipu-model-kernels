@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 240, 320], [9830400, 76800, 320, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 28, 28])}
+    return {"out0": _out(op1, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
@@ -92,7 +92,7 @@ def fold(module, **params):
     bias = (source_bias.detach().double().reshape(n)
             if params['bias'] and source_bias is not None else weight.new_zeros(n))
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 0.001)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
@@ -182,12 +182,22 @@ def fold(module, **params):
     source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
     bias = source_bias.detach().double().reshape(n) if params['bias'] and source_bias is not None else weight.new_zeros(n)
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 0.001)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    tiles = (4 * n + 127) // 128
+    rows = weight.new_zeros(tiles, 1 + 4 * k, 128)
+    for p in range(4):
+        for channel in range(n):
+            tile, lane = divmod(p * n + channel, 128)
+            rows[tile, 0, lane] = bias[channel]
+            rows[tile, 1 + p * k:1 + (p + 1) * k, lane] = weight[channel]
+    partial = rows.clone()
+    valid = params['out0_d3'] % 4 or 4
+    for tile in range(tiles):
+        first = max(0, min(128, valid * n - tile * 128))
+        partial[tile, 0, first:] = 0
+    rows = torch.cat((rows, partial), dim=0)
     high, rem = _digits(rows, 4).unbind(-2)
     middle, rem = _digits(rem, 4).unbind(-2)
     low, tiny = _digits(rem, 4).unbind(-2)

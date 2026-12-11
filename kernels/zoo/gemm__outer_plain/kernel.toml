@@ -57,21 +57,24 @@ default = 16
 
 [derived]
 chunks = "ceil(k / 128)"
-tiles = "ceil(n / 128)"
-rows = "out0_d0 * out0_d2 * out0_d3"
+tiles = "ceil(4 * n / 128)"
+rows = "out0_d0 * out0_d2"
 last = "(k - 1) % 128 + 1"
-width_last = "128"
-tail = "ds((n - 1) % 128 + 1)"
-full = "ds(128)"
+width_last = "ceil(out0_d3 / 4)"
+tail = "halves(ds((4 * n - 1) % 128 + 1), ds(((out0_d3 % 4) * n - 1) % 128 + 1))"
+full = "halves(ds(128), ds(0))"
+skip = "4 * k * ((4 - out0_d3 % 4) % 4)"
+partial_base = "tiles * 4 * (4 * k + 1)"
+partial_remaining = "tiles - ceil((out0_d3 % 4) * n / 128) + 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * 4 * (k + 1)", 128]
+shape = ["2 * tiles * 4 * (4 * k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["rows * tiles", 128]
+shape = ["rows * ceil(out0_d3 / 4) * tiles", 128]
 
 [abi]
 in0 = "CR2"
@@ -86,5 +89,8 @@ last = "CR10"
 width_last = "CR11"
 full = "CR12"
 tail = "CR13"
+skip = "CR14"
+partial_base = "CR15"
+partial_remaining = "LR15"
 
 [cases.default]
