@@ -92,27 +92,27 @@ max = 1056
 default = 16
 
 [derived]
-ob = "ceil(cout / 128)"
-channels = "halves(cin, 2 * cin)"
-pitch = "ceil(4 * in0_d2 / 128)"
-plane = "ceil(in0_d3 / 4) * pitch"
-origin = "(-padding // 4) * pitch + (((-padding) % 4) * in0_d2 - padding) // 128"
-limits = "(out0_d3 * stride - padding) % 65536 + 65536 * (out0_d2 * stride - padding)"
-input_hw = "in0_d3 + 65536 * in0_d2"
-tap = "2 * cin"
-skip_column = "kh * tap"
-weights_end = "ob * (2 + kh * kw * tap)"
-tail = "ds(1 + (cout - 1) % 128)"
-full = "halves(ds(128), 128)"
+chunks = "ceil(cin / 128)"
+packed = "min(1, max(0, 5 - cin))"
+pack = "1 + 7 * packed"
+pitch = "ceil(in0_d3 / pack) * chunks"
+origin = "-padding * pitch - ceil(padding / pack) * chunks"
+row_step = "stride * pitch"
+limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+input_hw = "in0_d2 + 65536 * in0_d3"
+coeff_step = "2 + 2 * kh * kw * chunks"
+full = "halves(ds(128), ds(1 + (out0_d3 - 1) % 128))"
+lane_limit = "halves(128, (1 - packed) * stride * chunks + packed * ds(1))"
+output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * plane", 128]
+shape = ["in0_d0 * in0_d2 * pitch", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + ob * (2 + 2 * kh * kw * cin)", 128]
+shape = ["cout * coeff_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
+shape = ["output_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -120,15 +120,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-origin = "CR7"
-plane = "CR10"
+pitch = "CR7"
+coeff_step = "CR10"
+origin = "CR15"
 input_hw = "CR9"
 limits = "CR11"
-skip_column = "CR12"
-channels = "CR13"
-weights_end = "CR8"
-tail = "CR14"
-full = "CR15"
+full = "CR12"
+output_rows = "CR13"
+row_step = "CR8"
+lane_limit = "CR14"
 
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
