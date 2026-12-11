@@ -54,6 +54,8 @@ tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
 half = "32256 + 65536 * ds(1)"
 outtail = "ds((out0_d1 - 1) % 128 + 1) + 65536 * ds(64)"
+inv_channels = "constant(0, 127 - min(1, channels//2) - min(1, channels//4) - min(1, channels//8) - min(1, channels//16) - min(1, channels//32) - min(1, channels//64) - min(1, channels//128) - min(1, channels//256) - min(1, channels//512) - min(1, channels//1024) - min(1, channels//2048) - min(1, channels//4096), 2, 1)"
+residual_formats = "halves(qf_gamma, qf(1, 4, 8))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
@@ -61,14 +63,12 @@ shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 shape = ["3 * K", 128]
 [inputs.beta]
 shape = ["3 * K", 128]
-[inputs.crow]
-shape = [3, 128]
 [inputs.epsilon]
-shape = [3, 128]
+shape = [6, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * K + 5 * M", 128]
+shape = ["33 + 2 * K + 5 * M", 128]
 [outputs.out0]
 shape = ["out0_d0 * ((out0_d2 + max(1, 64 // out0_d1) - 1) // max(1, 64 // out0_d1)) * ((out0_d1 * max(1, 64 // out0_d1) + 127) // 128)", 128]
 
@@ -78,14 +78,14 @@ gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+inv_channels = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
 M = "CR11"
 epsilon = "CR12"
 outtail = "CR13"
 tail = "CR14"
-qf_gamma = "CR15"
+residual_formats = "CR15"
 half = "CR10"
 step = "LR13"
 lut_rsqrt = "LR6"
