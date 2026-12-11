@@ -24,7 +24,8 @@ more_{{ id }}:
     SET LR1 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
     SET LR9 CR0 ; SET LR7 CR0 ;;
 channel:
-    SET LR0 LR12 ; SET LR11 CR0 ;;
+    SET LR0 LR12 ; SET LR11 CR0 ; SET LR1 CR0 ;;
+    {% for i in range((out0_d3 + 127) // 128) %}ADD LR1 LR1 LR13 ;;{% endfor %}
 batch:
     SET LR0 LR12 ; SET LR3 CR0 ; SET LR14 CR0 ;;
     {% if padding %}DEC LR3 {{ padding }} ;;{% endif %}
@@ -37,24 +38,30 @@ row:
     {% endif %}
     {% for b in range((out0_d3 + 127) // 128) %}
     SET LR4 CR0 ;;
+    {% if k == 2 and padding == 0 %}
+    SET LR6 LR5 ; SET LR10 CR0 ;; INC LR10 {{ [128, out0_d3 - b * 128] | min - 1 }} ;;
+    {% endif %}
 pixel_{{ b }}:
     {% if k == 2 and padding == 0 %}
-    SET LR6 LR5 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
     MULT.EE LR9 CR1 0 LR7 {{ cr.one }}.L {{ q }} ; AGG.MAX.FIRST LR4 {{ cr.one }}.L ; INC LR6 {{ chunks }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.EE LR9 CR1 0 LR7 {{ cr.one }}.L {{ q }} ; AGG.MAX LR4 {{ cr.one }}.L ; ADD LR6 LR5 {{ cr.row_step }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
     MULT.EE LR9 CR1 0 LR7 {{ cr.one }}.L {{ q }} ; AGG.MAX LR4 {{ cr.one }}.L ; INC LR6 {{ chunks }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR9 CR1 0 LR7 {{ cr.one }}.L {{ q }} ; AGG.MAX LR4 {{ cr.one }}.L ;;
+    MULT.EE LR9 CR1 0 LR7 {{ cr.one }}.L {{ q }} ; AGG.MAX LR4 {{ cr.one }}.L ; ADD LR6 LR5 {{ cr.x_step }} ; ADD LR5 LR5 {{ cr.x_step }} ;;
+    INC LR4 1 ; BLT.S LR4 LR10 pixel_{{ b }} ;;
     {% else %}
     {% if padding %}SET LR8 CR0 ;;{% endif %}
     {% for ky in range(k) %}{% for kx in range(k) %}{{ tap(ky, kx, b ~ '_' ~ ky ~ '_' ~ kx) }}{% endfor %}{% endfor %}
     {% endif %}
+    {% if not (k == 2 and padding == 0) %}
     ADD LR5 LR5 {{ cr.x_step }} ; INC LR2 {{ stride }} ; INC LR4 1 ;;
     SET LR10 CR0 ;; INC LR10 {{ [128, out0_d3 - b * 128] | min }} ;; BLT.S LR4 LR10 pixel_{{ b }} ;;
+    {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full if out0_d3 - b * 128 >= 128 else cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
     {% endfor %}
-    ADD LR0 LR0 {{ cr.y_step }} ; INC LR3 {{ stride }} ; INC LR14 1 ; BLT.S LR14 {{ cr.last_y }} row ;;
-    ADD LR12 LR12 {{ cr.batch_step }} ; INC LR11 1 ; BLT.S LR11 {{ cr.last_batch }} batch ;;
+    ADD LR1 LR1 {{ cr.out_row_skip }} ;; ADD LR0 LR0 {{ cr.y_step }} ; INC LR3 {{ stride }} ; INC LR14 1 ; BLT.S LR14 {{ cr.last_y }} row ;;
+    ADD LR12 LR12 {{ cr.batch_step }} ; INC LR11 1 ; SET LR10 CR0 ;; INC LR10 {{ in0_d0 }} ;; BLT.S LR11 LR10 batch ;;
     {% for i in range(in0_d0) %}SUB LR12 LR12 {{ cr.batch_step }} ;;{% endfor %}
     INC LR9 1 ; INC LR13 1 ;;
     {% if in0_d1 > 128 %}
