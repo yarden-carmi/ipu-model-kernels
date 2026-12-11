@@ -1,0 +1,115 @@
+[kernel]
+op = "unary_table"
+formats = ["e1", "e2"]
+
+[params.act_out0]
+type = "str"
+choices = ["log", "exp", "sqrt", "gelu"]
+default = "gelu"
+
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[cases.default]
+
+[derived]
+full = "ds(128)"
+tail = "ds(1 + (out0_d2 - 1) % 128)"
+chunks = "ceil(out0_d2 / 128)"
+rows = "out0_d0 * out0_d1"
+all_groups_end = "out0_d0 * out0_d1 - 1"
+blocks_end = "ceil(out0_d2 / 128) - 2"
+gate_scale = "constant(0, 136, 1, 1)"
+scale_up = "constant(0, 129, 1, 1)"
+
+[inputs.in0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+range = [-2.0, 2.0]
+
+[inputs.lut]
+shape = [5, 128]
+range = [0, 0]
+
+[inputs.lut_rsqrt]
+shape = [5, 128]
+range = [0, 0]
+
+
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
+[inputs.log_floor]
+shape = [1, 128]
+range = [13.8629436, 13.8629436]
+
+[scratch.correction]
+shape = [2, 128]
+
+[inputs.neg]
+shape = [3, 128]
+range = [-3.9375, -3.9375]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+lut = { register = "CR4", offset = -1 }
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR8"
+tail = "CR9"
+chunks = "LR14"
+rows = "LR15"
+log_floor = "CR11"
+qf_log_floor = "CR12"
+correction = "CR13"
+gate_scale = "CR14"
+lut_rsqrt = { register = "CR7", offset = -1 }
+scale_up = "CR10"
+all_groups_end = "LR12"
+blocks_end = "LR11"
+neg = "CR15"
