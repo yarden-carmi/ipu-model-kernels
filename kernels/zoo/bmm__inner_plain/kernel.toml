@@ -24,6 +24,7 @@ brows = "ceil(in1_d2/2)*ceil(in1_d3*2/128)"
 limit128 = "halves(128, k % 128)"
 limit127 = "halves(127, 124)"
 full = "halves(ds(128), ds(min(n,128)))"
+last = "halves(m-1, b-1)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
@@ -37,7 +38,7 @@ in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 k = "CR5"
-m = "CR6"
+last = "CR6"
 b = "CR7"
 achunks = "CR8"
 brows = "CR9"

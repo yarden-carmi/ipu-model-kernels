@@ -3,10 +3,8 @@
 {% macro mac(rhs, first=false) -%}
     MULT.RC.VE {{ rhs }} LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR15 CR0 ; SET LR10 CR0 ;;
-    INC LR10 64 ;;
-batch:
+    SET LR0 CR0 ; DEC LR1 1 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR15 CR0 ; INC LR10 64 ;;
     SET LR4 CR0 ;;
 row:
     SET LR5 LR2 ; SET LR6 LR3 ; SET LR7 CR0 ;;
@@ -23,13 +21,7 @@ a_ready:
     SET LR8 CR0 ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR0 ;;
 b_ready:
     {{ mac('LR8') }} DEC LR9 1 ; BNE LR9 CR1 inner ;;
-store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; ADD LR2 LR2 {{ cr.achunks }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.m }} row ;;
-    ADD LR3 LR3 {{ cr.brows }} ; INC LR15 1 ;;
-    BLT.S LR15 {{ cr.b }} batch ;;
-    HALT ;;
+    B store ;;
 
 aligned:
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
@@ -44,5 +36,8 @@ aligned_odd:
     {{ mac('LR10') }} LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR0 ; INC LR6 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.limit127 }}.H aligned_even ;;
     {# The final pair consumes the prefetched row without loading past it. #}
     {{ mac('LR0') }} INC LR7 1 ;;
-    {{ mac('LR10') }} INC LR7 1 ; INC LR6 1 ; DEC LR9 128 ; BLT.S {{ cr.limit128 }}.L LR9 aligned_chunk ;;
-    B store ;;
+    {{ mac('LR10') }} INC LR7 1 ; INC LR6 1 ; DEC LR9 128 ; BNE LR9 {{ cr.limit128 }}.L aligned_chunk ;;
+store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADD LR2 LR2 {{ cr.achunks }} ; INC LR4 1 ; BLT.S LR4 {{ cr.last }}.L row ;;
+    ADD LR3 LR3 {{ cr.brows }} ; INC LR15 1 ; SET LR4 CR0 ; BLT.S LR15 {{ cr.last }}.H row ;;
+    HALT ;;
