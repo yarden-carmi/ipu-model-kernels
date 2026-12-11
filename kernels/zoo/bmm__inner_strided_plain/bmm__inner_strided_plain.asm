@@ -1,82 +1,45 @@
-{% macro mac(slot='LR0', first=false) -%}
-    MULT.RC.VE {{ slot }} LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{%- endmacro %}
-{% macro rhs(slot='LR0') -%}
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} {{ slot }} ;
-{%- endmacro %}
-{% macro store(half) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;
-{%- endmacro %}
-{% macro next_head(tag) %}
-    INC LR5 1 ; INC LR6 1 ; ADD LR3 LR3 {{ cr.head_rows }} ;;
-    ADD LR2 LR2 {{ cr.k }} ; SET LR11 CR0 ;
-    BEQ LR5 {{ cr.b }} done ;;
-    INC LR11 128 ;;
-    BLT.S LR2 LR11 {{ tag }}_normalized ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ;;
-{{ tag }}_normalized:
-    BLT.S LR6 {{ cr.out0_d1 }} {{ tag }} ;;
-    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
-    SET LR2 CR0 ; B {{ tag }} ;;
-{% endmacro %}
-
+{# Prepare each packed RHS vector as a row, then reduce the products. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; SET LR10 CR0 ;;
-    INC LR10 2 ;;
-    BNE {{ cr.tiles }} LR10 regular_head ;;
-    DEC LR4 1 ; B paired_head ;;
-
-{# The 32-aligned heads never straddle a query row. Reuse the query load
-   across all column tiles, streaming RHS rows one MAC ahead. #}
-regular_head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
-regular_row:
-    LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
-regular_tile:
-    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ;;
-    DEC LR9 1 ; DEC LR12 4 ; {{ rhs() }} ;;
-    {{ mac(first=true) }} {{ rhs() }} ADD LR9 LR9 {{ cr.tiles }} ;;
-regular_reduce:
-{% for i in range(2) %}
-    {{ mac() }} {{ rhs() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 {% if loop.last %}; DEC LR12 2 ; BGT.S LR12 CR1 regular_reduce {% endif %};;
-{% endfor %}
-    {{ mac() }} INC LR15 1 ; BLT.S LR10 {{ cr.tiles }} regular_more ;;
-    {{ store('H') }};
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
-    BLT.S LR8 {{ cr.m }} regular_row ;;
-    {{ next_head('regular_head') }}
-regular_more:
-    {{ store('L') }} INC LR4 1 ; INC LR10 1 ; B regular_tile ;;
-
-{# For two column tiles, pin the first RHS row of each tile in its own
-   cyclic slot. Overlap stores and the next query load with boundary MACs. #}
-paired_head:
-    SET LR11 CR0 ; SET LR10 CR0 ; SET LR8 CR0 ;;
-    INC LR11 128 ; INC LR10 128 ; SET LR7 LR1 ;;
-    INC LR10 128 ;;
-    SET LR9 LR3 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    {{ rhs('LR11') }} ADD LR7 LR7 {{ cr.arows }} ;;
-    {{ rhs('LR10') }} INC LR9 1 ; ADD LR12 LR2 {{ cr.k }} ;;
-    DEC LR12 4 ; SET LR9 LR3 ;;
-
-{% macro middle(tag, extra) %}
-paired_loop_{{ tag }}:
-    {{ mac() }} {{ rhs() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; BLT.S LR15 LR12 paired_loop_{{ tag }} ;;
-    {{ mac() }} {{ rhs() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; {{ extra }} ;;
-{% endmacro %}
-
-paired_first:
-    {{ mac('LR11', true) }} {{ rhs() }} INC LR9 2 ; SET LR15 LR2 ;;
-    {{ middle('a', 'INC LR8 1') }}
-    {{ mac() }} {{ store('L') }} SET LR9 LR3 ; INC LR15 1 ; INC LR4 1 ;;
-    {{ mac('LR10', true) }} {{ rhs() }} INC LR9 3 ; SET LR15 LR2 ;;
-    {{ middle('b', 'BEQ LR8 ' ~ cr.m ~ ' paired_last') }}
-    {{ mac() }} LD.MULT R0 LR7 {{ cr.in0 }} ; {{ store('H') }} SET LR9 LR3 ; INC LR15 1 ; INC LR4 1 ;;
-    {{ mac('LR11', true) }} {{ rhs() }} INC LR9 2 ; SET LR15 LR2 ; ADD LR7 LR7 {{ cr.arows }} ; B paired_loop_a ;;
-paired_last:
-    {{ mac() }} {{ store('H') }} INC LR15 1 ; INC LR4 1 ;;
-    {{ next_head('paired_head') }}
-
-done:
+    SET LR3 {{ cr.heads }} ;;
+head:
+    SET LR11 CR0 ; SET LR12 {{ cr.cols }} ; SET LR13 LR1 ;;
+    SET LR14 CR0 ; SET LR15 CR0 ; SET LR10 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR8 8 ; INC LR9 9 ;;
+stage:
+    LD.MULT.CYCLIC LR13 {{ cr.in1 }} LR10 ;;
+    MULT.RC.VE LR14 CR1 0 LR10 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR11 ;;
+    INC LR11 1 ; DEC LR12 1 ; INC LR15 1 ;;
+    BEQ LR12 CR0 staged ;;
+    ADD LR14 LR14 {{ cr.lanestep }} ; BLT.S LR15 LR9 next_lane ;;
+    ADD LR1 LR1 LR8 ; SET LR14 CR0 ;;
+    SET LR13 LR1 ;;
+    SET LR15 CR0 ; B stage ;;
+next_lane:
+    BLT.S LR14 {{ cr.full }} stage ;;
+    SET LR14 CR0 ; INC LR13 1 ; B stage ;;
+staged:
+    SET LR4 {{ cr.groups }} ; SET LR15 CR0 ;;
+    DEC LR15 1 ;;
+    ADD LR15 LR15 {{ cr.cols }} ;;
+    ADD LR15 LR15 {{ cr.cols }} ;;
+    ADD LR15 LR15 {{ cr.cols }} ;;
+    ADD LR15 LR15 {{ cr.cols }} ;;
+group:
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 LR0 ;;
+    DEC LR5 1 ;;
+query:
+    SET LR8 CR0 ; SET LR9 {{ cr.cols }} ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR10 ;;
+column:
+    LD.MULT R0 LR8 {{ cr.tmp }} ;;
+    MULT.RC.VV LR6 R0 0 LR10 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.dotds }}.L ; INC LR5 1 ; INC LR8 1 ; DEC LR9 1 ; BGT.S LR9 CR1 column ;;
+    ADD LR6 LR6 {{ cr.lanestep }} ;;
+    BLT.S LR6 {{ cr.full }} query ;;
+    SET LR6 CR0 ; INC LR7 1 ;;
+    BLT.S LR5 LR15 query ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.storeds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; SET LR0 LR7 ; DEC LR4 1 ; BGT.S LR4 CR1 group ;;
+    ADD LR1 LR1 {{ cr.headstep }} ; DEC LR3 1 ; BGT.S LR3 CR1 head ;;
     HALT ;;
