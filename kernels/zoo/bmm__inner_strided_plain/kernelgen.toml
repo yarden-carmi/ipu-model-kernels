@@ -1,4 +1,4 @@
-chain = ["bmm", "binary", "binary", "row_softmax"]
+chain = ["bmm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -18,5 +18,10 @@ kind = "heads"
 lanes = 3
 rows = [0, 1, 2]
 
-[format.bias]
+[format.in0]
 format = "e2"
+scale = 4
+
+[format.in1]
+format = "e2"
+scale = 4
