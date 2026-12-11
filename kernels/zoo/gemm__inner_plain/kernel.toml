@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm__binary_add_none__row_norm_layernorm"
-formats = ["e3"]
+formats = ["e2"]
 [params.s0_bias]
 type = "bool"
 default = true

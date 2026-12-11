@@ -57,10 +57,9 @@ begin_dot:
  DEC LR6 1 ;;
  {{ at('LR7',s0_k // 128) }}
  {% macro dot(count,tag) %}
- LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ; SET LR8 CR0 ;;
+ LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR6 1 ; SET LR8 CR0 {% if count > 1 %}; SET LR9 CR0{% endif %} ;;
  {% if count > 1 %}
- DEC LR8 1 ; SET LR9 CR0 ;;
- {% if count == 2 %}DEC LR9 1 ;;{% elif count > 3 %}INC LR9 {{ count-3 }} ;;{% endif %}
+ DEC LR8 1 {% if count == 2 %}; DEC LR9 1{% elif count > 3 %}; INC LR9 {{ count-3 }}{% endif %} ;;
  {{ tag }}:
  MULT.RC.VE LR0 LR8 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 {{ T }} ; INC LR8 1 ; BLT.S LR8 LR9 {{ tag }} ;;
  INC LR8 1 ;;
