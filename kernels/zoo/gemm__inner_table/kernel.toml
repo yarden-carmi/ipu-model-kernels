@@ -1,96 +1,57 @@
 [kernel]
-op = "gemm_table"
-formats = ["e2", "e3"]
-[params.act_out0]
-type = "str"
-choices = ["gelu", "hardsigmoid", "hardswish", "silu"]
-default = "gelu"
-[params.bias]
-type = "bool"
-default = true
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 32
-[params.m]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.n]
-type = "int"
-min = 1
-max = 4096
-default = 120
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 4096
-default = 1
-[params.in0_d2]
-type = "int"
-min = 1
-max = 65535
-default = 32
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 4096
-default = 1
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65535
-default = 120
+op = "gemm_table__row_norm_layernorm"
+formats = ["e2"]
+
+[params]
+act_s0 = {type = "str", default = "gelu_tanh"}
+s0_bias = {type = "bool", default = true}
+s0_k = {type = "int", min = 1, default = 768}
+s0_m = {type = "int", min = 1, default = 256}
+s0_n = {type = "int", min = 1, max = 128, default = 128}
+s1_channels = {type = "int", min = 1, max = 128, default = 128}
+s1_eps = {type = "float", min = 0.0, default = 1e-12}
+s1_kind = {type = "str", default = "layernorm"}
+s1_rows = {type = "int", min = 1, default = 256}
+in0_d0 = {type = "int", min = 1, default = 1}
+in0_d1 = {type = "int", min = 1, default = 256}
+in0_d2 = {type = "int", min = 1, default = 768}
+out0_d0 = {type = "int", min = 1, default = 1}
+out0_d1 = {type = "int", min = 1, default = 256}
+out0_d2 = {type = "int", min = 1, default = 128}
+
 [derived]
-tiles = "ceil(n / 128)"
-lanes = "halves((k - 1) % 128 + 1, 128)"
-weight_rows = "tiles * k + 1"
-tap_count = "ceil(in0_d2 / 128)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-full = "halves(ds(128), qf(1, 3, 8, 0))"
+chunks = "ceil(in0_d2 / 128)"
+ds_pair = "halves(ds(s1_channels), ds(1))"
+lane_bounds = "halves((s0_k - 1) % 128 + 1, 128)"
+weight_rows = "2 * s0_k + 1"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * tap_count", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * chunks", 128]
 [inputs.w]
 shape = ["weight_rows", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["tiles * 3", 128]
-range = [-1, 1]
+[inputs.constants]
+shape = [10, 128]
 [inputs.lut]
 shape = [5, 128]
-range = [0, 0]
-[inputs.neg]
-shape = [1, 128]
-range = [-3, 3]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = [4, 128]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0 * out0_d1", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
-out0 = "CR4"
-b = "CR5"
-lut = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-tap_count = "CR14"
-lanes = "CR10"
-tail = "CR12"
-full = "CR13"
-tiles = "CR15"
-m = "CR11"
-neg = "CR9"
+constants = "CR4"
+lut = "CR5"
+lut_rsqrt = "CR6"
+tmp = "CR7"
+out0 = "CR8"
+qf_in0 = "CR9"
+qf_out0 = "CR10"
+ds_pair = "CR11"
+lane_bounds = "CR12"
+s0_m = "CR13"
+
 [cases.default]
