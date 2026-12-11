@@ -1,7 +1,6 @@
 [kernel]
 op = "bmm__binary_mul_scalar"
 formats = ["e2"]
-
 [params]
 s0_b = {type="int", min=1, max=2147483647, default=6}
 s0_k = {type="int", min=1, max=2147483647, default=64}
@@ -22,7 +21,6 @@ out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=6}
 out0_d2 = {type="int", min=1, max=2147483647, default=59}
 out0_d3 = {type="int", min=1, max=4194176, default=1829}
-
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "arows*128"]
 range = [-1, 1]
@@ -34,7 +32,6 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [scratch.tmp]
 shape = [1, 128]
 [derived]
-k_tail16 = "s0_k%16"
 fast_k = "64"
 dsfull = "ds(128) + ds((s0_n-1)%128+1)*65536"
 arows = "ceil(in0_d2/128)"
