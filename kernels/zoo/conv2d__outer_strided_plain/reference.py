@@ -61,7 +61,12 @@ def fold(module, **params):
     raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
-    raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, -1, 128)
+    taps = padded.reshape(blocks, 128, ci, kh, kw)
+    if params['padding'] == 0 and params['w'] % 2 == 0 and params['stride'] % 2 == 0 and kw % 2 == 0:
+        taps = taps.reshape(blocks, 128, ci, kh, kw // 2, 2).permute(0, 3, 4, 2, 5, 1)
+    else:
+        taps = taps.permute(0, 3, 4, 2, 1)
+    raw[:, 1:] = taps.reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (raw / step).round().clamp(-63, 63) * step
