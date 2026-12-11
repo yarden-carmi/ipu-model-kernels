@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 120)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 32, 32], [196608, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -211,12 +211,12 @@ def fold(module, **params):
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)
-    bin_scale = stride
+    dense = (iw in (16, 32, 64) and ow == iw and params['out0_d2'] == params['in0_d2']
+             and kh == kw == 3 and pad == stride == 1 and not center_vector)
+    bin_scale = 2 if dense or (packed_input and stride == 2) else stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
     if iw <= 7:
         controls = [0, clamp, -1 / 64, 1 / (32 * 4096), 1 / 4096, 1 / (64 * 4096)]
-    elif packed_input and stride == 2:
-        controls = [0, clamp, -1 / 64, 1 / (32 * 32), 1 / 32, 0]
     else:
         controls = [0, clamp, (-7 / 256 if spatial else -31 / 1024) * bin_scale,
                     bin_scale / (128 if spatial else 512), 1 / (8 if spatial else 32), 0]

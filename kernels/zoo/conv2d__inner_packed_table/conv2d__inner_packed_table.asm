@@ -14,6 +14,7 @@
 {% set tap_rows = pd if ip > 1 else 3 * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
+{% set dense = not center_vector and in0_d3 in [16, 32, 64] and ow == in0_d3 and out0_d2 == in0_d2 and kh == kw == 3 and padding == stride == 1 %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if wide and ow <= 128 %}
     SET LR12 CR0 ; SET LR13 LR10 ;;
@@ -179,6 +180,7 @@ skip_{{tag}}:
 {% endmacro %}
 
 {% macro activate() %}
+    {% set ds = cr.full_ds ~ '.H' if dense else ds %}
     {% set oq = cr.qf_out0 ~ '.L' %}
     SET LR15 CR0 ; SET LR13 CR1 ; SET LR10 CR0 ;;
     INC LR15 128 ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
@@ -328,6 +330,54 @@ stencil_next_{{chunk}}_{{c}}:
     {% endfor %}
 {% endmacro %}
 
+{% macro dense_row() %}
+    {# Each cyclic window covers a packed destination row, including the
+       vertical tap's spill into the preceding or following source row. #}
+    SET LR11 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; SET LR6 CR0 ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR11 1 {% if not loop.last %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %}{% if loop.first %}; DEC LR6 1{% endif %} ;;
+    {% endfor %}
+    ADD LR8 LR3 LR7 ;;
+    ADD LR9 LR8 {{cr.groupstep}} ;;
+dense_ci:
+    SET LR14 CR0 ; SET LR10 LR8 ; SET LR15 LR5 ;;
+    INC LR14 128 ; DEC LR10 1 ; BEQ LR5 CR0 dense_top ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ; B dense_current ;;
+dense_top:
+    LD.MULT.CYCLIC LR0 {{cr.weights}} LR14 ;;
+dense_current:
+    INC LR14 128 ; LD.MULT.CYCLIC LR8 {{cr.in0}} LR14 ; INC LR15 {{pack}} ;;
+    INC LR14 128 ; INC LR10 2 ; BGE.S LR15 {{cr.tail_ds}}.H dense_bottom ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ; B dense_taps ;;
+dense_bottom:
+    LD.MULT.CYCLIC LR0 {{cr.weights}} LR14 ;;
+dense_taps:
+    SET LR12 CR0 ; SET LR14 CR1 ; SET LR15 CR1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    INC LR12 {{255 - ow}} ; INC LR15 1 ;;
+    {% for y in range(3) %}
+    {% for d in range(3) %}
+    {% for x in range(3) %}
+    MULT.RC.VE LR12 {{['LR0','LR14','LR15'][x]}} 0 {{['LR14','LR0','LR6'][x]}} {{ds}} {{q}} ; ACC.ADD
+    {% if x %}; INC LR12 1{% elif d %}; DEC LR12 2{% elif y %}; INC LR12 {{ow - 2}}{% endif %}
+    {% if x == 2 %}; INC LR11 1 {% if y < 2 or d < 2 %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    {% endfor %}
+    ADD LR8 LR8 {{cr.plane}} ;;
+    BLT.S LR8 LR9 dense_ci ;;
+    INC LR5 {{pack}} ; INC LR7 1 ;;
+    {{activate()}}
+    {% if out0_d2 % pack %}
+    BGE.S LR5 {{cr.limits}}.L dense_tail ;;
+    {{store(cr.full_ds ~ '.H')}}
+    B row ;;
+dense_tail:
+    {{store(cr.tail_ds ~ '.L')}}
+    {% else %}
+    {{store(cr.full_ds ~ '.H')}}
+    {% endif %}
+{% endmacro %}
+
 {% macro packed(tag,n,count,half,partial=false) %}
     SET LR13 LR2 ; SET LR6 CR0 ;;
     LD.MULT R0 LR13 {{cr.weights}} ;;
@@ -368,9 +418,11 @@ stored_{{tag}}:
     {% endif %}
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
-    {% if ip > 1 %}INC LR7 128 ;; INC LR7 128 ;;{% endif %}
+    {% if ip > 1 and not dense %}INC LR7 128 ;; INC LR7 128 ;;{% endif %}
 row:
-    {% if spatial %}
+    {% if dense %}
+    {{dense_row()}}
+    {% elif spatial %}
     {% if stencil %}
     {{stencil_half(0)}}
     {{stencil_half(1)}}
