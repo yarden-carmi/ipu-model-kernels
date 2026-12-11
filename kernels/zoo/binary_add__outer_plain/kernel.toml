@@ -40,6 +40,11 @@ type = "int"
 min = 1
 max = 65536
 default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -55,12 +60,17 @@ type = "int"
 min = 1
 max = 65536
 default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 
 [derived]
-chunks = "ceil(in0_d1 / 128)"
-rows = "in0_d0 * in0_d2 * chunks"
-input_rows = "in0_d0 * in0_d2 * chunks"
-output_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+input_rows = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
+output_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 plane = "in0_d2 * chunks"
 channel_stride = "in0_d0 * plane"
 last_n = "in0_d0 - 1"
@@ -69,14 +79,14 @@ last_h = "in0_d2 - 1"
 last_chunk = "chunks - 1"
 last_row = "input_rows - 1"
 penultimate_row = "input_rows - 2"
-last_tail = "ds(in0_d1 - 128 * (chunks - 1))"
+last_tail = "ds(in0_d3 - 128 * (chunks - 1))"
 packed_tail = "ds(min(128, in0_d2))"
 tile_tail = "ds((in0_d2 - 1) % 128 + 1)"
 tails = "halves(packed_tail, tile_tail)"
 one = "ds(1)"
-width = "in0_d1"
+width = "in0_d3"
 height = "in0_d2"
-channels = "in0_d0"
+channels = "in0_d0 * in0_d1"
 height_tiles = "ceil(in0_d2 / 128)"
 last_group = "in0_d0 * in0_d1 * ceil(in0_d2 / 4) - 1"
 
@@ -100,8 +110,8 @@ one = "CR8"
 width = "CR9"
 height = "CR10"
 channels = "CR11"
-plane = "CR12"
-chunks = "CR13"
-tails = "CR14"
+last_row = "CR12"
+penultimate_row = "CR13"
+packed_tail = "CR14"
 
 [cases.default]
