@@ -1,15 +1,17 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
-{% set pack = [1, 128 // ow] | max %}
+{% set pack = [7, [1, 128 // ow] | max] | min %}
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
-{% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
+{% set narrow = not vector and not wide and ow <= 16 and pitch == 1 %}
+{% set tap_rows = 3 * kw * pack if vector else (ow if narrow else 16) * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
+{% set dot_ds = cr.widths ~ '.H' if narrow else ds %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if wide and ow <= 128 %}
     SET LR12 CR0 ; SET LR13 LR10 ;;
@@ -46,7 +48,7 @@ loaded_{{tag}}:
     {% if 2 ** (bit + 1) <= pitch %}ADD LR13 LR13 LR13 ;;{% endif %}
     {% endfor %}
     {% if padding or (vector and pack > 1) %}{{load_chunk(tag ~ 'prev', -1, 0)}}{% endif %}
-    {% for j in range(pitch if wide else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
+    {% for j in range(pitch if wide or narrow else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
     SET LR12 CR0 ;; INC LR12 {{128 - padding}} ;;
     {% if vector %}
     {# Align the source with its destination half. The coefficients mask the other half. #}
@@ -66,7 +68,15 @@ first_half_{{tag}}:
     {% endfor %}
     {% else %}
 phase_block_{{tag}}:
-    {% if stride == 2 and ow <= 128 and ow % 16 == 0 %}
+    {% if narrow %}
+    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for phase in range(ow) %}
+    {% for d in range(3) %}
+    {% set more = not (phase == ow - 1 and d == 2) %}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ dot_ds, (' ; INC LR14 1' if d == 0 else '') ~ (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights if more else ''), dot_ds)}}
+    {% endfor %}
+    {% endfor %}
+    {% elif stride == 2 and ow <= 128 and ow % 16 == 0 %}
     {# A full block has no per-pixel tail check. Preload each digit in
        the preceding multiply word and check the limit once per block. #}
     SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
@@ -89,8 +99,8 @@ phase_{{tag}}:
     {% endif %}
 {% endmacro %}
 
-{% macro digit(reg, acc, other='') %}
-    MULT.RC.VV LR12 {{reg}} 0 LR0 {{ds}} {{q}} ; {{acc}}{{other}} ;;
+{% macro digit(reg, acc, other='', active=ds) %}
+    MULT.RC.VV LR12 {{reg}} 0 LR0 {{active}} {{q}} ; {{acc}}{{other}} ;;
 {% endmacro %}
 
 {% macro pixel_row(tag, n) %}
@@ -150,6 +160,7 @@ skip_{{tag}}:
 
 {% macro spatial_half(chunk) %}
     {# Keep the two adjacent XMEM rows at cyclic offsets 0 and 128. #}
+    {% if act_out0 != 'hardswish' %}SET LR14 CR0 ;; INC LR14 128 ;;{% endif %}
     SET LR8 LR3 ; SET LR11 LR2 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
     {% for d in range(3) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
@@ -201,11 +212,11 @@ sp_next_{{chunk}}_{{ci_unroll}}_{{ky_unroll}}:
     SET LR10 CR0 ;;
     INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 {% if chunk %}; SET LR12 CR0{% endif %} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
 {% endmacro %}
 
 {% macro spatial_join(first) %}
-    SET LR10 CR0 {% if first == 33 %}; INC LR12 2{% endif %} ;;
+    SET LR10 CR0 ;;
     INC LR10 {{first}} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR0 ; INC LR10 2 ; LD.MULT R0 LR10 {{cr.samples}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR12 ;;
@@ -245,7 +256,7 @@ stored_{{tag}}:
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
-    {% if spatial %}
+    {% if spatial and act_out0 == 'hardswish' %}
     SET LR14 CR0 ;; INC LR14 128 ;;
     {% endif %}
 group:
@@ -254,14 +265,15 @@ row:
     {% if spatial %}
     {{spatial_half(0)}}
     {{spatial_half(1)}}
+    SET LR12 CR1 ;;
+    INC LR12 1 ;;
     {{spatial_join(33)}}
     INC LR10 1 ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{q}} {{cr.samples}} LR10 ;;
     {{spatial_join(32)}}
     INC LR10 2 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ;;
     {% if act_out0 == 'hardswish' %}
-    {# Clamp the negative tail before the hardswish LUT; its endpoint
-       extrapolation would otherwise turn large negatives nonzero. #}
+    {# Clamp before the LUT to avoid extrapolating its negative endpoint. #}
     MULT.EE LR14 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{cr.full_ds}}.H {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; INC LR5 2 ;;
     {% else %}
     {{activate()}}

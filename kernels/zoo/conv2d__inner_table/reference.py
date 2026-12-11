@@ -144,7 +144,8 @@ def fold(module, **params):
     vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
     wide = stride == 2 and 64 < ow <= 128 and (params['in0_d3'] + 127) // 128 == 2 and kw <= 4
     spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
-    phases = kw if spatial else (128 // ow) * kw if vector else 16
+    narrow = ow <= 16 and params['in0_d3'] <= 128
+    phases = kw if spatial else (128 // ow) * kw if vector else ow if narrow else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
@@ -154,7 +155,7 @@ def fold(module, **params):
         for slot in range(128 // ow):
             taps[:, :, :, slot * kw:(slot + 1) * kw, slot * ow:(slot + 1) * ow] = w.numpy()[..., None]
     else:
-        for phase in range(16):
+        for phase in range(phases):
             taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
     def digit(row):
         peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
