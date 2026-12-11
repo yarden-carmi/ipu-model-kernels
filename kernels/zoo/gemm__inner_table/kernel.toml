@@ -38,6 +38,11 @@ type = "int"
 min = 1
 max = 65535
 default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -53,18 +58,23 @@ type = "int"
 min = 1
 max = 65535
 default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-tail = "halves(ds((n - 1) % 128 + 1), ds(1))"
-full = "halves(ds(128), ds((m - 1) % 128 + 1))"
-weight_end = "3 * k"
-output_end = "m * ceil(n / 128) - 1"
 tiles = "ceil(n / 128)"
-plane_size = "m * ceil(n / 128)"
-lane_count = "min(m, 128)"
-transpose_end = "n * ceil(m / 128)"
+chunk_count = "ceil(in0_d3 / 128)"
+pitch = "in0_d2 * ceil(in0_d3 / 128)"
+input_rows = "in0_d0 * in0_d1 * pitch"
+tail = "halves(ds(min(in0_d3, 128)), ds((in0_d3 - 1) % 128 + 1))"
+full = "halves(qf(1, 6, 8, 0), qf(1, 2, 8, 0))"
+samples = "8"
+batch_skip = "in0_d1 * pitch"
+weight_end = "3 * k"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * k * 3", 128]
@@ -79,11 +89,9 @@ range = [0, 0]
 shape = [24, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = [516, 128]
-[scratch.plane]
-shape = ["2 * m * ceil(n / 128)", 128]
+shape = [4097, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -92,16 +100,14 @@ b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
+batch_skip = "CR14"
 pitch = "CR10"
-tiles = "LR12"
+samples = "LR10"
+n = "LR13"
 tail = "CR12"
 full = "CR13"
 weight_end = "CR15"
-output_end = "LR14"
+input_rows = "LR14"
 neg = "CR9"
 tmp = "CR11"
-plane = "CR14"
-lane_count = "LR10"
-plane_size = "LR13"
-transpose_end = "LR15"
 [cases.default]
