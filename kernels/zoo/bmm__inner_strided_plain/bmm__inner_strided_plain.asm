@@ -1,58 +1,128 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ;;
+{% set full = cr.widths ~ '.L' %}
+{% set tail = cr.widths ~ '.H' %}
+{% set work = cr.work ~ '.L' %}
+{% set unsigned = cr.work ~ '.H' %}
+{% macro lut(base) %}
+    SET LR12 {{ base }} ;;
+    DEC LR12 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} CR0 LR12 ; INC LR12 1 ;;
+{% endfor %}
+{% endmacro %}
+{# Split an accumulator tile into a leading term and three residuals. #}
+{% macro spill(ds, ptr) %}
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} {{ ptr }} ;;
+{% for i in range(3) %}
+    LD.MULT R1 {{ ptr }} {{ cr.tmp }} ;;
+    MULT.VE LR13 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ; ADD {{ ptr }} {{ ptr }} {{ cr.steps }}.H ; ACTIVATE.QUANTIZE identity {{ ds }} {{ work }} {{ cr.tmp }} {{ ptr }} ;;
+{% endfor %}
+{% endmacro %}
+{% macro dot(ds, tag) %}
+    ADD LR9 LR8 LR3 ; SET LR10 LR2 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR13 LR2 {{ cr.steps }}.L ; DEC LR10 1 ;;
+    DEC LR13 3 ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.steps }}.H ; INC LR10 1 ;;
+{{ tag }}_feature:
+    MULT.RC.VE LR0 LR10 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.steps }}.H ; INC LR10 1 ; BLT.S LR10 LR13 {{ tag }}_feature ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; SET LR13 CR0 ; SET LR12 LR8 ;;
+    INC LR13 128 ;;
+    {{ spill(ds,'LR12') }}
+{% endmacro %}
+{% macro pass(tag, body) %}
+    SET LR8 CR0 ; SET LR11 {{ cr.steps }}.H ;;
+    DEC LR11 1 ;;
+    BEQ LR8 LR11 {{ tag }}_tail ;;
+{{ tag }}_tile:
+    {{ body(full, tag ~ '_full') }}
+    INC LR8 1 ;;
+    BLT.S LR8 LR11 {{ tag }}_tile ;;
+{{ tag }}_tail:
+    {{ body(tail, tag ~ '_last') }}
+{% endmacro %}
+{% macro maximum(ds,tag) %}
+    LD.MULT R0 LR8 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ work }} ; AGG.MAX LR0 {{ ds }} ;;
+{% endmacro %}
+{% macro reconstruct(ds,scale) %}
+    SET LR9 LR8 ; LD.MULT R1 LR8 {{ cr.tmp }} ;;
+    MULT.VE LR13 {{ scale }} 0 LR0 {{ ds }} {{ work }} ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.steps }}.H ; LD.MULT R1 LR9 {{ cr.tmp }} ;;
+    MULT.EE LR0 {{ scale }} 0 LR0 {{ ds }} {{ work }} ; ACC.ADD ;;
+{% for i in range(3) %}
+    MULT.VE LR13 {{ scale }} 0 LR0 {{ ds }} {{ work }} ; ACC.ADD {% if not loop.last %}; ADD LR9 LR9 {{ cr.steps }}.H ; LD.MULT R1 LR9 {{ cr.tmp }} {% else %}; ADD LR9 LR10 CR1 ; LD.MULT R1 LR9 {{ cr.tmp }} {% endif %};;
+{% endfor %}
+{% endmacro %}
+{% macro center(ds,tag) %}
+    {{ reconstruct(ds,'CR1') }}
+    MULT.EE LR13 {{ cr.floor }} 0 LR0 {{ ds }} {{ work }} ; ACC.MAX ; SET LR9 LR8 ;;
+    {{ spill(ds,'LR9') }}
+{% endmacro %}
+{% macro exponent(ds,tag) %}
+    {{ reconstruct(ds,cr.log2e) }}
+    MULT.EE LR13 CR1 0 LR0 {{ ds }} {{ work }} ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE exp2 {{ ds }} {{ unsigned }} {{ cr.tmp }} LR8 ;;
+{% endmacro %}
+{% macro sum(ds,tag) %}
+    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ unsigned }} ; AGG.SUM LR0 {{ ds }} ;;
+{% endmacro %}
+{% macro output(ds,tag) %}
+    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ unsigned }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ unsigned }} {{ cr.tmp }} LR8 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ unsigned }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 {{ cr.sizes }}.H ;;
 head:
-    SET LR7 LR1 ; SET LR8 CR0 ;;
+    SET LR6 {{ cr.sizes }}.L ;;
 row:
-    SET LR10 CR0 ;;
-tile:
-    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR12 {{ cr.s0_k }} ;;
-    SET LR15 LR2 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    SET LR12 CR0 ;;
-    INC LR12 64 ;;
-    BEQ {{ cr.s0_k }} LR12 fast_reduce_setup ;;
-    SET LR12 {{ cr.s0_k }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ;;
-loop:
-    BEQ LR12 CR0 reduce_done ; INC.MODP2 LR15 CR1 7 ;;
-    BNE LR15 CR0 loaded ;;
-    INC LR11 1 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-loaded:
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.tiles }} ; DEC LR12 1 ; B loop ;;
-fast_reduce_setup:
-    ADD LR12 LR2 LR12 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    DEC LR12 3 ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ;;
-fast_reduce:
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; BLT.S LR15 LR12 fast_reduce ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR15 1 ;;
-reduce_done:
-    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 {{ cr.scalar }} 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
-    BLT.S LR8 {{ cr.s0_m }} row ;;
-    INC LR5 1 ;;
-    BEQ LR5 {{ cr.s0_b }} done ;;
-    SUB LR3 LR9 LR10 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.s0_k }} ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    {{ pass('logits',dot) }}
+    BNE LR6 CR1 keep_rhs ;;
+    SET LR3 LR9 ;;
     INC LR3 1 ;;
-    SET LR11 CR0 ; INC LR11 128 ;;
-norm:
-    BLT.S LR2 LR11 norm_done ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ; B norm ;;
-norm_done:
-    BLT.S LR6 {{ cr.out0_d1 }} head ;;
-    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
-    SET LR2 CR0 ; B head ;;
-full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B tile ;;
-done:
+keep_rhs:
+    SET LR10 {{ cr.steps }}.H ; SET LR12 CR0 ;;
+    ADD LR10 LR10 LR10 ;;
+    ADD LR10 LR10 LR10 ;;
+    {{ lut('LR14') }}
+    SET LR9 LR10 ;;
+    INC LR9 1 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ work }} {{ cr.tmp }} LR9 ;;
+    SET LR12 CR0 ;;
+    INC LR12 18 ;;
+refine:
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full if s0_n > 128 else tail }} {{ work }} ; AGG.MAX.FIRST LR0 {{ full if s0_n > 128 else tail }} ;;
+    {{ pass('max',maximum) }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    MULT.EE LR0 {{ cr.shift_lo }} 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; BEQ LR12 CR0 final_shift ;;
+    MULT.EE LR0 {{ cr.shift_hi }} 0 LR0 {{ full }} {{ work }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    {{ pass('center',center) }}
+    DEC LR12 1 ;;
+    B refine ;;
+final_shift:
+    MULT.EE LR0 {{ cr.shift_hi }} 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    {{ lut('LR14') }}
+    {{ pass('exp',exponent) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ unsigned }} ; ACC.ADD.FIRST ;;
+    {{ pass('total',sum) }}
+    {{ lut('LR15') }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ work }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    SET LR9 LR10 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ unsigned }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    {{ pass('write',output) }}
+    INC.MODP2 LR2 {{ cr.steps }}.L 7 ; DEC LR6 1 ;;
+    BNE LR2 CR0 query_next ;;
+    INC LR7 1 ;;
+query_next:
+    BNE LR6 CR0 row ;;
+    DEC LR5 1 ;;
+    BNE LR5 CR0 head ;;
     HALT ;;
