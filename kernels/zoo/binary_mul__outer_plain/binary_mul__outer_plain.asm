@@ -9,8 +9,8 @@
     {% if advance %}; ADDBI LRD12 1{% endif %}
     {% if prefetch %}; ADD LR4 LR4 {{ cr.ic }} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %}
 {% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+{% macro store(ds, advance=false) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 {% if advance %}; ADD LR4 LR4 {{ cr.ic }}{% endif %} ;;
     INC LR3 1 ;;
 {% endmacro %}
 
@@ -58,8 +58,8 @@ finish_gather:
 singleton:
     {{ scatter() }} ;;
 gathered:
-    ADD LR4 LR4 {{ cr.ic }} ; BEQ LR7 {{ cr.oc }} tail_store ;;
-    {{ store(full) }}
+    BEQ LR7 {{ cr.oc }} tail_store ;;
+    {{ store(full, true) }}
     B tile ;;
 tail_store:
     {{ store(tail) }}
