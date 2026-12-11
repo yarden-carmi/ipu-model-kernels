@@ -56,17 +56,19 @@ default = 49
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(out0_d3 * 9 / 128)", 128]
 
 [derived]
 planes = "in0_d0 * in0_d1"
 pairs = "in0_d3 - 1"
-active = "ds(min(out0_d2, 128))"
+active = "ds(128)"
 half = "constant(0, 126, 1, 1)"
 height = "in0_d2"
-single = "ds(out0_d3)"
+single = "halves(ds((out0_d3 * 9 - 1) % 128 + 1), ds(0))"
 one = "ds(1)"
 width = "in0_d3"
+last_tail = "ds((out0_d3 * ((out0_d2 - 1) % 9 + 1) - 1) % 128 + 1)"
+last_padding = "ceil(out0_d3 * 9 / 128) - ceil(out0_d3 * ((out0_d2 - 1) % 9 + 1) / 128)"
 
 [abi]
 in0 = "CR2"
@@ -81,5 +83,7 @@ height = "CR10"
 single = "CR11"
 one = "CR12"
 width = "CR13"
+last_tail = "CR14"
+last_padding = "CR15"
 
 [cases.default]
