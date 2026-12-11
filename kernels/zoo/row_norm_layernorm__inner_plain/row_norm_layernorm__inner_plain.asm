@@ -359,6 +359,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
+   {% if false %}
    SET LR9 CR0 ; SET LR11 CR0 ;;
    {{number('LR12',out0_d1)}}
    {{number('LR13',out0_d0)}}
@@ -386,6 +387,55 @@ affine_tail:
    BLT.S LR6 LR13 output_batch ;;
    ADD LR11 LR11 LR14 ; DEC LR12 1 ;;
    BLT.S CR0 LR12 output_row ;;
+   HALT ;;
+   {% endif %}
+   {# Gather each packed output row from the three residual planes. #}
+   SET LR8 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+   {{number('LR14',stage)}}
+   {{number('LR11',k)}}
+   {{number('LR12',out0_d1)}}
+   {{number('LR13',out0_d1*k)}}
+   packed_batch:
+   SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 LR14 ;; SET LR9 CR0 ;;
+   {{number('LR10',(out0_d1*out0_d2+127)//128)}}
+   packed_word:
+   {% macro gather_piece(piece, count) %}
+   SET LR3 LR0 ; SET LR4 LR1 ; SET LR5 LR2 ;; SET LR6 CR0 ;; DEC LR6 1 ;;
+   {% for i in range(piece) %}ADD LR5 LR5 {{cr.M}} ;;{% endfor %}
+   {{number('LR7',count-1)}}
+   LD.MULT R0 LR5 {{cr.tmp}} ;;
+   gather_{{piece}}_{{count}}:
+   MULT.EE LR4 CR1 0 LR15 {{full}} {{q}} ; AGG.SUM{% if piece == 0 %}.FIRST{% endif %} LR6 {{cr.outtail}}.H ; INC LR6 1 ; INC LR3 1 ; ADD LR5 LR5 LR11 ;;
+   BLT.S LR3 LR12 gather_next_{{piece}}_{{count}} ;;
+   SET LR3 CR0 ; SUB LR5 LR5 LR13 ; INC LR4 1 ;;
+   {% if k > 1 %}
+   SET LR7 CR0 ;; INC LR7 128 ;;
+   BLT.S LR4 LR7 gather_reset_{{piece}}_{{count}} ;;
+   SET LR4 CR0 ; INC LR5 1 ;;
+   gather_reset_{{piece}}_{{count}}:
+   {{number('LR7',count-1)}}
+   {% endif %}
+   gather_next_{{piece}}_{{count}}:
+   LD.MULT R0 LR5 {{cr.tmp}} ; BLT.S LR6 LR7 gather_{{piece}}_{{count}} ;;
+   {% if piece == 2 %}
+   SET LR0 LR3 ; SET LR1 LR4 ; SET LR2 LR5 ;; SUB LR2 LR2 {{cr.M}} ;; SUB LR2 LR2 {{cr.M}} ;;
+   {% endif %}
+   {% endmacro %}
+   {% set rem = (out0_d1*out0_d2-1)%128+1 %}
+   {% if rem != 128 %}
+   SET LR7 LR10 ;; DEC LR7 1 ;; BEQ LR9 LR7 packed_tail ;;
+   {% endif %}
+   {% for p in range(3) %}{{gather_piece(p,128)}}{% endfor %}
+   ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ; INC LR9 1 ;; BLT.S LR9 LR10 packed_word ;;
+   {% if rem != 128 %}B packed_next_batch ;;
+   packed_tail:
+   {% for p in range(3) %}{{gather_piece(p,rem)}}{% endfor %}
+   ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
+   {% endif %}
+   packed_next_batch:
+   ADD LR14 LR14 LR13 ;;
+   {{number('LR7',stage+out0_d0*out0_d1*k)}}
+   BLT.S LR14 LR7 packed_batch ;;
    HALT ;;
    {% if false %}
    SET LR8 CR0 ;;
