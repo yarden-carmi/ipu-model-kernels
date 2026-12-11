@@ -49,18 +49,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1829, 384])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Pack bias and weights in output-channel tiles."""
     k, n = int(params["k"]), int(params["n"])
-    raw = module.weight.detach()
+    raw = (module.op0_weight if hasattr(module, "op0_weight") else module.weight).detach()
     weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    bias = (module.op0_bias if hasattr(module, "op0_bias") else module.bias).detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n)
+        weight = weight * scale[:, None]
+        bias = bias * scale
     data = torch.cat((bias[:, None], weight), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).double()
+    parts = []
+    for _ in range(1):
+        _, e = torch.frexp(rows.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(e, dtype=rows.dtype), e - 5)
+        hi = (rows / step).round() * step
+        parts.append(hi)
+        rows = rows - hi
+    parts.append(rows)
+    return {"w": torch.stack(parts, dim=1).reshape(-1, 128).contiguous()}

@@ -1,6 +1,8 @@
-{% macro step(ptr, lane, loop=false) %}
+{% macro step(ptr, lane, branch=false) %}
     LD.MULT R0 {{ ptr }} {{ cr.in0 }} ;;
-    MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD {{ ptr }} {{ ptr }} {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% if loop %} ; DEC LR10 1 ; BNE LR10 CR1 pair{% endif %} ;;
+    {% for digit in range(2) %}
+    MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% if branch and loop.last %} ; DEC LR10 1 ; BNE LR10 CR1 pair{% endif %}{% if loop.last %} ; ADD {{ ptr }} {{ ptr }} {{ cr.pitch }}{% endif %} ;;
+    {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
     SET LR15 {{ cr.batches }} ; DEC LR5 1 ;;
@@ -13,7 +15,9 @@ row:
 tile:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     SET LR2 LR8 ; SET LR3 LR13 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {% for digit in range(2) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {% endfor %}
 {% if k >= 2 %}
     SET LR10 {{ cr.pairs }} ;;
 pair:
