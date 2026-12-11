@@ -77,31 +77,35 @@ def fold(module, **params):
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     def split(x):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 5)
+        step = torch.ldexp(torch.ones_like(x), e - 6)
         h = (x / step).round() * step
         rem = x - h
         _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - 5)
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - 6)
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
-    # The high part is already rounded on the five-mantissa-bit grid.
-    # Keep it separate for the residual path, and use unsplit rows for e1.
-    if k <= 64 and n % 128 == 0:
-        rows = w
-    else:
-        rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
-    # Center two samples over one bin of the symmetric range-exp-2 LUT.
-    guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
-    if params["act_out0"] == "silu":
-        guard[0] = -15.875
-    elif params["act_out0"] != "hardswish":
+    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
+    guard = torch.tensor([-3.96875, -1 / 64, 1 / 64, 1 / 2, 2**-28, 1 / 128, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    if params["act_out0"] != "hardswish":
         guard[0] = 3.0
-    start = (-3 if params['act_out0'] == 'hardsigmoid' else -1) / 128
-    controls = torch.tensor([start, 1 / 64, 1 / 2, 1 / 2])[:, None].expand(-1, 128)
+    controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'hardswish':
+        controls = controls.clone()
+        controls[0].fill_(-3.5)
+        controls[1].fill_(-127 / 8192)
+        controls[2].fill_(1 / 4096)
+        controls[3].fill_(1 / 128)
     if params['act_out0'] == 'silu':
-        controls[0] = -3 / 64
-        controls[1] = 1 / 32
-        controls[2] = 1 / 4
-    guard[6] = -1 / 128
-    guard[7] = -1 / 64
-    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, torch.ones(1, 128), torch.full((1, 128), -3.), torch.full((1, 128), 2 / 1024)))}
+        controls[1] = -1 / 16
+        controls[2] = 1 / 4096
+        controls[3] = 1 / 512
+        if params['out0_d3'] > 8:
+            controls[2] = 1 / 16384
+            controls[3] = 1 / 2048
+            controls[4] = 1 / 16
+    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    coarse = torch.tensor([-31 / 2048, 1 / 1024, 1 / 32])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'hardswish' and params['out0_d3'] >= 24:
+        coarse = torch.tensor([-7 / 512, 1 / 256, 1 / 8])[:, None].expand(-1, 128)
+    fine = torch.tensor([-63 / 4096, 1 / 2048, 1 / 64])[:, None].expand(-1, 128)
+    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine, coarse, fine))}
