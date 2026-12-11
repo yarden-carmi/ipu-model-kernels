@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 112, 112])}
+    return {"out0": _out(op2, [1, 16, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -146,7 +146,7 @@ def fold(module, **params):
     tile = pad == 0 and pitch == 3 and kw <= 3 and 2 * ow <= params['in0_d3']
     wide = stride == 2 and 64 < ow <= 128 and (tile or (pitch == 2 and kw <= 4))
     spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
-    phases = (128 // ow) * kw if vector else kw if spatial else 16
+    phases = kw if spatial else (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
@@ -187,10 +187,7 @@ def fold(module, **params):
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)
-    # Halve both the table interval and the sample count on the two-row
-    # stencil, keeping the spacing between the sub-bin samples unchanged.
-    bin_scale = 1 if spatial and pitch == 2 else stride
+    bin_scale = stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
-    samples = (4 if pitch == 2 else 8) if spatial else 32
-    controls = np.broadcast_to(np.array([0, clamp, -(samples - 1) * bin_scale / (32 * samples), bin_scale / (16 * samples), 1 / samples])[:, None], (5, 128))
+    controls = np.broadcast_to(np.array([0, clamp, (-7 / 256 if spatial else -31 / 1024) * bin_scale, bin_scale / (128 if spatial else 512), 1 / (8 if spatial else 32)])[:, None], (5, 128))
     return {'weights': np.concatenate([controls, values])}

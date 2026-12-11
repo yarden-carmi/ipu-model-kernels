@@ -134,9 +134,8 @@ skip_{{tag}}:
     ACTIVATE.QUANTIZE identity {{half}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 {% if spatial_row %}; INC LR5 2{% endif %} ;;
 {% endmacro %}
 
-{% macro activate() %}
+{% macro activate(spatial_loop=false) %}
     {% set oq = cr.qf_out0 ~ '.L' %}
-    {% set samples = (4 if pitch == 2 else 8) if spatial else 32 %}
     {% if pipe %}
     SET LR15 LR14 ; SET LR13 CR1 ; SET LR10 CR0 ;;
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
@@ -147,13 +146,17 @@ skip_{{tag}}:
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endif %}
-    {% for i in range(samples - 1) %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
+    {% for i in range(7 if spatial else 31) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
-    INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; SET LR10 CR0 ;;
-    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    {% for i in range(samples) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0{% endif %} ;;
+    SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    {% for i in range(8 if spatial else 32) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+    {%- if not loop.last %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
+    {%- if spatial_loop and loop.revindex == 2 %} ; INC LR5 2{% endif %}
+    {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1
+    {%- if spatial_loop %} ; BLT.S LR5 {{cr.limits}}.L row{% else %} ; INC LR5 2{% endif %}
+    {%- endif %} ;;
     {% endfor %}
 {% endmacro %}
 
@@ -176,7 +179,9 @@ skip_{{tag}}:
     {%- else %} ; LD.MULT R0 LR11 {{cr.weights}} ; ADD LR8 LR8 {{cr.plane}}
     {%- endif %}
     {%- elif d %} ; INC LR13 1 ; INC LR9 1{% endif %}
-    {%- if ci == 2 and y == 2 and x == 2 and d %} ; SET LR10 CR0{% endif %}
+     {%- if ci == 2 and y == 2 and x == 2 and d %} ; ACTIVATE.QUANTIZE identity {{cr.widths ~ '.H' if chunk else ds}} {{q}} {{cr.samples}} LR10{% endif %}
+     {%- if ci == 2 and y == 2 and x == 1 and not d %} ; SET LR10 CR0{% endif %}
+     {%- if ci == 2 and y == 2 and x == 2 and not d %} ; INC LR10 {{32 + 2 * chunk}}{% endif %}
     {%- if y < 2 and x == 2 %}
     {%- if chunk or d %} ; INC LR10 {{1 if chunk else 2}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR14' if chunk and d else 'LR0'}}{% endif %}
     {%- endif %}
@@ -261,8 +266,10 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
     {% endfor %}
     {# Split the preactivation before crossing the NX8 scratch boundary. #}
     {% set active = cr.widths ~ '.H' if chunk else ds %}
-    {% if not pipe %}SET LR10 CR0 ;;{% endif %}
+    {% if not pipe %}
+    SET LR10 CR0 ;;
     INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+    {% endif %}
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 {% if chunk %}; SET LR12 CR1{% endif %} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
 {% endmacro %}
@@ -310,8 +317,7 @@ stored_{{tag}}:
     {{spatial_join(32)}}
     INC LR10 2 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ;;
-    {{activate()}}
-    {{store(cr.full_ds ~ '.H', true)}}
+    {{activate(not top)}}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -344,7 +350,7 @@ chunk:
     {% else %}
     {{packed('all',ow,pack,cr.full_ds ~ '.H',out0_d2 % pack != 0)}}
     {% endif %}
-    BLT.S LR5 {{cr.limits}}.L row ;;
+    {% if not spatial %}BLT.S LR5 {{cr.limits}}.L row ;;{% endif %}
 channel_done:
     SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;
     {# The output channel counter is separate from the bias/clamp index. #}
