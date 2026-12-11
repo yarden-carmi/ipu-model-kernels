@@ -110,7 +110,7 @@ batch128_full:
 {% if rows % 16 %}
 {{ batch128(rows % 16,'tail') }}
 {% endif %}
-{% elif n in [256, 512] and in0_d2 % 4 == 0 %}
+{% elif n in [256, 512] %}
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     INC LR3 {{ 32 + 2 * chunks }} ;;
 batch256:
@@ -307,7 +307,8 @@ direct_exp:
 {% elif n % 128 == 0 %}
 {% if n == 256 or n == 512 %}
 {% for i in range(n // 128) %}
-    {% if not loop.first %}INC LR6 1 ; {% endif %}LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {% if not loop.first %}INC LR6 1 ;;{% endif %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
@@ -397,20 +398,6 @@ norm_tail:
 {% endif %}
     SET LR10 CR0 ; SET LR3 CR0 ; SET LR1 CR0 ;;
     INC LR10 {{ 32 + 2 * chunks }} ;;
-{% if n == 512 and out0_d2 == 1 %}
-    SET LR7 CR0 ;;
-    INC LR7 7 ;;
-output_row_fast:
-{% for i in range(4) %}
-    LD.MULT R0 LR10 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ saved }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR10 1 ;;
-    INC LR3 1 ;;
-{% endfor %}
-    INC LR1 1 ;;
-    BLT.S LR1 LR15 output_row_fast ;;
-    HALT ;;
-{% else %}
 output_row:
     SET LR14 {{ K }} ;;
 output_chunk:
@@ -435,7 +422,6 @@ output_tail:
     INC LR10 1 ; INC LR3 1 ; INC LR1 1 ;;
     BLT.S LR1 LR15 output_row ;;
     HALT ;;
-{% endif %}
 {% if false %}
     INC LR10 {{ 32 + 2 * chunks }} ; SET LR12 LR13 ; SET LR0 CR0 ;;
     DEC LR12 1 ;;
