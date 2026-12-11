@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__lse_columns_guard_v30"
+op = "fill_bitclear_lane__binary_add_col__blocked_column_lse"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -82,6 +82,10 @@ type = "int"
 min = 2
 max = 4096
 default = 513
+[params.s2_block]
+type = "int"
+min = 1
+default = 64
 [derived]
 stride = "ceil(in0_d1 / 128)"
 ko = "ceil(s2_columns / 128)"

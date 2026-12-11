@@ -137,11 +137,11 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     rows = params['in0_d1']
-    width = params['in0_d2']
-    chunks = (params['out0_d1'] + 127) // 128
+    columns = params['s2_columns']
+    chunks = (columns + 127) // 128
     blocks = (rows + 127) // 128
     coeff = torch.zeros(chunks + blocks + 74, 128, dtype=module.op2_const0.dtype)
-    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[:chunks].view(-1)[:columns] = module.op2_const0.flatten()
     coeff[chunks:chunks + blocks].view(-1)[:rows] = module.bin_score.flatten()
     start = chunks + blocks
     coeff[start] = 1

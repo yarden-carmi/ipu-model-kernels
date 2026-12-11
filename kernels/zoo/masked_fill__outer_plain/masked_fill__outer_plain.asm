@@ -105,6 +105,9 @@ bias:
 prepare_next:
     INC LR4 1 ; B prepare ;;
 max_start:
+    # Flatten the block reduction: exp(LSE(block) - M) is the sum of
+    # exp(x - M) in that block. The global max M lets us combine the
+    # original rows directly, with no rounded block intermediates.
     MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
     {{ reduce('max_loop','MAX') }}
     ADD LR6 LR5 LR7 ;;
