@@ -17,14 +17,14 @@ pack_row:
     DEC LR3 128 ; INC LR2 1 ; B pack_head ;;
 pack_done:
     SET LR1 CR0 ; SET LR3 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
-    INC LR15 125 ; DEC LR4 1 ;;
+    SET LR5 CR0 ; SET LR15 CR0 ; SET LR12 CR0 ;;
+    INC LR15 125 ;;
 head:
-    SET LR9 {{ cr.n }} ;;
+    SET LR9 {{ cr.n }} ; SET LR13 LR12 ;;
     DEC LR9 1 ;;
 column:
-    LD.MULT R0 LR2 {{ cr.packed }} ; SET LR7 LR1 ; SET LR6 {{ cr.m }} ;;
-    DEC LR6 128 ;;
+    LD.MULT R0 LR2 {{ cr.packed }} ; SET LR7 LR1 ; SET LR6 {{ cr.m }} ; SET LR4 LR13 ;;
+    DEC LR6 128 ; DEC LR4 1 ;;
 tile:
     SET LR10 CR0 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
     DEC LR10 1 ;;
@@ -36,10 +36,10 @@ query:
     {{ dot() }} LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; ADD LR7 LR7 {{ cr.rowstep }} ; BLT.S LR10 LR15 query ;;
     {{ dot() }} ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; ADD LR7 LR7 {{ cr.rowstep }} ;;
     DEC LR6 128 ; BNE LR6 CR0 tile ;;
-    INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR0 column ;;
+    INC LR2 1 ; DEC LR9 1 ; ADD LR13 LR13 {{ cr.outds }}.H ; BNE LR9 CR0 column ;;
     INC LR5 1 ;;
     BEQ LR5 {{ cr.b }} done ;;
-    ADD LR4 LR4 {{ cr.outds }}.H ; ADD LR3 LR3 {{ cr.k }} ;;
+    ADD LR12 LR12 {{ cr.dotds }}.H ; ADD LR3 LR3 {{ cr.k }} ;;
     BLT.S LR3 LR14 head ;;
     DEC LR3 128 ; INC LR1 1 ; B head ;;
 done:

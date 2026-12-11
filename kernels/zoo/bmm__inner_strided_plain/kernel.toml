@@ -17,12 +17,12 @@ out0_d3 = {type="int", min=1, max=4194176, default=256}
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3/2) * 2 * out0_d2 // 128", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2/128)", 128]
 [scratch.packed]
 shape = ["b*n", 128]
 [derived]
-outds = "halves(ds(128), (n%2)*(m//128))"
-dotds = "ds(min(k,128))"
+outds = "halves(ds(128), b*(m//128))"
+dotds = "halves(ds(min(k,128)), m//128)"
 rowstep = "ceil(in0_d2/128)"
 split = "min(1,max(0,(in0_d1//m)-1))"
 keybase = "split*n*rowstep + (1-split)*((in0_d2//3)//128 + 65536*((in0_d2//3)%128))"
