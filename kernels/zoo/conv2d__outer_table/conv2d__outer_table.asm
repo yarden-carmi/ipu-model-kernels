@@ -5,7 +5,7 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
 {% set stream = dw and kh == 3 and kw == 3 and stride == 1 and padding <= 1 and in0_d2 == out0_d2 + 2 - 2 * padding and in0_d3 == out0_d3 + 2 - 2 * padding %}
-{% set samples = 4 if stream else 8 if dw and in0_d3 > 7 else 16 if in0_d3 > 7 else 32 %}
+{% set samples = 2 if stream else 8 if dw and in0_d3 > 7 else 16 if in0_d3 > 7 else 32 %}
 {% set single_stream = stream and ob == 1 %}
 
 {% macro streamed_window() %}
@@ -73,11 +73,15 @@ chunk_{{tag}}:
     SET LR4 CR0 ; SET LR15 CR0 ;;
     SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
+    {% if stream %}
+    LD.MULT R1 LR0 {{cr.weights}} ; SET LR11 CR0{% if single_stream %} ; DEC LR1 1{% endif %} ;;
+    {% endif %}
     {% if single_stream %}
     # Keep the single block's weight base and the interior bounds live.
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{cr.idims}}.L ;;
     INC LR6 4 ; SET LR13 {{cr.idims}}.H ; DEC LR12 1 ;;
-    DEC LR13 1 ;;
+    DEC LR13 1 ; SET LR14 {{cr.odims}}.H ;;
+    DEC LR14 1 ;;
     {% endif %}
 row:
     SET LR3 CR0 ;;
@@ -143,20 +147,21 @@ next_ky:
 
     # Average sub-bin samples of the activation table, not the preactivations.
     {% if stream %}
-    # Unroll the four centered samples and pipeline the scratch rereads.
-    SET LR10 CR0 ; SET LR11 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
+    # Unroll the centered samples and pipeline the scratch rereads.
+    {% if padding %}SET LR11 CR0 ;;{% endif %}
+    MULT.VE LR1 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ; SET LR10 CR0 ;;
     {% for i in range(samples) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD
         ; ACTIVATE.QUANTIZE generic {{ds}} {{q}} {{cr.samples}} LR10
         {% if loop.first or loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %}
         {% if not loop.first %}; INC LR10 1{% endif %} ;;
     {% endfor %}
-    LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     {% for i in range(samples) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
         {% if not loop.last %}; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
-        {% elif single_stream %}; ACTIVATE.QUANTIZE identity {{cr.ds_pair}}.H {{oq}} {{cr.out0}} LR1{% endif %} ;;
+         {% elif single_stream %}; ACTIVATE.QUANTIZE identity {{cr.ds_pair}}.H {{oq}} {{cr.out0}} LR1
+             ; INC LR1 1 ; INC LR3 {{stride}} ; INC LR4 {{stride * ib}} ; BLT.S LR3 LR14 pixel{% endif %} ;;
     {% endfor %}
     {% else %}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
@@ -184,8 +189,8 @@ sum:
 tail:
     {% endif %}
     {% if not single_stream %}ACTIVATE.QUANTIZE identity {{cr.ds_pair}}.H {{oq}} {{cr.out0}} LR1 ;;{% endif %}
-    INC LR1 1 ; INC LR3 {{stride}} ; INC LR4 {{stride * ib}} ;;
-    BLT.S LR3 {{cr.odims}}.H pixel ;;
+    {% if not single_stream %}INC LR1 1 ; INC LR3 {{stride}} ; INC LR4 {{stride * ib}} ;;{% endif %}
+    {% if not single_stream %}BLT.S LR3 {{cr.odims}}.H pixel ;;{% endif %}
     INC LR2 {{stride}} ; ADD LR4 LR4 {{cr.rowsteps}}.H ;;
     BLT.S LR2 {{cr.odims}}.L row ;;
     HALT ;;

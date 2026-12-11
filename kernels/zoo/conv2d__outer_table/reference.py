@@ -240,6 +240,8 @@ def fold(module, **params):
               and params['padding'] <= 1 and all(
                   params[f'in0_d{d}'] == params[f'out0_d{d}'] + 2 - 2 * params['padding']
                   for d in (2, 3)))
-    samples = 4 if stream else (8 if cin == groups == cout else 16) if params['in0_d3'] > 7 else 32
-    controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
+    samples = 2 if stream else (8 if cin == groups == cout else 16) if params['in0_d3'] > 7 else 32
+    # Compensate for upward rounding in the two-sample LUT average.
+    center = -(samples - 1) / (32 * samples) - (1 / 128 if stream else 0)
+    controls = np.broadcast_to(np.array([clamp, center, 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
     return {'weights': np.concatenate((controls, values))}
