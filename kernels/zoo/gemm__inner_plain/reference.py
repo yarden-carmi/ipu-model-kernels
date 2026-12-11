@@ -49,35 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
+    r0 = aten.view.default(_v(ins[0], [1, 128, 3072], [393216, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 768], [768, 1], 0), [1, 128, 768])
     op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 2304])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 768], [98304, 768, 1], 0), _v(op0, [1, 128, 768], [98304, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 128, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each output channel's bias and K-lane weight rows."""
-    k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_lambda1.double().reshape(n) if hasattr(module, 'op1_lambda1') else torch.ones(n, dtype=torch.double)
-    raw = module.op0_weight if hasattr(module, 'op0_weight') else module.weight
-    if raw.shape == (k, n) and k != n and not hasattr(module, 'op0_weight'):
-        raw = raw.T
-    weight = raw.double().reshape(n, k) * scale[:, None]
-    braw = module.op0_bias if hasattr(module, 'op0_bias') else getattr(module, 'bias', None)
-    bias = braw.double().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = weight.new_zeros((n, 1, 128))
-    b[:, 0, 0] = bias
-    data = torch.cat((b, weight), dim=1).reshape(-1, 128)
-    def split(x):
-        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 6)
-        hi = (x / step).round() * step
-        rem = x - hi
-        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - 6)
-        mid = (rem / step2).round() * step2
-        return torch.stack((hi, mid, rem - mid), dim=1).reshape(-1, 128)
-    return {"w": split(data)}
+    """For each N stripe, store bias followed by one vector per K index."""
+    k, n = params["s0_k"], params["s0_n"]
+    weight = module.weight.detach().reshape(k, n)
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias.reshape(1, n), weight), dim=0)
+    padded = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": padded.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float()}
