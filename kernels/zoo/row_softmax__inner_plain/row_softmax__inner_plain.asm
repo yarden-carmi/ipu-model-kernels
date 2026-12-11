@@ -152,13 +152,13 @@ batch256_sum:
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
 {% for i in range(n // 128) %}
-    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    {% if not loop.first %}INC LR3 1 ; INC LR6 1 ; {% endif %}LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ full }} {{ saved }} {{ cr.tmp }} LR3 ;;
-    INC LR3 1 ; INC LR6 1 ;;
 {% endfor %}
+    INC LR3 1 ; INC LR6 1 ;;
     BLT.S LR6 LR5 batch256_sum ;;
     BLT.S LR1 {{ cr.M }} batch256 ;;
 {% else %}
@@ -397,6 +397,32 @@ norm_tail:
     BLT.S LR4 LR15 row ;;
 {% endif %}
     SET LR10 CR0 ; SET LR3 CR0 ; SET LR1 CR0 ;;
+    INC LR10 {{ 32 + 2 * chunks }} ;;
+output_row:
+    SET LR14 {{ K }} ;;
+output_chunk:
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ saved }} ; ACC.ADD.FIRST ; BEQ LR14 CR1 output_tail ;;
+{% if out0_d2 == 1 %}
+    SET LR7 CR0 ;;
+    INC LR7 7 ;;
+    LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    INC LR10 1 ; INC LR3 1 ; DEC LR14 1 ; B output_chunk ;;
+output_tail:
+{% if out0_d2 == 1 %}
+    SET LR7 CR0 ;;
+    INC LR7 7 ;;
+    LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ root }} ; ACC.SUB ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    INC LR10 1 ; INC LR3 1 ; INC LR1 1 ;;
+    BLT.S LR1 LR15 output_row ;;
+    HALT ;;
+{% if false %}
     INC LR10 {{ 32 + 2 * chunks }} ; SET LR12 LR13 ; SET LR0 CR0 ;;
     DEC LR12 1 ;;
 transpose_plane:
@@ -432,3 +458,4 @@ transpose_col_check:
     INC LR14 {{ out0_d0 * out0_d1 }} ;;
     BLT.S LR1 LR14 transpose_plane ;;
     HALT ;;
+{% endif %}
