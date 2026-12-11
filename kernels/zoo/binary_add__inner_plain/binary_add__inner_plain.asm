@@ -1,7 +1,12 @@
 {% macro gather(label, limit, mask, count) %}
     SET LR11 LR9 ; SET LR12 CR0 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
     DEC LR12 1 ;;
-{% if count > 1 %}
+{% if count > 1 and count <= 32 %}
+{% for i in range(count - 1) %}
+    MULT.EE LR8 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.in1 }} ; INC LR12 1 ;;
+    MULT.EE LR8 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR12 {{ cr.one }}.L ; ADD LR11 LR11 {{ cr.blocks }} ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
+{% endfor %}
+{% elif count > 1 %}
 {{ label }}:
     MULT.EE LR8 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.in1 }} ; INC LR12 1 ;;
     MULT.EE LR8 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR12 {{ cr.one }}.L ; ADD LR11 LR11 {{ cr.blocks }} ; LD.MULT R0 LR11 {{ cr.in0 }} ; BLT.S LR12 {{ limit }} {{ label }} ;;
