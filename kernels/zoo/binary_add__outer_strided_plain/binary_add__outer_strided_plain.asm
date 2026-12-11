@@ -1,16 +1,23 @@
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR5 CR0 ;;
-    SET LR10 CR0 ; SET LR12 CR0 ; DEC LR5 1 ;;
-batch:
-    SET LR11 LR10 ; SET LR9 CR0 ;;
-pixel:
-    SET LR1 LR11 ; SET LR6 CR0 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
-chunk:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; BEQ LR6 LR15 last_chunk ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR1 1 ; INC LR2 1 ; INC LR5 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    INC LR6 1 ; B chunk ;;
-last_chunk:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR2 1 ; INC LR5 1 ;;
-    ADD LR11 LR11 {{ cr.pixel_group }} ; INC LR9 1 ; BLT.S LR9 {{ cr.pixels }} pixel ;;
-    ADD LR10 LR10 {{ cr.src_stride }} ; INC LR12 1 ; BLT.S LR12 {{ cr.batches }} batch ;;
+{# The logical transpose preserves row order: each item has its own channel rows. #}
+{% macro add_row(mask, prefetch=false, limit=cr.penultimate, label='loop', advance=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ limit }} {{ label }}{% elif advance %}; INC LR1 1 ; BLT.S LR1 {{ limit }} {{ label }}{% endif %} ;;
+{% endmacro %}
+
+{% set full = cr.tail ~ '.L' %}
+{% if out0_d2 % 128 == 0 %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.more }} CR0 last ;;
+loop:
+    {{ add_row(full, true) }}
+last:
+    {{ add_row(full) }}
+{% else %}
+item:
+    LD.MULT R0 LR1 {{ cr.in0 }}{% if out0_d2 >= 128 %} ; ADD LR5 LR1 {{ cr.full_rows }}{% endif %} ;;
+    {% if out0_d2 >= 128 %}
+full_row:
+    {{ add_row(full, true, 'LR5', 'full_row') }}
+    {% endif %}
+    {{ add_row(cr.item_tail ~ '.L', false, cr.end_row, 'item', true) }}
+{% endif %}
     HALT ;;
