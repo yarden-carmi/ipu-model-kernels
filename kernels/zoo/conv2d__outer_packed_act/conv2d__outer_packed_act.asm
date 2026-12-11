@@ -2,6 +2,16 @@
 {% set full = cr.full ~ '.L' %}
 {% set pack = [1, 128 // in0_d2] | max %}
 {% set ob = (out0_d1 + 127) // 128 %}
+{# Valid unit-stride windows never leave the input. Track their packed
+   row and lane directly rather than dividing the x coordinate per tap. #}
+{% set rolling = pack > 1 and padding == 0 and stride == 1 %}
+
+{% macro advance_packed(tag, row, lane) %}
+    INC {{ lane }} {{ in0_d2 }} ;;
+    BLT.S {{ lane }} {{ cr.interior_end }}.H phase_{{ tag }} ;;
+    SET {{ lane }} CR0 ; INC {{ row }} 1 ;;
+phase_{{ tag }}:
+{% endmacro %}
 
 {# Stream one output-channel vector of weights per word. Each R0 load
    supplies all the vertical samples for one input channel and x tap. #}
@@ -72,7 +82,7 @@ next_y_{{tag}}_{{ky}}:
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
-{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+{% if rolling %}
     SET LR4 LR10 ; SET LR6 LR15 ;;
 {% endif %}
 {% if false %}
@@ -104,9 +114,7 @@ fast_ci_{{b}}:
     B store_{{b}} ;;
 {% endif %}
 x_tap_{{b}}:
-{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
-    BLT.S LR7 CR0 omit_x_{{b}} ;;
-    BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
+{% if rolling %}
 {% elif pack == 1 %}
     BLT.S LR7 CR0 omit_x_{{b}} ; SET LR6 CR0 ; {{ 'ADD LR4 LR7 LR7' if in0_d2 > 128 else 'SET LR4 LR7' }} ;;
     BGE.S LR7 {{ cr.bounds }}.H omit_x_{{b}} ;;
@@ -148,7 +156,7 @@ vertical_{{b}}:
     BNE LR10 CR0 edge_{{b}} ; ADD LR14 LR6 LR2 ; SET LR9 LR4 ; SET LR12 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 {% else %}
     BLT.S LR2 CR0 edge_{{b}} ;;
-    BGE.S LR2 {{ cr.interior_end }} edge_{{b}} ;;
+    BGE.S LR2 {{ cr.interior_end }}.L edge_{{b}} ;;
 {% endif %}
     {{ vertical(b ~ '_interior', 0, kh) }}
 {% if cin == 3 %}
@@ -175,12 +183,8 @@ bottom_{{b}}:
 omit_x_{{b}}:
     ADD LR5 LR5 {{ cr.channels }}.H ;;
 next_x_{{b}}:
-{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
-    BEQ LR6 CR0 even_tap_{{b}} ;;
-    SET LR6 CR0 ; INC LR4 1 ; B tap_advanced_{{b}} ;;
-even_tap_{{b}}:
-    INC LR6 {{ in0_d2 }} ;;
-tap_advanced_{{b}}:
+{% if rolling %}
+    {{ advance_packed('tap_' ~ b, 'LR4', 'LR6') }}
 {% endif %}
     INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{b}} ;;
 store_{{b}}:
@@ -193,12 +197,12 @@ store_{{b}}:
     DEC LR2 {{ padding }} ;;
 {% endif %}
 output_y:
-{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
+{% if rolling %}
     SET LR10 CR0 ; SET LR15 CR0 ;;
 {% endif %}
 {% if cin == 3 and kh == 7 and in0_d2 > 128 %}
     SET LR10 CR1 ; BLT.S LR2 CR0 y_edge ;;
-    BGE.S LR2 {{ cr.interior_end }} y_edge ;;
+    BGE.S LR2 {{ cr.interior_end }}.L y_edge ;;
     SET LR10 CR0 ;;
 y_edge:
 {% endif %}
@@ -211,12 +215,8 @@ output_x:
 {% for b in range(ob) %}
     {{ block(b) }}
 {% endfor %}
-{% if pack == 2 and padding == 0 and stride == 1 and in0_d2 <= 128 %}
-    BEQ LR15 CR0 even_output ;;
-    SET LR15 CR0 ; INC LR10 1 ; B output_advanced ;;
-even_output:
-    INC LR15 {{ in0_d2 }} ;;
-output_advanced:
+{% if rolling %}
+    {{ advance_packed('output', 'LR10', 'LR15') }}
 {% endif %}
     INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L output_x ;;
     INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H output_y ;;

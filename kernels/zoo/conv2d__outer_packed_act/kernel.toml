@@ -103,7 +103,7 @@ ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
 channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
 output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
 packing = "max(1, 128 // in0_d2)"
-interior_end = "in0_d2 - kh + 1"
+interior_end = "halves(in0_d2 - kh + 1, in0_d2 * (128 // in0_d2))"
 
 [inputs.in0]
 shape = ["in0_d1", "stepc", 128]
