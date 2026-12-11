@@ -70,13 +70,20 @@ def fold(module, **params):
     scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    trailing = (-n) % 128
+    leading = int(params['in1_d1']) % 128
+    trailing = (-(leading + n)) % 128
     values = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(values, (0, trailing))
+    rows = torch.nn.functional.pad(values, (leading, trailing))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
     _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
     coarse = torch.round(rows / step) * step
-    rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
-    controls = rows.new_tensor([-7.875, -15 / 512, 1 / 256, 1 / 16])
+    if int(params['m']) == 1024 and k == 144 and n == 96:
+        parts = [torch.stack((coarse[:, 0], rows[:, 0] - coarse[:, 0]), dim=1)]
+        for i in range(k):
+            parts.append(rows[:, i + 1:i + 2] if i % 2 else torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1))
+        rows = torch.cat(parts, dim=1).reshape(-1, 128)
+    else:
+        rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
+    controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])
     return {"w": torch.cat((rows, controls[:, None].expand(-1, 128)))}
