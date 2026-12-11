@@ -49,19 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 6, 32, 32], [6144, 1024, 32, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), _v(ins[1], [1, 48, 14, 14], [9408, 196, 14, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 6, 32, 32])}
+    return {"out0": _out(op0, [1, 48, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if params["broadcast"] == "scalar":
-        n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-        return {"operand": torch.zeros((n * c * ((h + 1) // 2) * ((2 * w + 127) // 128), 128))}
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, 0, 0, h % 2))
-    operand = operand.reshape(n, c, (h + 1) // 2, 2 * w)
-    operand = torch.nn.functional.pad(operand, (0, (-2 * w) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    return {}
