@@ -49,25 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 768])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    block = 64 if int(params['in0_d2']) % 2 and int(params['in0_d3']) == 64 else 128
-    rows = torch.nn.functional.pad(weight, (0, (-k) % block)).reshape(n, -1, block)
-    if block == 64:
-        rows = torch.nn.functional.pad(rows, (0, 64))
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    bits = 18
-    digits = torch.ldexp(rows.abs(), bits - exp).round().long().clamp(max=(1 << bits) - 1)
-    planes = [torch.ldexp(((digits >> shift) & 63) * rows.sign(), exp + shift - bits)
-              for shift in (12, 6, 0)]
-    packed = torch.stack(planes, dim=-2).reshape(n, -1, 128)
-    packed = torch.cat((bias[:, None, None].expand(-1, 1, 128), packed), dim=1)
-    return {"w": packed.reshape(-1, 128).float()}
+    k, n = int(params['s0_k']), int(params['s0_n'])
+    weight = module.op0_weight.detach().reshape(n, k)
+    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    def split(x, bits):
+        step = torch.exp2(torch.floor(torch.log2(x.abs().amax(dim=1, keepdim=True).clamp_min(1e-38))) - bits)
+        hi = torch.round(x / step) * step
+        return hi, x - hi
+
+    w = rows.reshape(-1, 128)
+    def parts(x):
+        hi, rem = split(x, 4)
+        mid, lo = split(rem, 4)
+        return torch.stack((hi, mid, lo), dim=1).reshape(-1, 128)
+
+    gamma, beta = (torch.nn.functional.pad(t.detach().reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
+                   for t in (module.op2_weight, module.op2_bias))
+    inv = parts(weight.new_full((1, 128), 1 / n))
+    eps = weight.new_full((1, 128), params['s2_eps'])
+    return {'w': torch.nn.functional.pad(w, (0, 0, 0, 1)),
+            'affine': torch.cat((inv, eps, parts(gamma), parts(beta), weight.new_full((1, 128), 0.5)))}
