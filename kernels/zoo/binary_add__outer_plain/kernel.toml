@@ -1,11 +1,15 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar", "none"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 0
+max = 1
+default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -19,85 +23,95 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 147456
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 16384
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 128
-default = 256
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d2]
+default = 16
+[params.in0_d3]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 128
-default = 256
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 16384
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-multiple_of = 128
-default = 256
-
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [derived]
-penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
-tail = "ds(128)"
-limit = "out0_d2"
-lane_limit = "125"
-minus_one = "-1"
-scalar = "ds(1)"
-
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)"
+penultimate = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128) - 2"
+full = "halves(ds(128), ds(((out0_d2 % 4) * out0_d3) % 128))"
+normal_tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
+odd_tail = "ds((out0_d1 - 1) % 128 + 1)"
+zero = "ds(0)"
+normal_count = "ceil(2 * out0_d1 / 128) - 1"
+odd_count = "ceil(out0_d1 / 128) - 1"
+zero_count = "ceil(2 * out0_d1 / 128) - ceil(out0_d1 / 128)"
+group_count = "out0_d0 * out0_d2 * ceil(out0_d3 / 2)"
+width_groups = "ceil(out0_d3 / 2)"
+one = "halves(ds(1), ds((4 * out0_d3) % 128))"
+three = "constant(32, 128, 1, 1)"
+blocks = "ceil(in0_d1 / 128)"
+last_lane = "127"
+channel_limit = "out0_d1"
+batch_last = "out0_d0 - 1"
+batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+group_last = "out0_d2 // 4 - 1"
+chunk_last = "(4 * out0_d3) // 128 - 1"
+tail_last = "(4 * out0_d3) % 128 - 2"
+pixel_last = "126"
+tail_ds = "ds((4 * out0_d3) % 128)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "128"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2"]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
-
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128)", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.unit]
+shape = [1, 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
-tail = "CR10"
-limit = "CR11"
-lane_limit = "CR12"
-minus_one = "CR13"
-scalar = "CR14"
-
+full = "CR15"
+one = "CR8"
+blocks = "CR9"
+last_lane = "CR10"
+channel_limit = "CR11"
+batch_last = "CR12"
+batch_step = "CR13"
+group_last = "LR12"
+pixel_last = "LR15"
+three = "CR3"
+lut_exp2 = "CR6"
+unit = "CR14"
 [cases.default]
