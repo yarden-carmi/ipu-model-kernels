@@ -93,7 +93,7 @@ max = 224
 default = 14
 
 [derived]
-weight_rows = "out0_d1 * (2 + 2 * (cin // groups))"
+weight_rows = "out0_d1 * (12 + 2 * (cin // groups))"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
 width = "in0_d3"
@@ -102,7 +102,7 @@ channels = "cin // groups - 1"
 weights_end = "weight_rows"
 out_group = "cout // groups"
 group_plane = "plane * (cin // groups)"
-weight_step = "2 + 2 * (cin // groups)"
+weight_step = "12 + 2 * (cin // groups)"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]

@@ -166,13 +166,25 @@ def fold(module, **params):
     cout, cin, kh, kw = weight.shape
     bias = getattr(module, 'bias', None)
     bias = bias.detach().double() if params['bias'] and bias is not None else weight.new_zeros(cout)
+    if (cin == 1 and params['groups'] == 1 and kh == kw == 3
+            and params['stride'] == 1 and params['padding'] == 0
+            and params['in0_d2'] <= 128 and params['out0_d2'] <= 128
+            and params['in0_d2'] == params['out0_d2'] + 2
+            and params['in0_d3'] == params['out0_d3'] + 2):
+        taps = weight[:, 0].transpose(1, 2).reshape(cout, 9)
+        values = torch.cat((bias[:, None], taps), dim=1)
+        rows = weight.new_zeros((cout, 14, 128))
+        rows[:, :10] = values[:, :, None]
+        return {'weights': rows.reshape(-1, 128)}
     raw = weight.new_zeros((cout, 1 + cin, 128))
     raw[:, 0, 0] = bias
     raw[:, 1:, :kh * kw] = weight.reshape(cout, cin, kh * kw)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 5)
     high = (raw / step).round().clamp(-31, 31) * step
-    return {'weights': torch.stack((high, raw - high), dim=2).reshape(-1, 128)}
+    rows = torch.stack((high, raw - high), dim=2).reshape(cout, -1, 128)
+    rows = torch.cat((rows, weight.new_zeros((cout, 10, 128))), dim=1)
+    return {'weights': rows.reshape(-1, 128)}
 
 def _prior_fold(module, **params):
     if hasattr(module, 'weight'):

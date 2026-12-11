@@ -12,18 +12,16 @@
 {% set lanes = cr.tail ~ '.L' %}
 {% macro tile_column(phase) %}
 tile_column_{{ phase }}:
-    LD.MULT R0 LR1 {{ cr.weights }} ; SET LR6 LR1 ; SET LR7 CR0 ; SET LR9 LR12 ;;
+    LD.MULT R0 LR1 {{ cr.weights }} ; SET LR6 LR1 ; SET LR7 CR0 ;;
     LD.MULT.CYCLIC LR5 {{ cr.in0 }} {{ slots[(phase + 2) % 4] }} ; INC LR5 1 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R1 LR6 {{ cr.weights }} ; INC LR6 1 ;;
-    MULT.EE LR12 CR1 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR6 {{ cr.weights }} ; INC LR6 1 ; SET LR8 {{ slots[phase] }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD.FIRST ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.weights }} ; SET LR8 {{ slots[phase] }} ;;
     {% for x in range(3) %}
     {% for y in range(3) %}
     MULT.RC.VE LR8 LR7 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD
-    {%- if y > 0 %} ; INC LR8 1 ; INC LR7 3 ; INC LR9 3
-    {%- elif x > 0 %} ; SET LR8 {{ slots[(phase + x) % 4] }} ; DEC LR7 5 ; DEC LR9 5
-    {%- else %} ; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.weights }}
-    {%- endif %} ;;
-    MULT.RC.VE LR8 LR9 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD
+    {%- if y > 0 %} ; INC LR8 1
+    {%- elif x > 0 %} ; SET LR8 {{ slots[(phase + x) % 4] }}{% endif %}
+    {%- if not (y == 2 and x == 2) %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.weights }}
+    {%- endif %}
     {%- if y == 2 and x == 2 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ lanes }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1
         {%- if phase < 3 %} ; BGE.S LR2 LR10 tile_next_channel{% else %} ; BLT.S LR2 LR10 tile_column_0{% endif %}
     {%- endif %} ;;
