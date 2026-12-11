@@ -1,14 +1,25 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 1
-rows = [0, 2]
-
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
-
+[format.in0]
+format = "e1"
+[format.c0]
+format = "e1"
+[format.c2]
+format = "e1"
+[format.c3]
+format = "e1"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 3, 2]
+[format.c1]
+format = "e1"
+[format.c4]
+format = "e1"
+[format.out0]
+format = "e1"
