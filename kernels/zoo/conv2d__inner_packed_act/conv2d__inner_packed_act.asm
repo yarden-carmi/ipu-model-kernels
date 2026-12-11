@@ -590,8 +590,11 @@ reuse_store_{{b}}:
     BLT.S LR2 LR12 reuse_y ;;
     HALT ;;
 {% else %}
+{# An unpadded convolution's output shape guarantees every tap is in bounds. #}
+{% set fixed_boundary = chunks > 1 and in0_d1 <= 3 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR12 CR0 ;;
+    SET LR12 CR0 {% if fixed_boundary %}; SET LR8 CR0 {% endif %};;
+{% if fixed_boundary %}    INC LR8 128 ;;{% endif %}
     {{ offset('LR2', -padding) }}
     {{ offset('LR12', -padding * chunks) }}
 out_y:
@@ -612,17 +615,23 @@ out_x:
 ky_{{b}}:
     SET LR7 LR3 ;;
 {% for kx in range(kw) %}
+{% if padding %}
     BLT.S LR6 CR0 skip_{{b}}_{{kx}} ;;
     BGE.S LR6 {{ cr.v9 }} skip_{{b}}_{{kx}} ;;
     BLT.S LR7 CR0 skip_{{b}}_{{kx}} ;;
     BGE.S LR7 {{ cr.v10 }} skip_{{b}}_{{kx}} ;;
-    SET LR9 LR4 ; SET LR15 LR7 ; SET LR8 CR0 ;;
+{% endif %}
+    SET LR9 LR4 ; SET LR15 LR7 {% if not fixed_boundary %}; SET LR8 CR0 {% endif %};;
 {% if chunks > 1 %}
+{% if fixed_boundary %}
+    BLT.S LR15 LR8 lane_{{b}}_{{kx}} ;;
+{% else %}
     SET LR0 CR0 ;; INC LR0 128 ;;
     BLT.S LR15 LR0 lane_{{b}}_{{kx}} ;;
+{% endif %}
     DEC LR15 128 ; INC LR9 1 ;;
 lane_{{b}}_{{kx}}:
-    SET LR0 CR0 ;;
+{% if not fixed_boundary %}    SET LR0 CR0 ;;{% endif %}
 {% endif %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
 {% if in0_d1 <= 3 %}
@@ -641,10 +650,12 @@ ic_{{b}}_{{kx}}:
     MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{kx}} ;;
 {% endif %}
 {% endif %}
+{% if padding %}
     B tap_end_{{b}}_{{kx}} ;;
 skip_{{b}}_{{kx}}:
     {{ offset('LR5', (3 if in0_d3 > 128 else 2) * in0_d1) }}
 tap_end_{{b}}_{{kx}}:
+{% endif %}
     INC LR7 1 ;;
 {% endfor %}
     INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', chunks) }}
