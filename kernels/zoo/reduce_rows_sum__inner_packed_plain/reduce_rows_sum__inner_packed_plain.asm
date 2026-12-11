@@ -7,8 +7,7 @@ pair_row:
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; INC LR7 1 ; INC LR2 1 ;;
     INC LR1 1 ;;
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ;;
-    INC LR1 1 ;;
-    BEQ LR7 LR8 pair_group ;;
+    INC LR1 1 ; BEQ LR7 LR8 pair_group ;;
     BEQ LR1 {{ cr.lanes }} pair_wrap ;;
 pair_continue:
     INC LR4 1 ; BEQ LR4 {{ cr.last_lane }} pair_store ;;
