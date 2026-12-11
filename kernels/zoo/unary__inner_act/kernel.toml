@@ -37,14 +37,12 @@ shape = [1, 128]
 shape = [1, 128]
 
 [derived]
-scalar_ds = "ds(1)"
-full = "ds(128)"
-store_counts = "halves(full, scalar_ds)"
-neg_two = "constant(128, 128, 1, 1)"
+counts = "halves(ds(128), ds(1))"
 tail = "ds(1 + (out0_d1 - 1) % 128)"
 last_group = "out0_d0 - 1"
-clip_bound = "constant(188, 253, 1, 1)"
 last_chunk = "ceil(out0_d1 / 128) - 2"
+neg_two = "constant(128, 128, 1, 1)"
+clip_bound = "constant(188, 253, 1, 1)"
 
 [abi]
 in0 = "CR2"
@@ -55,13 +53,13 @@ inverse = "CR6"
 qf_in0 = "CR7"
 qf_in1 = "CR8"
 qf_out0 = "CR9"
-store_counts = "CR10"
-neg_two = "CR11"
+counts = "CR10"
 tail = "CR12"
 last_group = "LR6"
-clip_bound = "CR13"
 last_chunk = "LR7"
-clip = "CR15"
+neg_two = "CR11"
+clip_bound = "CR13"
 lut_exp2 = { register = "CR14", offset = -1 }
+clip = "CR15"
 
 [cases.default]
