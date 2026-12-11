@@ -8,14 +8,14 @@ rows = [0, 1]
 [view.in0]
 kind = "heads"
 [layout.in1]
-lanes = 2
-rows = [0, 1]
-pack = 256
-[view.in1]
-kind = "heads"
+lanes = 1
+rows = [0, 2]
+pack = "d2"
 [prefer.in1]
 lanes = 1
 rows = [0, 2]
+[view.in1]
+kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
