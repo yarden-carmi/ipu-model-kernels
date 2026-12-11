@@ -2,8 +2,14 @@
 {% macro gather(count, limit, label, mask) %}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
     SET LR4 CR0 ; SET LR5 CR0 ;;
+{% if in0_d1 == 1 %}
     ADDB LRD4 LR11 ;;
+    BNE LR11 CR0 cached_{{ label }} ;;
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+cached_{{ label }}:
+{% else %}
+    ADDB LRD4 LR11 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+{% endif %}
 {% if count > 1 %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; INC LR8 1 ;;
 {% if count > 2 %}
