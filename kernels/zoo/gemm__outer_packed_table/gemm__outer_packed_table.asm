@@ -113,7 +113,7 @@ wide_dot:
     LD.MULT R0 LR4 {{ cr.b }} ;;
     SET LR1 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.b }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ iq }} {{ cr.guard }} LR1 ;;
-{% for i in range(15) %}
+{% for i in range(31 if act_out0 == 'gelu' else 15) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ iq }} {{ cr.guard }} LR1 ;;
 {% endfor %}
     SET LR1 CR0 ;;
@@ -121,7 +121,7 @@ wide_dot:
     LD.MULT R0 LR1 {{ cr.guard }} ;;
     SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 ;;
-{% for i in range(16) %}
+{% for i in range(32 if act_out0 == 'gelu' else 16) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.guard }} LR0 {% endif %} ;;
 {% endfor %}
     SET LR1 CR0 ; SET LR4 LR13 ;;
