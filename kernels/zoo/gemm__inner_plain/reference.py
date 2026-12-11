@@ -49,19 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 1536], [2304000, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 3072], [605184, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1500, 384], [576000, 1, 1500], 0), _v(op0, [1, 1500, 384], [576000, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 197, 768], [151296, 768, 1], 0), _v(op0, [1, 197, 768], [151296, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1500, 384])}
+    return {"out0": _out(op1, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack each output tile as a bias vector followed by K weight vectors."""
     n, k = params["s0_n"], params["s0_k"]
     weight = module.weight.detach().reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float().contiguous()}
+    rows = torch.cat((bias[None, :], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float()}
