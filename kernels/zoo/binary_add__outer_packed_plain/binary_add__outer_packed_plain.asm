@@ -1,25 +1,12 @@
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-channel:
-    SET LR7 CR0 ;;
-height:
-    SET LR1 LR8 ; SET LR3 CR0 ; SET LR6 CR0 ;;
-width:
+// Add corresponding rows in the shared packed layout.
+{% macro add_row(prefetch) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} loop{% endif %} ;;
+{% endmacro %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    SET LR4 LR7 ;;
-{% for i in range(2) %}
-{% if i and in0_d2 == 128 %}
-    INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR4 LR7 ;;
+{% if out0_d2 * ((out0_d1 + 63) // 64) * ((out0_d0 * 64 + 127) // 128) > 1 %}
+loop:
+    {{ add_row(true) }}
 {% endif %}
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ;;
-    INC LR3 1 {% if in0_d2 < 128 %}; INC LR4 {{ in0_d2 }}{% endif %} ;;
-{% endfor %}
-    INC LR1 1 ; INC LR6 2 ;;
-    BLT.S LR6 {{ cr.width }} width ;;
-    LD.MULT R1 LR5 {{ cr.operand }} ; SET LR4 CR0 ;;
-    INC LR4 128 ;;
-    MULT.VE LR4 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.height }} height ;;
-    ADD LR8 LR8 {{ cr.plane }} ;;
-    BLT.S LR5 {{ cr.rows }} channel ;;
+    {{ add_row(false) }}
     HALT ;;
