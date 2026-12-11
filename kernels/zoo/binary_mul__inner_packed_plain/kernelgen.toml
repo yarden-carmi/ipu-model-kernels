@@ -1,18 +1,20 @@
-chain = ["binary", "binary"]
-chain_in = ["in0"]
+chain = ["binary"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Matching packed input to output avoids an expensive in-kernel lane transpose."
+notes = "Matching the input packing to the required output avoids in-kernel lane rearrangement and its extra multiply instructions."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
+pack = "max(1, 512 // d3)"
 [view.in0]
+kind = "whole"
+[layout.in1]
+lanes = 3
+rows = [0, 1, 2]
+pack = "max(1, 128 // d3)"
+[view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
-[format.c1]
-format = "e1"
-[format.c3]
-format = "e1"
+pack = "max(1, 512 // d3)"
