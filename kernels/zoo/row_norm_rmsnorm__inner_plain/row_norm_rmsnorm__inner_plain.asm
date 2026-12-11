@@ -64,11 +64,23 @@ DEC LR4 2 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; DEC LR4 2 ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+SET LR8 LR5 ;; INC LR8 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ cr.scratch_qf }}.L {{ cr.tmp }} LR8 ;;
 INC LR5 1 ;;
 {% endfor %}
 SET LR2 LR5 ;;
 BLT.S LR2 {{ lr.M }} row_loop ;;
+SET LR6 CR0 ; SET LR7 CR0 ;; INC LR6 {{ 8 + k }} ;;
+SET LR8 CR0 ; SET LR12 CR0 ; SET LR4 CR0 ;; INC LR12 128 ;;
+SET LR13 CR0 ;; {% for i in range((channels // 2) // 255) %}INC LR13 255 ;;{% endfor %}{% if (channels // 2) % 255 %}INC LR13 {{ (channels // 2) % 255 }} ;;{% endif %}
+packed_pair:
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 LR4 ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
+MULT.EE LR4 CR1 0 LR1 {{ full }} {{ cr.scratch_qf }}.L ; AGG.SUM.FIRST LR0 {{ cr.transpose_ds }}.L ; INC LR2 1 ;;
+MULT.EE LR2 CR1 0 LR1 {{ full }} {{ cr.scratch_qf }}.L ; AGG.SUM.FIRST LR0 {{ cr.transpose_ds }}.L ; INC LR0 1 ; INC LR4 2 ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR8 1 ;;
+INC LR7 1 ; BLT.S LR4 LR12 pair_continue ;;
+SET LR4 CR0 ; INC LR6 1 ;;
+pair_continue:
+BLT.S LR8 LR13 packed_pair ;;
 HALT ;;
 
 {# Transpose the completed rows into the required row-axis lane layout. #}
