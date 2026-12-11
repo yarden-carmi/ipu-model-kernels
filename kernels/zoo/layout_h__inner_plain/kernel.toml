@@ -53,10 +53,10 @@ max = 65535
 default = 2
 
 [derived]
-group_rows = "ceil(9 * out0_d3 / 128)"
-last_slots = "1 + (hout - 1) % 9"
+group_rows = "ceil(out0_d3 / 128)"
+last_slots = "1"
 full_single = "halves(ds(128), ds(1))"
-tails = "halves(ds(1 + (9 * wout - 1) % 128), ds(1 + (last_slots * wout - 1) % 128))"
+tails = "halves(ds(1 + (wout - 1) % 128), ds(1 + (last_slots * wout - 1) % 128))"
 src_rows = "hout // 128"
 src_lanes = "hout % 128"
 
@@ -64,7 +64,7 @@ src_lanes = "hout % 128"
 shape = ["ceil(in0_d0 / 128)", 128]
 
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * group_rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * group_rows", 128]
 
 [abi]
 in0 = "CR2"

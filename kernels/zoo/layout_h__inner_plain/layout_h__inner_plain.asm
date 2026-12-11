@@ -10,12 +10,12 @@ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR5 CR0 ; SET LR10 {{ cr.channels }} ; SET LR13 CR0 ;;
-    INC LR13 9 ; SET LR14 CR0 ;;
+    SET LR14 CR0 ;;
     INC LR14 128 ;;
 channel:
     SET LR8 {{ cr.hout }} ;;
 group:
-    SET LR9 LR13 ; SET LR6 CR0 ; ADD LR12 LR5 {{ cr.group_rows }} ;;
+    SET LR9 CR1 ; SET LR6 CR0 ; ADD LR12 LR5 {{ cr.group_rows }} ;;
 height:
     SET LR3 LR1 ; SET LR4 LR2 ; SET LR7 {{ cr.wout }} ;;
 room:
