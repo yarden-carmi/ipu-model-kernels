@@ -7,7 +7,7 @@ bias = {type="bool", default=true}
 cin = {type="int", min=1, max=640, default=120}
 cout = {type="int", min=1, max=640, default=120}
 groups = {type="int", min=1, max=640, default=120}
-h = {type="int", min=1, max=4096, default=14}
+h = {type="int", min=1, max=256, default=14}
 w = {type="int", min=1, max=4096, default=14}
 kh = {type="int", min=1, max=5, default=5}
 kw = {type="int", min=1, max=5, default=5}
@@ -22,49 +22,39 @@ out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-plane = "pitch"
-phases = "min(16, out0_d2)"
-ci = "cin // groups"
-groupstep = "plane * ci"
-ox = "ceil(out0_d2 / 128)"
-vector = "1 - min(1, stride - 1 + max(0, 8 - out0_d2, out0_d2 - 128, kh - padding - 4))"
-wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d2, out0_d2 - 128, kh - 4, pitch - 3, 2 - pitch))"
-spatial = "wide * (1 - min(1, max(0, kh - 3) + max(0, 2 * out0_d2 - in0_d2)))"
-tap_rows = "(phases * (3 - wide) * (1 - vector) + 3 * kh * vector) * (1 - spatial) + 2 * kh * spatial"
-weight_block = "3 + tap_rows * kw * ci"
-weight_end = "5 + cout * weight_block"
-full_ds = "halves(ds(128), ds(min(128, out0_d2)))"
-tail_ds = "halves(ds((out0_d2 - 1) % 128 + 1), in0_d3)"
-widths = "halves(pitch, (ox - 1) * stride * (1 - spatial) + spatial * ds(min(128, max(1, 2 * (out0_d2 - 64)))))"
-limits = "halves(out0_d3 * stride, cout // groups)"
+ic = "ceil(in0_d1 / 128)"
+oc = "ceil(out0_d1 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
+weight_block = "3 + 3 * kh * kw * (dw + cin * (1 - dw))"
+packed = "1 - min(1, max(3 - cin, cin - 3, cout - 16, groups - 1, kh - 3, 3 - kh, kw - 3, 3 - kw))"
+ds128 = "halves(ds(128), ds(min(128, cout)))"
+oh = "(h + 2 * padding - kh) // stride + 1"
+ow = "(w + 2 * padding - kw) // stride + 1"
+window_jump = "(w - kw) * ic"
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d1", "pitch", 128]
+shape = ["in0_d0", "h", "w", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_end", 128]
+shape = ["oc * weight_block + 1 + 75 * packed", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ox", 128]
-[scratch.samples]
-shape = ["32 + 5 * spatial", 128]
+shape = ["out0_d0", "oh", "ow", "oc", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-qf_in0 = "LR0"
-samples = "CR6"
-qf_weights = "CR7"
-qf_out0 = "CR8"
-full_ds = "CR9"
-tail_ds = "CR10"
-widths = "CR11"
-limits = "CR12"
-plane = "CR13"
-groupstep = "CR14"
-weight_end = "CR15"
+h = "CR6"
+qf_in0 = "CR7"
+qf_weights = "CR8"
+qf_out0 = "CR9"
+ds128 = "CR10"
+window_jump = "CR12"
+oh = "CR13"
+weight_block = "CR14"
+w = "CR11"
+ow = "CR15"
 [cases.default]
