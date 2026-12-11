@@ -4,13 +4,13 @@
 {% set per = (pack * in0_d3 + 127) // 128 %}
 {% set unroll = groups <= 32 and per <= 32 and groups * per <= 200 %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
- DEC LR3 1 ;;
+ SET LR6 CR0 ; SET LR7 CR0 ;;
 channel:
 {% if unroll %}
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% for y in range(groups) %}
 {% for x in range(per) %}
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if y == 0 and x == 0 %}.FIRST{% endif %} LR0 {{ cr.lastds if y == groups - 1 and x == per - 1 else (cr.tail if x == per - 1 else cr.valid) }}.L ; INC LR2 1 {% if y != groups - 1 or x != per - 1 %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% else %}; INC LR3 1{% endif %} ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if y == 0 and x == 0 %}.FIRST{% endif %} LR0 {{ cr.lastds if y == groups - 1 and x == per - 1 else (cr.tail if x == per - 1 else cr.valid) }}.L ; INC LR2 1 {% if y != groups - 1 or x != per - 1 %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
 {% endfor %}
 {% endfor %}
 {% else %}
@@ -36,7 +36,12 @@ first_tail:
 row_end:
  INC LR4 1 ;;
  BLT.S LR4 {{ cr.height }} row ;;
- INC LR3 1 ;;
 {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BLT.S LR3 {{ cr.rowsm1 }} channel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.rowsm1 }} next ;;
+ HALT ;;
+next:
+ INC LR6 1 ; B channel ;;
  HALT ;;
