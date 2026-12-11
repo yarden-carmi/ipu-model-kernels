@@ -11,12 +11,12 @@ default = 1
 type = "int"
 min = 9
 max = 4096
-default = 28
+default = 224
 [params.w]
 type = "int"
 min = 9
 max = 256
-default = 28
+default = 224
 [params.k]
 type = "int"
 min = 2
@@ -45,7 +45,7 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 1
+default = 65
 [params.in0_d2]
 type = "int"
 min = 1
@@ -65,12 +65,12 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 1
+default = 224
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 14
+default = 224
 [params.out0_d3]
 type = "int"
 min = 1

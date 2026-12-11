@@ -4,10 +4,6 @@
 {% set full = cr.masks ~ '.L' %}
 {% set edge = cr.masks ~ '.H' %}
 {% macro tap(index, mask, ds, acc) %}MULT.RC.VE {{ index }} CR1 0 {{ mask }} {{ ds }} {{ q }} ; {{ acc }}{% endmacro %}
-
-{# Even lanes of the four-tap maximum are the finished 2x2 windows.
-   A row-sized round trip exposes them to the stride unit; max selects an
-   input value, so keep the input format until the final store. #}
 {% macro pool(scratch_row) %}
     ADD LR5 LR0 {{ cr.segments }} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8 ;;
     {{ tap('LR8', 'LR8', full, 'ACC.MAX.FIRST') }} ; INC LR0 1 ;;
@@ -15,7 +11,6 @@
     {{ tap('LR8', 'LR8', full, 'ACC.MAX') }} ;;
     {{ tap('LR9', 'LR10', edge, 'ACC.MAX') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ scratch_row }} ;;
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
     SET LR8 CR0 ; SET LR9 CR1 ; SET LR10 CR0 ;;
     DEC LR10 1 ; SET LR12 CR1 ;;
