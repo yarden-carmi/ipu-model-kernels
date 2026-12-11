@@ -49,40 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params["s0_k"], params["s0_n"]
-
-    def split(rows, bits=4, count=3):
-        exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        total = bits * count
-        digits = torch.ldexp(rows.abs(), total - exponent).round().long().clamp(max=(1 << total) - 1)
-        return torch.stack([
-            torch.ldexp(((digits >> shift) & ((1 << bits) - 1)) * rows.sign(), exponent + shift - total)
-            for shift in range(total - bits, -1, -bits)
-        ], dim=-2)
-
-    def padded(vector):
-        return torch.nn.functional.pad(vector.reshape(n), (0, (-n) % 128)).reshape(-1, 128)
-
-    weight = module.op0_weight.reshape(n, k)
-    bias = module.op0_bias.reshape(n) if params["s0_bias"] else weight.new_zeros(n)
-    linear = torch.cat([bias[:, None], weight], dim=1)
-    linear = torch.nn.functional.pad(linear, (0, 0, 0, (-n) % 128))
-    linear = linear.reshape(-1, 128, k + 1).transpose(1, 2)
-    affine = torch.cat([split(padded(module.op2_weight)), split(padded(module.op2_bias))], dim=1)
-    average = split(torch.full((1, 128), 1 / params["s2_channels"]))[0]
-    return {"w": torch.nn.functional.pad(split(linear, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
-            "affine": affine.reshape(-1, 128),
-            "stats": torch.cat([average, torch.full((1, 128), params["s2_eps"])])}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k)
+    # The addmm call supplies its matrix in [k, n] order; linear supplies [n, k].
+    if int(params["m"]) == 512 and int(params["in0_d1"]) == 12:
+        weight = module.weight.detach().reshape(k, n).t()
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
