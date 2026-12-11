@@ -55,13 +55,13 @@ advance = "1"
 full = "ds(128)"
 tail = "ds(out0_d0 - 128 * (ceil(out0_d0 / 128) - 1))"
 scalar = "ds(1)"
-group = "in0_d2 * in0_d3 - 1"
+group = "196 * in0_d3 - 1"
 lanes = "128"
-pair_group_last = "in0_d2"
+pair_group_last = "196"
 two = "2"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "128 * ceil(in0_d2 * in0_d3 / 128)"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 196) * 512 * ceil(196 * in0_d3 / 512)"]
 [outputs.out0]
 shape = ["128 * ceil(out0_d0 / 128)"]
 
