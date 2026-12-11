@@ -84,35 +84,58 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 
 [derived]
-run = "ceil(9 * in0_d3 / 128)"
-stepc = "ceil(in0_d2 / 9) * run"
+spatial = "0"
+tiles = "in0_d3 // 8"
+plane = "tiles + 2"
+dw = "max(0, 1 - max(groups - cin, cin - groups) - max(groups - cout, cout - groups))"
+vec = "0"
+vc = "cin * (1 - dw) + dw"
+vp = "16 + 16 * min(1, max(0, cout - 16))"
+stepc = "in0_d2 * ceil(in0_d3 / 128)"
+vyend = "(out0_d2 - 1) * stride - padding"
+fast = "0"
+ib = "ceil(in0_d1 / 128)"
 ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
-full = "halves(ds(128), ds(1))"
-tail = "halves(ds((out0_d1 - 1) % 128 + 1), 0)"
-bounds = "halves(in0_d2, in0_d3)"
-ends = "halves(kh - 1, kw - 1)"
-channels = "halves(in0_d1 - 1, 2 * in0_d1)"
-packing = "halves(run, in0_d3)"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
+compact = "(1 + 2 * max(0, 1 - max(in0_d3 - 32, 32 - in0_d3))) * min(1, max(0, cin - 63)) * (1 - min(1, max(0, in0_d3 - 128))) * max(0, 1 - max(padding - 1, 1 - padding) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(stride - 1, 1 - stride))"
+packed = "0"
+pc = "ceil(in0_d1 / 3) * 3"
+dot = "packed * max(0, 1 - max(cin - 128, 128 - cin) - max(cout - 128, 128 - cout) - max(0, in0_d3 - 32))"
+wr = "1 + (1 - vec - spatial) * (ob * ((2 + min(1, max(0, in0_d3 - 128))) * (1 + kh * kw * in0_d1) - 3 * compact * in0_d1) + 9 * (packed - dot) * (pc - in0_d1)) + vec * cout * vc * 2 + spatial * (2 + 2 * kh * kw * cin)"
+full = "ds(128) + 65536 * (spatial * 360 + vec * 72 + (1 - vec - spatial) * ((packed - dot) * ds(max(1, min(32, in0_d3 - 29)), 4, 3) + dot * ds(min(32, in0_d3), 4, 4)))"
+tail = "(1 - dot) * (ds((out0_d1 - 1) % 128 + 1) + packed * 65536 * ds(min(32, in0_d3) - min(1, max(0, in0_d3 - 32)), 4, 3)) + dot * 30 + vec * 65536 * ds((out0_d3 * stride - stride) % 128 + 1)"
+wide_reuse = "min(1, max(0, in0_d3 - 128)) * min(1, max(0, 257 - in0_d3)) * min(1, max(0, 2 - padding)) * (2 - stride) * (1 - cin % 2) * min(1, max(0, 65 - cout)) * max(0, 1 - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw))"
+v9 = "in0_d2 + (vec + spatial) * 65536 * vyend + wide_reuse * 65536 * 2 * (out0_d2 - 1 - padding)"
+v10 = "(1 - vec) * in0_d3 + vec * (cout + 65536 * 72) + spatial * 65536 * (tiles - 1) + wide_reuse * 65536 * (out0_d3 - 1)"
+v11 = "(1 - vec - spatial) * ((1 - dot) * (kh + packed * ((in0_d1 - in0_d1 % 3) // 3 - 1 - kh)) + dot * (96 * 16777216 + 64 * 65536 + 32 * 256)) + vec * stride * (3 * 16777216 + 2 * 65536 + 256) + spatial * tiles + wide_reuse * (65536 * (kh - 1) + 2 * in0_d2 - kh)"
+vecdest = "vp * ((7 - 4 * (vp // 32)) * 16777216 + (6 - 4 * (vp // 32)) * 65536 + (5 - 4 * (vp // 32)) * 256 + 4 - 4 * (vp // 32))"
+v12 = "(1 - vec - spatial) * ((1 - dot) * (kw + packed * (1 + 9 * pc - kw)) + dot * (3 * 16777216 + 2 * 65536 + 256)) + vec * vecdest + spatial * 2 * plane * cin + wide_reuse * 65536 * (3 * in0_d1 // 2)"
+v13 = "(1 - vec - spatial) * (in0_d1 - 1) + vec * vp * (3 * 16777216 + 2 * 65536 + 256) + spatial * (stepc - 1) + wide_reuse * 65536 * (in0_d1 - 2)"
+offsets = "vec * (stepc + 65536 * vc) + (1 - vec - spatial) * ((1 - dot) * (min(1, max(0, in0_d3 - 128)) * stepc + (1 - min(1, max(0, in0_d3 - 128))) * (6 - compact) * in0_d1) + dot * (in0_d2 - 1)) + spatial * 2 * plane * cin * kh"
+top_middle = "2 * cout"
+top_right = "5 * cout"
+middle_left = "7 * cout"
+middle = "10 * cout"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "ceil(in0_d2 / (1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))))", "ceil((1 + (max(1, 128 // in0_d3) - 1) * (1 - min(1, in0_d2 % max(1, 128 // in0_d3)))) * in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
+[scratch.staged]
+shape = ["max(1, spatial * (2 * plane * cin * kh + 6), vec * (cout + 1), (packed - dot) * (1 + min(1, max(0, in0_d3 - 32))) * pc + dot * (32 + in0_d2 * in0_d3))", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -121,11 +144,16 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-bounds = "CR9"
-ends = "CR10"
-stepc = "CR11"
-channels = "CR12"
-output_ends = "CR13"
-packing = "CR14"
+v9 = "CR9"
+v10 = "CR10"
+v11 = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+offsets = "CR14"
+staged = "CR15"
+top_middle = "LR9"
+top_right = "LR10"
+middle_left = "LR13"
+middle = "LR14"
 
 [cases.default]
