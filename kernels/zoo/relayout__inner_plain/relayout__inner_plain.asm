@@ -5,7 +5,7 @@
     DEC LR1 1 ; DEC LR2 1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
 row:
-{% set full = (in0_d3 - 1) // 128 %}
+{% set full = (in0_d2 - 1) // 128 %}
 {% if full > 32 %}
     SET LR3 CR0 ;;
 chunks:
