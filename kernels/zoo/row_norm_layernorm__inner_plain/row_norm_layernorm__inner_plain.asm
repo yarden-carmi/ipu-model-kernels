@@ -473,8 +473,8 @@ affine_tail:
      {{number('LR9',stage)}} ADD LR9 LR9 {{cr.M}} ;; ADD LR9 LR9 LR6 ;;
      BLT.S LR7 LR9 output_group ;;
      HALT ;;
-     {% elif false %}
-     {# Walk each output channel in token order, streaming each residual plane. #}
+     {% elif out0_d1 >= 64 %}
+      {# Walk each output channel in token order, streaming each residual plane. #}
     {% set tiles = (out0_d1+127)//128 %}
     {% macro gather(tag,n,ds) %}
      {% for p in [1,0] %}
@@ -483,9 +483,9 @@ affine_tail:
     DEC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     {% if n > 1 %}
     gather_{{tag}}_{{p}}:
-     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{p}} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{p}} ;;
     {% endif %}
-     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}}{% if loop.last %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% endif %} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}}{% if loop.last %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% endif %} ;;
     {% endfor %}
     SET LR11 LR6 ; INC LR8 1 ;;
     {% endmacro %}
@@ -507,7 +507,7 @@ affine_tail:
     output_done:
     HALT ;;
      {% endif %}
-     {% if false %}
+     {% if out0_d1 >= 64 %}
     {# Results are staged in logical [d0,d1,channel] order; output rows
       interchange d0 and d1 without changing the lane dimension. #}
    SET LR8 CR0 ; {{number('LR4',stage)}}
@@ -538,7 +538,30 @@ affine_tail:
     INC LR4 {{k}} ; INC LR15 1 ;;
     BLT.S LR15 LR14 output_dim1 ;;
    HALT ;;
-   {% else %}
+     {% else %}
+    {# Two 32-token channels share a row; lanes 64..127 are padding. #}
+    SET LR8 CR0 ; SET LR0 CR0 ; SET LR2 CR0 ;;
+    {{number('LR4',stage)}} {{number('LR12',out0_d2)}} {{number('LR13',128)}}
+    pair_channel:
+    {% for channel in range(2) %}
+    SET LR7 CR0 ; SET LR11 LR4 ;; DEC LR7 1 ;;
+    {% if channel %}INC LR7 {{out0_d1}} ;;{% endif %}
+    {{number('LR10',(channel+1)*out0_d1-2)}}
+    ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+    pair_gather_{{channel}}:
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR11 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 {{k}} ; LD.MULT R0 LR11 {{cr.tmp}} ; BLT.S LR7 LR10 pair_gather_{{channel}} ;;
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ;;
+    INC LR0 1 ; DEC LR12 1 ;;
+    BLT.S LR0 LR13 pair_lane_ok_{{channel}} ;;
+    SET LR0 CR0 ; INC LR4 1 ;;
+    pair_lane_ok_{{channel}}:
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+    INC LR8 1 ;;
+    BNE LR12 CR0 pair_channel ;;
+    HALT ;;
    SET LR8 CR0 ;;
    {{number('LR4',stage)}}
    {{number('LR14',out0_d0)}}
