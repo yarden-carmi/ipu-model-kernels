@@ -75,35 +75,36 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
-    if int(params['m']) > 1:
-        h, w = int(params['in0_d2']), int(params['in0_d3'])
-        capacity = 128 // w
-        pack = 1 + (capacity - 1) * int(h % capacity == 0 or (h * w == 64 and 128 % w == 0))
-        pack -= int(w == 32 and h % 4 == 0 and k <= 96)
-        paired = int(k <= 32 and n <= 128 and h % pack == 0)
-        count = max(2 * n, tiles * (k + 1 + paired * k) + 1 - paired)
-        result = torch.zeros((count, 128), dtype=torch.float64)
-        values = torch.zeros((n, k + 1), dtype=torch.float64)
-        values[:, 1:] = weight
-        if params.get('bias') and bias is not None:
-            values[:, 0] = bias.reshape(n)
-        _, row_exp = torch.frexp(values.abs().amax(dim=1, keepdim=True))
-        _, elem_exp = torch.frexp(values.abs())
-        unit = torch.ldexp(torch.ones_like(values), row_exp - 6)
-        step = torch.ldexp(torch.ones_like(values), torch.maximum(elem_exp, row_exp - 2) - 6)
-        coarse = values.sign() * torch.minimum(torch.floor(values.abs() / step + 0.5) * step, 63 * unit)
-        result[0:2*n:2, :k+1] = coarse
-        result[1:2*n:2, :k+1] = values - coarse
-        return {'coeff': result.numpy()}
-
     rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
     for tile in range(tiles):
         lo, hi = tile * 128, min(n, (tile + 1) * 128)
         if params.get("bias") and bias is not None:
             rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
         rows[tile, 1:, :hi - lo] = weight[lo:hi].T
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
-    coarse = torch.clamp(torch.round(rows / step), -31, 31) * step
-    parts = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
-    return {"coeff": torch.cat((parts, parts.new_zeros((1, 128)))).numpy()}
+    h, w = int(params["in0_d2"]), int(params["in0_d3"])
+    capacity = 128 // w
+    pack = 1 + (capacity - 1) * int(h % capacity == 0 or (h * w == 64 and 128 % w == 0))
+    pack -= int(w == 32 and h % 4 == 0 and k <= 96)
+    if int(params["m"]) > 1 and k <= 32 and n <= 128 and h % pack == 0:
+        weights = rows[0, 1:]
+        _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
+        coarse = torch.round(weights / step) * step
+        parts = []
+        compact = pack * w > 64 and n <= 80 and k >= 8
+        resident = rows.new_zeros(256) if compact else None
+        for i in range(k):
+            if compact and i in (0, 4, 6):
+                start = (0, 4, 6).index(i) * 80
+                resident[start:start + n] = coarse[i, :n]
+                parts.append(weights[i] - coarse[i])
+            elif (not compact and (i < 15 or i == k - 1)) or (compact and ((i % 2 == 0 and i != 2 and (k != 16 or i < 8)) or i == k - 1)):
+                parts.extend((coarse[i], weights[i] - coarse[i]))
+            else:
+                parts.append(weights[i])
+        paired = torch.stack(parts)
+        prefix = torch.cat((rows[0, :1], resident.view(2, 128))) if compact else rows[0, :1]
+        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
+        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
+    rows = rows.reshape(-1, 128)
+    return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
