@@ -1,4 +1,7 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    {% if out0_d1 == 2 and out0_d3 == 64 %}
+    INC LR1 2 ;;
+    {% endif %}
     SET LR3 CR0 ; SUB LR2 LR2 CR1 ;;
 batch:
     SET LR4 CR0 ; SET LR9 LR1 ;;
