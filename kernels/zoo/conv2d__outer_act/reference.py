@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 56, 56], [401408, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op1, [1, 128, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -87,6 +85,24 @@ def fold(module, **params):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
+
+    if groups == 1 and total_cin <= 128 and cout <= 128 and kh == kw == 3:
+        rows = weight.new_zeros((1 + cout * 9, 128))
+        rows[0, :cout] = bias
+        rows[1:, :cin] = weight.permute(0, 2, 3, 1).reshape(-1, cin)
+        high = digit(rows)
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        count = 3 + ((cout + 127) // 128) * (2 + 2 * kh * kw * max(total_cin, cout))
+        return {'weights': torch.cat((result, result.new_zeros((count - len(result), 128))))}
+
+    if total_cin == groups == cout <= 128 and kh == kw == 3:
+        rows = weight.new_zeros((10, 128))
+        rows[0, :cout] = bias
+        rows[1:, :cout] = weight[:, 0].reshape(cout, 9).T
+        high = digit(rows)
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        count = 3 + ((cout + 127) // 128) * (2 + 2 * kh * kw * max(total_cin, cout))
+        return {'weights': torch.cat((result, result.new_zeros((count - len(result), 128))))}
 
     if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
             and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0

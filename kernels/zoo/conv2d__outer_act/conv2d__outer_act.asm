@@ -2,7 +2,89 @@
 {% set full = cr.full ~ '.L' %}
 {% set pack = 1 %}
 {% set ob = (out0_d1 + 127) // 128 %}
-{% if cin == groups and cin == cout and cin <= 128 and 65 <= in0_d2 <= 128 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and kh == 3 and kw == 3 and padding == 1 and stride == 2 %}
+{% if groups == 1 and cin <= 128 and cout <= 128 and kh == 3 and kw == 3 %}
+{% macro offset(reg, n) %}
+{% for i in range(0, n | abs, 255) %}
+    {{ 'INC' if n > 0 else 'DEC' }} {{ reg }} {{ [255, (n | abs) - i] | min }} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+    SET LR12 CR0 ;;
+    {{ offset('LR10', -padding * in0_d3 - padding) }}
+dense_y:
+    SET LR3 CR0 ; SET LR11 LR10 ; SET LR1 LR12 ;;
+dense_x:
+    SET LR5 CR0 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
+dense_channel:
+{% for ky in range(3) %}
+{% for kx in range(3) %}
+    SET LR7 LR2 ; SET LR8 LR3 ;;
+    {{ offset('LR7', ky - padding) }}
+    {{ offset('LR8', kx - padding) }}
+    BLT.S LR7 CR0 dense_skip_{{ky}}_{{kx}} ; SET LR6 LR11 ;;
+    BGE.S LR7 {{ cr.bounds }}.L dense_skip_{{ky}}_{{kx}} ;;
+    BLT.S LR8 CR0 dense_skip_{{ky}}_{{kx}} ;;
+    BGE.S LR8 {{ cr.bounds }}.H dense_skip_{{ky}}_{{kx}} ;;
+    {{ offset('LR6', ky * in0_d3 + kx) }}
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR5 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR9 {{ full }} ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR9 {{ full }} ; INC LR5 1 ; B dense_next_{{ky}}_{{kx}} ;;
+dense_skip_{{ky}}_{{kx}}:
+    INC LR5 2 ;;
+dense_next_{{ky}}_{{kx}}:
+{% endfor %}
+{% endfor %}
+    INC LR9 1 ; BLT.S LR9 {{ cr.interior_end }}.H dense_channel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {{ offset('LR1', out0_d2) }}
+    INC LR11 {{ stride }} ; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L dense_x ;;
+    {{ offset('LR10', stride * in0_d3) }}
+    INC LR12 1 ; INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H dense_y ;;
+    HALT ;;
+{% elif cin == groups == cout and cin <= 128 and kh == 3 and kw == 3 %}
+{% macro offset(reg, n) %}
+{% for i in range(0, n | abs, 255) %}
+    {{ 'INC' if n > 0 else 'DEC' }} {{ reg }} {{ [255, (n | abs) - i] | min }} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
+    SET LR12 CR0 ;;
+    {{ offset('LR10', -padding * in0_d3 - padding) }}
+dw_new_y:
+    SET LR3 CR0 ; SET LR11 LR10 ; SET LR1 LR12 ;;
+dw_new_x:
+    SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+{% for ky in range(3) %}
+{% for kx in range(3) %}
+    SET LR7 LR2 ; SET LR8 LR3 ;;
+    {{ offset('LR7', ky - padding) }}
+    {{ offset('LR8', kx - padding) }}
+    BLT.S LR7 CR0 skip_new_{{ky}}_{{kx}} ;;
+    BGE.S LR7 {{ cr.bounds }}.L skip_new_{{ky}}_{{kx}} ;;
+    BLT.S LR8 CR0 skip_new_{{ky}}_{{kx}} ;;
+    BGE.S LR8 {{ cr.bounds }}.H skip_new_{{ky}}_{{kx}} ;;
+    SET LR6 LR11 ; SET LR5 CR0 ;;
+    {{ offset('LR6', ky * in0_d3 + kx) }}
+    {{ offset('LR5', 2 + 2 * (ky * 3 + kx)) }}
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR5 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.weights }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+skip_new_{{ky}}_{{kx}}:
+{% endfor %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {{ offset('LR1', out0_d2) }}
+    INC LR11 {{ stride }} ; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L dw_new_x ;;
+    {{ offset('LR10', stride * in0_d3) }}
+    INC LR12 1 ; INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H dw_new_y ;;
+    HALT ;;
+{% elif cin == groups and cin == cout and cin <= 128 and 65 <= in0_d2 <= 128 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and kh == 3 and kw == 3 and padding == 1 and stride == 2 %}
 {# Each pair of coefficient rows serves three input columns. #}
 {% macro channel(tag, left, final) %}
     LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
