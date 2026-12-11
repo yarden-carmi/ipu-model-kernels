@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e3"]
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
+max = 226
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
+max = 226
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,37 +84,37 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 
 [derived]
-pitch = "ceil(in0_d3 / 128)"
-plane = "pitch * in0_d2"
-phases = "32 // stride"
-weight_step = "2 + phases * kh * cin"
-wr = "1 + cout * weight_step"
-full = "halves(ds(128), ds(0))"
-tails = "halves(ds((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128 + 1), ds((9 * out0_d3 - 1) % 128 + 1))"
-bounds = "halves(out0_d3, in0_d2)"
-ends = "halves(pitch - 1, (out0_d2 * stride - padding) % 65536)"
-steps = "halves(phases - 1, phases)"
-widths = "halves(128 - padding, 256 - padding)"
-weight_end = "wr"
-plane_step = "plane - kh * pitch"
+weight_step = "2 + kh * (cin // groups) * 16 * 2"
+pack = "1"
+out_row_step = "out0_d1 * ceil(out0_d3 / 128)"
+weight_rows = "1 + out0_d1 * weight_step"
+full = "halves(ds(128), ds((in0_d3 - 1) % 16 + 4))"
+tail = "halves(ds((out0_d3 * pack - 1) % 128 + 1), ds(min(128, out0_d3)))"
+width = "in0_d2"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+edge_ds = "halves(ds((in0_d3 - 1) % 16 + 20), ds(max(1, (in0_d3 - 1) % 16 - 12)))"
+weights_end = "weight_rows"
+out_group = "cout // groups"
+group_plane = "plane * (cin // groups)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "pitch", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -122,13 +122,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tails = "CR8"
-bounds = "CR9"
-ends = "CR10"
-plane_step = "CR11"
-steps = "CR12"
-widths = "CR13"
-weight_end = "CR14"
+tail = "CR8"
+out_row_step = "CR9"
+plane = "CR10"
+edge_ds = "CR11"
+weights_end = "CR12"
+out_group = "CR13"
+group_plane = "CR14"
 weight_step = "CR15"
 
 [cases.default]
