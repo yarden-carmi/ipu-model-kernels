@@ -1,35 +1,106 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 65536, default = 192}
-m = {type = "int", min = 1, max = 65536, default = 256}
-n = {type = "int", min = 1, max = 65536, default = 576}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-in0_d2 = {type = "int", min = 1, max = 65536, default = 192}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
-
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.m]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+default = 16
 [derived]
-step = "ceil(in0_d1 / 128)"
-batch_step = "k * step - (in0_d1 - 1) // 128"
-batches = "in0_d0"
-batch_rows = "in0_d1"
+pixel_step = "ceil(k / 128) - 1"
+tile_step = "min(128, out0_d3) * ceil(k / 128)"
+row_step = "out0_d3 * ceil(k / 128)"
+weight_step = "2 + 2 * ceil(k / 128)"
+width = "out0_d3"
+width_tiles = "ceil(out0_d3 / 128)"
+last_tile = "ceil(out0_d3 / 128) - 1"
+width_tail = "(out0_d3 - 1) % 128 + 1"
+height = "out0_d2"
+spatial = "in0_d2 * in0_d3"
 tiles = "ceil(n / 128)"
-lanes = "128"
-full = "ds(128)"
 tail = "ds((n - 1) % 128 + 1)"
+small = "1 - min(1, max(spatial - 64, 64 - spatial) + k % 2 + 128 % in0_d3 + in0_d0 - 1)"
+ic = "min(in0_d2, max(1, 128 // in0_d3))"
+oc = "min(out0_d2, max(1, 128 // out0_d3))"
+pack3 = "1 - min(1, max(in0_d3 - 32, 32 - in0_d3) + in0_d2 % 4 + max(0, k - 96))"
+ip = "128 // in0_d3"
+packed_width = "ip * in0_d3"
+op = "1 + (oc - 1) * (1 - min(1, out0_d2 % oc)) - pack3"
+pitch = "ceil(in0_d2 / ip)"
+out_pitch = "ceil(out0_d2 / op) * ceil(op * out0_d3 / 128)"
+full = "ds(128)"
+active = "ds(min(128, ip * in0_d3))"
+scalar127 = "127 * (1 - small) + small * (k // 4)"
+chunks = "ceil(k / 128)"
+single_bias = "(1 - small) * (1 - min(1, max(0,k-64) + k % 32 + max(0,in0_d3-128) + pack3))"
+weight_rows = "n * (small * (3 + chunks) + (1 - small) * (2 + 2 * ceil(k / 32)) - single_bias)"
+packed_start = "64 * chunks"
+pair_src = "1073741824 * min(1, k % 4) + 1614815232 * (1 - min(1, k % 4))"
+pair_dst = "16777216 * min(1, k % 4) + 50462976 * (1 - min(1, k % 4))"
+batch_stride = "k * pitch"
+half = "ds(64)"
+dot_tail = "ds(small * ((k - 1) % 128 + 1) + (1 - small) * ((in0_d3 - 1) % 128 + 1 + pack3 * 32 * max(0, in0_d2 % 3 - 1)))"
+pairs = "k // 2"
+loop_count = "small * chunks + (1 - small) * ((k - 1) // 32)"
+width_rows = "(1 - small) * ceil(in0_d3 / 128) + small * (packed_start + k // 2)"
+batches = "in0_d0"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "step * 128"]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["n * weight_step", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "tiles * 128"]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -37,17 +108,17 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
-full = "CR8"
-tail = "CR9"
-step = "CR10"
-batch_step = "CR11"
-batches = "CR12"
-batch_rows = "CR13"
-lanes = "CR14"
-k = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+pixel_step = "CR7"
+weight_step = "CR8"
+full = "CR9"
+width = "CR10"
+width_tiles = "CR11"
+n = "CR12"
+height = "CR13"
+row_step = "CR14"
+tile_step = "LR14"
+batches = "LR15"
+last_tile = "LR10"
+width_tail = "LR13"
 
 [cases.default]
