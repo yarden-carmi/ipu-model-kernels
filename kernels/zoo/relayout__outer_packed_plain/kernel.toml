@@ -39,7 +39,7 @@ max = 65535
 default = 2048
 
 [derived]
-rows = "in0_d0 * ceil(in0_d2 / 2) * 2 * ceil(in0_d1 / 128)"
+rows = "in0_d0 * ceil(in0_d2 / 2) * ceil(2 * in0_d1 / 128)"
 rows_last = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 2"
 outer_last = "in0_d0 * in0_d1 - 1"
 last_row = "in0_d0 * in0_d2 * ceil(in0_d1 / 128) - 1"
@@ -92,7 +92,7 @@ packed_tail = "ds((in0_d0 * ((in0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
 group_limit = "in0_d1 // 64"
 tail_limit = "(in0_d1 - 1) % 64 + 1"
 slot_rows = "in0_d1 // 128"
-pair_rows = "2 * ceil(in0_d1 / 128)"
+pair_rows = "ceil(2 * in0_d1 / 128)"
 pairs = "in0_d2 // 2"
 block = "128"
 batch_count = "in0_d0"
