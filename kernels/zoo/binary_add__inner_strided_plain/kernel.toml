@@ -113,6 +113,11 @@ replica_offset = "out0_d2"
 minus_one = "-1"
 channels = "in0_d0 * in0_d1 - 1"
 row_tail = "ds((in0_d3 - 1) % 128 + 1)"
+one = "ds(1)"
+limit_full = "127"
+limit_last = "126"
+features_limit = "in0_d3 - 1"
+out_replica = "out0_d3 * ceil(out0_d2 / 128)"
 chunks_in = "ceil(in0_d3 / 128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
@@ -124,7 +129,7 @@ range = [-2, 2]
 shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR8"
@@ -134,9 +139,9 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 qf_in1 = "CR6"
 qf_in2 = "CR7"
-copy_limit = "CR10"
-channels = "CR11"
-row_tail = "CR12"
-replica_offset = "CR13"
-minus_one = "CR14"
+one = "CR10"
+limit_full = "CR11"
+limit_last = "CR12"
+features_limit = "CR13"
+out_replica = "CR14"
 [cases.default]
