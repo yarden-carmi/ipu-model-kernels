@@ -4,7 +4,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
-{% set samples = 8 if dw and in0_d3 > 7 else 16 if in0_d3 > 7 else 32 %}
+{% set samples = 8 if dw and in0_d3 > 7 else 16 %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
