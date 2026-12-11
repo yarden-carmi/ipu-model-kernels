@@ -6,22 +6,22 @@ formats = ["e3"]
 type = "int"
 min = 1
 max = 128
-default = 64
+default = 1
 [params.h]
 type = "int"
 min = 9
 max = 4096
-default = 56
+default = 224
 [params.w]
 type = "int"
 min = 9
 max = 256
-default = 56
+default = 224
 [params.k]
 type = "int"
 min = 2
 max = 9
-default = 2
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -30,12 +30,12 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 0
+default = 1
 [params.stride]
 type = "int"
 min = 1
 max = 2
-default = 2
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -45,17 +45,17 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 65
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 56
+default = 28
 [params.in0_d3]
 type = "int"
-min = 16
+min = 9
 max = 256
-default = 56
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -65,49 +65,53 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 56
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 224
 [params.out0_d3]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 56
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "ceil(out0_d3 / min(out0_d3, max(1, 128 // out0_d2)))", "ceil(out0_d2 * min(out0_d3, max(1, 128 // out0_d2)) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))))", "ceil(out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))) / 128)", 128]
 
 [derived]
-one = "halves(ds(1), ds(min(128, out0_d2 * min(out0_d3, max(1, 128 // out0_d2)))))"
-tail = "ds(min(128, out0_d2 * (1 + (out0_d3 - 1) % min(out0_d3, max(1, 128 // out0_d2)))))"
+segments = "ceil(in0_d2 / 128)"
+chunks = "ceil(in0_d1 / 128)"
 row_step = "ceil(in0_d3 / 128)"
 y_step = "stride * row_step"
-x_step = "stride * ceil(in0_d1 / 128)"
-origin = "0 - padding * (in0_d3 + 1) * ceil(in0_d1 / 128)"
-batch_step = "in0_d1 * in0_d2 * row_step"
-channel_step = "in0_d2 * row_step"
-height = "in0_d2"
-width = "in0_d3"
-out_width = "out0_d3"
+x_step = "stride * chunks"
+batch_input = "in0_d2 * row_step"
+full = "ds(min(128, out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96))))))"
+tail = "ds(1 + (out0_d3 - 1) % 128)"
+one = "halves(ds(1), ds(2))"
+last_y = "out0_d2 - 1"
+last_batch = "in0_d0"
+last_channel = "in0_d0 * in0_d1"
+input_plane = "in0_d3 * segments"
+batch_step = "(in0_d2 - stride * out0_d2) * row_step"
+out_row_skip = "(out0_d1 - 1) * ceil(out0_d3 / 128)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 one = "CR4"
-tail = "CR5"
-height = "CR6"
-width = "CR7"
-row_step = "CR8"
-y_step = "CR9"
-channel_step = "CR10"
-origin = "CR11"
-batch_step = "CR12"
-out_width = "CR13"
+full = "CR5"
+row_step = "CR6"
+y_step = "CR7"
+out_row_skip = "CR8"
+last_y = "CR9"
+batch_step = "CR10"
+last_channel = "CR11"
+tail = "CR12"
+x_step = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
