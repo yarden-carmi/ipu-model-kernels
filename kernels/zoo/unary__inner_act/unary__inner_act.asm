@@ -1,53 +1,45 @@
-{# Keep a padding lane for the scratch-row sentinel. #}
-{% macro sentinel() %}
-    MULT.VE LR2 CR1 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.VE LR2 CR1 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB
+{% set chunks = (out0_d1 + 127) // 128 %}
+{# Work with a scaled quotient to avoid overflow. The reciprocal pair restores
+   all but a factor of four while bounding the magnitude before the clamp. #}
+{% macro load_next() %}LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; INC LR1 1{% endmacro %}
+{% macro mul_store(ds) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_s0}} {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{cr.product}} LR0 ;;
+    MULT.RC.VE LR0 {{cr.down}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_s0}} {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{cr.product}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+    {{clamp(ds)}} ;;
+    LD.MULT.CYCLIC LR0 {{cr.product}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.SUB.FIRST ;;
+    {{clamp(ds)}} ;;
+    LD.MULT.CYCLIC LR0 {{cr.product}} LR0 ;;
+    MULT.RC.VE LR0 {{cr.neg_four}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1
 {% endmacro %}
-{% macro load_lut(base) %}
-    SET LR3 CR0 ;;
+{% macro clamp(ds) %}
+    MULT.EE LR5 {{cr.floor}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in0}}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_in0}}.L {{cr.product}} LR0
+{% endmacro %}
+    LD.MULT.CYCLIC LR0 {{cr.in1}} LR0 ; DEC LR1 1 ; DEC LR2 1 ; INC LR5 128 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ base }} LR3 ;;
-    INC LR3 1 ;;
+    LD.LUT {{i}} {{cr.lut_reciprocal}} LR3 ; INC LR3 1 ;;
 {% endfor %}
-{% endmacro %}
-{% macro spatial_row(ds) %}
-    LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR7 ; SET LR0 LR9 ; ADD LR5 LR9 {{ lr.batch_rows }} ;;
-    MULT.RC.VE LR7 CR1 0 LR7 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB.FIRST ; SUB LR5 LR5 {{ lr.plane_rows }} ; SET LR11 CR1 ;;
-    MULT.RC.VE LR7 CR1 0 LR7 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in1 }}.L {{ cr.inv }} LR4 ;;
-    LD.MULT R0 LR4 {{ cr.inv }} ;;
-    MULT.VE LR2 CR1 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR7 {{ cr.huge }} 0 LR7 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ;;
-    {{ sentinel() }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.inv }} LR10 ;;
-    LD.MULT R0 LR10 {{ cr.inv }} ;;
-    MULT.RC.VE LR7 {{ cr.two }} 0 LR7 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR11 2 ;;
-    MULT.VE LR7 {{ cr.two }} 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.inv }} LR11 ;;
-    MULT.VE LR7 {{ cr.boost }} 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.inv }} LR10 ;;
-    LD.MULT.CYCLIC LR10 {{ cr.inv }} LR6 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.inv }} LR8 ;;
-channel:
-    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR11 LR0 ;;
-    MULT.RC.VV LR6 R0 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    {{ sentinel() }} ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.inv }} LR4 ;;
-    MULT.RC.VV LR8 R0 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.inv }} LR2 ;;
-    MULT.RC.VV LR8 R0 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR2 {{ cr.huge }} 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; ADD LR0 LR0 {{ lr.plane_rows }} ; BLT.S LR0 LR5 channel ;;
-    INC LR3 1 ; INC LR9 1 ;;
-{% endmacro %}
-    {{ load_lut(cr.lut_exp2) }}
-    MULT.EE LR7 CR0 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.inv }} LR7 ;;
-    LD.MULT R1 LR7 {{ cr.inv }} ; INC LR2 128 ;;
-    SET LR6 LR2 ; SET LR4 CR1 ; SET LR10 CR1 ;;
-    DEC LR1 1 ; INC LR10 1 ; INC LR6 128 ;;
-    SET LR8 LR6 ;;
-    INC LR8 128 ;;
-    {{ load_lut(cr.lut_reciprocal) }}
-    SET LR3 CR0 ;;
-batch:
-    ADD LR15 LR9 {{ lr.plane_rows }} ;;
-tile:
-    {{ spatial_row(cr.tile) }}
-    BLT.S LR9 LR15 tile ;;
-    SUB LR9 LR9 {{ lr.plane_rows }} ;;
-    ADD LR9 LR9 {{ lr.batch_rows }} ;;
-    BLT.S LR9 {{ lr.total_rows }} batch ;;
-    HALT ;;
+{# Keep reciprocal(+0), the scale for both clamp bounds, in R1. #}
+    MULT.RC.VE LR0 CR0 0 LR0 {{cr.sizes}}.L {{cr.qf_in1}}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 CR0 0 LR0 {{cr.sizes}}.L {{cr.qf_in1}}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{act_s0}} {{cr.sizes}}.H {{cr.qf_in0}}.L {{cr.product}} LR0 ;;
+    LD.MULT R1 LR0 {{cr.product}} ;;
+    MULT.RC.VE LR0 {{cr.neg_up}} 0 LR0 {{cr.sizes}}.L {{cr.qf_in1}}.L ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE {{act_s0}} {{cr.sizes}}.H {{cr.qf_in0}}.L {{cr.product}} LR0 {% if out0_d0 == 1 %}; {{load_next()}}{% endif %} ;;
+    LD.MULT R0 LR0 {{cr.product}} ;;
+{% if out0_d0 > 1 %}
+row:
+    {{load_next()}} ;;
+{% endif %}
+{% if chunks <= 32 %}
+{% for i in range(chunks - 1) %}
+    {{mul_store(cr.sizes)}} ; {{load_next()}} ;;
+{% endfor %}
+{% else %}
+    SET LR4 {{lr.body}} ;;
+body:
+    {{mul_store(cr.sizes)}} ; {{load_next()}} ; DEC LR4 1 ; BNE LR4 CR0 body ;;
+{% endif %}
+    {{mul_store(cr.tail)}}{% if out0_d0 > 1 %} ; BLT.S LR2 {{lr.rows}} row ;;
+    HALT{% else %} ; HALT{% endif %} ;;
