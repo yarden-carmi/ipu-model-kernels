@@ -49,21 +49,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
     op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    n, k = int(params['s0_n']), int(params['s0_k'])
-    w = torch.nn.functional.pad(module.weight.detach().reshape(n, k), (0, (-k) % 128)).reshape(-1, 128)
-    b = module.bias.detach().reshape(n, 1).expand(-1, 128)
-    c = module.op2_const0.detach().reshape(-1, n).transpose(0, 1)
-    c = torch.nn.functional.pad(c, (0, (-c.shape[1]) % 128)).reshape(-1, 128)
-    return {'w': w, 'b': b, 'c': c}
+    n = params['s0_n']
+
+    def split(x):
+        x = x.reshape(-1, 128)
+        peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-35)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 4)
+        hi = torch.round(x / step) * step
+        return torch.stack((hi, x - hi), dim=1).reshape(-1, 128)
+
+    bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
+    inv = bias.new_full((128,), 1 / n)
+    eps = bias.new_full((1, 128), params['s2_eps'])
+    w = module.op0_weight.reshape(n // 128, 128, -1).transpose(1, 2)
+    return {'w': split(w.reshape(-1, 128)), 'coeff': torch.cat((split(bias),
+            split(module.op2_weight), split(module.op2_bias), split(inv), eps,
+            torch.full_like(eps, 0.5)))}

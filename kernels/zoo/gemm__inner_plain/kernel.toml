@@ -1,24 +1,27 @@
 [kernel]
-op = "gemm__binary_add_none__binary_add_none"
-formats = ["e2"]
+op = "gemm__binary_add_none__row_norm_layernorm"
+formats = ["e3"]
+
 [params.s0_bias]
 type = "bool"
 default = true
 [params.s0_k]
 type = "int"
-min = 1
-max = 4096
-default = 1536
+min = 128
+max = 16384
+multiple_of = 128
+default = 768
 [params.s0_m]
 type = "int"
 min = 1
 max = 16384
-default = 59
+default = 128
 [params.s0_n]
 type = "int"
-min = 1
-max = 16384
-default = 384
+min = 128
+max = 4096
+multiple_of = 128
+default = 768
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -26,122 +29,109 @@ default = "none"
 [params.s1_inner]
 type = "int"
 min = 0
-max = 16384
 default = 0
 [params.s1_numel]
 type = "int"
-min = 1
-max = 10000000
-default = 22656
+min = 128
+default = 98304
 [params.s1_op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.s2_broadcast]
+[params.s2_channels]
+type = "int"
+min = 128
+max = 4096
+multiple_of = 128
+default = 768
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-12
+[params.s2_kind]
 type = "str"
-choices = ["none"]
-default = "none"
-[params.s2_const]
-type = "int"
-min = 0
-max = 1
-default = 1
-[params.s2_inner]
-type = "int"
-min = 0
-max = 16384
-default = 0
-[params.s2_numel]
+choices = ["layernorm"]
+default = "layernorm"
+[params.s2_rows]
 type = "int"
 min = 1
-max = 10000000
-default = 22656
-[params.s2_op]
-type = "str"
-choices = ["add"]
-default = "add"
+default = 128
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 59
+default = 128
 [params.in0_d2]
 type = "int"
-min = 1
-max = 4096
-default = 1536
+min = 128
+multiple_of = 128
+default = 768
 [params.in1_d0]
 type = "int"
 min = 1
-max = 16384
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 16384
-default = 59
+default = 128
 [params.in1_d2]
 type = "int"
-min = 1
-max = 16384
-default = 384
+min = 128
+multiple_of = 128
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 59
+default = 128
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 384
+min = 128
+multiple_of = 128
+default = 768
+
 [derived]
-pitch = "in0_d1"
-channels = "s0_n"
-full = "ds(128) + 65536 * 312"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+T = "s0_n // 128"
+full = "ds(128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * (in0_d2 // 128)", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d2 * ceil(in1_d1 / 128)", 128]
-range = [-2, 2]
+shape = ["in1_d0 * in1_d1 * (in1_d2 // 128)", 128]
 [inputs.w]
-shape = ["s0_n * ceil(s0_k / 128)", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["s0_n", 128]
-range = [-1, 1]
-[inputs.c]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
-range = [-1, 1]
+shape = ["2 * T * s0_k", 128]
+[inputs.coeff]
+shape = ["6 * T + 4", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * (out0_d2 // 128)", 128]
+[scratch.acc]
+shape = ["2 * s0_m * T", 128]
 [scratch.tmp]
-shape = [1, 128]
+shape = ["2 * T + 14", 128]
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-b = "CR5"
-c = "CR6"
-out0 = "CR7"
-tmp = "CR8"
-qf_in0 = "CR9"
-qf_in1 = "CR10"
-qf_out0 = "CR11"
-pitch = "CR12"
-channels = "CR13"
-full = "CR14"
-tail = "CR15"
+w = "CR3"
+in1 = "CR4"
+out0 = "CR5"
+acc = "CR6"
+tmp = "CR7"
+coeff = "CR8"
+lut_rsqrt = "CR9"
+qf_in0 = "CR10"
+qf_in1 = "CR11"
+qf_out0 = "CR12"
+full = "CR13"
+qf_w = "CR14"
+qf_coeff = "CR15"
+
 [cases.default]
