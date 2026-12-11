@@ -49,20 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 384], [12288, 384, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 384], [12288, 384, 1], 0), _v(op0, [1, 32, 384], [12288, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 512, 768], [393216, 768, 1], 0), _v(ins[1], [1, 512, 768], [393216, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 384])}
+    return {"out0": _out(op1, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Pack each output tile as bias followed by K weight rows."""
-    weight = module.weight.detach()
+    weight = module.weight.detach().T
     n, k = weight.shape
-    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
     rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)

@@ -9,6 +9,14 @@ tile:
     INC LR2 1 ; SET LR3 {{cr.minusone}} ;;
 first_lane:
     MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; {{loadw()}} ; INC LR3 1 ; BLT.S LR3 {{cr.last}} first_lane ;;
+{% if s0_k // 128 <= 32 %}
+{% for c in range(1, s0_k // 128) %}
+    LD.MULT R0 LR2 {{cr.in0}} ; SET LR3 {{cr.minusone}} ;;
+    INC LR2 1 ;;
+lane_{{c}}:
+    MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; {{loadw()}} ; INC LR3 1 ; BLT.S LR3 {{cr.last}} lane_{{c}} ;;
+{% endfor %}
+{% else %}
     DEC LR7 1 ; BEQ LR7 CR1 chunks_done ;;
 chunk:
     LD.MULT R0 LR2 {{cr.in0}} ; SET LR3 {{cr.minusone}} ;;
@@ -16,6 +24,7 @@ chunk:
 lane:
     MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; {{loadw()}} ; INC LR3 1 ; BLT.S LR3 {{cr.last}} lane ;;
     DEC LR7 1 ; BNE LR7 CR1 chunk ;;
+{% endif %}
 chunks_done:
     INC LR5 1 ;;
     LD.MULT R0 LR5 {{cr.in1}} ;;

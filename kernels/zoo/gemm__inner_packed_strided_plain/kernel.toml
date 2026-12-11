@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm_binary_add"
-formats = ["e2"]
+formats = ["e3"]
 [params.s0_bias]
 type = "bool"
 default = true
@@ -9,17 +9,17 @@ type = "int"
 min = 128
 max = 65536
 multiple_of = 128
-default = 384
+default = 768
 [params.s0_m]
 type = "int"
 min = 1
 max = 65536
-default = 32
+default = 512
 [params.s0_n]
 type = "int"
 min = 1
 max = 65536
-default = 384
+default = 768
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -33,7 +33,7 @@ default = 0
 type = "int"
 min = 1
 max = 2147483647
-default = 12288
+default = 393216
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -47,13 +47,13 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 6
+default = 12
 [params.in0_d2]
 type = "int"
 min = 2
 max = 65536
 multiple_of = 2
-default = 32
+default = 512
 [params.in0_d3]
 type = "int"
 min = 64
@@ -68,12 +68,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 32
+default = 512
 [params.in1_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -83,12 +83,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 32
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 384
+default = 768
 [derived]
 tiles = "ceil(s0_n / 128)"
 chunks = "s0_k // 128"
