@@ -59,7 +59,7 @@
  MULT.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR5 ;;
  {% endif %}
  LD.MULT R0 LR5 {{ cr.tmp }} ; SET LR1 LR5 ;;
-  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+   {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% if narrow and n == 2 %} ; ADD LR4 LR3 LR3 ; LD.MULT.CYCLIC LR5 {{cr.tmp}} LR0{% endif %} ;;
 {% endmacro %}
 {% macro encode(reg,pieces,ds=full) %}
  ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} {{ reg }} ;;
@@ -118,8 +118,10 @@
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9 ;;
 {% endmacro %}
-{% macro variance(first=false,next=false) %}
+{% macro variance(first=false,next=false,cached=false) %}
+ {% if not cached %}
  LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;;
+ {% endif %}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ full }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {% for i in range(2) %}
  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.first %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR3{% endif %} ;;
@@ -416,7 +418,7 @@ center_tail:
    MULT.RC.VE LR15 LR0 0 LR0 {{ full }} {{ q }} ; ACC.SUB{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.tmp}}{% else %} ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9{% endif %} ;;
    {% endfor %}
    LD.MULT R0 LR9 {{cr.tmp}} ;;
-    {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ;;
+     {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ; LD.MULT.CYCLIC LR7 {{cr.tmp}} LR0 ;;
     LD.MULT R0 LR9 {{cr.tmp}} ;;
     {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ;;
    {% else %}
@@ -446,7 +448,7 @@ variance_loop:
   {{variance()}} ;;
   {% endif %}
   {% else %}
-  {{variance(true)}} ;;
+   {{variance(true,cached=direct_mean)}} ;;
   {% endif %}
   {{ average() }}
   LD.MULT R0 LR0 {{ cr.epsilon }} ; SET LR1 CR0 ;;
@@ -457,8 +459,11 @@ variance_loop:
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
      {{ newton(1) }} {{ newton(2) }}
-   SET LR1 LR5 ; ADD LR4 LR3 LR3 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
+    {% if not narrow %}
+    SET LR1 LR5 ; ADD LR4 LR3 LR3 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+    INC LR1 1 ;
+    {% endif %}
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
    {% if narrow %}
    INC LR7 32 ; SET LR12 CR0 ; SET LR10 CR0 ; LD.MULT R0 LR0 {{ cr.gamma }} ;;
    INC LR12 9 ; SET LR9 LR7 ;;
@@ -481,8 +486,8 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
-     {% if false %}
-      {# Transpose 16 tokens by eight channels into microtiles, then join
+      {% if out0_d0 == 1 and out0_d1 >= 128 and out0_d1 % 16 == 0 and channels % 8 == 0 and k == 1 %}
+       {# Transpose 16 tokens by eight channels into microtiles, then join
         the eight-token halves into the packed output rows. #}
      {{number('LR12',0x03020100)}} {{number('LR13',0x07060504)}}
      {{number('LR14',0x30201000)}} {{number('LR15',0x70605040)}}
@@ -490,16 +495,16 @@ affine_tail:
      ADD LR10 LR11 {{cr.M}} ; SET LR9 CR0 ; SET LR7 LR11 ;;
      SET LR8 LR10 ;;
      SET LR6 CR0 ;; INC LR6 {{k}} ;;
-     microtile:
-     SET LR0 LR12 ; SET LR1 LR13 ; SET LR5 CR0 ;;
-     INC LR5 16 ;;
+      microtile:
+      SET LR0 LR12 ; SET LR1 LR13 ; SET LR5 CR0 ;;
+      INC LR5 {{channels//8}} ;;
      microtile_slice:
      SET LR2 LR14 ; SET LR3 LR15 ; SET LR4 LR7 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
-     SET LR11 LR4 ;; INC LR11 {{14*k}} ;;
-     MULT.VE LR9 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
+      SET LR11 LR4 ;; INC LR11 {{14*k}} ;;
+      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
      microtile_token:
-     MULT.VE LR9 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{cr.tmp}} ; BLT.S LR4 LR11 microtile_token ;;
-     MULT.VE LR9 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; ACC.RESHAPE LRD0 LRD2 0 ; ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.tmp}} LR8 ; ADDBI LRD2 1 ; DEC LR5 1 ;;
+      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{cr.tmp}} ; BLT.S LR4 LR11 microtile_token ;;
+      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; ACTIVATE.QUANTIZE identity {{full}} {{rq}} {{cr.tmp}} LR8 ; ADDBI LRD2 1 ; DEC LR5 1 ;;
      ADDBI LRD0 8 ; INC LR8 1 ;;
      BNE LR5 CR0 microtile_slice ;;
      INC LR7 1 ; DEC LR6 1 ;;
@@ -517,17 +522,27 @@ affine_tail:
      SET LR11 CR0 ; SET LR4 LR7 ;;
      {{number('LR11',out0_d1//128)}}
      output_tile:
-     SET LR2 LR12 ; SET LR3 LR13 ; SET LR0 LR14 ;;
+      {% macro join_tile(n, ds) %}
+      SET LR2 LR12 ; SET LR3 LR13 ; SET LR0 LR14 ;;
      SET LR1 LR15 ; SET LR9 CR0 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
-     {% macro join_half(last) %}
-     {% for i in range(8) %}
-     MULT.VE LR9 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; ACC.RESHAPE LRD0 LRD2 0{% if last or not loop.first %} ; ADDBI LRD2 8{% endif %}{% if last and loop.first %} ; ADDBI LRD0 8{% endif %}{% if not loop.last %} ; ADD LR4 LR4 LR6 ; LD.MULT R0 LR4 {{cr.tmp}}{% elif last %} ; ADD LR4 LR4 LR6 ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% else %} ; SUB LR4 LR4 LR10 ; LD.MULT R0 LR4 {{cr.tmp}}{% endif %} ;;
+      {% macro join_half(last) %}
+      {% if last %}SET LR2 LR12 ; SET LR3 LR13 ;; ADDBI LRD2 8 ; ADDBI LRD0 8 ;;{% endif %}
+      {% for i in range(n) %}
+      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0{% if not loop.first %} ; ADDBI LRD2 16{% endif %}{% if not loop.last %} ; ADD LR4 LR4 LR6 ; LD.MULT R0 LR4 {{cr.tmp}}{% elif last %} ; ADD LR4 LR4 LR6 ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% else %} ; SUB LR4 LR4 LR10 ; LD.MULT R0 LR4 {{cr.tmp}}{% endif %} ;;
      {% endfor %}
      {% endmacro %}
      {# The load pointer's saved tile base need not double as the zero index. #}
-     {{join_half(false)}} {{join_half(true)}}
-     INC LR8 1 ; DEC LR11 1 ;;
-     BNE LR11 CR0 output_tile ;;
+      {{join_half(false)}} {{join_half(true)}}
+      {% endmacro %}
+      {{join_tile(8,full)}}
+      INC LR8 1 ; DEC LR11 1 ;;
+      BNE LR11 CR0 output_tile ;;
+      {% if out0_d1 % 128 %}
+      {{number('LR10', (out0_d1 % 128 // 16 - 1)*(channels//8))}}
+      {{join_tile(out0_d1 % 128 // 16, cr.outtail ~ '.L')}}
+      INC LR8 1 ;;
+      {{number('LR10',7*(channels//8))}}
+      {% endif %}
      ADDBI LRD14 16 ; DEC LR5 1 ;;
      BNE LR5 CR0 output_channel ;;
      INC LR7 1 ;;
