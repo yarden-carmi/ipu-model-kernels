@@ -1,32 +1,14 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SUB LR2 LR2 CR1 ;;
-batch:
-    SET LR4 CR0 ; SET LR9 LR1 ;;
-head:
-    SET LR5 LR1 ; SET LR6 CR0 ; SET LR7 LR4 ;;
-    {% if out0_d3 == 64 %}
-    SET LR8 LR4 ;; INC.MODP2 LR8 CR0 1 ;;
-    ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;;
-    ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;; ADD LR8 LR8 LR8 ;;
-    {% else %}
-    SET LR8 CR0 ;;
-    {% endif %}
-    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR6 {{ cr.in1 }} ;;
-    {% if out0_d2 > 1 %}
-row:
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR6 1 ; ADD LR5 LR5 {{ cr.chunks }} ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 {% if in1_d2 == 1 %}LR0{% else %}LR6{% endif %} {{ cr.in1 }} ; BLT.S LR6 {{ cr.penultimate }} row ;;
-    {% endif %}
-    MULT.RC.VV LR8 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    INC LR4 1 ;
-    {% if out0_d3 == 64 %}
-    INC.MODP2 LR7 CR0 1 ;; BEQ LR7 CR0 next_head ;; INC LR1 1 ;;
-    {% else %}
-    INC LR1 1 ;;
-    {% endif %}
-next_head:
-    BLT.S LR4 {{ cr.out0_d1 }} head ;;
-    ADD LR1 LR9 {{ cr.batch_stride }} ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.out0_d0 }} batch ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ {{ cr.last_row }} CR0 single ;;
+    DEC LR2 1 ;;
+loop:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+    ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 {{ cr.penultimate }} loop ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+    HALT ;;
+single:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     HALT ;;
