@@ -21,6 +21,14 @@
 scalar_ready:
     LD.MULT R0 LR14 {{ cr.out0 }} ;;
     SET LR3 CR0 ; SET LR4 CR0 ;;
+    BNE LR9 CR1 group ;;
+    SET LR4 CR1 ;;
+stream:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR14 ;;
+    MULT.RC.VE LR14 LR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR4 1 ; BLT.S LR4 LR11 stream ;;
+    HALT ;;
 group:
     SET LR5 CR1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR14 ; BEQ LR9 CR1 tail ;;
     SET LR6 LR3 ;;
