@@ -20,8 +20,8 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 9
-default = 3
+max = 2
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -29,13 +29,13 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 4
-default = 1
+max = 0
+default = 0
 [params.stride]
 type = "int"
 min = 1
 max = 2
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -44,7 +44,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 65
 [params.in0_d2]
 type = "int"
@@ -64,7 +64,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 56
 [params.out0_d2]
 type = "int"
@@ -80,38 +80,33 @@ default = 56
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))))", "ceil(out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))) / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d1", "ceil(out0_d3 / 128)", 128]
 
 [derived]
-segments = "ceil(in0_d2 / 128)"
-chunks = "ceil(in0_d1 / 128)"
 row_step = "ceil(in0_d3 / 128)"
 y_step = "stride * row_step"
-x_step = "stride * chunks"
-batch_input = "in0_d2 * row_step"
-full = "ds(min(128, out0_d3 * (1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96))))))"
+input_fix = "(in0_d2 - out0_d2 * stride) * row_step"
+one = "ds(1)"
 tail = "ds(1 + (out0_d3 - 1) % 128)"
-one = "halves(ds(1), ds(2))"
-last_y = "out0_d2 - 1"
-last_batch = "in0_d0"
-last_channel = "in0_d0 * in0_d1"
-input_plane = "in0_d3 * segments"
-batch_step = "(in0_d2 - stride * out0_d2) * row_step"
-out_row_skip = "(out0_d1 - 1) * ceil(out0_d3 / 128)"
+full = "ds(128)"
+out_step = "out0_d1 * ceil(out0_d3 / 128) - (ceil(out0_d3 / 128) - 1)"
+batch_output_fix = "(out0_d2 - 1) * out0_d1 * ceil(out0_d3 / 128)"
+height = "out0_d2 - 1"
+total_channels = "in0_d0 * in0_d1 - 1"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 one = "CR4"
-full = "CR5"
+tail = "CR5"
 row_step = "CR6"
 y_step = "CR7"
-out_row_skip = "CR8"
-last_y = "CR9"
-batch_step = "CR10"
-last_channel = "CR11"
-tail = "CR12"
-x_step = "CR13"
+input_fix = "CR8"
+out_step = "CR9"
+height = "CR10"
+total_channels = "CR11"
+full = "CR12"
+batch_output_fix = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
