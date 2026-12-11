@@ -1,74 +1,36 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
-[params.bias]
-type = "bool"
-default = true
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 64
-[params.m]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
-[params.n]
-type = "int"
-min = 1
-max = 4096
-default = 64
-[params.in0_d0]
-type = "int"
-min = 1
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 4096
-default = 64
-[params.in0_d2]
-type = "int"
-min = 1
-default = 16
-[params.in0_d3]
-type = "int"
-min = 1
-default = 16
-[params.out0_d0]
-type = "int"
-min = 1
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 4096
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-default = 16
-[params.out0_d3]
-type = "int"
-min = 1
-default = 16
+formats = ["e2", "e3"]
+
+[params]
+bias = {type = "bool", default = true}
+k = {type = "int", min = 1, max = 65536, default = 192}
+m = {type = "int", min = 1, max = 65536, default = 256}
+n = {type = "int", min = 1, max = 65536, default = 576}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
+in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+in0_d2 = {type = "int", min = 1, max = 65536, default = 192}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
+out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
+
 [derived]
-chunks = "ceil(in0_d1 / 128)"
-tiles = "ceil(out0_d1 / 128)"
-rows = "out0_d0 * out0_d2 * out0_d3"
-full = "halves(ds(128), ds(0))"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-pairtail = "halves(ds((out0_d1 * 2 - 1) % 128 + 1), ds(1))"
-width = "out0_d3"
+step = "ceil(in0_d1 / 128)"
+batch_step = "k * step - (in0_d1 - 1) // 128"
+batches = "in0_d0"
+batch_rows = "in0_d1"
+tiles = "ceil(n / 128)"
+lanes = "128"
+full = "ds(128)"
+tail = "ds((n - 1) % 128 + 1)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
+shape = ["in0_d0", "in0_d2", "step * 128"]
 [inputs.w]
-shape = ["tiles * (k + 1) * 2 + 1", 128]
+shape = ["tiles * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(out0_d1 * 2 / 128)", 128]
-[scratch.tmp]
-shape = ["rows * tiles", 128]
+shape = ["out0_d0", "out0_d1", "tiles * 128"]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -76,13 +38,16 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 tiles = "CR7"
-rows = "CR8"
-full = "CR9"
-tail = "CR10"
-pairtail = "CR11"
-width = "CR12"
-tmp = "CR13"
-k = "CR14"
-chunks = "CR15"
-n = "LR14"
+full = "CR8"
+tail = "CR9"
+step = "CR10"
+batch_step = "CR11"
+batches = "CR12"
+batch_rows = "CR13"
+lanes = "CR14"
+k = "CR15"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
