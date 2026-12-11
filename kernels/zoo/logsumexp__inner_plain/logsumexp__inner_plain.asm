@@ -12,6 +12,12 @@
     LD.MULT R0 LR5 {{ cr.work }} ;;
     {{ ve('CR1', wide) }} ; AGG.SUM{{ '.FIRST' if first else '' }} LR0 {{ ds }} ; INC LR5 1 ;;
 {% endmacro %}
+{% macro exp_chunk(ds) %}
+    {{ ve('CR1') }} ; ACC.SUB ; {{ save(ds, wide, 'LR4', 'relu') }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ ve(cr.log2e, wide) }} ; ACC.SUB.FIRST ; {{ save(ds, wide, 'LR7', 'exp2') }} ;;
+    INC LR7 1 ;;
+{% endmacro %}
 {% macro init(reg, n) %}
     SET {{ reg }} CR0 ;;
 {% for bit in range(31, -1, -1) if 2 ** bit <= n %}
@@ -61,10 +67,12 @@ exp_next:
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
     {{ ee('LR3', 'CR1') }} ; ACC.ADD.FIRST ; INC LR6 1 ;;
     SET LR4 CR1 ;;
-    {{ ve('CR1') }} ; ACC.SUB ; {{ save(full, wide, 'LR4', 'relu') }} ;;
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ ve(cr.log2e, wide) }} ; ACC.SUB.FIRST ; {{ save(full, wide, 'LR7', 'exp2') }} ;;
-    INC LR7 1 ; BLT.S LR6 LR1 exp_next ;;
+    BEQ LR6 LR1 exp_tail ;;
+    {{ exp_chunk(full) }}
+    BEQ CR0 CR0 exp_next ;;
+exp_tail:
+    # Exclude padding from both scratch quantizers, not just from the sum.
+    {{ exp_chunk(tail) }}
 
     ADD LR4 LR5 CR1 ;;
     BEQ LR4 LR7 sum_single ;;
