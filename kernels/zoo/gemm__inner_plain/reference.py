@@ -49,31 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 1536], [49152, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 16, 720])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 384], [12288, 384, 1], 0), _v(op0, [1, 32, 384], [12288, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 32, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each weight chunk and bias as coarse and residual planes."""
-    k, n = int(params["k"]), int(params["n"])
-    raw = module.weight.detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    def planes(rows):
-        rows = rows.double()
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    result = {"w": planes(padded.reshape(n, -1, 128))}
-    if params["bias"]:
-        rows = int(params["in0_d1"])
-        if rows < 128 and 128 % rows == 0:
-            values = module.bias.detach().repeat_interleave(rows)
-            values = torch.nn.functional.pad(values, (0, (-values.numel()) % 128))
-            result["b"] = planes(values.reshape(-1, 128))
-            result["b"] = torch.nn.functional.pad(result["b"], (0, 0, 0, n * 2 - result["b"].shape[0]))
-        else:
-            result["b"] = planes(module.bias.detach().reshape(n, 1).expand(-1, 128))
-    return result
+    """For each output tile, store its bias then one row per K index."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    values = torch.cat((bias[:, None], weight), dim=1)
+    tiles = torch.nn.functional.pad(values, (0, 0, 0, (-n) % 128))
+    return {"w": tiles.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float()}
