@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -68,4 +78,5 @@ def fold(module, **params):
         step2 = torch.ldexp(torch.ones_like(rem), e2 - 6)
         mid = (rem / step2).round() * step2
         return torch.stack((hi, mid, rem - mid), dim=1).reshape(-1, 128)
-    return {"w": split(data)}
+    # Guard the final channel's one-word-ahead weight load.
+    return {"w": torch.nn.functional.pad(split(data), (0, 0, 0, 1))}
