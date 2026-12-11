@@ -1,5 +1,5 @@
 [kernel]
-op = "guarded_last_lse"
+op = "guarded_lse_rows_new"
 formats = ["e1"]
 
 [params]

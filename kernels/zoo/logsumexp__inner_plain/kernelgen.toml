@@ -1,4 +1,4 @@
-chain = ["guarded_last_lse"]
+chain = ["guarded_lse_rows_new"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
