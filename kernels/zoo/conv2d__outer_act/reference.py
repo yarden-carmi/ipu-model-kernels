@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 62, 82], [1301504, 5084, 82, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 256, 60, 80], [1228800, 4800, 80, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    return {"out0": _out(op1, [1, 256, 60, 80])}
 # ---- end of the frozen reference ----
 
 
@@ -83,21 +77,6 @@ def fold(module, **params):
     cout, cin, kh, kw = weight.shape
     groups = params["groups"]
     total_cin = params["cin"]
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
-
-    if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
-            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0
-            and kh == kw == 3 and params['padding'] == 1 and params['stride'] == 2):
-        rows = weight.new_zeros((cout, 128))
-        rows[:, 0] = bias
-        rows[:, 1:10] = weight[:, 0].transpose(1, 2).reshape(cout, 9)
-        high = digit(rows)
-        digits = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-        return {'weights': torch.cat((digits, rows.new_zeros((5 + 16 * cout, 128))))}
-
     if groups != 1:
         expanded = weight.new_zeros((cout, total_cin, kh, kw))
         outputs = cout // groups
@@ -117,8 +96,34 @@ def fold(module, **params):
         order = (3, 1, 2, 0)
         rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
     rows = torch.cat(rows)
+    def digit(values):
+        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        return (values / step).round().clamp(-63, 63) * step
+    pair_capacity = params['padding'] == 0 and params['stride'] == 1 and kh == kw == 3 and cout == 64
+    paired_y = pair_capacity and params['in0_d2'] <= 128 and params['out0_d2'] % 2 == 0
+    if paired_y:
+        taps = weight.permute(3, 1, 2, 0)
+        zero = taps.new_zeros((kw, cin, 1, cout))
+        pairs = torch.cat((torch.cat((taps, zero), dim=2),
+                           torch.cat((zero, taps), dim=2)), dim=-1)
+        rows = torch.cat((bias.repeat(2).reshape(1, 128), pairs.reshape(-1, 128)))
     high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    low = rows - high
+    if paired_y:
+        result = torch.stack((high, low), dim=1).reshape(-1, 128)
+    elif (params['padding'] == 0 and kh == kw == 3 and params['in0_d2'] <= 128
+            and cout <= 64 and cin >= 4 and cin % 2 == 0):
+        hi = high[1:].reshape(-1, 3, 128)
+        lo = low[1:].reshape(-1, 3, 128)
+        result = torch.stack((hi[:, :2, :64].reshape(-1, 128),
+                              lo[:, :2, :64].reshape(-1, 128),
+                              hi[:, 2], lo[:, 2]), dim=1).reshape(-1, 128)
+        result = torch.cat((high[:1], low[:1], result,
+                            result.new_zeros((2 * kw * cin, 128))))
+    else:
+        result = torch.stack((high, low), dim=1).reshape(-1, 128)
     # The pipelined load may look two rows beyond the final coefficient.
-    result = torch.cat((result, result.new_zeros((3, 128))))
+    extra = 6 * cin if pair_capacity and not paired_y else 0
+    result = torch.cat((result, result.new_zeros((3 + extra, 128))))
     return {'weights': result}
