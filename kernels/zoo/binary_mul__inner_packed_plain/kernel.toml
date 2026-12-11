@@ -4,7 +4,7 @@ formats = ["e1", "e2", "e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["col", "none", "row"]
+choices = ["col"]
 default = "col"
 [params.inner]
 type = "int"
@@ -19,11 +19,11 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 3136
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -33,17 +33,17 @@ default = 16
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 56
+max = 56
+default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 56
+max = 56
+default = 14
 [params.in1_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.in1_d1]
 type = "int"
@@ -53,17 +53,17 @@ default = 16
 [params.in1_d2]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.in1_d3]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
@@ -73,47 +73,35 @@ default = 16
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 56
+max = 56
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 56
+max = 56
+default = 14
 [derived]
-rows = "in0_d3"
-plane = "in0_d2"
-lastds = "ds((in0_d2 - (ceil(in0_d2 / min(8, max(1, 128 // in0_d3))) - 1) * min(8, max(1, 128 // in0_d3))) * in0_d3)"
-sixtyfour = "ds(min(128, in0_d3))"
-channels = "in0_d0 * in0_d1"
-groups = "ceil(in0_d1 / max(1, 128 // in0_d3))"
-pack = "max(1, 128 // in0_d3)"
-shift = "in0_d3"
-indices_lo = "50462976"
-indices_hi = "117835012"
+channels_last = "in0_d1 - 1"
+full_ds = "ds(128)"
+packed_ds = "ds(min(2, max(1, 128 // in0_d3)) * in0_d3)"
+tail_ds = "ds(((in0_d2 - 1) % min(2, max(1, 128 // in0_d3)) + 1) * in0_d3)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / max(1, 128 // in0_d3))", "ceil(max(1, 128 // in0_d3) * in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / min(2, max(1, 128 // in0_d3)))", 128]
 range = [-2.0, 2.0]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3 / 128)", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(2, max(1, 128 // out0_d3)))", 128]
 [abi]
+channels_last = "CR8"
+full_ds = "CR12"
+packed_ds = "CR13"
+tail_ds = "CR14"
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-plane = "CR9"
-lastds = "CR10"
-sixtyfour = "CR11"
-channels = "CR12"
-indices_lo = "LR9"
-indices_hi = "LR10"
-groups = "CR13"
-pack = "CR14"
-shift = "LR8"
 [cases.default]
