@@ -107,17 +107,18 @@ input_slot_{{tag}}:
     {# Keep the tap lane fixed across the pixel loop, and the input row
        resident in R0 across all nine residual digits. #}
     SET LR8 CR0 ; SET LR13 LR11 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR0 ;;
+    DEC LR12 {{stride}} ; DEC LR15 1 ;;
     INC LR13 {{tap_rows}}{% if x %} ; INC LR8 {{16*x}}{% endif %} ; B packed_dot_{{tag}}_{{x}} ;;
 dw_next_{{tag}}_{{x}}:
     {{shift('LR14',lo-hi)}}
     {{shift('LR12',(lo-hi)*stride)}}
     LD.MULT.CYCLIC LR10 {{cr.weights}} LR0 ;;
 packed_dot_{{tag}}_{{x}}:
-    MULT.RC.VE LR8 LR12 0 LR0 {{cr.widths}}.L {{q}} ; AGG.SUM LR14 {{cr.widths}}.L ; INC LR14 1 ;;
-    INC LR12 {{stride}} ; BLT.S LR14 LR15 packed_dot_{{tag}}_{{x}} ;;
+    # MULT and AGG read advanced indices; BLT checks the previous destination.
+    MULT.RC.VE LR8 LR12 0 LR0 {{cr.widths}}.L {{q}} ; AGG.SUM LR14 {{cr.widths}}.L ; INC LR14 1 ; INC LR12 {{stride}} ; BLT.S LR14 LR15 packed_dot_{{tag}}_{{x}} ;;
     INC LR10 1 ;;
     BLT.S LR10 LR13 dw_next_{{tag}}_{{x}} ;;
-    SET LR10 LR11 ;;
+    SET LR10 LR11 ; INC LR12 {{stride}} ;;
     {% else %}
 packed_dot_{{tag}}_{{x}}:
     SET LR13 CR0 ;;
@@ -374,18 +375,16 @@ wide_last:
     {% if hs_dw or (packed_dw and stride == 2) %}
     {% set samples = 256 if hs_dw else 2048 if in0_d3 <= 32 else 256 %}
     SET LR14 CR0 ;;
-    {% for i in range((samples-1)//255) %}INC LR14 255 ;;{% endfor %}
-    INC LR14 {{(samples-1)%255}} ;;
+    {% for i in range((samples-2)//255) %}INC LR14 255 ;;{% endfor %}
+    INC LR14 {{(samples-2)%255}} ;;
 sample_dw:
-    INC LR10 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample_dw ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample_dw ;;
     INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; SET LR10 CR0 ;;
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
 sum_dw:
-    INC LR10 1 ;;
-    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; BLT.S LR10 LR14 sum_dw ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum_dw ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
     {% if correct_curve %}{{curve()}}{% endif %}
     {% elif ip > 1 and not packed_dw %}
     {% set samples = 128 %}
