@@ -2,6 +2,7 @@
    the cyclic register, loading a second row only for a straddling tile. #}
     SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
     INC LR15 128 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    BNE {{ cr.group_rows }}.H CR0 contiguous_group ;;
 group:
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 head:
@@ -78,8 +79,38 @@ full:
     {{ output('L') }}
     DEC LR7 128 ; INC LR6 1 ; B tile ;;
 next_group:
-    ADD LR1 LR1 {{ cr.group_rows }} ;;
+    ADD LR1 LR1 {{ cr.group_rows }}.L ;;
     BNE LR1 {{ cr.all_group_rows }} group ;;
+    HALT ;;
+
+{# The heads view may cover a contiguous prefix of a wider stored tensor.
+   Walk its flattened head matrices, rather than interleaving heads. #}
+contiguous_group:
+    SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
+contiguous_head:
+    SET LR5 {{ cr.mh }}.L ;;
+contiguous_row:
+    SET LR6 LR2 ; SET LR7 LR3 ; SET LR8 LR0 ;;
+    MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR9 {{ cr.k_config }}.L ;;
+contiguous_chunk:
+    LD.MULT R0 LR8 {{ cr.in0 }} ; SET LR10 CR0 ; SET LR12 LR15 ;;
+    DEC LR10 1 ; INC LR8 1 ;;
+contiguous_k:
+    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ;;
+    MULT.RC.VE LR7 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; DEC LR9 1 ; DEC LR12 1 ;;
+    ADD LR7 LR7 {{ cr.n }} ;;
+contiguous_normalize:
+    BLT.S LR7 LR15 contiguous_advanced ;;
+    DEC LR7 128 ; INC LR6 1 ; BLE.S {{ cr.n }} LR15 contiguous_advanced ;;
+    B contiguous_normalize ;;
+contiguous_advanced:
+    BEQ LR9 CR0 contiguous_store ;;
+    BNE LR12 CR0 contiguous_k ;;
+    B contiguous_chunk ;;
+contiguous_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+    INC LR13 1 ; ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR5 1 ; BGT.S LR5 CR1 contiguous_row ;;
+    SET LR2 LR6 ; SET LR3 LR7 ; DEC LR4 1 ; BGT.S LR4 CR1 contiguous_head ;;
     HALT ;;
 
 {# A single B window covers any head whose width divides 128. For a
