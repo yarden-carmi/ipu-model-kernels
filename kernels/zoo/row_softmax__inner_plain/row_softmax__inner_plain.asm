@@ -469,6 +469,7 @@ single_done:
 {% endfor %}
 {% endmacro %}
 transpose_output:
+    HALT ;;
     B transpose_outer_setup ;;
 {% if false %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
