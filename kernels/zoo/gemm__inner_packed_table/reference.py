@@ -93,6 +93,12 @@ def fold(module, **params):
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
     controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
+    if (params['act_out0'] == 'silu' and n <= 64 and params['in0_d0'] == 1
+            and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
+        controls = controls.clone()
+        controls[1] = -31 / 512
+        controls[2] = 1 / 128
+        controls[3] = 1 / 16
     if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
         controls = controls.clone()
         controls[1] = -1 / 16
