@@ -2,68 +2,42 @@
 op = "bmm"
 formats = ["e2"]
 [params]
-s0_b = {type="int", min=1, max=65535, default=6}
-s0_k = {type="int", min=32, max=64, multiple_of=32, default=64}
-s0_m = {type="int", min=1, max=65535, default=32}
-s0_n = {type="int", min=1, max=65535, default=1500}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=65535, default=0}
-s1_numel = {type="int", min=1, max=2147483647, default=288000}
-s1_op = {type="str", choices=["mul"], default="mul"}
-s2_n = {type="int", min=1, max=65535, default=1500}
-s2_rows = {type="int", min=1, max=2147483647, default=192}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=32}
-in0_d2 = {type="int", min=128, max=65535, multiple_of=128, default=384}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=6}
-in1_d2 = {type="int", min=1, max=65535, default=1500}
-in1_d3 = {type="int", min=1, max=65535, default=64}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=32}
-out0_d3 = {type="int", min=1, max=65535, default=1500}
+b = {type="int", min=1, max=2147483647, default=12}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=256}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=12}
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
-range = [0, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-[inputs.lut_exp2]
-shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["4*tiles+4", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
+[scratch.packed]
+shape = ["b*n", 128]
 [derived]
-tiles = "ceil(s0_n/128)"
-sizes = "halves(s0_m,s0_b)"
-steps = "halves(s0_k,tiles)"
-widths = "halves(ds(128),ds((s0_n-1)%128+1))"
-work = "halves(qf(1,1,8),qf(0,3,8))"
-log2e = "97849"
-floor = "1148544"
-shift_lo = "1146556"
-shift_hi = "1146754"
+outds = "ds(128) + ds((n-1)%128+1)*65536"
+dotds = "ds(min(k,128))"
+rowstep = "ceil(in0_d2/128)"
+split = "min(1,max(0,(in0_d1//m)-1))"
+keybase = "split*n*rowstep + (1-split)*((in0_d2//3)//128 + 65536*((in0_d2//3)%128))"
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-qf_out0 = "CR4"
-tmp = "CR5"
-floor = "CR6"
-qf_in0 = "LR13"
-out0 = "CR7"
-shift_lo = "CR8"
-steps = "CR9"
-sizes = "CR10"
-widths = "CR11"
-work = "CR12"
-log2e = "CR13"
-shift_hi = "CR14"
-qf_in1 = "CR15"
-lut_exp2 = "LR14"
-lut_rsqrt = "LR15"
+out0 = "CR4"
+b = "CR5"
+k = "CR6"
+m = "CR7"
+n = "CR8"
+rowstep = "CR9"
+outds = "CR10"
+qf_in0 = "CR11"
+dotds = "CR12"
+qf_out0 = "CR13"
+keybase = "CR14"
+packed = "CR15"
 [cases.default]
