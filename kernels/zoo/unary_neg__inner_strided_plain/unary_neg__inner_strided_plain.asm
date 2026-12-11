@@ -6,10 +6,8 @@
 pixel:
     SET LR8 CR0 ;;
 group:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    SET LR4 {{ cr.lo }} ; SET LR5 {{ cr.hi }} ; SET LR6 {{ cr.lo }} ;;
-    SET LR7 {{ cr.hi }} ;;
-    ADDBI LRD4 32 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; SET LR4 {{ cr.lo }} ; SET LR5 {{ cr.hi }} ;;
+    SET LR6 {{ cr.lo }} ; SET LR7 {{ cr.hi }} ; ADDBI LRD4 32 ;;
     MULT.RC.VE LR0 {{ cr.neg }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
 {% for i in range(3) %}{{ move(cr.neg) }}{% endfor %}
     {{ move('CR1', -56) }}
