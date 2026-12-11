@@ -1,5 +1,5 @@
 [kernel]
-op = "plane_wide_energy_root"
+op = "wide_plane_norm"
 formats = ["e3"]
 [params.channels]
 type = "int"
@@ -8,7 +8,7 @@ default = 256
 [params.sites]
 type = "int"
 min = 1
-default = 512
+default = 784
 [params.in0_d0]
 type = "int"
 min = 1
@@ -20,11 +20,11 @@ default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-default = 1
+default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-default = 512
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -36,30 +36,43 @@ default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-default = 512
+default = 28
+[params.out0_d3]
+type = "int"
+min = 1
+default = 28
 [derived]
 chunks = "(channels + 127) // 128"
 full = "ds(128)"
-tail = "ds(channels - (chunks - 1) * 128)"
 one = "ds(1)"
+tail = "ds(channels - (chunks - 1) * 128)"
+width_ds = "ds(out0_d3)"
+width = "out0_d3"
+rows = "out0_d0 * out0_d1 * out0_d2"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)", 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
 shape = [2, 128]
+[scratch.results]
+shape = ["out0_d3", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ((out0_d3 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
-tmp = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+tmp = "CR6"
 full = "CR7"
-tail = "CR8"
-one = "CR9"
+one = "CR8"
+tail = "CR9"
 sites = "CR10"
 chunks = "CR11"
+width_ds = "CR12"
+width = "CR13"
+rows = "CR14"
+results = "CR15"
 lut_rsqrt = "LR6"
 [cases.default]
