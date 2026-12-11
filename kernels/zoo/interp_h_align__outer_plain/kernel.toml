@@ -1,0 +1,50 @@
+[kernel]
+op = "interp_h_align"
+formats = ["e2"]
+[params]
+hin = {type = "int", min = 1, max = 65536, default = 37}
+hout = {type = "int", min = 1, max = 65536, default = 74}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+in0_d2 = {type = "int", min = 1, max = 65536, default = 37}
+in0_d3 = {type = "int", min = 1, max = 65536, default = 98}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
+out0_d2 = {type = "int", min = 1, max = 65536, default = 74}
+out0_d3 = {type = "int", min = 1, max = 65536, default = 98}
+[derived]
+chunks = "ceil(in0_d1 / 128)"
+pitch = "in0_d3 * chunks"
+plane = "in0_d2 * pitch"
+rows = "out0_d3 * chunks"
+denom = "max(1, out0_d2 - 1)"
+step = "in0_d2 - 1"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+full = "ds(128)"
+unit = "constant(0, 114, 1, 1)"
+medium = "constant(0, 120, 1, 1)"
+eighth = "constant(0, 124, 1, 1)"
+sixteen = "1024"
+[inputs.in0]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+range = [-2, 2]
+[outputs.out0]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+pitch = "CR6"
+plane = "CR7"
+rows = "CR8"
+denom = "CR9"
+step = "CR10"
+tail = "CR11"
+medium = "CR12"
+unit = "CR13"
+out0_d2 = "LR15"
+in0_d0 = "LR3"
+eighth = "CR14"
+sixteen = "CR15"
+[cases.default]
