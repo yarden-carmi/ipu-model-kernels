@@ -64,18 +64,18 @@ max = 65536
 default = 56
 
 [derived]
-capacity = "128 // in0_d3"
-pack = "capacity"
-pitch = "ceil(in0_d2 / pack)"
-group = "pack * in0_d3"
+capacity = "8"
+pack = "8"
+pitch = "ceil(in0_d2 / pack) * ceil((pack * in0_d3 + (-in0_d3 * 8) % 512) / 128)"
+group = "ceil(in0_d2 / 8) - 2"
 width = "in0_d3"
-height = "in0_d2"
+height = "ds((8 * in0_d3 - 1) % 128 + 1)"
 coeff_step = "k + 1"
 k_last = "k - 1"
 lanes = "128"
-one = "ds(1)"
-tail = "ds(((out0_d2 - 1) % pack + 1) * out0_d3)"
-full = "ds(pack * in0_d3)"
+one = "ds(0)"
+tail = "ds((((out0_d2 - 1) % 8 + 1) * out0_d3 - 1) % 128 + 1)"
+full = "ds(128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
@@ -84,7 +84,7 @@ range = [-2, 2]
 shape = ["2 * n * (k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / pack)", 128]
+shape = ["out0_d0 * out0_d1 * pitch", 128]
 
 [abi]
 in0 = "CR2"
