@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,33 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 3072], [1572864, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 512, 768], [393216, 768, 1], 0), _v(op0, [1, 512, 768], [393216, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each output channel's bias and K-lane weight rows."""
-    k, n = int(params["k"]), int(params["n"])
-    scale = module.op1_lambda1.double().reshape(n) if hasattr(module, 'op1_lambda1') else torch.ones(n, dtype=torch.double)
-    raw = module.op0_weight if hasattr(module, 'op0_weight') else module.weight
-    if raw.shape == (k, n) and k != n and not hasattr(module, 'op0_weight'):
-        raw = raw.T
-    weight = raw.double().reshape(n, k) * scale[:, None]
-    braw = module.op0_bias if hasattr(module, 'op0_bias') else getattr(module, 'bias', None)
-    bias = braw.double().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = weight.new_zeros((n, 1, 128))
-    b[:, 0, 0] = bias
-    data = torch.cat((b, weight), dim=1).reshape(-1, 128)
-    def split(x):
-        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 6)
-        hi = (x / step).round() * step
-        rem = x - hi
-        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - 6)
-        mid = (rem / step2).round() * step2
-        return torch.stack((hi, mid, rem - mid), dim=1).reshape(-1, 128)
-    return {"w": split(data)}
+    """Store bias then K weight vectors for each 128-channel tile."""
+    weight = module.weight.detach().float()
+    k, n = params["s0_k"], params["s0_n"]
+    if weight.shape != (k, n):
+        weight = weight.T
+    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias.reshape(1, n), weight), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(k + 1, -1, 128).transpose(0, 1).contiguous().reshape(-1, 128)}
