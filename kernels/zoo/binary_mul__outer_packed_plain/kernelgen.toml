@@ -1,16 +1,16 @@
-chain = ["binary", "binary"]
+chain = ["binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Packed input matches the output, avoiding lane shuffles and halving or quartering input rows for short channels."
+
 [layout.in0]
-lanes = 1
-rows = [0, 2, 3]
-pack = "max(1, 128 // d1)"
+lanes = 0
+rows = [1, 2, 3]
+pack = 64
+
 [view.in0]
 kind = "whole"
+
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
-pack = "max(1, 128 // d1)"
-[format.c1]
-format = "e1"
+lanes = 0
+rows = [1, 2, 3]
+pack = 64

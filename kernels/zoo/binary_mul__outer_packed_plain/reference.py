@@ -49,23 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
-    op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [1, 64, 120, 160])}
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 12, 128, 128], [196608, 16384, 128, 1], 0), 0.125)
+    op0 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 12, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
-    bias = module.bias.float() - module.running_mean.float() * scale
-    def pack(value):
-        value = value[:params['in0_d1']]
-        if value.numel() < 128:
-            value = value.repeat(max(1, 128 // value.numel()))
-        return torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 128)).reshape(-1, 128)
-
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    h = pack(high)
-    large = h.abs() >= h.abs().amax(dim=1, keepdim=True) / 8
-    return {'c0': torch.where(large, h, 0), 'c1': pack(bias), 'c2': torch.where(large, 0, h), 'c4': pack(scale - high)}
+    return {}
