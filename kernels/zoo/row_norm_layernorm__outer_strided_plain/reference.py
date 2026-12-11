@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,31 +39,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 3136, 64], [200704, 1, 3136], 0), [64], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 3136, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(x):
-        step = 2.0 ** (torch.floor(torch.log2(x.abs().clamp_min(1e-30))) - 5)
-        leading = torch.round(x / step) * step
-        return leading, x - leading
-
-    inverse = split(torch.tensor(1 / channels))
-    constants = torch.stack((*inverse, torch.tensor(params["eps"]),
-                             torch.tensor(0.5), torch.tensor(1.0),
-                               torch.tensor(2.0**-80)))
-    def row_pieces(v):
-        v = v.flatten()
-        for _ in range(3):
-            step = 2.0 ** (torch.floor(torch.log2(v.abs().clamp_min(1e-30))) - 4)
-            piece = torch.round(v / step) * step
-            yield piece
-            v = v - piece
-
-    affine = torch.stack([*row_pieces(module.weight), *row_pieces(module.bias)], dim=1).flatten()
-    zero_sign = torch.copysign(torch.zeros_like(module.bias), module.bias + 0.0 * module.weight)
-    return {"affine": torch.cat((constants, affine, zero_sign.flatten()))[:, None].expand(-1, 128).contiguous()}
+    def split(values):
+        values = values.reshape(-1, 128)
+        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
+        hi = torch.round(values / step) * step
+        return torch.cat((hi, values - hi))
+    def affine(values):
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "crow": torch.cat((crow[:1], split(crow[1:]))),
+            "epsilon": torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128).contiguous()}
