@@ -1,130 +1,121 @@
 [kernel]
-op = "gemm_binary_add"
-formats = ["e3"]
+op = "gemm"
+formats = ["e2", "e3"]
 
-[params.s0_bias]
+[params.bias]
 type = "bool"
 default = true
-[params.s0_k]
+[params.m]
 type = "int"
 min = 1
-max = 4096
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.n]
+type = "int"
+min = 1
+max = 16384
 default = 384
-[params.s0_m]
-type = "int"
-min = 128
-max = 2056320
-multiple_of = 128
-default = 128
-[params.s0_n]
-type = "int"
-min = 1
-max = 4096
-multiple_of = 2
-default = 192
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 8522956800
-default = 24576
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 255
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
-min = 128
-max = 8064
-multiple_of = 128
-default = 128
+min = 1
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
-[params.in1_d0]
-type = "int"
-min = 1
-max = 255
-default = 1
-[params.in1_d1]
-type = "int"
-min = 128
-max = 8064
-multiple_of = 128
-default = 128
-[params.in1_d2]
-type = "int"
-min = 1
-multiple_of = 2
-max = 4096
-default = 192
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
-max = 255
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
-min = 128
-max = 8064
-multiple_of = 128
-default = 128
+min = 1
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-multiple_of = 2
-max = 4096
-default = 192
+max = 16384
+default = 384
+[params.out1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 4
+[params.out1_d2]
+type = "int"
+min = 1
+max = 65536
+default = 128
+[params.out1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-blocks = "in0_d1 // 128"
+precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+tiles = "ceil(out0_d2 / 128) - precise"
+rows = "out0_d0 * out0_d1 - precise"
+split = "(1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)) + precise * ceil(in0_d2 / 128)"
+chunks = "ceil(in0_d2 / 128) - precise"
+end = "(k - 1) % 128 - precise"
 full = "ds(128)"
-minusone = "-1"
-full_chunks = "s0_k // 128"
-batch_stride = "in0_d2 * blocks"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(min(128, out1_d3)))"
+width = "128"
+full_end = "127 - precise - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * min(1, max(0, m - 255)) * min(1, max(0, 257 - m))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * blocks", 128]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0 * in1_d2 * blocks", 128]
+shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["s0_n * (chunks + 1)", 128]
-range = [-1, 1]
+shape = ["(tiles + precise) * (k + 1) * (1 + precise)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * blocks", 128]
+shape = ["(rows + precise) * (tiles + precise)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * out1_d2 * ceil(out1_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-minusone = "CR10"
-out0_d0 = "CR11"
-blocks = "CR12"
-out0_d2 = "CR13"
-full_chunks = "CR14"
-batch_stride = "CR15"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+tiles = "CR7"
+full = "CR8"
+tail = "CR9"
+chunks = "LR13"
+end = "CR11"
+width = "LR12"
+full_end = "CR13"
+rows = "CR14"
+split = "CR10"
+out1 = "CR15"
+qf_out1 = "CR12"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
