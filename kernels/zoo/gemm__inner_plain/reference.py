@@ -60,7 +60,6 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
     m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
     weight = module.weight.detach().reshape(n, k)
