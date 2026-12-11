@@ -60,12 +60,12 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    n, k = int(params['s0_n']), int(params['s0_k'])
-    weight = module.weight.detach().reshape(n, k)
-    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    bias = module.bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    c = module.op2_const0.detach().reshape(-1, n)
-    c = torch.nn.functional.pad(c, (0, (-n) % 128)).reshape(-1, 128)
-    return {'w': w, 'b': b, 'c': c}
+    k, n = params['s0_k'], params['s0_n']
+    w = torch.nn.functional.pad(module.weight.detach().reshape(n, k), (0, (-k) % 128))
+    b = module.bias.detach() if params['s0_bias'] else w.new_zeros(n)
+    c = module.op2_const0.detach().reshape(-1, n).T
+    c = torch.nn.functional.pad(c, (0, (-c.shape[-1]) % 128))
+    return {'w': w.reshape(-1, 128), 'b': b.reshape(n, 1).expand(n, 128).contiguous(),
+            'c': c.reshape(-1, 128)}
