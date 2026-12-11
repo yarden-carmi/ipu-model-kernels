@@ -9,8 +9,8 @@
 {% endfor %}
 {% endmacro %}
 
-{# Prime R0, then issue each reduction with the next load. Peel the last
-   iteration to avoid fetching beyond the current sequence. #}
+{# Prime R0 and issue each reduction with the next load. Peel the last
+   iteration so it does not fetch beyond the current sequence. #}
 {% macro lookahead(base,ptr,advance,op,ds,fmt,tag,finish) %}
     LD.MULT R0 {{ ptr }} {{ base }} ; {{ advance }} ; SET LR5 CR0 ;;
     BEQ LR11 CR0 {{ tag }}_single ;;
@@ -44,10 +44,10 @@
     LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR4 CR0 ; SUB LR6 LR3 {{ cr.K }} ;;
     DEC LR4 1 ;;
     LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; BEQ LR11 CR0 {{ tag }}_out_last ;;
-{{ tag }}_out:
-    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ exp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; ADD LR6 LR6 {{ cr.K }} ; BLT.S LR4 LR9 {{ tag }}_out ;;
-{{ tag }}_out_last:
-    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ exp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.K }} ;;
+{% for last in [false,true] %}
+{{ tag }}_out{{ '_last' if last else '' }}:
+    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ exp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.K }}{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; BLT.S LR4 LR9 {{ tag }}_out{% endif %} ;;
+{% endfor %}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR2 CR0 ;;

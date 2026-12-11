@@ -46,7 +46,7 @@ last_chunk = "K - 1"
 last_item = "n - 1"
 gap = "(n - 1) * step"
 gap_out = "(n - 1) * K"
-# Unsigned e1m7 scalar at scale 127: 1 + 57/128 approximates log2(e).
+# Unsigned e1m7 scalar: 1 + 57/128 approximates log2(e).
 log2e = "65536 + 127 * 256 + 57"
 
 [inputs.in0]
