@@ -49,11 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 518, 686], [11371136, 355348, 686, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 1, 1], [576, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 518, 686], [355348, 355348, 686, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 144, 1, 1], [144, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 518, 686])}
+    return {"out0": _out(op1, [1, 144, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -70,23 +74,23 @@ def fold(module, **params):
 
     if True:
         chunks = (k + 127) // 128
-        rows = torch.zeros((n, 3 * chunks + 3, 128), dtype=torch.float64)
+        rows = torch.zeros((n, 2 * chunks + 2, 128), dtype=torch.float64)
         for channel in range(n):
             for chunk in range(chunks):
                 values = weight[channel, chunk * 128:(chunk + 1) * 128]
-                for part in range(3):
+                for part in range(2):
                     _, exponent = torch.frexp(values.abs().max())
                     step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
                     coarse = torch.round(values / step) * step
-                    rows[channel, 3 * chunk + part, :len(values)] = coarse
+                    rows[channel, 2 * chunk + part, :len(values)] = coarse
                     values = values - coarse
             if params.get("bias") and bias is not None:
                 value = bias[channel].double()
-                for part in range(3):
+                for part in range(2):
                     _, exponent = torch.frexp(value.abs())
                     step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
                     coarse = torch.round(value / step) * step
-                    rows[channel, 3 * chunks + part, 0] = coarse
+                    rows[channel, 2 * chunks + part, 0] = coarse
                     value = value - coarse
         return {"coeff": rows.reshape(-1, 128).numpy()}
 

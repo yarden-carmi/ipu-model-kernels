@@ -22,7 +22,7 @@ default = 72
 [params.m]
 type = "int"
 min = 1
-max = 1048576
+max = 65536
 default = 3136
 [params.in0_d0]
 type = "int"
@@ -41,7 +41,7 @@ default = 56
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65536
+max = 128
 default = 56
 [params.out0_d0]
 type = "int"
@@ -71,16 +71,19 @@ pitch = "single * ds(4) + (1 - single) * ds((4 * in0_d3 - 1) % 128 + 1)"
 group = "single * ds((n - 1) % 4 + 1) + (1 - single) * ds((max(1, n % 4) * in0_d3 - 1) % 128 + 1)"
 width = "in0_d3 * ceil(k / 128)"
 height = "ds(0)"
-coeff_step = "3 * ceil(k / 128) + 3"
-pixel_last = "in0_d3 - 1"
-channel_last = "n - 1"
-out_ds = "ds((out0_d3 - 1) % 128 + 1)"
+coeff_step = "2 * ceil(k / 128) + 2"
+pixel_last = "in0_d3"
+channel_last = "n"
+out_ds = "ds(out0_d3)"
+missing_rows = "ceil(2 * n / 128) - ceil(n / 128)"
+packed_tail = "ds((2 * n - 1) % 128 + 1)"
+single_tail = "ds((n - 1) % 128 + 1)"
 k_last = "in0_d2 - 1"
 lanes = "128"
 one = "ds(1)"
 tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
-coeff_rows = "n * (3 * ceil(k / 128) + 3)"
+coeff_rows = "n * (2 * ceil(k / 128) + 2)"
 input_chunks = "ceil(k / 128)"
 chunks = "max(0, n // 4 - 1)"
 
@@ -91,7 +94,7 @@ range = [-2, 2]
 shape = ["coeff_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -104,9 +107,11 @@ coeff_step = "CR8"
 k_last = "CR9"
 pixel_last = "CR10"
 channel_last = "CR11"
-out_ds = "CR12"
+height = "CR12"
+packed_tail = "CR13"
+single_tail = "CR14"
 full = "CR15"
-lanes = "CR13"
+lanes = "LR12"
 width = "LR1"
 input_chunks = "LR14"
 
