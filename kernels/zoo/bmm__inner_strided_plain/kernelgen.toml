@@ -6,13 +6,13 @@ chain_out = ["out0"]
 lanes = 2
 rows = [0, 1]
 [view.in0]
-kind = "heads"
+kind = "other"
 
 [layout.in1]
 lanes = 1
 rows = [0, 2]
 [view.in1]
-kind = "heads"
+kind = "other"
 
 [layout.out0]
 lanes = 3
