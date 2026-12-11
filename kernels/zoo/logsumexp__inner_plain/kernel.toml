@@ -1,5 +1,5 @@
 [kernel]
-op = "guarded_lastaxis_lse"
+op = "guarded_last_row_dec10_primitive"
 formats = ["e1"]
 
 [params]
