@@ -10,14 +10,13 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; INC LR1 1 ; INC LR2 1{% if not loop.last %} ; LD.MULT R0 LR1 {{ cr.in0 }}{% else %} ; LD.MULT R0 LR5 {{ cr.in1 }}{% endif %} ;;
 {% endfor %}
     MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.width }}.L ; LD.MULT R0 LR5 {{ cr.c }} ;;
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_c }}.L ; AGG.SUM LR4 {{ cr.width }}.L ; INC LR5 3 ; DEC LR3 1 ; BNE LR3 CR1 {{ label }} ;;
+    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_c }}.L ; AGG.SUM LR4 {{ cr.width }}.L ; INC LR5 {{ (s0_n + 127) // 128 }} ; DEC LR3 1 ; BNE LR3 CR1 {{ label }} ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
     SET LR9 CR0 ; SET LR15 CR0 ; SET LR13 CR0 ;;
     DEC LR15 1 ; INC LR13 127 ; SET LR14 {{ cr.tiles }} ;;
-    DEC LR8 1 ;;
-    DEC LR14 1 ;;
+    DEC LR8 1 ; DEC LR14 1 ;;
 tile:
     SET LR6 CR0 ;;
 channel:
