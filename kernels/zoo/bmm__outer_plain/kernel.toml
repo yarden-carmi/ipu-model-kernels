@@ -23,40 +23,40 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "brows*128"]
+shape = ["in1_d2", "ceil(in1_d1/64)", "ceil(in1_d0*64/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 
 [derived]
 arows = "ceil(in0_d2/128)"
-brows = "ceil(in1_d2/128)"
-stride = "brows + arows*65536"
-ds = "ds(128) + ds((n-1)%128+1)*65536"
-mh = "m + in0_d1*65536"
-group_rows = "brows + 65536*min(1,max(in1_d2-in0_d1*n,in0_d1*n-in1_d2))"
-all_group_rows = "in1_d0*brows"
-b_next = "base(in1)+1"
-heads_suffix = "min(1,max(0,in1_d2-2*in0_d1*n))"
-heads_offset = "(in1_d2-in0_d1*n)//128"
-k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
+brows = "ceil(in1_d1/64)"
+kb = "k + b*65536"
+na = "n + arows*65536"
+interleaved = "1-min(1,max(in1_d2-b*n,b*n-in1_d2))"
+bstep = "n+(in1_d2-n)*interleaved"
+nb = "bstep*brows"
+wb = "in1_d2*brows"
+kn = "k*n*(1-interleaved)+n*interleaved"
+ka = "k*arows"
+ds = "ds(128) + ds((m-1)%128+1)*65536"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-all_group_rows = "CR5"
-k_config = "CR6"
-n = "CR7"
-mh = "CR8"
-stride = "CR9"
-ds = "CR10"
+kb = "CR5"
+na = "CR6"
+in1_d2 = "CR7"
+brows = "CR8"
+nb = "CR9"
+wb = "CR10"
 qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-group_rows = "CR14"
-b_next = "CR15"
-heads_suffix = "LR12"
-heads_offset = "LR11"
+qf_out0 = "CR12"
+kn = "CR13"
+ds = "CR14"
+ka = "CR15"
+bstep = "LR13"
+qf_in1 = "LR11"
 
 [cases.default]
