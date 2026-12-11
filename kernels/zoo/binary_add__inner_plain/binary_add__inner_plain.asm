@@ -18,6 +18,14 @@ fast_loop:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
 outer:
+{% if (out0_d3 + 127) // 128 <= 32 %}
+{% for i in range((out0_d3 + 127) // 128 - 1) %}
+    {{ add_row(cr.full ~ '.L') }}
+{% endfor %}
+    {{ add_row(cr.tail ~ '.L') }}
+    BLT.S LR4 {{ cr.rows }} outer ;;
+    HALT ;;
+{% else %}
     SET LR3 {{ cr.blocks }} ;;
 block:
     BEQ LR3 CR1 tail ; DEC LR3 1 ;;
@@ -27,4 +35,5 @@ tail:
     {{ add_row(cr.tail ~ '.L') }}
     BLT.S LR4 {{ cr.rows }} outer ;;
     HALT ;;
+{% endif %}
 {% endif %}
