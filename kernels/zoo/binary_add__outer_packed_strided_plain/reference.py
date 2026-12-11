@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), _v(ins[1], [4, 64, 192], [12288, 192, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    x = module.op0_const0
+    x = x.reshape(params['out0_d0'], params['out0_d1'], params['out0_d2'])
+    a, b, c = x.shape
+    y = x.new_zeros((a, (b + 15) // 16, ((c * 16 + 127) // 128) * 128))
+    for j in range(b):
+        y[:, j // 16, (j % 16) * c:(j % 16 + 1) * c] = x[:, j, :]
+    return {"in1": y}
