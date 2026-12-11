@@ -2,7 +2,7 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
 {% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 == 128 and k % 2 == 0 and k <= 64 %}
-{% set samples = 12 if paired and n <= 64 else 32 %}
+    {% set samples = 9 if paired and n <= 64 else 32 %}
 {# Paired weights wrap every 64 output channels; the bias rows still hold 128. #}
 {% set bias_idx = 'LR8' if n <= 64 else 'LR13' %}
 {% set parts = 2 if act_out0 == 'silu' and out0_d3 >= 64 else 3 %}
@@ -38,22 +38,22 @@ channel:
 batch:
     SET LR2 CR0 {% if not paired %}; SET LR11 LR13 {% endif %} ;;
 {% if paired %}    LD.MULT R0 LR5 {{ cr.b }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR10 ;;
 {% endif %}
 tile:
 {% if paired %}
     {# Bias is preloaded at batch entry or by the preceding tile's store.
        Each weight row holds the same component for two adjacent taps. #}
-    MULT.EE {{ bias_idx }} CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; SET LR4 LR2 ; SET LR1 CR0 ;;
-    MULT.EE {{ bias_idx }} CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; INC LR1 128 ;;
-    ADD LR4 LR4 {{ cr.pitch }} ; INC LR6 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR1 ;;
-    LD.MULT R1 LR6 {{ cr.w }} ;;
+    MULT.EE {{ bias_idx }} CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; ADD LR4 LR2 {{ cr.pitch }} ; SET LR1 CR0 ;;
+    MULT.EE {{ bias_idx }} CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR14 ; INC LR1 128 ;;
+    INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }} ;;
 {% for p in range(k // 2) %}
-    {% set a, b = ('LR0', 'LR1') if p % 2 == 0 else ('LR10', 'LR14') %}
-    {% set c, d = ('LR10', 'LR14') if p % 2 == 0 else ('LR0', 'LR1') %}
+    {% set a, b = ('LR10', 'LR14') if p % 2 == 0 else ('LR0', 'LR1') %}
+    {% set c, d = ('LR0', 'LR1') if p % 2 == 0 else ('LR10', 'LR14') %}
     MULT.RC.VE {{ a }} LR11 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ c }}{% endif %} ;;
     MULT.RC.VE {{ b }} LR15 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ;;
     MULT.RC.VE {{ a }} LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} {{ d }}{% else %}; SET LR4 CR0{% endif %} ;;
-    MULT.RC.VE {{ b }} LR7 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }}{% else %}; INC LR2 1 ; SET LR1 CR0 ; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }}{% endif %} ;;
+    MULT.RC.VE {{ b }} LR7 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; INC LR6 1 ; LD.MULT R1 LR6 {{ cr.w }}{% else %}; INC LR2 1 ; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }}{% endif %} ;;
 {% endfor %}
 {% else %}
     {# Consume each bias component while loading the next; load the first input on the last component. #}
@@ -131,7 +131,7 @@ sum_samples:
 {% endif %}
     {% if not paired %}INC LR4 9 ;;{% endif %}
     {% if not paired %}LD.MULT R0 LR4 {{ cr.neg }} ;;{% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} {% if paired %}; SET LR1 CR0{% endif %} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 {{ 5 if fine else 1 }} ; LD.MULT R0 LR4 {{ cr.neg }} {% if not fine %}; ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.tmp }} LR1 {% endif %} ;;
 {% if fine %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR4 4 ; LD.MULT R0 LR4 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; DEC LR7 2 ;;
@@ -141,7 +141,7 @@ silu_sample:
 {# On the paired path, preload the averaging coefficient in R1 while R0
    still supplies the sample step; fetch scratch row zero on the last sample. #}
 {% for i in range(samples - 1) %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.tmp }} LR1 {% if paired and loop.first %}; INC LR4 1 ; LD.MULT R1 LR4 {{ cr.neg }}{% elif paired and loop.last %}; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0{% endif %} ;;
+     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.tmp }} LR1 {% if paired and loop.first %}; INC LR4 1 ; LD.MULT R1 LR4 {{ cr.neg }}{% elif paired and loop.last %}; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0{% elif paired and loop.index == 2 %}; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR10{% endif %} ;;
 {% endfor %}
 {% endif %}
     {% if not paired %}

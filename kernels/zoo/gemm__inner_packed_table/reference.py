@@ -105,9 +105,9 @@ def fold(module, **params):
     controls = torch.tensor([-7.875, -31 / 1024, 1 / 512, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
     if paired_path and n <= 64:
         controls = controls.clone()
-        controls[1] = -61 / 2048
-        controls[2] = 11 / 2048
-        controls[3] = 1 / 12
+        controls[1] = -57 / 2048
+        controls[2] = 7 / 1024
+        controls[3] = 1 / 9
     if params['act_out0'] == 'silu' and params['out0_d3'] <= 64:
         controls = controls.clone()
         controls[1] = -1 / 32
