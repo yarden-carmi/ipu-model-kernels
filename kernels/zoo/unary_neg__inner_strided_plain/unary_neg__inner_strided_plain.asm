@@ -1,7 +1,7 @@
 {% macro move(src, step=8) %}
     MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD4 {{ step }} ; ADDBI LRD6 8 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR0 CR0 ; SET LR1 {{ cr.start }} ; SET LR2 CR0 ;;
     SET LR3 CR0 ; DEC LR1 1 ; DEC LR2 1 ;;
     SET LR4 {{ cr.lo }} ; SET LR5 {{ cr.hi }} ; SET LR6 {{ cr.lo }} ;;
     SET LR7 {{ cr.hi }} ; ADDBI LRD4 32 ; SET LR8 CR0 ;;
