@@ -1,87 +1,113 @@
 [kernel]
 op = "gemm_builtin"
 formats = ["e1", "e2"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-default = false
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 512
+default = 16
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 2048
+default = 72
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 3136
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65536
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 512
-[params.out0_d0]
+default = 56
+[params.in0_d3]
 type = "int"
 min = 1
-max = 65536
+max = 128
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 2048
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 56
+
 [derived]
+pitch = "in0_d2 * ceil(in0_d3 / 128)"
+width = "ceil(in0_d3 / 128)"
+blocks = "ceil(2 * n / 128)"
+coeff_step = "2 + 4 * k"
+coeff_rows = "ceil(2 * n / 128) * (2 + 4 * k)"
+lastk = "k - 1"
+lastblock = "ceil(2 * n / 128) - 1"
+lasty = "in0_d2 - 1"
+lastx = "in0_d3 - 1"
+lastpair = "2 * ((in0_d3 - 1) // 2) + 1"
+packed_tail = "ds((2 * n - 1) % 128 + 1)"
+single_tail = "ds(max(0, min(128, n - 128 * (ceil(2 * n / 128) - 1))))"
+single_first = "ds((n - 1) % 128 + 1)"
+skip = "2 * k"
+lanes = "128"
 full = "ds(128)"
-full_limit = "126"
-tail_limit = "(k - 1) % 128 - 1"
-tail = "ds((n - 1) % 128 + 1)"
-chunks = "ceil(k / 128)"
-blocks = "ceil(n / 128) - 1"
-rows = "in0_d0 * in0_d1 - 1"
-last_chunk = "max(0, (k - 1) // 128 - 2)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["ceil(n / 128) * 2 * (k + 1)", 128]
+shape = ["coeff_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
-full = "CR5"
-tail = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-last_chunk = "CR9"
-chunks = "CR10"
-blocks = "CR11"
-rows = "CR12"
-full_limit = "CR13"
-tail_limit = "CR14"
+pitch = "CR5"
+qf_out0 = "CR6"
+qf_coeff = "CR7"
+lastk = "CR8"
+lastblock = "CR9"
+lasty = "CR10"
+lastx = "CR11"
+width = "LR8"
+packed_tail = "CR13"
+single_tail = "CR14"
+full = "CR15"
+single_first = "CR12"
+skip = "LR1"
+lanes = "LR15"
+lastpair = "LR9"
+
 [cases.default]
