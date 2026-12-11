@@ -1,8 +1,9 @@
 {# Each packed spatial row belongs to one channel. #}
 {% set pack = in0_d2 %}
-{% set count = ((in0_d2 + pack - 1) // pack) * ((pack * in0_d3 + 127) // 128) %}
+{% set count = (pack * in0_d3 + 127) // 128 %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
- SET LR5 CR0 ; SET LR6 CR0 ;;
+ SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+ INC LR7 127 ;;
 channel:
 {% if count == 1 %}
  LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
@@ -32,11 +33,22 @@ last:
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ; INC LR6 1 ;;
 store:
 {% endif %}
- INC LR3 1 ; BLT.S LR3 {{ cr.lanes }} not_full ;;
+{% if count % 2 %}
+ INC LR2 1 ;;
+{% endif %}
+ INC LR3 1 ; BLT.S LR3 LR7 not_full ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR3 CR0 ;;
  INC LR5 1 ; BLT.S LR6 {{ cr.rows }} channel ;;
- HALT ;;
+ BEQ LR0 CR0 padding_check ;;
 not_full:
  BLT.S LR6 {{ cr.rows }} channel ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastv }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ INC LR5 1 ;;
+padding_check:
+ BLT.S LR5 {{ cr.out_padded_rows }} padding ;;
+ HALT ;;
+padding:
+ ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+ INC LR5 1 ;;
+ BLT.S LR5 {{ cr.out_padded_rows }} padding ;;
  HALT ;;

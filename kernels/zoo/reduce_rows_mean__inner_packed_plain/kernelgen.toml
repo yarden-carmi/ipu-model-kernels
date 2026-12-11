@@ -6,6 +6,7 @@ notes = "Mean over the spatial rows of a channel-lane tensor: scale by a MULT re
 lanes = 3
 rows = [0, 1, 2]
 pack = "d2"
+pad = "(-d2 * d3) % 256"
 [view.in0]
 kind = "whole"
 [format.in0]
@@ -13,3 +14,5 @@ format = "e1"
 [layout.out0]
 lanes = 1
 rows = [0, 2, 3]
+pack = 2
+pad = "(-2 * d1) % 256"
