@@ -5,42 +5,27 @@ formats = ["e1", "e2", "e3"]
 broadcast = { type = "str", choices = ["none"], default = "none" }
 inner = { type = "int", min = 0, max = 0, default = 0 }
 op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 196608 }
+numel = { type = "int", min = 1, max = 16777216, default = 32768 }
 in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
-in0_d3 = { type = "int", min = 1, max = 16384, default = 32 }
-in1_d0 = { type = "int", min = 1, max = 4096, default = 4 }
-in1_d1 = { type = "int", min = 1, max = 16384, default = 256 }
-in1_d2 = { type = "int", min = 1, max = 16384, default = 144 }
+in0_d1 = { type = "int", min = 1, max = 16384, default = 128 }
+in0_d2 = { type = "int", min = 1, max = 16384, default = 256 }
+in1_d0 = { type = "int", min = 1, max = 4096, default = 1 }
+in1_d1 = { type = "int", min = 1, max = 16384, default = 128 }
+in1_d2 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
+out0_d1 = { type = "int", min = 1, max = 16384, default = 128 }
+out0_d2 = { type = "int", min = 1, max = 16384, default = 256 }
 [derived]
 blocks = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1 * blocks"
-penultimate = "rows - 2"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-last_block = "blocks - 1"
+plane = "out0_d1 * blocks"
+stride = "128 * blocks"
 one = "ds(1)"
-full = "ds(128)"
-full_count = "128"
-two_rows = "256"
-channels = "out0_d2"
-pixels = "out0_d1 - 1"
-batches = "out0_d0"
-pixel_group = "out0_d0 * ceil(in0_d1 / 128)"
-src_stride = "ceil(in0_d1 / 128)"
-height = "in0_d2"
-width = "in0_d3"
-pixel_count = "out0_d1"
-lane128 = "128"
-lane256 = "256"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d2 * ceil(in1_d1 / 64) * ceil(in1_d0 * 64 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0 * ceil(out0_d1 / 16) * ceil(out0_d2 * 16 / 128)", 128]
@@ -51,14 +36,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-one = "CR9"
-channels = "CR10"
-height = "CR11"
-batches = "CR12"
-width = "CR13"
-pixel_count = "CR14"
-blocks = "CR15"
-lane128 = "LR14"
-lane256 = "LR15"
+blocks = "CR8"
+out0_d1 = "CR9"
+out0_d2 = "CR10"
+one = "CR11"
+tail = "CR12"
+stride = "CR13"
+out0_d0 = "CR14"
+plane = "LR9"
 [cases.default]
