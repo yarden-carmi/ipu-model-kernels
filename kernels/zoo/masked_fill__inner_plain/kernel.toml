@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_column_lse"
+op = "fill_bitclear_lane__binary_add_col__axis1_lse_guarded_new27"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -83,16 +83,17 @@ min = 2
 max = 4096
 default = 513
 [derived]
-k = "ceil(in0_d2 / 128)"
+stride = "ceil(in0_d2 / 128)"
 ko = "ceil(s2_columns / 128)"
 ki = "ceil(in2_d1 / 128)"
+last_bias = "ki - 1"
 r = "s2_reduction - 1"
-bias_last = "r // 128"
 shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
+lut_offset = "base(lut_exp2) - base(coeff)"
 log2e = "65536 + 127*256 + 57"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "k", 128]
+shape = ["in0_d0", "in0_d1", "stride", 128]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
 [inputs.in2]
@@ -111,7 +112,7 @@ in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 coeff = "CR5"
-lut_exp2 = "CR6"
+lut_offset = "LR9"
 work = "CR7"
 qf_in0 = "CR8"
 qf_in1 = "CR9"
@@ -121,9 +122,9 @@ shape_ds = "CR12"
 in2 = "CR13"
 log2e = "CR14"
 qf_in2 = "CR15"
-k = "LR10"
+stride = "LR10"
 r = "LR11"
 ko = "LR12"
-bias_last = "LR13"
+last_bias = "LR13"
 
 [cases.default]

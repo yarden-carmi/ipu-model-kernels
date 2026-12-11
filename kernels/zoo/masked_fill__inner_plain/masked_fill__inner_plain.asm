@@ -6,6 +6,10 @@
     LD.MULT R0 {{ off }} {{ base }} ;;
     MULT.VE LR0 {{ scalar }} 0 LR0 {{ d }} {{ fmt }} ; {{ acc }} {{ extra }} ;;
 {% endmacro %}
+{% macro shifted_exp(row) %}
+    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 {{ row }} {{ cr.work }} ;;
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }}{% if row == 'LR3' %} ; INC LR4 1{% endif %} ;;
+{% endmacro %}
 {% macro save(off, fmt=q, act='identity') -%}
     ; ACTIVATE.QUANTIZE {{ act }} {{ d }} {{ fmt }} {{ cr.work }} {{ off }}
 {%- endmacro %}
@@ -19,20 +23,21 @@
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; {{ acc }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-    INC LR14 128 ; ADD LR7 LR11 LR11 ;;
-    ADD LR15 LR14 LR14 ; INC LR7 1 ;;
-    ADD LR5 LR7 CR1 ;;
-    SET LR9 CR0 ; ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ;;
+    INC LR14 128 ; ADD LR5 LR11 LR11 ;;
+    ADD LR15 LR14 LR14 ; INC LR5 2 ;;
+    ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR9 ;;
+    LD.LUT {{ i }} {{ cr.coeff }} LR9 ;;
     INC LR9 1 ;;
 {% endfor %}
 {{ vec('LR2',cr.coeff,'CR1','ACC.ADD.FIRST',q,save('LR6',iq)) }}
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR15 ;;
 tile:
     # The appended row is always eligible for the maximum.
-    SET LR4 CR0 ; LD.MULT R0 LR13 {{ cr.in2 }} ;;
-    INC.MODP2 LR4 LR11 7 ; MULT.RC.VE LR15 LR4 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.coeff }} ;;
+    SET LR4 CR0 ;;
+    INC.MODP2 LR4 LR11 7 ;;
+    LD.MULT R0 LR13 {{ cr.in2 }} ;;
+    MULT.RC.VE LR15 LR4 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.coeff }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR11') }} ; SET LR3 CR0 ; SET LR2 LR1 ;;
     LD.MULT.CYCLIC LR11 {{ cr.work }} LR14 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR4 LR11 ;;
 prepare:
@@ -41,8 +46,9 @@ prepare:
     LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
     MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
     MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.SUB {{ save('LR4',q,'relu') }} ;;
-{{ vec('LR2',cr.in0,'CR1','ACC.ADD.FIRST',cr.qf_in0 ~ '.L') }}
-    B bias ;;
+    # Input and mask share the row-major tile address.
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; B bias ;;
 all_bin:
     MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST {{ save('LR4') }} ;;
     MULT.RC.VE LR15 CR0 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
@@ -70,18 +76,17 @@ next_row:
     SUB LR6 LR11 CR1 ;;
     SUB LR4 LR6 CR1 ;;
 {{ reduce('max','ACC.MAX') }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR7 ; SET LR3 CR0 ; SET LR4 LR11 ;;
-    LD.MULT.CYCLIC LR7 {{ cr.work }} LR14 ;;
+    SUB LR4 LR5 CR1 ; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR4 ; SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.work }} LR14 ;;
+    SET LR4 LR11 ;;
 exp_loop:
-    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR3 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }} ; INC LR4 1 ;;
+{{ shifted_exp('LR3') }}
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     LD.MULT R0 LR4 {{ cr.work }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR3') }} ;;
     INC LR3 1 ;;
     BLT.S LR3 LR11 exp_loop ;;
-    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR11 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }} ;;
+{{ shifted_exp('LR11') }}
 {{ vec('LR5',cr.work,'CR1','ACC.ADD.FIRST') }}
     SUB LR4 LR6 CR1 ;;
 {{ reduce('sum','ACC.ADD') }}
@@ -99,7 +104,8 @@ spline:
     MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR3') }} ; INC LR9 1 ;;
     INC LR3 1 ;;
     BLT.S LR3 LR6 spline ;;
-{{ vec('LR7',cr.work,'CR1','ACC.ADD.FIRST') }}
+    SUB LR4 LR5 CR1 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
     DEC LR6 1 ;;
     SUB LR4 LR6 CR1 ;;
 {{ reduce('log_sum','ACC.SUB') }}
