@@ -70,9 +70,7 @@ default = 256
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128)", 128]
-[scratch.scalar]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 2)", "ceil(out0_d2 * 2 / 128) * 128"]
 
 [derived]
 planes = "in0_d0 * in0_d1"
@@ -84,6 +82,14 @@ ds_pair = "ds(last) + ds(128) * 65536"
 w = "in0_d3"
 last_row = "planes * oc - 1"
 penultimate = "max(0, planes * oc - 2)"
+src_lo = "in0_d3 * 256 + in0_d3 * 2 * 65536 + in0_d3 * 3 * 16777216"
+src_hi = "1 + (in0_d3 + 1) * 256 + (in0_d3 * 2 + 1) * 65536 + (in0_d3 * 3 + 1) * 16777216"
+dst_lo = "0x03020100"
+dst_hi = "out0_d2 + (out0_d2 + 1) * 256 + (out0_d2 + 2) * 65536 + (out0_d2 + 3) * 16777216"
+active = "ds(out0_d2 * 2)"
+groups = "ceil(in0_d2 / 4)"
+groups_prev = "max(0, groups - 1)"
+pairs = "ceil(out0_d3 / 2)"
 
 [abi]
 in0 = "CR2"
@@ -91,15 +97,15 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 planes = "CR6"
-ic = "CR7"
-oc = "CR8"
-plane_rows = "CR9"
-ds_pair = "CR10"
-w = "CR11"
-scalar = "CR12"
-last = "CR13"
-last_row = "CR14"
-penultimate = "CR15"
+src_lo = "CR7"
+src_hi = "CR8"
+dst_lo = "CR9"
+dst_hi = "CR10"
+active = "CR11"
+groups = "CR12"
+pairs = "CR13"
+ds_pair = "CR14"
+groups_prev = "CR15"
 
 [cases.default]
 in0_d0 = 1
