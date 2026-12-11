@@ -41,12 +41,12 @@
     SET LR4 CR0 ;;
     DEC LR4 1 ;;
 {{ lookahead(cr.roots,'LR4','INC LR4 1','ACC.ADD',ds,exp,tag ~ '_sum','ACTIVATE.QUANTIZE reciprocal ' ~ ds ~ ' ' ~ exp ~ ' ' ~ cr.tmp ~ ' LR0') }}
-    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR4 CR0 ; SUB LR6 LR3 {{ cr.K }} ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR4 CR0 ; SUB LR6 LR3 {{ cr.step }} ;;
     DEC LR4 1 ;;
     LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; BEQ LR11 CR0 {{ tag }}_out_last ;;
 {% for last in [false,true] %}
 {{ tag }}_out{{ '_last' if last else '' }}:
-    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ exp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.K }}{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; BLT.S LR4 LR9 {{ tag }}_out{% endif %} ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ ds }} {{ exp }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; ADD LR6 LR6 {{ cr.step }}{% if not last %} ; LD.MULT.CYCLIC LR4 {{ cr.roots }} LR0 ; INC LR4 1 ; BLT.S LR4 LR9 {{ tag }}_out{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -64,7 +64,8 @@ full_tile:
 tail_tile:
 {{ tile('tail', cr.full ~ '.H') }}
     INC LR2 1 ; INC LR3 1 ;;
-    ADD LR3 LR3 LR12 ; ADD LR8 LR8 {{ cr.K }} ;;
+    ADD LR8 LR8 {{ cr.K }} ;;
     BLT.S LR8 {{ cr.step }} channel ;;
-    ADD LR2 LR2 {{ cr.gap }} ; SET LR8 CR0 ; BLT.S LR3 LR15 channel ;;
+    ADD LR2 LR2 {{ cr.gap }} ; ADD LR3 LR3 {{ cr.gap }} ; SET LR8 CR0 ;;
+    BLT.S LR3 LR15 channel ;;
     HALT ;;
