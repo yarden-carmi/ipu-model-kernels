@@ -1,0 +1,73 @@
+[kernel]
+op = "gt_point2_ordered__nor_word_select"
+formats = ["e1"]
+
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 512
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 512
+[params.s0_numel]
+type = "int"
+min = 1
+default = 512
+[params.s1_numel]
+type = "int"
+min = 1
+default = 512
+
+[derived]
+rows = "out0_d0 * ceil(out0_d1 / 128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+full = "ds(128)"
+row_limit = "rows"
+gain = "constant(0, 140, 1, 1)"
+sixth = "constant(21, 124, 1, 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
+range = [-1, 1]
+[inputs.fallback]
+shape = [1, 128]
+range = [0.5, 0.5]
+[inputs.threshold_hi]
+shape = [1, 128]
+range = [1632, 1632]
+[inputs.threshold_lo]
+shape = [1, 128]
+range = [6.4, 6.4]
+[scratch.gate]
+shape = [1, 128]
+[scratch.norm]
+shape = [1, 128]
+[outputs.out0]
+shape = ["rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+sixth = "CR6"
+full = "CR7"
+row_limit = "CR8"
+fallback = "CR9"
+qf_fallback = "CR10"
+threshold_hi = "CR11"
+threshold_lo = "CR12"
+gate = "CR13"
+norm = "CR14"
+gain = "CR15"
+
+[cases.default]
