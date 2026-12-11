@@ -49,20 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 64, 384], [24576, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 1536], [2304000, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [4, 64, 192], [1, 4, 256], 0), _v(op0, [4, 64, 192], [12288, 192, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 1500, 384], [576000, 1, 1500], 0), _v(op0, [1, 1500, 384], [576000, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 64, 192])}
+    return {"out0": _out(op1, [1, 1500, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """K-contiguous weight rows and bias in the output's lane order."""
-    weight = module.weight.detach().float()
+    """Store each channel's broadcast bias followed by its K rows."""
+    weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
-    bias = bias.repeat(params["out0_d1"])
-    return {"w": torch.nn.functional.pad(torch.nn.functional.pad(weight, (0, -k % 128)).reshape(-1, 128), (0, 0, 0, 1)),
-            "b": torch.nn.functional.pad(bias, (0, -bias.numel() % 128)).reshape(-1, 128)}
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    rows = []
+    for start in range(0, n, 128):
+        rows.append(bias[start:start + 128].reshape(1, 128))
+        rows.append(weight[start:start + 128].T)
+    rows.append(weight.new_zeros((1, 128)))
+    return {"w": torch.cat(rows).float()}
