@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -61,12 +71,10 @@ def fold(module, **params):
     raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
-    taps = padded.reshape(blocks, 128, ci, kh, kw)
-    if params['padding'] == 0 and params['w'] % 2 == 0 and params['stride'] % 2 == 0 and kw % 2 == 0:
-        taps = taps.reshape(blocks, 128, ci, kh, kw // 2, 2).permute(0, 3, 4, 2, 5, 1)
-    else:
-        taps = taps.permute(0, 3, 4, 2, 1)
-    raw[:, 1:] = taps.reshape(blocks, -1, 128)
+    reuse = (params['padding'] == 0 and kw > 1 and 128 % kw == 0
+             and params['w'] % kw == 0 and params['stride'] % kw == 0)
+    order = (0, 3, 2, 4, 1) if reuse else (0, 3, 4, 2, 1)
+    raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(order).reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (raw / step).round().clamp(-63, 63) * step

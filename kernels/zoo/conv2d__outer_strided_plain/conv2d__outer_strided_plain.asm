@@ -1,7 +1,7 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set rem = w % 128 %}
-{% set paired = padding == 0 and w % 2 == 0 and stride % 2 == 0 and kw % 2 == 0 %}
+{% set reuse = padding == 0 and kw > 1 and 128 % kw == 0 and w % kw == 0 and stride % kw == 0 %}
 
 {# Advance a packed input column. The padding belongs to the group of
    four columns, not to each individual height vector. #}
@@ -11,11 +11,6 @@
  BLT.S {{lane}} {{cr.full}}.H {{tag}}_ready ;;
  DEC {{lane}} 128 ; INC {{row}} 1 ; B {{tag}}_carry ;;
 {{tag}}_ready:
-{% endmacro %}
-
-{# Two consecutive scalar lanes share a loaded input row. #}
-{% macro pair_digit(lane, extra='') %}
- MULT.RC.VE LR0 {{lane}} 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 {{extra}} ;;
 {% endmacro %}
 
 {% macro digit(extra='') %}
@@ -40,25 +35,22 @@ tap_x:
  BLT.S LR7 CR0 skip_x ;;
  BGE.S LR7 {{cr.input_hw}}.L skip_x ;;
  {% endif %}
-{% if paired %}
- SET LR10 LR8 ;;
-{% for pair in range(kw // 2) %}
- SET LR9 LR14 ; SET LR11 LR10 ; SET LR12 {{cr.channels}}.L ;;
- INC LR9 1 ; LD.MULT R0 LR11 {{cr.in0}} ;;
- LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
-pair_channel_{{pair}}:
- {{pair_digit('LR14', '; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0')}}
- {{pair_digit('LR14', '; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0')}}
- {{pair_digit('LR9', '; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0')}}
- {{pair_digit('LR9', '; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0 ; DEC LR12 1 ; ADD LR11 LR11 ' ~ cr.plane ~ ' ; BEQ LR12 CR1 pair_done_' ~ pair)}}
- LD.MULT R0 LR11 {{cr.in0}} ; B pair_channel_{{pair}} ;;
-pair_done_{{pair}}:
- INC LR14 2 ;;
- BLT.S LR14 {{cr.full}}.H pair_ready_{{pair}} ;;
- DEC LR14 128 ; INC LR10 1 ;;
-pair_ready_{{pair}}:
-{% endfor %}
-{% else %}
+ {% if reuse %}
+ {# Each aligned strip of kw lanes lies wholly within one input row.
+    Stream the two coefficient digits for all taps before changing channels. #}
+ SET LR10 LR14 ; SET LR11 LR8 ; SET LR12 {{cr.channels}}.L ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ strip_channel:
+ SET LR14 LR10 ; LD.MULT R0 LR11 {{cr.in0}} ;;
+ {% for tap in range(kw) %}
+ {{digit('; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0')}}
+ {% if loop.last %}
+ {{digit('; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0 ; ADD LR11 LR11 ' ~ cr.plane ~ ' ; DEC LR12 1 ; BLT.S CR1 LR12 strip_channel')}}
+ {% else %}
+ {{digit('; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0 ; INC LR14 1')}}
+ {% endif %}
+ {% endfor %}
+ SET LR14 LR10 ;;
+ {% else %}
  SET LR9 LR4 ; SET LR10 LR8 ;;
 tap_y:
  {% if padding %}
@@ -78,9 +70,9 @@ next_y:
  DEC LR14 128 ; INC LR10 1 ;;
 tap_y_check:
  BLT.S LR9 LR12 tap_y ;;
-{% endif %}
  DEC LR14 {{kw}} ;;
  INC.MODP2 LR14 LR0 7 ;;
+ {% endif %}
 next_x:
  SET LR12 LR3 ;;
  INC LR12 {{kh - 1}} ;;
