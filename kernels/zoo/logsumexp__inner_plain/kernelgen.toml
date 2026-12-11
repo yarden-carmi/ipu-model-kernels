@@ -1,14 +1,11 @@
-chain = ["guarded_last_row_dec10_primitive"]
+chain = ["axis1_lse_guarded_new27"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 2
 rows = [0, 1]
-
 [view.in0]
 kind = "whole"
-
 [layout.out0]
 lanes = 1
 rows = [0]

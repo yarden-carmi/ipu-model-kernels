@@ -1,56 +1,49 @@
 [kernel]
-op = "guarded_last_row_dec10_primitive"
+op = "axis1_lse_guarded_new27"
 formats = ["e1"]
-
 [params]
-rows = { type = "int", min = 1, default = 513 }
-width = { type = "int", min = 1, max = 524288, multiple_of = 1, default = 513 }
+columns = { type = "int", min = 1, default = 513 }
+reduction = { type = "int", min = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
 out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
-
 [derived]
-full_chunks = "(width - 1) // 128"
-data = "halves(ds(128), ds(width - full_chunks * 128))"
-stores = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
-work_qf = "halves(qf(0, 4, 8), qf(0, 1, 8))"
+chunks = "ceil(in0_d2 / 128)"
+batch_rows = "in0_d1 * chunks"
+ds_pair = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+qf_work = "qf(1, 4, 8)"
+log2e = "constant(57, 127, 1, 0)"
 half = "constant(0, 126, 1, 0)"
 two = "constant(0, 128, 1, 0)"
-log2e = "constant(57, 127, 1, 0)"
 log_a = "constant(109, 126, 1, 0)"
 log_b = "constant(112, 124, 1, 0)"
-
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
-
+shape = ["in0_d0", "in0_d1", "chunks", 128]
+range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
-
-[scratch.work]
-shape = ["133 + full_chunks", 128]
-
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
-
+[scratch.work]
+shape = ["37 + reduction", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-data = "CR6"
-stores = "CR7"
-full_chunks = "LR12"
-out0_d1 = "LR13"
-out0_d0 = "LR14"
-half = "CR8"
-lut_exp2 = "CR9"
-work = "CR10"
-log2e = "CR11"
-work_qf = "CR12"
+ds_pair = "CR6"
+qf_work = "CR7"
+work = "CR8"
+chunks = "CR9"
+log2e = "CR10"
+half = "CR11"
+lut_exp2 = "CR12"
 two = "CR13"
 log_a = "CR14"
 log_b = "CR15"
-
+reduction = "LR14"
+out0_d0 = "LR15"
+batch_rows = "LR13"
 [cases.default]
