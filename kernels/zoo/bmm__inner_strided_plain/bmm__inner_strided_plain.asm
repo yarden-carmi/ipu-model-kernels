@@ -94,20 +94,23 @@ fast_regular:
 fast_row:
     LD.MULT R0 LR7 {{ cr.in0 }} ; SET LR10 CR1 ;;
 fast_tile:
-    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ;;
+    ADD LR9 LR3 LR10 ; SET LR15 LR2 ; SET LR12 {{ cr.k }} ; BEQ LR10 {{ cr.tiles }} fast_tile_H ;;
+{% macro reduce_tile(half) %}
     DEC LR9 1 ; DEC LR12 4 ; {{ load_b() }} ;;
     {{ mac(true) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ;;
-fast_reduce:
+fast_reduce_{{ half }}:
     {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
-    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce ;;
-    {{ mac(false) }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
-    {{ store('H') }}
+    {{ mac(false) }} {{ load_b() }} ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce_{{ half }} ;;
+    {{ mac(false) }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ;;
+    {{ store(half) }}
+{% endmacro %}
+    {{ reduce_tile('L') }}
+    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+fast_tile_H:
+    {{ reduce_tile('H') }}
     ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
     BLT.S LR8 {{ cr.m }} fast_row ;;
     {{ next_head('fast_head') }}
-fast_more:
-    {{ store('L') }}
-    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
 
 {# Two output tiles: retain their first B rows in separate cyclic slots.
    This lets the last MAC prefetch the next A row, and the following
