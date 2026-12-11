@@ -1,0 +1,92 @@
+[kernel]
+op = "pack_h"
+formats = ["e1"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 64
+default = 64
+[params.hin]
+type = "int"
+min = 1
+max = 256
+default = 74
+[params.hout]
+type = "int"
+min = 1
+max = 512
+default = 148
+[params.wout]
+type = "int"
+min = 1
+max = 512
+default = 196
+[params.in0_d0]
+type = "int"
+min = 1
+max = 32768
+default = 12544
+[params.in0_d1]
+type = "int"
+min = 1
+max = 256
+default = 74
+[params.out0_d0]
+type = "int"
+min = 1
+max = 16777216
+default = 1856512
+[params.out0_d1]
+type = "int"
+min = 2
+max = 2
+default = 2
+
+[inputs.in0]
+shape = ["in0_d0", "pitch", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d1", "ceil(out0_d0 / 128)", 128]
+
+[derived]
+pitch = "ceil(in0_d1 / 128)"
+end_row = "in0_d0 * pitch"
+last_input = "in0_d1 - 1"
+last_output = "max(1, (2 * in0_d1 * hout + hin) // (2 * hin)) - 1"
+den = "max(1, last_output)"
+step = "last_input * min(1, last_output)"
+full_one = "halves(ds(128), ds(1))"
+tail = "halves(ds(1 + (out0_d0 - 1) % 128), 127)"
+half = "constant(0, 126, 1, 1)"
+quarter = "constant(0, 125, 1, 1)"
+eighth = "constant(0, 124, 1, 1)"
+sixteenth = "constant(0, 123, 1, 1)"
+bit5 = "constant(0, 122, 1, 1)"
+bit6 = "constant(0, 121, 1, 1)"
+bit7 = "constant(0, 120, 1, 1)"
+midpoint = "constant(0, 119, 1, 1)"
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full_one = "CR6"
+tail = "CR7"
+half = "CR8"
+quarter = "CR9"
+eighth = "CR10"
+sixteenth = "CR11"
+bit5 = "CR12"
+bit6 = "CR13"
+bit7 = "CR14"
+midpoint = "CR15"
+den = "LR10"
+step = "LR11"
+last_output = "LR12"
+last_input = "LR13"
+end_row = "LR14"
+pitch = "LR15"
+
+[cases.default]
