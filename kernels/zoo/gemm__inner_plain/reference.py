@@ -49,19 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
-    op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1814, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 2304])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and weights in output-channel tiles."""
+    """Pack each output channel's bias and K-lane weight rows."""
     k, n = int(params["k"]), int(params["n"])
     scale = module.op1_lambda1.double().reshape(n) if hasattr(module, 'op1_lambda1') else torch.ones(n, dtype=torch.double)
     raw = module.op0_weight if hasattr(module, 'op0_weight') else module.weight
+    if raw.shape == (k, n) and k != n and not hasattr(module, 'op0_weight'):
+        raw = raw.T
     weight = raw.double().reshape(n, k) * scale[:, None]
     braw = module.op0_bias if hasattr(module, 'op0_bias') else getattr(module, 'bias', None)
     bias = braw.double().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
