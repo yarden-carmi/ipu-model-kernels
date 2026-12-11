@@ -7,7 +7,7 @@
 {% endfor %}
 {% endmacro %}
 
-{% macro transform(ds, prepared=false) %}
+{% macro transform(ds, prepared=false, piped=false) %}
 {% if act_out0 == 'sqrt' %}
 {% if not prepared %}
     SET LR13 CR0 ;;
@@ -36,8 +36,8 @@
     LD.MULT R1 LR4 {{ cr.correction }} ;;
     MULT.RC.VV LR0 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{ cr.correction }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR0 {{ cr.correction }} LR7 ;;
-    MULT.RC.VV LR7 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.RC.VV LR7 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR0 {{ cr.neg }}
+    MULT.RC.VV LR7 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB {% if piped %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1{% endif %} ;;
+    MULT.RC.VV LR7 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR0 {{ cr.neg }} {% if piped %}; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 LR10 flat{% endif %}
 {%- else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- endif %}
@@ -61,6 +61,12 @@
 {% endif %}
 {% if single_row %}
     {{ transform(cr.tail, true) }} ; HALT ;;
+{% elif act_out0 == 'gelu' and out0_d2 % 128 == 0 %}
+    # The next input row is loaded while the current result is reconstructed.
+    SET LR1 CR0 ; DEC LR2 1 ;;
+flat:
+    {{ transform(cr.full, piped=true) }} ;;
+    HALT ;;
 {% else %}
 row:
     SET LR6 CR1 ;;
