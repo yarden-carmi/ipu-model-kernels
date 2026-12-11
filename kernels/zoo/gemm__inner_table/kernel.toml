@@ -54,7 +54,7 @@ min = 1
 max = 16384
 default = 1536
 [derived]
-pitch = "ceil(2 * in0_d1 / 128)"
+pitch = "ceil(in0_d1 / 128)"
 channels = "ceil(n / 128)"
 channel_ds = "ceil(n / 128)"
 batch_span = "ceil(in0_d1 / 128) * in0_d2"

@@ -2,9 +2,7 @@
 {% set ds = cr.full ~ '.L' %}
 {% set chunks = (k + 127) // 128 %}
     SET LR0 CR0 ; SET LR10 CR0 ; SET LR14 CR0 ;;
-    SET LR6 CR0 ; SET LR2 CR0 ;;
-{% for i in range(in0_d1 // 255) %}    INC LR2 255 ;;{% endfor %}
-{% if in0_d1 % 255 %}    INC LR2 {{ in0_d1 % 255 }} ;;{% endif %}
+    SET LR6 CR0 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
     INC LR0 1 ;;
@@ -23,23 +21,23 @@ batch:
 channel:
     LD.MULT R0 LR7 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
-    SET LR4 LR14 ; SET LR5 LR11 ; SET LR12 CR0 ;;
-{% for i in range((k - 1) // 255) %}    INC LR12 255 ;;{% endfor %}
-{% if (k - 1) % 255 %}    INC LR12 {{ (k - 1) % 255 }} ;;{% endif %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    SET LR6 CR0 ; SET LR3 CR0 ;;
-    INC LR3 127 ;;
-{% if k > 1 %}
-dot:
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; DEC LR12 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; BEQ LR6 LR3 next_chunk ;;
-    INC LR6 1 ; BLT.S CR0 LR12 dot ;;
-    B dot_last ;;
-next_chunk:
-    SET LR6 CR0 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S CR0 LR12 dot ;;
-dot_last:
+    SET LR4 LR14 ; SET LR5 LR11 ;;
+    DEC LR5 1 ;;
+{% for chunk in range(chunks) %}
+{% set width = [128, k - chunk * 128] | min %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
+{% if width > 1 %}
+    DEC LR6 1 ; SET LR8 CR0 ;;
+{% if width > 3 %}    INC LR8 {{ width - 3 }} ;;{% elif width == 2 %}    DEC LR8 1 ;;{% endif %}
+dot_{{ chunk }}:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR6 1 ; BLT.S LR6 LR8 dot_{{ chunk }} ;;
+{% else %}
+    DEC LR6 1 ;;
 {% endif %}
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 {% if not loop.last %}; INC LR4 1 {% endif %} ;;
+{% endfor %}
+    INC LR5 1 ;;
     SET LR11 LR5 ;;
 {% if act_out0 == 'sigmoid' %}
     SET LR1 CR0 ;;
@@ -136,6 +134,7 @@ dot_last:
     INC LR10 1 ; INC LR7 1 ; B channel ;;
 last:
     ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' or n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; INC LR14 {{ chunks }} ; DEC LR9 1 ;;
+    INC LR10 1 ; INC LR14 {{ chunks }} ;;
+    DEC LR9 1 ;;
     BLT.S CR0 LR9 batch ;;
     HALT ;;
