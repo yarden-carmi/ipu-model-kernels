@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 32, 64], [16384, 2048, 64, 1], 0)], -2)
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 6, 1500, 64], [576000, 96000, 64, 1], 0)], -2)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 32, 64])}
+    return {"out0": _out(op1, [1, 6, 1500, 64])}
 # ---- end of the frozen reference ----
 
 
@@ -73,19 +73,12 @@ def fold(module, **params):
             weight = raw.reshape(n, k).double()
         bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
     w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    # Bias rows are indexed by the first live channel, not by spatial row.
-    # The store masks any bias entries beyond the live part of a group.
-    rows = bias[(torch.arange(n)[:, None] + torch.arange(128)) % n]
-    if (int(params.get("out0_d0", 0)) == 1 and int(params.get("out0_d3", 0)) == 64
-            and n == int(params.get("out0_d1", 0)) * 64 and (k + 127) // 128 <= 4
-            and int(params["out0_d1"]) <= 32):
-        heads = int(params["out0_d1"])
-        spatial = int(params["out0_d2"])
-        idx = torch.arange(heads)[:, None]
-        lane = torch.arange(128)[None, :]
-        channels = ((idx + (lane // 64) * spatial) % heads) * 64 + lane % 64
-        rows = bias[channels]
-        rows = torch.nn.functional.pad(rows, (0, 0, 0, n - heads))
+    width = int(params["out0_d3"])
+    head_step = int(params["out0_d2"]) * width
+    chunks = (k + 127) // 128
+    lane = torch.arange(128)
+    rows = bias[(torch.arange(n * chunks)[:, None] // chunks
+                 + lane // width * head_step + lane % width) % n]
     def split(rows):
         exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
         high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)

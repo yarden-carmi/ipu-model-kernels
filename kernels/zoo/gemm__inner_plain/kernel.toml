@@ -14,12 +14,12 @@ default = 384
 type = "int"
 min = 1
 max = 65536
-default = 1813
+default = 1500
 [params.n]
 type = "int"
 min = 1
 max = 65536
-default = 48
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,7 +29,7 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1814
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
@@ -44,17 +44,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 48
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 37
+default = 1500
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 49
+default = 64
 
 [derived]
 full = "halves(ds(128), ds(0))"
@@ -63,17 +63,20 @@ last = "((out0_d1 - 1) % 4 + 1) * out0_d3"
 tails = "halves(ds((live - 1) % 128 + 1), ds((last - 1) % 128 + 1))"
 groups = "ceil(out0_d1 / 4)"
 pitch = "ceil(live / 128)"
-planes = "out0_d0 * out0_d2"
-rows = "out0_d0 * out0_d2 * ceil(out0_d1 / 4) * pitch"
+tokens = "out0_d0 * out0_d2"
+rows = "tokens * groups * pitch"
 chunks = "ceil(k / 128)"
 input_width = "ceil(in0_d2 / 128)"
 input_end = "in0_d0 * in0_d1 * input_width"
+weight_end = "n * chunks"
+head_w = "(out0_d2 * out0_d3 % n) * chunks"
+head_x = "(out0_d2 * out0_d3 // n) * input_width"
 [inputs.in0]
 shape = ["input_end", 128]
 [inputs.w]
 shape = ["n * chunks + 1", 128]
 [inputs.b]
-shape = ["2 * n", 128]
+shape = ["2 * weight_end", 128]
 [outputs.out0]
 shape = ["rows", 128]
 [abi]
@@ -85,10 +88,10 @@ qf_out0 = "CR6"
 b = "CR7"
 full = "CR8"
 tails = "CR9"
-n = "CR10"
+weight_end = "CR10"
 input_width = "CR11"
-input_end = "CR12"
+head_x = "CR12"
 chunks = "CR13"
-groups = "CR14"
-planes = "CR15"
+head_w = "CR14"
+tokens = "CR15"
 [cases.default]
