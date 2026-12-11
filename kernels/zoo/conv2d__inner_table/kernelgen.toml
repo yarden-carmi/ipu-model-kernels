@@ -1,15 +1,15 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatial rows keep neighboring positions of a single channel together and avoid a channel/position transpose."
+notes = "Unpacked width lanes let stride-one taps accumulate shifted vectors directly without gathering individual lanes from densely packed input rows. Output row scales stay within a channel."
 [layout.in0]
-lanes = 2
+lanes = 3
+rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
+lanes = 3
+rows = [0, 1, 2]
 [lut.out0]
 range_mode = 2
-range_exp = 4
-[format.mask]
-format = "e1"
+range_exp = "2 + 2 * min(1, max(0, in0_d3 - 64))"
