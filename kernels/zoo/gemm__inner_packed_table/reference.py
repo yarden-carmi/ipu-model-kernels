@@ -100,6 +100,11 @@ def fold(module, **params):
         rows = parts[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, 3 * w.shape[0] - rows.shape[0]))
     guard = torch.tensor([-3.96875, -1 / 16, 1 / 512, 1 / 64, 2**-28, 1 / 512, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    if 1 < params['in0_d3'] <= 16 and params['act_out0'] == 'hardswish':
+        # Cover the same LUT bin with 16 sub-bin samples. The
+        # positive half-step compensates for signed quantization bias.
+        guard[2] = 1 / 128
+        guard[3] = 1 / 16
     if params['in0_d3'] > 16:
         guard[1] = -1 / 64
         guard[2] = 1 / 256
