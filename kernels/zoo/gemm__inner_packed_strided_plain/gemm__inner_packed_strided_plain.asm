@@ -17,7 +17,6 @@
 {% macro save(ptr, ds=full, act='identity', base=cr.tmp, fmt=q) -%}
     ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ fmt }} {{ base }} {{ ptr }}
 {%- endmacro %}
-{# Store the rounded leading piece, then encode the remainder in place. #}
 {% macro split(ptr, count, ds=full) %}
     {{ save(ptr, ds) }} ;;
 {% for i in range(count - 1) %}
@@ -44,19 +43,14 @@
     {{ ve('ADD') }} ;;
 {% endif %}
 {% endmacro %}
-{% macro rsqrt_lut() %}
 {% for i in range(5) %}
     {% if i %}INC LR1 1 ; {% endif %}LD.LUT {{ i }} CR0 LR1 ;;
 {% endfor %}
-{% endmacro %}
-
-    {{ rsqrt_lut() }}
     SET LR0 CR0 ; SET LR15 CR0 ; SET LR14 CR0 ;;
     SET LR11 CR0 ; SET LR10 CR0 ; SET LR9 CR0 ;;
     INC LR11 128 ; SET LR6 CR0 ;;
     DEC LR6 1 ;;
 row:
-    {# Flat merge cursor: physical packed row and lane minus one. #}
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR1 CR0 ;;
     INC LR1 11 ; {{ cyc('LR4', base=cr.w) }} ;;
 tile:
@@ -85,7 +79,6 @@ residual:
     INC LR1 1 ; INC LR15 1 ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.tiles }} tile ;;
     SET LR14 LR2 ; SET LR6 LR10 ;;
-
     SET LR1 CR0 ; SET LR5 CR0 ;;
     INC LR1 11 ; {{ ld('LR1') }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
@@ -101,7 +94,6 @@ mean:
     {{ average() }}
     SET LR3 CR1 ;;
     {{ split('LR3', 3, one) }}
-
     SET LR1 CR0 ; SET LR5 CR0 ;;
     INC LR1 11 ;;
 center:
@@ -114,12 +106,10 @@ center:
     {{ split('LR2', 3) }}
     INC LR1 1 ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.tiles }} center ;;
-
     SET LR1 CR0 ; SET LR5 CR0 ;;
     INC LR1 11 ; {{ cyc('LR1') }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
 var:
-    {# Leading square and twice the leading/second-piece cross term. #}
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; INC LR1 1 ; {{ ld('LR1') }} ;;
 {% for i in range(2) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }}{% if loop.last %} ; INC LR1 2 ; INC LR5 1{% endif %} ;;
@@ -137,7 +127,6 @@ variance:
     DEC LR3 2 ; {{ cyc('LR3') }} ;;
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR3 3 ;;
     {{ split('LR3', 2) }}
-    {# Newton correction: seed * (1.5 - 0.5 * variance * seed²). #}
     SET LR2 CR1 ;;
     INC LR2 2 ; {{ cyc('LR2', 'LR11', cr.aff) }} ;;
 {% for i in range(2) %}
@@ -163,7 +152,6 @@ variance:
     {{ vv('ADD') }} ; SET LR2 CR0 ;;
     INC LR2 5 ;;
     {{ split('LR2', 2) }}
-
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR1 CR0 ;;
     INC LR4 5 ; INC LR1 11 ; SUB LR15 LR15 {{ cr.tiles }} ;;
     SET LR2 CR0 ;;
@@ -194,6 +182,5 @@ affine:
     {{ save('LR15', full, act_out0 | default('identity'), cr.out0, cr.qf_out0 ~ '.L') }} ;;
     INC LR15 1 ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.tiles }} affine ;;
-
     DEC LR13 1 ; BNE LR13 CR1 row ;;
     HALT ;;

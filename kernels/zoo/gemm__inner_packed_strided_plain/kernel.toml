@@ -1,7 +1,6 @@
 [kernel]
 op = "gemm__binary_add_none__row_norm_layernorm"
 formats = ["e3"]
-
 [params.s0_bias]
 type = "bool"
 default = true
@@ -94,12 +93,10 @@ type = "int"
 min = 128
 multiple_of = 128
 default = 768
-
 [derived]
 tiles = "s0_n // 128"
 dspec = "halves(ds(128), ds(1))"
 rows = "out0_d0 * out0_d1"
-
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * (in0_d2 // 2)", 128]
 [inputs.in1]
@@ -114,7 +111,6 @@ shape = [5, 128]
 shape = ["11 + 3 * tiles", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * (out0_d2 // 128)", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -131,5 +127,4 @@ in0_d1 = "CR14"
 tiles = "CR15"
 lut_rsqrt = "LR1"
 rows = "LR13"
-
 [cases.default]
