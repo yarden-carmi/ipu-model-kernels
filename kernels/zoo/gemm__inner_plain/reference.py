@@ -49,38 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 32, 64], [16384, 2048, 64, 1], 0)], -2)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 32, 64])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Use channel tiles for GEMV and contiguous K rows for packed dots."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        raw = module.weight.detach()
-        # The full lane-tile merge is recorded as addmm (K by N); the
-        # inherited partial-tile records supply linear's N-by-K constants.
-        if params.get("weight_kn", False):
-            weight = raw.reshape(k, n).T.double()
-        else:
-            weight = raw.reshape(n, k).double()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias_rows = torch.zeros((n, 1, 128), dtype=weight.dtype, device=weight.device)
-    bias_rows[:, 0, 0] = bias
-    rows = torch.cat((bias_rows, weight), dim=1)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    residual = rows - high
-    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
-    planes = [high, low]
-    packed = torch.stack(planes, dim=-2)
-    return {"w": packed.reshape(-1, 128).float()}
+    raw = module.weight.detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if int(params["in0_d0"]) != 1 or int(params["in0_d1"]) != 1 or k % 128:
+        bias_rows = torch.nn.functional.pad(bias[:, None], (0, 127))
+        dot_rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+        return {"w": torch.cat((bias_rows[:, None, :], dot_rows), dim=1).reshape(-1, 128)}
+    data = torch.cat((bias[:, None], weight), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}

@@ -1,61 +1,81 @@
-{# Dot products are reduced directly into the output's row lanes. #}
-{% macro number(r,n) %}
-    SET {{r}} CR0 ;;
-    {% for bit in range(n.bit_length()-1,-1,-1) %}
-    {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
-    {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
-    {% endfor %}
-{% endmacro %}
-{% macro chunk() %}
-    LD.MULT R0 LR9 {{cr.in0}} ;;
-    INC LR9 1 ; LD.MULT.CYCLIC LR8 {{cr.w}} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR4 {{cr.full}}.L ; LD.MULT.CYCLIC LR8 {{cr.w}} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR4 {{cr.full}}.L ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR12 CR0 ;;
-head_loop:
-    SET LR3 CR0 ; SET LR13 CR0 ;;
-column_loop:
-    SET LR4 CR0 ; SET LR5 LR12 ; SET LR6 LR13 ;;
-    SET LR7 CR0 ;;
-lane_loop:
-    SET LR8 LR6 ; SET LR9 LR5 ;;
-    LD.MULT.CYCLIC LR8 {{cr.w}} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; LD.MULT.CYCLIC LR8 {{cr.w}} LR0 ;;
-    INC LR8 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR4 {{cr.one}}.L ;;
-    {% if (k+127)//128 <= 32 %}
-    {% for i in range((k+127)//128) %}{{chunk()}}{% endfor %}
-    {% else %}
-    {{number('LR10', (k+127)//128)}}
-chunk_loop:
-    {{chunk()}}
-    DEC LR10 1 ; BNE LR10 CR1 chunk_loop ;;
-    {% endif %}
-    INC LR4 1 ; INC LR7 1 ;;
-    {% set weight_stride = out0_d3 * (2 + 2*((k+127)//128)) %}
-    {{number('LR11', weight_stride)}}
-    ADD LR6 LR6 LR11 ;;
-    {{number('LR11', n//out0_d3)}}
-    BLT.S LR7 LR11 no_wrap ;;
-    SET LR7 CR0 ; SET LR6 LR13 ;;
-    {{number('LR11', (k+127)//128)}}
-    ADD LR5 LR5 LR11 ;;
-no_wrap:
-    {{number('LR11', out0_d2)}}
-    BLT.S LR4 LR11 lane_loop ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR3 1 ;;
-    INC LR1 1 ;;
-    {{number('LR11', 2+2*((k+127)//128))}}
-    ADD LR13 LR13 LR11 ;;
-    {{number('LR11', out0_d3)}}
-    BLT.S LR3 LR11 column_loop ;;
-    {{number('LR11', (out0_d2*out0_d3//n)*((k+127)//128))}}
-    ADD LR12 LR12 LR11 ; INC LR2 1 ;;
-    {{number('LR11', out0_d0*out0_d1)}}
-    BLT.S LR2 LR11 head_loop ;;
+{% if in0_d0 == 1 and in0_d1 == 1 and k % 128 == 0 %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    SET LR4 CR0 ;;
+    DEC LR4 1 ; DEC LR5 1 ;;
+one_tile:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ; SET LR9 LR14 ;;
+    DEC LR2 1 ;;
+one_chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+one_lane:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; BLT.S LR3 LR12 one_lane ;;
+    DEC LR9 1 ; BNE LR9 CR1 one_chunk ;;
+    DEC LR6 1 ; BEQ LR6 CR1 one_last ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B one_tile ;;
+one_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
     HALT ;;
+{% else %}
+{% set chunks = (k + 127) // 128 %}
+{% set slots = ['LR0', 'LR1', 'LR3', 'LR10'] %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endmacro %}
+{% macro product(slot, first, last) %}
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if first and not bias %}.FIRST{% endif %} LR8 {{ cr.full }}.L{% if first and not bias %} ; INC LR8 1{% endif %}{% if not last %} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1{% else %} ; DEC LR7 1 ; BNE LR8 LR12 lane_not_full{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
+    INC LR1 128 ;;
+    ADD LR3 LR1 LR1 ;;
+    ADD LR10 LR3 LR1 ;;
+    SET LR12 CR0 ; SET LR15 {{ cr.batches }} ; DEC LR5 1 ;;
+    INC LR12 {{ 126 if not bias and chunks == 1 else 127 }} ; DEC LR6 1 ;;
+batch:
+    SET LR8 CR0 ; SET LR4 CR0 ; SET LR9 {{ cr.n }} ;;
+    DEC LR8 1 ; DEC LR4 1 ;;
+channel:
+    SET LR2 LR6 ; SET LR7 {{ cr.batch_rows }} ;
+    {% if bias %}LD.MULT R1 LR4 {{ cr.w }} ;{% endif %} INC LR4 1 ;;
+{% if chunks <= 4 %}
+    {% for slot in slots[:chunks] %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1 ;;
+    {% endfor %}
+{% endif %}
+pixel:
+{% if bias %}
+    MULT.EE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; INC LR8 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+{% else %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+{% endif %}
+{% if chunks <= 4 %}
+    {% for slot in slots[:chunks] %}
+    {{ product(slot, loop.first, loop.last) }}
+    {% endfor %}
+{% else %}
+    SET LR11 LR4 ; SET LR13 LR14 ;;
+    LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1 ;;
+    {{ product('LR0', true, false) }}
+    DEC LR13 2 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1 ;;
+dot:
+    {{ product('LR0', false, false) }}
+    DEC LR13 1 ; LD.MULT.CYCLIC LR11 {{ cr.w }} LR0 ; INC LR11 1 ; BNE LR13 CR1 dot ;;
+    {{ product('LR0', false, true) }}
+{% endif %}
+    {{ store(cr.full) }}
+    DEC LR8 128 ;;
+lane_not_full:
+    BNE LR7 CR0 pixel ;;
+{% if chunks > 4 %}
+    SET LR4 LR11 ;;
+{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 channel ;;
+{% if out0_d1 * out0_d2 % 128 %}
+    {{ store(cr.tail) }}
+{% endif %}
+    SET LR6 LR2 ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+    HALT ;;
+{% endif %}
