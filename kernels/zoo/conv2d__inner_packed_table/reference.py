@@ -206,7 +206,7 @@ def fold(module, **params):
         sweep_samples = 2048 if width <= 32 else 256
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else
                                          [0, clamp, -bin_scale / 32 if packed_dw and stride == 2 and width <= 32 else -(sweep_samples - 1) / (32 * sweep_samples) * bin_scale,
-                                          bin_scale / (16 * sweep_samples), 1 / sweep_samples])[:, None], (5, 128)).copy()
+                                           bin_scale / (16 * sweep_samples), 1 / sweep_samples])[:, None], (5, 128)).copy()
     if packed_dw and stride == 2:
         curve = np.array([-1, -1 / 32, -1 / 16, 3 / 64, 3 / 32])
         controls = np.concatenate((controls, np.broadcast_to(curve[:, None], (5, 128))))

@@ -9,7 +9,7 @@
 {% set paired_tile = fast and kh == 3 and kw == 3 and in0_d2 == 2 * out0_d2 + 1 - padding and in0_d3 == 130 - 2 * padding %}
 {% set sample_slot = 'LR4' if pitch == 1 else 'LR7' %}
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
-{# The sliding depthwise tile needs only two centered LUT samples. #}
+{# Both rows of the sliding depthwise tile share four centered LUT samples. #}
 {% set sweep_samples = 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
@@ -481,9 +481,8 @@ tile_pair:
     {% else %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}}{% endif %} ;;
     {% endfor %}
     LD.MULT.CYCLIC LR0 {{cr.samples}} {{sample_slot}} ;;
-    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR0 ;;
-    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on_inv off {{'LR15' if pitch == 1 else 'LR8'}} ; INC LR1 1 ; INC LR5 4 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
-    BLT.S LR5 {{cr.limits}}.L tile_pair ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR0 ; INC LR5 4 ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on_inv off {{'LR15' if pitch == 1 else 'LR8'}} ; INC LR1 1 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; BLT.S LR5 {{cr.limits}}.L tile_pair ;;
     INC LR2 {{2 + 2 * kh * tap_rows}} ; ADD LR3 LR3 {{cr.plane}} ;;
     BLT.S LR2 {{cr.weight_end}} tile_channel ;;
     {% else %}
