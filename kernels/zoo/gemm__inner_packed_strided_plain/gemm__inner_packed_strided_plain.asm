@@ -34,13 +34,10 @@ ACTIVATE.QUANTIZE {{ fn }} {{ ds }} {{ q }} {{ cr.tmp }} {{ r }}
     MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
     {% endfor %}
 {% endmacro %}
-{% macro load_lut() %}
     SET LR1 CR0 ;;
     {% for i in range(5) %}
     {% if i %}INC LR1 1 ;{% endif %} LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR1 ;;
     {% endfor %}
-{% endmacro %}
-    {{ load_lut() }}
     SET LR0 CR0 ; SET LR14 CR0 ; SET LR13 CR0 ;;
     {{ at('LR12',127) }}
     {{ at('LR11',128) }}
@@ -71,8 +68,6 @@ lane:
     INC LR7 1 ; INC LR8 6 ; INC LR9 1 ;;
     DEC LR4 1 ; BNE LR8 LR10 tile ;;
     SET LR10 LR7 ;;
-
-    {# Sum the three components of each fused linear/add tile. #}
     {{ at('LR1',8) }}
     {{ vec('ADD.FIRST', scalar='CR0') }} ;;
 sum:
@@ -97,7 +92,6 @@ center:
     {{ encode('LR7',2) }}
     INC LR7 2 ;;
     BLT.S LR7 LR10 center ;;
-
     {{ vec('ADD.FIRST', scalar='CR0') }} ;;
     {{ at('LR7',8) }}
 variance:
@@ -141,7 +135,6 @@ variance:
     {{ encode('LR1',2) }}
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR11 ;;
     DEC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-
     {{ at('LR7',8) }}
     {{ at('LR8',2) }}
 output:

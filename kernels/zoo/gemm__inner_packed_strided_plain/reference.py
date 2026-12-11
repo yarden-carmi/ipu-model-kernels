@@ -64,7 +64,6 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, k = params['s0_n'], params['s0_k']
     weight = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
-
     def split(residual, bits, count):
         parts = []
         for _ in range(count):
@@ -74,7 +73,6 @@ def fold(module, **params):
             parts.append(part)
             residual = residual - part
         return torch.stack(parts, dim=-2)
-
     bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
     affine = torch.cat([split(t.reshape(-1, 128), 6, 2) for t in
                         (bias, module.op2_weight, module.op2_bias)], dim=1)
