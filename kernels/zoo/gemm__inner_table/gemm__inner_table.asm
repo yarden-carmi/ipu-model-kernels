@@ -35,6 +35,16 @@ tile:
 {% endfor %}
 {% endif %}
     MULT.VE LR0 CR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
+{% if chunks == 2 and in0_d1 % 128 == 0 %}
+    DEC LR8 1 ; SET LR5 CR0 ; DEC LR2 1 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    INC LR5 126 ;;
+fast_row:
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR8 {{ ds }} ; INC LR8 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    MULT.RC.VV LR3 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR8 {{ ds }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; BLT.S LR8 LR5 fast_row ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM.FIRST LR8 {{ ds }} ; INC LR8 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    MULT.RC.VV LR3 R0 0 LR0 {{ ds }} {{ iq }} ; AGG.SUM LR8 {{ ds }} ; DEC LR15 128 ; INC LR2 1 ;;
+{% else %}
 row:
     SET LR4 LR2 ; SET LR5 LR11 ;;
 {% for c in range(chunks) %}
@@ -49,6 +59,7 @@ row:
     SET LR2 LR4 ; DEC LR15 1 ; INC LR8 1 ;;
     BEQ LR15 CR0 activate ;;
     BLT.S LR8 LR3 row ;;
+{% endif %}
 activate:
     LD.MULT R0 LR7 {{ cr.b }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
