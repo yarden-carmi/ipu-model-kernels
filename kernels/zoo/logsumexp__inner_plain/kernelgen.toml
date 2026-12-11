@@ -1,4 +1,4 @@
-chain = ["guarded_lse_rows"]
+chain = ["blocked_column_lse"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 [layout.in0]

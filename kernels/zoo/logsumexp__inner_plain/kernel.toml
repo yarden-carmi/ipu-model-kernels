@@ -1,54 +1,50 @@
 [kernel]
-op = "guarded_lse_rows"
-formats = ["e1", "e2"]
+op = "blocked_column_lse"
+formats = ["e1"]
 [params]
-rows = { type = "int", min = 1, max = 2147483647, multiple_of = 1, default = 513 }
-# The logarithm loop doubles a signed counter up to the next power of two.
-width = { type = "int", min = 1, max = 1073741824, multiple_of = 1, default = 513 }
+block = { type = "int", min = 1, default = 64 }
+columns = { type = "int", min = 1, default = 513 }
+reduction = { type = "int", min = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
 out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
 [derived]
-chunks = "ceil(width / 128)"
-ds_input = "halves(ds(128), ds((width - 1) % 128 + 1))"
-ds_output = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
-full_tiles = "ceil(out0_d1 / 128) - 1"
-out_tail = "(out0_d1 - 1) % 128 + 1"
-lanes = "128"
-qf_work = "qf(1, 1, 8)"
+chunks = "ceil(in0_d2 / 128)"
+batch_rows = "in0_d1 * chunks"
+ds_pair = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+qf_work = "qf(1, 4, 8)"
 log2e = "constant(57, 127, 1, 0)"
 half = "constant(0, 126, 1, 0)"
-log_a = "constant(113, 126, 1, 0)"
+two = "constant(0, 128, 1, 0)"
+log_a = "constant(109, 126, 1, 0)"
 log_b = "constant(112, 124, 1, 0)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "chunks", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["166 + chunks", 128]
+shape = ["37 + reduction", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_input = "CR6"
+ds_pair = "CR6"
 qf_work = "CR7"
 work = "CR8"
-ds_output = "CR9"
+chunks = "CR9"
 log2e = "CR10"
 half = "CR11"
 lut_exp2 = "CR12"
-lanes = "CR13"
+two = "CR13"
 log_a = "CR14"
 log_b = "CR15"
-rows = "LR14"
-chunks = "LR12"
-full_tiles = "LR13"
-width = "LR8"
-out_tail = "LR11"
+reduction = "LR14"
+out0_d0 = "LR15"
+batch_rows = "LR13"
 [cases.default]

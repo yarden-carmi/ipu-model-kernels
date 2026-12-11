@@ -49,10 +49,16 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    m = torch.amax(x0, dim=-1, keepdim=True)
+    parts = []
+    for start in range(0, x0.shape[1], 64):
+        v = x0[:, start:start + 64, :]
+        m = torch.amax(v, dim=1, keepdim=True)
+        shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
+        parts.append(shift + torch.log(torch.exp(v - shift).sum(dim=1, keepdim=True)))
+    p = torch.cat(parts, dim=1)
+    m = torch.amax(p, dim=1, keepdim=True)
     shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-    s = torch.exp(x0 - shift).sum(dim=-1)
-    return shift.squeeze(-1) + torch.log(s)
+    return (shift + torch.log(torch.exp(p - shift).sum(dim=1, keepdim=True))).squeeze(1)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -121,7 +127,7 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [2]])  # the replacement (step 0)
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [1]])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 513])}
 # ---- end of the frozen reference ----
 
