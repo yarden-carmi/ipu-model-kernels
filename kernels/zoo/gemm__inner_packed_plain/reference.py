@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 8, 8], [32768, 64, 8, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 40, 14, 14])}
+    return {"out0": _out(op1, [1, 160, 8, 8])}
 # ---- end of the frozen reference ----
 
 
@@ -188,12 +188,4 @@ def fold(module, **params):
     pad = (-n) % 128
     rows = torch.cat((bias[:, None], weight), dim=1).T
     rows = torch.nn.functional.pad(rows, (0, pad)).reshape(k + 1, -1, 128).permute(1, 0, 2)
-    if n < 128:
-        p = 128 // n
-        if p > 1:
-            base = rows[0, :, :n]
-            slots = []
-            for i in range(p):
-                slots.append(torch.nn.functional.pad(base, (i * n, 128 - (i + 1) * n)))
-            rows = torch.stack(slots)
-    return {'w': _digits(rows, 4).reshape(-1, 128)}
+    return {'w': _digits(rows, 6).reshape(-1, 128)}
