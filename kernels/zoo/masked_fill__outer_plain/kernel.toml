@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_lse_guarded_new27"
+op = "fill_bitclear_lane__binary_add_row__guarded_last_14789697"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -40,7 +40,7 @@ default = 1
 [params.in2_d1]
 type = "int"
 min = 2
-max = 4096
+max = 65536
 default = 513
 [params.out0_d0]
 type = "int"
@@ -71,32 +71,35 @@ default = "add"
 [params.s1_broadcast]
 type = "str"
 choices = ["row", "col"]
-default = "col"
-[params.s2_columns]
-type = "int"
-min = 2
-max = 65536
-default = 513
-[params.s2_reduction]
+default = "row"
+[params.s2_rows]
 type = "int"
 min = 2
 max = 4096
 default = 513
+[params.s2_width]
+type = "int"
+min = 2
+max = 65536
+default = 513
 [derived]
 stride = "ceil(in0_d1 / 128)"
-last_col = "(in0_d2 - 1)*stride"
-ko = "ceil(s2_columns / 128)"
+ko = "ceil(s2_rows / 128)"
 ki = "ceil(in2_d1 / 128)"
-r = "s2_reduction - 1"
-shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
-gather_ds = "halves(ds(1), ceil(in0_d2 / 128))"
+r = "s2_width - 1"
+shape_ds = "halves(ds(128), ds(s2_rows - (ko - 1)*128))"
+bin_address = "halves((s2_width - 1) % 128, (s2_width - 1) // 128)"
+spline_base = "ko + r"
+max_slot = "max(24, r + 1)"
+temp_slot = "max_slot + 1"
+mask_base = "max_slot + 2"
 lut_offset = "base(lut_exp2) - base(coeff)"
 log2e = "65536 + 127*256 + 57"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "stride", 128]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0", "in1_d2", "stride", 128]
 [inputs.in2]
 shape = ["in2_d0", "ki", 128]
 [inputs.coeff]
@@ -106,27 +109,30 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ko", 128]
 [scratch.work]
-shape = ["max(25, 2*r + 5)", 128]
+shape = ["mask_base + r", 128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 coeff = "CR5"
-gather_ds = "CR6"
-lut_offset = "LR9"
+shape_ds = "CR6"
+lut_offset = "LR6"
 work = "CR7"
 qf_in0 = "CR8"
 qf_in1 = "CR9"
 qf_out0 = "CR10"
 qf_coeff = "CR11"
-shape_ds = "CR12"
+bin_address = "CR12"
 in2 = "CR13"
 log2e = "CR14"
 qf_in2 = "CR15"
-stride = "LR10"
-r = "LR11"
+stride = "LR15"
+r = "LR13"
 ko = "LR12"
-last_col = "LR13"
+spline_base = "LR11"
+max_slot = "LR8"
+temp_slot = "LR9"
+mask_base = "LR14"
 
 [cases.default]
