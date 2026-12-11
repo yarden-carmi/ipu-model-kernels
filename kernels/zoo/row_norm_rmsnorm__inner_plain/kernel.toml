@@ -46,6 +46,7 @@ min = 1
 default = 256
 [derived]
 K = "(channels + 127) // 128"
+input_view = "base(in0) + (in0_d1 - out0_d1) * K"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 input_scale = "constant(0, 132, 1, 1)"
@@ -68,7 +69,7 @@ shape = ["8 + K + 3 * M", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
-in0 = "CR2"
+input_view = "CR2"
 weight = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
