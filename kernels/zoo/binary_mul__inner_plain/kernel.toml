@@ -67,16 +67,19 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [scratch.scalar]
 shape = [1, 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 
 [derived]
+stream_rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+stream_last = "stream_rows - 1"
+stream_ds = "ds((in0_d3 - 1) % 128 + 1)"
 planes = "in0_d0 * in0_d1"
 batch = "in0_d0"
 wrap = "0x80808080"
@@ -126,6 +129,9 @@ packed_pad = "(-in0_d3 * 4) % 128 + 65536 * ds((in0_d2 * 2 - 1) % 128 + 1)"
 out_tail = "ds((in0_d2 * 2 - 1) % 128 + 1)"
 
 [abi]
+stream_rows = "CR6"
+stream_last = "CR7"
+stream_ds = "CR9"
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
@@ -138,14 +144,13 @@ scale_a = "CR12"
 scale_b = "CR10"
 identity_width = "LR11"
 eighth_width = "LR10"
-batch = "CR7"
 packed_rows = "LR9"
 packed_penultimate = "LR8"
-width_chunks = "CR6"
-height_tail = "CR9"
 channels = "CR13"
-input_plane = "LR15"
-height = "LR7"
+height = "LR15"
 width = "LR6"
+plane_rows = "LR12"
+chunks = "LR13"
+batch = "LR14"
 
 [cases.default]

@@ -19,38 +19,42 @@ coeff_eighth:
 coeff_store:
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-outer_n:
-    SET LR4 CR0 ; SET LR11 CR0 ;;
-outer_w:
-    SET LR5 CR0 ; SET LR8 LR1 ;;
-outer_c:
-    SET LR9 CR0 ; SET LR10 LR8 ;;
-tile:
-    SET LR12 CR0 ; SET LR13 CR0 ; SET LR14 CR0 ;;
-    SET LR2 CR0 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD12 7 ; ADD LR10 LR10 {{ cr.width_chunks }} ; INC LR9 1 ;;
-    INC.MODP2 LR2 CR1 7 ; BEQ LR9 LR7 store_tail ;;
-gather:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD12 7
-    ; ADDBI LRD12 1 ; ADD LR10 LR10 {{ cr.width_chunks }} ; INC LR9 1 ;;
-    INC.MODP2 LR2 CR1 7 ; BEQ LR9 LR7 store_tail ;;
-    BNE LR2 CR0 gather ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B tile ;;
-store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.height_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-    ADD LR8 LR8 LR15 ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.channels }} outer_c ;;
-    INC LR4 1 ; INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 same_chunk ;;
-    INC LR1 1 ;;
-same_chunk:
-    BLT.S LR4 LR6 outer_w ;;
-    SUB LR1 LR8 {{ cr.width_chunks }} ; INC LR0 1 ;;
-    INC LR1 1 ;;
-    BLT.S LR0 {{ cr.batch }} outer_n ;;
+    {% if in0_d0 == 1 and in0_d3 % 128 == 0 and in0_d1 * in0_d2 * (in0_d3 // 128) > 1 %}
+    SET LR0 CR0 ; SET LR1 CR0 ;;
+fast_loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.stream_last }} fast_loop ;;
     HALT ;;
+    {% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+    SET LR10 CR0 ;;
+batch_loop:
+    SET LR5 CR0 ; SET LR6 LR10 ;;
+channel_loop:
+    SET LR3 LR6 ; SET LR7 CR0 ;;
+row_loop:
+    SET LR9 CR0 ;;
+chunk_loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR9 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    BLT.S LR9 LR13 full_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.stream_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; B stored ;;
+full_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+stored:
+    INC LR1 1 ; INC LR3 1 ; BLT.S LR9 LR13 chunk_loop ;;
+    INC LR7 1 ;; BLT.S LR7 LR15 row_loop ;;
+    ADD LR6 LR6 LR12 ;
+    INC LR5 1 ;;
+    {# Output channels are separated by all batches. #}
+    SET LR8 CR1 ;;
+channel_stride:
+    BEQ LR8 LR14 channel_done ;;
+    ADD LR6 LR6 LR12 ; INC LR8 1 ; B channel_stride ;;
+channel_done:
+    BLT.S LR5 {{ cr.channels }} channel_loop ;;
+    ADD LR10 LR10 LR12 ; INC LR4 1 ;; BLT.S LR4 LR14 batch_loop ;;
+    HALT ;;
+    {% endif %}
