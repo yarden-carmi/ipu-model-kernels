@@ -10,23 +10,11 @@
 {% endfor %}
 {% endmacro %}
 
-{# Keep width on the multiplier lanes and consume the tap scalars from
-   one coefficient row before moving to the next input row. #}
-{% macro vector(b) %}
-    LD.MULT R0 LR1 {{ cr.weights }} ; SET LR6 LR4 ; SET LR9 LR1 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ;;
-channels_{{ b }}:
-    SET LR7 LR2 ; ADD LR8 LR6 LR2 ;;
-    {% for i in range(pitch - 1) %} ADD LR8 LR8 LR2 ;; {% endfor %}
-    {{ offset('LR7', -padding) }}
-    {{ offset('LR8', b - padding * pitch) }}
-vertical_{{ b }}:
-    {% if padding %}
-    BLT.S LR7 CR0 skip_{{ b }} ;;
-    BGE.S LR7 {{ cr.heights }}.L skip_{{ b }} ;;
-    {% endif %}
+{# Consume all horizontal scalars before replacing the cyclic row. #}
+{% macro horizontal(b, straight) %}
     {% if b < pitch %}
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11
+        {% if straight and b + 1 < pitch %}; SET LR13 LR8 ; ADD LR12 LR11 LR11{% endif %} ;;
     {% else %}
     LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ;;
     {% endif %}
@@ -35,7 +23,7 @@ vertical_{{ b }}:
     DEC LR13 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ;;
     {% endif %}
     {% if kw - 1 > padding and b + 1 < pitch %}
-    SET LR13 LR8 ; ADD LR12 LR11 LR11 ;;
+    {% if not straight %}SET LR13 LR8 ; ADD LR12 LR11 LR11 ;;{% endif %}
     INC LR13 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR12 ;;
     {% elif kw - 1 > padding and b >= pitch %}
     ADD LR12 LR11 LR11 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR12 ;;
@@ -48,14 +36,39 @@ vertical_{{ b }}:
     {% set mask = -dx if (dx < 0 and b == 0) or (dx > 0 and b + 1 == pitch) else 0 %}
     MULT.RC.VE LR12 LR10 0 LR15 {{ full }} {{ q }} ; ACC.ADD
         {% if x %}; INC LR10 1 ; INC LR12 1{% endif %}
-        {% if mask != state.mask %}; {{ 'INC' if mask > state.mask else 'DEC' }} LR15 {{ (mask - state.mask) | abs }}{% endif %} ;;
+         {% if mask != state.mask %}; {{ 'INC' if mask > state.mask else 'DEC' }} LR15 {{ (mask - state.mask) | abs }}{% endif %} ;;
     {% set state.mask = mask %}
     {% endfor %}
+{% endmacro %}
+
+{% macro vector(b) %}
+    {% set straight = padding == 0 and pitch == 2 and kh == 3 and kw == 3 %}
+    LD.MULT R0 LR1 {{ cr.weights }} ; SET LR6 LR4 ; SET LR9 LR1 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR9 1 ;;
+channels_{{ b }}:
+    {% if not straight %}SET LR7 LR2 ;{% endif %} ADD LR8 LR6 LR2 ;;
+    {% for i in range(pitch - 1) %} ADD LR8 LR8 LR2 ;; {% endfor %}
+    {{ offset('LR8', b - padding * pitch) }}
+    {% if straight %}
+    {# Pre-padded tiles have three valid rows at every output position. #}
+    {% for y in range(kh) %}
+    {{ horizontal(b, true) }}
+    INC LR9 1 ; INC LR8 {{ pitch }} ;;
+    {% endfor %}
+    {% else %}
+    {{ offset('LR7', -padding) }}
+vertical_{{ b }}:
+    {% if padding %}
+    BLT.S LR7 CR0 skip_{{ b }} ;;
+    BGE.S LR7 {{ cr.heights }}.L skip_{{ b }} ;;
+    {% endif %}
+    {{ horizontal(b, false) }}
 skip_{{ b }}:
     INC LR9 1 ; INC LR7 1 ; INC LR8 {{ pitch }} ;;
     SET LR13 LR2 ;;
     {{ offset('LR13', kh - padding) }}
     BLT.S LR7 LR13 vertical_{{ b }} ;;
+    {% endif %}
     ADD LR6 LR6 {{ cr.plane }} ;;
     BLT.S LR6 LR5 channels_{{ b }} ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b + 1 == blocks else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
