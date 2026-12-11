@@ -64,44 +64,49 @@ max = 65536
 default = 56
 
 [derived]
-chunks = "ceil(k / 128)"
-coeffstep = "3 * chunks + 3"
-width = "in0_d3"
-height = "in0_d2"
-lanes = "min(out0_d3, max(1, 128 // out0_d2)) * out0_d2"
-tail = "ds((2 * in0_d2 - 1) % 128 + 1)"
-odd_tail = "ds((in0_d2 - 1) % 128 + 1)"
-ystep = "in0_d3 * chunks"
+capacity = "8"
+pack = "8"
+single = "1 - min(1, m - 1)"
+pitch = "single * ds(4) + (1 - single) * ds((4 * in0_d3 - 1) % 128 + 1)"
+group = "single * ds((n - 1) % 4 + 1) + (1 - single) * ds((max(1, n % 4) * in0_d3 - 1) % 128 + 1)"
+width = "in0_d3 * ceil(k / 128)"
+height = "ds(0)"
+coeff_step = "4 * (3 * ceil(k / 128) + 3)"
+k_last = "in0_d2 - 1"
+lanes = "128"
 one = "ds(1)"
+tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
-outstep = "n * ceil(out0_d2 / 128)"
-packed = "min(out0_d3, 128 // out0_d2) * out0_d2"
-packed_ds = "ds(min(out0_d3, 128 // out0_d2) * out0_d2)"
-remaining_ds = "ds((out0_d3 % min(out0_d3, 128 // out0_d2)) * out0_d2)"
+coeff_rows = "n * (3 * ceil(k / 128) + 3)"
+input_chunks = "ceil(k / 128)"
+chunks = "max(0, n // 4 - 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["n * coeffstep", 128]
+shape = ["coeff_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1 * out0_d0 * ceil(out0_d3 / min(out0_d3, 128 // out0_d2))", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 4) * ceil((4 * out0_d3 + (-out0_d3 * 4) % 512) / 128)", 128]
 
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
+one = "CR5"
 qf_out0 = "CR6"
-chunks = "CR7"
-ystep = "CR9"
-lanes = "CR10"
-coeffstep = "CR11"
-n = "CR12"
-one = "CR14"
+qf_coeff = "CR7"
+coeff_step = "CR8"
+k_last = "CR9"
+pitch = "CR10"
+group = "CR11"
+height = "CR12"
+chunks = "CR13"
+tail = "CR14"
 full = "CR15"
-packed_ds = "CR8"
-remaining_ds = "CR13"
+lanes = "LR9"
+width = "LR1"
+input_chunks = "LR14"
 
 [cases.default]

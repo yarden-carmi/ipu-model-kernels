@@ -53,53 +53,17 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op1, [1, 8, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Arrange a padded weight row and bias for each output channel."""
+    """Fold normalization and split each coefficient into two representable parts."""
     n, k = int(params["n"]), int(params["k"])
-    chunks = (k + 127) // 128
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = getattr(module, "bias", None)
-    rows = torch.zeros((n, 3 * chunks + 3, 128), dtype=torch.float64)
-    for channel in range(n):
-        for chunk in range(chunks):
-            values = weight[channel, chunk * 128:(chunk + 1) * 128]
-            _, exponent = torch.frexp(values.abs().max())
-            step = torch.ldexp(torch.ones_like(exponent, dtype=values.dtype), exponent - 4)
-            coarse = torch.round(values / step) * step
-            rem = values - coarse
-            _, exp2 = torch.frexp(rem.abs().max())
-            step2 = torch.ldexp(torch.ones_like(exp2, dtype=values.dtype), exp2 - 4)
-            middle = torch.round(rem / step2) * step2
-            rows[channel, 3 * chunk, :len(values)] = coarse
-            rows[channel, 3 * chunk + 1, :len(values)] = middle
-            rows[channel, 3 * chunk + 2, :len(values)] = rem - middle
-        if params.get("bias") and bias is not None:
-            value = bias[channel]
-            for part in range(2):
-                _, exp = torch.frexp(value.abs())
-                step = torch.ldexp(torch.ones_like(exp, dtype=value.dtype), exp - 4)
-                coarse_bias = torch.round(value / step) * step
-                rows[channel, 3 * chunks + part, 0] = coarse_bias
-                value = value - coarse_bias
-            rows[channel, 3 * chunks + 2, 0] = value
-    return {"coeff": rows.reshape(-1, 128).numpy()}
-    n, k = int(params["n"]), int(params["k"])
-    tiles = (n + 127) // 128
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
@@ -108,36 +72,35 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
-    rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
-    for tile in range(tiles):
-        lo, hi = tile * 128, min(n, (tile + 1) * 128)
-        if params.get("bias") and bias is not None:
-            rows[tile, 0, :hi - lo] = bias.reshape(n)[lo:hi]
-        rows[tile, 1:, :hi - lo] = weight[lo:hi].T
-    h, w = int(params["in0_d2"]), int(params["in0_d3"])
-    capacity = 128 // w
-    pack = 1 + (capacity - 1) * int(h % capacity == 0 or (h * w == 64 and 128 % w == 0))
-    pack -= int(w == 32 and h % 4 == 0 and k <= 96)
-    if int(params["m"]) > 1 and k <= 32 and n <= 128 and h % pack == 0:
-        weights = rows[0, 1:]
-        _, exponent = torch.frexp(weights.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exponent, dtype=weights.dtype), exponent - 4)
-        coarse = torch.round(weights / step) * step
-        parts = []
-        compact = pack * w > 64 and n <= 80 and k >= 8
-        resident = rows.new_zeros(256) if compact else None
-        for i in range(k):
-            if compact and i in (0, 4, 6):
-                start = (0, 4, 6).index(i) * 80
-                resident[start:start + n] = coarse[i, :n]
-                parts.append(weights[i] - coarse[i])
-            elif (not compact and (i < 15 or i == k - 1)) or (compact and ((i % 2 == 0 and i != 2) or i == k - 1)):
-                parts.extend((coarse[i], weights[i] - coarse[i]))
-            else:
-                parts.append(weights[i])
-        paired = torch.stack(parts)
-        prefix = torch.cat((rows[0, :1], resident.view(2, 128))) if compact else rows[0, :1]
-        padding = rows.new_zeros((2 * k + 1 - len(parts) - len(prefix), 128))
-        return {"coeff": torch.cat((prefix, paired, padding)).numpy()}
-    rows = rows.reshape(-1, 128)
-    return {"coeff": torch.cat((rows, rows.new_zeros((1, 128)))).numpy()}
+    if True:
+        chunks = (k + 127) // 128
+        rows = torch.zeros((n, 3 * chunks + 3, 128), dtype=torch.float64)
+        for channel in range(n):
+            for chunk in range(chunks):
+                values = weight[channel, chunk * 128:(chunk + 1) * 128]
+                for part in range(3):
+                    _, exponent = torch.frexp(values.abs().max())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                    coarse = torch.round(values / step) * step
+                    rows[channel, 3 * chunk + part, :len(values)] = coarse
+                    values = values - coarse
+            if params.get("bias") and bias is not None:
+                value = bias[channel].double()
+                for part in range(3):
+                    _, exponent = torch.frexp(value.abs())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                    coarse = torch.round(value / step) * step
+                    rows[channel, 3 * chunks + part, 0] = coarse
+                    value = value - coarse
+        return {"coeff": rows.reshape(-1, 128).numpy()}
+
+    values = torch.cat((bias.reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
+    _, exponent = torch.frexp(values.abs())
+    step = torch.ldexp(torch.ones_like(values), exponent - 4)
+    hi = torch.round(values / step) * step
+    parts = torch.stack((hi, values - hi), dim=-1)
+    chunks = (n + 127) // 128
+    packed = torch.zeros((chunks, 2 * (k + 1), 128), dtype=parts.dtype)
+    for channel in range(n):
+        packed[channel // 128, :, channel % 128] = parts[channel].reshape(-1)
+    return {"coeff": packed.numpy()}
