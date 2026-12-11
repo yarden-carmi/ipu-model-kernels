@@ -1,5 +1,17 @@
 {# Gather height into output lanes, reading packed height groups in place. #}
 {% macro group(label, count, limit) %}
+{% if in0_d3 == 64 and in0_d2 <= 64 %}
+    SET LR3 LR15 ; SET LR10 LR11 ; SET LR9 CR0 ;;
+{% for i in range(count) %}
+    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    ADDB LRD4 LR10 ; INC LR9 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.width_rows }} ; ADD LR10 LR10 {{ cr.width_rem }} ;;
+    ADDBI LRD6 1 ; BLT.S LR10 {{ cr.lanes }} {{ label }}_nowrap_{{ i }} ;;
+    SUB LR10 LR10 {{ cr.lanes }} ; INC LR3 1 ;;
+{{ label }}_nowrap_{{ i }}:
+{% endfor %}
+    ADD LR15 LR15 {{ cr.input_group_rows }} ;;
+{% else %}
     SET LR3 LR15 ; SET LR10 LR11 ; SET LR9 CR0 ;;
 {% if count < 32 %}
     INC LR9 {{ 32 - count }} ;;
@@ -13,6 +25,7 @@
 {{ label }}_nowrap:
     BLT.S LR9 {{ limit }} {{ label }} ;;
     ADD LR15 LR15 {{ cr.input_group_rows }} ;;
+{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR14 CR0 ;;
     SET LR13 CR0 ; DEC LR2 1 ;;
