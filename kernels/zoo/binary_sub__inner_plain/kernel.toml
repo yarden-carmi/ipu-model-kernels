@@ -12,15 +12,18 @@ in0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 in0_d1 = { type = "int", min = 1, max = 16384, default = 513 }
 out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 513 }
+in0_d2 = { type = "int", min = 1, max = 16384, default = 513 }
+out0_d2 = { type = "int", min = 1, max = 16384, default = 513 }
 
 [derived]
-rows = "numel / in0_d1 * ceil(in0_d1 / 128)"
+rows = "numel / in0_d2 * ceil(in0_d2 / 128)"
 limit = "rows - 2"
-tail = "ds((in0_d1 - 1) % 128 + 1) + ds(128) * 65536"
-chunks = "ceil(in0_d1 / 128)"
-groups = "numel / in0_d1"
+tail = "ds((in0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+chunks = "ceil(in0_d2 / 128)"
+groups = "numel / in0_d2"
 fullchunks = "chunks - 2"
 group_limit = "groups - 1"
+scalar_group_limit = "groups - 2"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -41,5 +44,6 @@ group_limit = "CR13"
 fullchunks = "CR15"
 constant = "CR9"
 qf_constant = "CR14"
+scalar_group_limit = "CR8"
 
 [cases.default]
