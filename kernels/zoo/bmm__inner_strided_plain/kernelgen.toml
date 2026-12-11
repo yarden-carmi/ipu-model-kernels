@@ -1,4 +1,4 @@
-chain = ["bmm"]
+chain = ["bmm", "binary", "row_softmax"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
