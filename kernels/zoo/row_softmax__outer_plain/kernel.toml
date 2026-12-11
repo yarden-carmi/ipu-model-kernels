@@ -37,31 +37,31 @@ type = "int"
 default = 50
 
 [derived]
-K = "ceil(n / 128)"
-M = "rows * K"
-P = "ceil(in0_d2 / 128)"
-planes = "in0_d0 * in0_d1"
-plane_stride = "P * in0_d3"
-edge = "halves(in0_d2 % 128 + 128, in0_d2 // 128)"
-stride = "halves(P, in0_d2)"
-full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128)"
-# Unsigned e2 scratch format.
-scratch_qf = "halves(24, n)"
-# Unsigned e1 constant: 185/128.
-log2e = "constant(28,126,1,1)"
+K = "ceil(in0_d2 / 128)"
+M = "in0_d0 * in0_d1 * n * K"
+full = "halves(ds(128), ds(in0_d2 - (K - 1) * 128))"
+scratch_qf = "qf(0, 4, 8, 0)"
+step = "in0_d1 * K"
+last_chunk = "K - 1"
+last_item = "n - 1"
+gap = "(n - 1) * step"
+gap_out = "(n - 1) * K"
+# Unsigned e1m7 scalar at scale 127: 1 + 57/128 approximates log2(e).
+log2e = "65536 + 127 * 256 + 57"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "P", 128]
+shape = ["in0_d0", "in0_d3", "in0_d1", "K", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
-shape = ["12 + rows + out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = [1, 128]
+[scratch.roots]
+shape = ["n", 128]
 
 [abi]
 in0 = "CR2"
@@ -69,15 +69,18 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-log2e = "CR9"
+K = "CR7"
+step = "CR8"
+gap = "CR9"
 qf_out0 = "CR10"
-stride = "CR11"
+roots = "CR11"
 lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
-tail = "CR14"
+log2e = "CR14"
 full = "CR15"
-planes = "LR14"
-plane_stride = "CR8"
-edge = "CR7"
+M = "LR15"
+last_chunk = "LR10"
+last_item = "LR11"
+gap_out = "LR12"
 
 [cases.default]
