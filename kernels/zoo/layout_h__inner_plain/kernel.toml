@@ -21,37 +21,63 @@ min = 1
 max = 65535
 default = 2
 
+[params.in0_d0]
+type = "int"
+min = 1
+max = 274844352000000
+default = 296
+
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65535
+default = 1
+
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65535
+default = 1
+
+[params.out0_d2]
+type = "int"
+min = 4
+max = 65532
+multiple_of = 4
+default = 148
+
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 2
+
 [derived]
-in_elements = "channels * wout * hout"
-column_rows = "ceil(hout / 128)"
-output_rows = "channels * wout * column_rows"
-full_rows = "column_rows - 1"
-tail_lanes = "hout - 128 * full_rows"
-tail_groups = "tail_lanes // 4"
-full = "ds(128)"
-tail = "ds(tail_lanes)"
-lane_bytes = "50462976"
-last_source = "127 * 16777216 + 126 * 65536 + 125 * 256 + 124"
-full_groups = "32"
+group_rows = "ceil(9 * out0_d3 / 128)"
+last_slots = "1 + (hout - 1) % 9"
+full_single = "halves(ds(128), ds(1))"
+tails = "halves(ds(1 + (9 * wout - 1) % 128), ds(1 + (last_slots * wout - 1) % 128))"
+src_rows = "hout // 128"
+src_lanes = "hout % 128"
 
 [inputs.in0]
-shape = ["128 * ceil(in_elements / 128)"]
+shape = ["ceil(in0_d0 / 128)", 128]
 
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * group_rows", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-tail = "CR7"
-lane_bytes = "CR8"
-last_source = "CR9"
-full_groups = "CR10"
-tail_groups = "CR11"
-full_rows = "CR12"
-output_rows = "CR13"
+full_single = "CR6"
+src_rows = "CR7"
+src_lanes = "CR8"
+wout = "CR9"
+hout = "CR10"
+group_rows = "CR11"
+tails = "CR12"
+channels = "CR13"
 
 [cases.default]

@@ -9,8 +9,7 @@ rows = []
 [view.in0]
 kind = "whole"
 
-# A row-aligned H-run input would avoid reshaping, but the handed
-# rank-one shape cannot express padding between H runs.
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
