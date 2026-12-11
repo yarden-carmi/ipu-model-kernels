@@ -61,13 +61,15 @@ bias_rows = "2 * n"
 weight_step = "4 * chunks"
 y_step = "in0_d3 * chunks"
 batch_step = "in0_d2 * in0_d3 * chunks"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+one = "ds(1)"
+odd_tail = "ds((n - 1) % 128 + 1)"
+tail = "ds(((1 + min(1, 64 // n)) * n - 1) % 128 + 1)"
 full = "ds(128)"
 lanes = "128"
-height = "out0_d2"
-width = "out0_d3"
-batches = "out0_d0"
-channels = "2 * n"
+height = "out0_d0 * out0_d2"
+width = "ceil(out0_d3 / (1 + min(1, 64 // n)))"
+batches = "out0_d3"
+channels = "n"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
@@ -76,7 +78,7 @@ range = [-2, 2]
 shape = ["bias_rows + n * weight_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1 * out0_d0 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / (1 + min(1, 64 // out0_d1))) * ceil((1 + min(1, 64 // out0_d1)) * out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,11 +91,10 @@ height = "CR8"
 full = "CR9"
 width = "CR10"
 weight_step = "CR11"
-batches = "CR12"
 tail = "CR13"
-y_step = "CR14"
-batch_step = "CR15"
-bias_rows = "LR0"
+bias_rows = "CR14"
+one = "CR15"
+odd_tail = "CR12"
 lanes = "LR6"
 channels = "LR8"
 
