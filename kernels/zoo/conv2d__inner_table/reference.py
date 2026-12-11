@@ -147,6 +147,39 @@ def fold(module, **params):
     wide = stride == 2 and 64 < ow <= 128 and (tile or (pitch == 2 and kw <= 4))
     spatial = wide and kw <= 3 and 2 * ow <= params['in0_d3']
     phases = kw if spatial else (128 // ow) * kw if vector else 16
+    compact = stride == 1 and ow < 64 and pitch == 1 and kw - pad <= 4
+    mask = np.full((1, 128), -63 / 64)
+    if compact:
+        for x in range(kw):
+            for byte in range(16):
+                bits = sum(1 << bit for bit in range(8)
+                           if 0 <= 8 * byte + bit + x - pad < params['in0_d3']
+                           and 8 * byte + bit < ow)
+                mask[0, 16 * (x + 1) + byte] = (
+                    (1 + bits / 64) if bits < 64 else
+                    ((bits - 64) / 64 if bits < 128 else
+                     -(1 + (bits - 128) / 64) if bits < 192 else -(bits - 192) / 64))
+        # Pin the mask row to scale zero even when every tap has partial bytes.
+        mask[0, -1] = 1
+        per_row = 128 // (kh * kw)
+        blocks = (ni + per_row - 1) // per_row
+        coeff = np.zeros((cout, blocks, 128))
+        padded = np.pad(w.numpy(), ((0, 0), (0, blocks * per_row - ni), (0, 0), (0, 0)))
+        coeff[:, :, :per_row * kh * kw] = padded.reshape(cout, blocks, -1)
+        b = bias.numpy()
+        digits = []
+        for _ in range(3):
+            step = np.exp2(np.frexp(np.abs(b))[1] - 6.)
+            v = np.clip(np.rint(b / step), -63, 63) * step
+            digits.append(v)
+            b = b - v
+        bias_rows = np.broadcast_to(np.stack(digits, axis=1)[..., None], (cout, 3, 128))
+        clamp = -15.75 if params.get('act_out0') == 'silu' else -3.75
+        controls = np.broadcast_to(np.array([0, clamp, -31 / 512, 1 / 256, 1 / 32])[:, None], (5, 128))
+        step = np.exp2(np.frexp(np.max(np.abs(coeff), axis=-1, keepdims=True))[1] - 6.)
+        hi = np.clip(np.rint(coeff / step), -63, 63) * step
+        coeff_rows = np.stack((hi, coeff - hi), axis=2).reshape(cout, 2 * blocks, 128)
+        return {'weights': np.concatenate((controls, np.concatenate((bias_rows, coeff_rows), axis=1).reshape(-1, 128))), 'mask': mask}
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
@@ -190,4 +223,4 @@ def fold(module, **params):
     bin_scale = stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
     controls = np.broadcast_to(np.array([0, clamp, (-7 / 256 if spatial else -31 / 1024) * bin_scale, bin_scale / (128 if spatial else 512), 1 / (8 if spatial else 32)])[:, None], (5, 128))
-    return {'weights': np.concatenate([controls, values])}
+    return {'weights': np.concatenate([controls, values]), 'mask': mask}
