@@ -25,6 +25,18 @@ pair_loop:
     {{ fast(cr.fullmask ~ '.L', true) }}
     {{ fast(cr.groupmask ~ '.L', false) }}
     HALT ;;
+{% elif out0_d1 <= 128 and out0_d3 % pack != 0 and (out0_d3 + pack - 1) // pack <= 32 and out0_d0 * out0_d2 > 1 %}
+    DEC LR6 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+pair_loop:
+{% for i in range((out0_d3 + pack - 1) // pack - 1) %}
+    {{ fast(cr.fullmask ~ '.L', true) }}
+{% endfor %}
+    {{ fast(cr.groupmask ~ '.L', true, true, lr.group_limit) }}
+{% for i in range((out0_d3 + pack - 1) // pack - 1) %}
+    {{ fast(cr.fullmask ~ '.L', true) }}
+{% endfor %}
+    {{ fast(cr.groupmask ~ '.L', false) }}
+    HALT ;;
 {% elif out0_d1 <= 128 %}
     SET LR3 {{ cr.width }} ; INC LR2 128 ;;
 loop:

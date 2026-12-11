@@ -38,6 +38,7 @@ fullmask = "ds(min(128, max(1, 128 // out0_d1) * out0_d1))"
 groupmask = "ds(min(128, (out0_d3 - (width - 1) * max(1, 128 // out0_d1)) * out0_d1))"
 minus_one = "-1"
 pair_limit = "rows - 2"
+group_limit = "rows - width"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * ceil(in0_d3 / max(1, 128 // in0_d1)) * ceil(in0_d1 * max(1, 128 // in0_d1) / 128)", 128]
 range = [-2, 2]
@@ -61,4 +62,5 @@ fullmask = "CR9"
 groupmask = "CR11"
 pair_limit = "CR13"
 penultimate = "LR15"
+group_limit = "LR14"
 [cases.default]
