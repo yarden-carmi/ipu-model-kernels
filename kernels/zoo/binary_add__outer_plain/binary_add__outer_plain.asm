@@ -1,6 +1,12 @@
 {# Gather a row in output order directly from the axis-2-lane input. #}
 {% macro gather(count, label, ds) %}
     SET LR1 LR8 ; SET LR4 CR0 ;;
+{% if in0_d3 > 1 and in0_d3 <= 128 %}
+    DEC LR4 1 ;;
+{{ label }}:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.source_step }} ; INC LR4 1 ; BLT.S LR4 {{ cr.width_limit }} {{ label }} ;;
+{% else %}
 {{ label }}:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.source_step }} ;;
@@ -9,6 +15,7 @@
 {% else %}
     INC LR4 1 ;;
     BLT.S LR4 {{ count }} {{ label }} ;;
+{% endif %}
 {% endif %}
     SET LR8 LR1 ; LD.MULT R1 LR2 {{ cr.operand }} ;;
     MULT.VE LR13 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
@@ -36,7 +43,7 @@ width_chunks:
 {% endif %}
     INC LR7 1 ; INC LR9 1 ;;
     BLT.S LR9 LR14 continue_height ;;
-    INC LR5 {{ (in0_d2 + 127) // 128 }} ; INC LR10 1 ;;
+    INC LR5 {{ in0_d3 * ((in0_d2 + 127) // 128) }} ; INC LR10 1 ;;
     BLT.S LR10 {{ cr.channel_count }} channel ;;
     ADD LR3 LR3 {{ cr.batch_stride }} ; INC LR11 1 ;;
     BLT.S LR11 {{ cr.batch_count }} batch ;;
