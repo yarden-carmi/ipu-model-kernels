@@ -1,86 +1,132 @@
-# Gather the strided view directly into the accumulator seeded by in1.
-# LR10/LR11 hold the source item base and offset at the start of an
-# output item; LR3/LR4 walk that cursor by the view's inner stride.
-{% macro normalize(tag, base, offset) %}
-{{ tag }}_normalize:
-    BLT.S {{ offset }} {{ cr.width }} {{ tag }}_ready ;;
-    SUB {{ offset }} {{ offset }} {{ cr.width }} ; INC {{ base }} 1 ; B {{ tag }}_normalize ;;
-{{ tag }}_ready:
+{% set b = in0_d0 %}
+{% set h = in0_d1 %}
+{% set w = in0_d2 %}
+{% set group = (64 * b + 127) // 128 %}
+{% set plane_rows = ((h + 63) // 64) * group %}
+{% set stride = out0_d0 * out0_d1 %}
+{% set dw_rows = stride % w * plane_rows %}
+{% set dh_words = (stride // w % h) * b + stride // (h * w) %}
+
+{% macro literal(reg, n) %}
+    SET {{ reg }} CR0 ;;
+    {% if 0 < n < 256 %}
+    INC {{ reg }} {{ n }} ;;
+    {% endif %}
+    {% if n >= 256 %}
+    {% for p in [16777216, 65536, 256, 1] %}
+        {% if n >= 256 * p %}
+        {% for bit in range(8) %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+        {% endfor %}
+        {% endif %}
+        {% if n // p % 256 %}
+    INC {{ reg }} {{ n // p % 256 }} ;;
+        {% endif %}
+    {% endfor %}
+    {% endif %}
 {% endmacro %}
 
-{% macro group(tag, ds, count) %}
+# Decode the first flat address of each logical item into stored coordinates.
+{% macro split(tag, radix, limit, row_scale, lane_scale, grouped=false) %}
+    {% for bit in range(23, -1, -1) %}
+        {% set k = 2 ** bit %}
+        {% if k < limit %}
+    {{ literal('LR7', radix * k) }}
+    BLT.S LR4 LR7 {{ tag }}_{{ bit }} ;;
+    SUB LR4 LR4 LR7 ;;
+            {% set rows = (k // 64 * row_scale) if grouped else k * row_scale %}
+            {% set lanes = (k % 64 * lane_scale) if grouped else k * lane_scale %}
+            {% if rows %}
+    {{ literal('LR7', rows) }}
+    ADD LR5 LR5 LR7 ;;
+            {% endif %}
+            {% if lanes %}
+    {{ literal('LR7', lanes) }}
+    ADD LR6 LR6 LR7 ;;
+            {% endif %}
+{{ tag }}_{{ bit }}:
+        {% endif %}
+    {% endfor %}
+{% endmacro %}
+
+{% macro start_cursor() %}
+    SET LR4 LR11 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    {{ split('start_batch', h * w, b, 0, 1) }}
+    {{ split('start_height', w, h, 0, b) }}
+    {# LR4 is stored w; Horner multiplication by the plane's row stride. #}
+    SET LR7 CR0 ;;
+    {% for bit in range(23, -1, -1) %}
+        {% set k = 2 ** bit %}
+        {% if k < plane_rows %}
+    ADD LR7 LR7 LR7 ;;
+        {% endif %}
+        {% if plane_rows // k % 2 %}
+    ADD LR7 LR7 LR4 ;;
+        {% endif %}
+    {% endfor %}
+    SET LR5 LR7 ;;
+{% endmacro %}
+
+{% macro add_const(reg, n) %}
+    {% if 0 < n < 256 %}
+    INC {{ reg }} {{ n }} ;;
+    {% elif n %}
+    {{ literal('LR7', n) }}
+    ADD {{ reg }} {{ reg }} LR7 ;;
+    {% endif %}
+{% endmacro %}
+
+# LR5 is the stored column's row base; LR6 is stored h*b + stored b.
+# Advance the mixed-radix cursor instead of decoding a flat address per lane.
+{% macro row(tag, count, mask) %}
     LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR8 CR0 ;;
-    MULT.VE LR15 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR2 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; SET LR9 {{ count }} ;;
 {{ tag }}_value:
-    SET LR5 LR3 ; SET LR6 CR0 ;;
-{{ tag }}_plane:
-    BLT.S LR5 {{ cr.in0_d1 }} {{ tag }}_offset ;;
-    SUB LR5 LR5 {{ cr.in0_d1 }} ; ADD LR6 LR6 {{ cr.plane_rows }} ; B {{ tag }}_plane ;;
-{{ tag }}_offset:
-    SET LR2 LR4 ;;
-{% if in0_d1 % 128 == 0 %}
-{% for bit in range((in0_d1 // 128).bit_length()) %}
-{% if ((in0_d1 // 128) // (2 ** bit)) % 2 %}
-    ADD LR6 LR6 LR2 ;;
-{% endif %}
-{% if bit + 1 < (in0_d1 // 128).bit_length() %}
-    ADD LR2 LR2 LR2 ;;
-{% endif %}
-{% endfor %}
-{% else %}
-{% for bit in range(in0_d1.bit_length()) %}
-{% if (in0_d1 // (2 ** bit)) % 2 %}
-    ADD LR5 LR5 LR2 ;;
-{% endif %}
-{% if bit + 1 < in0_d1.bit_length() %}
-    ADD LR2 LR2 LR2 ;;
-{% endif %}
-{% endfor %}
-{% endif %}
-{% if in0_d1 % 128 != 0 %}
-    SET LR2 LR15 ;;
-    ADD LR2 LR2 LR2 ;;
-    ADD LR2 LR2 LR2 ;;
-    ADD LR2 LR2 LR2 ;;
-{{ tag }}_big_blocks:
-    BLT.S LR5 LR2 {{ tag }}_blocks ;;
-    SUB LR5 LR5 LR2 ; INC LR6 8 ; B {{ tag }}_big_blocks ;;
-{% endif %}
-{{ tag }}_blocks:
-    BLT.S LR5 LR15 {{ tag }}_load ;;
-    DEC LR5 128 ; INC LR6 1 ; B {{ tag }}_blocks ;;
+    SET LR4 LR6 ; SET LR10 LR5 ;;
+    {% if b % 2 and h > 64 %}
+    {{ literal('LR7', 64 * b) }}
+{{ tag }}_group:
+    BLT.S LR4 LR7 {{ tag }}_lane ;;
+    SUB LR4 LR4 LR7 ; INC LR10 {{ group }} ; B {{ tag }}_group ;;
+    {% endif %}
+{{ tag }}_lane:
+    BLT.S LR4 LR2 {{ tag }}_load ;;
+    DEC LR4 128 ; INC LR10 1 ; B {{ tag }}_lane ;;
 {{ tag }}_load:
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ; ADD LR3 LR3 {{ cr.step_rows }} ; ADD LR4 LR4 {{ cr.step_lanes }} ;;
-    INC LR8 1 ;;
-{% if in0_d0 * in0_d1 % in0_d2 != 0 %}
-    BLT.S LR4 {{ cr.width }} {{ tag }}_next ;;
-    SUB LR4 LR4 {{ cr.width }} ; INC LR3 1 ;;
+    LD.MULT R0 LR10 {{ cr.in0 }} ; DEC LR9 1 ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ;;
+    {{ add_const('LR5', dw_rows) }}
+    {{ add_const('LR6', dh_words) }}
+    {% if dw_rows %}
+    BLT.S LR5 {{ cr.width_rows }} {{ tag }}_height ;;
+    SUB LR5 LR5 {{ cr.width_rows }} ;;
+    {{ add_const('LR6', b) }}
+    {% endif %}
+{{ tag }}_height:
+    BLT.S LR6 {{ cr.height_words }} {{ tag }}_next ;;
+    SUB LR6 LR6 {{ cr.height_words }} ;;
+    INC LR6 1 ;;
 {{ tag }}_next:
-{% endif %}
-    BLT.S LR8 {{ count }} {{ tag }}_value ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR8 1 ; BNE LR9 CR0 {{ tag }}_value ;;
+{{ tag }}_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ;;
 {% endmacro %}
 
-    INC LR15 128 ;;
+    INC LR2 128 ;;
 batch:
-    SET LR10 CR0 ; SET LR11 LR14 ;;
-    {{ normalize('batch', 'LR10', 'LR11') }}
-    SET LR12 CR0 ;;
-item:
-    SET LR3 LR10 ; SET LR4 LR11 ;;
-{% if out0_d2 > 128 %}
-    SET LR13 CR0 ;;
-    INC LR13 {{ (out0_d2 - 1) // 128 }} ;;
+    SET LR11 LR12 ; SET LR14 {{ cr.height }} ;;
+height:
+    {{ start_cursor() }}
+{% if out0_d2 // 128 %}
+    SET LR13 {{ cr.full_rows }} ;;
 full:
-    {{ group('full', 'CR15.L', 'LR15') }}
+    {{ row('full', 'LR2', 'CR15.L') }}
     DEC LR13 1 ; BNE LR13 CR1 full ;;
 {% endif %}
-    {{ group('tail', cr.one_lane ~ '.H', cr.tail_count) }}
-    ADD LR11 LR11 LR9 ; INC LR12 1 ;;
-    {{ normalize('item', 'LR10', 'LR11') }}
-    BLT.S LR12 LR7 item ;;
-    INC LR14 1 ;;
-    BLT.S LR14 LR9 batch ;;
+{% if out0_d2 % 128 %}
+    {{ row('tail', cr.tail_count, cr.tail ~ '.L') }}
+{% endif %}
+    INC LR11 {{ out0_d0 }} ; DEC LR14 1 ; BNE LR14 CR1 height ;;
+    INC LR12 1 ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
     HALT ;;
