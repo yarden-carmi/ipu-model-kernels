@@ -11,4 +11,4 @@ kind = "whole"
 
 [layout.out0]
 lanes = 1
-rows = [0, 3, 2]
+rows = [0, 2, 3]
