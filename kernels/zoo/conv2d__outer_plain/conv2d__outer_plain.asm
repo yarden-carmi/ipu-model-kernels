@@ -36,14 +36,12 @@ spatial_pixel:
  SET LR10 LR4 ; SET LR11 LR15 ;;
  INC LR10 1 ;;
  {% for y in range(3) %}
-  SET LR9 LR11 ;;
-  {% for x in range(3) %}
-  {% if x == 0 %}
-  LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
-  {% endif %}
-  LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
-  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
-  MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
+ SET LR9 LR11 ;;
+ {% for x in range(3) %}
+ {% if x == 0 %}LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;{% endif %}
+ LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ; INC LR9 1 ;;
+ MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+ MULT.RC.VV LR12 R0 0 LR12 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if x < 2 %}; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12{% endif %} ;;
  {% endfor %}
  {% if y < 2 %}ADD LR11 LR11 {{ cr.row_delta }} ;;{% endif %}
  {% endfor %}
