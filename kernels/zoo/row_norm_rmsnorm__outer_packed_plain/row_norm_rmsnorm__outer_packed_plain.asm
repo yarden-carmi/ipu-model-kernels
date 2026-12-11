@@ -4,6 +4,10 @@
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
 {% set k = (channels + 127) // 128 %}
+{% set tiled = in0_d1 % 128 == 0 and channels % 128 == 0 and channels <= 512 %}
+{% macro indices(pair_low, pair_high) -%}
+SET {{ pair_low }} {{ cr.final_scale }} ; SET {{ pair_high }} {{ cr.transpose_ds }}
+{%- endmacro %}
 {% macro gather_lane() -%}
 MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7
 {%- endmacro %}
@@ -14,8 +18,47 @@ SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
 {% if in0_d1 > 1 %}SET LR10 CR0 ; SET LR11 CR0 ;;{% endif %}
+{% if tiled %}
+{# Gather eight adjacent tokens into 8x16 microtiles, consumed before
+   advancing to the next eight tokens. No full-tensor transpose. #}
+tile_loop:
+SET LR9 LR2 ; SET LR13 LR10 ; SET LR14 CR0 ;;
+SET LR5 CR0 ; SET LR7 CR0 ;;
+{{ indices('LR0', 'LR1') }} ; INC LR5 {{ 8 + k }} ;;
+ADDB LRD0 LR11 ; INC LR7 {{ channels // 16 }} ;;
+tile_slice:
+{{ indices('LR2', 'LR3') }} ; SET LR6 CR0 ; LD.MULT R0 LR13 {{ cr.input_view }} ;;
+{% for shift in range(4) %}
+ADD LR2 LR2 LR2 ; ADD LR3 LR3 LR3{% if loop.last %} ; INC LR6 13{% endif %} ;;
+{% endfor %}
+MULT.VE LR14 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }} ;;
+tile_channel:
+MULT.VE LR14 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD2 1 ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }} ; DEC LR6 1 ; BNE LR6 CR0 tile_channel ;;
+MULT.VE LR14 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD2 1 ; INC LR13 {{ in0_d1 // 128 }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
+INC LR5 1 ; DEC LR7 1 ;;
+BNE LR7 CR0 tile_slice ;;
+SET LR2 LR9 ;;
+{% endif %}
 row_loop:
-{% if in0_d1 == 1 %}
+{% if tiled %}
+SET LR9 LR2 ; SET LR14 CR0 ; SET LR13 LR11 ;;
+SET LR7 CR0 ;;
+INC.MODP2 LR13 CR0 3 ; INC LR7 {{ 8 + k }} ;;
+{% for shift in range(4) %}
+ADD LR13 LR13 LR13 ;;
+{% endfor %}
+{% for i in range(k) %}
+{{ indices('LR2', 'LR3') }} ; SET LR5 CR0 ;;
+{% for piece in range(8) %}
+{{ indices('LR0', 'LR1') }} ; LD.MULT R0 LR7 {{ cr.tmp }}{% if piece %} ; ADDBI LRD2 8{% endif %} ;;
+MULT.VE LR14 CR1 0 LR14 {{ full }} {{ gq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDB LRD0 LR13 ;;
+MULT.VE LR14 CR1 0 LR14 {{ full }} {{ gq }} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD0 8 ; ADDBI LRD2 8 ; INC LR7 1 ;;
+{% endfor %}
+INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
+{% endfor %}
+SET LR0 CR0 ; SET LR1 CR0 ;;
+SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
+{% elif in0_d1 == 1 %}
 SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
 {% for i in range(k) %}
 SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ;;
@@ -92,12 +135,25 @@ INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 {% endfor %}
 INC LR5 1 ;; SET LR2 LR5{% if in0_d1 > 1 and in0_d1 % 128 == 0 %} ; SET LR8 CR0{% endif %} ;;
-{% if in0_d1 > 1 and in0_d1 % 128 == 0 %}
+{% if tiled %}
+BGE.S LR2 {{ lr.M }} end ;;
+INC LR11 1 ; INC LR8 128 ;;
+BLT.S LR11 LR8 tile_no_carry ;;
+SET LR11 CR0 ; INC LR10 1 ;;
+tile_no_carry:
+SET LR8 LR11 ;;
+INC.MODP2 LR8 CR0 3 ;;
+BNE LR8 CR0 row_loop ;;
+B tile_loop ;;
+end:
+{% elif in0_d1 > 1 and in0_d1 % 128 == 0 %}
 INC LR11 1 ; INC LR8 128 ;; BLT.S LR11 LR8 no_row_carry ;;
 SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
+{% if not tiled %}
 BLT.S LR2 {{ lr.M }} row_loop ;;
+{% endif %}
 HALT ;;
 
 {# Transpose the completed rows into the required row-axis lane layout. #}
