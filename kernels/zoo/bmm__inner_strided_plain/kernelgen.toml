@@ -1,27 +1,17 @@
-chain = ["bmm"]
+chain = ["bmm", "binary", "binary", "row_softmax"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
 lanes = 2
-rows = [1, 0]
+rows = [0, 1]
 [view.in0]
 kind = "heads"
-
 [layout.in1]
-lanes = 2
-rows = [0, 1, 3]
-[view.in1]
-kind = "other"
-
-[layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e2"
-scale = 4
-
-[format.in1]
-format = "e2"
-scale = 4
+[view.in1]
+kind = "other"
+[layout.out0]
+lanes = 3
+rows = [1, 0, 2]
