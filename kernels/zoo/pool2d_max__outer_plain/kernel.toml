@@ -20,7 +20,7 @@ default = 224
 [params.k]
 type = "int"
 min = 2
-max = 3
+max = 2
 default = 2
 [params.kind]
 type = "str"
@@ -29,13 +29,13 @@ default = "max"
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 0
 default = 0
 [params.stride]
 type = "int"
 min = 1
 max = 2
-default = 1
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -44,7 +44,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 65
 [params.in0_d2]
 type = "int"
@@ -64,7 +64,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 56
 [params.out0_d2]
 type = "int"
@@ -83,20 +83,22 @@ range = [-1.0, 1.0]
 shape = ["out0_d0", "out0_d2", "out0_d1", "blocks", 128]
 
 [scratch.pooled]
-shape = ["out0_d3 + 1", 128]
+shape = ["max(129, out0_d3 + 1)", 128]
+
+[scratch.ping]
+shape = [65, 128]
+
+[scratch.pong]
+shape = [65, 128]
 
 [derived]
-chunks = "ceil(in0_d1 / 128)"
 blocks = "ceil(out0_d3 / 128)"
-row_step = "in0_d3 * chunks"
+row_step = "in0_d3"
 y_step = "stride * row_step"
-tap_wrap = "row_step - (k - 1) * chunks"
 input_fix = "(in0_d2 - out0_d2 * stride) * row_step"
-channel_end = "out0_d1 - 1"
-gather_end = "1 + (out0_d3 - 1) % 128 - 2"
 full = "ds(128)"
 gather_ds = "halves(ds(1), ds(1 + (out0_d3 - 1) % 128))"
-full_end = "126"
+channel_end = "out0_d1 - 1"
 
 [abi]
 in0 = "CR2"
@@ -104,13 +106,12 @@ out0 = "CR3"
 pooled = "CR4"
 full = "CR5"
 row_step = "CR6"
-tap_wrap = "CR7"
+ping = "CR7"
 y_step = "CR8"
 input_fix = "CR9"
-channel_end = "CR10"
-gather_end = "CR11"
+pong = "CR10"
+channel_end = "CR11"
 gather_ds = "CR12"
-full_end = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
