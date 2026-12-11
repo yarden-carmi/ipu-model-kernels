@@ -1,10 +1,10 @@
 {% macro mac(first) %}
     MULT.RC.VE LR0 LR15 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {% endmacro %}
-{% macro store(half) %}
+{% macro store(half, extra='') %}
     ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {{ extra }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
@@ -61,8 +61,8 @@ fast_reduce:
     {{ mac(false) }} LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ;;
     {{ mac(false) }} LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.tiles }} ; INC LR15 1 ; DEC LR12 2 ; BGT.S LR12 CR1 fast_reduce ;;
     {{ mac(false) }} INC LR15 1 ; ADD LR9 LR9 {{ cr.tiles }} ; BLT.S LR10 {{ cr.tiles }} fast_more ;;
-    {{ store('H') }}
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
+    {{ store('H', '; ADD LR7 LR7 ' ~ cr.arows ~ ' ; INC LR8 1') }}
+    INC LR4 1 ;;
     BLT.S LR8 {{ cr.s0_m }} fast_row ;;
     INC LR5 1 ;;
     BEQ LR5 {{ cr.s0_b }} done ;;
@@ -77,7 +77,7 @@ fast_normalized:
     ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
     SET LR2 CR0 ; B fast_head ;;
 fast_more:
-    {{ store('L') }}
-    INC LR4 1 ; INC LR10 1 ; B fast_tile ;;
+    {{ store('L', '; INC LR10 1') }}
+    INC LR4 1 ; B fast_tile ;;
 done:
     HALT ;;
