@@ -49,9 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 37, 49], [348096, 1813, 49, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 480, 640], [921600, 307200, 640, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 37, 49])}
+    r0 = aten.batch_norm.default(_v(op0, [1, 32, 480, 640], [9830400, 307200, 640, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 32, 480, 640])}
 # ---- end of the frozen reference ----
 
 
@@ -66,18 +68,6 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
-    if kh == kw == 3 and params['stride'] == 1 and params['padding'] <= 1:
-        chunks = (ci + 127) // 128
-        taps = torch.nn.functional.pad(weight, (0, 0, 0, 0, 0, chunks * 128 - ci))
-        taps = taps.permute(0, 2, 3, 1).reshape(co, kh * kw * chunks, 128)
-        rows = torch.cat((bias[:, None, None].expand(co, 1, 128), taps), dim=1)
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exponent.double() - 6)
-        high = (rows / step).round().clamp(-63, 63) * step
-        narrow = (rows / (step / 2)).round().clamp(-63, 63) * (step / 2)
-        high = torch.where(((rows - narrow)**2).sum(-1, keepdim=True) <
-                           ((rows - high)**2).sum(-1, keepdim=True), narrow, high)
-        return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
     if 128 < cin <= 256 and cout <= 96:
         # Stream coefficients in output-channel order. For a short final
         # chunk use one fine, signed 8-bit digit rather than two digits.
