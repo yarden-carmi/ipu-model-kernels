@@ -57,8 +57,8 @@ def reference(module, *ins, _round=None, **params):
 # ---- end of the frozen reference ----
 
 
-def unused_fold(module, **params):
-    """Store each scalar coefficient as three independently scaled digits."""
+def fold(module, **params):
+    """Store each scalar coefficient as two independently scaled digits."""
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
@@ -68,19 +68,21 @@ def unused_fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
     values = torch.cat((bias.double().reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
-    rows = torch.zeros(((n + 127) // 128, k + 1, 3, 128), dtype=torch.float64)
+    rows = torch.zeros(((n + 127) // 128, k + 1, 2, 128), dtype=torch.float64)
     packed = torch.zeros(((n + 127) // 128, k + 1, 128), dtype=torch.float64)
     for channel in range(n):
         packed[channel // 128, :, channel % 128] = values[channel]
-    for part in range(3):
+    for part in range(2):
         _, exponent = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exponent, dtype=torch.float64), exponent - 4)
-        digit = torch.round(packed / step) * step
+        scale = torch.ldexp(torch.ones_like(exponent, dtype=torch.float64), exponent - 1)
+        units = packed / scale
+        step = torch.where(units.abs() >= 1, 1 / 32, torch.where(units.abs() >= 0.5, 1 / 64, 1 / 128))
+        digit = (torch.round(units / step) * step).clamp(-63 / 32, 63 / 32) * scale
         rows[:, :, part, :] = digit
         packed = packed - digit
     return {"coeff": rows.reshape(-1, 128).numpy()}
 
-def fold(module, **params):
+def _old_fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
