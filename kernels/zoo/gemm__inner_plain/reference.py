@@ -49,23 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 2304], [2304, 1], 0), [1, 512, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 2304])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    k, n = int(params['s0_k']), int(params['s0_n'])
-    w = module.weight.detach().reshape(n, k)
-    b = module.bias.detach().reshape(n) if params['s0_bias'] else w.new_zeros(n)
-    rows = torch.nn.functional.pad(w, (0, (-k) % 128))
-    return {'w': rows.reshape(-1, 128).contiguous(),
-            'b': torch.nn.functional.pad(b, (0, (-n) % 128)).reshape(-1, 128),
-            'c': torch.nn.functional.pad(module.op2_const0.detach().reshape(-1, n),
-                                         (0, (-n) % 128)).reshape(-1, 128)}
+    """Store each weight chunk and bias as coarse and residual planes."""
+    k, n = int(params["k"]), int(params["n"])
+    raw = module.weight.detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    def planes(rows):
+        rows = rows.double()
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    result = {"w": planes(padded.reshape(n, -1, 128))}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().reshape(n, 1).expand(-1, 128))
+    return result

@@ -1,47 +1,57 @@
-{% set chunks = (s0_k + 127) // 128 %}
-{% set f = cr.full ~ '.L' %}
-{% macro dot(first) -%}
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM{% if first %}.FIRST{% endif %} LR10 {{ f }} ; INC LR10 1
+{% macro product(slot, ra) %}
+    MULT.RC.VV {{ slot }} {{ ra }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L
 {%- endmacro %}
-{# Hold one weight chunk while accumulating it into all live row slots. #}
-{% macro sweep(i) %}
-    LD.MULT.CYCLIC LR14 {{ cr.w }} LR0 ; SET LR15 LR9 ; SET LR10 CR0 ;;
-    LD.MULT R0 LR15 {{ cr.in0 }} ; DEC LR10 1 ; INC LR14 1 ; BLT.S LR7 CR0 last_{{ i }} ;;
-dot_{{ i }}:
-    {{ dot(i == 0) }} ; ADD LR15 LR15 {{ cr.chunks }} ; LD.MULT R0 LR15 {{ cr.in0 }} ; BLT.S LR10 LR6 dot_{{ i }} ;;
-last_{{ i }}:
-    {{ dot(i == 0) }} ; {% if i == chunks - 1 %}SET LR9 LR15{% else %}INC LR9 1{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR8 CR0 ; SET LR13 CR0 ;;
-    DEC LR2 1 ; INC LR1 {{ (s0_n + 127) // 128 }} ; INC LR13 64 ;;
-{% for i in range((s0_n + 127) // 128) %}
-    INC LR8 {{ [128, s0_n - 128 * i] | min }} ;;
+{% macro load_input(ra) %}LD.MULT {{ ra }} LR3 {{ cr.in0 }} ; INC LR3 1 ; DEC LR8 1{%- endmacro %}
+{% macro load_weight(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{%- endmacro %}
+{% macro store(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    INC LR1 128 ; SET LR7 CR0 ; SET LR9 {{ cr.out0_d0 }} ;;
+    DEC LR7 1 ;;
+batch:
+    SET LR10 CR0 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 CR0 ;;
+    DEC LR10 1 ;;
+feature:
+    SET LR12 LR5 ; SET LR13 {{ cr.out0_d1 }} ;;
+tile:
+{% if bias %}
+    SET LR6 LR14 ; SET LR2 CR0 ; LD.MULT R1 LR14 {{ cr.b }} ;;
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{ cr.b }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% else %}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ;;
+{% endif %}
+position:
+    SUB LR3 LR12 CR1 ; SET LR4 LR10 ; SET LR8 {{ cr.chunks }} ;;
+{% if (in0_d2 + 127) // 128 <= 32 %}
+    {{ load_input('R0') }} ;;
+{% for j in range((in0_d2 + 127) // 128) %}
+    {{ load_weight('LR0') }} ;;
+    {{ product('LR0', 'R0') }} ; {{ load_weight('LR1') }} ;;
+    {{ product('LR1', 'R0') }}{% if not loop.last %} ; {{ load_input('R0') }}{% endif %} ;;
 {% endfor %}
-channel:
-    SET LR9 CR0 ; SET LR11 LR4 ; SET LR12 {{ cr.rows }} ;;
-group:
-    SET LR7 LR12 ; SET LR14 LR3 ; BLT.S LR12 LR13 short_group ;;
-    SET LR7 LR13 ;;
-short_group:
-    SET LR6 LR7 ; SUB LR12 LR12 LR7 ;;
-    DEC LR6 3 ; DEC LR7 2 ;;
-{% for i in range(chunks) %}
-    {{ sweep(i) }}
+{% else %}
+    {{ load_input('R0') }} ;;
+{% for i in range(2) %}
+chunk{{ i }}:
+    {{ load_weight('LR0') }} ;;
+    {{ product('LR0', 'R' ~ i) }} ; {{ load_weight('LR1') }} ; BEQ LR8 CR0 last_chunk{{ i }} ;;
+    {{ product('LR1', 'R' ~ i) }} ; {{ load_input('R' ~ (1-i)) }}{% if i %} ; B chunk0{% endif %} ;;
 {% endfor %}
-    INC LR9 1 ; SET LR10 CR0 ; LD.MULT R0 LR4 {{ cr.b }} ;;
-epilogue:
-    MULT.EE LR5 CR1 0 LR0 {{ f }} {{ cr.qf_in0 }}.L ; AGG.SUM LR10 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.in1 }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ f }} {{ cr.qf_in1 }}.L ; AGG.SUM LR10 {{ cr.one }}.L ; LD.MULT R0 LR11 {{ cr.c }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ f }} {{ cr.qf_c }}.L ; AGG.SUM LR10 {{ cr.one }}.L ; ADD LR11 LR11 LR1 ; BLT.S LR7 LR10 store ;;
-    INC LR10 1 ; LD.MULT R0 LR4 {{ cr.b }} ; B epilogue ;;
-store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; BNE LR12 CR0 group ;;
-    ADD LR3 LR3 {{ cr.chunks }} ; INC LR5 1 ; DEC LR8 1 ; BEQ LR8 CR1 end ;;
-    SET LR6 CR0 ;;
-    INC LR6 128 ;;
-    BLT.S LR5 LR6 channel ;;
-    SET LR5 CR0 ; INC LR4 1 ; B channel ;;
-end:
+{% for i in range(2) %}
+last_chunk{{ i }}:
+    {{ product('LR1', 'R' ~ i) }}{% if not i %} ; B finish_position{% endif %} ;;
+{% endfor %}
+{% endif %}
+finish_position:
+    ADD LR12 LR12 {{ cr.chunks }} ; DEC LR13 1 ; INC LR2 1 ;;
+    BEQ LR13 CR0 last_tile ;;
+    BLT.S LR2 LR1 position ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    ADD LR10 LR10 {{ cr.wstep }} ; DEC LR11 1 ; INC LR14 2 ;;
+    BNE LR11 CR0 feature ;;
+    SET LR5 LR12 ; DEC LR9 1 ;;
+    BNE LR9 CR0 batch ;;
     HALT ;;
