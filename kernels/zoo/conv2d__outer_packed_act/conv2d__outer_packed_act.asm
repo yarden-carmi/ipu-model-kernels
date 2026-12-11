@@ -56,6 +56,7 @@ dw_end:
 {# Valid unit-stride windows never leave the input. Track their packed
    row and lane directly rather than dividing the x coordinate per tap. #}
 {% set rolling = pack > 1 and padding == 0 and stride == 1 %}
+{% set single_row = cin == 3 and kh == 7 and pack == 1 and 128 < in0_d2 <= 256 %}
 {% set fast32 = cin == 32 and cout == 32 and in0_d3 == 322 and in0_d2 == 32 and kh == 3 and kw == 3 and padding == 0 %}
 
 {% macro advance_packed(tag, row, lane) %}
@@ -143,6 +144,39 @@ next_y_{{tag}}_{{ky}}:
     INC LR5 1 {% if not loop.last %}; INC LR13 1 ; INC LR11 1{% else %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L generic_ci_{{tag}}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
+
+{% if single_row %}
+{# A whole vertical window fits in one physical row. Clip the horizontal
+   tap interval once per pixel, then advance the row and coefficient streams
+   together. LR15 is the height chunk, LR14 the lane within it. #}
+{% macro single_row_pixels() %}
+single_x:
+    ADD LR7 LR3 LR3 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR7 LR7 LR15 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR8 LR7 ; INC LR5 1 ;;
+{% if kw > 1 %}
+    INC LR8 {{ 2 * (kw - 1) }} ;;
+{% endif %}
+    BLT.S LR8 LR6 single_clip_left ;;
+    SET LR8 LR6 ;;
+single_clip_left:
+    BGE.S LR7 LR15 single_start ;;
+    INC LR7 2 ; INC LR5 {{ 6 * kh }} ; B single_clip_left ;;
+single_start:
+    BLT.S LR8 LR7 single_store ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+single_tap:
+    {% for ci in range(3) %}
+    LD.MULT R0 {{ 'LR7' if ci == 0 else 'LR9' }} {{ cr.in0 }} ; SET LR11 LR14 {% if ci == 0 %}; ADD LR9 LR7 {{ cr.stepc }}{% endif %} ;;
+    {% for ky in range(kh) %}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if not loop.first %}; INC LR11 1{% elif ci == 1 %}; ADD LR9 LR9 {{ cr.stepc }}{% endif %} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if ci == 2 and loop.last %}; INC LR7 2 ; BLT.S LR7 LR8 single_tap{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+single_store:
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L single_x ;;
+    B next_output_y ;;
+{% endmacro %}
+{% endif %}
 
 {% macro block(b) %}
     LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; SET LR7 LR3 ; SET LR8 CR0 ;;
@@ -258,7 +292,7 @@ store_{{b}}:
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 {{ cr.packing }} ; DEC LR1 1 ;;
+    SET LR10 {{ cr.packing }}.L ; DEC LR1 1 ;;
 {% if padding %}
     DEC LR2 {{ padding }} ;;
 {% endif %}
@@ -276,6 +310,17 @@ y_edge:
 {% if padding %}
     DEC LR3 {{ padding }} ;;
 {% endif %}
+{% if single_row and ob == 1 %}
+    BNE LR10 CR0 output_x ; SET LR14 LR2 ; SET LR15 CR0 ;;
+    BLT.S LR2 {{ cr.interior_end }}.H single_y ;;
+    BLT.S LR2 {{ cr.packing }}.H output_x ;;
+    DEC LR14 128 ; SET LR15 CR1 ;;
+single_y:
+    SET LR6 {{ cr.bounds }}.H ;;
+    ADD LR6 LR6 LR6 ;;
+    DEC LR6 2 ;;
+    ADD LR6 LR6 LR15 ; B single_x ;;
+{% endif %}
 output_x:
     SET LR5 CR0 ;;
 {% for b in range(ob) %}
@@ -285,6 +330,10 @@ output_x:
     {{ advance_packed('output', 'LR10', 'LR15') }}
 {% endif %}
     INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L output_x ;;
+next_output_y:
     INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H output_y ;;
     HALT ;;
+{% if single_row and ob == 1 %}
+    {{ single_row_pixels() }}
+{% endif %}
 {% endif %}
