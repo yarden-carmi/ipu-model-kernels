@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 224, 224], [3211264, 50176, 224, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 64, 224, 224], [3211264, 50176, 224, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op1, [1, 64, 224, 224])}
 # ---- end of the frozen reference ----
 
 
@@ -80,35 +78,22 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    weight = weight.transpose(-1, -2)
     cout, cin, kh, kw = weight.shape
-    groups = params["groups"]
-    total_cin = params["cin"]
-    if groups != 1:
-        expanded = weight.new_zeros((cout, total_cin, kh, kw))
-        outputs = cout // groups
-        for group in range(groups):
-            expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
-        weight = expanded
-        cin = total_cin
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:cout] = bias
-    rows = []
-    for block in range(blocks):
-        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        # Stream [horizontal tap, input channel, vertical tap, output lane].
-        order = (3, 1, 2, 0)
-        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
-    rows = torch.cat(rows)
+    rows = weight.new_zeros((cout, cin, 128), dtype=torch.double)
+    rows[:, 0, 0] = bias
+    rows[:, :, 1:1 + kh * kw] = weight.flatten(2)
     def digit(values):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
-    high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    # The pipelined load may look two rows beyond the final coefficient.
-    result = torch.cat((result, result.new_zeros((3, 128))))
+    remainder = rows[..., :1 + kh * kw]
+    pieces = []
+    for _ in range(2):
+        piece = digit(remainder.unsqueeze(-1)).squeeze(-1)
+        pieces.append(piece)
+        remainder = remainder - piece
+    digits = torch.stack(pieces, dim=-1)
+    digits = digits.unsqueeze(-1).expand(*digits.shape, 128)
+    result = digits.reshape(-1, 128)
+    result = torch.cat((result, result.new_zeros((1, 128))))
     return {'weights': result}

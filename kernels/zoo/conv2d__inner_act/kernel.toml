@@ -93,40 +93,53 @@ max = 512
 default = 14
 
 [derived]
-stepc = "in0_d2 * ceil(in0_d3 / 128)"
-ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-bounds = "in0_d2 + 65536 * in0_d3"
-ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
-channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-packing = "out0_d3"
-interior_end = "in0_d2 - kh + 1"
+ic = "ceil(in0_d3 / 128)"
+oc = "ceil(out0_d3 / 128)"
+plane = "in0_d2 * ic"
+ni = "cin // groups"
+ciend = "2 * ni * (1 + kh * kw)"
+wr = "cout * ciend + 1"
+ds_pair = "ds(128) + 65536 * ds(1)"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+heights = "in0_d2 + 65536 * (out0_d2 * stride - padding)"
+wend = "wr - 1"
+groupend = "(cout // groups) * ciend"
+slot = "128 + 65536 * kh"
+groupstep = "ni * plane"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d1", "in0_d2", "ic", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d1", "out0_d2", "oc", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
+ds_pair = "CR7"
 tail = "CR8"
-bounds = "CR9"
-ends = "CR10"
-stepc = "CR11"
-channels = "CR12"
-output_ends = "CR13"
-packing = "CR14"
-interior_end = "CR15"
+heights = "CR9"
+plane = "CR10"
+wend = "CR11"
+ciend = "CR12"
+groupend = "CR13"
+slot = "CR14"
+groupstep = "CR15"
 
 [cases.default]
+cin = 4
+cout = 4
+groups = 2
+h = 7
+w = 130
+in0_d1 = 4
+in0_d2 = 7
+in0_d3 = 130
+out0_d1 = 4
+out0_d2 = 4
+out0_d3 = 65
