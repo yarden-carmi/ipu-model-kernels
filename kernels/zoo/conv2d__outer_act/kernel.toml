@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,35 +84,46 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 
 [derived]
-stepc = "in0_d3 * ceil(in0_d2 / 128)"
+fast = "0"
+ib = "ceil(in0_d1 / 128)"
+interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
+precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
 ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-bounds = "in0_d2 + 65536 * in0_d3"
-ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
-channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-packing = "halves(1, max(0, cin - 4))"
-interior_end = "halves(in0_d2 - kh + 1, in0_d2 * (128 // in0_d2))"
+compact = "max(0, 1 - (cin - 128) * (cin - 128)) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
+wr = "20 * cout"
+full = "ds(1) + 65536 * ds(128)"
+tail = "ds((3 * out0_d3 - 1) % 128 + 1) + 65536 * ds((((out0_d2 - 1) % 3 + 1) * out0_d3 - 1) % 128 + 1)"
+v9 = "out0_d2 - 1"
+v10 = "in0_d3"
+v11 = "out0_d3 - 1"
+v12 = "3 * (out0_d2 // 3)"
+v13 = "out0_d1 - 1"
+empty = "ds(0)"
+pitch = "ceil(3 * out0_d3 / 128)"
+offsets = "out0_d2 * out0_d3 + 65536 * pitch * ceil(out0_d2 / 3)"
+top_middle = "2 * cout * (1 + interleaved)"
+top_right = "5 * cout * (1 + interleaved)"
+middle_left = "7 * cout * (1 + interleaved)"
+middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d1", "ceil(out0_d2 / 3)", "pitch", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -121,12 +132,11 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-bounds = "CR9"
-ends = "CR10"
-stepc = "CR11"
-channels = "CR12"
-output_ends = "CR13"
-packing = "CR14"
-interior_end = "CR15"
+v9 = "CR9"
+v10 = "CR10"
+v11 = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+empty = "CR14"
 
 [cases.default]
