@@ -1,6 +1,6 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
-{% set pack = [1, 128 // ow] | max %}
+{% set pack = [7, [1, 128 // ow] | max] | min %}
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
