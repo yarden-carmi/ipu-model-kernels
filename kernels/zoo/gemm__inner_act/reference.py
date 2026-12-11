@@ -49,15 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 1, 1], [16, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 512], [131072, 512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 8, 1, 1], [8, 1, 1, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 256, 2048], [524288, 2048, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1, 1])}
+    return {"out0": _out(op1, [1, 256, 2048])}
 # ---- end of the frozen reference ----
 
 
@@ -72,13 +68,16 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
     values = torch.cat((bias.double().reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
-    rows = torch.zeros((n, k + 1, 3, 128), dtype=torch.float64)
+    rows = torch.zeros(((n + 127) // 128, k + 1, 3, 128), dtype=torch.float64)
+    packed = torch.zeros(((n + 127) // 128, k + 1, 128), dtype=torch.float64)
+    for channel in range(n):
+        packed[channel // 128, :, channel % 128] = values[channel]
     for part in range(3):
-        _, exponent = torch.frexp(values.abs())
-        step = torch.ldexp(torch.ones_like(values), exponent - 4)
-        digit = torch.round(values / step) * step
-        rows[:, :, part, 0] = digit
-        values = values - digit
+        _, exponent = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exponent, dtype=torch.float64), exponent - 4)
+        digit = torch.round(packed / step) * step
+        rows[:, :, part, :] = digit
+        packed = packed - digit
     return {"coeff": rows.reshape(-1, 128).numpy()}
 
 def _old_fold(module, **params):
