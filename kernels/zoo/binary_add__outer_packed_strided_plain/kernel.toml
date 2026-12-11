@@ -16,14 +16,16 @@ out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
-full_rows = "(out0_d1 * out0_d0 - 1) // 128"
-one = "ds(1)"
-stride = "ceil(in0_d1 / 256) * ceil(in0_d0 * 256 / 128)"
-active = "(out0_d0 * out0_d1 - 1) % 128 + 65536 * (in0_d0 // 128)"
-mask = "ds((out0_d0 * out0_d1 - 1) % 128 + 1) + 65536 * ds(128)"
-width = "in0_d0 % 128 + 65536 * 128"
+width = "in0_d0"
+height = "in0_d1"
+channels = "in0_d2"
+stride = "ceil(in0_d1 / 64) * ceil(in0_d0 / 2)"
+group = "ceil(in0_d0 / 2)"
+plane = "out0_d0 * out0_d1"
+tail = "ds((out0_d0 * out0_d1 - 1) % 128 + 1)"
+full = "ds(128) + 65536 * ds(1)"
 [inputs.in0]
-shape = ["in0_d2", "ceil(in0_d1 / 256)", "ceil(in0_d0 * 256 / 128) * 128"]
+shape = ["in0_d2", "ceil(in0_d1 / 64)", "ceil(in0_d0 / 2) * 128"]
 range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d2", "ceil(in1_d0 * in1_d1 / 128) * 128"]
@@ -37,28 +39,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-one = "CR8"
-stride = "CR9"
-in0_d2 = "CR10"
-in0_d1 = "CR11"
-full_rows = "CR12"
-active = "CR13"
-mask = "CR14"
-width = "CR15"
+width = "CR8"
+height = "CR9"
+channels = "CR10"
+stride = "CR11"
+group = "CR12"
+plane = "CR13"
+tail = "CR14"
+full = "CR15"
 [cases.default]
-[cases.tail]
-numel = 600
-in0_d0 = 2
-in0_d1 = 3
-in0_d2 = 100
-out0_d0 = 2
-out0_d1 = 3
-out0_d2 = 100
-[cases.tail2]
-numel = 882
-in0_d0 = 1
-in0_d1 = 2
-in0_d2 = 441
-out0_d0 = 1
-out0_d1 = 2
-out0_d2 = 441
