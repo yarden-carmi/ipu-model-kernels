@@ -61,18 +61,9 @@ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.SUB ; INC LR4 1 ; A
 LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ cr.scratch_qf }}.L {{ cr.tmp }} LR4 ;;
 DEC LR4 2 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; DEC LR4 2 ; ADD LR8 LR5 LR5 ;;
-ADD LR8 LR8 LR5 ;; INC LR8 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ cr.scratch_qf }}.L {{ cr.tmp }} LR8 ;;
-LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ cr.scratch_qf }}.L {{ cr.tmp }} LR8 ;;
-LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ cr.scratch_qf }}.L {{ cr.tmp }} LR8 ;;
-DEC LR8 2 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.L ; ACC.ADD ; DEC LR4 2 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 INC LR5 1 ;;
 {% endfor %}
