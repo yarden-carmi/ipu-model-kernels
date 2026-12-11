@@ -191,15 +191,77 @@ pad_{{tag}}:
     SET LR6 CR0 ; INC LR4 {{ 5 if src == cr.pixel_rows else 1 }} ; B channel_{{tag}} ;;
 end_{{tag}}:
 {% endmacro %}
+{# The bypass is already channel-local. Walk its eight-height groups in
+   place, splitting them into the output's pairs without an intermediate. #}
+{% macro copy_chunk(tag, count, width_ds) %}
+    {{ number('LR15',count-1) }}
+    SET LR14 CR0 ; SET LR1 CR0 ;;
+    DEC LR14 1 ; INC LR1 127 ;;
+copy_lane_{{tag}}:
+    BNE LR5 CR0 copy_loaded_{{tag}} ;;
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
+copy_loaded_{{tag}}:
+    MULT.EE LR5 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ;;
+    INC LR5 1 ; BLT.S LR5 LR1 copy_check_{{tag}} ;;
+    SET LR5 CR0 ; INC LR4 1 ;;
+copy_check_{{tag}}:
+    BLT.S LR14 LR15 copy_lane_{{tag}} ;;
+    ACTIVATE.QUANTIZE identity {{ width_ds }} {{ oq }} {{ cr.out0 }} LR10 ; INC LR10 1 ;;
+{% endmacro %}
+{% macro copy_strip(tag, size, width_ds) %}
+    {% if size >= 128 %}
+    {{ number('LR13',size // 128) }}
+copy_chunks_{{tag}}:
+    {{ copy_chunk(tag ~ '_full',128,ds) }}
+    DEC LR13 1 ; BLT.S CR1 LR13 copy_chunks_{{tag}} ;;
+    {% endif %}
+    {% if size % 128 %}
+    {{ copy_chunk(tag ~ '_tail',size % 128,width_ds) }}
+    {% endif %}
+{% endmacro %}
+{% macro copy_pairs(tag, pairs) %}
+    {{ number('LR8',pairs) }}
+copy_pair_{{tag}}:
+    {{ copy_strip(tag,2*width,cr.copy_tail ~ '.H') }}
+    DEC LR8 1 ; BLT.S CR1 LR8 copy_pair_{{tag}} ;;
+{% endmacro %}
+{% macro copy_channels() %}
+    {{ number('LR6',in1_d1) }}
+    SET LR4 LR3 ;;
+copy_channel:
+    {% if in1_d2 >= 8 %}
+    {{ number('LR7',in1_d2 // 8) }}
+copy_group:
+    SET LR5 CR0 ;;
+    {{ copy_pairs('group',4) }}
+    {% if (8*width) % 128 %}INC LR4 1 ;;{% endif %}
+    DEC LR7 1 ; BLT.S CR1 LR7 copy_group ;;
+    {% endif %}
+    {% if in1_d2 % 8 %}
+    SET LR5 CR0 ;;
+    {% if in1_d2 % 8 >= 2 %}{{ copy_pairs('last', (in1_d2 % 8)//2) }}{% endif %}
+    {% if in1_d2 % 2 %}
+    {{ copy_strip('odd',width,cr.pitch ~ '.H') }}
+    {% if (width+127)//128 < (2*width+127)//128 %}
+    {{ number('LR13',(2*width+127)//128 - (width+127)//128) }}
+    MULT.EE LR0 CR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ;;
+copy_pad:
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR10 ; INC LR10 1 ; DEC LR13 1 ; BLT.S CR1 LR13 copy_pad ;;
+    {% endif %}
+    {% endif %}
+    {{ bump('LR4', (8*width+127)//128 - ((in1_d2%8)*width)//128) }}
+    {% endif %}
+    DEC LR6 1 ; BLT.S CR1 LR6 copy_channel ;;
+{% endmacro %}
 transpose:
     {{ number('LR9',out0_d0) }}
     SET LR10 CR0 ; SET LR3 CR0 ; SET LR12 CR0 ;;
     DEC LR10 1 ;;
 batch_out:
-    {{ channels('copy',cr.in1,cr.qf_in1 ~ '.L',in1_d1,'LR3') }}
+    {{ copy_channels() }}
     {{ channels('gemm',cr.pixel_rows,cr.copy_tail ~ '.L',n,'LR12') }}
     {% if out0_d0 > 1 %}
-    {{ number('LR1',width * out0_d2 * ((in1_d1+127)//128)) }}
+    {{ number('LR1',in1_d1 * ((in1_d2+7)//8) * ((8*width+127)//128)) }}
     ADD LR3 LR3 LR1 ;;
     {{ number('LR1',width * out0_d2 * ((n+127)//128) * 5) }}
     ADD LR12 LR12 LR1 ; DEC LR9 1 ; BLT.S CR1 LR9 batch_out ;;
