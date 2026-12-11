@@ -95,24 +95,24 @@ default = 14
 [derived]
 stepc = "in0_d3 * ceil(in0_d2 / 128)"
 ob = "ceil(out0_d1 / 128)"
-wr = "3 + ob * (2 + 2 * kh * kw * max(in0_d1, out0_d1))"
+wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
 full = "halves(ds(128), ds(32, 4))"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
 bounds = "in0_d2 + 65536 * in0_d3"
 ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
 channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
-output_ends = "(out0_d3 - 1) * stride + 65536 * (out0_d2 - 1) * stride"
+output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
 dw_column_step = "halves(max(0, stepc - 2), stepc - 1)"
-interior_end = "halves(in0_d2 - kh + 1, out0_d1 - 1)"
+interior_end = "halves(in0_d2 - kh + 1, max(0, in0_d1 - 2))"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d1", "stepc", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d3", "out0_d2", "ob", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
