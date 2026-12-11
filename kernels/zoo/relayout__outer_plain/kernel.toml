@@ -47,8 +47,8 @@ batch_stride = "in0_d2 * channel_chunks"
 batches_limit = "in0_d0"
 lanes = "128"
 full_count = "in0_d2 // 128"
-tail_limit = "max(0, in0_d2 % 128 - 1)"
-full_limit = "127"
+tail_limit = "max(0, in0_d2 % 128 - 2)"
+full_limit = "126"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
 range = [-2.0, 2.0]

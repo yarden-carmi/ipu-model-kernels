@@ -1,15 +1,19 @@
-{# Gather one input lane from each successive source row. #}
+{# Each source row supplies exactly one element of the current output row. #}
 {% macro gather(count, limit, label, mask) %}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
     SET LR4 CR0 ; SET LR5 CR0 ;;
     ADDB LRD4 LR11 ;;
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
 {% if count > 1 %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; INC LR8 1 ;;
+{% if count > 2 %}
 {{ label }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.channel_chunks }} ;;
-    ADDBI LRD6 1 ; BLT.S LR8 {{ limit }} {{ label }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ; BLT.S LR8 {{ limit }} {{ label }} ;;
 {% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ;;
+{% else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.channel_chunks }} ;;
+{% endif %}
     INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
