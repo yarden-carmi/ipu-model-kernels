@@ -7,18 +7,16 @@
 {% set one = cr.ds_pair ~ '.H' %}
 
 {% if cin == 1 and groups == 1 and kh == 3 and kw == 3 and stride == 1 and padding == 0 and ic == 2 and oc == 2 and out0_d2 + 2 == in0_d2 and out0_d3 + 2 == in0_d3 %}
-{# The tile is already padded. Keep adjacent input chunks in cyclic slots
-   so the first chunk's shifted taps can cross the 128-lane boundary. #}
 {% macro tile_chunk(chunk) %}
     {% set lanes = full if chunk == 0 else cr.tail ~ '.L' %}
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; ADD LR9 LR2 {{ 'CR1' if chunk else 'CR0' }} {% if chunk == 0 %}; SET LR13 LR2{% endif %} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; ADD LR9 LR2 {{ 'CR1' if chunk else 'CR0' }} {% if chunk == 0 %}; SET LR13 LR2{% endif %} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
     {% for y in range(3) %}
     {% if chunk == 0 %}LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR12 ; INC LR13 {{ 1 if y == 0 else 2 }} ;;{% endif %}
-    LD.MULT R0 LR7 {{ cr.weights }} ; INC LR7 1 ;;
-    {% for tap in range(6) %}
-    MULT.RC.VE {{ ['LR0', 'LR6', 'LR10'][tap // 2] }} LR0 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD
-    {%- if tap < 5 %} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}
+    LD.MULT R0 LR7 {{ cr.weights }} ; INC LR7 {{ 1 if y == 0 else 2 }} ;;
+    {% for tap in range(3) %}
+    MULT.RC.VE {{ ['LR0', 'LR6', 'LR10'][tap] }} LR0 0 LR0 {{ lanes }} {{ q }} ; ACC.ADD
+    {%- if tap < 2 %} ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }}
     {%- elif y < 2 %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0
     {%- else %} ; SET LR7 LR4 ; LD.MULT R0 LR7 {{ cr.weights }} ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ lanes }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
         {%- if chunk == 1 %} ; INC LR2 2 ; BLT.S LR2 LR8 tile_row{% endif %}
@@ -26,7 +24,6 @@
     {% endfor %}
     {% endfor %}
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
     DEC LR1 1 ; SET LR6 CR1 ; SET LR12 {{ cr.slot }}.L ;;
     SET LR10 CR0 ; SET LR8 {{ cr.heights }}.H ;;
