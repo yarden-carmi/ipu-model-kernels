@@ -49,34 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 384], [12288, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 384], [12288, 384, 1], 0), _v(op0, [1, 32, 384], [12288, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 32, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params['s0_n']), int(params['s0_k'])
-    weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
+    weight = module.weight.detach()
+    n, k = weight.shape
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    # The normalization constants share a format; keep two pieces of each
-    # affine coefficient, plus the reciprocal channel count and epsilon.
-    def split(t, bits=5):
-        t = t.detach().reshape(-1, 128)
-        step = 2 ** (torch.floor(torch.log2(t.abs().amax(1, keepdim=True).clamp_min(1e-30))) - bits)
-        hi = torch.round(t / step) * step
-        return (hi, t - hi)
-    constants = weight.new_tensor([1 / n, float(params['s2_eps'])])[:, None].expand(-1, 128)
-    rows = torch.stack(split(rows, 4), dim=1).reshape(-1, 128)
-    return {'w': torch.nn.functional.pad(rows, (0, 0, 0, 1)),
-            'norm': torch.cat((constants, *split(module.op2_weight), *split(module.op2_bias),
-                               weight.new_tensor([1, 0.5])[:, None].expand(-1, 128)))}
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
