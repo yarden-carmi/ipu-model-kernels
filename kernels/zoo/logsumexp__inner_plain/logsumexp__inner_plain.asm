@@ -18,17 +18,6 @@
     {{ ve(cr.log2e, wide) }} ; ACC.SUB.FIRST ; {{ save(ds, wide, 'LR7', 'exp2') }} ;;
     INC LR7 1 ;;
 {% endmacro %}
-{% macro init(reg, n) %}
-    SET {{ reg }} CR0 ;;
-{% for bit in range(31, -1, -1) if 2 ** bit <= n %}
-{% if not loop.first %}
-    ADD {{ reg }} {{ reg }} {{ reg }} ;;
-{% endif %}
-{% if n // (2 ** bit) % 2 %}
-    INC {{ reg }} 1 ;;
-{% endif %}
-{% endfor %}
-{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR10 CR0 ;;
 {% for i in range(5) %}
@@ -122,6 +111,8 @@ finish_row:
     LD.MULT R0 LR5 {{ cr.work }} ;;
     INC LR5 1 ;;
     {{ ve('CR1', scalar) }} ; ACC.ADD ; BLT.S LR5 LR7 finish_row ;;
+    # Stage in the destination format, not the input format: an e1 staging
+    # round followed by an e2 pack can bias the final e2 rounding.
     {{ save(one, qo, 'LR8') }} ;;
     INC LR8 1 ; INC LR9 1 ;;
     ADD LR6 LR11 CR1 ;;
