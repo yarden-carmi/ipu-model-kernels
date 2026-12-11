@@ -5,23 +5,23 @@ formats = ["e3"]
 [params.channels]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 128
+default = 1
 [params.h]
 type = "int"
 min = 9
 max = 4096
-default = 56
+default = 224
 [params.w]
 type = "int"
 min = 9
-max = 4096
-default = 56
+max = 256
+default = 224
 [params.k]
 type = "int"
 min = 2
 max = 9
-default = 2
+default = 3
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -30,12 +30,12 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 0
+default = 1
 [params.stride]
 type = "int"
 min = 1
 max = 2
-default = 2
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -45,17 +45,17 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 65
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 56
+default = 28
 [params.in0_d3]
 type = "int"
-min = 16
-max = 4096
-default = 56
+min = 9
+max = 256
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
@@ -65,49 +65,47 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 56
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 224
 [params.out0_d3]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 128)", 128]
 
 [derived]
-one = "halves(ds(1), ds(128))"
-tail = "ds(1 + (out0_d1 - 1) % 128)"
-row_step = "in0_d3 * ceil(in0_d1 / 128)"
-y_step = "stride * row_step"
-x_step = "stride * ceil(in0_d1 / 128)"
-origin = "0 - padding * (in0_d3 + 1) * ceil(in0_d1 / 128)"
-batch_step = "in0_d2 * row_step"
-channel_step = "1"
-height = "in0_d2"
-width = "in0_d3"
-out_width = "out0_d3"
+segments = "ceil(in0_d2 / 128)"
+full = "ds(128)"
+tail = "ds(1 + (out0_d3 - 1) % 128)"
+one = "halves(ds(1), ds(2))"
+last_y = "out0_d2 - 1"
+last_batch = "in0_d0 - 1"
+last_channel = "channels - 1"
+input_plane = "in0_d3 * segments"
+batch_step = "in0_d1 * input_plane"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 one = "CR4"
-tail = "CR5"
-height = "CR6"
-width = "CR7"
-row_step = "CR8"
-y_step = "CR9"
-x_step = "CR10"
-origin = "CR11"
-batch_step = "CR12"
-out_width = "CR13"
+full = "CR5"
+h = "CR6"
+w = "CR7"
+last_batch = "CR8"
+last_y = "CR9"
+batch_step = "CR10"
+last_channel = "CR11"
+tail = "CR12"
+input_plane = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
 
