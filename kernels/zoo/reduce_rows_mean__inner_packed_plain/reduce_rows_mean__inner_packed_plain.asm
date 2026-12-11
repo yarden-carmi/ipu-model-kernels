@@ -1,21 +1,20 @@
 {# Each packed spatial row belongs to one channel. #}
-{% set pack = [1, [in0_d2, 7, 128 // in0_d3] | min] | max %}
+{% set pack = in0_d2 %}
 {% set count = ((in0_d2 + pack - 1) // pack) * ((pack * in0_d3 + 127) // 128) %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  SET LR5 CR0 ; SET LR6 CR0 ;;
- DEC LR5 1 ;;
 channel:
 {% if count == 1 %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR5 1 ;;
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ; INC LR6 1 ;;
 {% elif count == 2 %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR5 1 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ; INC LR6 1 ;;
 {% else %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 CR0 ; INC LR5 1 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 CR0 ;;
  BLT.S LR4 {{ cr.rowcountm1 }} first ;;
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.lastds }}.L ; INC LR2 1 ; INC LR6 1 ;;
  BEQ LR0 CR0 store ;;
 first:
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR4 1 ;;
@@ -30,8 +29,14 @@ more:
  MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.fullds }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.rowcountm2 }} more ;;
 {% endif %}
 last:
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.lastds }}.L ; INC LR2 1 ; INC LR6 1 ;;
 store:
 {% endif %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR6 1 ; BLT.S LR6 {{ cr.rowsm1 }} channel ;;
+ INC LR3 1 ; BLT.S LR3 {{ cr.lanes }} not_full ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR3 CR0 ;;
+ INC LR5 1 ; BLT.S LR6 {{ cr.rows }} channel ;;
+ HALT ;;
+not_full:
+ BLT.S LR6 {{ cr.rows }} channel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastv }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
  HALT ;;
