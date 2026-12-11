@@ -114,8 +114,7 @@ batch_init:
     INC LR12 9 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ wide }} {{ cr.tmp }} LR12 ;;
     LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR11 ;;
 {% macro batch_exp(ds, extra='', early='') %}
-    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST {{ early }} ;;
-    MULT.EE LR13 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ wide }} {{ cr.roots }} LR3 {{ extra }} ;;
+{{ exp_store(ds, extra, early, with_lut=false) }}
 {% endmacro %}
 {% macro batch_exp_tail(extra) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ;;
@@ -123,9 +122,10 @@ batch_init:
     MULT.RC.VV LR13 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD ;;
     MULT.RC.VE LR13 LR13 0 LR0 {{ tail }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ tail }} {{ wide }} {{ cr.roots }} LR3 {{ extra }} ;;
 {% endmacro %}
-{% macro batch_norm(ds, extra='', branch='') %}
-    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ wide }} ; ACC.ADD.FIRST {{ extra }} ;;
-    MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ branch }} ;;
+{% macro batch_norm(ds, extra='', branch='', middle='') %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} {{ middle }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} {{ branch }} ;;
 {% endmacro %}
 {# Share the lookup tables across up to 32 complete rows. LR10 is the
    last row's input offset, clamped for the final batch. #}
@@ -158,18 +158,18 @@ batch_exp_last:
     SET LR2 LR14 ; SET LR15 CR0 ; SET LR3 CR1 ;;
 {{ lut(cr.lut_reciprocal, '; LD.MULT.CYCLIC LR15 ' ~ cr.roots ~ ' LR0 ; SET LR9 LR8') }}
 batch_sum_row:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM.FIRST LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
     BLT.S LR9 LR3 batch_sum_tail ;;
 batch_sum_loop:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ wide }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BGE.S LR9 LR3 batch_sum_loop ;;
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BGE.S LR9 LR3 batch_sum_loop ;;
 batch_sum_tail:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ tail }} {{ wide }} ; AGG.SUM LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ wide }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR15 {{ cr.roots }} LR0 ;;
+    MULT.RC.VS LR0 0 LR0 {{ tail }} {{ root }} ; AGG.SUM LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ root }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR15 {{ cr.roots }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; ADD LR3 LR15 CR1 ;;
 batch_norm_loop:
 {{ batch_norm(full, '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; INC LR3 1', '; BGE.S LR9 LR3 batch_norm_loop') }}
 {# Prefetch the next sum's first chunk. The scratch guard row makes this
    load safe even at the end of a full batch. #}
-{{ batch_norm(tail, '; ADD LR9 LR9 ' ~ cr.K, '; ADD LR2 LR2 ' ~ cr.K ~ ' ; ADD LR15 LR15 ' ~ cr.K ~ ' ; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; BLT.S LR2 LR10 batch_sum_row') }}
+{{ batch_norm(tail, '', '; ADD LR2 LR2 ' ~ cr.K ~ ' ; INC LR3 1 ; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; BLT.S LR2 LR10 batch_sum_row', '; ADD LR9 LR9 ' ~ cr.K ~ ' ; ADD LR15 LR15 ' ~ cr.K) }}
     BLT.S LR2 {{ cr.M }} batch_check ;;
     HALT ;;
 single_init:
@@ -179,9 +179,7 @@ single_init:
     LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR11 ;;
 single_batch:
     SET LR14 LR2 ; SET LR12 {{ cr.M }} ; SET LR9 LR2 ;;
-    INC LR9 255 ;;
-    INC LR9 255 ;;
-    INC LR9 2 ;;
+    INC LR9 32 ;;
     BLT.S LR12 LR9 single_batch_setup ;;
     SET LR12 LR9 ;;
 single_batch_setup:
@@ -199,11 +197,19 @@ single_batch_exp_last:
 single_batch_norm:
     MULT.RC.VE LR10 CR1 0 LR0 {{ tail }} {{ wide }} ; AGG.SUM.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ wide }} {{ cr.tmp }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VE LR10 LR13 0 LR0 {{ tail }} {{ wide }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR9 single_batch_norm ;;
+    MULT.RC.VE LR10 LR13 0 LR0 {{ tail }} {{ wide }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{ tail }} {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ; INC LR2 1 ; BLT.S LR2 LR9 single_batch_norm ;;
     BLT.S LR2 {{ cr.M }} single_batch ;;
     HALT ;;
 generic_row:
 {% set label = 'generic' %}
+{% if n == 512 %}
+    SET LR1 CR1 ; SUB LR4 LR2 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+{% for i in range(3) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+{% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ; SUB LR2 LR2 {{ cr.K }} ;;
+{% else %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; SET LR1 CR1 ; ADD LR9 LR2 LR8 ; SUB LR4 LR2 CR1 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; DEC LR9 1 ; BEQ LR8 CR0 {{ label }}_max_single ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BEQ LR4 LR9 {{ label }}_max_tail ;;
@@ -211,22 +217,36 @@ generic_row:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; BLT.S LR4 LR9 {{ label }}_max_next ;;
 {{ label }}_max_tail:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
+{% endif %}
 {{ label }}_max_ready:
     ACTIVATE.QUANTIZE relu {{ full }} {{ q }} {{ cr.tmp }} LR1 ; SUB LR4 LR2 CR1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
     LD.MULT R1 LR1 {{ cr.tmp }} ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; SUB LR3 LR0 CR1 ; DEC LR0 1 ;;
 {# One exp2 table serves the full chunks and the tail. #}
 {{ lut_loads(cr.lut_exp2, '; BEQ LR8 CR0 ' ~ label ~ '_exp_tail') }}
+{% if n == 512 %}
+{% for i in range(3) %}
+{{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1', with_lut=false) }}
+{% endfor %}
+{% else %}
 {{ label }}_exp_loop:
 {{ exp_store(full, '; LD.MULT R0 LR4 ' ~ cr.in0 ~ ' ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 LR5 ' ~ label ~ '_exp_loop', with_lut=false) }}
+{% endif %}
 {{ label }}_exp_tail:
 {{ exp_store(tail, '; INC LR3 1', with_lut=false) }}
 {{ label }}_exp_ready:
 
 {# Square the roots and take the reciprocal of their row sum. #}
+{% if n == 512 %}
+    LD.MULT.CYCLIC LR0 {{ cr.roots }} LR0 ; SET LR3 CR0 ;;
+{% for i in range(3) %}
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
+{% endfor %}
+{% else %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.roots }} LR0 ; SET LR3 CR0 ; BEQ LR8 CR0 {{ label }}_sum_tail ;;
 {{ label }}_sum_loop:
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BLT.S LR3 LR7 {{ label }}_sum_loop ;;
+{% endif %}
 {{ label }}_sum_tail:
 {{ sum_recip(tail, 'LR0', false) }}
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; SET LR3 CR0 ;;
