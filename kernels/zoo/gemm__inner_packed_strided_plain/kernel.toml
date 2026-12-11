@@ -8,7 +8,7 @@ default = true
 [params.s0_k]
 type = "int"
 min = 1
-default = 768
+default = 384
 [params.s0_m]
 type = "int"
 min = 1
@@ -17,7 +17,7 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 768
+default = 384
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -28,7 +28,7 @@ default = 0
 [params.s1_numel]
 type = "int"
 min = 1
-default = 196608
+default = 98304
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -37,7 +37,7 @@ default = "add"
 type = "int"
 min = 128
 multiple_of = 128
-default = 768
+default = 384
 [params.s2_rows]
 type = "int"
 min = 1
@@ -66,8 +66,8 @@ multiple_of = 4
 default = 256
 [params.in0_d3]
 type = "int"
-choices = [32, 64, 128]
-default = 64
+choices = [32, 64]
+default = 32
 [params.in1_d0]
 type = "int"
 min = 1
@@ -80,7 +80,7 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 768
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -93,10 +93,10 @@ default = 256
 type = "int"
 min = 128
 multiple_of = 128
-default = 768
+default = 384
 
 [derived]
-pack = "128 // in0_d3"
+pack = "2"
 stride = "ceil(in0_d2 / pack)"
 tiles = "s0_n // 128"
 dspec = "halves(ds(128), ds(1))"

@@ -73,8 +73,9 @@ segment:
 lane:
     {{ mac('LR10', extra='; INC LR10 1') }}
     {{ mac('LR10', extra='; BLT.S LR10 LR9 lane') }}
-    INC LR10 1 ; DEC LR3 1 ;;
-    BLT.S LR10 LR11 same_input_row ;;
+    INC LR10 1 ; DEC LR3 1 ; SET LR9 CR0 ;;
+    INC LR9 {{ 2 * in0_d3 }} ;;
+    BLT.S LR10 LR9 same_input_row ;;
     SET LR10 CR0 ; INC LR2 1 ;;
     DEC LR10 1 ; BNE LR3 CR0 input_row ;;
     B residual ;;
