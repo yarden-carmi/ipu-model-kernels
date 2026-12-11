@@ -1,0 +1,112 @@
+[kernel]
+op = "pack_w"
+formats = ["e2"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 64
+default = 32
+[params.hin]
+type = "int"
+min = 1
+max = 256
+default = 74
+[params.win]
+type = "int"
+min = 65
+max = 256
+default = 98
+[params.wout]
+type = "int"
+min = 130
+max = 512
+multiple_of = 2
+default = 196
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 64
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 256
+default = 74
+[params.in0_d3]
+type = "int"
+min = 65
+max = 256
+default = 98
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 64
+default = 32
+[params.out0_d2]
+type = "int"
+min = 130
+max = 131072
+default = 14504
+[params.out0_d3]
+type = "int"
+min = 2
+max = 2
+default = 2
+
+[derived]
+lines = "in0_d0 * in0_d1 * in0_d2"
+groups = "ceil(in0_d3 / 32)"
+pitch = "ceil(in0_d3 / 128)"
+denom = "2 * in0_d3 - 1"
+wide = "pitch - 1"
+unit_num = "32768 * (1 + wide)"
+unit = "constant((unit_num + denom // 2) // denom - 128, 119 - wide, 1, 0)"
+full_one = "halves(ds(128), ds(1))"
+tail_block = "halves(ds(4 * (in0_d3 - 32 * (groups - 1))), ds(32))"
+src_lo = "50462976"
+src_hi = "117835012"
+dst_lo = "201851904"
+dst_hi = "471340048"
+slot = "128"
+
+[inputs.in0]
+shape = ["lines * pitch", 128]
+range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / wout) * ceil(wout * out0_d3 / 128)", 128]
+[scratch.weights]
+shape = ["16 * groups + 1", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+weights = "CR4"
+lut_exp2 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full_one = "CR8"
+tail_block = "CR9"
+unit = "CR10"
+src_lo = "CR11"
+src_hi = "CR12"
+dst_lo = "CR13"
+dst_hi = "CR14"
+slot = "CR15"
+lines = "LR12"
+groups = "LR13"
+in0_d3 = "LR14"
+
+[cases.default]
