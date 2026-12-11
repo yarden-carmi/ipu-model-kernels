@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_lse_guarded_new27"
+op = "fill_bitclear_lane__binary_add_col__axis1_stream_lse_guard"
 formats = ["e1"]
 
 [params.in0_d0]
