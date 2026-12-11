@@ -281,7 +281,8 @@ def fold(module, **params):
             taps[:, :, g*ni:(g+1)*ni, g*co:(g+1)*co] = w[g*co:(g+1)*co].permute(2, 3, 1, 0).numpy()
         taps = taps.reshape(kh * kw * cin, cout)
     clamp = -7.875 if params.get('act_out0') == 'silu' else -4.
-    controls = [clamp, -15 / 512, 1 / 256, 1 / 16]
+    samples = 4 if cin == groups == 64 and params['stride'] == 2 and params['out0_d3'] == 64 else 16
+    controls = [clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples]
     rows = [np.broadcast_to(np.array(controls)[:, None], (4, 128))]
     for start in range(0, cout, 128):
         end = min(cout, start + 128)

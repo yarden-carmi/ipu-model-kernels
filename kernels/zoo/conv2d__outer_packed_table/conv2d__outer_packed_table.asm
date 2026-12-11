@@ -7,7 +7,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
-{% set samples = 16 %}
+{% set samples = 4 if cin == 64 and groups == 64 and stride == 2 and out0_d3 == 64 else 16 %}
 {# Stride-two windows with two 64-channel pixels per row.
    Each output half has its own folded weights, zero in the other half. #}
 {% set paired = dw and cin == 64 and stride == 2 and out0_d3 % 2 == 0 and in0_d3 >= 2 * out0_d3 + 1 - padding %}
