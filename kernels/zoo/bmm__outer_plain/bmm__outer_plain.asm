@@ -2,9 +2,13 @@
    the cyclic register, loading a second row only for a straddling tile. #}
     SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
     INC LR15 128 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    BNE LR12 CR0 suffix_group ;;
     BNE {{ cr.group_rows }}.H CR0 contiguous_group ;;
 group:
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
+    B head ;;
+suffix_group:
+    SET LR2 LR11 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 head:
     SET LR5 {{ cr.mh }}.L ;;
     B fast_head ;;
@@ -156,8 +160,7 @@ transposed_row:
 transposed_k:
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
-    MULT.RC.VE LR3 LR8 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ADD LR6 LR6 {{ cr.stride }}.H ; ADD LR9 LR9 {{ cr.stride }}.L ; DEC LR11 1 ;;
-    BNE LR11 CR0 transposed_k ;;
+    MULT.RC.VE LR3 LR8 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ADD LR6 LR6 {{ cr.stride }}.H ; ADD LR9 LR9 {{ cr.stride }}.L ; DEC LR11 1 ; BGT.S LR11 CR1 transposed_k ;;
 transposed_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
     INC LR13 1 ; INC LR8 1 ; DEC LR5 1 ;;
