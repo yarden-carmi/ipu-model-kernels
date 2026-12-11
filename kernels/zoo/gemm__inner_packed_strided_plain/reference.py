@@ -60,26 +60,26 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
     n, k = params['s0_n'], params['s0_k']
-    w = module.op0_weight.detach().reshape(n, k)
-    b = module.op0_bias.detach().reshape(n) if params['s0_bias'] else w.new_zeros(n)
-    rows = torch.cat((b[:, None], w), dim=1).reshape(-1, 128, k + 1).transpose(1, 2)
-    def digits(rows):
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        value = torch.ldexp(rows.abs(), 15 - exp).round().long().clamp(max=32767)
-        return torch.stack([torch.ldexp(((value >> shift) & 31) * rows.sign(), exp + shift - 15)
-                            for shift in (10, 5, 0)], dim=-2).reshape(-1, 128)
-    affine = torch.stack((module.op2_weight.detach().reshape(-1, 128),
-                          module.op2_bias.detach().reshape(-1, 128)), dim=1)
-    aux = w.new_tensor([1 / n, params['s2_eps'], 1.5, 0.5, 0.0])[:, None].expand(-1, 128).clone()
-    step = 2.0 ** (int(torch.frexp(aux[0, 0])[1]) - 6)
-    hi = round(float(aux[0, 0]) / step) * step
-    aux[4] = aux[0] - hi
-    aux[0] = hi
-    peak = rows.abs().amax(dim=-1, keepdim=True)
-    step = torch.ldexp(torch.ones_like(peak), torch.frexp(peak)[1] - 5)
-    hi = torch.round(rows / step) * step
-    weights = torch.stack((hi, rows - hi), dim=-2).reshape(-1, 128)
-    return {'w': torch.nn.functional.pad(weights, (0, 0, 0, 1)),
-            'aff': torch.cat((aux, digits(affine)))}
+    w = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
+
+    def split(rows, bits, count):
+        parts = []
+        for _ in range(count):
+            exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+            step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - bits)
+            part = (rows / step).round() * step
+            parts.append(part)
+            rows = rows - part
+        return torch.stack(parts, dim=-2)
+
+    bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
+    affine = torch.cat([split(t.reshape(-1, 128), 6, 2) for t in
+                        (bias, module.op2_weight, module.op2_bias)], dim=1)
+    inv_n = torch.full((1, 128), 1 / params['s2_channels'])
+    scalars = torch.cat((split(inv_n, 6, 3).reshape(3, 128),
+                         torch.tensor([params['s2_eps'], 1., .5])[:, None].expand(-1, 128)))
+    return {'weights': torch.nn.functional.pad(split(w, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
+            'affine': affine.reshape(-1, 128), 'scalars': scalars}
