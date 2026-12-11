@@ -9,15 +9,18 @@
 {% endfor %}
 {% endmacro %}
 {% if cin <= 3 and cout <= 128 and kh == 3 and kw == 3 and stride == 1 and padding == 0 %}
-{% macro small_tap(split) %}
- LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H ;;
- LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR9 1 ;;
-  {% for c in range(cin) %}
-  {% if split %}
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + (2 * (16 - cin) if loop.last else 0) }} {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
-  {% else %}
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 2 + (2 * (16 - cin) if loop.last else 0) }} ; INC LR11 1 {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
+{% macro small_tap(split, more) %}
+ LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ; INC LR9 1 ; SET LR11 {{ cr.full }}.H ;;
+ {% for c in range(cin) %}
+ {% if split %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% if loop.last %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} {% if more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
+ {% else %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
+ {% endif %}
+ {% else %}
+  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 2 + (2 * (16 - cin) if loop.last else 0) }} ; INC LR11 1 {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% elif more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
  {% endif %}
  {% endfor %}
 {% endmacro %}
@@ -28,8 +31,8 @@ small_x:
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ;;
  {% for y in range(3) %}
- SET LR9 LR14 ;;
-  {% for x in range(3) %}{{ small_tap(y != 0) }}{% endfor %}
+ SET LR9 LR14 ; LD.MULT R0 LR14 {{ cr.in0 }} ;;
+ {% for x in range(3) %}{{ small_tap(y != 0, x < 2) }}{% endfor %}
  {% if y < 2 %}ADD LR14 LR14 {{ cr.input_hw }}.H ;;{% endif %}
  {% endfor %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR1 1 ; INC LR2 1 ;;
