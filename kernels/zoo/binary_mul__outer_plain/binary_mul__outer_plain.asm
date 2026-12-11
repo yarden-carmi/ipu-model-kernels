@@ -1,20 +1,55 @@
-{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
-{% macro affine(next_load, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
+{% set full = cr.ds_pair ~ '.H' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set coeff = 'CR1' if in0_d3 == 1500 else cr.oc %}
+{% macro product(coefficient, acc) %}
+    MULT.VE LR14 {{ coefficient }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
-    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
-    INC LR2 128 ;;
+    SET LR14 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR3 CR0 ; DEC LR1 1 ; DEC LR5 1 ;;
+    LD.LUT 0 CR0 LR5 ; INC LR5 1 ;;
+    LD.LUT 1 CR0 LR5 ; INC LR5 1 ;;
+    LD.LUT 2 CR0 LR5 ; INC LR5 1 ;;
+    LD.LUT 3 CR0 LR5 ; INC LR5 1 ;;
+    LD.LUT 4 CR0 LR5 ; INC LR5 1 ;;
+    {{ product('CR0', 'ADD.FIRST') }}
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    LD.MULT R0 LR14 {{ cr.scalar }} ;;
+{% if in0_d3 == 80 %}
+    {{ product(cr.fp_hi, 'ADD.FIRST') }}
+    {{ product(cr.fp_lo, 'SUB') }}
+    {{ product(cr.nx_scale, 'ADD') }}
+{% else %}
+    {{ product(cr.ic, 'ADD.FIRST') }}
+    {{ product(cr.fp_lo, 'SUB') }}
+    {{ product(cr.oc, 'ADD') }}
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    LD.MULT R0 LR14 {{ cr.scalar }} ; SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
+batch:
+    SET LR9 CR0 ; SET LR10 LR8 ;;
+channel:
+    SET LR11 CR0 ;;
 chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
-tail:
-    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
+    ADD LR1 LR10 LR11 ; SET LR2 CR1 ; ADD LR13 LR11 CR1 ;;
+    SUB LR1 LR1 LR7 ;;
+    BEQ LR13 {{ cr.plane_rows }} tail_setup ;;
+    ADD LR13 LR3 LR11 ;;
+    SUB LR13 LR13 {{ cr.plane_rows }} ;;
+row:
+    LD.MULT R0 LR13 {{ cr.in0 }} ; ADD LR13 LR13 {{ cr.plane_rows }} ;;
+    MULT.VE LR14 {{ coeff }} 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR1 LR1 LR7 ; INC LR2 1 ; BLT.S LR2 {{ cr.h }} row ;;
+    BEQ CR0 CR0 chunk_done ;;
+tail_setup:
+    ADD LR13 LR3 LR11 ;;
+    SUB LR13 LR13 {{ cr.plane_rows }} ;;
+tail_row:
+    LD.MULT R0 LR13 {{ cr.in0 }} ; ADD LR13 LR13 {{ cr.plane_rows }} ;;
+    MULT.VE LR14 {{ coeff }} 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR1 LR1 LR7 ; INC LR2 1 ; BLT.S LR2 {{ cr.h }} tail_row ;;
+chunk_done:
+    INC LR11 1 ;;
+    BLT.S LR11 {{ cr.plane_rows }} chunk ;;
+    ADD LR10 LR10 {{ cr.plane_rows }} ; ADD LR3 LR3 LR15 ; INC LR9 1 ;;
+    BLT.S LR9 LR6 channel ;;
+    ADD LR8 LR8 LR12 ; INC LR0 1 ;;
+    BLT.S LR0 {{ cr.planes }} batch ;;
     HALT ;;
