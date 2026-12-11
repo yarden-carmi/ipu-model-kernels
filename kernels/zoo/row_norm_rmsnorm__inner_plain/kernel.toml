@@ -68,7 +68,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["8 + K + 3 * M", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d1 + 63) // 64)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 input_view = "CR2"
 weight = "CR3"
