@@ -4,10 +4,10 @@
     BNE {{ cr.n }} LR9 row ;;
     BNE LR10 LR9 row ;;
 pair_row:
-    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; INC LR7 1 ; INC LR2 1 ;;
-    INC LR1 1 ;;
-    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ;;
-    INC LR1 1 ; BEQ LR7 LR8 pair_group ;;
+    # Form the odd index alongside the even contribution. The second word
+    # can advance the even index without changing its own MULT operand.
+    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1 ; INC LR7 1 ; INC LR2 1 ;;
+    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; BEQ LR7 LR8 pair_group ;;
     BEQ LR1 {{ cr.lanes }} pair_wrap ;;
 pair_continue:
     INC LR4 1 ; BEQ LR4 {{ cr.last_lane }} pair_store ;;
