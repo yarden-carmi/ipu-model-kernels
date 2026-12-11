@@ -78,7 +78,7 @@ shape = ["32 + 2 * K", 128]
 [scratch.normalized]
 shape = ["6 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64)", 128]
 
 [abi]
 in0 = "CR2"

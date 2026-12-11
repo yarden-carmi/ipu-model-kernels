@@ -3,7 +3,7 @@
 {% set out_act = act_out0 | default('identity') %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
-{% set packed = out0_d0 == 1 and out0_d1 >= 128 and out0_d2 % 128 == 0 %}
+{% set packed = false %}
 {% macro init(reg, n=0) %}
  SET {{ reg }} CR0 ;;
  {% if n %}INC {{ reg }} {{ n }} ;;{% endif %}
@@ -257,7 +257,7 @@ gather_last{{ p }}:
 gather_done{{ p }}:
 {% endmacro %}
 
- {{ init('LR2') }}{{ init('LR15') }}{{ init('LR3',128) }}
+ {{ init('LR2') }}{{ init('LR15') }}{{ init('LR3',64) }}
 batch:
  SET LR4 CR0 ; SET LR1 LR2 ; SET LR9 CR0 ;;
  channel:
