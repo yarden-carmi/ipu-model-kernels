@@ -5,27 +5,26 @@
 {% if cin == groups and cin == cout and cin <= 128 and 65 <= in0_d2 <= 128 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and kh == 3 and kw == 3 and padding == 1 and stride == 2 %}
 {# LR2 is the vertical window start, LR3 its top padding mask, and
    LR12 the coefficient phase offset. Each reduction lands in channel LR6. #}
-{% macro dot(next=true, tag='') %}
+{% macro dot(next=true, tag='', first=false, left=false) %}
     LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
     MULT.RC.VV LR2 R0 0 LR3 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ cr.full }}.H ; LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
     MULT.RC.VV LR2 R0 0 LR3 {{ full }} {{ qi }} ; AGG.SUM LR15 {{ cr.full }}.H {% if next %}; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; INC LR7 1 {% else %}; INC LR9 18 ; ADD LR8 LR8 {{ cr.stepc }} ; INC LR6 1 ; BLT.S LR6 {{ cr.channels }}.L dw_channel_{{ tag }} {% endif %} ;;
 {% endmacro %}
 {% macro pixel(tag, left=false) %}
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR8 LR4 ;;
-    DEC LR5 1 ;;
-    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR8 LR4 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 {% if not left %}; DEC LR8 1{% endif %} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ADD LR9 LR12 CR1 ;;
 {% if left %}    INC LR9 2 ;;{% endif %}
 dw_channel_{{ tag }}:
-    SET LR5 LR9 ; SET LR7 LR8 ; SET LR15 LR6 ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 {% if not left %}; DEC LR7 1{% endif %} ;;
+    SET LR5 LR9 ; SET LR7 LR8 ; SET LR15 LR6 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
 {% if not left %}
+    {{ dot(first=true) }}
     {{ dot() }}
+{% else %}
+    {{ dot(first=true, left=true) }}
 {% endif %}
-    {{ dot() }}
     {{ dot(false, tag) }}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR4 2 {% if not left %}; BLT.S LR4 {{ cr.output_ends }}.L dw_x{% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR1 1 ; SET LR3 CR1 ; SET LR11 CR0 ;;
@@ -45,10 +44,8 @@ dw_row:
     INC.MODP2 LR2 CR0 9 ;;
     SET LR4 CR0 ;;
     {{ pixel('left', true) }}
-    INC LR4 2 ;;
 dw_x:
     {{ pixel('interior') }}
-    INC LR4 2 ; BLT.S LR4 {{ cr.output_ends }}.L dw_x ;;
     SET LR3 CR0 ; INC.MODP2 LR13 CR1 3 ; INC LR14 2 ;;
     BGE.S LR14 {{ cr.bounds }}.L dw_end ;;
     BNE LR13 CR0 dw_y ;;
