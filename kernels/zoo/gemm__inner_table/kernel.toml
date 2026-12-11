@@ -54,22 +54,26 @@ min = 1
 max = 16384
 default = 1536
 [derived]
-pitch = "in0_d1 * ceil(in0_d2 / 128)"
-channels = "n"
-channel_ds = "channels"
+pitch = "ceil(in0_d1 / 128)"
+pairs = "ceil(n / 2)"
+rows = "ceil(2 * out0_d1 / 128)"
+pixels = "out0_d1"
+counts = "rows + 65536 * pairs"
+channels = "ceil(n / 128)"
+channel_ds = "ceil(n / 128)"
+batch_span = "ceil(in0_d1 / 128) * in0_d2"
 full = "ds(128) + 65536 * 312"
-pack = "max(64, 128 // out0_d0)"
-tail = "ds((((out0_d1 - 1) % pack + 1) * out0_d0 - 1) % 128 + 1) + 65536 * ds((pack * out0_d0 - 1) % 128 + 1)"
-group_info = "ceil(out0_d1 / pack) + 65536 * out0_d0"
-tiles_offset = "channels"
+tail = "ds((2 * out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
+batches = "in0_d0"
+tiles_offset = "pairs * rows"
 [inputs.in0]
-shape = ["in0_d0 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * ceil(k / 128)", 128]
+shape = ["ceil(n / 2) * 2 * ceil(k / 128)", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["channels + 21", 128]
+shape = ["ceil(n / 2) * ceil(2 * out0_d1 / 128) + 11", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -77,9 +81,9 @@ range = [0, 0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["(ceil(out0_d1 / pack) - 1) * ceil(pack * out0_d0 / 128) + ceil(((out0_d1 - 1) % pack + 1) * out0_d0 / 128)", "out0_d2", 128]
+shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(out0_d1 * 2 / 128)", 128]
 [scratch.guard]
-shape = [19, 128]
+shape = [67, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -87,13 +91,12 @@ out0 = "CR4"
 lut = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR7"
-pitch = "CR8"
-channel_ds = "CR9"
-guard = "CR10"
-group_info = "CR11"
+guard = "CR8"
+counts = "CR9"
+pixels = "CR10"
+batches = "CR11"
 full = "CR12"
 tail = "CR13"
 lut_exp2 = "CR14"
 b = "CR15"
-tiles_offset = "LR13"
 [cases.default]

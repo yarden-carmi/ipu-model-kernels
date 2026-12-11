@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 144], [36864, 144, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [4, 256, 288], [73728, 288, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 512, 560], [286720, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [4, 256, 288])}
+    return {"out0": _out(op1, [1, 512, 560])}
 # ---- end of the frozen reference ----
 
 
@@ -66,22 +66,13 @@ def fold(module, **params):
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     if params['act_out0'] == 'sigmoid':
         weight, bias = weight * 0.5, bias * 0.5 + 0.01
-    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    b = bias[:, None].expand(-1, 128)
-    if params['act_out0'] == 'sigmoid':
-        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
-    else:
-        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
-        eps = 0 if params['m'] == 1 else 2**-16
-        span = 2 if params['m'] == 1 else 1
-        values = [-7.9375 * span, -0.02734375 * span, 0.0078125 * span, 0.125, 0, 0, -eps, eps, 0.5]
+    pixels = int(params['out0_d1'])
+    w = torch.nn.functional.pad(weight, (0, (-k) % 128, 0, n % 2)).reshape(-1, 128)
+    bias = torch.nn.functional.pad(bias, (0, n % 2))
+    b = bias.reshape(-1, 2, 1).expand(-1, -1, pixels).reshape(-1, 2 * pixels)
+    b = torch.nn.functional.pad(b, (0, (-2 * pixels) % 128)).reshape(-1, 128)
+    values = ([-3, 3, -6, 0, 0, 0, 0, 0, 0] if params['act_out0'] == 'sigmoid'
+              else [-15.875, -0.060546875, 0.00390625, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])
     values += [2.875, 2 * 1.4426950408889634 - 2.875]
-    guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    sample = torch.arange(128, device=w.device, dtype=w.dtype)
-    offsets = ((sample // 8 + 0.5) / 16 - 0.5) / 8
-    fine = ((sample % 8 + 0.5) / 8 - 0.5) / 128
-    if params['m'] == 1 and params['act_out0'] != 'sigmoid':
-        guard = guard.clone()
-        guard[8] = 1 / (1024 if params['act_out0'] == 'silu' else 128)
-    phases = ((sample[:8] + 0.5) / 8 - 0.5) / 1024 - 2**-12
-    return {"w": w, "b": torch.cat((b, guard, offsets[None], fine[None], phases[:, None].expand(-1, 128)))}
+    guard = b.new_tensor(values)[:, None].expand(-1, 128)
+    return {"w": w, "b": torch.cat((b, guard))}
