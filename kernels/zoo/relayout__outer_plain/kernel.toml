@@ -49,6 +49,23 @@ max = 65535
 default = 36
 
 [derived]
+copy_pack = "min(2, max(1, 128 // in0_d3))"
+r4_rows = "in0_d0 * in0_d2 * ceil(in0_d3 / 2) * ceil(2 * in0_d1 / 128)"
+r4_last = "r4_rows - 2"
+r4_regular = "ds((2 * in0_d1 - 1) % 128 + 1)"
+r4_final = "ds(((((in0_d3 - 1) % 2 + 1) * in0_d1) - 1) % 128 + 1)"
+r4_groups = "ceil(in0_d3 / 2) - 2"
+r4_planes = "in0_d0 * in0_d2 * in0_d3 - 1"
+r4_full = "(2 * in0_d1 - 1) // 128 - 1"
+r4_final_full = "(in0_d1 - 1) // 128 - 1"
+r4_padding = "ceil(2 * in0_d1 / 128) - ceil(((in0_d3 - 1) % 2 + 1) * in0_d1 / 128) - 1"
+copy_group_rows_r4 = "ceil(copy_pack * in0_d3 / 128)"
+copy_group_limit_r4 = "ceil(in0_d2 / copy_pack) - 2"
+copy_plane_limit_r4 = "in0_d0 * in0_d1 - 1"
+copy_full_limit_r4 = "(copy_pack * in0_d3 - 1) // 128 - 1"
+copy_final_limit_r4 = "(((in0_d2 - 1) % copy_pack + 1) * in0_d3 - 1) // 128 - 1"
+copy_regular_mask_r4 = "ds((copy_pack * in0_d3 - 1) % 128 + 1)"
+copy_final_mask_r4 = "ds(((((in0_d2 - 1) % copy_pack + 1) * in0_d3) - 1) % 128 + 1)"
 packed_rows = "in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 128)"
 packed_last = "packed_rows - 2"
 packed_regular_mask = "ds((4 * in0_d2 - 1) % 128 + 1)"
@@ -258,20 +275,20 @@ gather_limit = "in0_d1 // 128 - 1"
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 active = "CR6"
-full_width_step = "CR7"
-height_count = "CR9"
-channel_loop_last = "CR10"
-batch_loop_last = "CR11"
-single_tail = "CR12"
-input_batch_stride = "CR13"
-lane_last = "CR14"
-batch_step = "CR15"
-width_chunk_last = "CR8"
+r4_regular = "CR7"
+r4_final = "CR8"
+r4_groups = "CR9"
+r4_planes = "CR10"
+r4_full = "CR11"
+r4_final_full = "CR12"
+zero_mask = "CR13"
+r4_padding = "CR14"
+width_tail = "CR15"
 [cases.default]
