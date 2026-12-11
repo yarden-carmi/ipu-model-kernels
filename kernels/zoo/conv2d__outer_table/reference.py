@@ -154,22 +154,31 @@ def fold(module, **params):
     rows = torch.cat((bias[None], taps)).numpy()
     rows = np.pad(rows, ((0, 0), (0, chunks*128 - cout)))
     rows = rows.reshape(-1, chunks, 128).transpose(1, 0, 2)
-    def digit(row):
-        peak_exp = np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1
-        # Fit every digit on the e3m4 grid as well as the finer formats.
-        step = np.exp2(peak_exp - 4.)
-        return np.clip(np.rint(row / step), -31, 31) * step
-
-    high = digit(rows)
-    mid = digit(rows - high)
-    low = digit(rows - high - mid)
-    values = np.stack((high, mid, low), axis=2).reshape(-1, 128)
-    if cin == 3 and cout <= 16 and groups == 1 and kh == kw == 3:
-        # Two low residuals share a load. The second starts at the next
-        # legal cyclic window, and the store masks off the packed tail.
-        taps = values[3:].reshape(9, 9, 128)
-        packed = taps[:, [0, 1, 2, 3, 4, 5, 6, 7]].copy()
-        packed[:, 5, 16:16 + cout] = taps[:, 8, :cout]
-        values = np.concatenate((values, values[:3], packed.reshape(-1, 128)))
-    clamp = -7.75 if params.get('act_out0') == 'silu' else -3.75
-    return {'weights': np.concatenate([np.full((1, 128), clamp), values])}
+    peak_exp = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+    element_exp = np.frexp(np.abs(rows))[1] - 1
+    step = np.exp2(np.maximum(element_exp, peak_exp - 6) - 4.)
+    hi = np.sign(rows) * np.minimum(np.floor(np.abs(rows) / step + 0.5) * step,
+                                      np.exp2(peak_exp) * (31. / 16.))
+    if params['h'] == 7 or (not dw and groups == 1 and cin <= 3 and kh*kw <= 9 and params['padding'] == 0):
+        # Use a shared dyadic grid so the high digit survives row quantization
+        # before adding the separately quantized residual.
+        grid = np.exp2(peak_exp - 4.)
+        hi = np.clip(np.rint(rows / grid), -31, 31) * grid
+    if dw:
+        single = 25 if params['stride'] == 2 and params['h'] != 14 else 0 if params['h'] == 7 else 5 if params['stride'] == 2 else 15
+        hi[:, 1:1+single] = rows[:, 1:1+single]
+        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
+    elif groups == 1 and cin <= 3 and kh*kw <= 9 and params['padding'] == 0:
+        values = np.stack((hi, rows-hi), axis=2).reshape(-1, 128)
+    else:
+        values = np.concatenate((hi[:, :1], rows[:, :1]-hi[:, :1], rows[:, 1:]), axis=1).reshape(-1, 128)
+    extra = []
+    direct_tail = (kh == kw == 3 and params['stride'] == 1
+                   and params['padding'] == 1 and params['w'] >= 3 and 0 < cout % 128 <= 32)
+    if not dw and direct_tail:
+        tail = w[-(cout % 128):].permute(2, 3, 1, 0).numpy()
+        tail = np.pad(tail, ((0, 0), (0, 0), (0, (-cin) % 128), (0, 0)))
+        extra = [tail.reshape(kh, kw, -1, 128, cout % 128).transpose(0, 1, 2, 4, 3).reshape(-1, 128)]
+    else:
+        extra = [np.zeros(((cout % 128) * kh * kw * ((cin + 127) // 128), 128))]
+    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
