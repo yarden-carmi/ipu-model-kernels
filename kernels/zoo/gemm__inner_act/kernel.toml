@@ -55,21 +55,24 @@ max = 65536
 default = 2048
 [derived]
 full = "ds(128)"
-full_lane_limit = "126"
-tail_lane_limit = "max(0, (k % 128) - 2)"
+full_count = "ceil(k / 128) - 1"
 tail = "ds((n - 1) % 128 + 1)"
 chunks = "ceil(k / 128)"
-blocks = "ceil(n / 128) - 1"
+blocks = "n - 1"
 rows = "in0_d0 * in0_d1 - 1"
-full_chunk_limit = "max(0, k // 128 - 1)"
+last_k = "k - 1"
+tile_count = "min(128, in0_d1) - 1"
+tiles = "ceil(in0_d1 / 128) - 1"
+row_tail = "ds((in0_d1 - 1) % 128 + 1)"
+coeff_step = "3 * ceil(k / 128) + 3"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["ceil(n / 128) * 2 * (k + 1)", 128]
+shape = ["n * coeff_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
@@ -78,10 +81,12 @@ full = "CR5"
 tail = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-full_chunk_limit = "CR9"
+row_tail = "CR9"
 chunks = "CR10"
 blocks = "CR11"
 rows = "CR12"
-full_lane_limit = "CR13"
-tail_lane_limit = "CR14"
+full_count = "CR13"
+tile_count = "CR14"
+tiles = "LR14"
+coeff_step = "LR15"
 [cases.default]
