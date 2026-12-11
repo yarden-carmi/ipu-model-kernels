@@ -1,60 +1,20 @@
-# Gather the strided view directly into the accumulator seeded by in1.
-# LR10/LR11 hold the source item base and offset at the start of an
-# output item; LR3/LR4 walk that cursor by the view's inner stride.
-{% macro normalize(tag, base, offset) %}
-{{ tag }}_normalize:
-    BLT.S {{ offset }} {{ cr.width }} {{ tag }}_ready ;;
-    SUB {{ offset }} {{ offset }} {{ cr.width }} ; ADD {{ base }} {{ base }} {{ cr.source_blocks }} ; B {{ tag }}_normalize ;;
-{{ tag }}_ready:
-{% endmacro %}
-
-{% macro group(tag, ds, count) %}
-    LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR8 CR0 ;;
-    MULT.VE LR15 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
-{{ tag }}_value:
-{% if 128 < in0_d2 and in0_d2 <= 256 %}
-    SET LR5 LR4 ; SET LR6 LR3 ; BLT.S LR4 LR15 {{ tag }}_load ;;
-    DEC LR5 128 ; INC LR6 1 ;;
-{{ tag }}_load:
-{% else %}
-    SET LR5 LR4 ; SET LR6 LR3 ;;
-{% if in0_d2 > 256 %}
-{{ tag }}_block:
-    BLT.S LR5 LR15 {{ tag }}_load ;;
-    DEC LR5 128 ; INC LR6 1 ; B {{ tag }}_block ;;
-{{ tag }}_load:
+    INC LR2 128 ; SET LR5 {{ cr.groups }} ;;
+outer:
+    SET LR3 {{ cr.copyrows }} ; SET LR6 LR8 ; INC LR8 1 ;;
+    LD.MULT R0 LR6 {{ cr.in2 }} ; DEC LR3 1 ;;
+    INC LR6 2 ;;
+{% if in2_d2 * ((in2_d3 + 127) // 128) > 1 %}
+copy:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{ cr.in2 }} ; SET LR7 LR4 ; INC LR4 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR6 2 ; DEC LR3 1 ; BNE LR3 CR1 copy ;;
 {% endif %}
-{% endif %}
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ; ADD LR3 LR3 {{ cr.step_rows }} ; ADD LR4 LR4 {{ cr.step_lanes }} ;;
-    INC LR8 1 ;;
-{% if in0_d0 * in0_d1 % in0_d2 != 0 %}
-    BLT.S LR4 {{ cr.width }} {{ tag }}_next ;;
-    SUB LR4 LR4 {{ cr.width }} ; ADD LR3 LR3 {{ cr.source_blocks }} ;;
-{{ tag }}_next:
-{% endif %}
-    BLT.S LR8 {{ count }} {{ tag }}_value ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-{% endmacro %}
-
-    INC LR15 128 ;;
-batch:
-    SET LR10 CR0 ; SET LR11 LR14 ;;
-    {{ normalize('batch', 'LR10', 'LR11') }}
-    SET LR12 CR0 ;;
-item:
-    SET LR3 LR10 ; SET LR4 LR11 ;;
-{% if out0_d2 > 128 %}
-    SET LR13 {{ cr.full_blocks }} ;;
-full:
-    {{ group('full', 'CR15.L', 'LR15') }}
-    DEC LR13 1 ; BNE LR13 CR1 full ;;
-{% endif %}
-    {{ group('tail', cr.one_lane ~ '.H', cr.tail_count) }}
-    ADD LR11 LR11 LR9 ; INC LR12 1 ;;
-    {{ normalize('item', 'LR10', 'LR11') }}
-    BLT.S LR12 LR7 item ;;
-    INC LR14 1 ;;
-    BLT.S LR14 LR9 batch ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ; SET LR7 LR4 ; INC LR4 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    SET LR3 {{ cr.addrows }} ;;
+add:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT R0 LR1 {{ cr.in1 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR1 1 ; SET LR7 LR4 ; INC LR4 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; DEC LR3 1 ; BNE LR3 CR1 add ;;
+    DEC LR5 1 ; BNE LR5 CR1 outer ;;
     HALT ;;
