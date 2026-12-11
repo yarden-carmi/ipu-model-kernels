@@ -1,0 +1,129 @@
+[kernel]
+op = "fill_bitclear_lane__binary_add_col__axis1_column_lse"
+formats = ["e1"]
+
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4095
+default = 512
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 512
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 4095
+default = 512
+[params.in1_d2]
+type = "int"
+min = 1
+max = 65535
+default = 512
+[params.in2_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in2_d1]
+type = "int"
+min = 2
+max = 4096
+default = 513
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 2
+max = 65536
+default = 513
+[params.s0_numel]
+type = "int"
+min = 1
+default = 262144
+[params.s1_numel]
+type = "int"
+min = 1
+default = 263169
+[params.s1_inner]
+type = "int"
+min = 2
+default = 513
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s1_broadcast]
+type = "str"
+choices = ["row", "col"]
+default = "col"
+[params.s2_columns]
+type = "int"
+min = 2
+max = 65536
+default = 513
+[params.s2_reduction]
+type = "int"
+min = 2
+max = 4096
+default = 513
+[derived]
+k = "ceil(in0_d2 / 128)"
+ko = "ceil(s2_columns / 128)"
+ki = "ceil(in2_d1 / 128)"
+r = "s2_reduction - 1"
+bias_last = "r // 128"
+shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
+log2e = "65536 + 127*256 + 57"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "k", 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
+[inputs.in2]
+shape = ["in2_d0", "ki", 128]
+[inputs.coeff]
+shape = ["ko + r + 73", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0", "ko", 128]
+[scratch.work]
+shape = ["max(25, 2*r + 5)", 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+coeff = "CR5"
+lut_exp2 = "CR6"
+work = "CR7"
+qf_in0 = "CR8"
+qf_in1 = "CR9"
+qf_out0 = "CR10"
+qf_coeff = "CR11"
+shape_ds = "CR12"
+in2 = "CR13"
+log2e = "CR14"
+qf_in2 = "CR15"
+k = "LR10"
+r = "LR11"
+ko = "LR12"
+bias_last = "LR13"
+
+[cases.default]
