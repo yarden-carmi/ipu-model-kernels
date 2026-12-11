@@ -1,34 +1,13 @@
-// Gather a column from the input rows, then add the folded output-layout row.
-{% macro block(count, mask) %}
-    SET LR5 LR9 ; SET LR4 CR0 ; SET LR6 {{ count }} ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-gather_{{ count | replace('.', '_') }}:
-    MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; ADD LR5 LR5 {{ cr.in_stride }} ;;
-    INC LR4 1 ; DEC LR6 1 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ; BNE LR6 CR0 gather_{{ count | replace('.', '_') }} ;;
-    LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.masks }}.H {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.masks }}.{{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-{% endmacro %}
-    SET LR10 LR13 ;;
-batch:
-    SET LR11 LR14 ; SET LR8 CR0 ; SET LR2 CR0 ;;
-column:
-    ADD LR9 LR7 LR8 ;;
-    {% if out0_d1 > 128 %}
-    SET LR12 {{ cr.full_blocks }} ;;
-blocks:
-    {{ block(cr.full_count, 'H') }}
-    ADD LR9 LR9 {{ cr.block_stride }} ; DEC LR12 1 ;;
-    BNE LR12 CR0 blocks ;;
+    # Both operands must pass through MULT to reach ACC; these are arithmetic,
+    # not staging copies. Input and output share the last-axis lane layout.
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {% if in0_d0 * in0_d1 * ((in0_d2 + 127) // 128) > 1 %}
+loop:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; BLT.S LR1 {{ cr.penultimate_row }} loop ;;
     {% endif %}
-    {{ block(cr.last_count, 'L') }}
-    INC LR2 1 ;;
-    BLT.S LR2 {{ cr.full_count }} next_column ;;
-    SET LR2 CR0 ; INC LR8 1 ;;
-next_column:
-    DEC LR11 1 ;;
-    BNE LR11 CR0 column ;;
-    ADD LR7 LR7 {{ cr.batch_stride }} ; DEC LR10 1 ;;
-    BNE LR10 CR0 batch ;;
+final:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     HALT ;;
