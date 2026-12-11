@@ -1,79 +1,53 @@
-{# Broadcast one input lane across a tile of output channels. #}
-{% macro load(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
-{% macro mac(slot, scalar, first=false) %}
-MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
-{%- endmacro %}
-{% macro pair(scalar, first=false, more=false) %}
-    {{ mac('LR0', scalar, first) }} ; INC LR3 1{% if more %} ; {{ load('LR0') }} ; BLT.S LR3 LR7 lane{% endif %} ;;
+{% macro mac(prefetch, branch='') %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if prefetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }}{% endif %}{{ branch }} ;;
+{% endmacro %}
+{% macro chunk(count, label) %}
+    LD.MULT R0 LR4 {{ cr.w }} ; SET LR3 {{ cr.minusone }} ; INC LR4 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR2 LR2 {{ cr.width }} ;;
+{% if count == 128 %}
+{% for group in range(4) %}
+{% for i in range(31) %}
+    {{ mac(true) }}
+{% endfor %}
+{% if group < 3 %}
+    {{ mac(true) }}
+{% endif %}
+{% endfor %}
+    {{ mac(false, ' ; DEC LR7 1 ; BNE LR7 CR1 full_chunk') }}
+{% elif count > 1 %}
+{{ label }}_lane:
+    {{ mac(true, ' ; BLT.S LR3 ' ~ cr.last_tail ~ ' ' ~ label ~ '_lane') }}
+    {{ mac(false) }}
+{% else %}
+    {{ mac(false) }}
+{% endif %}
 {% endmacro %}
 {% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
 {% endmacro %}
-{% set aligned = k % 128 == 0 and in0_d1 % 128 == 0 %}
-    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
-    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ; SET LR12 {{ cr.width }} ;;
-{% if not aligned %}
-    SET LR11 CR0 ; SET LR15 CR0 ;;
-    DEC LR11 1 ;;
-{% endif %}
-    DEC LR12 1 ;;
-row:
-    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
-    DEC LR4 1 ;;
+    SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR6 {{ cr.minusone }} ;;
+    SET LR10 {{ cr.n }} ;;
+channel:
+    SET LR8 CR0 ; SET LR9 {{ cr.width }} ;;
 tile:
-{% if aligned %}
-    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
-    DEC LR2 1 ; {{ load('LR0') }} ;;
-    {{ pair('CR1', first=true) }}
-chunk:
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
-    SET LR3 CR0 ; SET LR7 LR12 ; BNE LR9 CR0 prepare ;;
-    SET LR7 {{ cr.last }} ;;
-prepare:
-    {{ load('LR0') }} ; DEC LR3 1 ; BEQ LR7 CR0 last_lane ;;
-    DEC LR7 2 ;;
-lane:
-    {{ pair('LR3', more=true) }}
-last_lane:
-    {{ pair('LR3') }}
-    BNE LR9 CR0 chunk ;;
-{% else %}
-    {# Track the flattened view across stored-row padding. A tile starts
-       at the same physical input position as the preceding tile. #}
-    SET LR2 LR8 ; SET LR7 LR15 ; SET LR9 LR14 ;;
-    {{ load('LR0') }} ;;
-    {{ pair('CR1', first=true) }}
-    SET LR3 LR11 ;;
-scalar:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    {{ load('LR0') }} ; SET LR13 LR12 ; BNE LR7 {{ cr.block_last_row }} scalar_mac ;;
-    SET LR13 {{ cr.block_last_lane }} ;;
-scalar_mac:
-    {{ pair('LR3') }}
-    DEC LR9 1 ; BLT.S LR3 LR13 scalar_next ;;
-    INC LR2 1 ; INC LR7 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ; BLT.S {{ cr.block_last_row }} LR7 reset_block ;;
-    B scalar_next ;;
-reset_block:
-    SET LR7 CR0 ;;
-scalar_next:
-    BNE LR9 CR0 scalar ;;
+    SUB LR2 LR8 {{ cr.width }} ; SET LR4 LR6 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR7 {{ cr.chunks }} ;;
+{% if k >= 128 %}
+full_chunk:
+    {{ chunk(128, 'full') }}
 {% endif %}
-    DEC LR6 1 ;;
-    BEQ LR6 CR0 last_tile ;;
-    {{ store(cr.full) }}
-    B tile ;;
-last_tile:
+{% if k % 128 %}
+    {{ chunk(k % 128, 'partial') }}
+{% endif %}
+    DEC LR9 1 ; BEQ LR9 CR1 last_tile ;;
     {{ store(cr.tail) }}
-{% if aligned %}
-    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
-{% if k == in0_d1 %}
-    ADD LR8 LR8 {{ cr.chunks }} ;;
-{% endif %}
+    INC LR8 1 ; B tile ;;
+last_tile:
+{% if in0_d0 * 64 > 128 and in0_d0 * in0_d1 <= 128 %}
+    {{ store(cr.empty) }}
 {% else %}
-    SET LR8 LR2 ; SET LR11 LR3 ; SET LR15 LR7 ;;
-    DEC LR10 1 ;;
+    {{ store(cr.tail) }}
 {% endif %}
-    BNE LR10 CR0 row ;;
+    SET LR6 LR4 ; DEC LR10 1 ; BNE LR10 CR1 channel ;;
     HALT ;;
