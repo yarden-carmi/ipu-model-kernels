@@ -1,14 +1,14 @@
 [kernel]
 op = "bmm"
-formats = ["e2", "e3"]
+formats = ["e2"]
 [params]
 b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=2147483647, default=32}
-m = {type="int", min=1, max=32767, default=256}
+k = {type="int", choices=[16, 32, 64, 128], default=32}
+m = {type="int", min=128, multiple_of=128, max=32767, default=256}
 n = {type="int", min=1, max=4194176, default=256}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
 in0_d1 = {type="int", min=1, max=2147483647, default=256}
-in0_d2 = {type="int", min=1, max=4194176, default=384}
+in0_d2 = {type="int", min=16, multiple_of=16, max=4194176, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
@@ -17,38 +17,27 @@ out0_d3 = {type="int", min=1, max=4194176, default=256}
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3/2) * 2 * out0_d2 // 128", 128]
 [scratch.packed]
 shape = ["b*n", 128]
 [derived]
-dsfull = "ds(128) + ds((n-1)%128+1)*65536"
-dotds = "ds(min(k,128)) + 65536*k"
+outds = "halves(ds(128), (n%2)*(m//128))"
+dotds = "ds(min(k,128))"
 rowstep = "ceil(in0_d2/128)"
-stacked = "1-min(1, max(in0_d2-out0_d1*k, out0_d1*k-in0_d2, m+n-in0_d1))"
-keybase = "stacked*m*rowstep + (1-stacked)*(out0_d1*k//128 + 65536*((out0_d1*k)%128))"
-heads = "b + 65536*ceil(n/128)"
-cols = "n"
-rows = "m"
-tiles = "ceil(n/128)"
-arows = "ceil(in0_d1/128)"
-astep = "k*ceil(in0_d1/128)"
-bgap = "128"
-keyoffset = "0"
+split = "min(1,max(0,(in0_d1//m)-1))"
+keybase = "split*n*rowstep + (1-split)*((in0_d2//3)//128 + 65536*((in0_d2//3)%128))"
 [abi]
 in0 = "CR2"
 out0 = "CR4"
+b = "CR5"
 k = "CR6"
-arows = "CR9"
-dsfull = "CR10"
+m = "CR7"
+n = "CR8"
+rowstep = "CR9"
+outds = "CR10"
 qf_in0 = "CR11"
-qf_out0 = "CR13"
 dotds = "CR12"
-rowstep = "CR14"
-keybase = "CR3"
-heads = "CR5"
-cols = "CR8"
-rows = "CR7"
+qf_out0 = "CR13"
+keybase = "CR14"
 packed = "CR15"
-bgap = "LR13"
-astep = "LR14"
 [cases.default]
