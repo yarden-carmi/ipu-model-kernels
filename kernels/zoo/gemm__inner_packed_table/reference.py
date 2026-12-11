@@ -103,17 +103,19 @@ def fold(module, **params):
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
     controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
-    if paired_path:
+    if paired_path and params['out0_d3'] == 128:
         controls = controls.clone()
-        # Eight midpoint samples over the same 1/8-wide interval.
-        controls[1] = -7 / 128
-        controls[2] = 1 / 64
-        controls[3] = 1 / 8
-    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
+        controls[2] = 1 / 128
+        controls[3] = 1 / 16
+    if params['act_out0'] == 'silu' and params['out0_d3'] <= 64:
         controls = controls.clone()
         controls[1] = -1 / 16
         controls[2] = 1 / 4096
         controls[3] = 1 / 512
         controls[4] = -2**-126
-    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'silu' and 16 < params['out0_d3'] <= 64:
+        controls[2] = 1 / 512
+        controls[3] = 1 / 64
+    phase = 0 if 16 < params['out0_d3'] <= 64 else 1 / 8192
+    refine = torch.tensor([phase, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
     return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}

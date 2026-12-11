@@ -1,8 +1,9 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
+{% set packed = out0_d3 == 64 %}
 {% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 in [64, 128] and k % 2 == 0 and k <= 64 %}
-{% set samples = 8 if paired else 32 %}
+{% set samples = 16 if paired else 32 %}
 {# Paired weights wrap every 64 output channels; the bias rows still hold 128. #}
 {% set bias_idx = 'LR8' if n <= 64 else 'LR13' %}
 {% set parts = 2 if act_out0 == 'silu' and out0_d3 >= 64 else 3 %}
@@ -26,7 +27,7 @@
     SET LR10 CR0 ; SET LR14 CR0 ; SET LR1 CR0 ;;
     INC LR10 128 ; INC LR14 129 ;;
     INC LR10 128 ; INC LR14 255 ;;
-    DEC LR3 1 ;;
+    {% if not packed %}DEC LR3 1 ;;{% endif %}
     {% if n > 64 %}SET LR13 CR0 ;;{% endif %}
 {% endif %}
 channel:
@@ -41,6 +42,7 @@ batch:
 {% endif %}
 tile:
 {% if paired %}
+    {% if packed %}SET LR7 LR8 ;; INC LR7 64 ;;{% endif %}
     {# Bias is preloaded at batch entry or by the preceding tile's store.
        Each weight row holds the same component for two adjacent taps. #}
     MULT.EE {{ bias_idx }} CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; SET LR4 LR2 ; SET LR1 CR0 ;;
@@ -119,14 +121,16 @@ sum_samples:
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
 {% elif act_out0 == 'silu' %}
-    {% set fine = out0_d3 <= 16 %}
+    {% set fine = out0_d3 <= 64 %}
+    {% set xq = cr.full ~ '.H' if out0_d3 > 16 else iq %}
     {% set sq = oq if out0_d3 > 8 else iq %}
     {# Clamp the negative tail inside the LUT; the positive tail passes through.
        Average symmetric sub-bin samples to recover precision near zero. #}
     {% if not paired %}SET LR1 CR0 ; SET LR4 CR0 ;;{% endif %}
 {% if fine %}
     SET LR7 LR10 ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
+     ACTIVATE.QUANTIZE identity {{ ds }} {{ xq }} {{ cr.tmp }} LR7 ;;
+    {% if packed %}DEC LR7 192 ;;{% endif %}
 {% endif %}
     {% if not paired %}INC LR4 9 ;;{% endif %}
     {% if not paired %}LD.MULT R0 LR4 {{ cr.neg }} ;;{% endif %}
@@ -136,14 +140,14 @@ sum_samples:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR4 4 ; LD.MULT R0 LR4 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; DEC LR7 2 ;;
 silu_sample:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 silu_sample ;;
-{% else %}
+ {% else %}
 {# On the paired path, preload the averaging coefficient in R1 while R0
    still supplies the sample step; fetch scratch row zero on the last sample. #}
 {% for i in range(samples - 1) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.tmp }} LR1 {% if paired and loop.first %}; INC LR4 1 ; LD.MULT R1 LR4 {{ cr.neg }}{% elif paired and loop.last %}; LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0{% endif %} ;;
 {% endfor %}
 {% endif %}
-    {% if not paired %}
+    {% if not paired or fine %}
     INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
     {% endif %}
@@ -162,17 +166,17 @@ silu_sum:
     INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
     LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
     INC LR4 7 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB.FIRST ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.SUB.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB ; INC LR7 1 ; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ACTIVATE.QUANTIZE relu {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ; DEC LR4 4 ;;
     LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR4 5 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ iq }} {{ cr.tmp }} LR7 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ xq }} ; ACC.ADD.FIRST ; INC LR4 5 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ xq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; DEC LR7 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ xq }} ; ACC.ADD.FIRST ; DEC LR7 2 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.SUB ; INC LR7 2 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
     LD.MULT R0 LR7 {{ cr.tmp }} ;;
     DEC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
@@ -217,11 +221,29 @@ tail_chunk:
     {{ store(fn, cr.tail ~ '.L') }}
     SET LR11 LR13 ;;
 advance:
+{% elif packed %}
+    {# Split the two spatial rows only after applying the lane-wise activation. #}
+    {{ store(fn, cr.tail ~ '.H') }}
+    INC LR3 1 ;;
+    {% if out0_d2 % 2 %}BEQ LR2 {{ cr.pitch }} {{ 'packed_end' if paired else 'batch_end' }} ;;{% endif %}
+    ACTIVATE.QUANTIZE {{ fn }} {{ ds }} {{ oq }} {{ cr.tmp }} LR0 ; SET LR1 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; INC LR1 64 ;;
+    MULT.RC.VE LR1 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ oq }} {{ cr.out0 }} LR3 ;;
+    {% if paired %}
+    INC LR3 1 ; SET LR6 LR12 ; DEC LR5 2 ; LD.MULT R0 LR5 {{ cr.b }} ; BLT.S LR2 {{ cr.pitch }} tile ;;
+    B batch_end ;;
+    {% if out0_d2 % 2 %}
+packed_end:
+    SET LR6 LR12 ; DEC LR5 2 ; B batch_end ;;
+    {% endif %}
+    {% else %}
+    INC LR3 1 ;;
+    {% endif %}
 {% elif not paired %}
     {{ store(fn, ds) }}
 {% endif %}
 {% if not paired %}
-    INC LR3 1 ; BEQ LR2 {{ cr.pitch }} batch_end ;;
+    {% if not packed %}INC LR3 1 ;{% endif %} BEQ LR2 {{ cr.pitch }} batch_end ;;
     SET LR6 LR12 ; DEC LR5 2 ; B tile ;;
 {% endif %}
 {% if in0_d0 > 1 %}
