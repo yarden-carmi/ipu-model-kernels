@@ -11,7 +11,7 @@ kind = "whole"
 lanes = 2
 rows = [0, 1]
 [format.weight]
-format = "e4"
+format = "e3"
 [format.scale]
 format = "e3"
 [format.epsilon]

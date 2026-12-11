@@ -4,6 +4,9 @@
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
 {% set k = (channels + 127) // 128 %}
+{% macro gather_lane() -%}
+MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7
+{%- endmacro %}
 {% for i in range(5) %}
 {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
 {% endfor %}
@@ -29,12 +32,18 @@ SET LR2 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
 {% elif in0_d1 % 128 == 0 %}
 SET LR9 LR2 ; SET LR13 LR10 ; SET LR14 CR0 ;;
 {% for i in range(k) %}
+{% set n = [128, channels - i * 128] | min %}
 SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ; SET LR6 CR0 ;;
-INC LR6 {{ [128, channels - i * 128] | min }} ;;
-gather_rows_{{ i }}:
 LD.MULT R0 LR13 {{ cr.input_view }} ;;
-MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR13 {{ in0_d1 // 128 }} ; DEC LR6 1 ;;
-ADDBI LRD2 1 ; BNE LR6 CR0 gather_rows_{{ i }} ;;
+{# Peel the endpoints so the pipelined loads never leave the chunk. #}
+{% if n > 1 %}
+{{ gather_lane() }} ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }}{% if n > 3 %} ; INC LR6 {{ n - 3 }}{% endif %} ;;
+{% if n > 2 %}
+gather_rows_{{ i }}:
+{{ gather_lane() }} ; ADDBI LRD2 1 ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }}{% if n > 3 %} ; DEC LR6 1 ; BNE LR6 CR0 gather_rows_{{ i }}{% endif %} ;;
+{% endif %}
+{% endif %}
+{{ gather_lane() }}{% if n > 1 %} ; ADDBI LRD2 1{% endif %} ; INC LR13 {{ in0_d1 // 128 }} ;;
 SET LR5 CR0 ;; INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
 {% endfor %}
 SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
@@ -52,8 +61,7 @@ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; SET LR8 CR0 ; ACTIVATE.QUAN
 INC LR8 3 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
-LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; SET LR9 LR3 ;;
-ADD LR9 LR9 LR3 ;;
+LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; ADD LR9 LR3 LR3 ;;
 MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR3 ;;
 DEC LR8 2 ;;
