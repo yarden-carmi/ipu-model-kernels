@@ -8,9 +8,9 @@ default = true
 [params.s0_k]
 type = "int"
 min = 128
-max = 512
+max = 4096
 multiple_of = 128
-default = 384
+default = 768
 [params.s0_m]
 type = "int"
 min = 1
@@ -52,9 +52,9 @@ default = 64
 [params.in0_d2]
 type = "int"
 min = 2
-max = 512
+max = 8192
 multiple_of = 2
-default = 384
+default = 128
 [params.in0_d3]
 type = "int"
 min = 64
@@ -97,10 +97,6 @@ full = "ds(128)"
 tail = "ds((s0_n - 1) % 128 + 1)"
 rows = "out0_d0 * out0_d1"
 heads = "s0_k // 128"
-head_stride = "ceil(in0_d2 / 2)"
-d3 = "in0_d3"
-last0 = "in0_d3 - 2"
-last1 = "2 * in0_d3 - 2"
 minusone = "-1"
 
 [inputs.in0]
@@ -128,7 +124,6 @@ tail = "CR10"
 tiles = "CR11"
 rows = "CR12"
 heads = "CR13"
-head_stride = "CR14"
 minusone = "CR15"
 
 [cases.default]

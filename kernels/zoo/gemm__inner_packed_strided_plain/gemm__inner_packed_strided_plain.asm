@@ -1,4 +1,3 @@
-{# Input is packed in pairs of rows, with each head holding d3 values. #}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     SET LR10 {{cr.rows}} ; SET LR11 CR0 ;;
     INC LR11 126 ;;
@@ -25,5 +24,4 @@ last:
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
     INC LR5 1 ;;
     ADD LR8 LR8 {{cr.heads}} ; DEC LR10 1 ; BNE LR10 CR1 row ;;
-done:
     HALT ;;
