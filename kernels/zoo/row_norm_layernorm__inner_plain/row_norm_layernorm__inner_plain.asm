@@ -421,7 +421,7 @@ affine_tail:
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
      {% if false %}
-     {# Transpose 16 tokens by eight channels into microtiles, then join
+      {# Transpose 16 tokens by eight channels into microtiles, then join
         the eight-token halves into the packed output rows. #}
      {{number('LR12',0x03020100)}} {{number('LR13',0x07060504)}}
      {{number('LR14',0x30201000)}} {{number('LR15',0x70605040)}}
@@ -473,8 +473,8 @@ affine_tail:
      {{number('LR9',stage)}} ADD LR9 LR9 {{cr.M}} ;; ADD LR9 LR9 LR6 ;;
      BLT.S LR7 LR9 output_group ;;
      HALT ;;
-     {% else %}
-    {# Walk each output channel in token order, streaming each residual plane. #}
+     {% elif false %}
+     {# Walk each output channel in token order, streaming each residual plane. #}
     {% set tiles = (out0_d1+127)//128 %}
     {% macro gather(tag,n,ds) %}
      {% for p in [1,0] %}
@@ -552,10 +552,8 @@ affine_tail:
     {{number('LR13',2*out0_d1)}}
     {{number('LR10',127)}}
    packed_element:
-   ADD LR6 LR11 {{cr.M}} ;;
-   ADD LR6 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
-   MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.outtail}}.H ; INC LR7 1 ; SUB LR6 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
-   MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.outtail}}.H ; SUB LR6 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+   ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+   MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.outtail}}.H ; INC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.outtail}}.H ; DEC LR5 1 ; DEC LR13 1 ; INC LR11 {{k}} ;;
     BNE LR5 CR0 packed_check_store ;;
     {{number('LR5',out0_d1)}}
