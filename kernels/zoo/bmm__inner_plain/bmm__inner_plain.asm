@@ -86,29 +86,25 @@ next_group:
 {# The heads view may cover a contiguous prefix of a wider stored tensor.
    Walk its flattened head matrices, rather than interleaving heads. #}
 contiguous_group:
-    SET LR7 CR0 ;;
-    INC LR7 64 ;;
-    BNE {{ cr.n }} LR7 contiguous_generic ;;
-    BNE {{ cr.k_config }}.L LR15 contiguous_generic ;;
-    B contiguous_pair_group ;;
-contiguous_generic:
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 contiguous_head:
     SET LR5 {{ cr.mh }}.L ;;
 contiguous_row:
     SET LR6 LR2 ; SET LR7 LR3 ; SET LR8 LR0 ;;
+    SUB LR11 LR15 {{ cr.n }} ;;
     MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR9 {{ cr.k_config }}.L ;;
 contiguous_chunk:
     LD.MULT R0 LR8 {{ cr.in0 }} ; SET LR10 CR0 ; SET LR12 LR15 ;;
     DEC LR10 1 ; INC LR8 1 ;;
 contiguous_k:
-    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ;;
-    MULT.RC.VE LR7 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; DEC LR9 1 ; DEC LR12 1 ;;
-    ADD LR7 LR7 {{ cr.n }} ;;
+    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; DEC LR12 1 ;;
+    MULT.RC.VE LR7 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; DEC LR9 1 ;;
 contiguous_normalize:
-    BLT.S LR7 LR15 contiguous_advanced ;;
+    ADD LR7 LR7 {{ cr.n }} ; BLT.S LR7 LR11 contiguous_advanced ;;
     DEC LR7 128 ; INC LR6 1 ; BLE.S {{ cr.n }} LR15 contiguous_advanced ;;
-    B contiguous_normalize ;;
+contiguous_normalize_more:
+    BLT.S LR7 LR15 contiguous_advanced ;;
+    DEC LR7 128 ; INC LR6 1 ; B contiguous_normalize_more ;;
 contiguous_advanced:
     BEQ LR9 CR0 contiguous_store ;;
     BNE LR12 CR0 contiguous_k ;;
@@ -117,27 +113,6 @@ contiguous_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
     INC LR13 1 ; ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR5 1 ; BGT.S LR5 CR1 contiguous_row ;;
     SET LR2 LR6 ; SET LR3 LR7 ; DEC LR4 1 ; BGT.S LR4 CR1 contiguous_head ;;
-    HALT ;;
-
-{# A flattened 64-column head packs two successive K rows per B row.
-   Consume both halves before loading the next row. #}
-contiguous_pair_group:
-    SET LR2 LR1 ; SET LR4 {{ cr.mh }}.H ; DEC LR13 1 ;;
-contiguous_pair_head:
-    SET LR5 {{ cr.mh }}.L ;;
-contiguous_pair_row:
-    SET LR6 LR2 ; SET LR11 CR0 ; SET LR12 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    DEC LR6 1 ;;
-    DEC LR11 1 ; INC LR12 62 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; INC LR6 1 ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ;;
-    MULT.RC.VE LR7 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; INC LR6 1 ;;
-contiguous_pair_loop:
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ;;
-    MULT.RC.VE LR7 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; INC LR6 1 ; DEC LR12 1 ; BGT.S LR12 CR1 contiguous_pair_loop ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ;;
-    MULT.RC.VE LR7 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; INC LR11 1 ; ADD LR0 LR0 {{ cr.stride }}.H ;;
-    DEC LR5 1 ; BGT.S LR5 CR1 contiguous_pair_row ;;
-    INC LR2 64 ; DEC LR4 1 ; BGT.S LR4 CR1 contiguous_pair_head ;;
     HALT ;;
 
 {# A single B window covers any head whose width divides 128. For a
