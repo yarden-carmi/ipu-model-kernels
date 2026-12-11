@@ -16,22 +16,21 @@ out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
-one = "ds(1) + 65536 * 128"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-width = "ds(128) + 65536 * out0_d0"
-step = "out0_d1 // 128 + 65536 * (out0_d1 % 128)"
-colstep = "ceil(in1_d1 / 64) * ceil(in1_d0 * 64 / 128)"
-reset = "(out0_d1 // 64) * ceil(in1_d0 * 64 / 128) + 65536 * ceil(in1_d0 * 64 / 128)"
-batchstep = "ceil(in0_d1 * in0_d2 / 128)"
-sizes = "out0_d1 + 65536 * out0_d2"
+plane = "in0_d1 * in0_d2"
+step = "in0_d0 * in0_d1"
+step_rows = "step // 128"
+step_lanes = "step % 128"
+plane_pad = "(-plane) % 128"
+one_lane = "ds(1)"
+tails = "halves(ds(((out0_d1 % 16) * out0_d2 - 1) % 128 + 1), ds((16 * out0_d2 - 1) % 128 + 1))"
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 * in0_d2 / 128) * 128"]
+shape = ["in0_d0", "ceil(plane / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d2", "ceil(in1_d1 / 64)", "ceil(in1_d0 * 64 / 128) * 128"]
+shape = ["in1_d0", "ceil(in1_d1 / 16)", "ceil(16 * in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -39,12 +38,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-one = "CR8"
-tail = "CR9"
+step_rows = "CR8"
+step_lanes = "CR9"
 step = "CR10"
-colstep = "CR11"
-reset = "CR12"
-batchstep = "CR13"
-sizes = "CR14"
-width = "CR15"
+plane = "CR11"
+plane_pad = "CR12"
+one_lane = "CR13"
+tails = "CR14"
 [cases.default]
