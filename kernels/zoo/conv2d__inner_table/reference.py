@@ -301,14 +301,15 @@ def fold(module, **params):
         coeff_rows = np.stack((hi, coeff - hi), axis=2).reshape(cout, 2 * blocks, 128)
         return {'weights': np.concatenate((controls, np.concatenate((bias_rows, coeff_rows), axis=1).reshape(-1, 128))), 'mask': mask}
 
-    phases = kw if spatial or vector else 16
+    phases = kw if spatial else (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
     if spatial:
         taps[..., ::2] = w.numpy()[..., None]
     elif vector:
-        taps[..., :ow] = w.numpy()[..., None]
+        for slot in range(128 // ow):
+            taps[:, :, :, slot * kw:(slot + 1) * kw, slot * ow:(slot + 1) * ow] = w.numpy()[..., None]
     else:
         for phase in range(16):
             taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
@@ -330,8 +331,6 @@ def fold(module, **params):
     elif wide:
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128), values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     clamp = -7.875 * stride if silu else -3.75
-    samples = 8 if spatial else 64 if stride == 2 else 32
-    start = -(samples if stride == 2 and not spatial else samples - 1) * stride / (32 * samples)
-    controls = np.broadcast_to(np.array([0, clamp, start,
-                                        stride / (16 * samples), 1 / samples])[:, None], (5, 128))
+    controls = np.broadcast_to(np.array([0, clamp, (-7 / 256 if spatial else -31 / 1024) * stride,
+                                        stride / (128 if spatial else 512), 1 / (8 if spatial else 32)])[:, None], (5, 128))
     return {'weights': np.concatenate((controls, values.reshape(-1, 128))), 'mask': mask}

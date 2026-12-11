@@ -1,6 +1,6 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
-{% set pack = 1 %}
+{% set pack = [1, 128 // ow] | max if ow >= 64 or stride == 2 else 1 %}
 {% set compact = stride == 1 and ow < 64 and pitch == 1 and kw - padding <= 4 %}
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set tile = stride == 2 and padding == 0 and pitch == 3 and 64 < ow <= 128 and kw <= 3 and 2 * ow <= in0_d3 %}
@@ -14,9 +14,6 @@
 {% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
-{% set plane = cr.input_steps ~ '.L' %}
-{% set groupstep = cr.input_steps ~ '.H' %}
-{% set long_sweep = (compact and cout > 120) or (stride == 2 and not spatial) %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if wide and ow <= 128 %}
     SET LR12 CR0 ; SET LR13 LR10 ;;
@@ -147,15 +144,14 @@ skip_{{tag}}:
     BLT.S LR9 LR15 ky_{{tag}} ;;
     {% endif %}
     {% if cin > groups %}
-    ADD LR8 LR8 {{plane}} ; ADD LR15 LR3 {{groupstep}} ;;
+    ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR8 LR15 ci_{{tag}} ;;
     {% endif %}
     INC LR6 1 ;;
 {% endmacro %}
 
-{% macro store(half, chunk=false) %}
-    ACTIVATE.QUANTIZE identity {{half}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
-    {% if chunk %}INC LR1 1{% else %}ADD LR1 LR1 {{cr.output_steps}}.L{% endif %} ;;
+{% macro store(half, spatial_row=false) %}
+    ACTIVATE.QUANTIZE identity {{half}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 {% if spatial_row %}; INC LR5 2{% endif %} ;;
 {% endmacro %}
 
 {% macro activate(spatial_loop=false) %}
@@ -170,18 +166,18 @@ skip_{{tag}}:
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endif %}
-    {% for outer in range(2 if long_sweep else 1) %}
-    {% for i in range(7 if spatial else 32 if long_sweep and outer == 0 else 31) %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last and (not long_sweep or outer == 1) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% for outer in range(2 if compact and cout > 120 else 1) %}
+    {% for i in range(7 if spatial else 32 if compact and cout > 120 and outer == 0 else 31) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last and (not compact or cout <= 120 or outer == 1) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
     {% endfor %}
     SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    {% for outer in range(2 if long_sweep else 1) %}
+    {% for outer in range(2 if compact and cout > 120 else 1) %}
     {% for i in range(8 if spatial else 32) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first and outer == 0 else ''}}
-    {%- if not loop.last or (long_sweep and outer == 0) %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
+    {%- if not loop.last or (compact and cout > 120 and outer == 0) %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
     {%- if spatial_loop and loop.revindex == 2 %} ; INC LR5 2{% endif %}
-    {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; ADD LR1 LR1 {{cr.output_steps}}.L
+    {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1
     {%- if spatial_loop %} ; BLT.S LR5 {{cr.limits}}.L row{% else %} ; INC LR5 2{% endif %}
     {%- endif %} ;;
     {% endfor %}
@@ -204,11 +200,11 @@ skip_{{tag}}:
     MULT.RC.VE {{shift}} {{'LR9' if d else 'LR13'}} 0 {{mask}} {{ds}} {{q}} ; ACC.ADD
     {%- if y == 2 and x == 2 and ci < 2 %}
     {%- if d %} ; DEC LR13 {{5 if top else 8}} ; INC LR9 1 ; INC LR11 1 ; LD.MULT R1 LR11 {{cr.weights}}
-     {%- else %} ; LD.MULT R0 LR11 {{cr.weights}} ; ADD LR8 LR8 {{plane}}
+    {%- else %} ; LD.MULT R0 LR11 {{cr.weights}} ; ADD LR8 LR8 {{cr.plane}}
     {%- endif %}
     {%- elif d %} ; INC LR13 1 ; INC LR9 1{% endif %}
      {%- if ci == 2 and y == 2 and x == 2 and d %} ; ACTIVATE.QUANTIZE identity {{cr.widths ~ '.H' if chunk else ds}} {{q}} {{cr.samples}} LR10{% endif %}
-     {%- if ci == 2 and y == 2 and x == 1 and not d %} ; SET LR10 CR0{% endif %}
+    {%- if ci == 2 and y == 2 and x == 1 and not d %} ; SET LR10 CR0{% endif %}
      {%- if ci == 2 and y == 2 and x == 2 and not d %} ; INC LR10 {{32 + 2 * chunk}}{% endif %}
     {%- if y < 2 and x == 2 %}
     {%- if chunk or tile or d %} ; INC LR10 {{(1 if d else 2) if tile else 1 if chunk else 2}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR14' if (chunk or tile) and d else 'LR0'}}{% endif %}
@@ -287,9 +283,9 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
     {% endfor %}
     {% endif %}
     {% if cin // groups == 3 %}
-    {% if not pipe and not loop.last %}ADD LR8 LR8 {{plane}} ;;{% endif %}
+    {% if not pipe and not loop.last %}ADD LR8 LR8 {{cr.plane}} ;;{% endif %}
     {% elif cin > groups %}
-    ADD LR8 LR8 {{plane}} ; ADD LR15 LR3 {{groupstep}} ;;
+    ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR8 LR15 sp_ci_{{chunk}} ;;
     {% endif %}
     {% endfor %}
@@ -304,8 +300,7 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
 {% endmacro %}
 
 {% macro spatial_join(first) %}
-    SET LR10 CR0 {% if first == 33 %}; INC LR12 1{% endif %} ;;
-    INC LR10 {{first}} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    DEC LR10 {{2 if first == 33 else 4}} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 {% if first == 33 %}; INC LR12 1{% endif %} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR0 ; INC LR10 2 ; LD.MULT R0 LR10 {{cr.samples}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR12 ;;
 {% endmacro %}
@@ -320,7 +315,7 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
 
 {% macro compact_row() %}
     {{bias()}}
-    SET LR8 LR3 ; SET LR11 LR2 ; ADD LR7 LR3 {{groupstep}} ;;
+    SET LR8 LR3 ; SET LR11 LR2 ; ADD LR7 LR3 {{cr.groupstep}} ;;
     INC LR11 2 ;;
 coeff_block:
     LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ; SET LR13 CR0 ;;
@@ -331,23 +326,22 @@ compact_ci:
     {% if padding %}DEC LR9 {{padding}} ;;{% endif %}
     {% for y in range(kh) %}
     {% set lower = y < padding %}
-    {% set upper = out0_d2 - 1 - padding + y >= in0_d2 %}
+     {% set upper = out0_d2 - 1 - padding + y >= in0_d2 %}
     {% if lower %}BLT.S LR9 CR0 compact_skip_{{y}} ;;{% endif %}
     {% if upper %}BGE.S LR9 {{cr.tail_ds}}.H compact_skip_{{y}} ;;{% endif %}
     ADD LR10 LR8 LR9 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; SET LR14 CR0 ;;
     DEC LR14 {{padding + 1}} ;;
     {% for x in range(kw) %}
     MULT.RC.VE LR14 LR13 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; INC LR14 1 ;;
-    MULT.RC.VE LR14 LR12 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR12 1 {% if loop.last and y + 1 < kh %}; INC LR9 1{% endif %} ;;
+     MULT.RC.VE LR14 LR12 {{x + 1}} LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR12 1 {% if loop.last %}{% if y + 1 < kh %}; INC LR9 1{% else %}; ADD LR8 LR8 {{cr.plane}} ; BGE.S LR8 LR7 compact_finish{% endif %}{% endif %} ;;
     {% endfor %}
     {% if lower or upper %}
     B compact_next_{{y}} ;;
 compact_skip_{{y}}:
-    INC LR13 {{kw}} ; INC LR12 {{kw}} {% if y + 1 < kh %}; INC LR9 1{% endif %} ;;
+     INC LR13 {{kw}} ; INC LR12 {{kw}} {% if y + 1 < kh %}; INC LR9 1{% else %}; ADD LR8 LR8 {{cr.plane}} ; BGE.S LR8 LR7 compact_finish{% endif %} ;;
 compact_next_{{y}}:
     {% endif %}
     {% endfor %}
-    ADD LR8 LR8 {{plane}} ; BGE.S LR8 LR7 compact_finish ;;
     BLT.S LR13 {{cr.widths}}.H compact_ci ;;
     B coeff_block ;;
 compact_finish:
@@ -372,13 +366,13 @@ finish_{{tag}}:
     {{activate()}}
     {% if partial %}
     BGE.S LR5 {{cr.limits}}.L short_{{tag}} ;;
-    {{store(half, tag == 'full')}}
+    {{store(half)}}
     B stored_{{tag}} ;;
 short_{{tag}}:
     {{store(cr.tail_ds ~ '.L')}}
 stored_{{tag}}:
     {% else %}
-    {{store(half, tag == 'full')}}
+    {{store(half)}}
     {% endif %}
 {% endmacro %}
 
@@ -395,7 +389,7 @@ stored_{{tag}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR15 CR0 ; INC LR2 5 ;;
-    {% if spatial %}SUB LR1 LR1 {{cr.output_steps}}.L ;;{% endif %}
+    DEC LR1 1 ;;
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
     {% if narrow %}
@@ -431,10 +425,10 @@ chunk:
     {% endif %}
     {% if not spatial %}BLT.S LR5 {{cr.limits}}.L row ;;{% endif %}
 channel_done:
-    SET LR2 LR11 ; SUB LR1 LR1 {{cr.output_steps}}.H ; BGE.S LR11 {{cr.weight_end}} done ;;
+    SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;
     {# The output channel counter is separate from the bias/clamp index. #}
     INC LR4 1 ;;
     BLT.S LR4 {{cr.limits}}.H group ;;
-    SET LR4 CR0 ; ADD LR3 LR3 {{groupstep}} ; B group ;;
+    SET LR4 CR0 ; ADD LR3 LR3 {{cr.groupstep}} ; B group ;;
 done:
     HALT ;;
