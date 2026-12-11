@@ -1,45 +1,47 @@
-{% macro multiply() -%}
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
-{%- endmacro %}
-{% macro store(ptr) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ ptr }}
-{%- endmacro %}
-{% macro fast_column(final=false) %}
-{% for i in range(12) %}
-    {{ multiply() }} ; INC LR4 1
-    {% if i < 4 %}; LD.MULT.CYCLIC LR3 {{ cr.bias }} LR{{ 8+i }}{% endif %} ;;
-    MULT.RC.VE LR{{ 8+i%4 }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_bias }}.L ; ACC.ADD ; {{ store('LR4') }}
-    {% if not final or i != 11 %}; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.in0 }}{% endif %}
-    {% if i < 4 %}; INC LR3 1{% endif %}
-    {% if not final and i == 11 %}; BLT.S LR4 LR15 fast_loop{% endif %} ;;
-{% endfor %}
+{# Gather the channel lane of each input pixel into spatial output lanes. #}
+{% set h = in0_d2 %}
+{% set chunks = (2*h + 127)//128 %}
+{% set padded = ((2*h + 511)//512)*4 %}
+{% macro gather_body(branch) %}
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.one }}.L ; INC LR12 1 ;;
+    MULT.RC.VE LR1 LR8 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR12 {{ cr.one }}.L ; ADD LR7 LR7 {{ cr.blocks }} ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_c1 }}.L ; AGG.SUM LR12 {{ cr.one }}.L {% if branch %}; BLT.S LR12 LR10 {{ branch }} {% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    INC LR2 128 ; SET LR3 CR0 ;;
-    BNE {{ cr.fast }} CR0 fast_setup ;;
-column:
-    SET LR6 LR1 ; ADD LR8 LR1 {{ cr.chunks }} ;;
-chunk:
-    SET LR4 LR6 ; ADD LR5 LR6 {{ cr.channel_span }} ; LD.MULT R1 LR3 {{ cr.bias }} ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR4 LR5 last_channel ;;
-row:
-    {{ multiply() }} ; SET LR7 LR4 ; ADD LR4 LR4 {{ cr.chunks }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.VE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_bias }}.L ; ACC.ADD ; {{ store('LR7') }} ; BLT.S LR4 LR5 row ;;
-last_channel:
-    {{ multiply() }} ;;
-    MULT.VE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_bias }}.L ; ACC.ADD ; {{ store('LR4') }} ; INC LR3 1 ; INC LR6 1 ;;
-    BLT.S LR6 LR8 chunk ;;
-    ADD LR1 LR1 {{ cr.column_rows }} ; BNE LR3 {{ cr.bias_rows }} next_column ;;
-    SET LR3 CR0 ;;
-next_column:
-    BLT.S LR1 {{ cr.rows }} column ;;
+    INC LR1 128 ; INC LR2 128 ;;
+    INC LR2 128 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ; DEC LR4 1 ;;
+    INC LR14 128 ;;
+batch:
+    SET LR5 CR0 ; SET LR6 LR3 ; SET LR8 CR0 ;;
+channel:
+    LD.MULT.CYCLIC LR5 {{ cr.c0 }} LR0 ; SET LR7 LR6 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.c2 }} LR1 ; SET LR9 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.c1 }} LR2 ;;
+pair:
+{% for k in range(chunks) %}
+    {% set n = [128, 2*h-k*128] | min %}
+    SET LR12 CR0 ; SET LR10 CR0 ;;
+    DEC LR12 1 ; INC LR10 {{ n - 1 }} ;;
+    {% if n <= 32 %}
+        {% for j in range(n) %}
+    {{ gather_body('') }}
+        {% endfor %}
+    {% else %}
+gather_{{ k }}:
+    {{ gather_body('gather_' ~ k) }}
+    {% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.tail if loop.last else cr.full) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+{% endfor %}
+{% for k in range(padded-chunks) %}
+    MULT.EE LR0 CR0 0 LR14 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+{% endfor %}
+    INC LR9 1 ; BLT.S LR9 {{ cr.pairs }} pair ;;
+    INC LR5 1 ; INC LR8 1 ; BLT.S LR5 LR15 next_channel ;;
+    ADD LR3 LR3 {{ cr.batch_stride }} ; INC LR13 1 ; BLT.S LR13 LR11 batch ;;
     HALT ;;
-fast_setup:
-    SET LR12 CR1 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    SUB LR4 LR0 LR12 ; SET LR9 LR2 ; ADD LR10 LR2 LR2 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    ADD LR11 LR10 LR2 ; BLT.S LR15 CR0 fast_last ;;
-fast_loop:
-    {{ fast_column() }}
-fast_last:
-    {{ fast_column(true) }}
-    HALT ;;
+next_channel:
+    BNE LR8 LR14 channel ;;
+    SET LR8 CR0 ; INC LR6 1 ; B channel ;;

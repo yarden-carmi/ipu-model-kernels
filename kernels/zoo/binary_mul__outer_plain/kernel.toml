@@ -1,64 +1,132 @@
 [kernel]
-op = "binary_mul_scalar__binary_add_row"
-formats = ["e3"]
-
-[params]
-s0_broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
-s0_const = { type = "int", min = 1, max = 1, default = 1 }
-s0_inner = { type = "int", min = 0, max = 0, default = 0 }
-s0_numel = { type = "int", min = 128, max = 2147483647, default = 3145728 }
-s0_op = { type = "str", choices = ["mul"], default = "mul" }
-s1_broadcast = { type = "str", choices = ["row"], default = "row" }
-s1_const = { type = "int", min = 1, max = 1, default = 1 }
-s1_inner = { type = "int", min = 128, max = 2147483647, default = 262144 }
-s1_numel = { type = "int", min = 128, max = 2147483647, default = 3145728 }
-s1_op = { type = "str", choices = ["add"], default = "add" }
-in0_d0 = { type = "int", min = 1, max = 65536, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 65536, default = 12 }
-in0_d2 = { type = "int", min = 128, max = 65536, multiple_of = 128, default = 512 }
-in0_d3 = { type = "int", min = 1, max = 65536, default = 512 }
-out0_d0 = { type = "int", min = 1, max = 65536, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 65536, default = 12 }
-out0_d2 = { type = "int", min = 128, max = 65536, multiple_of = 128, default = 512 }
-out0_d3 = { type = "int", min = 1, max = 65536, default = 512 }
-
+op = "binary_mul_col__binary_add_col"
+formats = ["e1", "e2"]
+[params.s0_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s0_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s0_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.in0_d0]
+type = "int"
+min = 1
+max = 4096
+default = 2
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65535
+default = 512
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 80
+[params.out0_d0]
+type = "int"
+min = 1
+max = 4096
+default = 2
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 512
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 80
 [derived]
-chunks = "in0_d2 // 128"
-bias_rows = "in0_d3 * chunks"
-rows = "s0_numel // 128"
-column_rows = "rows // in0_d3 // in0_d0"
-channel_span = "column_rows - chunks"
-scale = "0x00017c00"
+blocks = "ceil(in0_d1 / 128)"
+one = "ds(1)"
 full = "ds(128)"
-fast = "max(0, 1 - (chunks - 4) * (chunks - 4)) * max(0, 1 - (column_rows - 12) * (column_rows - 12)) * max(0, 2 - in0_d0)"
-last_loop_row = "rows - 13"
-
+tail = "ds((2 * in0_d2 - 1) % 128 + 1)"
+pairs = "ceil(in0_d3 / 2) - 1"
+channels = "in0_d1 - 1"
+batches = "in0_d0 - 1"
+batch_stride = "in0_d2 * in0_d3 * blocks"
+total_rows = "in0_d0 * in0_d2 * in0_d3 * blocks"
 [inputs.in0]
-shape = ["rows", 128]
-range = [-2, 2]
-
-[inputs.bias]
-shape = ["bias_rows", 128]
-range = [-2, 2]
-
+shape = ["total_rows", 128]
+range = [-2.0, 2.0]
+[inputs.c0]
+shape = ["in0_d1", 128]
+range = [-2.0, 2.0]
+[inputs.c1]
+shape = ["in0_d1", 128]
+range = [-2.0, 2.0]
+[inputs.c2]
+shape = ["in0_d1", 128]
+range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["s1_numel // 128", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(2 * out0_d2 / 512) * 4", 128]
 [abi]
 in0 = "CR2"
-bias = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_bias = "CR6"
-qf_out0 = "CR7"
-chunks = "CR8"
-bias_rows = "CR9"
-column_rows = "CR10"
-rows = "CR11"
-scale = "CR12"
-channel_span = "CR13"
-fast = "CR14"
+c0 = "CR3"
+c1 = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_c1 = "CR8"
+qf_out0 = "CR9"
+blocks = "CR10"
+one = "CR11"
+pairs = "CR12"
+c2 = "CR14"
+tail = "CR13"
 full = "CR15"
-last_loop_row = "LR15"
-
+channels = "LR15"
+batches = "LR11"
+batch_stride = "CR7"
 [cases.default]
+formats = ["e1", "e2"]
