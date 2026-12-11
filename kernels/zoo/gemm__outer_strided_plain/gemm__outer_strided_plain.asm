@@ -8,9 +8,8 @@ row:
     {{ load_weight() }} ;;
 tile:
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; SET LR3 LR11 ;;
-    SET LR7 LR12 ; SET LR9 LR13 ; SET LR15 {{ cr.k }} ;;
+    SET LR7 LR12 ; SET LR9 LR13 ; SET LR15 {{ cr.k }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
 scalar:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_weight() }} ; ADD LR2 LR2 {{ cr.pitch }} ; DEC LR7 1 ; BNE LR7 CR1 scalar_next ;;
     SUB LR2 LR2 LR14 ; SET LR7 {{ cr.in0_d3 }} ; INC LR3 1 ;;
     DEC LR9 1 ;;
@@ -20,7 +19,7 @@ spatial_next:
     BNE LR3 {{ cr.width }} scalar_next ;;
     SET LR3 CR0 ; INC LR2 1 ;;
 scalar_next:
-    DEC LR15 1 ; BNE LR15 CR1 scalar ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; DEC LR15 1 ; BNE LR15 CR1 scalar ;;
     DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
 last_tile:
