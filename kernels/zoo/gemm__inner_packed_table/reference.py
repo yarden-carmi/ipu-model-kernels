@@ -86,7 +86,10 @@ def fold(module, **params):
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     # The high part is already rounded on the five-mantissa-bit grid.
     # Keep it separate for the residual path, and use unsplit rows for e1.
-    rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
+    if k <= 64 and n % 128 == 0:
+        rows = w
+    else:
+        rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
     # Center two samples over one bin of the symmetric range-exp-2 LUT.
     guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] == "silu":

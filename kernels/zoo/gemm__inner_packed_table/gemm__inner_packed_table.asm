@@ -5,6 +5,8 @@
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
     SET LR13 CR0 ; SET LR5 CR0 ;; INC LR5 128 ;;
 {% set average = act_out0 in ['hardsigmoid', 'hardswish', 'silu'] %}
+{% set direct = k <= 64 and n % 128 == 0 %}
+{% set fused_silu = direct and act_out0 == 'silu' %}
 {% if average %}
     SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
     DEC LR1 {{ 7 if act_out0 == 'silu' else 9 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
@@ -31,14 +33,18 @@ tile:
     MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.b }} ;;
     MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.b }} ;;
     MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    SET LR4 LR2 ; SET LR6 LR14 ; SET LR7 LR9 ;;
-{# For full output tiles and reductions of up to 64 taps, use the
-   unsplit coefficient rows. Retain the residual path for longer
-   reductions and partial tiles to preserve coefficient precision. #}
-{% set direct = n % 128 == 0 and k <= 64 %}
-{% if not direct %}
-    BNE {{ cr.qf_in0 }}.L {{ cr.full }}.H split_dot ;;
+{% if direct %}
+    # LR14 streams compact coefficient rows across tiles and resets per pixel.
+    LD.MULT.CYCLIC LR14 {{ cr.w }} LR0 ; SET LR4 LR2 ; SET LR7 LR9 ;;
+{% if k > 1 %}
+direct_tap:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR14 1 ; DEC LR7 1 ;;
+    LD.MULT.CYCLIC LR14 {{ cr.w }} LR0 ; BLT.S CR1 LR7 direct_tap ;;
 {% endif %}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR14 1 {% if fused_silu %}; LD.MULT R0 LR0 {{ cr.neg }} ; SET LR1 CR0 ; SET LR6 CR0{% endif %} ;;
+{% else %}
+    SET LR4 LR2 ; SET LR6 LR14 ; SET LR7 LR9 ;;
+    BNE {{ cr.qf_in0 }}.L {{ cr.full }}.H split_dot ;;
     # Stream one input and one coefficient row per tap. E1 also uses
     # this path on shapes where the other formats need residual rows.
     ADD LR6 LR6 {{ cr.weight_span }} ; DEC LR7 1 ;;
@@ -48,9 +54,6 @@ fast_tap:
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BLT.S CR0 LR7 fast_tap ;;
 fast_last:
     MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 2 ;;
-{% if direct %}
-    SUB LR14 LR6 {{ cr.weight_span }} ;;
-{% else %}
     SUB LR14 LR6 {{ cr.weight_span }} ; B activate ;;
 split_dot:
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; DEC LR7 1 ;;
@@ -68,8 +71,12 @@ last_tap:
 activate:
 {% endif %}
 {% if act_out0 == 'silu' %}
+{% if fused_silu %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR1 9 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
+{% else %}
     LD.MULT R0 LR0 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% endif %}
 {% endif %}
 {% if act_out0 == 'hardsigmoid' %}
 {% if average %}
@@ -89,9 +96,11 @@ activate:
 {% endif %}
 {% if average %}
     # Average evenly spaced sub-bin samples to retain small activation values.
+{% if not fused_silu %}
     SET LR1 CR0 ; SET LR6 CR0 ;;
     INC LR1 9 ;;
     LD.MULT R0 LR1 {{ cr.neg }} ;;
+{% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
     INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
 {% if act_out0 == 'silu' %}
