@@ -59,11 +59,14 @@ nm2 = "max(0, n - 2)"
 # Encode the reciprocal as an unsigned E1 MULT scalar with its own exponent.
 shift = "min(1, (n-1)//1) + min(1, (n-1)//2) + min(1, (n-1)//4) + min(1, (n-1)//8) + min(1, (n-1)//16) + min(1, (n-1)//32) + min(1, (n-1)//64) + min(1, (n-1)//128) + min(1, (n-1)//256) + min(1, (n-1)//512) + min(1, (n-1)//1024) + min(1, (n-1)//2048) + min(1, (n-1)//4096) + min(1, (n-1)//8192) + min(1, (n-1)//16384) + min(1, (n-1)//32768)"
 factor = "1 + min(1, (n-1)//1) + 2*min(1, (n-1)//2) + 4*min(1, (n-1)//4) + 8*min(1, (n-1)//8) + 16*min(1, (n-1)//16) + 32*min(1, (n-1)//32) + 64*min(1, (n-1)//64) + 128*min(1, (n-1)//128) + 256*min(1, (n-1)//256) + 512*min(1, (n-1)//512) + 1024*min(1, (n-1)//1024) + 2048*min(1, (n-1)//2048) + 4096*min(1, (n-1)//4096) + 8192*min(1, (n-1)//8192) + 16384*min(1, (n-1)//16384) + 32768*min(1, (n-1)//32768)"
-mantissa = "(256 * factor + n) // (2 * n) - 128"
+mantissa = "(128 * factor) // n - 128"
 inv = "65536 + 256 * (127 - shift + mantissa // 128) + mantissa % 128"
 valid = "ds(128)"
+one = "ds(1)"
+limit = "min(128, rows)"
+rowsm1 = "rows - 1"
 lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
-pack = "min(2, max(1, 128 // in0_d3))"
+pack = "min(max(1, 128 // in0_d3), 2 + 126 * min(1, 7 // in0_d3))"
 tail = "ds(((pack * in0_d3 - 1) % 128) + 1)"
 lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128) + 1)"
 chunks = "ceil(pack * in0_d3 / 128)"
@@ -73,7 +76,7 @@ out_padded_rows = "ceil(out0_d1 / 128)"
 [inputs.in0]
 shape = ["in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d1", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -81,14 +84,14 @@ inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 rows = "CR7"
-lastv = "CR8"
+cb = "CR8"
 chunks = "CR9"
-out_padded_rows = "CR10"
-height = "CR11"
-zero = "CR12"
-tail = "CR13"
-lastds = "CR14"
+one = "CR10"
+rowsm1 = "CR11"
 valid = "CR15"
+tail = "CR13"
+height = "CR12"
+lastds = "CR14"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
