@@ -3,8 +3,8 @@ op = "binary_add"
 formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["none", "scalar"]
+default = "scalar"
 [params.inner]
 type = "int"
 min = 0
@@ -18,7 +18,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 65536
+default = 614400
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,37 +28,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 2
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 60
 [params.in0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 64
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 2
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
-[params.in1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 64
+default = 80
 [params.out0_d0]
 type = "int"
 min = 1
@@ -68,39 +48,95 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 4
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 60
 [params.out0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 80
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 128
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 60
+[params.in1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 80
+[params.in2_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 16384
+default = 128
+[params.in2_d2]
+type = "int"
+min = 1
+max = 16384
+default = 60
+[params.in2_d3]
+type = "int"
+min = 1
+max = 16384
+default = 80
 [derived]
-last = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128) - 1"
+groups = "out0_d0 * out0_d1 * ceil(out0_d2 / 4)"
+chunks = "ceil(4 * out0_d3 / 128)"
+before_tail = "chunks - 1"
+loop_limit = "chunks - 2"
+group_limit = "groups - 1"
+tail = "ds((4 * out0_d3 - 1) % 128 + 1)"
 full = "ds(128)"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-full_last = "ceil(in0_d3 / 128) - 2"
+three = "constant(32, 128, 1, 1)"
+copy_limit = "in2_d2 - 2"
+replica_offset = "out0_d2"
+minus_one = "-1"
+channels = "in0_d0 * in0_d1 - 1"
+row_tail = "ds((in0_d3 - 1) % 128 + 1)"
+chunks_in = "ceil(in0_d3 / 128)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
 range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
+range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
+in1 = "CR8"
+in2 = "CR9"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
 qf_in1 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-full_last = "CR11"
-last = "CR10"
+qf_in2 = "CR7"
+copy_limit = "CR10"
+channels = "CR11"
+row_tail = "CR12"
+replica_offset = "CR13"
+minus_one = "CR14"
 [cases.default]
