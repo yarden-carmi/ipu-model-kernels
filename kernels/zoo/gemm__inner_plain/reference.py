@@ -49,31 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 64, 2048], [131072, 2048, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 64, 512], [32768, 512, 1], 0), _v(op0, [1, 64, 512], [32768, 512, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 64, 512], [32768, 512, 1], 0), [512], module.op2_weight, module.op2_bias)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 64, 512])}
+    return {"out0": _out(op0, [4, 16, 720])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n = params['s0_n']
-
-    def split(t):
-        rows = t.reshape(-1, 128)
-        peak = rows.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
-        hi = torch.round(rows / step) * step
-        return torch.stack((hi, rows - hi), dim=1).reshape(-1, 128)
-
-    bias = module.op0_bias if params['s0_bias'] else torch.zeros(n)
-    affine = torch.cat([split(bias), split(module.op2_weight),
-                        split(module.op2_bias), split(torch.full((128,), 1 / n)),
-                        torch.full((1, 128), params['s2_eps']),
-                        torch.full((1, 128), 0.5)])
-    return {'w': module.op0_weight.T.contiguous().reshape(-1, 128), 'affine': affine}
+    """Pack bias and weights in output-channel tiles."""
+    k, n = int(params["k"]), int(params["n"])
+    raw = module.weight.detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    packed_bias = bias.repeat_interleave(int(params["in0_d1"]))
+    packed_bias = torch.nn.functional.pad(packed_bias, (0, (-packed_bias.numel()) % 128))
+    return {"w": weight.reshape(-1, 128).contiguous(), "b": packed_bias.reshape(-1, 128).contiguous()}
