@@ -13,47 +13,38 @@ min = 1
 default = 600
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-min = 1
 default = 50
 [params.in0_d3]
 type = "int"
-min = 1
 default = 50
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-min = 1
 default = 50
 [params.out0_d3]
 type = "int"
-min = 1
 default = 50
 
 [derived]
 K = "ceil(n / 128)"
-chunks_n = "K + n * 65536"
 M = "rows * K"
 full = "ds(128) + ds(1) * 65536"
-width = "n - (K - 1) * 128"
-tail = "ds(width) + width * 65536"
-scratch_qf = "56 + 88 * 65536"
-byte_lo = "out0_d2 * K"
-byte_hi = "out0_d2 + ds((out0_d2 - 1) % 128 + 1) * 65536"
+tail = "ds(n - (K - 1) * 128)"
+# Unsigned e2 scratch format.
+scratch_qf = "40 + 56 * 65536"
+# Unsigned e1 constant: 185/128.
+log2e = "57 + 127 * 256 + 65536"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
@@ -65,7 +56,9 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = ["33 + 2 * K + rows * K", 128]
+shape = ["12 + rows", 128]
+[scratch.roots]
+shape = ["32 * K + 1", 128]
 
 [abi]
 in0 = "CR2"
@@ -73,15 +66,14 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-chunks_n = "CR7"
+K = "CR7"
 M = "CR8"
-byte_lo = "CR9"
+log2e = "CR9"
 qf_out0 = "CR10"
-byte_hi = "CR11"
+roots = "CR11"
 lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-rows = "LR15"
 
 [cases.default]
