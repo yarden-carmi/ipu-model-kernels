@@ -7,16 +7,20 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "heads"
-
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = 9
-pad = "(-d3*9) % 1024"
+lanes = 0
+rows = [2, 1]
+pack = 64
 [view.in1]
-kind = "other"
-
+kind = "heads"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
+
+[format.in0]
+format = "e2"
+scale = 8
+
+[format.in1]
+format = "e2"
+scale = 8
