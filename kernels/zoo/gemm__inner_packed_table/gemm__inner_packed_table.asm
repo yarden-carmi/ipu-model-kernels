@@ -5,7 +5,7 @@
     MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; {{ op }} {{ extra }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR15 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ;;
     DEC LR0 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
@@ -20,22 +20,34 @@ pixel:
     SET LR5 CR0 ; SET LR6 CR0 ;;
     DEC LR5 1 ; DEC LR6 1 ;;
 tile:
-    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ; SET LR11 LR9 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ; SET LR11 LR9 ; SET LR4 LR8 ;;
 {% for i in range(3) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} ; {% if not loop.last %}LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% else %}LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR7 CR0{% endif %} ;;
 {% endfor %}
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-{% for i in range((k + 253)//255) %}
-    DEC LR7 {{ [255, k - 1 - 255*i]|min }} ;;
-{% endfor %}
-tap:
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; ADD LR11 LR11 ' ~ cr.pitch ~ ' ; INC LR7 1' ~ (' ; BEQ LR7 CR0 final_tap' if k > 1 else '')) }}
-{% if k > 1 %}
-    {{ mac(extra='; LD.MULT R0 LR11 ' ~ cr.in0) }}
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; B tap ;;
-final_tap:
+{% macro one_tap(slot) %}
+    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+    {{ mac(extra=('; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') if slot != 3 else '') }}
+{% if slot != 3 %}    INC LR8 {{ in0_d3 }} ;;
 {% endif %}
-    {{ mac() }}
+{% endmacro %}
+{% if k // 4 %}
+    SET LR7 CR0 ;;
+{% for i in range((k // 4 + 254) // 255) %}    DEC LR7 {{ [255, k // 4 - 255 * i] | min }} ;;
+{% endfor %}
+tap_group:
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
+{% for slot in range(4) %}    {{ one_tap(slot) }}
+{% endfor %}
+    SET LR8 LR4 ; ADD LR11 LR11 {{ cr.pitch }} ; INC LR7 1 ;;
+{% if k // 4 > 1 %}    LD.MULT R0 LR11 {{ cr.in0 }} ; BLT.S LR7 CR0 tap_group ;;
+{% elif k % 4 %}    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+{% endif %}
+{% endif %}
+{% if k % 4 %}    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
+{% endif %}
+{% for slot in range(k % 4) %}    {{ one_tap(slot if not loop.last else 3) }}
+{% endfor %}
+    SET LR8 LR4 ;;
 activate:
 {% if act_out0 == 'silu' %}
     SET LR4 CR0 ;; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
@@ -104,10 +116,10 @@ last_tile:
     INC LR2 1 ; INC LR3 1 ; INC LR8 1 ;;
     BEQ LR2 LR13 next_batch ;;
     BNE LR8 LR12 pixel ;;
-    SET LR8 CR0 ; INC LR9 1 ; B pixel ;;
+    SET LR8 CR0 ; ADD LR9 LR9 LR15 ; B pixel ;;
 next_batch:
     INC LR9 1 ;;
-    ADD LR9 LR9 {{ cr.batch_skip }} ; SET LR2 CR0 ; SET LR15 CR0 ;;
+    ADD LR9 LR9 {{ cr.batch_skip }} ; SET LR2 CR0 ;;
     SET LR8 CR0 ;;
     BLT.S LR9 LR14 pixel ;;
     HALT ;;

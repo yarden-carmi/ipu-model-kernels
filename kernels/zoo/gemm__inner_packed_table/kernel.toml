@@ -65,19 +65,20 @@ max = 65535
 default = 1
 [derived]
 tiles = "ceil(n / 128)"
-pack = "min(in0_d2, max(1, 128 // in0_d3))"
-pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 / 128)"
-input_rows = "in0_d0 * in0_d1 * pitch"
+pack = "4"
+pitch = "4 * ceil(4 * in0_d3 / 512)"
+input_rows = "in0_d0 * ceil(in0_d1 / 4) * in0_d2 * pitch"
 plane_stride = "pitch"
 tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
 samples = "16 + 48 * (1 - min(1, in0_d3 - 1)) - 8 * min(1, max(0, in0_d3 - 16))"
-group_pixels = "in0_d3 * pack"
+group_pixels = "in0_d3"
 plane_pixels = "in0_d2 * in0_d3"
-batch_skip = "(in0_d1 - 1) * pitch"
+batch_skip = "ceil(in0_d1 / 4) * pitch - 1"
+group_stride = "ceil(in0_d1 / 4) * pitch"
 weight_end = "tiles * k * 2 - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * k * 2", 128]
@@ -114,4 +115,5 @@ weight_end = "CR15"
 input_rows = "LR14"
 neg = "CR9"
 tmp = "CR11"
+group_stride = "LR15"
 [cases.default]
