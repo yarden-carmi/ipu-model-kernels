@@ -49,35 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 768], [768, 1], 0), [1, 128, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 128, 768], [98304, 768, 1], 0), _v(ins[1], [1, 128, 768], [98304, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 128, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    weight = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
-    def split(residual, bits, count):
-        parts = []
-        for _ in range(count):
-            exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-            step = torch.ldexp(torch.ones_like(residual[..., :1]), exponent - bits)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.stack(parts, dim=-2)
-    bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
-    affine = torch.cat([split(t.reshape(-1, 128), 6, 2) for t in
-                        (bias, module.op2_weight, module.op2_bias)], dim=1)
-    inv_n = torch.full((1, 128), 1 / params['s2_channels'])
-    scalars = torch.cat((split(inv_n, 6, 3).reshape(3, 128),
-                         torch.tensor([params['s2_eps'], 1., .5])[:, None].expand(-1, 128)))
-    return {'weights': torch.nn.functional.pad(split(weight, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
-            'affine': affine.reshape(-1, 128), 'scalars': scalars}
+    weight = module.weight.detach().T
+    n, k = weight.shape
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
