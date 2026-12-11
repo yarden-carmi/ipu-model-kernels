@@ -5,11 +5,11 @@ notes = "Mean over the spatial rows of a channel-lane tensor: scale by a MULT re
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, min(d2, 128 // d3))"
+pack = "max(1, min(d2, 7, 128 // d3))"
 [view.in0]
 kind = "whole"
 [format.in0]
 format = "e1"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
