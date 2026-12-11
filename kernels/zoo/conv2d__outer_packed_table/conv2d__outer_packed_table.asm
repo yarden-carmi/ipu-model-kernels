@@ -8,51 +8,49 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
 {% set samples = 16 %}
-{# Two 64-channel vectors fill each row. With stride two, the input
-   half for each tap is fixed; no quotient/remainder is needed. The
-   width guard excludes a partial output pair or a right padding tap. #}
-{% set paired = dw and 2 * cin == 128 and stride == 2 and out0_d3 % 2 == 0 and in0_d3 >= 2 * out0_d3 + 1 - padding %}
+{# Stride-two windows with two 64-channel pixels per row.
+   Each output half has its own folded weights, zero in the other half. #}
+{% set paired = dw and cin == 64 and stride == 2 and out0_d3 % 2 == 0 and in0_d3 >= 2 * out0_d3 + 1 - padding %}
 
-{% macro paired_slot(s) %}
+{% macro paired_window(half) %}
     ADD LR8 LR4 LR5 ; SET LR9 LR2 ; SET LR14 LR2 ;;
-    INC LR14 {{kh}} {% if s and not padding %}; INC LR8 1{% endif %} ;;
-paired_ky_{{s}}:
+    INC LR14 {{kh}} {% if half and not padding %}; INC LR8 1{% endif %} ;;
+paired_ky_{{half}}:
     {% if padding %}
-    BLT.S LR9 CR0 paired_skip_{{s}} ;;
-    BGE.S LR9 {{cr.idims}}.L paired_skip_{{s}} ;;
+    BLT.S LR9 CR0 paired_skip_{{half}} ;;
+    BGE.S LR9 {{cr.idims}}.L paired_skip_{{half}} ;;
     {% endif %}
     SET LR11 LR8 ;;
     {% for x in range(kw) %}
-    {% set delta = (2*s + x - padding) // 2 - (s if not padding else 0) %}
-    {% set prev = (2*s + x - 1 - padding) // 2 - (s if not padding else 0) %}
-    {% if x == 0 or delta != prev %}
-    {% if delta < 0 %}
-    BEQ LR5 CR0 paired_left_{{s}} ;;
+    {% if x == 0 or x == (1 if padding else 2) %}
+    {% if x == 0 and padding and not half %}
+    BEQ LR5 CR0 paired_left ;;
     DEC LR11 1 ;;
-    {% elif x > 0 %}INC LR11 1 ;;
+    {% elif x > 0 %}
+    INC LR11 1 ;;
     {% endif %}
     LD.MULT.CYCLIC LR11 {{cr.in0}} LR13 ;;
     {% endif %}
     LD.MULT R0 LR6 {{cr.weights}} ;;
     {% for d in range(digits) %}
-    MULT.RC.VV {{'LR12' if ((x - padding) % 2) != s else 'LR13'}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1
+    MULT.RC.VV {{'LR12' if (((x - padding) % 2) != half) else 'LR13'}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1
     {% if not loop.last %}; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
     {% endfor %}
-    {% if delta < 0 %}
-    B paired_next_x_{{s}} ;;
-paired_left_{{s}}:
+    {% if x == 0 and padding and not half %}
+    B paired_next_x ;;
+paired_left:
     INC LR6 {{digits}} ; DEC LR11 1 ;;
-paired_next_x_{{s}}:
+paired_next_x:
     {% endif %}
     {% endfor %}
     {% if padding %}
-    B paired_next_{{s}} ;;
-paired_skip_{{s}}:
+    B paired_advance_{{half}} ;;
+paired_skip_{{half}}:
     INC LR6 {{kw * digits}} ;;
-paired_next_{{s}}:
+paired_advance_{{half}}:
     {% endif %}
     INC LR9 1 ; ADD LR8 LR8 {{cr.rowstep}} ;;
-    BLT.S LR9 LR14 paired_ky_{{s}} ;;
+    BLT.S LR9 LR14 paired_ky_{{half}} ;;
 {% endmacro %}
 
 {% macro products(tag, n) %}
@@ -136,13 +134,11 @@ block:
     ; INC LR6 1 {% if not loop.last %}; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
     {% endfor %}
     {% if paired %}
-    {# Load into cyclic slot 1. Shift by +64 for the first output half,
-       or -64 for the second. Slot-specific weights zero the other half. #}
     SET LR12 CR0 ; SET LR13 CR0 ;;
     INC LR12 192 ; INC LR13 128 ;;
-    {{paired_slot(0)}}
+    {{paired_window(0)}}
     DEC LR12 128 ;;
-    {{paired_slot(1)}}
+    {{paired_window(1)}}
     INC LR5 2 ; INC LR3 4 ;;
     {% else %}
 slot:
