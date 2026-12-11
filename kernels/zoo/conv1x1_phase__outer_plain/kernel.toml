@@ -1,0 +1,106 @@
+[kernel]
+op = "conv1x1_phase"
+formats = ["e2"]
+
+[params.a_in]
+type = "int"
+min = 1
+max = 128
+default = 48
+[params.a_out]
+type = "int"
+min = 1
+max = 65536
+default = 768
+[params.hh]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.ww]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[params.ph]
+type = "int"
+min = 1
+max = 128
+default = 4
+[params.pw]
+type = "int"
+min = 1
+max = 128
+default = 4
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 128
+default = 48
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 768
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[derived]
+rows = "in0_d0 * in0_d2 * in0_d3"
+tiles = "ceil(a_out / 128)"
+full = "ds(128)"
+tail = "ds((a_out - 1) % 128 + 1)"
+minusone = "-1"
+
+[inputs.in0]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.w]
+shape = ["tiles * a_in", 128]
+[inputs.bias]
+shape = ["tiles", 128]
+[outputs.out0]
+shape = ["rows * tiles", 128]
+
+[abi]
+in0 = "CR2"
+w = "CR3"
+bias = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+rows = "CR10"
+tiles = "CR11"
+a_in = "CR12"
+minusone = "CR13"
+
+[cases.default]
