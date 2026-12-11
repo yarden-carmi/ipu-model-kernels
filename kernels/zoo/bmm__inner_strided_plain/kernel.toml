@@ -1,67 +1,48 @@
 [kernel]
-op = "bmm__binary_mul_scalar"
+op = "bmm"
 formats = ["e2"]
-
 [params]
-s0_b = {type="int", min=1, max=512, default=12}
-s0_k = {type="int", choices=[16,32,64,128,256], default=64}
-s0_m = {type="int", min=1, max=2048, default=256}
-s0_n = {type="int", min=1, max=2048, default=256}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=0, default=0}
-s1_numel = {type="int", min=1, max=2147483647, default=786432}
-s1_op = {type="str", choices=["mul"], default="mul"}
-in0_d0 = {type="int", min=1, max=512, default=1}
-in0_d1 = {type="int", min=1, max=2048, default=256}
-in0_d2 = {type="int", min=16, max=131072, default=768}
-in1_d0 = {type="int", min=1, max=512, default=1}
-in1_d1 = {type="int", min=1, max=2048, default=256}
-in1_d2 = {type="int", min=16, max=131072, default=768}
-out0_d0 = {type="int", min=1, max=512, default=1}
-out0_d1 = {type="int", min=1, max=512, default=12}
-out0_d2 = {type="int", min=1, max=2048, default=256}
-out0_d3 = {type="int", min=1, max=2048, default=256}
-
-[derived]
-arows = "ceil(in0_d2/128)"
-btiles = "ceil(in1_d1/128)"
-tiles = "ceil(s0_n/128)"
-steps = "arows + 65536*btiles"
-sizes = "s0_m + 65536*s0_k"
-heads = "s0_b + 65536*out0_d1"
-tiling = "tiles + 65536*s0_k*btiles"
-batch_gap = "in0_d1*arows - (out0_d1*s0_k)//128"
-widths = "ds(128) + 65536*ds((s0_n-1)%128+1)"
-eighth = "constant(0,124,1,1)"
-block = "min(s0_k,128)-3 + 65536*ceil(s0_k/128)"
-
+b = {type="int", min=1, max=2147483647, default=12}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=256}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=256}
+in1_d2 = {type="int", min=1, max=4194176, default=384}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=12}
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "arows*128"]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "btiles*128"]
-range = [-2, 2]
+shape = ["in1_d0", "ceil(in1_d1/256)", "256*in1_d2"]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "tiles*128"]
-[scratch.dot]
-shape = [1, 128]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3/128)", 128]
+[scratch.keys]
+shape = ["ceil(n/128)*k", 128]
+[derived]
+dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+arows = "ceil(in0_d2/128)+65536*ds(1)"
+brows = "in1_d2//128+65536*128"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-dot = "CR8"
-eighth = "CR9"
-widths = "CR10"
-steps = "CR11"
-sizes = "CR12"
-heads = "CR13"
-block = "CR14"
-tiling = "CR15"
-batch_gap = "LR11"
-
+b = "CR5"
+k = "CR6"
+m = "CR7"
+n = "CR8"
+arows = "CR9"
+dsfull = "CR10"
+qf_in0 = "CR11"
+qf_in1 = "CR12"
+qf_out0 = "CR13"
+keys = "CR14"
+brows = "CR15"
 [cases.default]
