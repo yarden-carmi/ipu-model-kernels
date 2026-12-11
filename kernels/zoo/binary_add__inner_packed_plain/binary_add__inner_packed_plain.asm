@@ -1,3 +1,4 @@
+{# Read packed input directly, avoiding a padded-to-packed lane rearrangement. #}
     LD.LUT 0 {{ cr.lut_exp2 }} LR7 ;;
 {% for i in range(1, 5) %}
     INC LR7 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR7 ;;
