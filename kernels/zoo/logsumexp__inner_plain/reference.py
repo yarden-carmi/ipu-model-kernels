@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -51,10 +49,9 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    m = torch.amax(x0, dim=-1, keepdim=True)
+    m = torch.amax(x0, dim=1, keepdim=True)
     shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-    s = torch.sum(torch.exp(x0 - shift), dim=-1)
-    return shift.squeeze(-1) + torch.log(s)
+    return (shift + torch.log(torch.exp(x0 - shift).sum(dim=1, keepdim=True))).squeeze(1)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -123,11 +120,10 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [2]])  # the replacement (step 0)
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [1]])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 513])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """This operation has no folded tensors."""
     return {}

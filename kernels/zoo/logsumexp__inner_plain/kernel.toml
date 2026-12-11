@@ -1,9 +1,9 @@
 [kernel]
-op = "guarded_lastaxis_lse_terra26_primitive"
+op = "axis1_stable_lse_terra"
 formats = ["e1"]
 [params]
-rows = { type = "int", min = 1, multiple_of = 1, default = 513 }
-n = { type = "int", min = 1, max = 1073741824, multiple_of = 1, default = 513 }
+columns = { type = "int", min = 1, default = 513 }
+reduction = { type = "int", min = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
@@ -11,13 +11,11 @@ out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-ds_pair = "halves(ds(128), ds((n - 1) % 128 + 1))"
+rows_per_tile = "in0_d1"
+batch_skip = "(in0_d1 - 1) * chunks"
+ds_pair = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
 work_format = "halves(qf(0, 4, 8), qf(0, 1, 8))"
-chunks_cr = "chunks"
-ds_output = "halves(ds(1), ds((rows - 1) % 128 + 1))"
-tiles = "ceil(out0_d1 / 128)"
-tail_rows = "(rows - 1) % 128 + 1"
-log2e = "constant(57, 127, 1, 0)"
+neg_log2e = "constant(156, 127, 1, 1)"
 half = "constant(0, 126, 1, 0)"
 log_a = "constant(109, 126, 1, 0)"
 log_b = "constant(112, 124, 1, 0)"
@@ -29,7 +27,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["164 + chunks", 128]
+shape = ["in0_d1 + 36", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -38,15 +36,13 @@ qf_out0 = "CR5"
 ds_pair = "CR6"
 work_format = "CR7"
 work = "CR8"
-ds_output = "CR9"
-log2e = "CR10"
-half = "CR11"
+neg_log2e = "CR9"
+half = "CR10"
+log_a = "CR11"
 lut_exp2 = "CR12"
-chunks_cr = "CR13"
-log_a = "CR14"
-log_b = "CR15"
-tiles = "LR14"
+log_b = "CR13"
+chunks = "LR12"
+rows_per_tile = "LR13"
+batch_skip = "LR14"
 out0_d0 = "LR15"
-tail_rows = "LR13"
-n = "LR12"
 [cases.default]
