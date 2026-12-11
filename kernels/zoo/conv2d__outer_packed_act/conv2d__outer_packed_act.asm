@@ -5,9 +5,11 @@
 {# Valid unit-stride windows never leave the input. Track their packed
    row and lane directly rather than dividing the x coordinate per tap. #}
 {% set rolling = pack > 1 and padding == 0 and stride == 1 %}
+{% set fast32 = cin == 32 and cout == 32 and in0_d3 == 322 and in0_d2 == 32 and kh == 3 and kw == 3 and padding == 0 %}
 
 {% macro advance_packed(tag, row, lane) %}
-    INC {{ lane }} {{ in0_d2 }} ;;
+{% if not fast32 %}    INC {{ lane }} {{ in0_d2 }} ;;
+{% endif %}
     BLT.S {{ lane }} {{ cr.interior_end }}.H phase_{{ tag }} ;;
     SET {{ lane }} CR0 ; INC {{ row }} 1 ;;
 phase_{{ tag }}:
@@ -44,12 +46,12 @@ phase_{{ tag }}:
 {% endif %}
 ci_{{tag}}:
 {% if ((cin == 64 and cout == 64 and in0_d3 == 162) or (cin == 32 and cout == 32 and in0_d3 == 322)) and kh == 3 and kw == 3 and padding == 0 %}
-{% set nc = 16 if cin == 32 else 2 %}
+{% set nc = 32 if cin == 32 else 2 %}
 {% for c in range(nc) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 LR14 ;;
     {% for ky in range(first, end) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 {{ 1 if c == nc - 1 else 2 }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} {% if c != nc - 1 and loop.last %}; INC LR12 1{% endif %} ;;
-    {% if c == nc - 1 %}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 {{ 1 if c == nc - 1 and cin != 32 else 2 }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.first %}; ADD LR9 LR9 {{ cr.stepc }}{% else %}; INC LR11 1{% endif %} {% if fast32 and c == nc - 1 and loop.last %}; INC LR6 32{% elif (c != nc - 1 or cin == 32) and loop.last %}; INC LR12 1{% if c == nc - 1 %} ; BLT.S LR12 {{ cr.channels }}.L ci_{{tag}}{% endif %}{% endif %} ;;
+    {% if c == nc - 1 and cin != 32 %}
     MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if loop.last %}; INC LR12 1 ; BLT.S LR12 {{ cr.channels }}.L ci_{{tag}}{% endif %} ;;
     {% endif %}
     {% endfor %}
@@ -201,7 +203,7 @@ next_x_{{b}}:
 {% endif %}
     INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.ends }}.H x_tap_{{b}} ;;
 store_{{b}}:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 {% if fast32 %}; INC LR15 32{% endif %} ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
