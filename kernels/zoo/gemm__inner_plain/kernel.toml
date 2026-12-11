@@ -89,7 +89,6 @@ tiles = "ceil(out0_d2 / 128)"
 rows = "out0_d0 * out0_d1"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
@@ -100,7 +99,6 @@ range = [-2, 2]
 shape = ["tiles * (s0_k + 1)", 128]
 [outputs.out0]
 shape = ["rows * tiles", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -113,5 +111,4 @@ full = "CR9"
 tail = "CR10"
 tiles = "CR11"
 rows = "CR12"
-
 [cases.default]
