@@ -6,6 +6,8 @@
 {% set dense_pair = not packed_dw and in0_d3 in [16, 32] and ow == in0_d3 and kh == 3 and kw == 3 and stride == 1 and padding == 1 and in0_d2 % ip == 0 %}
 {% set correct_curve = packed_dw and stride == 2 %}
 {% set fast = stride == 2 and ow == 64 and cin == groups == cout and 127 <= in0_d3 <= 130 and kw <= 3 and padding <= 1 and out0_d2 % 2 == 0 %}
+{% set paired_tile = fast and kh == 3 and kw == 3 and in0_d2 >= 2 * out0_d2 + 1 - padding and ((pitch == 2 and padding == 0) or (pitch == 1 and padding == 1)) %}
+{% set sample_slot = 'LR4' if pitch == 1 else 'LR7' %}
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {# Use the short LUT sweep of the paired depthwise path. #}
 {% set sweep_samples = 4 if fast else 8 if vector and cin == groups == cout and ow == 128 else 32 %}
@@ -410,12 +412,76 @@ stored_{{tag}}:
     {% endif %}
 {% endmacro %}
 
+{# Keep the last source row for the next window: slot 128 for a single
+   chunk, slots 0/128 for two chunks. The LUT sweep uses a disjoint slot. #}
+{% macro tile_row(half) %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% endfor %}
+    {% for y in range(3) %}
+    {% if y %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR7' if y == 1 else 'LR9' if pitch == 1 else 'LR0'}} ;;
+    {% if pitch == 2 %}
+    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR4' if y == 1 else 'LR9'}} ;;
+    {% endif %}
+    {% endif %}
+    {% for x in range(3) %}
+    {% for d in range(3) %}
+    MULT.RC.VV {{'LR14' if y == 1 else (['LR6','LR9','LR8'] if pitch == 1 else ['LR0','LR6','LR8'])[x]}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if y != 2 or x != 2 or d != 2 %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% if y and x == 0 and d == 0 %}; INC LR10 1{% endif %}
+    {% if y == 1 and x > 0 and d == 0 %}; INC LR14 1{% endif %}
+    {% if y == 0 and x == 2 and d == 1 %}; SET LR14 LR7{% endif %}
+    {% if y == 0 and x == 2 and d == 2 and pitch == 1 %}; DEC LR14 1{% endif %}
+    {% if y == 2 and x == 2 and d == 1 %}; SET LR11 CR1{% endif %}
+    {% if y == 2 and x == 2 and d == 2 %}; SET LR12 CR0 ; INC LR11 1{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    {% endfor %}
+    MULT.EE LR9 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for i in range(4) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD {% if i %}; INC LR12 1{% endif %} ; ACTIVATE.QUANTIZE generic {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR12
+    {% if loop.first or loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    SET LR12 CR0 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
+    {% for i in range(4) %}
+    MULT.RC.VE {{sample_slot}} LR0 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR12 {{1 if not loop.last else 1 + half}}
+    {% if not loop.last %}; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}}
+    {% else %}; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR12{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
      SET LR3 CR0 ; SET LR15 CR0 ; INC LR2 {{10 if correct_curve else 5}} ;;
     DEC LR1 1 ;;
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
+    {% if paired_tile %}
+    SET LR6 CR1 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR8 2 ; INC LR9 128 ; SET LR7 CR0 ;;
+    INC LR7 128 ; INC LR4 192 ; INC LR15 1 ;;
+    INC LR7 128 ; INC LR4 192 ;;
+    {% if pitch == 1 %}INC LR6 126 ; INC LR8 127 ;;{% endif %}
+tile_channel:
+    {% if pitch == 1 %}
+    SET LR10 LR3 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR9 ;;
+    {% else %}
+    SET LR10 LR3 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ;;
+    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR9 ;;
+    INC LR10 1 ;;
+    {% endif %}
+tile_pair:
+    {{tile_row(0)}}
+    {{tile_row(1)}}
+    DEC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR0 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.samples}} {{sample_slot}} ;;
+    MULT.RC.VE {{sample_slot}} CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR15 ; INC LR1 1 ; INC LR5 4 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
+    BLT.S LR5 {{cr.limits}}.L tile_pair ;;
+    INC LR2 {{3 + kh * tap_rows}} ; ADD LR3 LR3 {{cr.plane}} ;;
+    BLT.S LR2 {{cr.weight_end}} tile_channel ;;
+    {% else %}
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
     {% if stream %}
@@ -457,5 +523,6 @@ chunk:
     INC LR4 1 ;;
     BLT.S LR4 {{cr.limits}}.H group ;;
     SET LR4 CR0 ; ADD LR3 LR3 {{cr.groupstep}} ; B group ;;
+    {% endif %}
 done:
     HALT ;;
