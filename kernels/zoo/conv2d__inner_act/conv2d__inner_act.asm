@@ -11,61 +11,7 @@
 {% set dw = groups == cin and groups == cout %}
 {% set vec = cout <= 32 and kw - padding <= 4 and dw %}
 {% set spatial = chunks == 2 and in0_d3 % 8 == 0 and in0_d3 == 2 * out0_d3 and stride == 2 and groups == 1 and cin <= 3 and cout <= 32 and kw >= 2 %}
-{% if dw and 33 <= cout <= 128 and in0_d3 <= 127 and in0_d2 >= 2 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
-{# Reduce a source row's three horizontal taps directly into its output
-   channel. Keep all vertical partials in R_ACC until the activated store. #}
-{% macro scanline(tag, first, end) %}
-    SET LR2 CR0 ; SET LR7 LR1 ; SET LR12 CR0 ;;
-    DEC LR12 1 ; SET LR11 CR1 ;;
-    {% if first == 0 %}DEC LR7 1 ;;{% endif %}
-stencil_block_{{tag}}:
-    SET LR6 CR1 ;;
-    {% for phase in range(4) %}
-    SET LR15 LR12 ;;
-    INC LR15 4 ;;
-stencil_x_{{tag}}_{{phase}}:
-    LD.MULT R0 LR0 {{ cr.weights }} ; SET LR4 CR1 ; SET LR5 LR6 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R1 LR4 {{ cr.weights }} ; SET LR8 LR7 ;;
-    MULT.VE LR10 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
-    {% if phase == ((in0_d3 - 1) % 16) // 4 %}
-    BNE LR2 LR9 stencil_weight_{{tag}} ;;
-    SET LR5 {{ cr.v11 }} ;;
-stencil_weight_{{tag}}:
-    {% endif %}
-    SET LR4 CR0 ;;
-    DEC LR4 1 ;;
-    {% if first %}INC LR5 2 ;;{% endif %}
-stencil_c_{{tag}}_{{phase}}:
-    {% for ky in range(first, end) %}
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
-    MULT.RC.VV LR12 R0 0 LR11 {{ full }} {{ qi }} ; AGG.SUM LR4 {{ full }} ; LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 {% if loop.first %}; INC LR4 1 {% endif %};;
-    MULT.RC.VV LR12 R1 0 LR11 {{ full }} {{ qi }} ; AGG.SUM LR4 {{ full }} ; INC LR8 {{ in0_d2 - (end-first-1) if loop.last else 1 }} {% if loop.last and (end == 2 or first) %}; INC LR5 2 {% endif %}{% if loop.last %}; BLT.S LR4 LR13 stencil_c_{{tag}}_{{phase}} {% endif %};;
-    {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ; INC LR12 1 ;;
-    SET LR11 CR0 ; BGE.S LR2 {{ cr.v10 }} stencil_end_{{tag}} ;;
-    BLT.S LR12 LR15 stencil_x_{{tag}}_{{phase}} ;;
-    DEC LR12 4 ; ADD LR6 LR6 {{ cr.offsets }} ;;
-    {% endfor %}
-    INC LR12 16 ; B stencil_block_{{tag}} ;;
-stencil_end_{{tag}}:
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR9 {{ cr.v10 }} ; SET LR10 CR0 ; SET LR13 {{ cr.v13 }} ;;
-    DEC LR9 1 ;;
-    INC LR10 128 ; SET LR14 {{ cr.v9 }} ; DEC LR3 1 ;;
-    DEC LR14 1 ;;
-    {{ scanline('top', 1, 3) }}
-    INC LR1 1 ;;
-    BEQ LR1 LR14 stencil_bottom ;;
-stencil_middle:
-    {{ scanline('mid', 0, 3) }}
-    INC LR1 1 ;;
-    BLT.S LR1 LR14 stencil_middle ;;
-stencil_bottom:
-    {{ scanline('bottom', 0, 2) }}
-    HALT ;;
-{% elif spatial %}
+{% if spatial %}
 {% set sq = cr.full ~ '.H' %}
 {# Broadcast four samples of one parity into four 32-lane pixel groups.
    Each parity plane has a zero tile at both ends for cyclic tap windows. #}
@@ -393,10 +339,9 @@ dot_next_y{{ y }}:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR4 1 ; INC LR7 1 ; BLT.S LR7 LR10 dot_x ;;
     INC LR2 1 ; BLT.S LR2 LR12 dot_y ;;
     HALT ;;
-{% elif in0_d3 <= 128 and stride == 1 and padding == 1 and kh == 3 and kw == 3 %}
+{% elif in0_d3 <= 128 and padding == 1 and kh == 3 and kw == 3 and (stride == 1 or (stride == 2 and in0_d3 % 2 == 0 and in0_d2 % 2 == 0)) %}
 {# Compact coefficient rows omit the residual digit on selected columns. #}
-{% set compact = 3 if (in0_d1 >= 128 or (in0_d1 == 64 and ob == 1 and groups == 1 and in0_d3 >= 33)) and in0_d3 <= 64 else (1 if in0_d1 >= 128 or (groups == 1 and ob == 1 and 33 <= in0_d3 <= 64) else 0) %}
-{% set compact = 1 if dw and 32 < cout < 128 and not compact else compact %}
+{% set compact = (3 if in0_d1 >= 128 and in0_d3 <= 64 else (2 if in0_d1 >= 64 and in0_d3 > 64 else (1 if in0_d1 >= 64 else 0))) if stride == 1 else 0 %}
 {% set packed = compact == 3 and ob == 1 and in0_d3 <= 61 and 3 <= in0_d2 <= 127 %}
 {% set two_tiles = in0_d3 > 32 %}
 {% set pc = ((in0_d1 + 2) // 3) * 3 %}
@@ -442,6 +387,7 @@ reuse_skip_{{tag}}_{{ky}}:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; SET LR10 {{ cr.v10 }} ; SET LR12 {{ cr.v9 }} ;;
     DEC LR10 1 ; DEC LR12 1 ; DEC LR1 1 ;;
+{% if stride == 2 %}    DEC LR10 1 ;;{% endif %}
 reuse_y:
 {% if packed %}
     BLT.S LR2 CR0 skip_pack ;;
@@ -533,7 +479,7 @@ unpacked_pixel:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ;;
 {% if in0_d3 > 1 %}
     BEQ LR7 CR0 reuse_left_{{b}} ;;
-    BEQ LR7 LR10 reuse_right_{{b}} ;;
+{% if stride == 1 %}    BEQ LR7 LR10 reuse_right_{{b}} ;;{% endif %}
     {{ row_taps(b ~ '_mid', 'LR3', 'LR15') }}
     B reuse_store_{{b}} ;;
 reuse_right_{{b}}:
@@ -547,8 +493,8 @@ reuse_left_{{b}}:
 reuse_store_{{b}}:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
 {% endfor %}
-    INC LR7 1 ; BLT.S LR7 LR10 reuse_x ;;
-    INC LR2 1 ;;
+    INC LR7 {{ stride }} ; BLT.S LR7 LR10 reuse_x ;;
+    INC LR2 {{ stride }} ;;
     BLT.S LR2 LR12 reuse_y ;;
     HALT ;;
 {% else %}
