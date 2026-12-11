@@ -51,15 +51,15 @@ import torch
 
 
 def forward(module, x):
-    """Step 1 of 3 of the replacement (unary log)."""
-    return torch.log(x)
+    """Step 3 of 3 of the replacement (unary exp)."""
+    return torch.exp(x)
 
 
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = forward(module, _v(ins[0], [1, 1], [1, 1], 0))  # the replacement (step 0)
-    return {"out0": _out(op0, [1])}
+    op0 = forward(module, _v(ins[0], [1], [1], 0))  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 1])}
 # ---- end of the frozen reference ----
 
 

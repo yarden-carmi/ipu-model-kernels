@@ -3,15 +3,15 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 1
+lanes = 0
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 0
+lanes = 1
+rows = [0]
 
 [lut.out0]
-range_mode = 0
-# Positive inputs use the LUT; the log floor uses negative passthrough.
-range_exp = 4
+range_mode = 2
+range_exp = 2

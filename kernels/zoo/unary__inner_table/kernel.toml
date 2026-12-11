@@ -24,13 +24,13 @@ min = 1
 max = 65536
 default = 1
 
-[params.in0_d1]
+[params.out0_d0]
 type = "int"
 min = 1
 max = 65536
 default = 1
 
-[params.out0_d0]
+[params.out0_d1]
 type = "int"
 min = 1
 max = 65536
@@ -40,7 +40,7 @@ default = 1
 
 [derived]
 full = "ds(128)"
-width = "in0_d1"
+width = "in0_d0"
 tail = "ds(1 + (width - 1) % 128)"
 chunks = "ceil(width / 128)"
 rows = "numel / width"
