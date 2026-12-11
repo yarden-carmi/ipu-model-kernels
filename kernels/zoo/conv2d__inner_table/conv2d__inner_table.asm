@@ -7,9 +7,11 @@
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
-{% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
+{% set narrow = not vector and not wide and ow <= 16 and pitch == 1 %}
+{% set tap_rows = 3 * kw * pack if vector else (ow if narrow else 16) * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
+{% set dot_ds = cr.widths ~ '.H' if narrow else ds %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if wide and ow <= 128 %}
     SET LR12 CR0 ; SET LR13 LR10 ;;
@@ -46,7 +48,7 @@ loaded_{{tag}}:
     {% if 2 ** (bit + 1) <= pitch %}ADD LR13 LR13 LR13 ;;{% endif %}
     {% endfor %}
     {% if padding or (vector and pack > 1) %}{{load_chunk(tag ~ 'prev', -1, 0)}}{% endif %}
-    {% for j in range(pitch if wide else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
+    {% for j in range(pitch if wide or narrow else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
     SET LR12 CR0 ;; INC LR12 {{128 - padding}} ;;
     {% if vector %}
     {# Align the source with its destination half. The coefficients mask the other half. #}
@@ -66,7 +68,15 @@ first_half_{{tag}}:
     {% endfor %}
     {% else %}
 phase_block_{{tag}}:
-    {% if stride == 2 and ow <= 128 and ow % 16 == 0 %}
+    {% if narrow %}
+    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for phase in range(ow) %}
+    {% for d in range(3) %}
+    {% set more = not (phase == ow - 1 and d == 2) %}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ dot_ds, (' ; INC LR14 1' if d == 0 else '') ~ (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights if more else ''), dot_ds)}}
+    {% endfor %}
+    {% endfor %}
+    {% elif stride == 2 and ow <= 128 and ow % 16 == 0 %}
     {# A full block has no per-pixel tail check. Preload each digit in
        the preceding multiply word and check the limit once per block. #}
     SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
@@ -89,8 +99,8 @@ phase_{{tag}}:
     {% endif %}
 {% endmacro %}
 
-{% macro digit(reg, acc, other='') %}
-    MULT.RC.VV LR12 {{reg}} 0 LR0 {{ds}} {{q}} ; {{acc}}{{other}} ;;
+{% macro digit(reg, acc, other='', active=ds) %}
+    MULT.RC.VV LR12 {{reg}} 0 LR0 {{active}} {{q}} ; {{acc}}{{other}} ;;
 {% endmacro %}
 
 {% macro pixel_row(tag, n) %}
