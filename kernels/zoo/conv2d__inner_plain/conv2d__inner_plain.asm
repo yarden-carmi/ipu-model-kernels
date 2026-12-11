@@ -1,6 +1,8 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set reuse_row = cin <= 4 and 2 <= kw <= 12 %}
+{% set right_edge = (out0_d3 - 1) * stride - padding + kw > in0_d3 %}
+{% set bottom_edge = (out0_d2 - 1) * stride - padding + kh > in0_d2 %}
 {% macro digit(extra='') %}
  MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {{extra}} ;;
 {% endmacro %}
@@ -19,30 +21,33 @@ output_block:
 tap_y:
  {% if padding %}
  BLT.S LR7 CR0 skip_y ;;
+ {% endif %}
+ {% if bottom_edge %}
  BGE.S LR7 {{cr.input_hw}}.L skip_y ;;
  {% endif %}
  {% if reuse_row %}
- {# Keep each channel's input row resident across the horizontal taps.
-    The weights retain their x-major order for the boundary path. #}
+ {# Keep each channel row in R0 across all horizontal taps that fit in it.
+    Retain x-major weights and use the scalar path at image or row edges. #}
  {% if padding %}
  BLT.S LR4 CR0 tap_y_edges ;;
+ {% endif %}
+ {% if right_edge %}
  SET LR12 LR4 ;;
  INC LR12 {{kw - 1}} ;;
  BGE.S LR12 {{cr.input_hw}}.H tap_y_edges ;;
  {% endif %}
  SET LR12 LR15 ; SET LR9 LR1 ; SET LR11 LR8 ;;
- INC LR12 {{kw - 1}} ;;
+ INC LR12 {{kw - 1}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
  BGE.S LR12 {{cr.lanes}}.H tap_y_edges ;;
  {% for c in range(cin) %}
  SET LR14 LR15 ; LD.MULT R0 LR11 {{cr.in0}} ;;
- LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if not loop.last %}; INC LR9 2 ; ADD LR11 LR11 {{cr.plane}}{% endif %} ;;
  {% for x in range(kw) %}
- {{ digit() }}
- MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; ACC.ADD {% if not loop.last %}; INC LR1 {{2 * cin - 1}} ; INC LR14 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0{% elif c + 1 < cin %}; SET LR1 LR9{% else %}; INC LR1 1{% endif %} ;;
+ {{ digit('; INC LR9 2 ; ADD LR11 LR11 ' ~ cr.plane if x == 0 and c + 1 < cin else '') }}
+ MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; ACC.ADD {% if not loop.last %}; INC LR1 {{2 * cin - 1}} ; INC LR14 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0{% elif c + 1 < cin %}; SET LR1 LR9 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0{% else %}; INC LR1 1{% endif %} ;;
  {% endfor %}
  {% endfor %}
  B next_y ;;
-tap_y_edges:
+ tap_y_edges:
  {% endif %}
  SET LR9 LR4 ; SET LR10 LR8 ; SET LR14 LR15 ;;
  {% if cin <= 32 %}
@@ -110,9 +115,11 @@ output_next_y:
  BLT.S LR3 {{cr.limits}}.L output_y ;;
  HALT ;;
 {% if padding %}
-skip_x:
- ADD LR1 LR1 {{cr.tap}} ; B next_x ;;
-skip_y:
+ skip_x:
+  ADD LR1 LR1 {{cr.tap}} ; B next_x ;;
+{% endif %}
+{% if padding or bottom_edge %}
+ skip_y:
  {% for i in range(kw) %}ADD LR1 LR1 {{cr.tap}} ;;{% endfor %}
  B next_y ;;
 {% endif %}
