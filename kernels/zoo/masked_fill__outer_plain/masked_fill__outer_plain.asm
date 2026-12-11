@@ -6,6 +6,10 @@
     LD.MULT R0 {{ off }} {{ base }} ;;
     MULT.VE LR0 {{ scalar }} 0 LR0 {{ d }} {{ fmt }} ; {{ acc }} {{ extra }} ;;
 {% endmacro %}
+{% macro shifted_exp(row) %}
+    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 {{ row }} {{ cr.work }} ;;
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }}{% if row == 'LR3' %} ; INC LR4 1{% endif %} ;;
+{% endmacro %}
 {% macro save(off, fmt=q, act='identity') -%}
     ; ACTIVATE.QUANTIZE {{ act }} {{ d }} {{ fmt }} {{ cr.work }} {{ off }}
 {%- endmacro %}
@@ -96,15 +100,13 @@ next_row:
     LD.MULT.CYCLIC LR4 {{ cr.work }} LR14 ;;
     SET LR4 LR11 ;;
 exp_loop:
-    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR3 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }} ; INC LR4 1 ;;
+{{ shifted_exp('LR3') }}
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     LD.MULT R0 LR4 {{ cr.work }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR3') }} ;;
     INC LR3 1 ;;
     BLT.S LR3 LR11 exp_loop ;;
-    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR11 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }} ;;
+{{ shifted_exp('LR11') }}
 {{ vec('LR5',cr.work,'CR1','ACC.ADD.FIRST') }}
     SUB LR4 LR6 CR1 ;;
 {{ reduce('sum','ACC.ADD') }}
