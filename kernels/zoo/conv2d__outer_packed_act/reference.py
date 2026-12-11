@@ -125,16 +125,12 @@ def fold(module, **params):
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
     if (cin == 3 and kh == kw == 7 and params['stride'] == 2
             and 128 < params['in0_d2'] <= 256 and cout <= 64 and params['out0_d3'] % 2 == 0):
-        # A scalar from column x reaches both outputs, with tap indices x and x-2.
-        pair = weight.new_zeros((9, cin, kh, 128))
-        taps = weight.permute(3, 1, 2, 0)
-        pair[:7, :, :, :cout] = taps
-        pair[2:, :, :, 64:64 + cout] = taps
-        pair_bias = weight.new_zeros((1, 128))
-        pair_bias[0, :cout] = pair_bias[0, 64:64 + cout] = bias
-        pair = torch.cat((pair_bias, pair.reshape(-1, 128)))
-        lead = digit(pair)
-        result = torch.cat((result, torch.stack((lead, pair - lead), dim=1).reshape(-1, 128)))
+        # The spare 64 lanes carry a scaled residual for the same pixel.
+        values = rows[:, :64]
+        lead = digit(values)
+        packed = torch.cat((lead, (values - lead) * 64), dim=1)
+        scale = packed.new_full((1, 128), 1 / 64)
+        result = torch.cat((result, packed, scale))
     # The pipelined load may look two rows beyond the final coefficient.
     result = torch.cat((result, result.new_zeros((3, 128))))
     return {'weights': result}

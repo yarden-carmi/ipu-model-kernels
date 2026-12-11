@@ -57,7 +57,7 @@ dw_end:
    row and lane directly rather than dividing the x coordinate per tap. #}
 {% set rolling = pack > 1 and padding == 0 and stride == 1 %}
 {% set single_row = cin == 3 and kh == 7 and pack == 1 and 128 < in0_d2 <= 256 %}
-{% set paired = single_row and kw == 7 and stride == 2 and cout <= 64 and out0_d3 % 2 == 0 %}
+{% set packed_digits = single_row and kw == 7 and stride == 2 and cout <= 64 and out0_d3 % 2 == 0 %}
 {% set fast32 = cin == 32 and cout == 32 and in0_d3 == 322 and in0_d2 == 32 and kh == 3 and kw == 3 and padding == 0 %}
 
 {% macro advance_packed(tag, row, lane) %}
@@ -172,39 +172,50 @@ next_y_{{tag}}_{{ky}}:
    tap interval once per pixel, then advance the row and coefficient streams
    together. LR15 is the height chunk, LR14 the lane within it. #}
 {% macro single_row_pixels() %}
-{% if paired %}
-    SET LR4 CR0 ; SET LR12 CR0 ;;
-    INC LR4 255 ; INC LR12 64 ;;
-    INC LR4 41 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR0 ;;
+{% if packed_digits %}
+    {# The packed bias and taps start after 296 split-digit rows.
+       R1 holds the inverse residual scale from the row after that stream. #}
+    SET LR4 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    INC LR4 255 ; INC LR12 128 ; SET LR5 CR0 ;;
+    INC LR4 41 ; INC LR5 255 ; INC LR13 64 ;;
+    INC LR5 189 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.weights }} LR0 ;;
     SET LR5 LR4 ;;
 {% else %}
     SET LR5 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 {% endif %}
 single_x:
+{% if packed_digits %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR7 LR3 LR3 ; INC LR5 1 ;;
+    ADD LR7 LR7 LR15 ; ADD LR8 LR7 LR10 ;;
+{% else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; ADD LR7 LR3 LR3 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ADD LR7 LR7 LR15 ; INC LR5 1 ;;
     ADD LR8 LR7 LR10 ;;
+{% endif %}
     BLT.S LR8 LR6 single_clip_left ;;
     SET LR8 LR6 ;;
 single_clip_left:
     BGE.S LR7 LR15 single_start ;;
-    INC LR7 2 ; INC LR5 {{ 6 * kh }} ; B single_clip_left ;;
+    INC LR7 2 ; INC LR5 {{ (3 if packed_digits else 6) * kh }} ; B single_clip_left ;;
 single_start:
     BLT.S LR8 LR7 single_store ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ;;
 single_tap:
     {% for ci in range(3) %}
     LD.MULT R0 {{ 'LR7' if ci == 0 else 'LR9' }} {{ cr.in0 }} ; SET LR11 LR14 {% if ci == 0 %}; ADD LR9 LR7 {{ cr.stepc }}{% endif %} ;;
     {% for ky in range(kh) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if not loop.first %}; INC LR11 1{% elif ci == 1 %}; ADD LR9 LR9 {{ cr.stepc }}{% endif %} ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if not loop.first %}; INC LR11 1{% elif ci == 1 %}; ADD LR9 LR9 {{ cr.stepc }}{% endif %} {% if packed_digits and ci == 2 and loop.last %}; INC LR7 2 ; BLT.S LR7 LR8 single_tap{% endif %} ;;
+    {% if not packed_digits %}
     MULT.RC.VE LR0 LR11 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 {% if ci == 2 and loop.last %}; INC LR7 2 ; BLT.S LR7 LR8 single_tap{% endif %} ;;
+    {% endif %}
     {% endfor %}
     {% endfor %}
 single_store:
-{% if paired %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.pair_tmp }} LR0 ; SET LR5 LR4 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.pair_tmp }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 2 ;;
-    MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 2 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR0 ; BLT.S LR3 {{ cr.output_ends }}.L single_x ;;
+{% if packed_digits %}
+    # Keep the leading sum in FP32; only the scaled residual is reloaded.
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.residual_tmp }} LR0 ; SET LR5 LR4 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.residual_tmp }} LR0 ;;
+    MULT.RC.VE LR13 LR12 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 2 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR0 ; BLT.S LR3 {{ cr.output_ends }}.L single_x ;;
 {% else %}
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR5 CR0 ; INC LR1 1 ; INC LR3 {{ stride }} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; BLT.S LR3 {{ cr.output_ends }}.L single_x ;;
 {% endif %}
@@ -372,7 +383,7 @@ next_output_y:
     HALT ;;
 {% if single_row and ob == 1 %}
 single_row_start:
-    INC LR10 {{ 2 * (kw - 1 + (2 if paired else 0)) }} ;;
+    INC LR10 {{ 2 * (kw - 1) }} ;;
     {{ single_row_pixels() }}
 {% endif %}
 {% endif %}
