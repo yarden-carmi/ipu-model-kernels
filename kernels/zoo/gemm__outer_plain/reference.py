@@ -183,11 +183,10 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    groups = (n + 3) // 4
-    width = params['out0_d3']
-    rowcount = (4 * width + 127) // 128
-    padded_bias = torch.nn.functional.pad(bias, (0, groups * 4 - n))
-    bias_rows = torch.nn.functional.pad(padded_bias.reshape(groups, 4, 1).expand(-1, -1, width).reshape(groups, 4 * width), (0, rowcount * 128 - 4 * width)).reshape(-1, 128)
+    bias_rows = _digits(bias[:, None].expand(n, 128), 4).reshape(-1, 128)
     chunks = (k + 127) // 128
-    weights = torch.nn.functional.pad(weight, (0, chunks * 128 - k, 0, groups * 4 - n)).reshape(groups * 4, chunks, 128)
-    return {'w': torch.cat((bias_rows, _digits(weights, 6).reshape(-1, 128)), 0)}
+    weights = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    high, rem = _digits(weights, 4).unbind(-2)
+    middle, rem = _digits(rem, 4).unbind(-2)
+    low, tiny = _digits(rem, 4).unbind(-2)
+    return {'w': torch.cat((bias_rows, torch.stack((high, middle, low, tiny), -2).reshape(-1, 128)), 0)}

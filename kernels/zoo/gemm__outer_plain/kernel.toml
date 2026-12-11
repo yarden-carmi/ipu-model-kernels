@@ -57,24 +57,26 @@ default = 16
 
 [derived]
 chunks = "ceil(k / 128)"
-groups = "ceil(n / 4)"
-rowcount = "ceil(4 * out0_d3 / 128)"
-bias_rows = "groups * rowcount"
-weight_step = "2 * chunks"
-group_step = "8 * chunks"
-spatial_step = "in0_d3 * chunks"
-total_y = "in0_d0 * in0_d2"
-tail = "ds((4 * out0_d3 - 1) % 128 + 1)"
+bias_rows = "2 * n"
+weight_step = "4 * chunks"
+y_step = "in0_d3 * chunks"
+batch_step = "in0_d2 * in0_d3 * chunks"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 full = "ds(128)"
+lanes = "128"
+height = "out0_d2"
+width = "out0_d3"
+batches = "out0_d0"
+channels = "2 * n"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["bias_rows + groups * group_step", 128]
+shape = ["bias_rows + n * weight_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 4) * ceil(4 * out0_d3 / 128)", 128]
+shape = ["out0_d1 * out0_d0 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -83,15 +85,16 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-groups = "CR8"
+height = "CR8"
 full = "CR9"
-rowcount = "CR10"
+width = "CR10"
 weight_step = "CR11"
-group_step = "CR12"
+batches = "CR12"
 tail = "CR13"
-spatial_step = "CR14"
-total_y = "CR15"
-bias_rows = "LR11"
-in0_d3 = "LR10"
+y_step = "CR14"
+batch_step = "CR15"
+bias_rows = "LR0"
+lanes = "LR6"
+channels = "LR8"
 
 [cases.default]
