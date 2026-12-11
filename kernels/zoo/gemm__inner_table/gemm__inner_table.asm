@@ -17,6 +17,30 @@ MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first el
 {% endfor %}
 SET LR8 CR0 ; SET LR11 LR9 ; SET LR7 CR0 ;;
 LD.MULT R0 LR11 {{ cr.in0 }} ;;
+{% if k % 128 == 0 and k <= 3968 %}
+SET LR7 CR0 ;; INC LR7 126 ;;
+chunk_fast:
+SET LR8 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
+scalar_fast:
+{% for i in range(3) %}
+MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 {% if loop.last %}; INC LR8 1 ; BLT.S LR8 LR7 scalar_fast{% endif %} ;;
+{% endfor %}
+{% for i in range(3) %}
+MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1{% endif %} ;;
+{% endfor %}
+INC LR11 1 ; INC LR7 1 ;;
+{% if k > 128 %}
+SUB LR8 LR11 LR9 ;;
+{% set chunks = k // 128 %}
+{% if chunks <= 31 %}
+SET LR7 CR0 ;; INC LR7 {{ chunks }} ;;
+BLT.S LR8 LR7 next_chunk ;; B finish ;;
+next_chunk:
+SET LR7 CR0 ;; INC LR7 126 ; LD.MULT R0 LR11 {{ cr.in0 }} ; B chunk_fast ;;
+{% endif %}
+{% endif %}
+B finish ;;
+{% else %}
 tap:
 LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
 MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
@@ -25,6 +49,7 @@ MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR7 3 ;;
 INC.MODP2 LR8 CR1 7 ; BEQ LR7 {{ cr.weight_end }} finish ;;
 BNE LR8 CR0 tap ;;
 INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }} ; B tap ;;
+{% endif %}
 finish:
 {% if act_out0 == 'silu' %}
 SET LR4 CR0 ;; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
