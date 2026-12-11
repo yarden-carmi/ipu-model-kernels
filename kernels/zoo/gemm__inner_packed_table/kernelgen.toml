@@ -4,14 +4,13 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 2
+pack = "2 - ceil((max(64, d3) - 64) / max(64, d3))"
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
+pack = "2 - ceil((max(64, d3) - 64) / max(64, d3))"
 [lut.out0]
 range_mode = 2
 range_exp = 4
-[format.masks]
-format = "e1"
