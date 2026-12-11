@@ -183,8 +183,8 @@
   DEC LR13 128 ; INC LR7 1 ; B gather_lane ;;
   {% endif %}
   gather_load:
- LD.MULT R0 LR7 {{cr.in0}} ;;
-  MULT.EE LR13 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.outtail}}.H ; INC LR5 1 ; INC LR6 1 ; ADD LR2 LR2 LR9 ; BEQ LR6 LR14 gather_tail ;;
+ LD.MULT R0 LR7 {{cr.in0}} ; INC LR6 1 ;;
+  MULT.EE LR13 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.outtail}}.H ; INC LR5 1 ; ADD LR2 LR2 LR9 ; SET LR7 LR11 ; BEQ LR6 LR10 gather_tail ;;
   {% if (rows + channels - 1) // channels <= 32 %}
   {% for i in range((rows + channels - 1) // channels) %}
   BLT.S LR2 LR10 gather_decoded ;;
@@ -197,7 +197,7 @@
   {% endif %}
   gather_decoded:
  {% if k > 1 %}
- SET LR7 LR11 ;; DEC LR7 1 ;;
+  DEC LR7 1 ;;
  BLT.S LR5 LR7 gather_channel ;;
  {{input_store(full)}}
  INC LR8 1 ; SET LR5 CR0 ;; DEC LR5 1 ;;
@@ -427,7 +427,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
-   {% if true %}
+   {% if false %}
    {# Results are staged in logical [d0,d1,channel] order; output rows
       interchange d0 and d1 without changing the lane dimension. #}
    SET LR8 CR0 ; {{number('LR4',stage)}}
@@ -478,12 +478,12 @@ affine_tail:
      LD.MULT R0 LR6 {{cr.tmp}} ; DEC LR7 1 ; DEC LR10 3 ;;
      {% if count == 1 %}B last_{{tag}}_{{piece}} ;;{% endif %}
      gather_{{tag}}_{{piece}}:
-     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k*out0_d0}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{piece}} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{piece}} ;;
      last_{{tag}}_{{piece}}:
      MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR10 3 ;;
      {% endfor %}
      ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-     INC LR8 1 ; INC LR6 {{k*out0_d0}} ;;
+     INC LR8 1 ; INC LR6 {{k}} ;;
      SET LR11 LR6 ;;
    {% endmacro %}
    {% if tiles > 1 %}
@@ -504,6 +504,7 @@ affine_tail:
    INC LR9 1 ;;
    B channel_out ;;
    next_batch:
-   ADD LR4 LR4 LR12 ; BLT.S LR8 LR14 batch_out ;;
+   {{number('LR7',out0_d1*k)}}
+   ADD LR4 LR4 LR7 ; BLT.S LR8 LR14 batch_out ;;
     HALT ;;
    {% endif %}
