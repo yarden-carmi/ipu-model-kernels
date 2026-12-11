@@ -10,5 +10,5 @@ rows = [1, 0, 3]
 kind = "other"
 
 [layout.out0]
-lanes = 2
-rows = [1, 0, 3]
+lanes = 1
+rows = [0, 2, 3]
