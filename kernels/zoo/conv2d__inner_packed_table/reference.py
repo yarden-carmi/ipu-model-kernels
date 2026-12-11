@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 64)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 64, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -180,15 +180,15 @@ def fold(module, **params):
     mid = digit(rows - high)
     low = digit(rows - high - mid)
     values = np.stack((high, mid, low), axis=2)
-    if wide:
+    if wide or (vector and ow == 128 and cin == groups == cout):
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)
     packed_dw = packed and cin == groups == cout
-    bin_scale = (1 if stride == 1 and width > 7 else 2) if packed_dw else 0.5 if packed else stride
+    bin_scale = 2 if packed_dw else 0.5 if packed else stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
     samples = 4096 if width <= 7 else 2048
-    sweep_samples = 128 if packed_dw and stride == 1 and width > 7 else 8 if fast else 16 if vector and cin == groups == cout and ow == 128 else 32
+    sweep_samples = 8 if fast else 12 if vector and cin == groups == cout and ow == 128 else 32
     if packed_dw and stride == 2:
         sweep_samples = 2048 if width <= 32 else 256
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else
