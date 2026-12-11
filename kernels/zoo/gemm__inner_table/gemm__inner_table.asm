@@ -29,13 +29,14 @@ tile:
     DEC LR7 {{ [255, k - 1 - 255*i]|min }} ;;
 {% endfor %}
 tap:
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; ADD LR11 LR11 ' ~ cr.pitch) }}
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; INC LR7 1' ~ (' ; BEQ LR7 CR0 final_tap' if k > 1 else '')) }}
+    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; ADD LR11 LR11 ' ~ cr.pitch ~ ' ; INC LR7 1' ~ (' ; BEQ LR7 CR0 final_tap' if k > 1 else '')) }}
 {% if k > 1 %}
-    LD.MULT R0 LR11 {{ cr.in0 }} ; B tap ;;
+    {{ mac(extra='; LD.MULT R0 LR11 ' ~ cr.in0) }}
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; B tap ;;
 final_tap:
 {% endif %}
-    DEC LR6 1 ;;
+    {{ mac() }}
+activate:
 {% if act_out0 == 'silu' %}
     SET LR4 CR0 ;; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;

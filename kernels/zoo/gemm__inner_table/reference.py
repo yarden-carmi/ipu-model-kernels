@@ -84,8 +84,8 @@ def fold(module, **params):
         step2 = torch.ldexp(torch.ones_like(rem), e2 - bits)
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
-    rows = split(w)
-    if True:
+    rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
+    if False:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
         rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
