@@ -1,10 +1,10 @@
 [kernel]
 op = "gemm_table__row_norm_layernorm"
-formats = ["e1"]
+formats = ["e2"]
 [params.act_s0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
+choices = ["gelu_tanh"]
+default = "gelu_tanh"
 [params.s0_bias]
 type = "bool"
 default = true

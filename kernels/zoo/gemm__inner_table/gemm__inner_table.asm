@@ -65,7 +65,7 @@ MULT.RC.VE LR0 LR7 0 LR0 {{d}} {{iq}} ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6
 INC LR5 1 ; DEC LR8 1 ;; BNE LR8 CR0 gemm_chunk ;;
 {{at('LR9',3)}}
 LD.MULT R0 LR9 {{cr.coeff}} ;;
-{{vec('MAX')}} ; {{store('LR14', 'generic' if act_s0 == 'gelu' else act_s0)}} ;;
+{{vec('MAX')}} ; {{store('LR14', 'generic' if act_s0 in ['gelu', 'gelu_tanh'] else act_s0)}} ;;
 INC LR4 1 ; INC LR14 1 ;; BLT.S LR4 {{cr.tiles}} gemm_tile ;;
 
 {{table(cr.lut_rsqrt)}}
