@@ -80,7 +80,7 @@ default = 14
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d1", 128]
+shape = ["out0_d1", "out0_d0", "out0_d2", 128]
 [scratch.tmp]
 shape = [2, 128]
 
@@ -90,7 +90,7 @@ masks = "halves(ds(128), ds(128, 1, 1, 2))"
 tail = "ds(out0_d3)"
 height = "out0_d2"
 input_fix = "(in0_d2 - 2 * out0_d2) * segments"
-output_fix = "channels * (out0_d2 - 1)"
+output_gap = "(out0_d0 - 1) * out0_d2"
 
 [abi]
 in0 = "CR2"
@@ -99,7 +99,7 @@ masks = "CR4"
 segments = "CR5"
 height = "CR6"
 input_fix = "CR7"
-output_fix = "CR8"
+output_gap = "CR8"
 channels = "CR11"
 tail = "CR12"
 tmp = "CR13"
