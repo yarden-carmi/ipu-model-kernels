@@ -126,10 +126,10 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 513, 1], [513, 1, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
-    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
+    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [1])
     op4 = _pick(r0, 0)  # step 2
     return {"out0": _out(op4, [1, 513])}
 # ---- end of the frozen reference ----
@@ -139,21 +139,15 @@ def fold(module, **params):
     rows = params['in0_d1']
     width = params['in0_d2']
     chunks = (params['out0_d1'] + 127) // 128
-    bottom = module.op2_const0.flatten()
-    coeff = torch.zeros(chunks + width + 41, 128, dtype=bottom.dtype)
-    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
-    coeff[:chunks].view(-1)[rows] = bottom[width]
-    coeff[chunks:chunks + width, rows % 128] = bottom[:width]
-    start = chunks + width
+    coeff = torch.zeros(chunks + rows + 73, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[chunks:chunks + rows, width % 128] = module.bin_score.flatten()
+    start = chunks + rows
     coeff[start] = 1
-    # Concave linear spline: log(s) ≈ intercept + slope*s + sum(weight*min(s,knot)).
-    knots = [2 ** (i / 2) for i in range(20)]
-    slopes = [math.log(b / a) / (b - a) for a, b in zip(knots, knots[1:])]
-    for i, knot in enumerate(knots[1:-1]):
-        coeff[start + 1 + 2*i] = -knot
-        coeff[start + 2 + 2*i] = slopes[i] - slopes[i + 1]
-    coeff[start + 37] = slopes[-1]
-    coeff[start + 38] = -slopes[0]
-    coeff[start + 39] = 2.0 ** 100
-    coeff[start + 40] = 6
+    # Sum bounded ramps, avoiding cancellation between large spline terms.
+    for i in range(24):
+        a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
+        coeff[start + 1 + 3*i] = -a
+        coeff[start + 2 + 3*i] = -(b - a)
+        coeff[start + 3 + 3*i] = math.log(b / a) / (b - a)
     return {'coeff': coeff}
