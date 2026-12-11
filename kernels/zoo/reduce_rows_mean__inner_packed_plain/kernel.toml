@@ -72,22 +72,22 @@ zero = "ds(0)"
 totalm1 = "in0_d1"
 six = "6"
 lanes = "127"
-out_padded_rows = "2 * ceil(out0_d1 / 128)"
+out_padded_rows = "ceil(out0_d1 / 128)"
 blocksm1 = "ceil(in0_d3 / 128) - 1"
 blocksm2 = "max(0, ceil(in0_d3 / 128) - 2)"
 heightm1 = "in0_d2 - 1"
 rowsm1 = "rows - 1"
 tail = "ds(in0_d3 - 128 * (ceil(in0_d3 / 128) - 1))"
-pack = "in0_d2"
-rowcount = "ceil(pack * in0_d3 / 128)"
+pack = "9"
+rowcount = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
 rowcountm1 = "rowcount - 1"
 rowcountm2 = "max(0, rowcount - 2)"
-lastds = "ds((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
-fullds = "ds(min(128, pack * in0_d3))"
+lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128) + 1)"
+fullds = "ds(((pack * in0_d3 - 1) % 128) + 1)"
 [inputs.in0]
-shape = ["in0_d1", "ceil(pack * in0_d3 / 256) * 256"]
+shape = ["in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["ceil(2 * out0_d1 / 256) * 256"]
+shape = ["ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
