@@ -1,10 +1,14 @@
 {% macro lut_row(base, i) %}
     LD.LUT {{ i }} {{ base }} LR13 ; INC LR13 1
 {% endmacro %}
-{% macro load_lut(base, start=0) %}
+{% macro load_lut(base, start=0, seed_log=false) %}
 {% for i in range(start, 5) %}
-    {{ lut_row(base, i) }} ;;
+    {{ lut_row(base, i) }}{% if seed_log and i == 4 %} ; {{ log_seed() }}{% endif %} ;;
 {% endfor %}
+{% endmacro %}
+
+{% macro log_seed() %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_log_floor }}.L ; ACC.ADD.FIRST
 {% endmacro %}
 
 {% macro transform(ds, prepared=false) %}
@@ -21,7 +25,9 @@
     ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- elif act_out0 == 'log' %}
     # Route values near zero through the positive LUT's negative identity path.
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_log_floor }}.L ; ACC.ADD.FIRST ;;
+{% if not prepared %}
+    {{ log_seed() }} ;;
+{% endif %}
     MULT.RC.VE LR0 {{ cr.gate_scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.correction }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.correction }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
@@ -30,17 +36,17 @@
 {%- endif %}
 {%- endmacro %}
 
-{% set single_row = out0_d0 == 1 and out0_d1 <= 128 %}
+{% set single_row = numel == in0_d1 and in0_d1 <= 128 %}
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+{% if act_out0 == 'log' %}
+    LD.MULT R0 LR0 {{ cr.log_floor }} ; INC LR3 128 ;;
+{% endif %}
 {% if act_out0 == 'sqrt' %}
 {% if single_row %}
     {{ load_lut(cr.lut_rsqrt) }}
 {% endif %}
 {% else %}
-    {{ load_lut(cr.lut) }}
-{% endif %}
-{% if act_out0 == 'log' %}
-    LD.MULT R0 LR0 {{ cr.log_floor }} ; INC LR3 128 ;;
+    {{ load_lut(cr.lut, seed_log=act_out0 == 'log' and single_row) }}
 {% endif %}
 {% if single_row %}
     {{ transform(cr.tail, true) }} ; HALT ;;
