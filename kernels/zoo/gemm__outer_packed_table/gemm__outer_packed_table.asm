@@ -29,58 +29,35 @@ channel:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
 {% if k > 1 %}
-{% if in0_d1 <= 128 and k % 2 == 0 %}
-    SET LR8 LR6 ; SET LR3 CR0 ; SET LR1 {{ cr.pitch }} ;;
-    INC LR8 {{ in0_d1 }} ;;
-    SET LR12 CR0 ;;
-{% for i in range((k // 2) // 255) %}    INC LR12 255 ;;{% endfor %}
-{% if (k // 2) % 255 %}    INC LR12 {{ (k // 2) % 255 }} ;;{% endif %}
-    SET LR4 CR0 ;; INC LR4 128 ;; BLT.S LR8 LR4 pair_ready ;;
-    DEC LR8 128 ; INC LR3 1 ; DEC LR1 1 ;;
-pair_ready:
-    SET LR4 LR14 ;; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-pair_dot:
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; ADD LR4 LR4 LR3 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+{% if in0_d1 == 1 and k % 128 == 0 %}
+    SET LR8 CR0 ; SET LR12 CR0 ;; INC LR8 125 ; INC LR12 {{ chunks }} ;;
+dot_chunk:
+    SET LR3 CR0 ;; DEC LR3 1 ;;
+dot_fast:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR3 1 ; BLT.S LR3 LR8 dot_fast ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR12 1 ; INC LR4 1 ; INC LR3 1 ;;
+    BEQ LR12 CR0 dot_done ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; ADD LR4 LR4 LR1 ; DEC LR12 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S CR0 LR12 pair_dot ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; B dot_chunk ;;
+dot_done:
+    INC LR5 1 ;;
 {% else %}
-    SET LR3 CR0 ;;
+    SET LR3 LR6 ; SET LR8 CR0 ;; INC LR8 128 ;;
 dot:
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; DEC LR12 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
-    BEQ LR3 CR0 packed_even ;;
-    SET LR3 CR0 ;;
-{% if in0_d1 % 128 %}    DEC LR6 {{ in0_d1 % 128 }} ;;
-    BLT.S LR6 CR0 packed_odd_carry ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; DEC LR12 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+{% for i in range((in0_d1 // 128) // 255) %}    INC LR4 255 ;;{% endfor %}
+{% if (in0_d1 // 128) % 255 %}    INC LR4 {{ (in0_d1 // 128) % 255 }} ;;{% endif %}
+{% if in0_d1 % 128 %}    INC LR3 {{ in0_d1 % 128 }} ;;
+    BLT.S LR3 LR8 no_wrap ;;
+    DEC LR3 128 ; INC LR4 1 ;;
+no_wrap:
 {% endif %}
-    INC LR4 {{ (2 * in0_d1 + 127) // 128 - in0_d1 // 128 }} ;; B packed_next ;;
-{% if in0_d1 % 128 %}
-packed_odd_carry:
-    INC LR6 128 ;; INC LR4 {{ (2 * in0_d1 + 127) // 128 - in0_d1 // 128 - 1 }} ;; B packed_next ;;
-{% endif %}
-packed_even:
-    INC LR3 1 ;;
-{% if in0_d1 % 128 %}    INC LR6 {{ in0_d1 % 128 }} ;;
-    SET LR8 CR0 ;; INC LR8 128 ;; BLT.S LR6 LR8 packed_even_nocarry ;;
-    DEC LR6 128 ;; INC LR4 {{ in0_d1 // 128 + 1 }} ;; B packed_next ;;
-packed_even_nocarry:
-    SET LR4 LR4 ;;
-{% endif %}
-{% if in0_d1 // 128 %}    INC LR4 {{ in0_d1 // 128 }} ;;
-{% endif %}
-packed_next:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S CR0 LR12 dot ;;
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ;;
-{% if k % 2 == 0 %}
-{% if in0_d1 % 128 %}    DEC LR6 {{ in0_d1 % 128 }} ;; BLT.S LR6 CR0 restore_lane ;; B lane_restored ;;
-restore_lane:
-    INC LR6 128 ;;
-lane_restored:
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    BLT.S CR0 LR12 dot ;;
 {% endif %}
 {% endif %}
-{% endif %}
-{% else %}
-    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ;;
+{% if not (k > 1 and in0_d1 == 1 and k % 128 == 0) %}
+    MULT.RC.VE LR0 {{ 'LR3' if k > 1 else 'LR6' }} 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ;;
 {% endif %}
     SET LR11 LR5 ;;
 {% if act_out0 == 'sigmoid' %}
@@ -180,14 +157,13 @@ last:
     ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'sigmoid' or n >= 96 else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     INC LR10 1 ; INC LR6 1 ; DEC LR2 1 ;;
     BEQ LR2 CR0 next_batch ;;
-    SET LR8 CR0 ;; INC LR8 128 ;;
-    BLT.S LR6 LR8 advance_done ;;
+    SET LR8 CR0 ;; INC LR8 128 ;; BLT.S LR6 LR8 advance_done ;;
     SET LR6 CR0 ; INC LR14 1 ;; B advance_done ;;
 next_batch:
     SET LR6 CR0 ;;
-{% set batch_step = ((k + 1) // 2) * ((2 * in0_d1 + 127) // 128) - (in0_d1 - 1) // 128 %}
-{% for i in range(batch_step // 255) %}    INC LR14 255 ;;{% endfor %}
-{% if batch_step % 255 %}    INC LR14 {{ batch_step % 255 }} ;;{% endif %}
+{% set step = (in0_d1 * in0_d2 + 127) // 128 - (in0_d1 - 1) // 128 %}
+{% for i in range(step // 255) %}    INC LR14 255 ;;{% endfor %}
+{% if step % 255 %}    INC LR14 {{ step % 255 }} ;;{% endif %}
 {% for i in range(in0_d1 // 255) %}    INC LR2 255 ;;{% endfor %}
 {% if in0_d1 % 255 %}    INC LR2 {{ in0_d1 % 255 }} ;;{% endif %}
 advance_done:

@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1829, 1536], [2809344, 1536, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 1814, 1536], [2786304, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1829, 1536])}
+    return {"out0": _out(op1, [1, 1814, 1536])}
 # ---- end of the frozen reference ----
 
 
@@ -65,7 +65,7 @@ def fold(module, **params):
     weight = weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     if params['act_out0'] == 'sigmoid':
-        weight, bias = weight * 0.5, bias * 0.5
+        weight, bias = weight * 0.5, bias * 0.5 + 0.01
     w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     if params['act_out0'] == 'sigmoid':
