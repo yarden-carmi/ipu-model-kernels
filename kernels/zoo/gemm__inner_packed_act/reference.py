@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 1, 1], [96, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 1, 1], [120, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 24, 1, 1], [24, 1, 1, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 32, 1, 1], [32, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 24, 1, 1])}
+    return {"out0": _out(op1, [1, 32, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -77,4 +77,8 @@ def fold(module, **params):
     step = torch.ldexp(torch.ones_like(values), exponent - 4)
     hi = torch.round(values / step) * step
     parts = torch.stack((hi, values - hi), dim=-1)
-    return {"coeff": parts.reshape(-1, 1).expand(-1, 128).contiguous().numpy()}
+    chunks = (n + 127) // 128
+    packed = torch.zeros((chunks, 2 * (k + 1), 128), dtype=parts.dtype)
+    for channel in range(n):
+        packed[channel // 128, :, channel % 128] = parts[channel].reshape(-1)
+    return {"coeff": packed.numpy()}
