@@ -8,6 +8,52 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
 {% set samples = 16 %}
+{# Two 64-channel vectors fill each row. With stride two, the input
+   half for each tap is fixed; no quotient/remainder is needed. The
+   width guard excludes a partial output pair or a right padding tap. #}
+{% set paired = dw and 2 * cin == 128 and stride == 2 and out0_d3 % 2 == 0 and in0_d3 >= 2 * out0_d3 + 1 - padding %}
+
+{% macro paired_slot(s) %}
+    ADD LR8 LR4 LR5 ; SET LR9 LR2 ; SET LR14 LR2 ;;
+    INC LR14 {{kh}} {% if s and not padding %}; INC LR8 1{% endif %} ;;
+paired_ky_{{s}}:
+    {% if padding %}
+    BLT.S LR9 CR0 paired_skip_{{s}} ;;
+    BGE.S LR9 {{cr.idims}}.L paired_skip_{{s}} ;;
+    {% endif %}
+    SET LR11 LR8 ;;
+    {% for x in range(kw) %}
+    {% set delta = (2*s + x - padding) // 2 - (s if not padding else 0) %}
+    {% set prev = (2*s + x - 1 - padding) // 2 - (s if not padding else 0) %}
+    {% if x == 0 or delta != prev %}
+    {% if delta < 0 %}
+    BEQ LR5 CR0 paired_left_{{s}} ;;
+    DEC LR11 1 ;;
+    {% elif x > 0 %}INC LR11 1 ;;
+    {% endif %}
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR13 ;;
+    {% endif %}
+    LD.MULT R0 LR6 {{cr.weights}} ;;
+    {% for d in range(digits) %}
+    MULT.RC.VV {{'LR12' if ((x - padding) % 2) != s else 'LR13'}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1
+    {% if not loop.last %}; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    {% if delta < 0 %}
+    B paired_next_x_{{s}} ;;
+paired_left_{{s}}:
+    INC LR6 {{digits}} ; DEC LR11 1 ;;
+paired_next_x_{{s}}:
+    {% endif %}
+    {% endfor %}
+    {% if padding %}
+    B paired_next_{{s}} ;;
+paired_skip_{{s}}:
+    INC LR6 {{kw * digits}} ;;
+paired_next_{{s}}:
+    {% endif %}
+    INC LR9 1 ; ADD LR8 LR8 {{cr.rowstep}} ;;
+    BLT.S LR9 LR14 paired_ky_{{s}} ;;
+{% endmacro %}
 
 {% macro products(tag, n) %}
     LD.MULT R0 LR11 {{cr.in0}} ; SET LR13 LR12 ; SET LR14 LR12 ;;
@@ -79,8 +125,9 @@ chunks_{{tag}}:
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
 row:
     SET LR3 CR0 ;;
+    {% if paired %}SET LR5 CR0 ;;{% endif %}
 pixel_group:
-    SET LR5 CR0 ; SET LR6 CR0 ;;
+    {% if not paired %}SET LR5 CR0 ;{% endif %} SET LR6 CR0 ;;
     INC LR6 4 ;;
 block:
     SET LR7 CR0 ; LD.MULT R0 LR6 {{cr.weights}} ;;
@@ -88,6 +135,16 @@ block:
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
     ; INC LR6 1 {% if not loop.last %}; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
     {% endfor %}
+    {% if paired %}
+    {# Load into cyclic slot 1. Shift by +64 for the first output half,
+       or -64 for the second. Slot-specific weights zero the other half. #}
+    SET LR12 CR0 ; SET LR13 CR0 ;;
+    INC LR12 192 ; INC LR13 128 ;;
+    {{paired_slot(0)}}
+    DEC LR12 128 ;;
+    {{paired_slot(1)}}
+    INC LR5 2 ; INC LR3 4 ;;
+    {% else %}
 slot:
     SET LR8 LR4 ; SET LR9 LR2 ;;
 ky:
@@ -117,6 +174,7 @@ next_ky:
     INC LR7 {{cout}} ; INC LR3 {{stride}} ;;
     BGE.S LR3 {{cr.odims}}.H activate ;;
     BLT.S LR7 {{cr.packing}}.H slot ;;
+    {% endif %}
     {% endif %}
 activate:
     # Sample across one LUT bin to reduce staircase error.
