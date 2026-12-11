@@ -1,20 +1,56 @@
-{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
-{% macro affine(next_load, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
-{% endmacro %}
+{% if broadcast == 'col' and in0_d0 == 1 and in0_d1 <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
-    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
-    INC LR2 128 ;;
-chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
-tail:
-    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
+    SET LR14 CR0 ; DEC LR2 1 ;;
+    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR14 ;;
+fast_loop:
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR0 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailchannels }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+    BGE.S LR0 LR15 fast_end ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR14 ;;
+    BLT.S LR0 LR15 fast_loop ;;
+fast_end:
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR14 CR0 ; DEC LR2 1 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ;;
+spatial_loop:
+    SET LR4 CR0 ;;
+{% if broadcast == 'row' %}
+    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    INC LR1 1 ;;
+{% else %}
+    SET LR1 LR6 ;;
+{% endif %}
+block_loop:
+{% if broadcast == 'col' %}
+    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    INC LR1 1 ;;
+{% endif %}
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR14 ;;
+{% if broadcast == 'col' %}
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+{% else %}
+    MULT.RC.VE LR14 LR14 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+{% endif %}
+    INC LR4 1 ;;
+    BGE.S LR4 {{ cr.blocks }} last_block ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR0 1 ; INC LR2 1 ;;
+    BLT.S LR4 {{ cr.blocks }} block_loop ;;
+last_block:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tailchannels }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR0 1 ; INC LR2 1 ;;
+{% if in0_d0 > 1 %}
+    INC LR5 1 ;;
+    BLT.S LR5 {{ cr.spatial }} same_batch ;;
+    SET LR5 CR0 ;;
+{% if broadcast == 'col' and in1_d0 > 1 %}
+    ADD LR6 LR6 {{ cr.blocks }} ;;
+{% elif broadcast == 'row' and in1_d0 == 1 %}
+    SET LR1 CR0 ;;
+{% endif %}
+same_batch:
+{% endif %}
+    BLT.S LR0 LR15 spatial_loop ;;
+    HALT ;;
+{% endif %}
