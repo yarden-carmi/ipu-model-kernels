@@ -23,6 +23,7 @@ lastrows = "(in0_d1 - 1) % 128 + 1"
 groups = "ceil(in0_d1 / 128)"
 full = "ds(128)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
+packedtail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks", 128]
@@ -32,7 +33,7 @@ shape = ["n * wstep", 128]
 shape = ["n * 2", 128]
 when = "bias"
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
