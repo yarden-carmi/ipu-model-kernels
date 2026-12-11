@@ -135,7 +135,7 @@ channels_{{ tag }}:
     SET LR7 LR2 ;;
     {{ step('LR7', slot * stride - padding) }}
     ADD LR8 LR14 LR7 ;;
-    {% if pitch == 2 %}ADD LR8 LR8 LR7 ;;{% endif %}
+    {% for _ in range(pitch - 1) %}ADD LR8 LR8 LR7 ;;{% endfor %}
     {% for ky in range(kh) %}
     BLT.S LR7 CR0 skip_{{ tag }}_{{ ky }} ;;
     BGE.S LR7 {{ cr.width }} skip_{{ tag }}_{{ ky }} ;;
