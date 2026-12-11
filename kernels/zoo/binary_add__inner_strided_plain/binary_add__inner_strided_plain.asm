@@ -1,37 +1,62 @@
-{% set widths = in0_d3 // 4 %}
-{% set chunks = (in0_d1 + 127) // 128 %}
-{% macro scatter() %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7
-{%- endmacro %}
-{% macro pixel(w, chunk, count) %}
-    {% set end_pixel = chunk == chunks - 1 %}
-    {% set end_height = end_pixel and w == widths - 1 %}
-    {% if count > 1 %}
-    {{ scatter() }} ; ADD LR6 LR6 {{ cr.height }} ; LD.MULT R0 LR6 {{ cr.in0 }}{% if count > 32 %} ; SET LR7 CR0{% endif %} ;;
-    {% if count <= 32 %}
-    {% for i in range(count - 2) %}
-    {{ scatter() }} ; ADDBI LRD4 1 ; ADD LR6 LR6 {{ cr.height }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-    {% endfor %}
-    {% else %}
-gather_{{w}}_{{chunk}}:
-    {{ scatter() }} ; ADDBI LRD4 1 ; ADD LR6 LR6 {{ cr.height }} ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR7 1 ; BLT.S LR7 {{ cr.channels_minus_one if chunk == 0 else cr.channels_tail_minus_one }} gather_{{w}}_{{chunk}} ;;
-    {% endif %}
-    {% endif %}
-    {{ scatter() }} ; {% if count > 1 %}ADDBI LRD4 1 ;{% endif %} INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in1 }} ; {% if end_height %}INC LR8 1{% elif end_pixel %}SET LR6 LR8{% else %}ADD LR6 LR6 {{ cr.height }}{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_last if count < 128 else cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR5 CR0
-    {%- if end_pixel and not end_height %} ; ADDBI LRD2 4{% endif %}
-    {%- if end_height %} ; ADDBI LRD2 {{ -4 * (widths - 1) }} ; SET LR6 LR8{% endif %}
-    ; LD.MULT R0 LR6 {{ cr.in0 }}
-    {%- if end_height %} ; BLT.S LR8 {{ cr.height }} height_loop{% endif %} ;;
+{# Read in0's view directly: flat source index is i0 + D0*i1 + D0*D1*i2.
+   LR4 holds the source item's first padded row, and LR5 its column. #}
+{% set blocks = (in0_d2 + 127) // 128 %}
+{% macro add_row(label, count, mask) %}
+    SET LR11 CR0 ; SET LR12 CR0 ;;
+    INC LR12 {{ count - 1 }} ; DEC LR11 1 ;;
+{{ label }}_element:
+{% if in0_d2 <= 128 %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR10 LR5 ;;
+{% else %}
+{% if in0_d2 <= 256 %}
+    SET LR9 LR4 ; SET LR10 LR5 ; BLT.S LR5 LR14 {{ label }}_load ;;
+    DEC LR10 128 ; INC LR9 1 ;;
+{% else %}
+    SET LR9 LR4 ; SET LR10 LR5 ;;
+{{ label }}_split:
+    BLT.S LR10 LR14 {{ label }}_load ;;
+    DEC LR10 128 ; INC LR9 1 ; B {{ label }}_split ;;
+{% endif %}
+{{ label }}_load:
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+{% endif %}
+    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.masks }}.L ; ADD LR4 LR4 {{ cr.step_rows }} ; ADD LR5 LR5 {{ cr.step_lane }} ; INC LR11 1 ; LD.MULT R0 LR2 {{ cr.in1 }} ;;
+    MULT.EE LR13 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR11 {{ cr.masks }}.L ; ADD LR2 LR2 {{ cr.in1blocks }} {% if (out0_d0 * out0_d1) % in0_d2 %}; BLT.S LR5 {{ cr.in0_d2 }} {{ label }}_next{% endif %} ;;
+{% if (out0_d0 * out0_d1) % in0_d2 %}
+    SUB LR5 LR5 {{ cr.in0_d2 }} ; INC LR4 {{ blocks }} ;;
+{{ label }}_next:
+{% endif %}
+    BLT.S LR11 LR12 {{ label }}_element ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
 {% endmacro %}
-    DEC LR1 1 ; SET LR9 CR0 ; SET LR5 CR0 ;;
+    INC LR14 128 ;;
 batch:
-    SET LR8 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
-height_loop:
-{% for w in range(widths) %}
-{% for chunk in range(chunks) %}
-    {{ pixel(w, chunk, [128, in0_d1 - 128*chunk] | min) }}
-{% endfor %}
-{% endfor %}
-    INC LR9 1 ; ADDBI LRD2 1 ; BLT.S LR9 {{ cr.batch_minus_one }} batch ;;
+    SET LR6 LR7 ; SET LR8 CR0 ;;
+item:
+    SET LR2 LR15 ; SET LR13 LR8 ;;
+in1_split:
+    BLT.S LR13 LR14 in1_ready ;;
+    DEC LR13 128 ; INC LR2 1 ; B in1_split ;;
+in1_ready:
+    SET LR4 CR0 ; SET LR5 LR6 ; SET LR3 CR0 ;;
+base_split:
+    BLT.S LR5 {{ cr.in0_d2 }} base_ready ;;
+    SUB LR5 LR5 {{ cr.in0_d2 }} ; INC LR4 {{ blocks }} ; B base_split ;;
+base_ready:
+{% if out0_d2 > 128 %}
+    INC LR3 {{ (out0_d2 + 127) // 128 - 1 }} ;;
+block:
+    {{ add_row('full', 128, 'CR15.L') }}
+    DEC LR3 1 ;;
+    BNE LR3 CR0 block ;;
+{% endif %}
+    {{ add_row('tail', (out0_d2 - 1) % 128 + 1, cr.masks ~ '.H') }}
+    ADD LR6 LR6 {{ cr.out0_d0 }} ; INC LR8 1 ;;
+    BLT.S LR8 {{ cr.out0_d1 }} item ;;
+    SET LR3 CR0 ;;
+batch_step:
+    ADD LR15 LR15 {{ cr.in1blocks }} ; INC LR3 1 ; BLT.S LR3 {{ cr.in0_d2 }} batch_step ;;
+    INC LR7 1 ;;
+    BLT.S LR7 {{ cr.out0_d0 }} batch ;;
     HALT ;;
