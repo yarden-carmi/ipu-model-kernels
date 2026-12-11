@@ -11,7 +11,7 @@
 {% endfor %}
 {% set phase_width = phase.width %}
 {% set phases = pitch // phase_width %}
-{% set fast = phases <= 32 and (m // pitch + 1) * chunks <= 254 %}
+{% set fast = phases <= 32 and (m // pitch + 1) * chunks * in0_d0 <= 254 %}
 {% set single = m == 1024 and k == 144 and n == 96 %}
 {% set leading = in1_d1 % 128 %}
 {% set packed = n <= 128 and leading + n > 128 %}
@@ -26,11 +26,22 @@
     SET LR13 LR5 ; SET LR14 LR6 ;;
 {% if in0_d2 > 128 %}
     {% for i in range(1, (in0_d2 + 127)//128) %}
-    BLT.S LR14 {{ cr.pitch }}.L input_loaded_{{caller_id}} ;;
+    BLT.S LR14 {{ cr.full }}.H input_loaded_{{caller_id}} ;;
     DEC LR14 128 ; INC LR13 1 ;;
     {% endfor %}
 {% endif %}
 input_loaded_{{caller_id}}:
+    {# Translate logical [d0,d1,chunk] row to physical [d1,d0,chunk]. #}
+    SET LR0 CR0 ;;
+map_outer_{{caller_id}}:
+    BLT.S LR13 {{ cr.pitch }}.H map_rows_{{caller_id}} ;;
+    SUB LR13 LR13 {{ cr.pitch }}.H ; INC LR0 {{ chunks }} ; B map_outer_{{caller_id}} ;;
+map_rows_{{caller_id}}:
+    BLT.S LR13 {{ cr.pitch }}.L map_done_{{caller_id}} ;;
+    SUB LR13 LR13 {{ cr.pitch }}.L ;
+    {% for i in range(0, in0_d0 * chunks, 255) %}INC LR0 {{ [255, in0_d0 * chunks - i] | min }} {% if not loop.last %};;{% endif %}{% endfor %}; B map_rows_{{caller_id}} ;;
+map_done_{{caller_id}}:
+    ADD LR13 LR13 LR0 ; SET LR0 CR0 ;;
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR10 CR0 ;;
@@ -70,7 +81,7 @@ tile:
 {% for p in [phases - 1] + (range(phases - 1) | list) %}
     {% set x = p * phase_width %}
     {% set y = (x + step) % pitch %}
-    {% set row_delta = ((m // pitch) + (x + step) // pitch) * chunks + y // 128 - x // 128 %}
+    {% set row_delta = ((m // pitch) + (x + step) // pitch) * chunks * in0_d0 + y // 128 - x // 128 %}
     {% set lane_delta = y % 128 - x % 128 %}
 fast_phase_{{ p }}{% if parity %}_odd{% endif %}:
 {% if not single or not parity %}
@@ -79,6 +90,18 @@ fast_phase_{{ p }}{% if parity %}_odd{% endif %}:
 {% else %}
     {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR1 1 {% if row_delta %}; INC LR5 {{ row_delta }} {% endif %};;
 {% endif %}
+    {% if row_delta and in0_d0 > 1 %}
+    {% if in0_d0 * in0_d1 * chunks == 128 %}
+    BLT.S LR5 {{ cr.full }}.H fast_nowrap_{{p}}_{{parity}} ;;
+    {% for i in range(0, (in0_d0 * in0_d1 - 1) * chunks, 255) %}DEC LR5 {{ [255, (in0_d0 * in0_d1 - 1) * chunks - i] | min }} ;;{% endfor %}
+    {% else %}
+    SET LR13 CR0 ;; {{ bump('LR13', in0_d0 * in0_d1 * chunks) }}
+    BLT.S LR5 LR13 fast_nowrap_{{p}}_{{parity}} ;;
+    SET LR13 CR0 ;; {{ bump('LR13', (in0_d0 * in0_d1 - 1) * chunks) }}
+    SUB LR5 LR5 LR13 ;;
+    {% endif %}
+fast_nowrap_{{p}}_{{parity}}:
+    {% endif %}
     {% if row_delta %}LD.MULT R0 LR5 {{ cr.in0 }} ; {% endif %}{% if lane_delta %}{{ 'INC' if lane_delta > 0 else 'DEC' }} LR14 {{ lane_delta | abs }} ; {% endif %}BNE LR1 CR1 fast_phase_{{ y // phase_width }}{% if single and not parity %}_odd{% endif %} ;;
     B fast_last ;;
 {% endfor %}
