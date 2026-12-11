@@ -1,0 +1,77 @@
+[kernel]
+op = "layout_w"
+formats = ["e1"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 64
+default = 64
+[params.hin]
+type = "int"
+min = 1
+max = 256
+default = 74
+[params.wout]
+type = "int"
+min = 1
+max = 392
+default = 196
+[params.in0_d0]
+type = "int"
+min = 1
+max = 3713024
+default = 928256
+[params.out0_d0]
+type = "int"
+min = 1
+max = 25088
+default = 12544
+[params.out0_d1]
+type = "int"
+min = 1
+max = 256
+default = 74
+
+[inputs.in0]
+shape = ["ceil(in0_d0 / 128)", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
+
+[derived]
+stride_rows = "wout // 128"
+stride_lanes = "wout % 128"
+channel_skip = "(hin - 1) * wout + 1"
+skip_rows = "channel_skip // 128"
+skip_lanes = "channel_skip % 128"
+first_last = "min(out0_d1, 128) - 1"
+second_last = "max(0, out0_d1 - 129)"
+first_ds = "ds(min(out0_d1, 128))"
+second_ds = "ds(max(1, out0_d1 - 128))"
+scalar = "ds(1)"
+has_second = "min(1, max(0, out0_d1 - 128))"
+width_last = "wout - 1"
+channels_last = "channels - 1"
+lanes = "128"
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+stride_rows = "CR6"
+stride_lanes = "CR7"
+skip_rows = "CR8"
+skip_lanes = "CR9"
+first_ds = "CR10"
+second_ds = "CR11"
+scalar = "CR12"
+has_second = "CR13"
+width_last = "CR14"
+lanes = "CR15"
+first_last = "LR9"
+second_last = "LR10"
+channels_last = "LR11"
+
+[cases.default]
