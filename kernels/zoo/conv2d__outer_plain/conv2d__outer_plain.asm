@@ -16,16 +16,17 @@
 {% macro sweep(y, x) %}
  {% set lo = [0, padding - x] | max %}
  {% set hi = [out0_d3, in0_d3 + padding - x] | min %}
+ {% set single = cin == 64 and bias and (y + x) % 2 == 0 and y != 1 %}
  {% if hi > lo %}
  SET LR9 LR11 ; SET LR6 CR0 ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
  SET LR8 CR0 ; LD.MULT R1 LR10 {{ cr.weights }} ; INC LR10 1 ;;
  {{ step('LR9', lo + x - 1) }}
  {{ step('LR6', lo - 1) }}
- {% if hi - lo > 1 %}{{ step('LR8', hi - 3 if (y * 3 + x) % 2 == 0 else hi - 2) }}{% endif %}
+  {% if hi - lo > 1 %}{{ step('LR8', hi - (3 if single else 2)) }}{% endif %}
  LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; INC LR9 1 ;;
  {% if hi - lo > 1 %}
  sweep_{{ y }}_{{ x }}:
- {% if (y * 3 + x) % 2 == 0 %}
+ {% if single %}
  MULT.RC.VV LR12 R0 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; INC LR6 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; INC LR9 1 ; BLT.S LR6 LR8 sweep_{{ y }}_{{ x }} ;;
  {% else %}
  MULT.RC.VV LR12 R0 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; INC LR6 1 ;;
@@ -33,7 +34,7 @@
  {% endif %}
  {% endif %}
  MULT.RC.VV LR12 R0 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ; INC LR6 1 ;;
- {% if (y * 3 + x) % 2 != 0 %}MULT.RC.VV LR12 R1 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ;;{% endif %}
+ {% if not single %}MULT.RC.VV LR12 R1 0 LR12 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ full }} ;;{% endif %}
  {% else %}
  INC LR10 2 ;;
  {% endif %}
