@@ -58,5 +58,8 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
     operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
+    operand = torch.nn.functional.pad(operand, (0, (-w) % 64))
+    operand = operand.reshape(n, c, h, -1, 64).permute(1, 2, 3, 4, 0)
+    operand = operand.reshape(c, h, -1, 64 * n)
+    operand = torch.nn.functional.pad(operand, (0, (-64 * n) % 128))
     return {"operand": operand.contiguous().reshape(-1, 128)}
