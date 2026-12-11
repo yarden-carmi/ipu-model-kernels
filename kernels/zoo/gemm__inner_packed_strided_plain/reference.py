@@ -49,39 +49,44 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 384], [98304, 384, 1], 0), module.op0_weight, module.op0_bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params['s0_k']), int(params['s0_n'])
-    weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    def split(x, bits):
-        step = torch.exp2(torch.floor(torch.log2(x.abs().amax(dim=1, keepdim=True).clamp_min(1e-38))) - bits)
-        hi = torch.round(x / step) * step
-        return hi, x - hi
-
-    w = rows.reshape(-1, 128)
-    def parts(x):
-        hi, rem = split(x, 4)
-        mid, lo = split(rem, 4)
-        return torch.stack((hi, mid, lo), dim=1).reshape(-1, 128)
-
-    gamma, beta = (torch.nn.functional.pad(t.detach().reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
-                   for t in (module.op2_weight, module.op2_bias))
-    inv = parts(weight.new_full((1, 128), 1 / n))
-    eps = weight.new_full((1, 128), params['s2_eps'])
-    return {'w': torch.nn.functional.pad(w, (0, 0, 0, 1)),
-            'affine': torch.cat((inv, eps, parts(gamma), parts(beta), weight.new_full((1, 128), 0.5)))}
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op0_weight"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
+    else:
+        raw = module.weight.detach()
+        # The full lane-tile merge is recorded as addmm (K by N); the
+        # inherited partial-tile records supply linear's N-by-K constants.
+        if params.get("weight_kn", params["in0_d2"] % 128 == 0):
+            weight = raw.reshape(k, n).T.double()
+        else:
+            weight = raw.reshape(n, k).double()
+        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    if int(params['in0_d3']) == 64 and int(params['in0_d2']) % 2 == 0 and k % 128 == 0 and int(params['m']) % 128 == 0:
+        rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), weight.reshape(n, k // 128, 128)), dim=1)
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        residual = rows - high
+        rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+        low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
+        return {"w": torch.stack((high, low), dim=-2).reshape(-1, 128).float()}
+    rows = torch.cat((bias[:, None], weight), dim=1).T
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    residual = rows - high
+    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
+    planes = [high, low]
+    packed = torch.stack(planes, dim=-2)
+    return {"w": packed.reshape(-1, 128).float()}
