@@ -28,9 +28,9 @@ wrap:
 row_done:
     INC LR4 1 ; INC LR2 1 ; BEQ LR4 {{ cr.last_lane }} store_full ;;
     BLT.S LR2 {{ cr.rows }} row ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     HALT ;;
 store_full:
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR4 CR0 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR4 CR0 ;;
     INC LR5 1 ; BLT.S LR2 {{ cr.rows }} row ;;
     HALT ;;
