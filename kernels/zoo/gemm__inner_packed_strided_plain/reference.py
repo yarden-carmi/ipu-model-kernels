@@ -62,17 +62,18 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Split coefficients into leading and residual rows per output tile."""
     n, k = params['s0_n'], params['s0_k']
-    w = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
+    weight = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
 
-    def split(rows, bits, count):
+    def split(residual, bits, count):
         parts = []
         for _ in range(count):
-            exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-            step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - bits)
-            part = (rows / step).round() * step
+            exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
+            step = torch.ldexp(torch.ones_like(residual[..., :1]), exponent - bits)
+            part = torch.round(residual / step) * step
             parts.append(part)
-            rows = rows - part
+            residual = residual - part
         return torch.stack(parts, dim=-2)
 
     bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
@@ -81,5 +82,5 @@ def fold(module, **params):
     inv_n = torch.full((1, 128), 1 / params['s2_channels'])
     scalars = torch.cat((split(inv_n, 6, 3).reshape(3, 128),
                          torch.tensor([params['s2_eps'], 1., .5])[:, None].expand(-1, 128)))
-    return {'weights': torch.nn.functional.pad(split(w, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
+    return {'weights': torch.nn.functional.pad(split(weight, 5, 2).reshape(-1, 128), (0, 0, 0, 1)),
             'affine': affine.reshape(-1, 128), 'scalars': scalars}

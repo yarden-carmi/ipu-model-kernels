@@ -13,8 +13,9 @@ max = 4096
 default = 12
 [params.in0_d2]
 type = "int"
-min = 1
+min = 4
 max = 4096
+multiple_of = 4
 default = 256
 [params.in0_d3]
 type = "int"
