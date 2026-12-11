@@ -20,6 +20,82 @@
 {% set tap_rows = 3 if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
+{% set even_tile = stride == 2 and in0_d3 == 258 - 2 * padding and ow == 128 and padding <= 1 and kw == 3 %}
+{% if even_tile %}{% set sweep_samples = 8 %}{% endif %}
+
+{# Each source window covers 64 output pixels on its even lanes. Keep
+   the two halves in the output format before joining them with STRIDE. #}
+{% macro even_half(half) %}
+    {% if not padding or (kh == 3 and out0_d2 * 2 <= in0_d2) %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; SET LR9 LR5 ; SET LR8 LR3 ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    ADD LR9 LR9 LR5 ; SET LR14 CR0 ; SET LR7 CR0 ;;
+    SET LR6 CR0 {% if half and not padding %}; INC LR9 1{% endif %} ; INC LR14 128 ;;
+    {% if not padding %}ADD LR9 LR9 LR5 ;{% else %}DEC LR9 2 ;{% endif %} INC LR7 128 ; INC LR6 192 ;;
+    INC LR7 128 ; INC LR6 192 ; ADD LR15 LR3 {{cr.groupstep}} ;;
+even_pipeline_{{half}}:
+    ADD LR10 LR8 LR9 ; SET LR12 CR0 ; SET LR11 CR0 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% if padding %}
+    {{'INC LR12 127' if half else 'DEC LR12 1'}} ; BLT.S LR9 CR0 even_top_{{half}} ;;
+    {% endif %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ;;
+    {% if not padding or half %}INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ;;{% endif %}
+    {# Prefetch both chunks of the next stencil row into the idle bank. #}
+    {% for y in range(kh) %}
+    {% if padding and y == 1 %}even_middle_{{half}}:{% endif %}
+    {% for x in range(3) %}
+    MULT.RC.VE LR12 LR11 {{2 if padding and not half and x == 0 else 1}} LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if x or y > 0 %}; INC LR11 1 ; INC LR12 {{1 if x else 254}}{% endif %}
+    {% if y + 1 < kh and x < (1 if padding and not half else 2) %}; LD.MULT.CYCLIC LR10 {{cr.in0}} {{(['LR7','LR6'] if y % 2 == 0 else ['LR0','LR14'])[x]}} ; INC LR10 {{2 if x == 0 and (not padding or not half) else 1}}{% endif %}
+    {% if y + 1 == kh and x == 0 %}; INC LR13 1{% endif %}
+    {% if y + 1 == kh and x == 1 %}; ADD LR8 LR8 {{cr.plane}}{% endif %}
+    {% if y + 1 == kh and x == 2 %}; BLT.S LR8 LR15 even_pipeline_{{half}}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    {% if padding %}B even_finish_{{half}} ;;
+even_top_{{half}}:
+    INC LR10 2 ; INC LR12 2 ; INC LR11 2 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
+    {% if half %}INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR6 ;;{% endif %}
+    B even_middle_{{half}} ;;
+even_finish_{{half}}:
+    {% endif %}
+    SET LR11 LR13 ;;
+    {% else %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; SET LR8 LR3 ; SET LR9 LR5 ;;
+    SET LR14 CR0 ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    INC LR14 128 ; ADD LR9 LR9 LR5 ;;
+    {% if pitch == 3 %}ADD LR9 LR9 LR5 ;;{% endif %}
+    ADD LR15 LR3 {{cr.groupstep}} ;;
+even_ci_{{half}}:
+    ADD LR10 LR8 LR9 ; SET LR7 LR5 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% if padding %}DEC LR7 1 ; DEC LR10 2 ;;{% elif half %}INC LR10 1 ;;{% endif %}
+    {% for y in range(kh) %}
+    {% if padding and y == 0 %}BLT.S LR7 CR0 even_skip_{{half}}_{{y}} ;;{% endif %}
+    {% if padding and out0_d2 * 2 > in0_d2 and y >= 2 %}BGE.S LR7 {{cr.tail_ds}}.H even_skip_{{half}}_{{y}} ;;{% endif %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; SET LR12 CR0 ; SET LR11 CR0 {% if not padding or half %}; INC LR7 1{% endif %} ;;
+    {% if not padding or half %}INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 {% if padding %}; INC LR12 127{% endif %} ;;
+    {% else %}DEC LR12 1 ; INC LR7 1 ;;{% endif %}
+    {% for x in range(3) %}
+    MULT.RC.VE LR12 LR11 {{2 if padding and not half and x == 0 else 1}} LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if x == 0 %}{% if y %}; INC LR11 {{3*y}}{% endif %}; INC LR10 {{pitch if padding and not half else pitch - 1}}{% else %} ; INC LR12 1 ; INC LR11 1{% endif %} ;;
+    {% endfor %}
+    {% if padding and (y == 0 or (out0_d2 * 2 > in0_d2 and y >= 2)) %}
+    B even_next_{{half}}_{{y}} ;;
+even_skip_{{half}}_{{y}}:
+    INC LR10 2 ; INC LR7 1 ;;
+even_next_{{half}}_{{y}}:
+    {% endif %}
+    {% endfor %}
+    ADD LR8 LR8 {{cr.plane}} ; INC LR13 1 ;;
+    BLT.S LR8 LR15 even_ci_{{half}} ;;
+    SET LR11 LR13 ;;
+    {% endif %}
+{% endmacro %}
 {% macro load_chunk(tag, delta, slot) %}
     {% if ow <= 128 %}
     SET LR12 CR0 ; SET LR13 CR0 ;;
@@ -371,7 +447,8 @@ pair_taps:
 {% endmacro %}
 
 {% macro packed(tag,n,count,half,partial=false) %}
-    SET LR13 LR2 ; {% if stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    SET LR13 LR2 ; {% if stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ;;
+    LD.MULT R0 LR13 {{cr.weights}} ;;
     {% for d in range(3) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
@@ -406,6 +483,7 @@ stored_{{tag}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
      SET LR3 CR0 ; SET LR15 CR0 ; INC LR2 {{10 if correct_curve else 5}} ;;
+    {% if even_tile %}LD.MASK LR2 {{cr.weights}} ;; INC LR2 1 ;;{% endif %}
     DEC LR1 1 ;;
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
@@ -419,7 +497,17 @@ group:
     DEC LR8 1 ; DEC LR14 1 ;;
     {% endif %}
 row:
-    {% if fast %}
+    {% if even_tile %}
+    {{even_half(0)}}
+    {{activate()}}
+    SET LR10 CR0 ;; INC LR10 8 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR10 ;;
+    {{even_half(1)}}
+    {{activate()}}
+    SET LR14 CR0 ;; INC LR14 9 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR14 ;;
+    DEC LR14 1 ; LD.MULT.CYCLIC LR14 {{cr.samples}} LR0 ; SET LR10 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR10 ; INC LR14 1 ; LD.MULT.CYCLIC LR14 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR10 ; INC LR10 2 ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR5 2 ;;
+    {% elif fast %}
      SET LR7 CR0 ;; INC LR7 {{sweep_samples - 1}} ;;
 spatial_row:
     {{packed('spatial',ow,1,ds)}}

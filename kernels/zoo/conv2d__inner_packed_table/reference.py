@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 64)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 128, 128])}
+    return {"out0": _out(op2, [1, 16, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -148,17 +148,18 @@ def fold(module, **params):
     packed = width <= 64
     vector = not packed and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
     wide = stride == 2 and 64 < ow <= 128 and (width + 127) // 128 == 2 and kw <= 4 and kw - pad <= 4
-    phases = 1 if packed else kw if fast else (128 // ow) * kw if vector else 16
+    even_tile = stride == 2 and width == 258 - 2 * pad and ow == 128 and pad <= 1 and kw == 3
+    phases = 1 if packed else kw if fast or even_tile else (128 // ow) * kw if vector else 16
     rows = np.zeros((cout, 1 + ni * kh * phases, 128))
     rows[:, 0] = bias.numpy()[:, None]
     taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
     if packed:
         taps[:, :, :, 0, :16 * kw:16] = w.numpy()
-    elif fast:
+    elif fast or even_tile:
         # Discard odd columns before quantization so their values cannot
         # set the scale of the temporary SiLU row.
         taps[..., ::2] = w.numpy()[..., None]
-        for x in range(kw):
+        for x in range(kw) if fast else ():
             dx = x - pad
             taps[:, :, :, x, :max(0, -dx)] = 0
             taps[:, :, :, x, max(0, width - dx):] = 0
@@ -180,7 +181,11 @@ def fold(module, **params):
     mid = digit(rows - high)
     low = digit(rows - high - mid)
     values = np.stack((high, mid, low), axis=2)
-    if wide or (vector and ow == 128 and cin == groups == cout):
+    if even_tile:
+        scalar_rows = np.zeros((cout, ni, 128))
+        scalar_rows[..., :kh * kw] = w.numpy().reshape(cout, ni, -1)
+        values = np.concatenate((values[:, :1].reshape(cout, 3, 128), scalar_rows.reshape(cout, -1, 128)), axis=1)
+    elif wide or (vector and ow == 128 and cin == groups == cout):
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)
@@ -193,7 +198,7 @@ def fold(module, **params):
                   and params['in0_d2'] % (128 // width) == 0)
     if dense_pair and params.get('act_out0') == 'silu':
         clamp = -7.875
-    sweep_samples = 8 if fast or (vector and cin == groups == cout and ow == 128) else 32
+    sweep_samples = 8 if even_tile or fast or (vector and cin == groups == cout and ow == 128) else 32
     if packed_dw and stride == 2:
         sweep_samples = 2048 if width <= 32 else 256
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else
@@ -202,4 +207,10 @@ def fold(module, **params):
     if packed_dw and stride == 2:
         curve = np.array([-1, -1 / 32, -1 / 16, 3 / 64, 3 / 32])
         controls = np.concatenate((controls, np.broadcast_to(curve[:, None], (5, 128))))
+    if even_tile:
+        mask = np.full((1, 128), -63 / 64)
+        mask[:, 16:48] = 21 / 64
+        mask[:, 32] = 20 / 64
+        mask[:, -1] = -1
+        controls = np.concatenate((controls, mask))
     return {'weights': np.concatenate([controls, values])}
