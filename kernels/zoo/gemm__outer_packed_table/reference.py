@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 384], [702336, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 1829, 1536], [2809344, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 1829, 1536])}
 # ---- end of the frozen reference ----
 
 
@@ -72,7 +72,7 @@ def fold(module, **params):
         values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
     else:
         # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
-        values = [-7.875, -0.060546875, 0.00390625, 0.03125, 0, 0, -2**-16, 2**-16, 0.5] if params['act_out0'] == 'gelu' else [-7.875, -0.05859375, 0.0078125, 0.0625, 0, 0, -2**-16, 2**-16, 0.5]
+        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
     values += [2.875, 2 * 1.4426950408889634 - 2.875]
     guard = w.new_tensor(values)[:, None].expand(-1, 128)
     return {"w": w, "b": torch.cat((b, guard))}
