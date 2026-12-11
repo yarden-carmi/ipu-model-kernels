@@ -123,6 +123,12 @@ def fold(module, **params):
     rows = torch.cat(rows)
     high = digit(rows)
     result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    if cout <= 64 and kh == kw == 3 and params['in0_d2'] <= 128:
+        values = rows[:, :64]
+        lead = digit(values)
+        packed = torch.cat((lead, (values - lead) * 64), dim=1)
+        result = torch.cat((rows.new_full((1, 128), 1 / 64), packed,
+                            rows.new_zeros((len(rows) - 1, 128))))
     if (cin == 3 and kh == kw == 7 and params['stride'] == 2
             and 128 < params['in0_d2'] <= 256 and cout <= 64 and params['out0_d3'] % 2 == 0):
         # The spare 64 lanes carry a scaled residual for the same pixel.
