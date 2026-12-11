@@ -126,10 +126,10 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 513, 1], [513, 1, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
-    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
+    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [1])
     op4 = _pick(r0, 0)  # step 2
     return {"out0": _out(op4, [1, 513])}
 # ---- end of the frozen reference ----
@@ -138,24 +138,18 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     rows = params['in0_d1']
     width = params['in0_d2']
-    chunks = (params['s2_width'] + 127) // 128
-    reduction_chunks = (rows + 127) // 128
-    segments = 96
-    coeff = torch.zeros(1 + chunks + reduction_chunks + 4 + 3*segments, 128, dtype=module.op2_const0.dtype)
-    coeff[0, rows % 128] = 1
-    coeff[1:1 + chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
-    start = 1 + chunks + reduction_chunks
-    coeff[1 + chunks:start].view(-1)[:rows] = module.bin_score.flatten()
+    chunks = (params['out0_d1'] + 127) // 128
+    blocks = (rows + 127) // 128
+    coeff = torch.zeros(chunks + blocks + 74, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[chunks:chunks + blocks].view(-1)[:rows] = module.bin_score.flatten()
+    start = chunks + blocks
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    for i in range(segments):
-        octave, quarter = divmod(i, 4)
-        a = (4 + quarter) * 2.0 ** (octave - 10)
-        b = (5 + quarter) * 2.0 ** (octave - 10)
+    for i in range(24):
+        a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)
         coeff[start + 3 + 3*i] = math.log(b / a) / (b - a)
-    coeff[-3] = -10
-    coeff[-2] = 3
-    coeff[-1] = 3 - 8 * math.log(2)
+    coeff[-1, :rows - (blocks - 1)*128] = 1
     return {'coeff': coeff}
