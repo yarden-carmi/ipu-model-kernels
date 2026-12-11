@@ -1,29 +1,43 @@
-{# Gather two adjacent pixels from every channel into the packed output. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
-    SET LR15 CR0 ; DEC LR1 1 ;;
+{# Gather a column within one channel plane, then write its height chunk. #}
+{% macro gather() %}
+    MULT.RC.VE LR0 {% if in0_d3 == 128 %}{{ cr.eighth }}{% else %}CR1{% endif %} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR15 CR0 ; DEC LR1 1 ;;
 batch:
-    SET LR13 LR15 ; SET LR12 CR0 ;;
-height:
-    SET LR10 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR14 CR0 ;;
+    SET LR8 CR0 ; SET LR9 LR3 ;;
 width:
-    SET LR3 LR13 ; SET LR9 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ;;
+    SET LR10 CR0 ; SET LR11 LR9 ;;
 channel:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
-    MULT.RC.VE LR0 {% if in0_d3 == 128 %}{{ cr.fp_base }}{% elif in0_d3 == 32 or in0_d3 == 1500 %}CR1{% elif in0_d3 == 160 %}{{ cr.nx_six }}{% else %}{{ cr.nx_other }}{% endif %} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-    ADDBI LRD4 1 ; ADDBI LRD6 {{ in0_d1 }} ;;
-    MULT.RC.VE LR0 {% if in0_d3 == 128 %}{{ cr.fp_base }}{% elif in0_d3 == 32 or in0_d3 == 1500 %}CR1{% elif in0_d3 == 160 %}{{ cr.nx_six }}{% else %}{{ cr.nx_other }}{% endif %} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-    ADDBI LRD4 -1 ; ADDBI LRD6 {{ 1 - in0_d1 }} ; ADD LR3 LR3 LR8 ; BLT.S LR9 {{ cr.full_lanes }}.L channel ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADDBI LRD4 2 ; INC LR10 1 ;;
-    {% if in0_d3 > 128 %}
-    INC.MODP2 LR14 CR1 6 ;;
-    BNE LR14 CR0 width_continue ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; INC LR13 1 ;;
-width_continue:
-    {% endif %}
-    BLT.S LR10 {{ cr.last }}.L width ;;
-    {% if in0_d3 % 128 or in0_d3 <= 128 %} INC LR13 1 ;; {% endif %}
-    INC LR12 1 ; BLT.S LR12 {{ cr.full_lanes }}.H height ;;
-    ADD LR15 LR15 LR11 ; INC LR2 1 ; BLT.S LR2 {{ cr.last }}.H batch ;;
+    SET LR12 CR0 ; SET LR13 LR11 ;;
+height_chunk:
+    SET LR7 CR0 ; INC LR12 1 ; SET LR14 CR0 ;;
+    INC LR14 128 ; BNE LR12 {{ cr.height_chunks }} load ;;
+    SET LR14 {{ cr.height_tail }} ;;
+load:
+    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ; DEC LR14 1 ;;
+    BEQ LR14 CR0 last_row ;;
+    {{ gather() }} ; ADD LR13 LR13 {{ cr.chunks }} ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ; DEC LR14 1 ; BEQ LR14 CR1 advance_last ;;
+gather_rows:
+    {{ gather() }} ; ADDBI LRD6 1 ; ADD LR13 LR13 {{ cr.chunks }} ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ; DEC LR14 1 ; BNE LR14 CR1 gather_rows ;;
+advance_last:
+    ADDBI LRD6 1 ;;
+last_row:
+    {{ gather() }} ; ADD LR13 LR13 {{ cr.chunks }} ; BEQ LR12 {{ cr.height_chunks }} tail_store ;;
+    {{ store(cr.ds_pair ~ '.H') }} ; B height_chunk ;;
+tail_store:
+    {{ store(cr.ds_pair ~ '.L') }} ; ADD LR11 LR11 {{ cr.plane_stride }} ; INC LR10 1 ;;
+    BLT.S LR10 {{ cr.in0_d1 }} channel ;;
+    INC LR8 1 ; INC.MODP2 LR15 CR1 7 ; ADDBI LRD4 1 ;;
+    BEQ LR8 {{ cr.in0_d3 }} next_batch ;;
+    BNE LR15 CR0 width ;;
+    INC LR9 1 ; SET LR5 CR0 ; B width ;;
+next_batch:
+    ADD LR3 LR3 {{ cr.batch_stride }} ; SET LR5 CR0 ; SET LR15 CR0 ;;
+    INC LR2 1 ;;
+    BLT.S LR2 {{ cr.in0_d0 }} batch ;;
     HALT ;;
