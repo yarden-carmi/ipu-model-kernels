@@ -35,6 +35,15 @@ ci_{{ b }}:
     INC LR8 128 ;;
     LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR8 ;;
     {% endif %}
+    {% if cin == 1 and groups == 1 and kh == 3 and kw == 3 and stride == 1 and padding == 0 and pitch == 1 and chunks == 1 %}
+    SET LR7 CR0 ; SET LR9 CR0 ; SET LR8 CR0 ;;
+    INC LR8 128 {% if x %}; INC LR7 {{ x }}{% endif %} ;;
+    {% for y in range(3) %}
+    MULT.RC.VE LR8 LR7 0 LR9 {{ ds }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR8 LR7 0 LR9 {{ ds }} {{ q }} ; ACC.ADD ; INC LR7 128 ;;
+    {% if not loop.last %}INC LR8 1 ; DEC LR7 125 ;;{% endif %}
+    {% endfor %}
+    {% else %}
     {% for y in range(kh) %}
     {% set shift = y - padding %}
     SET LR8 CR0 ; SET LR9 CR0 ; SET LR7 CR0 ;;
@@ -43,6 +52,7 @@ ci_{{ b }}:
     MULT.RC.VE LR8 LR7 0 LR9 {{ ds }} {{ q }} ; ACC.ADD ;;
     MULT.RC.VE LR8 LR7 0 LR9 {{ ds }} {{ q }} ; ACC.ADD ; INC LR7 128 ;;
     {% endfor %}
+    {% endif %}
 skip_{{ b }}_{{ x }}:
     {% endfor %}
     ADD LR4 LR4 {{ cr.plane }} ; INC LR11 1 ; BLT.S LR11 {{ cr.channels }} ci_{{ b }} ;;
