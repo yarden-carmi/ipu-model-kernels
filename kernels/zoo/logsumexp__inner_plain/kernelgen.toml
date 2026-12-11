@@ -1,4 +1,4 @@
-chain = ["axis1_guarded_lse"]
+chain = ["guarded_lastaxis_lse"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
