@@ -28,7 +28,7 @@ iy = "ceil(in0_d2 / ip)"
 plane = "pitch * iy"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "max(1, 128 // out0_d3)"
+op = "min(2, max(1, 128 // out0_d3))"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
 vector = "1 - min(1, ip - 1 + stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
@@ -36,13 +36,14 @@ wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 4, kw -
 packed = "min(1, ip - 1)"
 fast = "1 - min(1, 2 - stride + max(out0_d3 - 64, 64 - out0_d3) + max(cin - groups, groups - cin) + max(cout - groups, groups - cout) + max(0, 127 - in0_d3, in0_d3 - 130, kw - 3, padding - 1) + out0_d2 % 2)"
 short_vector = "vector * max(0, 1 - max(128 - out0_d3, out0_d3 - 128, cin - groups, groups - cin, cout - groups, groups - cout))"
-tap_rows = "48 * (1 - vector - packed - fast) + kw * (op * vector * (3 - short_vector) + 3 * fast) - 16 * wide + 3 * packed"
+paired_tile = "fast * max(0, 1 - max(3 - kh, kh - 3, 3 - kw, kw - 3, in0_d2 - (2 * out0_d2 + 1 - padding), (2 * out0_d2 + 1 - padding) - in0_d2, in0_d3 - (130 - 2 * padding), (130 - 2 * padding) - in0_d3))"
+tap_rows = "48 * (1 - vector - packed - fast) + kw * (op * vector * (3 - short_vector) + 3 * fast - paired_tile) - 16 * wide + 3 * packed"
 weight_block = "3 + tap_rows * kh * ci"
 weight_end = "5 + 5 * (stride - 1) * max(0, 1 - max(0, in0_d3 - 64) - max(cin - groups, groups - cin) - max(cout - groups, groups - cout)) + cout * weight_block"
 full_ds = "halves(ds(128), ds(min(128, op * out0_d3)))"
 tail_ds = "halves(ds(min(128, ((out0_d2 - 1) % op + 1) * ((out0_d3 - 1) % 128 + 1))), in0_d2)"
 pair_width = "max(0, 1 - min(max(in0_d3 - 16, 16 - in0_d3), max(in0_d3 - 32, 32 - in0_d3)))"
-dense_pair = "pair_width * max(0, 1 - max(0, op - 2)) * max(0, 1 - (stride - 1) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - max(out0_d3 - in0_d3, in0_d3 - out0_d3) - in0_d2 % ip) * min(1, cin - groups + cout - groups)"
+dense_pair = "pair_width * max(0, 1 - (stride - 1) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - max(out0_d3 - in0_d3, in0_d3 - out0_d3) - in0_d2 % ip) * min(1, cin - groups + cout - groups)"
 widths = "halves(pitch * (1 - packed) + ds(1) * packed * (1 - dense_pair) + ds(128 // (8 - 4 * min(1, max(0, in0_d3 - 16))), 8 - 4 * min(1, max(0, in0_d3 - 16))) * dense_pair, (ox - 1) * stride + (iy - 1) * dense_pair)"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
@@ -57,7 +58,7 @@ range = [0, 0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
 [scratch.samples]
-shape = ["32 + 2 * fast + 8160 * packed", 128]
+shape = ["32 + 2 * fast + 4064 * packed", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
