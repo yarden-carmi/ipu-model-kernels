@@ -6,62 +6,69 @@ formats = ["e2"]
 type = "int"
 min = 1
 max = 4096
-default = 50
+default = 197
 [params.rows]
 type = "int"
 min = 1
-default = 600
+default = 2364
 [params.in0_d0]
 type = "int"
+min = 1
 default = 1
 [params.in0_d1]
 type = "int"
+min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-default = 50
+min = 1
+default = 197
 [params.in0_d3]
 type = "int"
-default = 50
+min = 1
+default = 197
 [params.out0_d0]
 type = "int"
+min = 1
 default = 1
 [params.out0_d1]
 type = "int"
+min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-default = 50
+min = 1
+default = 197
 [params.out0_d3]
 type = "int"
-default = 50
+min = 1
+default = 197
 
 [derived]
-K = "ceil(n / 128)"
-M = "rows * K"
-full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128)"
+K = "ceil(in0_d2 / 128)"
+# Chunk count in the low half, row stride HK = d1 * K in the high half.
+KP = "K + K * 65536"
+# Step from one batch block's first column to the next: (n - 1) * d1 * K rows.
+rg = "(n - 1) * K"
+M = "in0_d0 * in0_d1 * n * K"
+full = "344 * 65536 + ds(128)"
+tail = "ds(in0_d2 - (K - 1) * 128) + 72 * 65536"
 # Unsigned e2 scratch format.
-scratch_qf = "40 + 56 * 65536"
-# Low half: signed e1 dispatch tag. High half: one active lane.
-# Unsigned e1 constant: (185/128) * 2^-1.
-log2e = "98104"
+scratch_qf = "328 * 65536 + 56"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "K", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
-shape = [12, 128]
+shape = [14, 128]
 [scratch.roots]
-shape = ["max(K, 64)", 128]
-[scratch.exps]
-shape = ["max(K, 2)", 128]
+shape = [4, "n", 128]
 
 [abi]
 in0 = "CR2"
@@ -69,14 +76,15 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-K = "CR7"
+KP = "CR7"
 M = "CR8"
-exps = "CR9"
+lut_exp2 = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
-lut_exp2 = "CR12"
+rg = "CR12"
 lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
+n = "LR15"
 
 [cases.default]
