@@ -23,17 +23,16 @@ out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 pitch = "ceil(in0_d3 / 128)"
-plane = "pitch"
-phases = "min(16, out0_d3)"
+plane = "pitch * in0_d2"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "1 + (max(1, 128 // out0_d3) - 1) * min(1, max(0, 8 - out0_d3))"
+op = "max(1, 128 // out0_d3)"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
-vector = "1 - min(1, stride - 1 + max(0, 8 - out0_d3, out0_d3 - 128, kw - padding - 4))"
-wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 4, pitch - 3, 2 - pitch))"
+vector = "1 - min(1, stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
+wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 4, pitch - 2, 2 - pitch))"
 spatial = "wide * (1 - min(1, max(0, kw - 3) + max(0, 2 * out0_d3 - in0_d3)))"
-tap_rows = "(phases * (3 - wide) * (1 - vector) + 3 * kw * op * vector) * (1 - spatial) + 2 * kw * spatial"
+tap_rows = "(48 * (1 - vector) + 3 * kw * op * vector - 16 * wide) * (1 - spatial) + 2 * kw * spatial"
 weight_block = "3 + tap_rows * kh * ci"
 weight_end = "5 + cout * weight_block"
 full_ds = "halves(ds(128), ds(min(128, op * out0_d3)))"
@@ -41,7 +40,7 @@ tail_ds = "halves(ds(min(128, ((out0_d2 - 1) % op + 1) * ((out0_d3 - 1) % 128 + 
 widths = "halves(pitch, (ox - 1) * stride * (1 - spatial) + spatial * ds(min(128, max(1, 2 * (out0_d3 - 64)))))"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d1", "pitch", 128]
+shape = ["in0_d1", "in0_d0", "in0_d2", "pitch", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
