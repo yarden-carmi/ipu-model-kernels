@@ -6,6 +6,8 @@
 {% set stride = out0_d0 * out0_d1 %}
 {% set dw_rows = stride % w * plane_rows %}
 {% set dh_words = (stride // w % h) * b + stride // (h * w) %}
+{% set in1_group = (64 * in1_d0 + 127) // 128 %}
+{% set in1_step = ((in1_d1 + 63) // 64) * in1_group %}
 
 {% macro literal(reg, n) %}
     SET {{ reg }} CR0 ;;
@@ -113,16 +115,30 @@
     {% if b != 1 %}
     {{ literal('LR10', out0_d1) }}
     SUB LR10 LR10 LR14 ;;
-{{ tag }}_in1_lane:
+{{ tag }}_in1_mod64:
+    {{ literal('LR7', 64) }}
+    BLT.S LR10 LR7 {{ tag }}_in1_mul ;;
+    DEC LR10 64 ; B {{ tag }}_in1_mod64 ;;
+{{ tag }}_in1_mul:
+    SET LR4 LR10 ; SET LR10 CR0 ;;
+    {% for bit in range(12) %}
+      {% if (b // (2 ** bit)) % 2 %}
+    SET LR7 LR4 ;;
+        {% for j in range(bit) %} ADD LR7 LR7 LR7 ;; {% endfor %}
+    ADD LR10 LR10 LR7 ;;
+      {% endif %}
+    {% endfor %}
+    ADD LR10 LR10 LR12 ;;
+{{ tag }}_in1_mod128:
     BLT.S LR10 LR2 {{ tag }}_in1_ready ;;
-    DEC LR10 128 ; B {{ tag }}_in1_lane ;;
+    DEC LR10 128 ; B {{ tag }}_in1_mod128 ;;
 {{ tag }}_in1_ready:
     {% endif %}
-    {% if b == 1 and 0 < (in1_d1 + 127) // 128 < 256 and 0 < stride // 128 < 256 and 0 < stride % 128 < 256 %}
-    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ; INC LR3 {{ (in1_d1 + 127) // 128 }} ; INC LR5 {{ stride // 128 }} ; INC LR6 {{ stride % 128 }} ;;
+{% if b == 1 and 0 < in1_step < 256 and 0 < stride // 128 < 256 and 0 < stride % 128 < 256 %}
+    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ; INC LR3 {{ in1_step }} ; INC LR5 {{ stride // 128 }} ; INC LR6 {{ stride % 128 }} ;;
     {% else %}
     MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.one_lane }}.L ;;
-    {{ add_const('LR3', (in1_d1 + 127) // 128) }}
+    {{ add_const('LR3', in1_step) }}
     {% if b == 1 %}
     {{ add_const('LR5', stride // 128) }}
     {{ add_const('LR6', stride % 128) }}
@@ -154,21 +170,34 @@ in0_start:
 in0_start_done:
 {% endif %}
     {# in1 row = batch * width * ceil(height/128) + height/128. #}
-    SET LR3 CR0 ; SET LR4 LR12 ;;
-    {{ literal('LR7', in1_d2 * ((in1_d1 + 127) // 128)) }}
-in1_batch:
-    BEQ LR4 CR0 in1_height ;;
-    ADD LR3 LR3 LR7 ; DEC LR4 1 ; B in1_batch ;;
-in1_height:
+    SET LR3 CR0 ;;
     {{ literal('LR4', out0_d1) }}
     SUB LR4 LR4 LR14 ;;
 in1_height_loop:
-    BLT.S LR4 LR2 in1_start_done ;;
-    DEC LR4 128 ; INC LR3 1 ; B in1_height_loop ;;
+    {{ literal('LR7', 64) }}
+    BLT.S LR4 LR7 in1_start_done ;;
+    DEC LR4 64 ;;
+    {{ add_const('LR3', in1_group) }}
+    B in1_height_loop ;;
 in1_start_done:
-{% if b == 1 %}
     SET LR10 LR4 ;;
-{% endif %}
+    {% if b != 1 %}
+    SET LR10 CR0 ;;
+    {% for bit in range(12) %}
+      {% if (b // (2 ** bit)) % 2 %}
+    SET LR7 LR4 ;;
+        {% for j in range(bit) %} ADD LR7 LR7 LR7 ;; {% endfor %}
+    ADD LR10 LR10 LR7 ;;
+      {% endif %}
+    {% endfor %}
+    ADD LR10 LR10 LR12 ;;
+    {% endif %}
+    {% if 64 * b + 64 > 128 %}
+in1_lane_split:
+    BLT.S LR10 LR2 in1_lane_ready ;;
+    DEC LR10 128 ; INC LR3 1 ; B in1_lane_split ;;
+in1_lane_ready:
+    {% endif %}
 {% if out0_d2 // 128 %}
     SET LR13 {{ cr.full_rows }} ;;
 full:
