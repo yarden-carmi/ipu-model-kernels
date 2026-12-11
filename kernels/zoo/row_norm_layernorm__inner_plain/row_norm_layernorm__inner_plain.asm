@@ -24,18 +24,25 @@
 {% macro mac(slot,op='ADD',src='R0') %}
  MULT.RC.VV {{ slot }} {{ src }} 0 LR0 {{ full }} {{ q }} ; ACC.{{ op }}
 {% endmacro %}
-{% macro product(a,na,b,nb,dest) %}
- SET LR1 {{ a }} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; SET LR4 {{ b }} ; SET LR8 {{ dest }} ;;
- LD.MULT R0 LR4 {{ cr.tmp }} ;;
+{% macro product(a,na,b,nb,dest,prefetched=false,next_a=none,reset_a=false) %}
+ {% if not prefetched %}LD.MULT.CYCLIC {{ a }} {{ cr.tmp }} LR0 ;;{% endif %}
+ SET LR1 {{ a }} ; SET LR4 {{ b }} ; SET LR8 {{ dest }} ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
  {% for i in range(na) %}{% for j in range(nb) %}
  MULT.RC.VV LR0 R{{ j }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}{% if nb == 2 and i == 0 and j == 0 %} ; INC LR4 1 ; LD.MULT R1 LR4 {{ cr.tmp }}{% endif %}{% if loop.last and i + 1 < na %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% endif %}{% if loop.last and i + 1 == na %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8{% endif %} ;;
  {% endfor %}{% endfor %}
  LD.MULT R0 LR8 {{ cr.tmp }} ;;
- {{ scalar('SUB') }} ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+ {{ scalar('SUB') }} ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8{% if next_a %} ; LD.MULT.CYCLIC {{next_a}} {{cr.tmp}} LR0{% endif %}{% if reset_a %} ; SET LR1 {{a}}{% endif %} ;;
 {% endmacro %}
 {% macro newton(n) %}
- {{ product('LR5',n,'LR5',n,'LR7') }}
- {{ product('LR6',3,'LR7',2,'LR9') }}
+ {% if n == 1 %}
+ LD.MULT.CYCLIC LR5 {{cr.tmp}} LR0 ;;
+ MULT.RC.VS LR0 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR7 ; LD.MULT.CYCLIC LR6 {{cr.tmp}} LR0 ;;
+ SET LR8 LR7 ; LD.MULT R0 LR7 {{cr.tmp}} ;;
+ {{scalar('SUB')}} ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR8 ;;
+ {% else %}
+ {{ product('LR5',n,'LR5',n,'LR7',next_a='LR6') }}
+ {% endif %}
+ {{ product('LR6',3,'LR7',2,'LR9',true,'LR5' if not (n == 1 and narrow) else none) }}
  {% if narrow and n == 1 %}
  {# Form x * (1.5 - v*x*x/2), splitting the correction only once. #}
  SET LR1 CR0 ;;
@@ -48,9 +55,8 @@
  {{scalar('SUB')}} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR1 ;;
  {{mac('LR0','ADD.FIRST')}} ; LD.MULT R0 LR1 {{cr.tmp}} ;;
  {{mac('LR0')}} ; ACTIVATE.QUANTIZE identity {{full}} {{q}} {{cr.tmp}} LR5 ;;
- {% else %}
- {{ product('LR5',n,'LR9',2,'LR10') }}
- SET LR1 LR5 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+  {% else %}
+ {{ product('LR5',n,'LR9',2,'LR10',true,'LR5',true) }}
  {% for i in range(n) %}
  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
  MULT.RC.VE LR0 {{ cr.half }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if not loop.last %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0{% else %} ; SET LR1 LR10 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
@@ -455,9 +461,7 @@ variance_loop:
   SET LR9 CR0 ; SET LR10 CR0 ;;
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
-   {# One refinement suffices for the full-width single-chunk row. #}
-   {{ newton(1) }}
-   {% if not (narrow and channels == 128) %}{{ newton(2) }}{% endif %}
+      {{ newton(1) }} {% if narrow %}{{ newton(2) }}{% endif %}
    SET LR1 LR5 ; ADD LR4 LR3 LR3 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
    INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
    {% if narrow %}
