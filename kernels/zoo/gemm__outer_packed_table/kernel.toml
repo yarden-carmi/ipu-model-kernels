@@ -1,58 +1,147 @@
 [kernel]
-op = "gemm_table"
+op = "gemm_table__binary_mul_col"
 formats = ["e1", "e2"]
-
-[params]
-act_out0 = {type = "str", choices = ["gelu", "gelu_tanh", "hardsigmoid", "hardswish", "silu"], default = "gelu"}
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 4096, default = 32}
-m = {type = "int", min = 1, max = 65535, default = 7}
-n = {type = "int", min = 1, max = 4096, default = 120}
-in0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65535, default = 7}
-in0_d2 = {type = "int", min = 1, max = 65535, default = 32}
-out0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65535, default = 7}
-out0_d2 = {type = "int", min = 1, max = 65535, default = 120}
+[params.act_s0]
+type = "str"
+choices = ["hardsigmoid"]
+default = "hardsigmoid"
+[params.s0_bias]
+type = "bool"
+default = true
+[params.s0_k]
+type = "int"
+min = 1
+max = 4096
+default = 32
+[params.s0_m]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_n]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_inner]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 23520
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.in1_d2]
+type = "int"
+min = 1
+max = 4096
+default = 14
+[params.in1_d3]
+type = "int"
+min = 1
+max = 128
+default = 14
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.out0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 14
 
 [derived]
-pitch = "ceil(2 * in0_d1 / 128)"
-batch_pitch = "ceil(in0_d2 / 2) * pitch"
-odd_row = "in0_d1 // 128"
-odd_lane = "in0_d1 % 128"
-pair_last = "max(0, k // 2 - 1)"
-tiles = "ceil(n / 128)"
-rows = "in0_d1"
-out_ds = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
+pack = "min(in1_d2, 128 // in1_d3)"
+planerows = "ceil(in1_d2 / pack)"
+rowbounds = "halves(ds(pack * in1_d3), ds(((in1_d2 - 1) % pack + 1) * in1_d3))"
+outplanerows = "ceil(out0_d2 / min(out0_d2, 128 // out0_d3))"
+coeffrows = "2 + s0_n * (3 * ceil(s0_k / 128) + 3)"
+chunks = "ceil(s0_k / 128)"
+widths = "halves(ds(128), ds(1))"
+lasts = "halves(s0_n - 1, max(0, planerows - 2))"
 
 [inputs.in0]
-shape = ["in0_d0 * batch_pitch", 128]
+shape = ["ceil(2 * in0_d1 / 128)", 128]
 range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d1 * planerows", 128]
+range = [0, 2]
 [inputs.coeff]
-shape = ["tiles * (2 * k + 2) + 1", 128]
-[inputs.guard]
-shape = [1, 128]
+shape = ["coeffrows", 128]
+range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
+range = [0, 0]
+[scratch.gate]
+shape = [2, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d1 * outplanerows", 128]
 
 [abi]
 in0 = "CR2"
-coeff = "CR3"
-out0 = "CR4"
+in1 = "CR3"
+coeff = "CR4"
 lut = "CR5"
-guard = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-pitch = "CR9"
-batch_pitch = "CR10"
-odd_row = "CR11"
-odd_lane = "CR12"
-pair_last = "CR13"
-tiles = "CR14"
-out_ds = "CR15"
-rows = "LR1"
-in0_d0 = "LR13"
+gate = "CR6"
+out0 = "CR7"
+qf_in0 = "CR8"
+qf_in1 = "CR9"
+qf_out0 = "CR10"
+widths = "CR11"
+lasts = "CR12"
+chunks = "CR13"
+rowbounds = "CR15"
 
 [cases.default]
