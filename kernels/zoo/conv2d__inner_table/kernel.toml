@@ -26,13 +26,12 @@ pitch = "ceil(in0_d3 / 128)"
 plane = "pitch * in0_d2"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "max(1, 128 // out0_d3)"
+op = "min(2, max(1, 128 // out0_d3))"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
 vector = "1 - min(1, stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
 wide = "1 - min(1, 2 - stride + max(0, 65 - out0_d3, out0_d3 - 128, kw - 4, pitch - 2, 2 - pitch))"
-tiled_wide = "1 - min(1, 2 - stride + padding + max(0, 65 - out0_d3, out0_d3 - 128) + max(pitch - 3, 3 - pitch) + max(kw - 3, 3 - kw))"
-spatial = "(wide + tiled_wide) * (1 - min(1, max(0, kw - 3) + max(0, 2 * out0_d3 - in0_d3)))"
+spatial = "wide * (1 - min(1, max(0, kw - 3) + max(0, 2 * out0_d3 - in0_d3)))"
 tap_rows = "(48 * (1 - vector) + 3 * kw * op * vector - 16 * wide) * (1 - spatial) + 2 * kw * spatial"
 weight_block = "3 + tap_rows * kh * ci"
 weight_end = "5 + cout * weight_block"
@@ -50,7 +49,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "oy", "ox", 128]
+shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
 [scratch.samples]
 shape = ["32 + 5 * spatial", 128]
 [abi]
