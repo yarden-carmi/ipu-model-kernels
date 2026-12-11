@@ -69,16 +69,22 @@ default = 64
 [derived]
 chunks = "ceil(in0_d2 / 128)"
 rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+columns = "in0_d0 * in0_d3"
+compact = "min(1, max(0, in0_d2 * in0_d3 - inner)) * min(1, max(0, in0_d2 - 128))"
+operand_rows = "compact * columns + (1 - compact) * rows"
+column_limit = "columns - 1"
+channel_limit = "in0_d1 - 1"
+chunk_limit = "chunks - 2"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
 full_chunks = "chunks - 1"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["operand_rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
@@ -90,10 +96,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
+column_limit = "CR8"
 last_row = "CR9"
-penultimate_row = "CR11"
 tail = "CR10"
+penultimate_row = "CR11"
 full_chunks = "CR12"
+channel_limit = "CR13"
+chunk_limit = "CR14"
 
 [cases.default]
