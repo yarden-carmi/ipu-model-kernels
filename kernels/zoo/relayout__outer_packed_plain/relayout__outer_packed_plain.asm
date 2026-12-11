@@ -1,45 +1,67 @@
-{# Each destination lane comes from a different source row, so reshape must gather one lane per load. #}
-{% macro gather(count, mask, repeat=false) %}
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; SET LR7 CR0 ; ADD LR3 LR3 {{ cr.src_stride }} ; INC LR1 1 ;;
-    {% if count == 128 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ; SET LR8 CR0 ;;
-gather_loop:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ; INC LR8 1 ; BLT.S LR8 {{ cr.block_count }} gather_loop ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% if repeat %} ; INC LR10 1 ; BLT.S LR10 {{ cr.full_width_count }} full_row{% endif %} ;;
-    {% else %}
-    {% for block in range((count + 31) // 32) %}
-    {% for i in range([32, count - 32 * block] | min) %}
-    {% set pos = 32 * block + i %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7{% if pos %} ; ADDBI LRD6 1{% endif %}
-    {% if pos + 1 < count %}
-      ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.src_stride }} ;;
-    {% else %}
-      ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% if repeat %} ; INC LR10 1 ; BLT.S LR10 {{ cr.full_width_count }} full_row{% endif %} ;;
+{# Unpack the two adjacent lane runs, preserving each channel's rows. #}
+{% macro channel(slot, tag) %}
+    SET LR3 LR8 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    {% if slot %}
+    ADD LR3 LR3 {{ cr.slot_rows }} ; ADDBI LRD4 {{ in0_d1 % 128 }} ;
+    INC LR10 {{ in0_d1 % 128 }} ;;
     {% endif %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+lane_{{ tag }}:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; INC LR9 1 ; INC LR10 1 ; INC LR11 1 ;;
+    ADDBI LRD4 1 ; ADDBI LRD6 1 ;;
+    BLT.S LR11 {{ cr.width }} not_last_{{ tag }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    B end_{{ tag }} ;;
+not_last_{{ tag }}:
+    BLT.S LR9 {{ cr.block }} no_store_{{ tag }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR9 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+no_store_{{ tag }}:
+    BLT.S LR10 {{ cr.block }} lane_{{ tag }} ;;
+    SET LR10 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    INC LR3 1 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    B lane_{{ tag }} ;;
+end_{{ tag }}:
+{% endmacro %}
+{% macro even_fast(tag) %}
+    SET LR3 LR8 ; SET LR14 CR0 ;;
+    {% if in0_d1 // 128 %}
+even_row_{{ tag }}:
+    SET LR4 {{ cr.indices_lo }} ; SET LR5 {{ cr.indices_hi }} ; SET LR6 {{ cr.indices_lo }} ;;
+    SET LR7 {{ cr.indices_hi }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    {% for i in range(16) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if i %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
     {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 1 ; INC LR14 1 ;;
+    BLT.S LR14 {{ cr.slot_rows }} even_row_{{ tag }} ;;
+    {% endif %}
+    {% if in0_d1 % 128 %}
+    SET LR4 {{ cr.indices_lo }} ; SET LR5 {{ cr.indices_hi }} ; SET LR6 {{ cr.indices_lo }} ;;
+    SET LR7 {{ cr.indices_hi }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    {% for i in range((in0_d1 % 128 + 7) // 8) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if i %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
     {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
     {% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR6 CR0 ; SET LR14 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    SET LR12 CR0 ; SET LR13 CR0 ; DEC LR1 1 ;;
 batch:
-    SET LR12 CR0 ; SET LR11 CR0 ; SET LR15 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ;;
-    ADDB LRD4 LR14 ;;
-channel:
-    SUB LR3 LR12 {{ cr.src_stride }} ; SET LR10 CR0 ;;
-{% if in0_d2 // 128 %}
-full_row:
-    {{ gather(128, cr.active, true) }}
-{% endif %}
-{% if in0_d2 % 128 %}
-    {{ gather(in0_d2 % 128, cr.tail) }}
-{% endif %}
-    ADDBI LRD4 {{ in0_d0 }} ; INC LR11 1 ; INC LR15 1 ; BLT.S LR15 {{ cr.full }} same_chunk ;;
-    SET LR15 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    ADDB LRD4 LR14 ;;
-    ADD LR12 LR12 {{ cr.out_skip }} ;;
-same_chunk:
-    BLT.S LR11 {{ cr.channels_limit }} channel ;;
-    INC LR14 1 ; BLT.S LR14 {{ cr.batches_limit }} batch ;;
+    SET LR12 CR0 ;;
+    {% if in0_d2 // 2 %}
+pair:
+    {{ even_fast('pair') }}
+    {{ channel(1, 'odd') }}
+    ADD LR8 LR8 {{ cr.pair_rows }} ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.pairs }} pair ;;
+    {% endif %}
+    {% if in0_d2 % 2 %}
+    {{ even_fast('last') }}
+    ADD LR8 LR8 {{ cr.pair_rows }} ;;
+    {% endif %}
+    INC LR13 1 ;;
+    BLT.S LR13 {{ cr.batches }} batch ;;
     HALT ;;
