@@ -49,38 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
     op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    w = module.op0_weight
-    n, k = w.shape
-    t = n // 128
-    w = w.reshape(t, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-
-    def pieces(x):
-        x = x.reshape(t, 128)
-        scale = x.abs().amax(dim=1, keepdim=True).clamp_min(2.0**-126)
-        unit = torch.exp2(torch.floor(torch.log2(scale)) - 10)
-        step = torch.maximum(unit, torch.exp2(torch.floor(torch.log2(x.abs())) - 4))
-        hi = torch.round(x / step) * step
-        return torch.stack((hi, x - hi), dim=1).reshape(-1, 128)
-
-    bias = getattr(module, 'op0_bias', None)
-    if bias is None:
-        bias = torch.zeros_like(module.op2_bias)
-    # Two terms of 1/n and one independent epsilon row.
-    inv = 1.0 / n
-    hi = round(inv * 2**(n.bit_length() + 4)) * 2.0**(-n.bit_length() - 4)
-    scalar = w.new_tensor([hi, inv - hi, params['s2_eps'], 0.5])[:, None].expand(-1, 128)
-    affine = torch.cat((pieces(bias), pieces(module.op2_weight), pieces(module.op2_bias), scalar))
-    return {'w': w, 'affine': affine}
+    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n, 1) if params["s0_bias"] else weight.new_zeros(n, 1)
+    pad = torch.nn.functional.pad
+    panels = pad(torch.cat((bias, weight), dim=1), (0, 0, 0, (-n) % 128))
+    panels = panels.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    addend = pad(module.op2_const0.detach().reshape(-1, n)[:m], (0, (-n) % 128))
+    return {"w": pad(panels, (0, 0, 0, 1)), "addend": addend.reshape(-1, 128)}
