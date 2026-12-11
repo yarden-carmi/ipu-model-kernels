@@ -1,66 +1,49 @@
 [kernel]
-op = "binary_mul_row"
-formats = ["e3"]
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 8192
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 32768
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 128
-[params.in0_d2]
-type = "int"
-min = 128
-max = 65536
-multiple_of = 128
-default = 512
-[params.in1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in1_d1]
+choices = ["scalar"]
+default = "scalar"
+[params.const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.in1_d2]
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
+[params.op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 147456
+[params.in0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 128
-[params.in1_d3]
+default = 4
+[params.in0_d1]
 type = "int"
-min = 64
-max = 128
-multiple_of = 64
-default = 64
+min = 1
+max = 65536
+default = 256
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 432
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
@@ -70,38 +53,49 @@ default = 4
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 256
 [params.out0_d3]
 type = "int"
-min = 64
-max = 128
-multiple_of = 64
-default = 64
+min = 1
+max = 65536
+default = 36
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3 / 128) * 128"]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+range = [-2.0, 2.0]
+[scratch.scalar]
+shape = [1, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [derived]
-chunks = "in0_d2 // 128"
-ds = "ds(out0_d3)"
-batch_stride = "in0_d1 * chunks"
-penultimate = "out0_d2 - 1"
+ds_full = "ds(128)"
+ds_tail = "ds((out0_d3 - 1) % 128 + 1)"
+indices_lo = "0x03020100"
+indices_hi = "0x07060504"
+inputstride = "ceil(in0_d2 / 128)"
+batchstride = "in0_d1 * inputstride"
+totalrows = "in0_d0 * batchstride"
+headstep = "(out0_d2 - 1) * ceil(out0_d3 / 128)"
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-chunks = "CR8"
-ds = "CR9"
-out0_d2 = "CR10"
-out0_d1 = "CR11"
-out0_d0 = "CR12"
-batch_stride = "CR13"
-penultimate = "CR14"
+out0 = "CR3"
+scalar = "CR4"
+lut_exp2 = "CR5"
+lut_rsqrt = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+ds_full = "CR9"
+ds_tail = "CR10"
+indices_lo = "CR11"
+indices_hi = "CR12"
+inputstride = "CR13"
+out0_d3 = "CR14"
+out0_d2 = "CR15"
+out0_d1 = "LR6"
+batchstride = "LR7"
+totalrows = "LR8"
+headstep = "LR9"
 [cases.default]
