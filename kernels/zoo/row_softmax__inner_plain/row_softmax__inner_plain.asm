@@ -30,6 +30,12 @@
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ unit }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
+{% if n <= 128 %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ;;
+    INC LR13 128 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    INC LR10 255 ; INC LR11 255 ;;
+    INC LR10 1 ; INC LR11 129 ; B single_init ;;
+{% else %}
     SET LR0 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
     INC LR6 5 ; INC LR14 6 ; SET LR2 CR0 ;;
 {{ lut(cr.lut_exp2) }}
@@ -51,6 +57,7 @@
 dispatch_single:
     BEQ LR8 CR0 single_init ;;
     B generic_row ;;
+{% endif %}
 {% macro exp_store(ds, load='', first_load='', second_load='', with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_exp2) }}{% endif %}
 {# Two dyadic terms approximate log2(e)/2 with relative error below 5e-5. #}
@@ -185,7 +192,7 @@ single_batch:
     BLT.S LR12 LR9 single_batch_setup ;;
     SET LR12 LR9 ;;
 single_batch_setup:
-    SET LR3 CR0 ; SET LR1 CR1 ; SUB LR9 LR12 CR1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    SET LR3 CR0 ; SET LR1 CR1 ; SUB LR9 LR12 CR1 ;;
     SUB LR5 LR9 CR1 ;;
 {{ lut(cr.lut_exp2, '; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; BEQ LR2 LR9 single_batch_exp_last') }}
 single_batch_exp:
