@@ -49,23 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
-    op0 = _pick(r2, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 512, 768], [393216, 768, 1], 0), _v(ins[1], [1, 512, 768], [393216, 768, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 512, 768])}
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 256, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.cat.default([_v(ins[1], [2, 512, 256], [131072, 256, 1], 0), _v(op0, [2, 512, 256], [131072, 256, 1], 0)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [2, 512, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each output tile as bias followed by K weight rows."""
-    weight = module.weight.detach().T
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    """Lay out bias and K rows for each output tile touched by the linear result."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
+    prefix = int(params["in1_d2"]) % 128
+    rows = torch.nn.functional.pad(data, (0, 0, prefix, (-(prefix + n)) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
