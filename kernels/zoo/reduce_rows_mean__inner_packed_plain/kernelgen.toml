@@ -5,11 +5,9 @@ notes = "Reduce each channel's spatial rows in place, gathering channel means in
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(max(1, 128 // d3), 2 + 126 * min(1, 7 // d3))"
+pack = "max(1, 128 // d3)"
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = 8
-pad = "(-d3 * 8) % 512"
+lanes = 1
+rows = [0, 2, 3]

@@ -66,19 +66,20 @@ one = "ds(1)"
 limit = "min(128, rows)"
 rowsm1 = "rows - 1"
 lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
-pack = "min(max(1, 128 // in0_d3), 2 + 126 * min(1, 7 // in0_d3))"
+pack = "max(1, 128 // in0_d3)"
 tail = "ds(((pack * in0_d3 - 1) % 128) + 1)"
 lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128) + 1)"
 chunks = "ceil(pack * in0_d3 / 128)"
 height = "ceil(in0_d2 / pack)"
 zero = "ds(0)"
+block = "128"
 out_padded_rows = "ceil(out0_d1 / 128)"
 eight = "ds(8)"
-lastout = "ds((rows - 1) % 8 + 1)"
+lastout = "ds((rows - 1) % 128 + 1)"
 [inputs.in0]
 shape = ["in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["out0_d1", 512]
+shape = ["ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -92,8 +93,8 @@ valid = "CR15"
 tail = "CR13"
 height = "CR12"
 lastds = "CR14"
-zero = "CR8"
-one = "CR10"
+block = "CR8"
+lastout = "CR10"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
