@@ -2,11 +2,21 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set tail = cr.tail ~ '.L' %}
+{% set pitch = in0_d2 %}
+{% set chunks = (pitch + 127) // 128 %}
+{% set step = m % pitch %}
+{% set phase = namespace(width=1) %}
+{% for d in range(2, 129) if pitch % d == 0 and step % d == 0 and 128 % d == 0 %}
+    {% set phase.width = d %}
+{% endfor %}
+{% set phase_width = phase.width %}
+{% set phases = pitch // phase_width %}
+{% set fast = phases <= 32 and (m // pitch + 1) * chunks <= 254 %}
 {% macro store(fn, width, dst=cr.out0, ptr='LR10') %}
     ACTIVATE.QUANTIZE {{ fn }} {{ width }} {{ oq }} {{ dst }} {{ ptr }} ;;
 {% endmacro %}
 {% macro mac(scalar, op='ACC.ADD') -%}
-    MULT.RC.VE {{ 'LR8' if in0_d2 == 144 and m == 1024 else 'LR0' }} {{ scalar }} 0 LR0 {{ ds }} {{ iq }} ; {{ op }}
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ ds }} {{ iq }} ; {{ op }}
 {%- endmacro %}
 {% macro bump(r,n) %}{% for i in range(0,n,255) %}INC {{r}} {{[255,n-i]|min}} ;;{% endfor %}{% endmacro %}
 {% macro load_input() %}
@@ -28,9 +38,6 @@ input_loaded_{{caller_id}}:
     {% if i %}INC LR0 1 ; {% endif %}LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
 {% endfor %}
     SET LR0 CR0 ;;
-{% if in0_d2 == 144 and m == 1024 %}
-    SET LR8 CR0 ;; INC LR8 128 ;;
-{% endif %}
 pixel:
     SET LR4 CR0 ; SET LR15 LR12 ;;
     DEC LR4 1 ;;
@@ -43,32 +50,32 @@ copy:
     INC LR10 1 ; DEC LR1 1 ; BLT.S CR1 LR1 copy ;;
 {% endif %}
 tile:
-    SET LR5 LR2 ; SET LR6 LR9 ; SET LR1 {{ 'CR0' if in0_d2 == 144 and m == 1024 else 'LR8' }} ;;
-{% if in0_d2 == 144 and m == 1024 %}    INC LR1 {{ k }} ;; {% endif %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ 'LR8' if in0_d2 == 144 and m == 1024 else 'LR0' }} ; INC LR4 1 ;;
-    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} {{ 'LR8' if in0_d2 == 144 and m == 1024 else 'LR0' }} ; INC LR4 1 ;;
-    {{ mac('CR1') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} {{ 'LR8' if in0_d2 == 144 and m == 1024 else 'LR0' }} ; INC LR4 1 ;;
-{% if in0_d2 == 144 and m == 1024 %}
-    {# Each tap advances by seven logical rows (two physical rows each)
-       and sixteen lanes. Dispatch once into the nine-phase address cycle. #}
-    SET LR14 LR6 ; SET LR13 CR0 ;;
-    BLT.S LR6 {{ cr.pitch }}.L fast_prime ;;
-    INC LR5 1 ; DEC LR14 128 ;;
-fast_prime:
-    LD.MULT R0 LR5 {{ cr.in0 }} ; BEQ LR1 CR1 fast_last ;;
-{% for p in range(8) %}
-    INC LR13 16 ;;
+    SET LR5 LR2 ; SET LR6 LR9 ; SET LR1 LR8 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {{ mac('CR1', 'ACC.ADD.FIRST') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {{ mac('CR1') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+{% if fast %}
+    {# All offsets in a phase share the same carry and 128-lane row
+       crossing. Resolve those at assembly time, then dispatch once. #}
+    {% set caller_id = 'prime' %}{{ load_input() }}
+    SET LR5 LR13 ; SET LR13 CR0 ; BEQ LR1 CR1 fast_last ;;
+{% for p in range(phases - 1) %}
+    INC LR13 {{ phase_width }} ;;
     BLT.S LR6 LR13 fast_phase_{{ p }} ;;
 {% endfor %}
-{% for p in [8,0,1,2,3,4,5,6,7] %}
+{% for p in [phases - 1] + (range(phases - 1) | list) %}
+    {% set x = p * phase_width %}
+    {% set y = (x + step) % pitch %}
+    {% set row_delta = ((m // pitch) + (x + step) // pitch) * chunks + y // 128 - x // 128 %}
+    {% set lane_delta = y % 128 - x % 128 %}
 fast_phase_{{ p }}:
-    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR8 ; INC LR4 1 ; INC LR5 {{ 15 if p >= 7 else 14 }} ;;
-    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR8 ; INC LR4 1 ; DEC LR1 1 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ; {% if p < 7 %}INC LR14 16 ; {% elif p == 7 %}DEC LR14 112 ; {% endif %}BNE LR1 CR1 fast_phase_{{ (p+1)%9 }} ;;
+    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 {% if row_delta %}; INC LR5 {{ row_delta }} {% endif %};;
+    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR1 1 ;;
+    {% if row_delta %}LD.MULT R0 LR5 {{ cr.in0 }} ; {% endif %}{% if lane_delta %}{{ 'INC' if lane_delta > 0 else 'DEC' }} LR14 {{ lane_delta | abs }} ; {% endif %}BNE LR1 CR1 fast_phase_{{ y // phase_width }} ;;
     B fast_last ;;
 {% endfor %}
 fast_last:
-    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR8 ; INC LR4 1 ;;
+    {{ mac('LR14') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     {{ mac('LR14') }} ;;
 {% else %}
     {% set caller_id = 'first' %}{{ load_input() }}
