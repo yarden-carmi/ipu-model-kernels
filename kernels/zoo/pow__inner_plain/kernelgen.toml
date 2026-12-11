@@ -7,6 +7,10 @@ lanes = 1
 rows = [0]
 [view.in0]
 kind = "whole"
+[format.in0]
+format = "e3"
+[format.out0]
+format = "e3"
 [layout.out0]
 lanes = 1
 rows = [0]
