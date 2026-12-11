@@ -27,24 +27,27 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 224
+max = 512
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
@@ -62,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 512
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 28
 [params.out0_d0]
 type = "int"
@@ -81,56 +84,48 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
+max = 512
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
+max = 512
 default = 14
 
 [derived]
-ip = "max(1, 128 // in0_d3)"
-packed = "min(1, ip - 1)"
-ihrows = "ceil(in0_d2 / ip)"
-single_window = "(2 - stride) * (1 - min(1, max(0, in0_d3 - 32)))"
-phase_step = "2 * (2 - single_window) * out0_d3"
-wstep = "2 + ip * phase_step"
-weight_rows = "(1 - packed) * (3 + 6 * (2 - stride)) * out0_d1 + packed * (wstep * out0_d1 + single_window) + 1"
-widths = "halves(ds(128), ds((1 - packed) * in0_d3 + packed * out0_d3))"
-interior_end = "halves((1 - packed) * 9 * stride * (out0_d2 // 9) + packed * phase_step, (1 - packed) * in0_d2 + packed * ip * phase_step)"
-src_lo = "50462976 * (stride - packed * (stride - 1))"
-src_hi = "117835012 * (stride - packed * (stride - 1))"
-dst_lo = "50462976"
-dst_hi = "117835012"
-packds = "halves(ds((9 * out0_d3 - 1) % 128 + 1), ds((max(1, out0_d2 % 9) * out0_d3 - 1) % 128 + 1))"
-bounds = "halves(ds(0), (1 - packed) * 3 * out0_d1 + packed * ihrows * out0_d1)"
+run = "ceil(9 * in0_d3 / 128)"
+stepc = "ceil(in0_d2 / 9) * run"
+ob = "ceil(out0_d1 / 128)"
+wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
+full = "halves(ds(128), ds(1))"
+tail = "halves(ds((out0_d1 - 1) % 128 + 1), 0)"
+bounds = "halves(in0_d2, in0_d3)"
+ends = "halves(kh - 1, kw - 1)"
+channels = "halves(in0_d1 - 1, 2 * in0_d1)"
+packing = "halves(run, in0_d3)"
+output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
 
 [inputs.in0]
-shape = ["in0_d1", "ihrows", 128]
+shape = ["in0_d1", "stepc", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128)", 128]
-[scratch.spatial]
-shape = [9, 128]
-
+shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-widths = "CR7"
-bounds = "CR8"
-interior_end = "CR9"
-src_lo = "CR10"
-src_hi = "CR11"
-dst_lo = "CR12"
-dst_hi = "CR13"
-spatial = "CR14"
-packds = "CR15"
+full = "CR7"
+tail = "CR8"
+bounds = "CR9"
+ends = "CR10"
+stepc = "CR11"
+channels = "CR12"
+output_ends = "CR13"
+packing = "CR14"
 
 [cases.default]
