@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read packed channel lanes to match the required packed output, eliminating row shuffles and reducing input traffic."
+notes = "Packed input matches the output, avoiding lane shuffles and halving or quartering input rows for short channels."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]

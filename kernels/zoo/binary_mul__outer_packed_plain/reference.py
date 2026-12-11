@@ -61,12 +61,11 @@ def fold(module, **params):
     def pack(value):
         value = value[:params['in0_d1']]
         if value.numel() < 128:
-            value = value.repeat(128 // value.numel())
+            value = value.repeat(max(1, 128 // value.numel()))
         return torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 128)).reshape(-1, 128)
 
-    # Separate small and large scales so each row uses a suitable shared exponent.
-    groups = torch.nn.functional.pad(scale, (0, (-scale.numel()) % 128)).reshape(-1, 128)
-    threshold = groups.abs().amax(dim=1, keepdim=True) / 4
-    large = torch.where(groups.abs() >= threshold, groups, 0).flatten()[:scale.numel()]
-    small = scale - large
-    return {'c0': pack(large), 'c1': pack(bias), 'c2': pack(small)}
+    # Keep the leading power of two exact and encode the remainder separately.
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    h = pack(high)
+    large = h.abs() >= h.abs().amax(dim=1, keepdim=True) / 8
+    return {'c0': torch.where(large, h, 0), 'c1': pack(bias), 'c2': torch.where(large, 0, h), 'c4': pack(scale - high)}
