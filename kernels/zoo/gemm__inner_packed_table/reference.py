@@ -90,8 +90,9 @@ def fold(module, **params):
         # so successive output-channel tiles stay contiguous.
         rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, w.shape[0]))
-    if (params['act_out0'] == 'silu' and params['in0_d0'] == 1
-            and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
+    paired_path = (params['act_out0'] == 'silu' and params['in0_d0'] == 1
+                   and params['out0_d3'] in (64, 128) and k % 2 == 0 and k <= 64)
+    if paired_path:
         paired = weight.reshape(-1, 64, k).transpose(1, 2).reshape(-1, 128)
         # A row-wide 2**(e-6) grid is exact in both signed e1 and e2.
         # Round the residual on its own finer grid before dropping the third part.
@@ -102,8 +103,7 @@ def fold(module, **params):
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
     controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
-    if (params['act_out0'] == 'silu' and n <= 64 and params['in0_d0'] == 1
-            and params['out0_d3'] == 128 and k % 2 == 0 and k <= 32):
+    if paired_path and n <= 64:
         controls = controls.clone()
         controls[2] = 1 / 128
         controls[3] = 1 / 16

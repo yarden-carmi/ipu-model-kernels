@@ -1,7 +1,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
-{% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 == 128 and k % 2 == 0 and k <= 32 %}
+{% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 in [64, 128] and k % 2 == 0 and k <= 64 %}
 {% set samples = 16 if paired and n <= 64 else 32 %}
 {# Paired weights wrap every 64 output channels; the bias rows still hold 128. #}
 {% set bias_idx = 'LR8' if n <= 64 else 'LR13' %}
