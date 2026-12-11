@@ -1,13 +1,13 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set pack = [1, 128 // out0_d3] | max %}
-{% set partial = out0_d2 % pack != 0 or out0_d3 % 128 != 0 and out0_d3 > 128 %}
-{% set full_rows = (out0_d2 + pack - 1) // pack * ((out0_d3 + 127) // 128) - (1 if partial else 0) %}
+{% set pack = [out0_d3, [1, [4, 128 // out0_d2] | min] | max] | min %}
+{% set partial = out0_d3 % pack != 0 or out0_d2 % 128 != 0 and out0_d2 > 128 %}
+{% set full_rows = (out0_d3 + pack - 1) // pack * ((out0_d2 + 127) // 128) - (1 if partial else 0) %}
 {% set ip = [1, 128 // in0_d1] | max %}
 {% set groups = (in0_d3 + ip - 1) // ip %}
-{% set spatial_batches = in0_d2 * groups * ((in0_d1+127)//128) %}
-{% set scalar = in0_d2 == 1 and in0_d3 == 1 %}
-{% set dual = in0_d3 >= 24 or (in0_d3 > 1 and ip == 1) %}
+{% set spatial_batches = in0_d1 * ((in0_d3 + pack - 1) // pack) * ((in0_d2 + 127) // 128) %}
+{% set scalar = false %}
+{% set dual = false %}
 {% set plane = cr.spatial_steps ~ '.L' %}
 {% set bank = cr.spatial_steps ~ '.H' %}
 {% set gather_fast = dual and ip <= 8 and k <= 128 and not partial and out0_d3 <= 128 and 4 <= pack * groups <= 32 %}
@@ -34,16 +34,27 @@
 {% endmacro %}
 {% macro swish_samples(ds, sq, count, control, tag) %}
     SET LR1 CR0 ; SET LR7 CR0 ; SET LR4 CR0 ;;
+    {% if control == 26 %}
+    INC LR4 29 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; DEC LR4 29 ;;
+    {% endif %}
     INC LR4 {{ control }} ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    INC LR7 {{ count - 1 }} ;;
+    {{ imm('LR7', (count // 2 if control == 26 else count) - 2) }}
     ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ;;
 swish_sample_{{ tag }}:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 swish_sample_{{ tag }} ;;
+    {% if control == 26 %}
+    INC LR4 3 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; DEC LR4 3 ;;
+    LD.MULT R0 LR4 {{ cr.neg }} ;;
+    {{ imm('LR7', count - 2) }}
+swish_second_{{ tag }}:
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 swish_second_{{ tag }} ;;
+    {% endif %}
     INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; SET LR1 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-    DEC LR7 1 ;;
 swish_sum_{{ tag }}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; BLT.S LR1 LR7 swish_sum_{{ tag }} ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ;;
@@ -55,7 +66,7 @@ swish_sum_{{ tag }}:
 {% endfor %}
     SET LR0 CR0 ; SET LR14 CR0 ; SET LR8 CR0 ;;
 batch:
-{% if not scalar %}
+{% if false %}
     {% if gather_fast %}
     {# Unroll the fixed row offsets. The load in each reshape word primes
        the next selected input row, skipping rows belonging to the other bank. #}
@@ -181,12 +192,12 @@ transpose_done:
     ADD LR4 LR2 {{ bank }} ; SET LR1 CR0 ;;
     INC LR1 128 ; SUB LR4 LR4 {{ plane }} ;;
     {% endif %}
-    SET LR6 LR12 ; SET LR7 {{ 'LR14' if scalar else 'LR2' }} ; SET LR15 {{ cr.tap_count }} ;;
+    SET LR6 LR12 ; ADD LR7 LR14 LR2 ; SET LR15 {{ cr.tap_count }} ;;
     LD.MULT R0 LR5 {{ cr.b }} ;;
 {% for i in range(3) %}
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if i < 2 %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }}{% endif %} ;;
 {% endfor %}
-    DEC LR5 2 ; LD.MULT.CYCLIC LR7 {{ cr.in0 if scalar else cr.spatial }} LR0 ;;
+    DEC LR5 2 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR6 {{ cr.w }} {% if not scalar %}; DEC LR15 1{% endif %} ;;
 {% if scalar %}
     {# A single pixel already has its reduction axis on the input lanes. #}
@@ -202,12 +213,12 @@ dot_end_{{ tag }}:
 tap_{{ tag }}:
     {% for digit in range(3) %}
     {% set loadw = '; INC LR6 1 ; LD.MULT R0 LR6 ' ~ cr.w %}
-    {% set nexta = '; ADD LR7 LR7 ' ~ plane ~ ' ; LD.MULT.CYCLIC LR7 ' ~ cr.spatial ~ ' LR0' %}
+    {% set nexta = '; ADD LR7 LR7 ' ~ plane ~ ' ; LD.MULT.CYCLIC LR7 ' ~ cr.in0 ~ ' LR0' %}
     {% set nextb = '; ADD LR4 LR4 ' ~ plane ~ ' ; LD.MULT.CYCLIC LR4 ' ~ cr.spatial ~ ' LR1' %}
     {{ mac(ds, (nexta if digit == 2 else nextb if digit == 0 else '') if dual else loadw) }}
     {% if dual %}MULT.RC.VE LR1 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {{ loadw }} {% if digit == 2 %}; DEC LR15 1 ; BLT.S CR1 LR15 tap_{{ tag }}{% endif %} ;;{% endif %}
     {% endfor %}
-    {% if not dual %}ADD LR7 LR7 {{ plane }} ; LD.MULT.CYCLIC LR7 {{ cr.spatial }} LR0 ; DEC LR15 1 ; BLT.S CR1 LR15 tap_{{ tag }} ;;{% endif %}
+    {% if not dual %}ADD LR7 LR7 {{ plane }} ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; DEC LR15 1 ; BLT.S CR1 LR15 tap_{{ tag }} ;;{% endif %}
 {% endif %}
     {% for digit in range(3) %}
     {% set loadw = '; INC LR6 1' ~ (' ; LD.MULT R0 LR6 ' ~ cr.w if digit < 2 else '') %}
@@ -217,7 +228,35 @@ tap_{{ tag }}:
     {% endfor %}
 {% endif %}
 {% if act_out0 == 'silu' %}
-{% if out0_d3 <= 16 %}
+{% if out0_d3 > 8 %}
+    {% set sq = cr.full ~ '.H' %}
+    SET LR4 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+    INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    {% for i in range(8) %}INC LR7 255 ;;{% endfor %}
+    INC LR7 6 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ;;
+silu_samples_{{ tag }}:
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 silu_samples_{{ tag }} ;;
+    INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; SET LR1 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+silu_reduce_{{ tag }}:
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; BLT.S LR1 LR7 silu_reduce_{{ tag }} ;;
+    {# Remove the leading interpolation error near the zero crossing. #}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; INC LR4 1 ; SET LR1 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.SUB.FIRST ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.MAX ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR1 ;;
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ;;
+    SET LR7 CR0 ;; INC LR7 128 ;;
+    MULT.VE LR7 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ ds }} {{ oq }} {{ cr.tmp }} LR1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR7 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR7 R1 0 LR0 {{ ds }} {{ oq }} ; ACC.SUB ;;
+{% else %}
+{% if true %}
     SET LR1 CR0 ; SET LR4 CR0 ; SET LR10 CR0 ;;
     INC LR10 255 ;;
     INC LR10 255 ;;
@@ -256,7 +295,6 @@ silu_sum_{{ tag }}:
     DEC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.tmp }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ; DEC LR7 1 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
-{% if out0_d3 <= 8 %}
     DEC LR4 4 ;;
     INC LR7 1 ; ACTIVATE.QUANTIZE relu {{ ds }} {{ oq }} {{ cr.tmp }} LR7 ;;
     DEC LR7 1 ; LD.MULT R0 LR7 {{ cr.tmp }} ;;
@@ -268,14 +306,13 @@ silu_sum_{{ tag }}:
     INC LR4 13 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR0 ;;
     DEC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
-{% endif %}
 {% else %}
     SET LR1 CR0 ; SET LR4 CR0 ;;
     INC LR4 9 ;;
     LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
-{% set samples = 16 if out0_d3 >= 64 else 32 %}
+{% set samples = 16 %}
 {% for i in range(samples - 1) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
 {% endfor %}
@@ -284,6 +321,7 @@ silu_sum_{{ tag }}:
 {% for i in range(samples) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if i == 0 else 'ACC.ADD' }} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 {% endif %};;
 {% endfor %}
+{% endif %}
 {% endif %}
 {% elif act_out0 == 'hardswish' %}
     {# Clamp the negative identity tail, then average centered sub-bin samples.
@@ -297,17 +335,13 @@ silu_sum_{{ tag }}:
     BEQ LR15 {{ oq }} swish_wide_{{ tag }} ;;
     DEC LR15 32 ;; {# qf(1, 2, 8, 0) #}
     BEQ LR15 {{ oq }} swish_medium_{{ tag }} ;;
-    {% if out0_d3 >= 24 %}
-    {{ swish_samples(ds, oq, 8, 23, tag ~ '_std') }}
-    {% else %}
-    {{ swish_samples(ds, cr.full ~ '.H', 64, 26, tag ~ '_std') }}
-    {% endif %}
+    {{ swish_samples(ds, cr.full ~ '.H', 2048, 26, tag ~ '_std') }}
     B swish_end_{{ tag }} ;;
 swish_medium_{{ tag }}:
     {{ swish_samples(ds, cr.full ~ '.H', 32, 23, tag ~ '_medium') }}
     B swish_end_{{ tag }} ;;
 swish_wide_{{ tag }}:
-    {{ swish_samples(ds, oq, 32, 23, tag ~ '_wide') }}
+    {{ swish_samples(ds, oq, 256, 31, tag ~ '_wide') }}
 swish_end_{{ tag }}:
 {% elif act_out0 != 'silu' %}
     LD.MULT R0 LR0 {{ cr.neg }} ;;
@@ -327,12 +361,12 @@ swish_end_{{ tag }}:
 {% endmacro %}
 channel:
     SET LR2 CR0 ;;
-{% if out0_d3 > 128 and out0_d3 % 128 != 0 %}
+{% if out0_d2 > 128 and out0_d2 % 128 != 0 %}
     SET LR11 {{ plane }} ;;
 spatial_line:
     SET LR10 CR0 ;;
-    {% for i in range((out0_d3 // 128 + 254) // 255) %}
-    INC LR10 {{ [255, out0_d3 // 128 - 255 * i] | min }} ;;
+    {% for i in range((out0_d2 // 128 + 254) // 255) %}
+    INC LR10 {{ [255, out0_d2 // 128 - 255 * i] | min }} ;;
     {% endfor %}
 full_chunk:
     {{ row(cr.tail ~ '.L', 'chunk') }}
@@ -349,7 +383,7 @@ pixel:
     DEC LR11 1 ;;
     BLT.S CR0 LR11 pixel ;;
 {% endif %}
-{% if partial and out0_d3 <= 128 %}
+{% if partial and out0_d2 <= 128 %}
     {{ row(cr.tail ~ '.H', 'tail') }}
 {% endif %}
     INC LR9 1 ; INC.MODP2 LR8 CR1 7 {% if scalar %}; SET LR12 LR6{% endif %} ;;
