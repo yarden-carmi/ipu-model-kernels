@@ -5,11 +5,11 @@
 {% macro product(ds, prefetch) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR1 1{% if prefetch %} ; LD.MULT R0 LR1 {{ cr.in1 }}{% endif %} ;;
 {% endmacro %}
-outer:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
+outer:
 {% for i in range(n) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    {{ product(cr.tail ~ '.L' if loop.last else cr.full ~ '.L', not loop.last) }}
+    {{ product(cr.tail ~ '.L' if loop.last else cr.full ~ '.L', true) }}
 {% endfor %}
     BLT.S LR1 {{ cr.rows }} outer ;;
     HALT ;;
