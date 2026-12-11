@@ -79,19 +79,21 @@
     {% for y in range(start // ow, (end - 1) // ow + 1) %}
     {% set lo = [start, y * ow] | max %}
     {% set hi = [end, (y + 1) * ow] | min %}
-    LD.MULT.CYCLIC LR4 {{ cr.spatial }} LR0 ;;
-    SET LR6 {{ cr.src_lo }} ; SET LR7 {{ cr.src_hi }} ; SET LR14 {{ cr.dst_lo }} ;;
-    SET LR15 {{ cr.dst_hi }} {% if hi == (y + 1) * ow %}; INC LR4 1{% endif %} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.spatial }} LR0 ; SET LR6 {{ cr.src_lo }} ; SET LR7 {{ cr.src_hi }} ; SET LR14 {{ cr.dst_lo }} ;;
     {% for at in range(lo, hi, 8) %}
     {% set n = [hi - at, 8] | min %}
     {% set src = stride * (at - y * ow - (8 - n)) %}
     {% set dst = at - start - (8 - n) %}
     {% set prevsrc = stride * (at - 8 - y * ow) if at > lo else 0 %}
     {% set prevdst = at - 8 - start if at > lo else 0 %}
+    {% if loop.first and dst != prevdst %}SET LR15 {{ cr.dst_hi }} {% if hi == (y + 1) * ow %}; INC LR4 1{% endif %} ;;{% endif %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD6 LRD14 {{ 8 - n }}
+    {%- if loop.first and dst == prevdst %} ; SET LR15 {{ cr.dst_hi }}{% endif %}
+    {%- if loop.first and dst == prevdst and hi == (y + 1) * ow and (at + n != end or src == prevsrc) %} ; INC LR4 1{% endif %}
     {%- if src != prevsrc %} ; ADDBI LRD6 {{ (src - prevsrc) % 256 }}{% endif %}
     {%- if dst != prevdst %} ; ADDBI LRD14 {{ (dst - prevdst) % 256 }}{% endif %}
     {%- if at + n == end %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if end-start == 128 else (cr.packds ~ ('.L' if count == 9 else '.H')) }} {{ qo }} {{ cr.out0 }} LR1 ; INC LR1 1{% endif %} ;;
+    {% if loop.first and dst == prevdst and hi == (y + 1) * ow and at + n == end and src != prevsrc %}INC LR4 1 ;;{% endif %}
     {% endfor %}
     {% endfor %}
     {% endfor %}
