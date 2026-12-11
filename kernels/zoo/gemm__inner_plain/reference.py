@@ -49,22 +49,27 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 197, 3072], [605184, 3072, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 197, 768], [151296, 768, 1], 0), _v(op0, [1, 197, 768], [151296, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 197, 768])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack one bias row and K weight rows per output-channel tile."""
-    n, k = params["s0_n"], params["s0_k"]
+    """Place one vector of output-channel coefficients at each K position."""
+    k, n = params["s0_k"], params["s0_n"]
     weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
-    packed = torch.cat((bias[:, None], weight), dim=1).T
-    packed = torch.nn.functional.pad(packed, (0, (-n) % 128))
-    packed = packed.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128)
-    # The full-block loop loads one row ahead, including at the final tile.
-    return {"w": torch.nn.functional.pad(packed, (0, 0, 0, 1))}
+    bias = module.bias.detach().reshape(n, 1) if params["s0_bias"] else weight.new_zeros(n, 1)
+    packed = torch.nn.functional.pad(torch.cat((bias, weight), dim=1), (0, 0, 0, (-n) % 128))
+    addend = module.op2_const0.detach().reshape(-1, n)
+    addend = torch.nn.functional.pad(addend, (0, (-n) % 128))
+    return {
+        "w": packed.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128),
+        "addend": addend.reshape(-1, 128),
+    }
