@@ -1,78 +1,83 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 64
 [params.m]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-default = 16
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-default = 16
-[params.out0_d3]
-type = "int"
-min = 1
-default = 16
+max = 65536
+default = 384
 
 [derived]
-pixels = "out0_d2"
-tiles = "ceil(n / out0_d3)"
-batch_rows = "ceil(in0_d2 / 128)"
-tap_step = "(pixels % k) * in0_d1 + pixels // k"
-tap_rows = "2 + k"
-tap_wrap_rows = "(tap_step - k * in0_d1 + 1) // 128"
-pixel_rows = "in0_d1 // 128"
-pixel_wrap_rows = "(1 - (k - 1) * in0_d1) // 128"
-wrap_threshold = "k - pixels % k"
-width = "128"
-sizes = "halves(ds(128), ds(out0_d3))"
-batches = "m"
+width = "ceil(in0_d2 / 128)"
+chunks = "(k - k % 128) / 128"
+full = "ds(128)"
+tail = "ds((n - 1) % 128 + 1)"
+rows = "in0_d0 * in0_d1"
+blocks = "ceil(n / 128)"
+lane_end = "127"
+last_tail = "(k - 1) % 128 - 1"
+minusone = "-1"
+batch_stride = "in0_d1 * width"
+batch_count = "in0_d0"
+tiles = "ceil(in0_d1 / 128)"
+tile_rows = "128"
+row_tail = "(in0_d1 - 1) % 128 + 1"
+out_rows = "ceil(out0_d1 * out0_d2 / 128)"
+last_count = "(out0_d1 * out0_d2 - 1) % 128 + 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * width", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (2 + k)", 128]
-range = [-1, 1]
+shape = ["n * width", 128]
+[inputs.b]
+shape = ["ceil(out0_d1 * out0_d2 / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -80,16 +85,21 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-k = "CR7"
-pixels = "CR8"
-tiles = "CR9"
-batch_rows = "CR10"
-tap_rows = "CR11"
-tap_wrap_rows = "CR12"
-batches = "CR13"
-pixel_wrap_rows = "CR14"
-sizes = "CR15"
-wrap_threshold = "LR14"
-width = "LR15"
+b = "CR7"
+full = "CR8"
+width = "CR10"
+batch_stride = "CR11"
+batch_count = "CR12"
+out_rows = "CR13"
+in0_d1 = "CR14"
+last_count = "CR15"
+lane_end = "CR9"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
