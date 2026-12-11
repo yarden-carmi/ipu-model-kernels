@@ -63,7 +63,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, k = int(params['s0_n']), int(params['s0_k'])
     weight = module.weight.detach().reshape(n, k)
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
     bias = module.bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     c = module.op2_const0.detach().reshape(-1, n)
