@@ -3,8 +3,8 @@
 {% macro store(mask) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; SET LR15 LR3 ; INC LR3 1 ; SET LR4 CR0 ;;
 {% endmacro %}
-{% set last_elements = ((out0_d1 - 1) % 16 + 1) * out0_d2 %}
-{% set skip_rows = (16 * out0_d2 + 127) // 128 - (last_elements + 127) // 128 %}
+{% set last_elements = ((out0_d1 - 1) % 1024 + 1) * out0_d2 %}
+{% set skip_rows = (1024 * out0_d2 + 127) // 128 - (last_elements + 127) // 128 %}
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR9 CR0 ;;
     SET LR12 CR0 ; SET LR14 CR0 ;;
     INC LR14 128 ;;
@@ -12,7 +12,10 @@ batch:
     SET LR6 LR9 ; SET LR8 CR0 ;;
 group:
     SET LR11 CR0 ;;
-    INC LR11 16 ;;
+    INC LR11 128 ;;
+    ADD LR11 LR11 LR11 ;;
+    ADD LR11 LR11 LR11 ;;
+    ADD LR11 LR11 LR11 ;;
 item:
     SET LR1 CR0 ; SET LR2 LR6 ; SET LR7 CR0 ;;
 base_split:
@@ -48,7 +51,7 @@ item_end:
     INC LR8 1 ; ADD LR6 LR6 {{ cr.batches }} ; DEC LR11 1 ;;
     BGE.S LR8 {{ cr.items }} batch_end ;;
     BNE LR11 CR0 item ;;
-{% if (16 * out0_d2) % 128 %}
+{% if (1024 * out0_d2) % 128 %}
     {{ store(cr.tail ~ '.H') }}
 {% endif %}
     B group ;;
@@ -56,9 +59,18 @@ batch_end:
 {% if last_elements % 128 %}
     {{ store(cr.tail ~ '.L') }}
 {% endif %}
-{% for offset in range(0, skip_rows, 128) %}
-    INC LR3 {{ [128, skip_rows - offset] | min }} ;;
+    SET LR10 CR0 ;;
+{% for bit in range(17, -1, -1) %}
+    ADD LR10 LR10 LR10 ;;
+{% if (skip_rows // (2 ** bit)) % 2 %}    INC LR10 1 ;;
+{% endif %}
 {% endfor %}
+{% if skip_rows %}
+    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR10 1 ;;
+pad_rows:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; DEC LR10 1 ; BNE LR10 CR0 pad_rows ;;
+{% endif %}
     INC LR9 1 ;;
     BLT.S LR9 {{ cr.batches }} batch ;;
     HALT ;;
