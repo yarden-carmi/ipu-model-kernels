@@ -49,38 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 6, 1500, 64], [576000, 96000, 64, 1], 0)], -2)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 6, 1500, 64])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        raw = module.weight.detach()
-        # The full lane-tile merge is recorded as addmm (K by N); the
-        # inherited partial-tile records supply linear's N-by-K constants.
-        if params.get("weight_kn", False):
-            weight = raw.reshape(k, n).T.double()
-        else:
-            weight = raw.reshape(n, k).double()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    d = int(params["out0_d3"])
-    columns = torch.cat((bias[:, None], weight), dim=1).T
-    columns = torch.nn.functional.pad(columns, (0, (-n) % d)).reshape(k + 1, -1, d).transpose(0, 1)
-    if d == 64:
-        zero = torch.zeros_like(columns[:1])
-        following = torch.cat((columns[1:], zero))
-        rows = torch.cat((torch.cat((columns, following), dim=-1),
-                          torch.cat((zero, columns[:1]), dim=-1)))
-    else:
-        rows = torch.nn.functional.pad(columns, (0, (-d) % 128)).reshape(-1, k + 1, (d + 127) // 128, 128)
-        rows = rows.transpose(1, 2).reshape(-1, k + 1, 128)
-    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128).float(), (0, 0, 0, 1))}
+    k, n = int(params['s0_k']), int(params['s0_n'])
+    w = module.weight.detach().reshape(n, k)
+    b = module.bias.detach().reshape(n, 1)
+    data = torch.cat((b, w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()
+    return {'w': rows, 'c': module.op2_const0.detach().reshape(-1, 128).contiguous()}
