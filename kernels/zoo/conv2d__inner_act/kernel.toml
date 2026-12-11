@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e3"]
+formats = ["e1", "e2"]
 
 [params.act_out0]
 type = "str"
@@ -13,42 +13,46 @@ default = true
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
-min = 3
-max = 226
-default = 34
+min = 1
+max = 512
+default = 28
 [params.w]
 type = "int"
-min = 3
-max = 226
-default = 226
+min = 1
+max = 512
+default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [0, 1]
-default = 0
+min = 0
+max = 3
+default = 1
 [params.stride]
 type = "int"
-choices = [1]
-default = 1
+choices = [1, 2]
+default = 2
 [params.in0_d0]
 type = "int"
 choices = [1]
@@ -57,17 +61,17 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.in0_d2]
 type = "int"
-min = 3
-max = 226
-default = 34
+min = 1
+max = 512
+default = 28
 [params.in0_d3]
 type = "int"
-min = 3
-max = 226
-default = 226
+min = 1
+max = 512
+default = 28
 [params.out0_d0]
 type = "int"
 choices = [1]
@@ -76,51 +80,60 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 226
-default = 32
+max = 512
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 226
-default = 224
+max = 512
+default = 14
 
 [derived]
-pitch = "ceil(in0_d3 / 128)"
-blocks = "ceil(out0_d3 / 128)"
-plane_step = "pitch * (in0_d2 - 2 + 2 * padding)"
-weight_step = "cin + 1"
-weight_rows = "cout * weight_step + 1"
-full = "ds(128)"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-output_height = "out0_d2 - 1"
-channel_end = "max(0, cin - 2 + padding)"
-output_end = "cout - 1"
+stepc = "ceil(in0_d3 / 128)"
+ob = "ceil(out0_d1 / 128)"
+packed_digits = "(1 - min(1, max(in0_d1 - 3, 3 - in0_d1))) * (kh // 7) * (kw // 7) * (stride - 1) * min(1, max(0, in0_d2 - 128)) * (1 - min(1, max(0, in0_d2 - 256))) * (1 - min(1, max(0, out0_d1 - 64))) * (1 - out0_d3 % 2)"
+wr = "3 + ob * (2 + 2 * kh * kw * in0_d1)"
+full = "halves(ds(128), ds(17))"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+bounds = "in0_d2 + 65536 * in0_d3"
+ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
+channels = "in0_d1 - 1 + 65536 * 2 * kh * in0_d1"
+output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
+interior_end = "halves(in0_d2 - kh + 1, in0_d2 * (128 // in0_d2) + (129 - kh) * min(1, in0_d2 // 129))"
+pitch = "in0_d1 * stepc"
+origin = "-(padding * pitch + ceil(padding / 128))"
+input_hw = "in0_d2 + 65536 * in0_d3"
+limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+tap = "2 * cin"
+lanes = "65536 * 128"
+blocks_channels = "ob + 65536 * cin"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "pitch", 128]
+shape = ["in0_d0", "in0_d2", "in0_d1", "stepc", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "blocks", 128]
-
+shape = ["out0_d2", "out0_d3", "ob", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-plane_step = "CR9"
-weight_step = "CR10"
-output_height = "CR12"
-channel_end = "CR13"
-output_end = "CR14"
+pitch = "CR7"
+origin = "LR5"
+input_hw = "CR9"
+limits = "CR11"
+tap = "CR12"
+lanes = "CR8"
+blocks_channels = "CR13"
+tail = "CR14"
+full = "CR15"
 
 [cases.default]
