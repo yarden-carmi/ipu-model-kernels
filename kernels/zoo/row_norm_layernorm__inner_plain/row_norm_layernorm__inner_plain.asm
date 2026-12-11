@@ -548,31 +548,24 @@ affine_tail:
    packed_group:
     SET LR11 LR9 ; SET LR7 CR0 ;;
     DEC LR7 1 ;;
-    {{number('LR5',out0_d1)}}
-    {{number('LR13',2*out0_d1)}}
-    {{number('LR10',127)}}
+     {{number('LR13',out0_d1)}}
+    {{number('LR10',63)}}
    packed_element:
    ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
-   MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.outtail}}.H ; INC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
-    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.outtail}}.H ; DEC LR5 1 ; DEC LR13 1 ; INC LR11 {{k}} ;;
-    BNE LR5 CR0 packed_check_store ;;
-    {{number('LR5',out0_d1)}}
-    INC LR15 1 ; INC LR0 1 ;;
-   {{number('LR10',128)}}
-   BLT.S LR0 LR10 packed_lane_ok ;;
-   SET LR0 CR0 ; INC LR9 1 ;;
-    packed_lane_ok:
-    SET LR11 LR9 ;;
-    {{number('LR10',127)}}
-    packed_check_store:
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; DEC LR13 1 ; INC LR11 {{k}} ;;
     BEQ LR13 CR0 packed_last ;;
    BLT.S LR7 LR10 packed_element ;;
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR7 CR0 ;;
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR7 CR0 ;;
     INC LR8 1 ;;
    DEC LR7 1 ; B packed_element ;;
-   packed_last:
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-    INC LR8 1 ;;
+    packed_last:
+     ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+     INC LR8 1 ; INC LR15 1 ; INC LR0 1 ;;
+    {{number('LR10',128)}}
+    BLT.S LR0 LR10 packed_lane_ok ;;
+    SET LR0 CR0 ; INC LR9 1 ;;
+    packed_lane_ok:
    {{number('LR10',out0_d2)}}
    BLT.S LR15 LR10 packed_group ;;
    {{number('LR10',out0_d1*k)}}
