@@ -1,86 +1,65 @@
-{% if in0_d1 % 128 == 0 and in0_d2 % 2 == 0 %}
-{# Both layouts are identical; stream their rows. #}
-{% macro copy(mask, branch='') %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 {{ branch }} ;;
-{% endmacro %}
-    DEC LR1 1 ; DEC LR2 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-row_loop:
-{% if in0_d1 <= 128 %}
-    {{ copy(cr.tail, '; INC LR4 1 ; BLT.S LR4 ' ~ cr.plane_limit ~ ' row_loop') }}
-{% else %}
-{% if in0_d1 // 128 > 32 %}
-    SET LR3 CR0 ;;
-full_loop:
-    {{ copy(cr.active, '; INC LR3 1 ; BLT.S LR3 ' ~ cr.full_last ~ ' full_loop') }}
-{% else %}
-{% for i in range(in0_d1 // 128) %}
-{% if loop.last and in0_d1 % 128 == 0 %}
-    {{ copy(cr.active, '; INC LR4 1 ; BLT.S LR4 ' ~ cr.plane_limit ~ ' row_loop') }}
-{% else %}
-    {{ copy(cr.active) }}
+{# Gather each pair of packed pixels into the output row. #}
+{% macro chunk(n, mask, tag) %}
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 CR0 ;;
+{% if n // 2 %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% if n // 2 > 1 %}
+    DEC LR12 {{ n // 2 - 2 }} ;;
+{{ tag }}_pair:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR1 LR1 {{ cr.stride }} ; ADD LR2 LR2 {{ cr.stride }} ; ADDBI LRD8 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    ADDBI LRD8 1 ; INC LR12 1 ; BLT.S LR12 CR0 {{ tag }}_pair ;;
 {% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR1 LR1 {{ cr.stride }} ; ADD LR2 LR2 {{ cr.stride }} ; ADDBI LRD8 1 ;;
+{% if n % 2 %}
+    ADDBI LRD8 1 ;;
+{% endif %}
+{% endif %}
+{% if n % 2 %}
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ;;
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+    DEC LR3 1 ;;
+    SET LR15 CR0 ;;
+batch:
+    SET LR10 LR15 ; ADD LR11 LR15 {{ cr.odd_row }} ; SET LR13 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
+    ADDB LRD6 {{ cr.odd_lane }} ;;
+height:
+    SET LR1 LR10 ; SET LR2 LR11 ;;
+{% if in0_d2 // 128 %}
+{% if in0_d2 // 128 > 32 %}
+    SET LR12 CR0 ;;
+large_chunk:
+    SET LR8 CR0 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+large_pair:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR1 LR1 {{ cr.stride }} ; ADD LR2 LR2 {{ cr.stride }} ; ADDBI LRD8 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    ADDBI LRD8 1 ; BLT.S LR9 {{ cr.pair_stop }} large_pair ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ; ADD LR1 LR1 {{ cr.stride }} ; ADD LR2 LR2 {{ cr.stride }} ; ADDBI LRD8 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR12 1 ; BLT.S LR12 {{ cr.chunk_last }} large_chunk ;;
+{% else %}
+{% for c in range(in0_d2 // 128) %}
+    {{ chunk(128, cr.active, 'full_' ~ c) }}
 {% endfor %}
 {% endif %}
-{% if in0_d1 % 128 %}
-    {{ copy(cr.tail, '; INC LR4 1 ; BLT.S LR4 ' ~ cr.plane_limit ~ ' row_loop') }}
-{% elif in0_d1 // 128 > 32 %}
-    INC LR4 1 ; BLT.S LR4 {{ cr.plane_limit }} row_loop ;;
 {% endif %}
+{% if in0_d2 % 128 %}
+    {{ chunk(in0_d2 % 128, cr.tail, 'tail') }}
 {% endif %}
+    ADDBI LRD4 1 ; ADDBI LRD6 1 ; INC LR13 1 ;;
+    BNE LR5 {{ cr.wrap }} even_ok ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; INC LR10 1 ;;
+even_ok:
+    BNE LR7 {{ cr.wrap }} odd_ok ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; INC LR11 1 ;;
+odd_ok:
+    BLT.S LR13 {{ cr.dimensions }}.L height ;;
+    ADD LR15 LR15 {{ cr.batch_stride }} ; INC LR14 1 ; BLT.S LR14 {{ cr.dimensions }}.H batch ;;
     HALT ;;
-{% else %}
-{# Gather consecutive source elements into each padded destination row. #}
-{% macro chunk(label, count, mask) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-{{ label }}:
-    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    ADDB LRD4 LR1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-    ADDBI LRD6 1 ; INC LR1 1 ; INC LR8 1 ;;
-    BLT.S LR1 LR12 {{ label }}_nowrap ;;
-    SET LR1 CR0 ; INC LR3 1 ;;
-{{ label }}_nowrap:
-    BLT.S LR8 {{ count }} {{ label }} ;;
-    ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR9 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
-    INC LR12 128 ; SET LR14 CR0 ; SET LR2 CR0 ;;
-    INC LR14 2 ;;
-batch:
-    SET LR9 CR0 ; SET LR13 CR0 ;;
-pixel:
-{% if in0_d1 // 128 %}
-    SET LR11 CR0 ;;
-full:
-    {{ chunk('gather_full', 'LR12', cr.active) }}
-    INC LR11 1 ;;
-    BLT.S LR11 {{ cr.full_count }} full ;;
-{% endif %}
-{% if in0_d1 % 128 %}
-    {{ chunk('gather_tail', cr.channels if in0_d1 < 128 else cr.tail_count, cr.tail) }}
-{% endif %}
-    INC LR9 1 ; INC LR13 1 ;;
-    BLT.S LR13 LR14 pixel_continue ;;
-    SET LR13 CR0 ;;
-    B align_group ;;
-pixel_continue:
-    BLT.S LR9 {{ cr.width }} pixel ;;
-{% if in0_d2 % 2 %}
-    ADD LR1 LR1 {{ cr.channels }} ;;
-skip_padding:
-    BLT.S LR1 LR12 align_group ;;
-    DEC LR1 128 ; INC LR3 1 ;;
-    B skip_padding ;;
-{% endif %}
-align_group:
-    BEQ LR1 CR0 aligned ;;
-    SET LR1 CR0 ; INC LR3 1 ;;
-aligned:
-    BLT.S LR9 {{ cr.width }} pixel ;;
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.batches }} batch ;;
-    HALT ;;
-{% endif %}
