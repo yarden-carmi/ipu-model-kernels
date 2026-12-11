@@ -81,10 +81,15 @@ min = 1
 max = 2147483647
 default = 56
 [derived]
-rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 64)"
-plane = "in0_d2 * ceil(in0_d3 / 64)"
-lastds = "ds((in0_d2 - (ceil(in0_d2 / min(8, max(1, 128 // in0_d3))) - 1) * min(8, max(1, 128 // in0_d3))) * in0_d3)"
-sixtyfour = "ds(min(8, max(1, 128 // in0_d3)) * in0_d3)"
+step = "ceil(in0_d1 / 128)"
+blocks = "ceil(in0_d1 / 128) - 2"
+pixels = "in0_d0 * in0_d2 * in0_d3 - 1"
+rows = "in0_d0 * in0_d1 * ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)"
+plane = "ceil(in0_d3 / 2) * ceil(2 * in0_d2 / 128)"
+lastds = "ds((in0_d2 - (ceil(in0_d2 / max(1, 128 // in0_d3)) - 1) * max(1, 128 // in0_d3)) * in0_d3)"
+sixtyfour = "ds(min(128, max(1, 128 // in0_d3) * in0_d3))"
+odd_ds = "ds(in0_d2 - (ceil(in0_d2 / 128) - 1) * 128)"
+group_count = "in0_d3 // 2"
 channels = "in0_d0 * in0_d1"
 indices_lo = "50462976"
 indices_hi = "117835012"
@@ -95,19 +100,21 @@ range = [-2.0, 2.0]
 shape = ["in1_d0", "in1_d2", "in1_d3", "ceil(in1_d1 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(8, max(1, 128 // out0_d3)))", "ceil(min(8, max(1, 128 // out0_d3)) * out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / max(1, 128 // out0_d3))", "ceil(max(1, 128 // out0_d3) * out0_d3 / 128)", 128]
 [abi]
+step = "CR13"
+blocks = "CR8"
+pixels = "CR9"
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-plane = "CR9"
 lastds = "CR10"
 sixtyfour = "CR11"
 channels = "CR12"
 indices_lo = "LR9"
 indices_hi = "LR10"
+group_count = "CR14"
 [cases.default]
