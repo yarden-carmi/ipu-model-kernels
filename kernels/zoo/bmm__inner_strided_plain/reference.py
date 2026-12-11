@@ -49,11 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 12, 1, 64], [768, 64, 768, 1], 0), _v(ins[1], [1, 12, 64, 512], [393216, 32768, 1, 64], 0))
+    r0 = aten.matmul.default(_v(ins[0], [1, 12, 128, 64], [294912, 64, 2304, 1], 0), _v(ins[0], [1, 12, 64, 128], [294912, 64, 1, 2304], 768))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 1, 512])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.mul.Tensor(_v(op0, [1, 12, 128, 128], [196608, 16384, 128, 1], 0), 0.125)
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 12, 128, 128], [196608, 16384, 128, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    op2 = r_(op2, "s2")  # stored
+    r0 = aten.softmax.int(_v(op2, [1, 12, 128, 128], [196608, 16384, 128, 1], 0), -1)
+    op3 = _pick(r0, 0)  # step 3
+    return {"out0": _out(op3, [1, 12, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    # Keep the dot product unscaled in the accumulator; express bias in
+    # the same units and defer the common factor to the exp2 conversion.
+    n = params["s0_n"]
+    bias = torch.nn.functional.pad(
+        module.op2_const0.reshape(-1, n).float() * 8.0, (0, 128 - n)
+    )
+    planes = []
+    residual = bias
+    for _ in range(3):
+        _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exp, dtype=torch.float32), (exp - 7).clamp(-149, 120))
+        bins = torch.floor(residual.abs() / step + 0.5).clamp(max=127)
+        planes.append((bins * step).copysign(residual))
+        residual = residual - planes[-1]
+    bounds = bias.new_tensor([-128.0, 0.25])[:, None].expand(2, 128)
+    masks = bias.new_full((1, 128), -63.0 / 64.0)
+    masks[:, 24:32] = 1.0
+    masks[:, 32:40] = 1.0
+    return {"bias": torch.cat([bounds, masks, torch.stack(planes, dim=1).reshape(-1, 128)])}
