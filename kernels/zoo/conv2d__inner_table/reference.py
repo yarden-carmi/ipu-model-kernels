@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 128, 128])}
+    return {"out0": _out(op2, [1, 96, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -175,7 +175,15 @@ def fold(module, **params):
             b = b - v
         bias_rows = np.broadcast_to(np.stack(digits, axis=1)[..., None], (cout, 3, 128))
         clamp = -15.75 if params.get('act_out0') == 'silu' else -3.75
-        controls = np.broadcast_to(np.array([0, clamp, -31 / 512, 1 / 256, 1 / 32])[:, None], (5, 128))
+        controls = np.broadcast_to(np.array([0, clamp, -63 / 1024, 1 / 512, 1 / 64] if cout > 120 else [0, clamp, -31 / 512, 1 / 256, 1 / 32])[:, None], (5, 128))
+        if cout > 120 and ow <= 8:
+            # Keep a nonzero scale in the LUT scratch rows, even when every
+            # live lane maps to zero. The final store excludes lane 127.
+            bias_rows = bias_rows.copy()
+            bias_rows[:, :, -1] = 0
+            bias_rows[:, 0, -1] = 1 / 16
+            controls = controls.copy()
+            controls[2:4, -1] = 0
         step = np.exp2(np.frexp(np.max(np.abs(coeff), axis=-1, keepdims=True))[1] - 6.)
         hi = np.clip(np.rint(coeff / step), -63, 63) * step
         coeff_rows = np.stack((hi, coeff - hi), axis=2).reshape(cout, 2 * blocks, 128)

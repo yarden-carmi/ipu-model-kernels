@@ -56,7 +56,7 @@ range = [-0.984375, -0.984375]
 [outputs.out0]
 shape = ["out0_d1", "out0_d0", "oy", "ox", 128]
 [scratch.samples]
-shape = ["32 + 5 * spatial", 128]
+shape = ["32 + 5 * spatial + 32 * compact * min(1, max(0, cout - 120))", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"

@@ -10,6 +10,7 @@
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
+{% set narrow = stride == 2 and ow <= 16 and pitch == 1 and padding <= 2 and cin == groups == cout %}
 {% set tap_rows = 3 * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
@@ -43,6 +44,16 @@ loaded_{{tag}}:
 {# A source row contributes one short horizontal dot per output lane.
    Sixteen phases share the same coefficient rows across horizontal blocks. #}
 {% macro source(tag) %}
+    {% if narrow %}
+    {# Only the current input scanline intersects the nonzero coefficients. #}
+    ADD LR10 LR8 LR9 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ; SET LR12 LR7 ; SET LR14 LR6 ;;
+    DEC LR14 {{ow}} ; SET LR13 LR11 ; LD.MULT R0 LR13 {{cr.weights}} {% if padding %}; DEC LR12 {{padding}}{% endif %} ;;
+    {% for phase in range(ow) %}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else '')}}
+    {% endfor %}
+    {% else %}
     SET LR10 LR8 ; SET LR13 LR9 ;;
     {% for bit in range(6) %}
     {% if (pitch // (2 ** bit)) % 2 %}ADD LR10 LR10 LR13 ;;{% endif %}
@@ -79,6 +90,13 @@ phase_block_{{tag}}:
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else ' ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     {% endfor %}
     INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
+    {% elif stride == 2 and ow == 14 %}
+    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for phase in range(14) %}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR14 1 ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights)}}
+    {{digit('R0', 'AGG.SUM LR14 ' ~ ds, (' ; INC LR13 1 ; LD.MULT R0 LR13 ' ~ cr.weights) if not loop.last else ' ; B source_end_' ~ tag)}}
+    {% endfor %}
     {% else %}
     SET LR13 LR11 ; SET LR15 LR11 ;;
     LD.MULT R0 LR13 {{cr.weights}} ; INC LR15 {{tap_rows}} ;;
@@ -88,6 +106,7 @@ phase_{{tag}}:
     {{digit('R0', 'AGG.SUM LR14 ' ~ ds, ' ; INC LR13 1 ; BGE.S LR14 LR6 source_end_' ~ tag)}}
     LD.MULT R0 LR13 {{cr.weights}} ; BLT.S LR13 LR15 phase_{{tag}} ;;
     INC LR12 {{16 * stride}} ; B phase_block_{{tag}} ;;
+    {% endif %}
     {% endif %}
     {% endif %}
 {% endmacro %}
@@ -106,11 +125,11 @@ ci_{{tag}}:
 ky_{{tag}}:
     {% if padding %}BLT.S LR9 CR0 skip_{{tag}} ;;{% endif %}
     BGE.S LR9 {{cr.tail_ds}}.H skip_{{tag}} ;;
-    {% if not vector %}
+    {% if not vector and not narrow %}
     SET LR14 LR6 ;; DEC LR14 {{n}} ;;
     {% endif %}
     {{source(tag)}}
-    {% if not vector %}
+    {% if not vector and not narrow %}
 skip_{{tag}}:
     B source_end_{{tag}} ;;
 source_end_{{tag}}:
@@ -147,17 +166,21 @@ skip_{{tag}}:
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
     {% endif %}
-    {% for i in range(7 if spatial else 31) %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% for outer in range(2 if compact and cout > 120 else 1) %}
+    {% for i in range(7 if spatial else 32 if compact and cout > 120 and outer == 0 else 31) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 {% if loop.last and (not compact or cout <= 120 or outer == 1) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
     {% endfor %}
     SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    {% for outer in range(2 if compact and cout > 120 else 1) %}
     {% for i in range(8 if spatial else 32) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
-    {%- if not loop.last %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first and outer == 0 else ''}}
+    {%- if not loop.last or (compact and cout > 120 and outer == 0) %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
     {%- if spatial_loop and loop.revindex == 2 %} ; INC LR5 2{% endif %}
     {%- elif spatial %} ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1
     {%- if spatial_loop %} ; BLT.S LR5 {{cr.limits}}.L row{% else %} ; INC LR5 2{% endif %}
     {%- endif %} ;;
+    {% endfor %}
     {% endfor %}
 {% endmacro %}
 
@@ -286,7 +309,7 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
     SET LR13 LR2 ; SET LR6 CR0 ;;
     LD.MULT R0 LR13 {{cr.weights}} ;;
     {% for d in range(3) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    MULT.{{'VE' if compact and cout > 120 and ow <= 8 else 'EE'}} LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
 {% endmacro %}
 
@@ -332,6 +355,7 @@ compact_finish:
 
 {% macro packed(tag,n,count,half,partial=false) %}
     {{bias()}}
+    {% if narrow %}LD.MULT.CYCLIC LR0 {{cr.weights}} LR0 ;;{% endif %}
 slot_{{tag}}:
     {{pixel_row(tag,n)}}
     {% if ow <= 128 %}INC LR5 {{stride}} ;;{% endif %}
@@ -370,13 +394,16 @@ stored_{{tag}}:
     DEC LR1 1 ;;
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
+    {% if narrow %}
+    SET LR7 CR0 ;; INC LR7 128 ;;
+    {% endif %}
     {% if compact %}SET LR15 {{cr.widths}}.L ; LD.MASK LR15 CR0 ;;{% endif %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
     {% if pipe %}
     SET LR14 CR0 ;; INC LR14 128 ;;
     {% endif %}
 group:
-    SET LR7 CR0 ; SET LR5 CR0 ;;
+    {% if not narrow %}SET LR7 CR0 ;{% endif %} SET LR5 CR0 ;;
     {% if pipe %}
     {# Peel the padded top row so the interior stencil needs no tap guards. #}
     {{spatial_row(true)}}
