@@ -412,6 +412,54 @@ stored_{{tag}}:
     {% endif %}
 {% endmacro %}
 
+{# Keep control indices live across rows; load the tap in its multiply
+   word so that the window and coefficient loads need no setup chain. #}
+{% macro stream_row() %}
+    SET LR13 LR2 ; SET LR10 LR8 ; SET LR15 CR1 ; LD.MULT R0 LR2 {{cr.weights}} ; BLT.S LR8 LR3 stream_top ;;
+stream_bias:
+    LD.MULT.CYCLIC LR8 {{cr.in0}} LR7 ; INC LR10 1 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% for d in range(2) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% endfor %}
+    {% for y in range(3) %}
+    {% if y == 1 %}stream_middle:{% endif %}
+    {% for x in range(3) %}
+    {% for d in range(2) %}
+    {% set end_y = x == 2 and d == 1 %}
+    {% if end_y and y < 2 %}
+    MULT.RC.VV LR11 R0 0 LR14 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% if y == 1 %} ; BGE.S LR10 LR9 stream_activate{% endif %} ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
+    {% else %}
+    MULT.RC.VV {{['LR12','LR7','LR11'][x]}} R0 0 {{['LR6','LR0','LR14'][x]}} {{ds}} {{q}} ; ACC.ADD{% if not end_y %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}{% if y and x == 0 and d == 0 %} ; INC LR10 1{% endif %} ;;
+    {% endif %}
+    {% endfor %}
+    {% endfor %}
+    {% endfor %}
+stream_activate:
+    MULT.EE LR7 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR15 1 ; SET LR10 CR0 ; LD.MULT R0 LR15 {{cr.weights}} ;;
+    {% for i in range(sweep_samples) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR10
+    {% if i %}; INC LR10 1{% endif %}
+    {% if loop.first or loop.last %}; INC LR15 1 ; LD.MULT R0 LR15 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    SET LR10 CR0 ; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ;;
+    {% for i in range(sweep_samples) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+    {% if not loop.last %}; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0
+    {% else %}; INC LR1 1 ; INC LR8 1 ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1{% endif %} ;;
+    {% endfor %}
+    BLT.S LR5 {{cr.limits}}.L row ;;
+    B stream_channel_end ;;
+stream_top:
+    INC LR10 1 ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 7 ; LD.MULT R0 LR13 {{cr.weights}} ; B stream_middle ;;
+stream_channel_end:
+{% endmacro %}
+
 {# Interleave the two output rows in the even and odd lanes throughout
    accumulation and activation. The odd row's source window starts one
    lane earlier. On the shared input row, two shifts serve both output
@@ -493,7 +541,9 @@ group:
     DEC LR8 1 ; DEC LR14 1 ;;
     {% endif %}
 row:
-    {% if fast %}
+    {% if stream %}
+    {{stream_row()}}
+    {% elif fast %}
      SET LR6 CR0 ; SET LR14 CR0 ;;
      INC LR6 128 ; INC LR14 128 ;;
      INC LR14 128 ;;
@@ -517,7 +567,7 @@ chunk:
     {% else %}
     {{packed('all',ow,pack,cr.full_ds ~ '.H',out0_d2 % pack != 0)}}
     {% endif %}
-    BLT.S LR5 {{cr.limits}}.L row ;;
+    {% if not stream %}BLT.S LR5 {{cr.limits}}.L row ;;{% endif %}
     {% if stream %}INC LR2 {{3 + kh * tap_rows}} ;;
     BGE.S LR2 {{cr.weight_end}} done ;;
     {% else %}SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;{% endif %}
