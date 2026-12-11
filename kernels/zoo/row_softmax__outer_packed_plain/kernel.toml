@@ -13,53 +13,45 @@ min = 1
 default = 600
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 12
 [params.in0_d2]
 type = "int"
-min = 1
 default = 50
 [params.in0_d3]
 type = "int"
-min = 1
 default = 50
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 12
 [params.out0_d2]
 type = "int"
-min = 1
 default = 50
 [params.out0_d3]
 type = "int"
-min = 1
 default = 50
 
 [derived]
 K = "ceil(n / 128)"
-P = "ceil(2 * in0_d2 / 128)"
+groups = "ceil(in0_d3 / 2)"
+G = "ceil(2 * in0_d2 / 128)"
 planes = "in0_d0 * in0_d1"
-groups = "ceil(n / 2)"
-stride = "halves(P, in0_d2)"
-plane_stride = "P * groups"
+geometry = "halves(G, min(in0_d2, 64) * 256)"
 full = "ds(128) + ds(1) * 65536"
-width = "n - (K - 1) * 128"
-tail = "halves(ds(width), ds(2))"
-scratch_qf = "halves(24, n)"
-log = "constant(28,126,1,1)"
-edge = "halves(in0_d2 % 128 + 128, in0_d2 // 128)"
+tail = "ds(n - (K - 1) * 128)"
+# Unsigned e2 scratch format.
+scratch_qf = "40 + 56 * 65536"
+# 185/256 approximates log2(e)/2.
+log2e = "57 + 126 * 256 + 65536"
+plane_step = "groups * G - (in0_d2 - 1) // 128"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d3 / 2)", "P", 128]
+shape = ["planes", "groups", "G", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
@@ -68,7 +60,9 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = ["1 + K", 128]
+shape = [2, 128]
+[scratch.roots]
+shape = ["K", 128]
 
 [abi]
 in0 = "CR2"
@@ -76,15 +70,15 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-stride = "CR7"
-plane_stride = "CR8"
-edge = "CR9"
+geometry = "CR7"
+plane_step = "CR8"
+log2e = "CR9"
 qf_out0 = "CR10"
-log = "CR11"
+roots = "CR11"
 lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
 tail = "CR14"
 full = "CR15"
-planes = "LR14"
+planes = "LR13"
 
 [cases.default]
