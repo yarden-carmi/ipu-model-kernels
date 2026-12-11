@@ -49,39 +49,56 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [512, 3072], [3072, 1], 0), [1, 512, 3072])
-    op0 = _pick(r2, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.5)
-    r1 = aten.pow.Tensor_Scalar(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), 3.0)
-    r2 = aten.mul.Tensor(_l(r1, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.044715)
-    r3 = aten.add.Tensor(_v(op0, [1, 512, 3072], [1572864, 3072, 1], 0), _l(r2, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    r4 = aten.mul.Tensor(_l(r3, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 0.7978845608028654)
-    r5 = aten.tanh.default(_l(r4, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    r6 = aten.add.Tensor(_l(r5, 0, [1, 512, 3072], [1572864, 3072, 1], 0), 1.0)
-    r7 = aten.mul.Tensor(_l(r0, 0, [1, 512, 3072], [1572864, 3072, 1], 0), _l(r6, 0, [1, 512, 3072], [1572864, 3072, 1], 0))
-    op1 = _pick(r7, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 3072])}
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 120, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
-        weight = weight.transpose(0, 1)
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if params['act_out0'] == 'sigmoid':
-        weight, bias = weight * 0.5, bias * 0.5
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    if params['act_out0'] == 'sigmoid':
-        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     else:
-        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
-        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
-    values += [2.875, 2 * 1.4426950408889634 - 2.875]
-    guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    return {"w": w, "b": torch.cat((b, guard))}
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    def split(x, bits=5):
+        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x), e - bits)
+        h = (x / step).round() * step
+        rem = x - h
+        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - bits)
+        h2 = (rem / step2).round() * step2
+        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
+    rows = split(w)
+    if params['act_out0'] == 'silu' and params['out0_d3'] >= 64:
+        # Keep two components on a finer grid; pad only at the end of the stream
+        # so successive output-channel tiles stay contiguous.
+        rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
+        rows = torch.nn.functional.pad(rows, (0, 0, 0, w.shape[0]))
+    guard = torch.tensor([-3.96875, -1 / 16, 1 / 4096, 1 / 512, 2**-28, -1 / 4096, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    if params["act_out0"] != "hardswish":
+        guard[0] = 3.0
+    controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
+        controls = controls.clone()
+        controls[1] = -1 / 16
+        controls[2] = 1 / 4096
+        controls[3] = 1 / 512
+        controls[4] = -2**-126
+    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}
