@@ -187,6 +187,18 @@ def fold(module, **params):
         parts.append(part)
         residual = residual - part
     values = np.stack(parts, axis=2)
+    if packed and cin == groups == cout and stride == 1 and ow == width and kw - pad <= 4:
+        bias_digits = values[:, :1].reshape(cout, 3, 128)
+        scalar = values[:, 1:]
+        vectors = np.zeros((cout, kh, kw, 3, 128))
+        for x in range(kw):
+            dx = x - pad
+            lo, hi = max(0, -dx), min(ow, width - dx)
+            if hi > lo:
+                vectors[:, :, x, :, lo:hi] = scalar[..., 16*x, None]
+        values = np.concatenate((bias_digits, np.concatenate(
+            (scalar, vectors.reshape(cout, kh, kw*3, 128)), axis=2
+        ).reshape(cout, -1, 128)), axis=1)
     if wide or (vector and ow == 128 and cin == groups == cout):
         values = np.concatenate((values[:, :1].reshape(cout, 3, 128),
                                  values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)

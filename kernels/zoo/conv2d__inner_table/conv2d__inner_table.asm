@@ -3,6 +3,7 @@
 {% set ip = [1, 128 // in0_d3] | max %}
 {% set pack = [2, [1, 128 // ow] | max] | min %}
 {% set packed_dw = ip > 1 and cin == groups == cout %}
+{% set narrow_vector = packed_dw and stride == 1 and ow == in0_d3 and kw - padding <= 4 %}
 {% set dense_pair = not packed_dw and in0_d3 in [16, 32] and ow == in0_d3 and kh == 3 and kw == 3 and stride == 1 and padding == 1 and in0_d2 % ip == 0 %}
 {% set correct_curve = packed_dw and stride == 2 %}
 {% set fast = stride == 2 and ow == 64 and cin == groups == cout and 127 <= in0_d3 <= 130 and kw <= 3 and padding <= 1 and out0_d2 % 2 == 0 %}
@@ -17,7 +18,7 @@
 {% set direct = short_vector and pitch <= 2 and padding <= 1 and kw <= 3 %}
 {% set vd = 2 if short_vector else 3 %}
 {% set pd = 3 %}
-{% set tap_rows = pd if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
+{% set tap_rows = pd * (1 + kw) if narrow_vector else pd if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
@@ -67,6 +68,24 @@ zero_{{tag}}:
     {% endfor %}
     {% endfor %}
     {% elif ip > 1 %}
+    {% if narrow_vector %}
+    BGE.S LR14 CR0 scalar_{{tag}} ; ADD LR10 LR8 LR9 ; SET LR12 CR0 ; SET LR15 CR0 ;;
+    {# First packed row: each tap has a coefficient vector with zero
+       weights outside the valid source/destination intersection. #}
+    INC LR12 {{128 - padding}} ; INC LR15 128 ; SET LR13 LR11 ;;
+    INC LR13 {{pd}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR15 ;;
+    LD.MULT R0 LR13 {{cr.weights}} ; SET LR15 CR0 ;;
+    {% if padding %}INC LR15 {{padding}} ;;{% endif %}
+    {% for x in range(kw) %}
+    {% for d in range(pd) %}
+    MULT.RC.VV LR12 R0 0 {{'LR15' if x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD
+    {% if d + 1 < pd or x + 1 < kw %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}
+    {% else %}; B source_end_{{tag}}{% endif %}
+    {% if x > 0 and d == 0 %}; INC LR12 1{% if x < padding %} ; DEC LR15 1{% endif %}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+scalar_{{tag}}:
+    {% endif %}
     ADD LR10 LR8 LR9 ; SET LR12 CR0 ;;
     SET LR13 LR11 ; SET LR15 CR0 ; LD.MULT.CYCLIC LR11 {{cr.weights}} LR0 ;;
     {% for d in range(1, pd) %}
