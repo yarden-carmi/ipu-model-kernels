@@ -86,9 +86,9 @@ def fold(module, **params):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
-    scalar = params['stride'] != 1 or kw - params['padding'] > 4
     remainder = rows[..., :1 + kh * kw]
     pieces = []
+    # Keep the leading digit and one residual for each bias or tap.
     for _ in range(2):
         piece = digit(remainder.unsqueeze(-1)).squeeze(-1)
         pieces.append(piece)
