@@ -62,20 +62,21 @@ weight_step = "4 * chunks"
 y_step = "in0_d3 * chunks"
 batch_step = "in0_d2 * in0_d3 * chunks"
 one = "ds(1)"
+zero = "ds(0)"
+onezero = "halves(one, zero)"
 odd_tail = "ds((n - 1) % 128 + 1)"
 tail = "ds(((1 + min(1, 64 // n)) * n - 1) % 128 + 1)"
 full = "ds(128)"
 lanes = "128"
-height = "out0_d0 * out0_d2"
-width = "ceil(out0_d3 / (1 + min(1, 64 // n)))"
+group_pixels = "32 * out0_d3"
+last_pixels = "(out0_d2 % 32) * out0_d3"
+groups = "out0_d2 // 32"
+group_tail = "ds((group_pixels - 1) % 128 + 1)"
+last_tail = "ds((max(1, last_pixels) - 1) % 128 + 1)"
+tails = "halves(group_tail, last_tail)"
+skip = "ceil(group_pixels / 128) - ceil(last_pixels / 128)"
 batches = "out0_d0"
 channels = "n"
-group_size = "min(128, out0_d3 * max(1, 128 // out0_d3))"
-groups = "ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)"
-spatial = "out0_d2 * out0_d3"
-output_tail = "ds((out0_d2 * out0_d3 - 1) % min(128, out0_d3 * max(1, 128 // out0_d3)) + 1)"
-group_ds = "ds(min(128, out0_d3 * max(1, 128 // out0_d3)))"
-ds_pair = "halves(output_tail, group_ds)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
@@ -84,7 +85,7 @@ range = [-2, 2]
 shape = ["bias_rows + n * weight_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(out0_d3 * max(1, 128 // out0_d3) / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 32) * ceil(32 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,15 +94,17 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
+group_pixels = "CR8"
 full = "CR9"
+last_pixels = "CR10"
 weight_step = "CR11"
+groups = "CR13"
 bias_rows = "CR14"
-one = "CR15"
-batch_step = "CR12"
-group_size = "LR6"
-channels = "LR15"
-batches = "CR13"
-spatial = "CR10"
-ds_pair = "CR8"
+onezero = "CR15"
+tails = "CR12"
+skip = "LR15"
+batches = "LR7"
+lanes = "LR6"
+channels = "LR8"
 
 [cases.default]
