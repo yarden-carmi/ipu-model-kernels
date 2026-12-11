@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -85,15 +85,13 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w)
-    if params['in0_d3'] >= 24 and k <= 32:
-        rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
     if params['act_out0'] == 'silu' and params['out0_d3'] >= 64:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
         rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, w.shape[0]))
     paired_path = (params['act_out0'] == 'silu' and params['in0_d0'] == 1
-                   and params['out0_d3'] in (64, 128) and k % 2 == 0 and k <= 64)
+                   and params['out0_d3'] == 128 and k % 2 == 0 and k <= 64)
     if paired_path:
         paired = weight.reshape(-1, 64, k).transpose(1, 2).reshape(-1, 128)
         # A row-wide 2**(e-6) grid is exact in both signed e1 and e2.
@@ -101,15 +99,16 @@ def fold(module, **params):
         parts = split(paired, bits=6).reshape(-1, 3, 128)
         rows = parts[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, 3 * w.shape[0] - rows.shape[0]))
-    guard = torch.tensor([-3.96875, -1 / 64, 1 / 256, 1 / 8, 2**-28, 1 / 512, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    guard = torch.tensor([-3.96875, -1 / 64, 1 / 2048, 1 / 64, 2**-28, 1 / 4096, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
-        guard[3] = 1 / 512
     controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
-    if paired_path and n <= 64:
+    if paired_path:
         controls = controls.clone()
-        controls[2] = 1 / 128
-        controls[3] = 1 / 16
+        # Eight midpoint samples over the same 1/8-wide interval.
+        controls[1] = -7 / 128
+        controls[2] = 1 / 64
+        controls[3] = 1 / 8
     if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
         controls = controls.clone()
         controls[1] = -1 / 16
@@ -117,20 +116,4 @@ def fold(module, **params):
         controls[3] = 1 / 512
         controls[4] = -2**-126
     refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
-    masks = []
-    width = params['in0_d3']
-    for slot in range(4):
-        pos = slot * width % 128
-        r = pos % 16
-        correction = r - 3 if 4 <= r <= 12 else 0
-        bits = [int(correction <= lane < correction + min(width, 128)) for lane in range(128)]
-        raw = [sum(bits[8 * i + j] << j for j in range(8)) for i in range(16)] + [255] * 112
-        def decode(v):
-            sign = -1 if v & 128 else 1
-            mantissa = v & 63
-            return sign * (mantissa / 64 if v & 64 else 1 + mantissa / 64)
-        vals = [decode(v) for v in raw]
-        vals[-1] = -1.0
-        masks.append(vals)
-    masks.append([-63 / 64] * 127 + [-1.0])
     return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}
