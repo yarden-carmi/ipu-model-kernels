@@ -1,4 +1,3 @@
-{# Two scans, followed by a Newton inversion of exp(-y) for log(sum). #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
@@ -72,11 +71,11 @@ newton:
 {% else %}
     INC LR2 1 ;;
 {% endif %}
-    ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; BLT.S LR2 {{ cr.chunks }} chunk ;;
     HALT ;;
 {% if in0_d2 % 128 %}
 last:
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     HALT ;;
 {% endif %}

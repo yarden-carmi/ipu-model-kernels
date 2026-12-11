@@ -1,5 +1,5 @@
 [kernel]
-op = "column_lse_twoscan_primitive"
+op = "guarded_column_lse_v31"
 formats = ["e1"]
 
 [params.columns]
