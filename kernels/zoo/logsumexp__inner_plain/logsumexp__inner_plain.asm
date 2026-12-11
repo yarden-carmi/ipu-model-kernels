@@ -17,7 +17,8 @@
 batch:
     SET LR3 CR0 ;;
 tile:
-    # Retain the max-first reduction, now with one independent max per lane.
+    # Each lane owns a column. Step by the padded row pitch until the
+    # entire reduction is complete, including for the final column tile.
     SET LR5 LR1 ; SET LR6 CR1 ;;
     LD.MULT R0 LR5 {{ cr.in0 }} ;;
     {{ ve('CR1', qi) }} ; ACC.MAX.FIRST ; ADD LR5 LR5 {{ cr.chunks }} ;;
@@ -26,6 +27,8 @@ max_next:
     LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR6 1 ;;
     {{ ve('CR1', qi) }} ; ACC.MAX ; ADD LR5 LR5 {{ cr.chunks }} ; BLT.S LR6 LR14 max_next ;;
 max_done:
+    # NX8 inputs cannot represent infinity, so the reference's shift is
+    # always the finite maximum in the supported tensor formats.
     ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ; SET LR5 LR1 ; SET LR6 CR0 ; SET LR7 CR0 ;;
     INC LR7 37 ;;

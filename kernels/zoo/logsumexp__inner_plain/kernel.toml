@@ -1,8 +1,7 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
 [params]
-block = { type = "int", min = 1, default = 64 }
 columns = { type = "int", min = 1, default = 513 }
 reduction = { type = "int", min = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
