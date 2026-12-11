@@ -92,15 +92,25 @@ pairs = "k // 2"
 loop_count = "small * chunks + (1 - small) * ((k - 1) // 32)"
 width_rows = "(1 - small) * ceil(in0_d3 / 128) + small * (packed_start + k // 2)"
 batches = "in0_d0"
+input_step = "in0_d0 * in0_d3 * ceil(in0_d2 / 128)"
+spatial_rows = "out0_d0 * out0_d3 * ceil(out0_d2 / 128) - 1"
+n_last = "n - 1"
+k_last = "k - 1"
+scalar_weights = "min(1, max(0, 65 - in0_d2 * in0_d3))"
+weight_step2 = "3 * (1 + scalar_weights * k + (1 - scalar_weights) * ceil(k / 128))"
+height_tail = "ds((out0_d2 - 1) % 128 + 1)"
+height_last = "ceil(out0_d2 / 128) - 1"
+chunk_last = "127"
+final_last = "(k - 1) % 128"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d1 * in0_d0 * in0_d3 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * weight_step", 128]
+shape = ["n * weight_step2", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1 * out0_d0 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -108,17 +118,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pixel_step = "CR7"
-weight_step = "CR8"
+input_step = "CR7"
+weight_step2 = "CR8"
 full = "CR9"
-width = "CR10"
-width_tiles = "CR11"
-n = "CR12"
-height = "CR13"
-row_step = "CR14"
-tile_step = "LR14"
-batches = "LR15"
-last_tile = "LR10"
-width_tail = "LR13"
+k_last = "CR10"
+spatial_rows = "CR11"
+n_last = "CR12"
+height_tail = "CR13"
+height_last = "CR14"
+chunk_last = "CR15"
+final_last = "LR15"
 
 [cases.default]
