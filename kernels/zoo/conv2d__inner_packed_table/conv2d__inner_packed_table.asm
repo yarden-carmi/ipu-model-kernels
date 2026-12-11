@@ -5,6 +5,7 @@
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
+{% set stencil = spatial and kh == 3 and kw == 3 and padding <= 1 and cin // groups == 3 and (out0_d2 - 1) * stride - padding + kh <= in0_d2 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
@@ -232,7 +233,7 @@ sp_ci_{{chunk}}:
     {% endif %}
     {% for x in range(kw) %}
     {% for d in range(2) %}
-    MULT.RC.VE LR12 {{'LR9' if d else 'LR13'}} 0 {{'LR6' if not chunk and x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD {% if d %}; INC LR13 1 ; INC LR9 1{% endif %} {% if x and d == 0 %}; INC LR12 1 {% if not chunk and x <= padding %}; DEC LR6 1 {% endif %}{% endif %} {% if x == kw - 1 and d == 1 and ky_unroll + 1 < kh %}; INC LR10 {{2 if not chunk and kw <= 1 + padding else 1}}{% endif %} ;;
+    MULT.RC.VE LR12 {{'LR9' if d else 'LR13'}} 0 {{'LR6' if not chunk and x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD {% if d %}; INC LR13 1 ; INC LR9 1{% endif %} {% if x and d == 0 %}; INC LR12 1 {% if not chunk and x <= padding %}; DEC LR6 1 {% endif %}{% endif %} {% if x == kw - 1 and d == 1 and ky_unroll + 1 < kh %}; INC LR10 {{2 if not chunk and kw <= 1 + padding else 1}}{% elif not padding and cin // groups == 3 and ci_unroll == 2 and ky_unroll == kh - 1 and x == kw - 1 and d == 1 %}; SET LR10 CR0{% endif %} ;;
     {% endfor %}
     {% endfor %}
     {% if lower or upper %}B sp_next_{{chunk}}_{{ci_unroll}}_{{ky_unroll}} ;;
@@ -252,6 +253,47 @@ sp_next_{{chunk}}_{{ci_unroll}}_{{ky_unroll}}:
     {% endif %}
     {% endfor %}
     {# Split the preactivation before crossing the NX8 scratch boundary. #}
+    {% set active = cr.widths ~ '.H' if chunk else ds %}
+    {% if padding or cin // groups != 3 %}SET LR10 CR0 ;;{% endif %}
+    INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 {% if chunk %}; SET LR12 CR0{% endif %} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+{% endmacro %}
+
+{% macro stencil_half(chunk) %}
+    SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ; SET LR8 LR3 ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    SET LR11 LR13 ; ADD LR8 LR8 LR5 ;;
+    ADD LR8 LR8 LR5 ; SET LR6 CR1 ;;
+    {% if padding %}DEC LR8 2 ;;{% endif %}
+    {% for c in range(3) %}
+    LD.MULT R0 LR11 {{cr.weights}} ; SET LR13 CR0 ; SET LR9 LR14 ; SET LR10 LR8 ;;
+    LD.MULT R1 LR11 {{cr.weights}} ; INC LR11 1 ; DEC LR9 1 {% if chunk and not padding %}; INC LR10 1{% endif %} ;;
+    {% for y in range(3) %}
+    {% if padding and y == 0 %}
+    BNE LR5 CR0 stencil_top_{{chunk}}_{{c}} ;;
+    INC LR10 2 ; INC LR13 3 ; INC LR9 3 ; B stencil_next_{{chunk}}_{{c}} ;;
+stencil_top_{{chunk}}_{{c}}:
+    {% endif %}
+    {% if not chunk or padding %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; SET LR12 {{'LR14' if chunk else 'CR0'}} ; {% if y == 1 %}INC LR11 1{% endif %} ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR14 ; INC LR10 1 {% if padding %}; DEC LR12 1{% endif %} ;;
+    {% else %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; SET LR12 CR0 {% if y == 1 %}; INC LR11 1{% endif %} ;;
+    {% endif %}
+    {% for x in range(3) %}
+    {% for d in range(2) %}
+    MULT.RC.VE LR12 {{'LR9' if d else 'LR13'}} 0 {{'LR6' if padding and not chunk and not x else 'LR0'}} {{ds}} {{q}} ; ACC.ADD {% if d %}; INC LR13 1 ; INC LR9 1{% elif x %}; INC LR12 1{% endif %}{% if d and x == 2 and y < 2 %}; INC LR10 {{2 if chunk and not padding else 1}}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    {% if padding and y == 0 %}
+stencil_next_{{chunk}}_{{c}}:
+    {% endif %}
+    {% endfor %}
+    {% if not loop.last %}ADD LR8 LR8 {{cr.plane}} ;;{% endif %}
+    {% endfor %}
     {% set active = cr.widths ~ '.H' if chunk else ds %}
     SET LR10 CR0 ;;
     INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
@@ -308,8 +350,13 @@ group:
     {% if ip > 1 %}INC LR7 128 ;; INC LR7 128 ;;{% endif %}
 row:
     {% if spatial %}
+    {% if stencil %}
+    {{stencil_half(0)}}
+    {{stencil_half(1)}}
+    {% else %}
     {{spatial_half(0)}}
     {{spatial_half(1)}}
+    {% endif %}
     {{spatial_join(33)}}
     INC LR10 1 ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{q}} {{cr.samples}} LR10 ;;
     {{spatial_join(32)}}
