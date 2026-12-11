@@ -16,22 +16,19 @@ out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
-step_rows = "(in0_d0 * in0_d1 // in0_d2) * ceil(in0_d2 / 128)"
-step_lane = "(in0_d0 * in0_d1) % in0_d2"
-item_rows = "ceil(in0_d2 / 128)"
-width = "out0_d2"
-items = "out0_d1"
-batches = "out0_d0"
-tail = "halves(ds((((out0_d1 - 1) % 1024 + 1) * out0_d2 - 1) % 128 + 1), ds((1024 * out0_d2 - 1) % 128 + 1))"
-one = "halves(ds(1), ds(0))"
+blocks = "ceil(out0_d2 / 128)"
+skip = "(out0_d0 - 1) * blocks"
+masks = "halves(ds(1), ds((out0_d2 - 1) % 128 + 1))"
+step_rows = "(out0_d0 * out0_d1 // in0_d2) * blocks"
+step_lane = "(out0_d0 * out0_d1) % in0_d2"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
+shape = ["in1_d1", "in1_d0", "ceil(in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 1024)", "ceil(1024 * out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -39,12 +36,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-step_rows = "CR8"
-step_lane = "CR9"
-batches = "CR10"
-items = "CR11"
-width = "CR12"
-tail = "CR13"
-one = "CR14"
-item_rows = "LR13"
+out0_d0 = "CR8"
+in0_d2 = "CR9"
+out0_d1 = "CR10"
+skip = "CR11"
+step_rows = "CR12"
+masks = "CR13"
+step_lane = "CR14"
 [cases.default]
