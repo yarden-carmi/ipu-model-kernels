@@ -49,39 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1814, 384])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack bias and weights in output-channel tiles."""
-    k, n = int(params["k"]), int(params["n"])
-    raw = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach()
-    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
-    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)).detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if hasattr(module, 'op1_lambda1'):
-        scale = module.op1_lambda1.detach().reshape(n)
-        weight = weight * scale[:, None]
-        bias = bias * scale
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    def split(x):
-        if not hasattr(module, 'op1_lambda1'):
-            return (x, torch.zeros_like(x), torch.zeros_like(x))
-        parts = []
-        for _ in range(2):
-            a = x.abs()
-            scale = torch.floor(torch.log2(a.amax(dim=-1, keepdim=True).clamp_min(2.0**-126)))
-            exponent = torch.floor(torch.log2(a.clamp_min(2.0**-126)))
-            step = torch.pow(2.0, torch.maximum(exponent, scale - 2) - 5)
-            rounded = torch.floor(a / step + 0.5) * step
-            hi = x.sign() * torch.minimum(rounded, torch.pow(2.0, scale) * (2.0 - 2.0**-5))
-            parts.append(hi)
-            x = x - hi
-        return (*parts, x)
-    parts = torch.stack(split(weight), dim=2).reshape(n, -1, 128)
-    b = torch.stack(split(bias[:, None].expand(-1, 128)), dim=1)
-    return {"w": torch.cat((b, parts), dim=1).reshape(-1, 128).contiguous()}
+    w = module.op0_weight
+    n, k = w.shape
+    t = n // 128
+    w = w.reshape(t, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+
+    def pieces(x):
+        x = x.reshape(t, 128)
+        scale = x.abs().amax(dim=1, keepdim=True).clamp_min(2.0**-126)
+        unit = torch.exp2(torch.floor(torch.log2(scale)) - 10)
+        step = torch.maximum(unit, torch.exp2(torch.floor(torch.log2(x.abs())) - 4))
+        hi = torch.round(x / step) * step
+        return torch.stack((hi, x - hi), dim=1).reshape(-1, 128)
+
+    bias = getattr(module, 'op0_bias', None)
+    if bias is None:
+        bias = torch.zeros_like(module.op2_bias)
+    # Two terms of 1/n and one independent epsilon row.
+    inv = 1.0 / n
+    hi = round(inv * 2**(n.bit_length() + 4)) * 2.0**(-n.bit_length() - 4)
+    scalar = w.new_tensor([hi, inv - hi, params['s2_eps'], 0.5])[:, None].expand(-1, 128)
+    affine = torch.cat((pieces(bias), pieces(module.op2_weight), pieces(module.op2_bias), scalar))
+    return {'w': w, 'affine': affine}
