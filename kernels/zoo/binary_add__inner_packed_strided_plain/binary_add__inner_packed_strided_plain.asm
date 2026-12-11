@@ -1,140 +1,82 @@
-// Add in output order. The first input's view advances by A*B stored
-// elements along C; the second input advances by B lanes within a C pair.
+// Traverse the output in C,B,A order. The strided input view maps that
+// traversal to consecutive stored elements, skipping only plane padding.
 {% set A = out0_d0 %}
 {% set B = out0_d1 %}
-{% set C = out0_d2 %}
-{% set stride = A * B %}
-{% set padding = (-in0_d1 * in0_d2) % 128 %}
-{% set pair_rows = (2 * B + 127) // 128 %}
-{% set aligned = not (stride % 128 or padding or B % 128 or C % 2) and stride // 128 <= 255 and B // 128 <= 255 %}
-
-{% macro advance(reg, amount) %}
-    {% if amount <= 255 %}
-        INC {{ reg }} {{ amount }} ;;
-    {% else %}
-        SET LR3 CR0 ;;
-        INC LR3 {{ amount // 65536 }} ;;
-        {% for bit in range(16) %}
-        ADD LR3 LR3 LR3 ;;
-        {% if (amount // (2 ** (15 - bit))) % 2 %}INC LR3 1 ;;{% endif %}
-        {% endfor %}
-        ADD {{ reg }} {{ reg }} LR3 ;;
-    {% endif %}
+{% set plane = in0_d1 * in0_d2 %}
+{% set packed = A * 64 %}
+{% set last = A * ((B - 1) % 64 + 1) %}
+{% set group_rows = (packed + 127) // 128 %}
+{% macro store(ds, ptr='LR4') %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds if '.' in ds else ds ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ ptr }}
+{%- endmacro %}
+{% macro add_row(prefetch) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; {{ store(cr.full) }} {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} row{% endif %} ;;
 {% endmacro %}
-
-{% macro add_row(prefetch_odd=false, already_loaded=false) %}
-    {% if not already_loaded %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR6 1 ; DEC LR10 1 ;;
-    {% endif %}
-    MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; LD.MULT R1 LR4 {{ cr.in1 }} {% if prefetch_odd %}; INC LR1 {{ stride // 128 }}{% endif %}{% if already_loaded %}; INC LR6 1 ; DEC LR10 1{% endif %} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L {% if prefetch_odd %}; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR4 {{ B // 128 }}{% endif %} ;;
+{% macro load_count(reg, value) %}
+    SET {{ reg }} CR0 ; INC {{ reg }} {{ value // 65536 }} ;;
+    {% for byte in [256, 1] %}
+        {% if value >= byte %}
+            {% for bit in range(8) %}ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endfor %}
+            INC {{ reg }} {{ (value // byte) % 256 }} ;;
+        {% endif %}
+    {% endfor %}
 {% endmacro %}
-
-{% macro advance_view(label) %}
-    {% if stride // 128 %}{{ advance('LR1', stride // 128) }}{% endif %}
-    {% if stride % 128 %}INC LR2 {{ stride % 128 }} ;;{% endif %}
-    {% if padding %}
-    {{ advance('LR15', stride) }}
-    BLT.S LR15 {{ cr.plane }} {{ label }}_plane ;;
-    SUB LR15 LR15 {{ cr.plane }} ; INC LR2 {{ padding }} ;;
-{{ label }}_plane:
-    {% endif %}
-    {% if stride % 128 or padding %}
+{% macro scalar_group(label, active, ds) %}
+    {{ load_count('LR10', active) }}
+    {{ load_count('LR15', group_rows) }}
+{{ label }}_row:
+    SET LR6 CR0 ; SET LR5 CR0 ; LD.MULT R1 LR4 {{ cr.in1 }} ;;
+    INC LR5 128 ; BEQ LR10 CR0 {{ label }}_zero ;;
+{{ label }}_lane:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; INC LR2 1 ; INC LR3 1 ;;
+    MULT.EE LR5 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; INC LR5 1 ; DEC LR10 1 ;;
+    INC LR6 1 ; BNE LR3 {{ cr.plane }} {{ label }}_carry ;;
+    SET LR3 CR0 ; SET LR2 {{ cr.width }}.L ;;
 {{ label }}_carry:
-    BLT.S LR2 {{ cr.width }}.L {{ label }}_ready ;;
-    DEC LR2 128 ; INC LR1 1 ; B {{ label }}_carry ;;
-{{ label }}_ready:
-    {% endif %}
+    BLT.S LR2 {{ cr.width }}.L {{ label }}_check ;;
+    SET LR2 CR0 ; INC LR1 1 ;;
+{{ label }}_check:
+    BEQ LR6 {{ cr.width }}.L {{ label }}_full ;;
+    BNE LR10 CR0 {{ label }}_lane ;;
+    {{ store(ds) }} ; B {{ label }}_next ;;
+{{ label }}_full:
+    {{ store(cr.full) }} ; B {{ label }}_next ;;
+{{ label }}_zero:
+    {{ store(cr.one ~ '.H') }} ;;
+{{ label }}_next:
+    INC LR4 1 ; DEC LR15 1 ; BNE LR15 CR0 {{ label }}_row ;;
 {% endmacro %}
 
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-{% endmacro %}
-
-batch:
-    SET LR8 LR11 ; SET LR9 CR0 ; SET LR12 CR0 ;;
-batch_start_carry:
-    BLT.S LR8 {{ cr.width }}.L batch_start_ready ;;
-    DEC LR8 128 ; INC LR9 1 ; B batch_start_carry ;;
-batch_start_ready:
-    SET LR14 {{ cr.width }}.L ;;
+{% if plane % 128 == 0 and packed % 128 == 0 and last == packed %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {% if out0_d2 * ((B + 63) // 64) * group_rows > 1 %}
 row:
-    SET LR1 LR9 ; SET LR2 LR8 ; SET LR4 LR13 ;;
-    SET LR5 LR14 ; SET LR10 {{ cr.tail }}.H ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-{% if padding %}
-    SET LR15 LR8 ; SET LR3 LR9 ;;
-view_start:
-    BEQ LR3 CR0 view_ready ;;
-    INC LR15 128 ; DEC LR3 1 ; B view_start ;;
-view_ready:
-{% endif %}
-{% if C >= 2 %}
-pair:
-    {% if C % 2 %}BEQ LR10 CR1 singleton ;;{% endif %}
-    {% if aligned %}
     {{ add_row(true) }}
-    {{ add_row(false, true) }}
-    {% else %}
-    {{ add_row() }}
-    {{ advance_view('even') }}
-    {% if B // 128 or B % 128 %}
-    {% if B // 128 %}INC LR4 {{ B // 128 }}{% else %}NOP{% endif %}{% if B % 128 %} ; INC LR5 {{ B % 128 }}{% endif %} ;;
     {% endif %}
-    {% if B % 128 %}
-    SET LR3 LR5 ;;
-    DEC LR3 128 ;;
-    BLT.S LR3 {{ cr.width }}.L in1_odd_ready ;;
-    DEC LR5 128 ; INC LR4 1 ;;
-in1_odd_ready:
+    {{ add_row(false) }}
+{% elif plane % 128 == 0 and A * B == 64 and group_rows == 2 and out0_d2 % 2 == 0 %}
+    INC LR2 64 ;;
+row_pair:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR4 {{ cr.in1 }} ; INC LR1 1 ;;
+    {% for offset in ['LR0', 'LR2'] %}
+        MULT.RC.VE {{ offset }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+        MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR7 LR4 ; INC LR4 1 ; {{ store(cr.tail, 'LR7') }} ;;
+        {{ store(cr.one ~ '.H') }} ;;
+        INC LR4 1 ;;
+        {% if loop.first %}LD.MULT R0 LR4 {{ cr.in1 }} ;;{% else %}BLT.S LR4 {{ cr.rows }} row_pair ;;{% endif %}
+    {% endfor %}
+{% else %}
+column:
+    {% if B > 64 %}
+    SET LR12 {{ cr.groups }} ; DEC LR12 1 ;;
+regular:
+    {{ scalar_group('regular', packed, cr.width ~ '.H') }}
+    DEC LR12 1 ; BNE LR12 CR0 regular ;;
     {% endif %}
-    {{ add_row() }}
-    {% endif %}
-    {% if C >= 128 %}BEQ LR6 {{ cr.width }}.H full_row ;;{% endif %}
-    {% if C % 128 %}BEQ LR10 CR0 tail_row ;;{% endif %}
-next_pair:
-    {% if aligned %}
-    INC LR1 {{ stride // 128 }} ; INC LR4 {{ B // 128 }} ; B pair ;;
-    {% else %}
-    {{ advance_view('odd') }}
-    {% if B % 128 %}
-    BGE.S LR5 LR14 no_odd_carry ;;
-    DEC LR4 1 ;;
-no_odd_carry:
-    {% endif %}
-    {{ advance('LR4', pair_rows - B // 128) }}
-    SET LR5 LR14 ; B pair ;;
-    {% endif %}
+    {{ scalar_group('tail', last, cr.tail) }}
+    BLT.S LR4 {{ cr.rows }} column ;;
 {% endif %}
-{% if C % 2 %}
-singleton:
-    {{ add_row() }}
-{% endif %}
-{% if C % 128 %}
-tail_row:
-    {{ store(cr.tail) }}
-    B row_done ;;
-{% endif %}
-{% if C >= 128 %}
-full_row:
-    {{ store(cr.full) }}
-    BNE LR10 CR0 next_pair ;;
-{% endif %}
-row_done:
-    INC LR12 1 ; INC LR14 1 ;;
-    BGE.S LR12 {{ cr.out0_d1 }} batch_done ;;
-    {{ advance('LR8', A) }}
-start_carry:
-    BLT.S LR8 {{ cr.width }}.L start_ready ;;
-    DEC LR8 128 ; INC LR9 1 ; B start_carry ;;
-start_ready:
-    SET LR3 LR14 ;;
-    DEC LR3 128 ;;
-    BLT.S LR3 {{ cr.width }}.L row ;;
-    DEC LR14 128 ; INC LR13 1 ; B row ;;
-batch_done:
-    INC LR11 1 ; ADD LR13 LR13 {{ cr.batch_step }} ;;
-    BLT.S LR11 {{ cr.out0_d0 }} batch ;;
     HALT ;;

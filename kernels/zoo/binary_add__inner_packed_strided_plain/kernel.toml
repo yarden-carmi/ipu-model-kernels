@@ -16,20 +16,22 @@ out0_d0 = { type = "int", min = 1, max = 4096, default = 1 }
 out0_d1 = { type = "int", min = 1, max = 16384, default = 256 }
 out0_d2 = { type = "int", min = 1, max = 16384, default = 768 }
 [derived]
-one = "ds(1)"
-tail = "ds((out0_d2 - 1) % 128 + 1) + out0_d2 * 65536"
-width = "128 + 127 * 65536"
+one = "ds(1) + 65536 * ds(0)"
+tail = "ds((out0_d0 * ((out0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
+width = "128 + 65536 * ds((out0_d0 * 64 - 1) % 128 + 1)"
 plane = "in0_d1 * in0_d2"
-batch_step = "ceil(out0_d2 / 2) * ceil(out0_d1 * 2 / 128) - ceil(out0_d1 / 128) + 1"
+groups = "ceil(out0_d1 / 64)"
+rows = "out0_d2 * groups * ceil(out0_d0 * 64 / 128)"
+penultimate = "rows - 2"
 full = "ds(128)"
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 * in0_d2 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d2 / 2)", "ceil(in1_d1 * 2 / 128) * 128"]
+shape = ["in1_d2", "ceil(in1_d1 / 64)", "ceil(in1_d0 * 64 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -41,8 +43,8 @@ one = "CR8"
 tail = "CR9"
 width = "CR10"
 plane = "CR11"
-out0_d1 = "CR12"
-out0_d0 = "CR13"
-batch_step = "CR14"
+groups = "CR12"
+rows = "CR13"
+penultimate = "CR14"
 full = "CR15"
 [cases.default]
