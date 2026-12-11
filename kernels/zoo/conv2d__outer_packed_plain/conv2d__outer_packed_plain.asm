@@ -140,39 +140,59 @@ output_next_y:
     {# Scratch is token-major, then channel block, then high/residual.
        Gather one channel in token order, reconstructing it before the final store. #}
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR6 CR0 ;;
-    INC LR10 64 ; INC LR11 128 ;;
+    SET LR11 CR0 ; SET LR10 CR0 ; SET LR6 CR0 ;;
+    SET LR15 CR0 ; INC LR11 128 ;;
+    INC LR15 127 ;;
+    {% for i in range(0, out0_d1, 255) %}
+    INC LR10 {{ [255, out0_d1 - i] | min }} ;;
+    {% endfor %}
     SET LR12 {{cr.channels}}.L ;;
     ADD LR12 LR12 {{cr.channels}}.L ;;
     DEC LR12 1 ;;
-transpose_channel:
-    SET LR7 LR5 ;;
-transpose_row:
+transpose_pair:
     SET LR8 CR0 ;;
-transpose_pixel:
+    {% for slot in range(2) %}
+    SET LR7 LR5 ; SET LR9 LR10 ;;
+transpose_pixel_{{slot}}:
     LD.MULT R0 LR7 {{cr.patch_rows}} ;;
-    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR8 {{cr.transpose_ds}}.H ; INC LR7 1 ; LD.MULT R0 LR7 {{cr.patch_rows}} ;;
-    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM LR8 {{cr.transpose_ds}}.H ; ADD LR7 LR7 LR12 ;;
-    INC LR8 1 ;;
-    {% if out0_d1 % 64 %}BGE.S LR7 LR2 transpose_tail_check ;;{% endif %}
-    BLT.S LR8 LR10 transpose_pixel ;;
-transpose_full:
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.transpose_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
-    INC LR6 1 ; BLT.S LR7 LR2 transpose_row ;;
-transpose_next:
+    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR8 {{cr.transpose_ds}}.L ; INC LR7 1 ; LD.MULT R0 LR7 {{cr.patch_rows}} ;;
+    MULT.EE LR4 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM LR8 {{cr.transpose_ds}}.L ; ADD LR7 LR7 LR12 ;;
+    INC LR8 1 ; DEC LR9 1 ; BLT.S LR8 LR15 transpose_continue_{{slot}} ;;
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
+    INC LR6 1 ; SET LR8 CR0 ;;
+transpose_continue_{{slot}}:
+    BNE LR9 CR0 transpose_pixel_{{slot}} ;;
     INC LR3 1 ; INC LR4 1 ;;
     {% if cout > 128 %}
-    BNE LR4 LR11 transpose_continue ;;
+    BNE LR4 LR11 transpose_channel_end_{{slot}} ;;
     SET LR4 CR0 ; INC LR5 2 ;;
-transpose_continue:
+transpose_channel_end_{{slot}}:
     {% endif %}
-    BLT.S LR3 {{cr.tap}}.H transpose_channel ;;
-    HALT ;;
-{% if out0_d1 % 64 %}
-transpose_tail_check:
-    BEQ LR8 LR10 transpose_full ;;
+    {% if slot == 0 and cout % 2 %}
+    BEQ LR3 {{cr.tap}}.H transpose_odd ;;
+    {% endif %}
+    {% endfor %}
+    {% if (2 * out0_d1) % 128 %}
     ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
-    INC LR6 1 ; B transpose_next ;;
+    INC LR6 1 ;;
+    {% endif %}
+    BLT.S LR3 {{cr.tap}}.H transpose_pair ;;
+    HALT ;;
+{% if cout % 2 %}
+transpose_odd:
+    {% if out0_d1 % 128 %}
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.transpose_ds}}.H {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
+    INC LR6 1 ;;
+    {% endif %}
+    {% set zero_rows = (2 * out0_d1 + 127) // 128 - (out0_d1 + 127) // 128 %}
+    {% if zero_rows %}
+    MULT.EE LR4 CR0 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ;;
+    {% for i in range(zero_rows) %}
+    ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
+    INC LR6 1 ;;
+    {% endfor %}
+    {% endif %}
+    HALT ;;
 {% endif %}
 {% if padding %}
 skip_x:
