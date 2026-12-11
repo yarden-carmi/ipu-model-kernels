@@ -76,7 +76,7 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
@@ -91,9 +91,19 @@ odd = "in0_d2 % 2"
 indices_lo = "0x03020100"
 indices_hi = "0x07060504"
 ds_full = "ds(128)"
+ds_and_tail = "ds(128) + 128 * 65536"
+batch_channels = "in0_d0 + in0_d1 * 65536"
 ds_tail2 = "ds((2 * in0_d3 - 1) % 128 + 1)"
-ds_tail1 = "ds((in0_d3 - 1) % 128 + 1)"
-scale_last = "35"
+ds_tail1 = "ds((in0_d2 - 1) % 128 + 1)"
+scale_last = "35 + 28 * (1 - min(1, (in0_d2 - 256) * (in0_d2 - 256)))"
+height = "128"
+tail_count = "(in0_d2 - 1) % 128 + 1"
+chunk_step = "128 * chunks"
+plane_rows = "in0_d2 * chunks"
+batch_rows = "in0_d1 * plane_rows"
+channels = "in0_d1"
+width = "in0_d3"
+batches = "in0_d0"
 last = "(in0_d3 - 1) % 128 + 1"
 full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
 ds_pair = "ds(last) + ds(128) * 65536"
@@ -111,13 +121,13 @@ qf_out0 = "CR5"
 scalar = "CR6"
 lut_exp2 = "CR7"
 lut_rsqrt = "CR8"
-ds_full = "CR9"
-ds_tail2 = "CR10"
-ds_tail1 = "CR11"
-indices_lo = "CR12"
-indices_hi = "CR13"
-planes = "CR14"
-pair_per_plane = "CR15"
+ds_and_tail = "CR9"
+ds_tail1 = "CR10"
+batch_channels = "CR11"
+chunks = "CR12"
+plane_rows = "CR13"
+batch_rows = "CR14"
+width = "CR15"
 scale_last = "LR7"
 
 [cases.default]
