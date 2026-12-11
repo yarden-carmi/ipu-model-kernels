@@ -11,10 +11,10 @@ kind = "other"
 lanes = 2
 rows = [1, 0]
 [format.gamma]
-format = "e2"
+format = "e1"
 [format.beta]
-format = "e2"
+format = "e1"
 [format.crow]
-format = "e2"
+format = "e1"
 [format.epsilon]
-format = "e2"
+format = "e1"
