@@ -1,80 +1,335 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set scalar = cr.full ~ '.L' %}
-{% macro chunk(tag, n, ds) %}
-    SET LR2 CR0 ; SET LR11 CR0 ;;
-    {% if n > 1 %}INC LR11 {{ n - 1 }} ;;{% endif %}
-pixel_{{ tag }}:
-    MULT.RC.VE LR15 CR1 0 LR0 {{ scalar }} {{ qi }} ; AGG.SUM.FIRST LR2 {{ scalar }} ;;
-    MULT.RC.VE LR14 CR1 0 LR0 {{ scalar }} {{ qi }} ; AGG.SUM LR2 {{ scalar }} ;;
-    {% for ky in range(3) %}
-    {% if ky == 0 %}
-    BEQ LR5 CR0 skip_{{ tag }}_{{ ky }} ; SUB LR8 LR3 {{ cr.v10 }} ;;
-    {% elif ky == 1 %}
-    SET LR8 LR3 ;;
-    {% else %}
-    {% if (out0_d2 - 1) * stride + 1 >= in0_d2 %}
-    BEQ LR5 {{ cr.v9 }} skip_{{ tag }}_{{ ky }} ; ADD LR8 LR3 {{ cr.v10 }} ;;
-    {% else %}ADD LR8 LR3 {{ cr.v10 }} ;;{% endif %}
-    {% endif %}
-    {% for kx in range(3) %}
-    {% set tap = ky * 3 + kx + 1 %}
-    {% if kx == 0 %}
-    BEQ LR4 CR0 omit_{{ tag }}_{{ tap }} ; SUB LR9 LR8 CR1 ;;
-    {% elif kx == 1 %}
-    SET LR9 LR8 ;;
-    {% else %}
-    {% if (out0_d3 - 1) * stride + 1 >= in0_d3 %}
-    BEQ LR4 {{ cr.v11 }} omit_{{ tag }}_{{ tap }} ; ADD LR9 LR8 CR1 ;;
-    {% else %}ADD LR9 LR8 CR1 ;;{% endif %}
-    {% endif %}
-    SET LR7 LR6 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    INC LR7 {{ 2 * tap }} ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ scalar }} {{ qi }} ; AGG.SUM LR2 {{ scalar }} ; INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR0 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ scalar }} {{ qi }} ; AGG.SUM LR2 {{ scalar }} ;;
-omit_{{ tag }}_{{ tap }}:
-    {% if loop.last %}NOP ;;{% endif %}
-    {% endfor %}
-skip_{{ tag }}_{{ ky }}:
-    {% endfor %}
-    INC LR4 1 ; INC LR3 {{ stride }} ; BLT.S LR4 {{ cr.v11 }} next_{{ tag }} ;;
-    SET LR4 CR0 ; INC LR5 1 ;;
-    {% set dy = stride * (in0_d3 - out0_d3) %}
-    {% for step in range(0, dy, 255) %}INC LR3 {{ [255, dy - step] | min }} ;;{% endfor %}
-next_{{ tag }}:
-    BLT.S LR2 LR11 more_{{ tag }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ; B end_{{ tag }} ;;
-more_{{ tag }}:
-    INC LR2 1 ; B pixel_{{ tag }} ;;
-end_{{ tag }}:
+{% set full = cr.full ~ '.L' %}
+{% set ib = (in0_d1 + 127) // 128 %}
+{% set ob = (out0_d1 + 127) // 128 %}
+{% set depthwise = groups == in0_d1 and groups == out0_d1 %}
+{% set interleaved = h > 32 and (cout <= 8 or cin == 64) %}
+{% set precise = h > 32 and cin <= 64 and not interleaved %}
+{% set compact = cin == 128 and cout % 128 == 0 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% macro offset(reg, value) %}
+{% for n in range(0, value | abs, 255) %}
+    {{ 'INC' if value > 0 else 'DEC' }} {{ reg }} {{ [255, (value | abs) - n] | min }} ;;
+{% endfor %}
 {% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
-    SET LR10 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ;;
-    ADD LR14 LR15 LR15 ;;
-channel:
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.weights }} LR15 ;;
-    ADD LR7 LR6 CR1 ; LD.MULT.CYCLIC LR7 {{ cr.weights }} LR14 ;;
-    {% set pitch = (3 * out0_d3 + 127) // 128 %}
-    {% if out0_d2 >= 3 %}
-group:
-    {% for j in range(pitch) %}
-    {% set n = [128, 3 * out0_d3 - 128 * j] | min %}
-    {{ chunk('group_' ~ j, n, cr.full ~ '.H' if n == 128 else cr.tail ~ '.L') }}
-    {% endfor %}
-    BLT.S LR5 {{ cr.v12 }} group ;;
-    {% endif %}
-    {% if out0_d2 % 3 %}
-    {% set left = out0_d2 % 3 * out0_d3 %}
-    {% for j in range((left + 127) // 128) %}
-    {% set n = [128, left - 128 * j] | min %}
-    {{ chunk('last_' ~ j, n, cr.full ~ '.H' if n == 128 else cr.tail ~ '.H') }}
-    {% endfor %}
-    {% for j in range((left + 127) // 128, pitch) %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    INC LR10 1 ;;
-    {% endfor %}
-    {% endif %}
-    INC LR6 20 ; INC LR1 1 ; BLT.S LR1 {{ cr.v13 }} channel ;;
+{% if cin <= 64 and cout <= 128 and groups == 1 and stride == 1 and kh == 3 and kw == 3 and padding == 1 %}
+{% macro loadtap(tap, slot) %}
+ {% set dy, dx = tap %}
+ {{ ['SUB','SET','ADD'][dx+1] }} LR6 {{ ['LR4','LR3','LR5'][dy+1] }}{{ ' CR1' if dx else '' }} ; LD.MULT.CYCLIC LR6 {{ cr.staged if slot == 'LR0' else cr.in0 }} {{ slot }}
+{% endmacro %}
+{% macro pair(tag, taps, packed=false) %}
+ {{ loadtap(taps[0], 'LR0') }} ; SET LR8 LR15 ;;
+ {% if taps|length == 2 %}{{ loadtap(taps[1], 'LR11') }} ;;{% elif packed %}{{ loadtap(taps[0], 'LR11') }} ;;{% endif %}
+ {% if interleaved %}
+ {% if packed %}SET LR6 {{ cr.v12 }} ;; DEC LR6 1 ;;{% endif %}
+ {% if cout > 8 %}dot_{{ tag }}:{% endif %}
+ {% for c in range(cout if cout <= 8 else (2 if cout % 2 == 0 else 1)) %}
+ {% if packed %}
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 2 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 LR6 dot_{{ tag }}{% endif %} ;;
+ {% else %}
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}{% if cout > 8 and loop.last %} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }}{% endif %} ;;
+ {% endif %}
+ {% endfor %}
+ {% elif cout <= 32 %}
+ {% for c in range(cout) %}
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% endfor %}
+ {% else %}
+ dot_{{ tag }}:
+ MULT.RC.VV LR12 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR8 {{ full }} ; INC LR8 1 ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; BLT.S LR8 {{ cr.v12 }} dot_{{ tag }} ;;
+ {% endif %}
+{% endmacro %}
+{% macro pixel(y, x) %}
+ {% set tag = (y+1) ~ '_' ~ (x+1) %}
+ {% set idx = (y+1)*3+x+1 %}
+ {% set starts = ['CR0', 'LR9', 'LR10', 'LR13', 'LR14', cr.full ~ '.H', cr.tail ~ '.H', cr.offsets ~ '.L', cr.offsets ~ '.H'] %}
+ {% set taps = [] %}
+ {% for dy in [-1,0,1] if not y or dy != y %}
+ {% for dx in [-1,0,1] if not x or dx != x %}
+ {% set unused = taps.append((dy,dx)) %}
+ {% endfor %}
+ {% endfor %}
+ pixel_{{ tag }}:
+ {% if interleaved %}
+ SET LR7 {{ starts[idx] }} ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ; SET LR8 CR1 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% else %}
+ SET LR7 {{ starts[idx] }} ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% endif %}
+ {% if precise %}
+ SET LR6 CR0 ;;
+ {{ offset('LR6', 1 + 25 * cout) }}
+ LD.MULT.CYCLIC LR6 {{ cr.weights }} LR11 ;;
+ MULT.RC.VE LR11 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+ {% endif %}
+ {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_' ~ i, taps[i:i+2], interleaved and y == 0 and x == 0 and i == 8) }}{% endfor %}
+ {% if precise %}
+ {{ offset('LR7', -(taps|length // 2 + taps|length % 2) * cout) }}
+ {{ offset('LR7', 1 + 25 * cout) }}
+ LD.MULT R0 LR7 {{ cr.weights }} ;;
+ {% for i in range(0,taps|length,2) %}{{ pair(tag ~ '_low_' ~ i, taps[i:i+2]) }}{% endfor %}
+ {% endif %}
+ ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; BEQ LR0 CR0 advance ;;
+{% endmacro %}
+{% macro dispatch(y) %}
+ BEQ LR2 CR0 pixel_{{ y+1 }}_0 ;;
+ BEQ LR2 {{ cr.v9 }} pixel_{{ y+1 }}_2 ;;
+ {% if in0_d3 > 2 %}{{ pixel(y,0) }}{% endif %}
+ {{ pixel(y,-1) }}
+ {{ pixel(y,1) }}
+{% endmacro %}
+ INC LR11 128 ; INC LR12 64 ; DEC LR15 1 ;;
+ SET LR3 LR15 ;;
+ stage:
+ LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; INC LR3 1 ;;
+ MULT.RC.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.staged }} LR3 ; BLT.S LR3 {{ cr.v13 }} stage ;;
+ SET LR3 CR0 ;;
+ row:
+ SET LR2 CR0 ;;
+ col:
+ SUB LR4 LR3 {{ cr.v11 }} ; ADD LR5 LR3 {{ cr.v11 }} ; BEQ LR1 CR0 top ;;
+ BEQ LR1 {{ cr.v10 }} bottom ;;
+ {% if in0_d2 > 2 %}{{ dispatch(0) }}{% endif %}
+ top:
+ {{ dispatch(-1) }}
+ bottom:
+ {{ dispatch(1) }}
+ advance:
+ INC LR3 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.v9 }} col ;;
+ INC LR1 1 ; BLT.S LR1 {{ cr.v10 }} row ;;
+ HALT ;;
+{% elif depthwise and (stride == 1 or (stride == 2 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and out0_d2 * 2 == in0_d2 and out0_d3 * 2 == in0_d3)) and kh == 3 and kw == 3 and padding == 1 and ib == 1 and ob == 1 and in0_d2 > 2 and in0_d3 > 2 %}
+{% if stride == 2 and cout > 32 %}
+{# Each filter row owns one cyclic slot. Its right pixel becomes the
+   next window's left pixel; only the center and right are fetched. #}
+{% macro sliding_pixel(top, left, next) %}
+{% set ops = [['MULT.RC.VE LR6 CR1 0 LR0 ' ~ full ~ ' ' ~ qi ~ ' ; ACC.ADD.FIRST ; SET LR9 LR12' ~ (' ; INC LR10 1' if not left else '')]] %}
+{% set p = namespace(src=0, weight=0) %}
+{% for y in range(1 if top else 0, 3) %}
+{% set slot = ['LR0', 'LR7', 'LR8'][y] %}
+{% for x in range(1 if left else 0, 3) %}
+{% set tap = y*3+x %}
+{% for digit in range(2 if x == 1 else 1) %}
+{% set loads = [] %}
+{% if x and not digit %}
+{% set pos = (y - (1 if top else 0))*in0_d3+x-1 %}
+{% set unused = loads.append(('INC LR9 ' ~ (pos-p.src) ~ ' ; ' if pos != p.src else '') ~ 'LD.MULT.CYCLIC LR9 ' ~ cr.in0 ~ ' ' ~ slot) %}
+{% set p.src = pos %}
+{% endif %}
+{% if tap != 8 %}
+{% set weight = 2+2*tap+digit %}
+{% set unused = loads.append('INC LR5 ' ~ (weight-p.weight) ~ ' ; LD.MULT R0 LR5 ' ~ cr.weights) %}
+{% set p.weight = weight %}
+{% endif %}
+{% for load in loads %}
+{% if loop.first %}{% set unused = ops[-1].append(load) %}{% else %}{% set unused = ops.append([load]) %}{% endif %}
+{% endfor %}
+{% set unused = ops.append(['MULT.RC.VV ' ~ slot ~ (' R1' if tap == 8 else ' R0') ~ ' 0 LR0 ' ~ full ~ ' ' ~ qi ~ ' ; ACC.ADD']) %}
+{% endfor %}
+{% endfor %}
+{% endfor %}
+{% for op in ops %}
+    {{ op | join(' ; ') }}{% if loop.last %} ; SET LR5 CR0 ; INC LR1 1 ; INC LR12 2 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1{% if not left %} ; BLT.S LR10 LR15 {{ next }}{% endif %}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR6 CR0 ; SET LR5 CR0 ; SET LR1 CR0 ;;
+    INC LR7 128 ; INC LR8 255 ; INC LR6 255 ;;
+    INC LR8 128 ; INC LR6 1 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR6 ;;
+    INC LR8 1 ; INC LR5 18 ; LD.MULT R1 LR5 {{ cr.weights }} ;;
+    SET LR5 CR0 ; SET LR12 CR0 ; SET LR2 CR0 ;;
+    DEC LR1 1 ;;
+    SET LR10 CR0 ; SET LR15 CR0 ; SET LR13 CR0 ;;
+    {{ offset('LR15', out0_d3 - 1) }}
+    {{ offset('LR13', out0_d2 - 2) }}
+    {{ sliding_pixel(true, true, 'slide_top') }}
+slide_top:
+    {{ sliding_pixel(true, false, 'slide_top') }}
+slide_row:
+    SET LR10 CR0 ;;
+    {{ sliding_pixel(false, true, 'slide_inner') }}
+slide_inner:
+    {{ sliding_pixel(false, false, 'slide_inner') }}
+    INC LR12 {{ in0_d3 }} ; INC LR2 1 ; BLT.S LR2 LR13 slide_row ;;
     HALT ;;
+{% else %}
+{% macro dw_finish() %}
+    ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; INC LR12 {{ stride }} ; INC LR10 1 ; BLT.S LR10 {{ 'LR15' if stride == 2 else 'LR11' }} dw_1_1
+{% endmacro %}
+{% macro dw_pixel(y, x, advance='dw_advance') %}
+dw_{{y}}_{{x}}:
+    {% set inner = y == 1 and x == 1 %}
+    {% set singles = [7] if cout <= 32 else ([0, 1, 2, 3, 5, 6, 7, 8] if stride == 1 else [0, 2, 3, 5, 6, 8]) %}
+{% set taps = [] %}
+{% for dy in range(3) %}{% for dx in range(3) %}
+{% if not (y == 0 and dy == 0 or y == 2 and dy == 2 or x == 0 and dx == 0 or x == 2 and dx == 2) %}
+{% set unused = taps.append((dy * in0_d3 + dx, dy * 3 + dx)) %}
+{% endif %}{% endfor %}{% endfor %}
+    {% if stride == 2 %}
+    {% if y == 1 and x == 1 %}
+    SET LR5 CR0 ; SET LR9 LR12 ; SET LR4 LR1 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    INC LR5 {{ 2 + 2 * taps[0][1] }} ; MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    {% else %}
+    INC LR5 {{ 2 + 2 * taps[0][1] }} ; MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST{% if taps[0][0] %} ; INC LR9 {{ taps[0][0] }}{% endif %} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    {% endif %}
+    {% else %}
+    SET LR9 LR12 ; SET LR5 CR0 {% if inner %}; SET LR4 LR1{% endif %} ;;
+    INC LR5 {{ 2 + 2*taps[0][1] }} ; MULT.RC.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST{% if taps[0][0] %} ; INC LR9 {{ taps[0][0] }}{% endif %} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    {% endif %}
+    {% for tap in taps %}
+    {% if tap[1] == 4 %}
+    MULT.RC.VV LR8 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if not loop.last %} ; INC LR5 {{ 2 * (taps[loop.index][1] - tap[1]) }} ; INC LR9 {{ taps[loop.index][0] - tap[0] }} ; LD.MULT R1 LR9 {{ cr.in0 }}{% endif %} ;;
+    MULT.RC.VV LR7 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if not loop.last %} ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14{% endif %} ;;
+    {% elif tap[1] in singles %}
+    MULT.RC.VV LR14 {{ 'R1' if loop.index0 > 0 and taps[loop.index0-1][1] == 4 else 'R0' }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if not loop.last %} ; INC LR9 {{ taps[loop.index][0] - tap[0] }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR5 {{ 2 * (taps[loop.index][1] - tap[1]) }}{% elif inner %}{{ dw_finish() }}{% endif %} ;;
+    {% if not loop.last and taps[loop.index][1] != 4 %}LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;{% endif %}
+    {% else %}
+    MULT.RC.VV LR14 {{ 'R1' if loop.index0 > 0 and taps[loop.index0-1][1] == 4 else 'R0' }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1{% if not loop.last and taps[loop.index][0] - tap[0] <= 255 %} ; INC LR9 {{ taps[loop.index][0] - tap[0] }}{% endif %} ;;
+    MULT.RC.VV LR14 {{ 'R1' if loop.index0 > 0 and taps[loop.index0-1][1] == 4 else 'R0' }} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if not loop.last %} ; LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR5 {{ 1 + 2 * (taps[loop.index][1] - tap[1] - 1) }}{% elif inner %}{{ dw_finish() }}{% endif %} ;;
+    {% if not loop.last and taps[loop.index][1] != 4 %}LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;{% endif %}
+    {% endif %}
+{% endfor %}
+    {% if not inner %}ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B {{ advance }} ;;{% endif %}
+{% endmacro %}
+{% macro dw_dispatch(y) %}
+    BEQ LR10 CR0 dw_{{y}}_0 ;;
+    {% if stride == 1 %}BEQ LR10 LR13 dw_{{y}}_2 ;;{% endif %}
+    B dw_{{y}}_1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 255 ; INC LR7 255 ;;
+    INC LR6 1 ; INC LR7 129 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.weights }} LR6 ;;
+    SET LR14 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR8 128 ; INC LR9 10 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.weights }} LR8 ;;
+    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.weights }} LR7 ;;
+    SET LR12 CR0 ;;
+    {{ offset('LR12', -in0_d3 - 1) }}
+    SET LR15 CR0 ; SET LR13 CR0 ;;
+    {{ offset('LR15', (out0_d3 if stride == 2 else out0_d2) - 1) }}
+    {{ offset('LR13', (out0_d2 if stride == 2 else out0_d3) - 1) }}
+    {% if stride == 1 %}
+    SET LR11 LR13 ;;
+    DEC LR11 1 ;;
+    {% endif %}
+dw_row:
+    {% if stride == 2 %}SET LR10 CR0 ; BEQ LR2 CR0 dw_top_col ;;{% else %}SET LR10 CR0 ;;{% endif %}
+dw_col:
+    {% if stride == 2 %}
+    SET LR5 CR0 ; SET LR9 LR12 ; B dw_1_0 ;;
+    {{ dw_pixel(1,1) }}
+    {{ offset('LR12', in0_d3 * stride - out0_d3 * stride) }}
+    INC LR2 1 ; BLT.S LR2 LR13 dw_row ;;
+    HALT ;;
+dw_top_col:
+    SET LR5 CR0 ; SET LR9 LR12 ; BEQ LR10 CR0 dw_0_0 ;;
+    {{ dw_pixel(0,1,'dw_top_advance') }}
+    {{ dw_pixel(0,0,'dw_top_advance') }}
+    {{ dw_pixel(1,0,'dw_left_advance') }}
+dw_left_advance:
+    INC LR1 1 ; INC LR12 2 ; INC LR10 1 ; B dw_1_1 ;;
+dw_top_advance:
+    INC LR1 1 ; INC LR12 2 ; INC LR10 1 ; BLT.S LR10 LR15 dw_top_col ;;
+    {{ offset('LR12', in0_d3 * stride - out0_d3 * stride) }}
+    INC LR2 1 ; B dw_row ;;
+    {% else %}
+    BEQ LR2 CR0 dw_top ;;
+    {% if stride == 1 %}BEQ LR2 LR15 dw_bottom ;;{% endif %}
+    {{ dw_dispatch(1) }}
+dw_top:
+    {{ dw_dispatch(0) }}
+dw_bottom:
+    {{ dw_dispatch(2) }}
+{% for y in range(3) %}{% for x in range(3) %}{{ dw_pixel(y,x) }}{% if y == 1 and x == 1 %}B dw_1_2 ;;{% endif %}{% endfor %}{% endfor %}
+dw_advance:
+    INC LR1 1 ; INC LR12 {{ stride }} ; INC LR10 1 ;;
+    BGE.S LR10 {{ cr.v10 }} dw_next_row ;;
+    B dw_col ;;
+dw_next_row:
+    INC LR2 1 ;;
+    BLT.S LR2 {{ cr.v9 }} dw_row ;;
+    HALT ;;
+    {% endif %}
+{% endif %}
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR12 CR0 ;;
+    {{ offset('LR2', -padding) }}
+    {{ offset('LR12', -padding * (in0_d3 + 1) * ib) }}
+out_y:
+    SET LR3 CR0 ; SET LR10 CR0 ;;
+    {{ offset('LR3', -padding) }}
+out_x:
+    SET LR5 CR0 ; SET LR14 CR0 ;;
+{% for b in range(ob) %}
+    {% if b > 0 %}SET LR14 CR0 ;;{% endif %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VE LR14 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    SET LR6 LR2 ; SET LR4 LR12 ; SET LR11 CR0 ;;
+ky_{{b}}:
+    SET LR7 LR3 ; SET LR9 LR4 ; SET LR13 CR0 ;;
+kx_{{b}}:
+    BLT.S LR6 CR0 skip_{{b}} ;;
+    BGE.S LR6 {{ cr.v9 }} skip_{{b}} ;;
+    BLT.S LR7 CR0 skip_{{b}} ;;
+    BGE.S LR7 {{ cr.v10 }} skip_{{b}} ;;
+{% if depthwise %}
+    {{ offset('LR9', b) }}
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+    INC LR5 1 ; MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
+    {{ offset('LR9', -b) }}
+{% else %}
+{% for c in range(ib) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR8 CR0 ;;
+{% if c > 0 and in0_d1 - c * 128 < 128 %}
+    SET LR15 CR0 ;; {{ offset('LR15', in0_d1 - c * 128 - 1) }}
+{% endif %}
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ;;
+ic_{{b}}_{{c}}:
+{% if not compact %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+{% endif %}
+{% if c > 0 and in0_d1 - c * 128 < 128 %}
+    MULT.RC.VE LR14 LR8 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; INC LR5 1 ;;
+    INC LR8 1 ; BLT.S LR8 LR15 ic_{{b}}_{{c}} ;;
+{% else %}
+    SET LR15 LR8 ; INC LR8 1 ; INC LR5 1 ; MULT.RC.VE LR14 LR15 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR14 ; BLT.S LR8 {{ cr.v13 }} ic_{{b}}_{{c}} ;;
+{% endif %}
+{% if not loop.last %}
+    INC LR9 1 ;;
+{% endif %}
+{% endfor %}
+    {{ offset('LR9', 1 - ib) }}
+{% endif %}
+    B tap_end_{{b}} ;;
+skip_{{b}}:
+    {{ offset('LR5', (1 if compact else 2) * (1 if depthwise else in0_d1)) }}
+tap_end_{{b}}:
+    INC LR7 1 ; INC LR13 1 ; {{ offset('LR9', ib) }}
+    BLT.S LR13 {{ cr.v12 }} kx_{{b}} ;;
+    INC LR6 1 ; INC LR11 1 ; {{ offset('LR4', in0_d3 * ib) }}
+    BLT.S LR11 {{ cr.v11 }} ky_{{b}} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail ~ '.L' if b == ob-1 else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+{% endfor %}
+    INC LR10 1 ; {{ offset('LR3', stride) }}{{ offset('LR12', stride * ib) }}
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d3) }}
+    BLT.S LR10 LR15 out_x ;;
+    {{ offset('LR12', stride * ib * (in0_d3 - out0_d3)) }}
+    {{ offset('LR2', stride) }}
+    SET LR15 CR0 ;; {{ offset('LR15', out0_d2 * stride - padding) }}
+    BLT.S LR2 LR15 out_y ;;
+    HALT ;;
+{% endif %}

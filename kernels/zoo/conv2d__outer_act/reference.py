@@ -92,14 +92,7 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    if params['groups'] == params['cin'] == params['cout'] and weight.shape[1:] == (1, 3, 3):
-        scalars = torch.cat((bias[:, None], weight.reshape(-1, 9)), dim=1)
-        _, exp = torch.frexp(scalars.abs())
-        step = torch.exp2(exp.double() - 6)
-        high = (scalars / step).round().clamp(-63, 63) * step
-        digits = torch.stack((high, scalars - high), dim=-1)
-        return {'weights': torch.nn.functional.pad(digits.reshape(-1, 1), (0, 127))}
-    if (False and params["cin"] <= 64 and params["cout"] <= 128
+    if (params["cin"] <= 64 and params["cout"] <= 128
             and params["groups"] == 1 and params["stride"] == 1
             and params["kh"] == params["kw"] == 3 and params["padding"] == 1):
         result = _fast_weights(weight, bias)
