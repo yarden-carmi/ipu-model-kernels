@@ -33,8 +33,7 @@ SET LR2 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
 SET LR9 LR2 ; SET LR13 LR10 ; SET LR14 CR0 ;;
 {% for i in range(k) %}
 {% set n = [128, channels - i * 128] | min %}
-SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ; SET LR6 CR0 ;;
-LD.MULT R0 LR13 {{ cr.input_view }} ;;
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR13 {{ cr.input_view }} ;;
 {# Peel the endpoints so the pipelined loads never leave the chunk. #}
 {% if n > 1 %}
 {{ gather_lane() }} ; INC LR13 {{ in0_d1 // 128 }} ; LD.MULT R0 LR13 {{ cr.input_view }}{% if n > 3 %} ; INC LR6 {{ n - 3 }}{% endif %} ;;
@@ -64,8 +63,7 @@ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTI
 LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; ADD LR9 LR3 LR3 ;;
 MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR3 ;;
-DEC LR8 2 ;;
-LD.MULT R0 LR12 CR0 ;;
+DEC LR8 2 ; LD.MULT R0 LR12 CR0 ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
@@ -90,8 +88,7 @@ MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identit
 LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ;;
 LD.MULT R0 LR7 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; SET LR8 LR7 ;;
-INC LR8 {{ k }} ;;
-LD.MULT R0 LR8 {{ cr.weight }} ;;
+INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 INC LR5 1 ;;
 {% endfor %}
