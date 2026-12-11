@@ -25,7 +25,21 @@ plane:
     SET LR3 CR0 ; SET LR4 {{ cr.edge }}.L ; SET LR5 CR0 ;;
     ADD LR2 LR1 {{ cr.edge }}.H ;;
 row:
-{% if packed_pair %}
+{% if packed_pair and in0_d2 == 1 and n > 4 %}
+    {# Reduce both contiguous lanes in one word. Match the existing packed
+       max scan's endpoint; the exponent gather still consumes every pair. #}
+    SET LR8 LR1 ; SET LR9 LR4 ; SET LR10 {{ nreg }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    DEC LR9 128 ; DEC LR10 4 ;;
+{% set pair = cr.tail ~ '.H' %}
+    MULT.VE LR0 CR1 0 LR0 {{ pair }} {{ q }} ; AGG.MAX.FIRST LR0 {{ pair }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+{% if n > 6 %}
+    SET LR15 CR0 ;;
+    INC LR15 2 ;;
+max_contiguous_pair:
+    MULT.VE LR0 CR1 0 LR0 {{ pair }} {{ q }} ; AGG.MAX LR0 {{ pair }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR10 2 ; BNE LR10 LR15 max_contiguous_pair ;;
+{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ pair }} {{ q }} ; AGG.MAX LR0 {{ pair }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
+{% elif packed_pair %}
     {# Both members of a pair are in R0. Peel the last pair to avoid
        a lookahead read beyond the plane. #}
     SET LR8 LR1 ; SET LR9 LR4 ; SET LR10 {{ nreg }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
