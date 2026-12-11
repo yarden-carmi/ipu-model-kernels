@@ -1,46 +1,38 @@
-{% set full = cr.ds_pair ~ '.H' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% macro prod(c, a) %}
-    MULT.VE LR14 {{ c }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ a }} ;;
-{% endmacro %}
-    SET LR14 CR0 ; SET LR0 CR0 ; SET LR3 CR0 ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR14 ;;
-    INC LR14 1 ;; LD.LUT 1 {{ cr.lut_exp2 }} LR14 ;;
-    INC LR14 1 ;; LD.LUT 2 {{ cr.lut_exp2 }} LR14 ;;
-    INC LR14 1 ;; LD.LUT 3 {{ cr.lut_exp2 }} LR14 ;;
-    INC LR14 1 ;; LD.LUT 4 {{ cr.lut_exp2 }} LR14 ;;
-    SET LR14 CR0 ;;
-    {{ prod('CR0', 'ADD.FIRST') }}
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.out0 }} LR14 ;;
-    BEQ {{ cr.qf_in0 }}.L LR8 scalar_ready ;;
-    LD.MULT R0 LR14 {{ cr.out0 }} ;;
-    {{ prod(cr.fp_top, 'ADD.FIRST') }}
-    {{ prod(cr.fp_base, 'SUB') }}
-    {{ prod(cr.nx_scale, 'ADD') }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.out0 }} LR14 ;;
-scalar_ready:
-    LD.MULT R0 LR14 {{ cr.out0 }} ;;
-    SET LR3 CR0 ; SET LR4 CR0 ;;
-    BNE LR9 CR1 group ;;
-    SET LR4 CR1 ;;
-stream:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR14 ;;
-    MULT.RC.VE LR14 LR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR4 1 ; BLT.S LR4 LR11 stream ;;
+{% set chunks = (in0_d3 + 127) // 128 %}
+{% if broadcast == 'row' and in1_d1 == 1 and chunks == 1 and in0_d1 <= 32 %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; DEC LR3 1 ;;
+    DEC LR2 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+pixel_fast:
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+{% for c in range(in0_d1) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; INC LR3 1 {% if loop.last %}; INC LR5 1 ; BLT.S LR5 {{ cr.pixel_limit }} pixel_fast{% endif %} ;;
+{% endfor %}
     HALT ;;
-group:
-    SET LR5 CR1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR14 ; BEQ LR9 CR1 tail ;;
-    SET LR6 LR3 ;;
-    INC LR6 1 ;;
-chunk:
-    MULT.RC.VE LR14 LR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR14 ;;
-    INC LR3 1 ; INC LR5 1 ; INC LR6 1 ;;
-    BLT.S LR5 LR9 chunk ;;
-tail:
-    MULT.RC.VE LR14 LR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR4 1 ;;
-    BLT.S LR4 LR11 group ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR2 1 ; DEC LR3 1 ;;
+pixel:
+    SET LR4 CR0 ;;
+channel:
+{% if broadcast == 'col' %}
+    SET LR1 LR4 ;;
+{% elif broadcast == 'scalar' %}
+    SET LR1 CR0 ;;
+{% else %}
+    SET LR1 LR5 ;;
+{% endif %}
+{% for i in range(chunks) %}
+    LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR2 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    MULT.RC.{% if broadcast == 'row' %}VV LR0 R0{% else %}VE LR0 LR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.tail if loop.last else cr.full) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if broadcast == 'row' %}; INC LR1 1{% endif %} ;;
+{% endfor %}
+    INC LR4 1 ; BLT.S LR4 {{ cr.channel_limit }} channel ;;
+{% if broadcast == 'row' %}
+    INC LR5 {{ chunks }} ;;
+{% endif %}
+    INC LR6 1 ; BLT.S LR6 {{ cr.pixel_limit }} pixel ;;
     HALT ;;
+{% endif %}

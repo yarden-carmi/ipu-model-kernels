@@ -1,21 +1,15 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
-
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
+choices = ["scalar", "col", "row"]
+default = "col"
 [params.inner]
 type = "int"
 min = 0
-max = 1
-default = 0
+max = 2147483647
+default = 16
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -24,7 +18,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +28,37 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 56
+[params.in1_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 16
+[params.in1_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,72 +68,46 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-
+default = 56
+[derived]
+rows = "ceil(in0_d3 / 128)"
+channel_limit = "in0_d1 - 1"
+pixel_limit = "in0_d0 * in0_d2 - 1"
+full = "ds(128)"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+zero = "ds(0)"
+fulltail = "ds(128)"
+group_limit = "max(0, rows - 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * rows", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
-
-[inputs.lut_exp2]
-shape = [5, 128]
-
-[derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d2 / 128)"
-plane = "in0_d2 * ic"
-batch = "in0_d1 * plane"
-total_rows = "in0_d0 * batch"
-width = "in0_d3"
-channels = "in0_d1"
-batches = "in0_d0"
-htail = "(out0_d2 - 1) % 128 + 1"
-ds_trans = "ds(htail) + ds(128) * 65536"
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds(last) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43010080"
-fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
-e2_qf = "qf(1, 2, 8)"
-end = "rows - 1"
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-nx_scale = "CR7"
-plane = "CR8"
-total_rows = "CR9"
-width = "CR10"
-channels = "CR11"
-ds_pair = "CR12"
-lut_exp2 = "CR13"
-fp_base = "CR14"
-fp_top = "CR15"
-chunks = "LR9"
-groups = "LR11"
-htail = "LR10"
-e2_qf = "LR8"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+zero = "CR10"
+channel_limit = "CR11"
+fulltail = "CR12"
+group_limit = "CR13"
+pixel_limit = "CR14"
 [cases.default]
