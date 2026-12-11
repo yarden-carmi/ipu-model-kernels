@@ -57,7 +57,7 @@ def reference(module, *ins, _round=None, **params):
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
+def unused_fold(module, **params):
     """Store each scalar coefficient as three independently scaled digits."""
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
@@ -80,7 +80,7 @@ def fold(module, **params):
         packed = packed - digit
     return {"coeff": rows.reshape(-1, 128).numpy()}
 
-def _old_fold(module, **params):
+def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
