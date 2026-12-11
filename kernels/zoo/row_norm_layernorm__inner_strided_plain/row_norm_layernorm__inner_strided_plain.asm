@@ -6,6 +6,7 @@
 {% set k = (channels + 127) // 128 %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k %}
+{% set period3 = k == 2 and channels >= 132 and rows % channels != 0 and (3*rows) % channels == 0 and (3*rows // channels)*k <= 127 %}
 {% macro inputptr() %}{% for i in range(3) %}ADD LR5 LR5 {{cr.M}} ;;{% endfor %} INC LR5 {{stage}} ;;{% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
@@ -102,6 +103,46 @@
  LD.MULT R0 LR8 {{cr.tmp}} ;;
  {{scalar('SUB',fmt=iq)}} ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR13 ;;
 {% endmacro %}
+{# Three channels advance by a whole number of physical row groups.
+   Decode each stream once per chunk, then pipeline the three loads. #}
+{% macro gather_three(tag, width, ds, next_chunk=false) %}
+ {% set ptrs = ['LR1', 'LR2', 'LR7'] %}
+ {% set lanes = ['LR13', 'LR6', 'LR15'] %}
+ {% for i in range(3) %}
+ SET {{ ptrs[i] }} LR3 ; SET {{ lanes[i] }} LR4 ; BLT.S LR4 LR11 {{ tag }}_lane{{ i }} ;;
+ INC {{ ptrs[i] }} 1 ; DEC {{ lanes[i] }} 128 ;;
+ {{ tag }}_lane{{ i }}:
+ {% if not loop.last %}
+ INC LR4 {{ rows % channels }}{% if rows // channels %} ; INC LR3 {{ (rows // channels)*k }}{% endif %} ;;
+ BLT.S LR4 LR10 {{ tag }}_phase{{ i }} ;;
+ SUB LR4 LR4 LR10 ; INC LR3 {{ k }} ;;
+ {{ tag }}_phase{{ i }}:
+ {% endif %}
+ {% endfor %}
+ {# The branch sees the lane counter before the final increment. #}
+ {{ number('LR14', width // 3 * 3 - 2) }}
+ SET LR5 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+ DEC LR5 1 ;;
+ {{ tag }}_triplet:
+ {% for i in range(3) %}
+ MULT.EE {{ lanes[i] }} CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR5 {{ cr.outtail }}.H ; INC LR5 1 ; INC {{ ptrs[i] }} {{ (3*rows // channels)*k }} ; LD.MULT R0 {{ ptrs[(i+1)%3] }} {{ cr.in0 }}{% if loop.last %} ; BLT.S LR5 LR14 {{ tag }}_triplet{% endif %} ;;
+ {% endfor %}
+ {% for i in range(width % 3) %}
+ MULT.EE {{ lanes[i] }} CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR5 {{ cr.outtail }}.H ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 {{ ptrs[i+1] }} {{ cr.in0 }}{% endif %} ;;
+ {% endfor %}
+ {{ input_store(ds) }}
+ INC LR8 1 ;;
+ {% if next_chunk %}
+ {# LR3:LR4 still describe the third channel of this chunk. #}
+ {{ number('LR14', ((width-2)*rows // channels)*k) }}
+ ADD LR3 LR3 LR14{% if ((width-2)*rows) % channels %} ; INC LR4 {{ ((width-2)*rows) % channels }}{% endif %} ;;
+ {% if ((width-2)*rows) % channels %}
+ BLT.S LR4 LR10 {{ tag }}_advance ;;
+ SUB LR4 LR4 LR10 ; INC LR3 {{ k }} ;;
+ {{ tag }}_advance:
+ {% endif %}
+ {% endif %}
+{% endmacro %}
 {# Multiply two-piece factors using the fourth cyclic slot for the transient. #}
 {% macro affine(ds,advance,prefetch=false,ready=false) %}
  {% if not prefetch %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% elif not ready %}SET LR10 LR11 ;;{% endif %}
@@ -167,8 +208,14 @@
   gather_row_physical:
   BLT.S LR4 LR10 gather_row_ready ;;
   SUB LR4 LR4 LR10 ; INC LR3 {{k}} ; B gather_row_physical ;;
-  gather_row_ready:
-  SET LR5 CR0 ; SET LR6 CR0 ;; DEC LR5 1 ;;
+   gather_row_ready:
+   {% if period3 %}
+   {{ gather_three('gather_full', 128, full, true) }}
+   {{ gather_three('gather_partial', channels - 128, tail) }}
+   INC LR12 1 ;;
+   BLT.S LR12 LR9 gather_row ;;
+   {% else %}
+   SET LR5 CR0 ; SET LR6 CR0 ;; DEC LR5 1 ;;
  SET LR1 LR3 ; SET LR2 LR4 ;;
  gather_channel:
   SET LR7 LR1 ; SET LR13 LR2 ;;
@@ -183,8 +230,8 @@
   DEC LR13 128 ; INC LR7 1 ; B gather_lane ;;
   {% endif %}
   gather_load:
- LD.MULT R0 LR7 {{cr.in0}} ; INC LR6 1 ;;
-  MULT.EE LR13 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.outtail}}.H ; INC LR5 1 ; ADD LR2 LR2 LR9 ; SET LR7 LR11 ; BEQ LR6 LR10 gather_tail ;;
+ LD.MULT R0 LR7 {{cr.in0}} ;;
+  MULT.EE LR13 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.outtail}}.H ; INC LR5 1 ; INC LR6 1 ; ADD LR2 LR2 LR9 ; BEQ LR6 LR14 gather_tail ;;
   {% if (rows + channels - 1) // channels <= 32 %}
   {% for i in range((rows + channels - 1) // channels) %}
   BLT.S LR2 LR10 gather_decoded ;;
@@ -197,7 +244,7 @@
   {% endif %}
   gather_decoded:
  {% if k > 1 %}
-  DEC LR7 1 ;;
+ SET LR7 LR11 ;; DEC LR7 1 ;;
  BLT.S LR5 LR7 gather_channel ;;
  {{input_store(full)}}
  INC LR8 1 ; SET LR5 CR0 ;; DEC LR5 1 ;;
@@ -206,7 +253,8 @@
  gather_tail:
  {{input_store(tail)}}
   INC LR8 1 ; INC LR12 1 ;;
- BLT.S LR12 LR9 gather_row ;;
+  BLT.S LR12 LR9 gather_row ;;
+  {% endif %}
  {% else %}
  {# Gather the strided logical pixels from the packed storage. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -427,7 +475,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
-   {% if false %}
+   {% if true %}
    {# Results are staged in logical [d0,d1,channel] order; output rows
       interchange d0 and d1 without changing the lane dimension. #}
    SET LR8 CR0 ; {{number('LR4',stage)}}
@@ -478,12 +526,12 @@ affine_tail:
      LD.MULT R0 LR6 {{cr.tmp}} ; DEC LR7 1 ; DEC LR10 3 ;;
      {% if count == 1 %}B last_{{tag}}_{{piece}} ;;{% endif %}
      gather_{{tag}}_{{piece}}:
-     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{piece}} ;;
+     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k*out0_d0}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{piece}} ;;
      last_{{tag}}_{{piece}}:
      MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR10 3 ;;
      {% endfor %}
      ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-     INC LR8 1 ; INC LR6 {{k}} ;;
+     INC LR8 1 ; INC LR6 {{k*out0_d0}} ;;
      SET LR11 LR6 ;;
    {% endmacro %}
    {% if tiles > 1 %}
@@ -504,7 +552,6 @@ affine_tail:
    INC LR9 1 ;;
    B channel_out ;;
    next_batch:
-   {{number('LR7',out0_d1*k)}}
-   ADD LR4 LR4 LR7 ; BLT.S LR8 LR14 batch_out ;;
+   ADD LR4 LR4 LR12 ; BLT.S LR8 LR14 batch_out ;;
     HALT ;;
    {% endif %}
