@@ -3,7 +3,7 @@
 {% macro mac(first, next_query) %}
     MULT.RC.VE LR0 LR7 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
     {% if next_query %}LD.MULT R0 LR9 {{ cr.in0 }} ;{% endif %}
-    DEC LR11 1 ; ADD LR10 LR10 {{ cr.arows }} ;
+    DEC LR11 1 ; ADD LR10 LR10 LR12 ;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.keyoffset }} ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
@@ -12,15 +12,17 @@ head:
 row:
     SET LR8 CR0 ;;
 tile:
-    ADD LR9 LR1 LR6 ; ADD LR10 LR2 LR8 ; SET LR11 {{ cr.k }} ;;
+    ADD LR9 LR1 LR6 ; ADD LR10 LR2 LR8 ;;
+key_ready:
+    SET LR11 {{ cr.k }} ;;
     LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 1 ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; ADD LR9 LR9 {{ cr.arows }} ; BEQ LR11 CR0 single ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.arows }} ; BEQ LR11 CR0 single ;;
     {{ mac(true, true) }} BEQ LR11 CR1 last ;;
 reduce:
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; ADD LR9 LR9 {{ cr.arows }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.arows }} ;;
     {{ mac(false, true) }} BNE LR11 CR1 reduce ;;
 last:
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
     {{ mac(false, false) }} ;;
 store:
     INC LR8 1 ;;

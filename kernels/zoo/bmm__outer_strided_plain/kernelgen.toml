@@ -1,11 +1,14 @@
 chain = ["bmm"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
 lanes = 1
 rows = [0, 2]
-[[view.in0]]
+[layout.in1]
+lanes = 1
+rows = [0, 2]
+[view.in1]
 kind = "heads"
 [[view.in0]]
 kind = "heads"
