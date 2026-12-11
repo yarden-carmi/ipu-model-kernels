@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e3"]
 
 [params.act_out0]
 type = "str"
@@ -11,65 +11,60 @@ type = "bool"
 default = true
 [params.cin]
 type = "int"
-min = 1
-max = 512
-default = 128
+choices = [1]
+default = 1
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 64
+default = 64
 [params.groups]
 type = "int"
-min = 1
-max = 512
+choices = [1]
 default = 1
 [params.h]
 type = "int"
-min = 1
+min = 3
 max = 224
 default = 28
 [params.w]
 type = "int"
-min = 1
+min = 3
 max = 226
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 3
+max = 1
 default = 1
 [params.stride]
 type = "int"
-choices = [1, 2]
-default = 2
+choices = [1]
+default = 1
 [params.in0_d0]
 type = "int"
 choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 512
-default = 128
+choices = [1]
+default = 1
 [params.in0_d2]
 type = "int"
-min = 1
+min = 3
 max = 224
 default = 28
 [params.in0_d3]
 type = "int"
-min = 1
+min = 3
 max = 226
 default = 28
 [params.out0_d0]
@@ -79,30 +74,26 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 64
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 224
-default = 14
+default = 28
 [params.out0_d3]
 type = "int"
 min = 1
 max = 224
-default = 14
+default = 28
 
 [derived]
-weight_rows = "out0_d1 * (12 + 2 * (cin // groups))"
+weight_rows = "10 * out0_d1"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
-width = "in0_d3"
-plane = "in0_d3 * ceil(in0_d2 / 128)"
-channels = "cin // groups - 1"
-weights_end = "weight_rows"
-out_group = "cout // groups"
-group_plane = "plane * (cin // groups)"
-weight_step = "12 + 2 * (cin // groups)"
+center_end = "out0_d3 - 2 * padding - 1"
+out_plane = "out0_d3 * ceil(out0_d2 / 128)"
+last_weight = "weight_rows - 10"
 
 [inputs.in0]
 shape = ["in0_d1", "in0_d0", "in0_d3", "ceil(in0_d2 / 128)", 128]
@@ -121,12 +112,8 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
-width = "CR9"
-plane = "CR10"
-channels = "CR11"
-weights_end = "CR12"
-out_group = "CR13"
-group_plane = "CR14"
-weight_step = "CR15"
+center_end = "CR9"
+out_plane = "CR10"
+last_weight = "CR11"
 
 [cases.default]
