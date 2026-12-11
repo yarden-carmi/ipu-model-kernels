@@ -49,11 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), _v(ins[1], [1, 16, 1, 1], [16, 1, 1, 1], 0))
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 16, 56, 56])}
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        return value.repeat(params['in0_d0']).reshape(-1, 1).expand(-1, 128).contiguous()
+
+    # Keep the leading power of two exact and encode the remainder separately.
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    low = scale - high
+    mask = torch.full((scale.numel(), 128), -63 / 64, dtype=torch.float32)
+    for slot, value in enumerate((high, low, bias)):
+        mask[:, slot * 16:(slot + 1) * 16] = torch.where(
+            (value != 0).unsqueeze(1), mask[:, slot * 16:(slot + 1) * 16], 1.0)
+    mask[:, -1] = -1
+    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(low), 'c3': mask.repeat(params['in0_d0'], 1)}

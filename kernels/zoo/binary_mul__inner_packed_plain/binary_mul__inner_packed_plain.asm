@@ -1,44 +1,43 @@
-{% set pack = [2, [1, 128 // in0_d3] | max] | min %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-channel:
-    LD.MULT R0 LR4 {{ cr.in1 }} ; SET LR6 CR0 ;;
-column:
-    SET LR7 LR1 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; ADDB LRD8 LR6 ;;
-    SET LR12 CR0 ;;
-{% macro row(second) %}
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; INC LR7 1 ;;
-{% if second %}
-    MULT.RC.VE LR0 LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; ADDBI LRD8 {{ in0_d3 }} ; ADDBI LRD10 1 ;;
-    ADDBI LRD8 -{{ in0_d3 }} ; ADDBI LRD10 1 ; INC LR12 1 ;;
-{% else %}
-    ADDBI LRD10 1 ; INC LR12 1 ;;
-{% endif %}
+{% set group_rows = ((in0_d3 * 9 + 1023) // 1024) * 8 %}
+{% set groups = in0_d2 // 9 %}
+{% set rem = in0_d2 % 9 %}
+{% macro row(ds, next) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR1 R0 1 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR2 CR1 2 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 1 {% if next %}; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR10 1{% endif %} ;;
 {% endmacro %}
-{% if in0_d2 // pack > 0 %}
-gather:
-    {{ row(pack == 2) }}
-    {% if in0_d2 % pack %}
-    BEQ LR12 {{ cr.plane }} gathered ;;
-    {% else %}
-    BLT.S LR12 {{ cr.plane }} gather ;;
-    {% endif %}
+{% macro group(valid, tail) %}
+    LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR10 1 ;;
+{% for i in range(group_rows) %}
+{% if i * 128 >= valid %}
+    {{ row(cr.zero ~ '.L', not loop.last) }}
+{% elif (i + 1) * 128 > valid %}
+    {{ row(tail, not loop.last) }}
+{% else %}
+    {{ row(cr.active ~ '.L', not loop.last) }}
 {% endif %}
-{% if in0_d2 % pack %}
-    {# For an odd height, stop after the complete pairs. #}
-    {% if in0_d2 // pack > 0 %}
-    SET LR13 {{ cr.plane }} ; DEC LR13 1 ; BLT.S LR12 LR13 gather ;;
-    {% endif %}
-    {{ row(false) }}
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    INC LR1 128 ; INC LR2 128 ; SET LR6 CR0 ;;
+    INC LR2 128 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR10 1 ; DEC LR11 1 ;;
+    SET LR13 CR0 ;;
+{% if groups > 1 %}
+    INC LR13 {{ groups - 1 }} ;;
 {% endif %}
-gathered:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR6 1 ;;
-    INC LR2 1 ; BLT.S LR6 {{ cr.in0_d3 }} column ;;
-    ADD LR1 LR1 {{ cr.plane }} ; INC LR3 1 ; INC.MODP2 LR5 CR1 7 ;;
-    BNE LR5 CR0 next_channel ;;
-    INC LR4 1 ;;
-next_channel:
-    BLT.S LR3 {{ cr.in0_d1 }} channel ;;
+channel:
+    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ;;
+    LD.MASK LR6 {{ cr.c3 }} ;;
+{% if groups > 0 %}
+group_loop:
+    {{ group(in0_d3 * 9, cr.tails ~ '.L') }}
+    INC LR12 1 ; BLT.S LR12 LR13 group_loop ;;
+{% endif %}
+{% if rem > 0 %}
+    {{ group(in0_d3 * rem, cr.tails ~ '.H') }}
+{% endif %}
+    INC LR6 1 ; BLT.S LR6 {{ cr.channel_limit }} channel ;;
     HALT ;;
