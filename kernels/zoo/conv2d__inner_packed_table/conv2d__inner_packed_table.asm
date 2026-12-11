@@ -1,7 +1,7 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
 {% set ip = [1, 128 // in0_d3] | max %}
-{% set pack = [2, [1, 128 // ow] | max] | min %}
+{% set pack = [1, 128 // ow] | max %}
 {% set packed_dw = ip > 1 and cin == groups == cout %}
 {% set dense_pair = not packed_dw and in0_d3 in [16, 32] and ow == in0_d3 and kh == 3 and kw == 3 and stride == 1 and padding == 1 and in0_d2 % ip == 0 %}
 {% set correct_curve = packed_dw and stride == 2 and in0_d3 <= 32 %}
@@ -244,21 +244,20 @@ skip_{{tag}}:
     INC LR15 128 ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
-    {% if packed_dw and stride == 2 %}
-    {% set samples = 2048 if in0_d3 <= 32 else 256 %}
+    {% if packed_dw %}
+    {% set samples = 4096 if in0_d3 <= 7 else 2048 if in0_d3 <= 32 else 256 %}
     SET LR14 CR0 ;;
     {% for i in range((samples-1)//255) %}INC LR14 255 ;;{% endfor %}
     INC LR14 {{(samples-1)%255}} ;;
 sample_dw:
     INC LR10 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample_dw ;;
-    INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; SET LR10 CR0 ;;
+    INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; SET LR10 CR0 ; DEC LR14 1 ;;
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
 sum_dw:
-    INC LR10 1 ;;
-    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; BLT.S LR10 LR14 sum_dw ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum_dw ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
     {% if correct_curve %}{{curve()}}{% endif %}
     {% elif ip > 1 and not packed_dw %}
     {% set samples = 128 if dense_pair else 4096 if in0_d3 <= 7 else 2048 %}
