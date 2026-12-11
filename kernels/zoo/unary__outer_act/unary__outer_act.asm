@@ -1,41 +1,31 @@
-{% macro copyrow(upper) %}
-    INC LR1 1 ;;
-{% if in0_d1 == 1 %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ;;
-{% if upper %}
-    ADDBI LRD6 1 ;;
-{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.out_full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-{% else %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR4 {{ cr.src0 }} ; SET LR5 {{ cr.src1 }} ;;
-{% if upper %}
-    SET LR6 {{ cr.dst64a }} ; SET LR7 {{ cr.dst64b }} ;;
-{% else %}
-    SET LR6 {{ cr.src0 }} ; SET LR7 {{ cr.src1 }} ;;
-{% endif %}
-{% for i in range(8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.out_full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if i > 0 %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
-{% endfor %}
-{% endif %}
+{# Gather one channel from consecutive pixel rows into an output row. #}
+{% macro chunk(n, tag) %}
+    SET LR5 CR0 ; SET LR7 CR1 ;;
+    DEC LR5 1 ;;
+gather_{{ tag }}:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; ADD LR1 LR1 {{ cr.stride }} ;;
+    MULT.EE LR4 CR1 0 LR0 {{ cr.out_full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.gather_full_end if n == 128 else cr.gather_tail_end }} gather_{{ tag }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.out_full if n == 128 else cr.out_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; DEC LR2 1 ; SET LR3 {{ cr.planes }} ;;
+    DEC LR2 1 ;;
 plane:
-    SET LR8 {{ cr.pairs }} ;;
-{% if out0_d3 // 2 > 0 %}
-pair:
-    {{ copyrow(false) }}
-    {{ copyrow(true) }}
-    INC LR2 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.packed_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; DEC LR8 1 ;;
-    BNE LR8 CR0 pair ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR10 CR0 ;;
+channel:
+    ADD LR1 LR9 LR10 ;;
+    SUB LR1 LR1 {{ cr.stride }} ;;
+{% if in0_d3 // 128 %}
+    SET LR8 CR0 ;;
+chunks:
+    {{ chunk(128, 'full') }}
+    INC LR8 1 ; BLT.S LR8 {{ cr.chunk_end }} chunks ;;
 {% endif %}
-{% if out0_d3 % 2 %}
-    {{ copyrow(false) }}
-    INC LR2 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+{% if in0_d3 % 128 %}
+    {{ chunk(in0_d3 % 128, 'tail') }}
 {% endif %}
-    DEC LR3 1 ;;
-    BNE LR3 CR0 plane ;;
+    INC LR3 1 ; INC LR4 1 ;;
+    BNE LR4 {{ cr.gather_full_end }} wrapped ;;
+    SET LR4 CR0 ; INC LR10 1 ; B wrapped ;;
+wrapped:
+    BLT.S LR3 {{ cr.channel_end }} channel ;;
+    ADD LR9 LR9 {{ cr.batch_stride }} ; INC LR6 1 ; BLT.S LR6 {{ cr.plane_end }} plane ;;
     HALT ;;
