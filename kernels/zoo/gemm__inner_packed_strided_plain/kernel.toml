@@ -1,112 +1,128 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
+op = "gemm_binary_add"
+formats = ["e3"]
 
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
 type = "int"
 min = 1
-max = 65536
-default = 384
-[params.m]
+max = 65535
+default = 768
+[params.s0_m]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.n]
+max = 2080800
+default = 512
+[params.s0_n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 4096
+default = 768
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 8522956800
+default = 393216
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 255
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 6
+max = 8160
+default = 12
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 257
+min = 2
+max = 8160
+multiple_of = 2
+default = 512
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
+max = 64
 default = 64
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
 [params.in1_d0]
 type = "int"
 min = 1
-max = 65536
+max = 255
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 8160
+default = 512
 [params.in1_d2]
 type = "int"
 min = 1
-max = 65536
-default = 128
+max = 4096
+default = 768
+[params.out0_d0]
+type = "int"
+min = 1
+max = 255
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 8160
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 4096
+default = 768
+
 [derived]
-tiles = "ceil((n + in1_d2 % 128) / 128)"
-widths = "halves(ds(128), ds((n + in1_d2 - 1) % 128 + 1))"
-groups = "ceil(in0_d2 / 2)"
-group_rows = "ceil(2 * in0_d3 / 128)"
-group_width = "2 * in0_d3"
-last_width = "(2 - in0_d2 % 2) * in0_d3"
-lane_count = "128"
+tiles = "ceil(s0_n / 128)"
+span = "2 * in0_d3"
+steps = "s0_k // span * (1 - min(1, s0_k % span)) + s0_k * min(1, s0_k % span)"
+last_before = "span - 3"
+last_lane = "span - 1"
+width = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * groups * group_rows", 128]
+shape = ["in0_d0 * in0_d1 * (in0_d2 // 2)", 128]
+range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1) + 1", 128]
+shape = ["tiles * (s0_k + 1)", 128]
+range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-in1 = "CR7"
-widths = "CR8"
-qf_in1 = "CR9"
-tiles = "CR10"
-groups = "CR11"
-k = "CR12"
-group_width = "CR13"
-last_width = "CR14"
-lane_count = "CR15"
-group_rows = "LR7"
-m = "LR10"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+width = "CR9"
+steps = "CR10"
+last_before = "CR11"
+tiles = "CR12"
+s0_m = "CR13"
+last_lane = "CR14"
 
 [cases.default]
