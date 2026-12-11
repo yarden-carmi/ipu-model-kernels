@@ -63,7 +63,7 @@ tail = "ds((out0_d2 - 1) % 128 + 1) + 65536 * ds(1)"
 batches = "in0_d0 * in0_d1"
 tiles_offset = "channels"
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 * in0_d2 / 128)", 128]
+shape = ["in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["ceil(n / 128) * k", 128]
