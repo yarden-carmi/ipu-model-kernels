@@ -6,6 +6,43 @@
 {% set full = cr.ds_pair ~ '.L' %}
 {% set one = cr.ds_pair ~ '.H' %}
 
+{% if cin == 1 and groups == 1 and kh == 3 and kw == 3 and stride == 1 and padding == 0 and ic == 2 and oc == 2 %}
+{# The pre-padded two-chunk tile needs only a right halo for chunk zero.
+   Keep fixed window indices and issue the next input load on the last tap
+   of each vertical stencil row. Coefficient rows are unchanged. #}
+{% macro tile_chunk(chunk) %}
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }} ; ADD LR9 LR2 {{ 'CR1' if chunk else 'CR0' }} ; SET LR13 LR2 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+    {% for y in range(3) %}
+    {% if chunk == 0 %}LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR12 ; INC LR13 {{ 1 if y == 0 else 2 }} ;;{% endif %}
+    LD.MULT R0 LR7 {{ cr.weights }} ; INC LR7 1 ;;
+    {% for tap in range(6) %}
+    MULT.RC.VE {{ ['LR0', 'LR6', 'LR10'][tap // 2] }} LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD
+    {%- if tap < 5 %} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.weights }}
+    {%- elif y < 2 %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0
+    {%- else %} ; SET LR7 LR4 ; LD.MULT R0 LR7 {{ cr.weights }} ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ full if chunk == 0 else cr.tail ~ '.L' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+        {%- if chunk == 1 %} ; INC LR2 2 ; BLT.S LR2 LR8 tile_row{% endif %}
+    {%- endif %} ;;
+    {% endfor %}
+    {% endfor %}
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+    DEC LR1 1 ; SET LR6 CR1 ; SET LR12 {{ cr.slot }}.L ;;
+    SET LR10 CR0 ; SET LR8 {{ cr.heights }}.H ;;
+    INC LR10 2 ; ADD LR8 LR8 LR8 ;;
+    DEC LR8 2 ;;
+tile_channel:
+    SET LR2 CR0 ; SET LR7 LR4 ;;
+    LD.MULT R0 LR7 {{ cr.weights }} ;;
+tile_row:
+    {{ tile_chunk(0) }}
+    {{ tile_chunk(1) }}
+    ADD LR4 LR4 {{ cr.ciend }} ;;
+    BLT.S LR4 {{ cr.wend }} tile_channel ;;
+    HALT ;;
+{% else %}
+
 {# The starter's split coefficients now feed spatial lanes. LR9 is the
    source row, LR8 its signed y coordinate, and LR7 the coefficient row. #}
 {% macro vector_taps(chunk) %}
@@ -126,3 +163,4 @@ row:
     ADD LR3 LR3 {{ cr.groupstep }} ; ADD LR15 LR15 {{ cr.groupend }} ; B channel ;;
 finish:
     HALT ;;
+{% endif %}
