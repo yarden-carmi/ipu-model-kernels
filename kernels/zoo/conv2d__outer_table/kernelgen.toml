@@ -1,14 +1,13 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Input channel rows are read directly; spatial output rows collect channel dot products and amortize LUT stores over 128 pixels without mixing channel scales."
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 2
 [lut.out0]
 range_mode = 2
-range_exp = 3
+range_exp = 4
