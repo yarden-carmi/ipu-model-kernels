@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e3"]
+formats = ["e1", "e2", "e3"]
 
 [params.broadcast]
 type = "str"

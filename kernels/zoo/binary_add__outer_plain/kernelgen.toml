@@ -3,6 +3,7 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
+# Read in the output's row order to avoid an in-kernel transpose.
 lanes = 2
 rows = [0, 3, 1]
 

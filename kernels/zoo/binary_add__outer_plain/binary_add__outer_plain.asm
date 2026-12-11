@@ -7,6 +7,8 @@
     # Both operands enter ACC through MULT. Input and output share the axis-2 lane layout.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{# Only a multi-chunk plane with a partial last row needs a per-plane loop.
+   Single-chunk planes and exact multiples can stream across plane boundaries. #}
 {% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
 group:
     SET LR5 CR0 ;;
