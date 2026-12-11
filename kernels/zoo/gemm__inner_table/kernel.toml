@@ -3,100 +3,115 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["gelu", "gelu_tanh", "quick_gelu", "sigmoid", "silu"]
-default = "gelu"
+choices = ["hardsigmoid", "hardswish", "silu"]
+default = "hardsigmoid"
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 16384
-default = 256
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 384
+default = 32
+[params.m]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 4096
+default = 120
 [params.in0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 4096
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 384
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 16384
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 4096
+default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-pairs = "ceil(n / 2)"
-rows = "ceil(2 * out0_d1 / 128)"
-pixels = "out0_d1"
-counts = "rows + 65536 * pairs"
-channels = "ceil(n / 128)"
-channel_ds = "ceil(n / 128)"
-batch_span = "ceil(in0_d1 / 128) * in0_d2"
-full = "ds(128) + 65536 * 312"
-tail = "ds((2 * out0_d1 - 1) % 128 + 1) + 65536 * ds(1)"
-batches = "in0_d0"
-tiles_offset = "pairs * rows"
+tiles = "ceil(n / 128)"
+chunk_count = "ceil(in0_d3 / 128)"
+pitch = "in0_d2 * ceil(in0_d3 / 128)"
+input_rows = "in0_d0 * in0_d1 * pitch"
+plane_stride = "pitch"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128)"
+samples = "8"
+group_pixels = "in0_d3"
+plane_pixels = "in0_d2 * in0_d3"
+batch_skip = "(in0_d1 - 1) * pitch"
+weight_end = "tiles * k * 3 - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["ceil(n / 2) * 2 * ceil(k / 128)", 128]
+shape = ["tiles * k * 3", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["ceil(n / 2) * ceil(2 * out0_d1 / 128) + 11", 128]
+shape = ["tiles * 3", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.lut_exp2]
-shape = [5, 128]
+[inputs.neg]
+shape = [24, 128]
+range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(out0_d1 * 2 / 128)", 128]
-[scratch.guard]
-shape = [67, 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+[scratch.tmp]
+shape = [16, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-lut = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-guard = "CR8"
-counts = "CR9"
-pixels = "CR10"
-batches = "CR11"
-full = "CR12"
-tail = "CR13"
-lut_exp2 = "CR14"
-b = "CR15"
+b = "CR5"
+lut = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+batch_skip = "CR14"
+pitch = "CR10"
+samples = "LR10"
+group_pixels = "LR12"
+plane_pixels = "LR13"
+tail = "CR12"
+full = "CR13"
+weight_end = "CR15"
+input_rows = "LR14"
+neg = "CR9"
+tmp = "CR11"
 [cases.default]
