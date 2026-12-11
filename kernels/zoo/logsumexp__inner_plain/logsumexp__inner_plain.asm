@@ -1,124 +1,143 @@
-{% set full = cr.input_ds ~ '.L' %}
-{% set tail = cr.input_ds ~ '.H' %}
-{% set one = cr.output_ds ~ '.L' %}
+{% set full = cr.ds_pair ~ '.L' %}
+{% set tail = cr.ds_pair ~ '.H' %}
+{% set one = cr.ds_output ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set work = cr.qf_work ~ '.L' %}
-{% macro ve(c, q) %}MULT.VE LR0 {{ c }} 0 LR0 {{ full }} {{ q }}{% endmacro %}
-{% macro ee(idx, c, q) %}MULT.EE {{ idx }} {{ c }} 0 LR0 {{ full }} {{ q }}{% endmacro %}
-{% macro spill(act, q, offset, ds=one) %}ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ q }} {{ cr.work }} {{ offset }}{% endmacro %}
-{% macro load(reg, offset) %}LD.MULT {{ reg }} {{ offset }} {{ cr.work }}{% endmacro %}
-{% macro agg(op, ds, q) %}{{ ve('CR1', q) }} ; AGG.{{ op }} LR0 {{ ds }}{% endmacro %}
-{% macro out(ds) %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endmacro %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set wide = cr.work_format ~ '.L' %}
+{% set scalar = cr.work_format ~ '.H' %}
+{% macro ve(c, q=qi) %}MULT.VE LR0 {{ c }} 0 LR0 {{ full }} {{ q }}{% endmacro %}
+{% macro ee(idx, c, q=qi) %}MULT.EE {{ idx }} {{ c }} 0 LR0 {{ full }} {{ q }}{% endmacro %}
+{% macro save(ds, q, off, act='identity') %}ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ q }} {{ cr.work }} {{ off }}{% endmacro %}
+{% macro sum_exp(first, ds) %}
+    LD.MULT R0 LR5 {{ cr.work }} ;;
+    {{ ve('CR1', wide) }} ; AGG.SUM{{ '.FIRST' if first else '' }} LR0 {{ ds }} ; INC LR5 1 ;;
+{% endmacro %}
+{% macro init(reg, n) %}
+    SET {{ reg }} CR0 ;;
+{% for bit in range(31, -1, -1) if 2 ** bit <= n %}
+{% if not loop.first %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+{% endif %}
+{% if n // (2 ** bit) % 2 %}
+    INC {{ reg }} 1 ;;
+{% endif %}
+{% endfor %}
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR11 CR0 ;;
+    SET LR3 CR0 ; SET LR10 CR0 ;;
+    {{ init('LR12', width) }}
+    {{ init('LR13', (rows - 1) % 128 + 1) }}
+    {{ init('LR14', (out0_d1 + 127) // 128) }}
+    {{ init('LR15', out0_d0) }}
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
     INC LR0 1 ;;
 {% endfor %}
-    SET LR0 CR0 ; SET LR8 CR1 ; SET LR9 CR1 ;;
-    INC LR9 1 ; SET LR10 CR0 ; SET LR7 CR0 ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ; INC LR10 128 ; INC LR7 131 ;;
-    {{ ve('CR0', qi) }} ; ACC.ADD.FIRST ; {{ spill('exp2', work, 'LR7') }} ;;
-    SET LR6 CR1 ; INC LR7 2 ;;
-log_bound:
-    BLE.S LR12 LR6 log_bound_done ;;
-    ADD LR6 LR6 LR6 ; INC LR7 1 ; BEQ CR0 CR0 log_bound ;;
-log_bound_done:
-    SET LR12 LR7 ;;
+    SET LR0 CR0 ; INC LR3 128 ;;
+batch:
+    SET LR11 CR0 ;;
 tile:
-    SET LR4 CR0 ;;
-    INC LR4 3 ;;
+    SET LR9 CR0 ; SET LR8 CR0 ;;
+    INC LR8 36 ;;
 row:
-    # Max over all physical chunks, excluding the last chunk's padding.
-    SET LR5 LR1 ; SET LR6 CR1 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    INC LR1 1 ; BEQ LR6 LR13 max_single ;;
-    {{ agg('MAX.FIRST', full, qi) }} ;;
+    # Max-first reduction, now across all chunks of one logical row.
+    SET LR6 LR1 ; SET LR4 {{ cr.chunks_cr }} ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR4 1 ;;
+    INC LR1 1 ;;
+    BEQ LR4 CR0 max_single ;;
+    {{ ve('CR1') }} ; AGG.MAX.FIRST LR0 {{ full }} ;;
 max_next:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    INC LR1 1 ; INC LR6 1 ;;
-    BEQ LR6 LR13 max_tail ;;
-    {{ agg('MAX', full, qi) }} ; BEQ CR0 CR0 max_next ;;
-max_single:
-    {{ agg('MAX.FIRST', tail, qi) }} ; BEQ CR0 CR0 max_done ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR4 1 ;;
+    INC LR1 1 ;;
+    BEQ LR4 CR0 max_tail ;;
+    {{ ve('CR1') }} ; AGG.MAX LR0 {{ full }} ; BEQ CR0 CR0 max_next ;;
 max_tail:
-    {{ agg('MAX', tail, qi) }} ;;
+    {{ ve('CR1') }} ; AGG.MAX LR0 {{ tail }} ; BEQ CR0 CR0 max_done ;;
+max_single:
+    {{ ve('CR1') }} ; AGG.MAX.FIRST LR0 {{ tail }} ;;
 max_done:
-    {{ spill('identity', qi, 'LR0') }} ; SET LR7 CR0 ;;
-    {{ load('R1', 'LR0') }} ; INC LR7 132 ;;
+    {{ save(one, qi, 'LR0') }} ;;
+    LD.MULT R1 LR0 {{ cr.work }} ; SET LR5 LR3 ; SET LR7 LR3 ;;
+    INC LR5 36 ; INC LR7 36 ;;
 exp_next:
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-    {{ ee('LR10', cr.log2e, qi) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
-    {{ ve(cr.log2e, qi) }} ; ACC.SUB ; {{ spill('relu', work, 'LR8', full) }} ;;
-    {{ load('R0', 'LR8') }} ;;
-    {{ ve('CR1', work) }} ; ACC.SUB.FIRST ; {{ spill('exp2', work, 'LR7', full) }} ;;
-    INC LR7 1 ; BLT.S LR5 LR1 exp_next ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    {{ ee('LR3', cr.log2e) }} ; ACC.ADD.FIRST ; INC LR6 1 ;;
+    SET LR4 CR1 ;;
+    {{ ve(cr.log2e) }} ; ACC.SUB ; {{ save(full, wide, 'LR4', 'relu') }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ ve('CR1', wide) }} ; ACC.SUB.FIRST ; {{ save(full, wide, 'LR7', 'exp2') }} ;;
+    INC LR7 1 ; BLT.S LR6 LR1 exp_next ;;
 
-    # Sum exponentials into one scalar; the padded exponentials never contribute.
-    SET LR5 CR0 ;;
-    INC LR5 132 ;;
-    {{ load('R0', 'LR5') }} ;;
-    INC LR5 1 ;;
-    BEQ LR5 LR7 sum_single ;;
-    {{ agg('SUM.FIRST', full, work) }} ;;
+    ADD LR4 LR5 CR1 ;;
+    BEQ LR4 LR7 sum_single ;;
+    {{ sum_exp(true, full) }}
 sum_next:
-    {{ load('R0', 'LR5') }} ;;
-    INC LR5 1 ;;
-    BEQ LR5 LR7 sum_tail ;;
-    {{ agg('SUM', full, work) }} ; BEQ CR0 CR0 sum_next ;;
-sum_single:
-    {{ agg('SUM.FIRST', tail, work) }} ; BEQ CR0 CR0 sum_done ;;
+    ADD LR4 LR5 CR1 ;;
+    BEQ LR4 LR7 sum_tail ;;
+    {{ sum_exp(false, full) }}
+    BEQ CR0 CR0 sum_next ;;
 sum_tail:
-    {{ agg('SUM', tail, work) }} ;;
+    {{ sum_exp(false, tail) }}
+    BEQ CR0 CR0 sum_done ;;
+sum_single:
+    {{ sum_exp(true, tail) }}
 sum_done:
-    {{ spill('identity', work, 'LR9') }} ; SET LR7 CR0 ;;
-    INC LR7 132 ; SET LR5 CR0 ;;
-    INC LR5 131 ;;
-    {{ load('R1', 'LR5') }} ;;
+    SET LR4 CR1 ; SET LR5 CR1 ; SET LR6 CR1 ;;
+    SET LR7 CR1 ;;
+    INC LR5 1 ; INC LR7 3 ;;
+    {{ save(one, scalar, 'LR5') }} ;;
+    {{ ve('CR0', wide) }} ; ACC.ADD.FIRST ; {{ save(one, qi, 'LR4', 'exp2') }} ;;
+    LD.MULT R1 LR4 {{ cr.work }} ;;
 
-    # Inherited log approximation: sum quadratic segments over powers of two.
-    # Each segment uses t = clamp(s / 2^k - 1, 0, 1).
+    # ln(s) = sum_k ln(1 + clamp(s/2^k - 1, 0, 1)).
+    # Retain the starting kernel's piecewise quadratic approximation.
 log_next:
-    {{ load('R0', 'LR9') }} ;;
-    {{ ee('LR10', cr.two, work) }} ; ACC.ADD.FIRST ;;
-    {{ ee('LR0', 'CR1', work) }} ; ACC.SUB ; {{ spill('relu', work, 'LR8') }} ;;
-    {{ load('R0', 'LR8') }} ;;
-    {{ ee('LR10', 'CR1', work) }} ; ACC.ADD.FIRST ;;
-    {{ ee('LR0', 'CR1', work) }} ; ACC.SUB ; {{ spill('relu', work, 'LR8') }} ;;
-    {{ load('R0', 'LR8') }} ;;
-    {{ ee('LR10', cr.log_a, work) }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.work }} LR0 ;;
-    {{ ee('LR0', cr.log_b, work) }} ; ACC.SUB ; {{ spill('identity', work, 'LR8') }} ;;
-    {{ load('R0', 'LR8') }} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ work }} ; ACC.ADD.FIRST ; {{ spill('identity', work, 'LR7') }} ;;
-    INC LR7 1 ;;
-    BEQ LR7 LR12 log_done ;;
-    {{ load('R0', 'LR9') }} ;;
-    {{ ee('LR0', cr.half, work) }} ; ACC.ADD.FIRST ; {{ spill('identity', work, 'LR9') }} ; BEQ CR0 CR0 log_next ;;
+    LD.MULT R0 LR5 {{ cr.work }} ;;
+    {{ ee('LR3', 'CR1') }} ; ACC.ADD.FIRST ;;
+    {{ ee('LR3', 'CR1') }} ; ACC.ADD ;;
+    {{ ve('CR1', scalar) }} ; ACC.SUB ; {{ save(one, scalar, 'LR4', 'relu') }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ ee('LR3', 'CR1') }} ; ACC.ADD.FIRST ;;
+    {{ ve('CR1', scalar) }} ; ACC.SUB ; {{ save(one, scalar, 'LR4', 'relu') }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.work }} LR0 ;;
+    {{ ee('LR3', cr.log_a) }} ; ACC.ADD.FIRST ;;
+    {{ ve(cr.log_b, scalar) }} ; ACC.SUB ; {{ save(one, scalar, 'LR4') }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ scalar }} ; ACC.ADD.FIRST ; {{ save(one, scalar, 'LR7') }} ;;
+    ADD LR6 LR6 LR6 ; INC LR7 1 ;;
+    BGE.S LR6 LR12 log_done ;;
+    LD.MULT R0 LR5 {{ cr.work }} ;;
+    {{ ve(cr.half, scalar) }} ; ACC.ADD.FIRST ; {{ save(one, scalar, 'LR5') }} ; BEQ CR0 CR0 log_next ;;
 log_done:
-    {{ load('R0', 'LR0') }} ; SET LR5 CR0 ;;
-    {{ ve('CR1', qi) }} ; ACC.ADD.FIRST ; INC LR5 132 ;;
-finish:
-    {{ load('R0', 'LR5') }} ;;
-    {{ ve('CR1', work) }} ; ACC.ADD ; INC LR5 1 ;;
-    BLT.S LR5 LR7 finish ;;
-    {{ spill('identity', work, 'LR4') }} ;;
-    INC LR4 1 ; INC LR3 1 ; INC LR11 1 ;;
-    BEQ LR11 LR15 gather ;;
-    SET LR5 LR4 ;;
-    DEC LR5 3 ;;
-    BNE LR5 LR10 row ;;
-gather:
-    SET LR5 CR0 ; SET LR6 CR0 ;;
-    INC LR5 3 ;;
-gather_next:
-    {{ load('R0', 'LR5') }} ;;
-    {{ ve('CR1', work) }} ; AGG.SUM.FIRST LR6 {{ one }} ;;
-    INC LR6 1 ; INC LR5 1 ;;
-    BLT.S LR5 LR4 gather_next ;;
-    BEQ LR11 LR15 batch_end ;;
-    {{ out(full) }} ;;
+    LD.MULT R0 LR0 {{ cr.work }} ; SET LR5 CR1 ;;
+    {{ ve('CR1') }} ; ACC.ADD.FIRST ; INC LR5 3 ;;
+finish_row:
+    LD.MULT R0 LR5 {{ cr.work }} ;;
+    INC LR5 1 ;;
+    {{ ve('CR1', scalar) }} ; ACC.ADD ; BLT.S LR5 LR7 finish_row ;;
+    {{ save(one, qo, 'LR8') }} ;;
+    INC LR8 1 ; INC LR9 1 ;;
+    ADD LR6 LR11 CR1 ;;
+    BEQ LR6 LR14 row_tail ;;
+    BLT.S LR9 LR3 row ;;
+    BEQ CR0 CR0 pack_setup ;;
+row_tail:
+    BLT.S LR9 LR13 row ;;
+pack_setup:
+    SET LR8 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR8 36 ;;
+pack:
+    LD.MULT R0 LR8 {{ cr.work }} ; DEC LR9 1 ;;
+    {{ ve('CR1', qo) }} ; ACC.RESHAPE LRD4 LRD6 7 ; INC LR8 1 ;;
+    ADDBI LRD6 1 ; BNE LR9 CR0 pack ;;
+    INC LR11 1 ;;
+    BEQ LR11 LR14 store_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; BEQ CR0 CR0 tile ;;
-batch_end:
-    {{ out(cr.output_ds ~ '.H') }} ;;
-    INC LR2 1 ; SET LR11 CR0 ; BLT.S LR3 LR14 tile ;;
+store_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_output }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; INC LR10 1 ;;
+    BLT.S LR10 LR15 batch ;;
     HALT ;;

@@ -1,22 +1,24 @@
 [kernel]
-op = "stable_lse_rows"
+op = "guarded_lse_last"
 formats = ["e1"]
 [params]
-rows = { type = "int", min = 1, default = 513 }
-width = { type = "int", min = 1, default = 513 }
+rows = { type = "int", min = 1, multiple_of = 1, default = 513 }
+width = { type = "int", min = 1, max = 1073741824, multiple_of = 1, default = 513 }
 in0_d0 = { type = "int", min = 1, default = 1 }
 in0_d1 = { type = "int", min = 1, default = 513 }
 in0_d2 = { type = "int", min = 1, default = 513 }
 out0_d0 = { type = "int", min = 1, default = 1 }
 out0_d1 = { type = "int", min = 1, default = 513 }
 [derived]
-chunks = "ceil(width / 128)"
-input_ds = "halves(ds(128), ds((width - 1) % 128 + 1))"
-output_ds = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
-qf_work = "qf(1, 1, 8)"
+chunks = "ceil(in0_d2 / 128)"
+ds_pair = "halves(ds(128), ds((width - 1) % 128 + 1))"
+work_format = "halves(qf(0, 4, 8), qf(0, 1, 8))"
+chunks_cr = "chunks"
+ds_output = "halves(ds(1), ds((rows - 1) % 128 + 1))"
+tiles = "ceil(out0_d1 / 128)"
+tail_rows = "(rows - 1) % 128 + 1"
 log2e = "constant(57, 127, 1, 0)"
 half = "constant(0, 126, 1, 0)"
-two = "constant(0, 128, 1, 0)"
 log_a = "constant(109, 126, 1, 0)"
 log_b = "constant(112, 124, 1, 0)"
 [inputs.in0]
@@ -27,24 +29,24 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["132 + max(chunks, 32)", 128]
+shape = ["164 + chunks", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-input_ds = "CR6"
-qf_work = "CR7"
+ds_pair = "CR6"
+work_format = "CR7"
 work = "CR8"
-output_ds = "CR9"
+ds_output = "CR9"
 log2e = "CR10"
 half = "CR11"
 lut_exp2 = "CR12"
-two = "CR13"
+chunks_cr = "CR13"
 log_a = "CR14"
 log_b = "CR15"
-chunks = "LR13"
-rows = "LR14"
-out0_d1 = "LR15"
+tiles = "LR14"
+out0_d0 = "LR15"
+tail_rows = "LR13"
 width = "LR12"
 [cases.default]
