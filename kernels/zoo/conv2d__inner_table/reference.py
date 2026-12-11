@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 256, 256], [196608, 65536, 256, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 128, 128], [262144, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 16, 128, 128], [262144, 16384, 128, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 16, 112, 112], [200704, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 16, 128, 128])}
+    return {"out0": _out(op2, [1, 16, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -200,7 +200,7 @@ def _spatial_fold(module, **params):
     return {'weights': np.concatenate([controls, values])}
 
 
-def _outer_fold(module, **params):
+def fold(module, **params):
     import numpy as np
 
     fused = not hasattr(module, 'weight')
@@ -216,121 +216,27 @@ def _outer_fold(module, **params):
         w = w * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
-    if cin == groups == cout:
-        taps = w[:, 0].reshape(cout, kh * kw).T.numpy()
-    else:
-        taps = np.zeros((kh, kw, cin, cout))
-        co = cout // groups
-        for g in range(groups):
-            taps[:, :, g*ni:(g+1)*ni, g*co:(g+1)*co] = w[g*co:(g+1)*co].permute(2, 3, 1, 0).numpy()
-        taps = taps.reshape(-1, cout)
-    blocks = (cout + 127) // 128
-    rows = np.concatenate((bias.numpy()[None], taps))
-    rows = np.pad(rows, ((0, 0), (0, blocks * 128 - cout)))
-    rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
-    digits = []
-    for _ in range(3):
-        step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 5.)
-        digit = np.clip(np.rint(rows / step), -31, 31) * step
-        digits.append(digit)
-        rows = rows - digit
-    values = np.stack(digits, axis=2).reshape(-1, 128)
-    clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
-    controls = np.broadcast_to(np.array([clamp, -31 / 1024, 1 / 512, 1 / 32])[:, None], (4, 128))
-    return {'weights': np.concatenate((controls, values))}
-
-
-def fold(module, **params):
-    import numpy as np
-    fused = not hasattr(module, 'weight')
-    w = (module.op0_weight if fused else module.weight).double()
-    if w.ndim == 3:
-        w = w.unsqueeze(2)
-    cout, ni, kh, kw = w.shape
-    bias = getattr(module, 'op0_bias' if fused else 'bias', None)
-    bias = w.new_zeros(cout) if bias is None else bias.double()
-    if fused:
-        scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
-        w = w * scale[:, None, None, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     stride, pad, ow = (params[k] for k in ('stride', 'padding', 'out0_d3'))
     width = params['in0_d3']
     pitch = (width + 127) // 128
-    vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - pad <= 4
-    tile = pad == 0 and pitch == 3 and kw <= 3 and 2 * ow <= width
-    wide = stride == 2 and 64 < ow <= 128 and (tile or (pitch == 2 and kw <= 4))
-    spatial = wide and kw <= 3 and 2 * ow <= width
-    compact = stride == 1 and ow < 64 and pitch == 1 and kw - pad <= 4
-    silu = params.get('act_out0') == 'silu'
-    mask = np.full((1, 128), -63 / 64)
+    tile = pad == 0 and pitch in (2, 3) and kw <= 3 and 2 * ow <= width
+    assert stride == 2 and kh == kw == 3 and ni == 3 and 64 < ow <= 128
+    assert tile or (pitch == 2 and pad == 1 and 2 * ow <= width)
 
-    def digit(row, bits=5):
-        step = np.exp2(np.frexp(np.max(np.abs(row), axis=-1, keepdims=True))[1] - 1 - bits)
-        bound = 2 ** (bits + 1) - 1
-        return np.clip(np.rint(row / step), -bound, bound) * step
+    def split(values, count):
+        parts = []
+        for _ in range(count):
+            step = np.exp2(np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))[1] - 6)
+            part = np.clip(np.rint(values / step), -63, 63) * step
+            parts.append(part)
+            values = values - part
+        return np.stack(parts, axis=-2)
 
-    if compact:
-        for x in range(kw):
-            for byte in range(16):
-                bits = sum(1 << bit for bit in range(8)
-                           if 0 <= 8 * byte + bit + x - pad < width and 8 * byte + bit < ow)
-                mask[0, 16 * (x + 1) + byte] = (1 + bits / 64 if bits < 64 else
-                    (bits - 64) / 64 if bits < 128 else
-                    -(1 + (bits - 128) / 64) if bits < 192 else -(bits - 192) / 64)
-        mask[0, -1] = 1
-        per_row = 128 // (kh * kw)
-        blocks = (ni + per_row - 1) // per_row
-        coeff = np.zeros((cout, blocks, 128))
-        padded = np.pad(w.numpy(), ((0, 0), (0, blocks * per_row - ni), (0, 0), (0, 0)))
-        coeff[:, :, :per_row * kh * kw] = padded.reshape(cout, blocks, -1)
-        b = bias.numpy()[:, None]
-        bd = []
-        for _ in range(3):
-            v = digit(b)
-            bd.append(v)
-            b = b - v
-        bias_rows = np.broadcast_to(np.stack(bd, axis=1), (cout, 3, 128)).copy()
-        clamp = -15.75 if silu else -3.75
-        controls = np.broadcast_to(np.array([0, clamp, -63 / 1024, 1 / 512, 1 / 64] if cout > 120 else
-                                            [0, clamp, -31 / 512, 1 / 256, 1 / 32])[:, None], (5, 128)).copy()
-        if cout > 120 and ow <= 8:
-            bias_rows[:, :, -1] = 0
-            bias_rows[:, 0, -1] = 1 / 16
-            controls[2:4, -1] = 0
-        hi = digit(coeff)
-        coeff_rows = np.stack((hi, coeff - hi), axis=2).reshape(cout, 2 * blocks, 128)
-        return {'weights': np.concatenate((controls, np.concatenate((bias_rows, coeff_rows), axis=1).reshape(-1, 128))), 'mask': mask}
-
-    phases = kw if spatial else (128 // ow) * kw if vector else 16
-    rows = np.zeros((cout, 1 + ni * kh * phases, 128))
-    rows[:, 0] = bias.numpy()[:, None]
-    taps = rows[:, 1:].reshape(cout, ni, kh, phases, 128)
-    if spatial:
-        taps[..., ::2] = w.numpy()[..., None]
-    elif vector:
-        for slot in range(128 // ow):
-            taps[:, :, :, slot * kw:(slot + 1) * kw, slot * ow:(slot + 1) * ow] = w.numpy()[..., None]
-    else:
-        for phase in range(16):
-            taps[:, :, :, phase, phase * stride:phase * stride + kw] = w.numpy()
-
-    def residual(row):
-        if spatial:
-            tap = row[:, 1:].reshape(cout, ni, kh, 1, kw * 128)
-            return np.concatenate((digit(row[:, :1]), digit(tap).reshape(cout, -1, 128)), axis=1)
-        return digit(row, 4 if stride == 2 and ow < 16 else 5)
-
-    high = residual(rows)
-    mid = residual(rows - high)
-    low = residual(rows - high - mid)
-    values = np.stack((high, mid, low), axis=2)
-    if spatial:
-        scalar = values[:, 1:, :2, 0].reshape(cout, ni, kh * kw, 2).transpose(0, 1, 3, 2)
-        packed = np.pad(scalar, ((0, 0), (0, 0), (0, 0), (0, 128 - kh * kw))).reshape(cout, 2 * ni, 128)
-        values = np.concatenate((values[:, :1].reshape(cout, 3, 128), packed), axis=1)
-    elif wide:
-        values = np.concatenate((values[:, :1].reshape(cout, 3, 128), values[:, 1:, :2].reshape(cout, -1, 128)), axis=1)
-    clamp = -7.875 * stride if silu else -3.75
-    controls = np.broadcast_to(np.array([0, clamp, (-7 / 256 if spatial else -31 / 1024) * stride,
-                                        stride / (128 if spatial else 512), 1 / (8 if spatial else 32)])[:, None], (5, 128))
-    return {'weights': np.concatenate((controls, values.reshape(-1, 128))), 'mask': mask}
+    bd = np.broadcast_to(split(bias.numpy()[:, None], 3), (cout, 3, 128))
+    wd = split(w.numpy().reshape(cout, ni, kh * kw), 2)
+    wd = np.pad(wd, ((0, 0), (0, 0), (0, 0), (0, 128 - kh * kw)))
+    values = np.concatenate((bd, wd.reshape(cout, 2 * ni, 128)), axis=1)
+    clamp = -7.875 * stride if params.get('act_out0') == 'silu' else -3.75
+    controls = np.broadcast_to(np.array([0, clamp, 0, 0, 1])[:, None], (5, 128))
+    return {'weights': np.concatenate((controls, values.reshape(-1, 128))),
+            'mask': np.full((1, 128), -63 / 64)}
