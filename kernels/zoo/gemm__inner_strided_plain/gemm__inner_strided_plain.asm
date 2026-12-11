@@ -125,11 +125,12 @@
 row:
     SET LR1 CR0 ; SET LR7 LR11 ; SET LR9 CR0 ;;
     SET LR8 LR14 ;;
-tile:
-    LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ; SET LR2 LR12 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ;;
-    {{number('LR4',s0_k // in0_d3 if aligned else s0_k)}}
+    {# All output tiles share the same K traversal. Initialize its bounds once. #}
+    {{number('LR13',s0_k // in0_d3 if aligned else s0_k)}}
     {{number('LR6',(in0_d3-2 if in0_d3>1 else 0) if aligned else in0_d3-1)}}
+tile:
+    LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ; SET LR2 LR12 ; SET LR4 LR13 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ;;
     {% if not aligned %}SET LR3 LR10 ;;{% endif %}
 chunk:
     LD.MULT R0 LR2 {{cr.in0}} {% if aligned %}; SET LR3 CR0{% endif %} ;;

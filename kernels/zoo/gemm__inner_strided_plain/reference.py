@@ -62,13 +62,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack linear weights by output tile and retain layernorm parameters."""
+    """Pack the linear weights by output tile and split the norm coefficients."""
     weight = module.op0_weight.detach()
     n, k = weight.shape
-    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
+    pad = (-n) % 128
+    bias = module.op0_bias.detach().reshape(n) if params['s0_bias'] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    data = torch.nn.functional.pad(data, (0, 0, 0, pad))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+
     def split(x):
         parts = []
         for _ in range(2):
@@ -80,13 +82,13 @@ def fold(module, **params):
         return torch.stack((*parts, x), dim=-2)
 
     def tiled(x):
-        return torch.nn.functional.pad(x.detach().reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
+        return torch.nn.functional.pad(x.detach().reshape(-1), (0, pad)).reshape(-1, 128)
 
     gamma = split(tiled(module.op2_weight))
     beta = split(tiled(module.op2_bias))
-    scalar = weight.new_tensor([1 / n, params["s2_eps"], 0.5])[:, None].expand(-1, 128)
+    scalar = weight.new_tensor([1 / n, params['s2_eps'], 0.5])[:, None].expand(-1, 128)
     return {
-        "w": torch.nn.functional.pad(rows, (0, 0, 0, 1)),
-        "coeff": torch.cat((torch.cat((gamma, beta), dim=1).reshape(-1, 128),
+        'w': torch.nn.functional.pad(rows, (0, 0, 0, 1)),
+        'coeff': torch.cat((torch.cat((gamma, beta), dim=1).reshape(-1, 128),
                             split(scalar[:1]).reshape(3, 128), scalar[1:])),
     }
