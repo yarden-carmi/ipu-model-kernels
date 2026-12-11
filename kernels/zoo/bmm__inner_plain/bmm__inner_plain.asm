@@ -86,6 +86,9 @@ next_group:
 {# The heads view may cover a contiguous prefix of a wider stored tensor.
    Walk its flattened head matrices, rather than interleaving heads. #}
 contiguous_group:
+    SET LR12 CR1 ;;
+    INC LR12 1 ;;
+    BEQ {{ cr.group_rows }}.H LR12 pair_group ;;
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 contiguous_head:
     SET LR5 {{ cr.mh }}.L ;;
@@ -113,6 +116,30 @@ contiguous_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
     INC LR13 1 ; ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR5 1 ; BGT.S LR5 CR1 contiguous_row ;;
     SET LR2 LR6 ; SET LR3 LR7 ; DEC LR4 1 ; BGT.S LR4 CR1 contiguous_head ;;
+    HALT ;;
+
+{# A contiguous 64-column head packs two consecutive K rows per RHS row.
+   Reuse that row for both products, fetching the next row one pair ahead. #}
+pair_group:
+    SET LR2 CR0 ; SET LR4 {{ cr.mh }}.H ; SET LR3 CR0 ;;
+    SET LR7 CR0 ;;
+    INC LR7 64 ;;
+pair_head:
+    SET LR5 {{ cr.mh }}.L ;;
+pair_row:
+    SET LR6 LR2 ; SET LR8 LR0 ; SET LR9 {{ cr.k_config }}.L ;;
+    MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+pair_chunk:
+    LD.MULT R0 LR8 {{ cr.in0 }} ; SET LR10 CR0 ; SET LR12 LR15 ;;
+    DEC LR10 1 ; INC LR8 1 ; DEC LR12 4 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ;;
+pair_loop:
+    MULT.RC.VE LR3 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; INC LR6 1 ;;
+    MULT.RC.VE LR7 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR14 ; BLT.S LR10 LR12 pair_loop ;;
+    MULT.RC.VE LR3 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; INC LR6 1 ;;
+    MULT.RC.VE LR7 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR10 1 ; DEC LR9 128 ; BGT.S LR9 LR15 pair_chunk ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+    INC LR13 1 ; ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR5 1 ; BGT.S LR5 CR1 pair_row ;;
+    SET LR2 LR6 ; DEC LR4 1 ; BGT.S LR4 CR1 pair_head ;;
     HALT ;;
 
 {# A single B window covers any head whose width divides 128. For a
