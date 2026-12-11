@@ -59,11 +59,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack bias and weight as output-channel vectors."""
+    """Pack one bias vector and K weight vectors per output tile."""
     n, k = params["s0_n"], params["s0_k"]
     weight = module.weight.detach().reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     data = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
     return {"w": torch.nn.functional.pad(data, (0, 0, 0, 1)).float()}
