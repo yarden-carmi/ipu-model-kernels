@@ -236,6 +236,6 @@ def fold(module, **params):
         rows = rows - digit
     values = np.stack(digits, axis=2).reshape(-1, 128)
     clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
-    samples = 16 if params['in0_d3'] > 7 else 32
+    samples = (8 if cin == groups == cout else 16) if params['in0_d3'] > 7 else 32
     controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
     return {'weights': np.concatenate((controls, values))}

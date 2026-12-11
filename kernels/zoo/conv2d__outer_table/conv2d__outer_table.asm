@@ -4,7 +4,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
-{% set samples = 16 if in0_d3 > 7 else 32 %}
+{% set samples = 8 if dw and in0_d3 > 7 else 16 if in0_d3 > 7 else 32 %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
@@ -33,8 +33,7 @@ dot_{{tag}}:
 
 {% macro tap(tag) %}
     {% if dw %}
-    ADD LR12 LR8 LR5 ; SET LR11 LR7 ;;
-    LD.MULT.CYCLIC LR12 {{cr.in0}} LR0 ;;
+    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ; SET LR11 LR7 ;;
     LD.MULT R0 LR11 {{cr.weights}} ;;
     {% for digit in range(3) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
@@ -66,9 +65,9 @@ block:
     SET LR7 LR6 ; LD.MULT R0 LR6 {{cr.weights}} ;;
     {% for digit in range(3) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
-        ; INC LR7 1{% if not loop.last %} ; LD.MULT R0 LR7 {{cr.weights}}{% endif %} ;;
+        ; INC LR7 1{% if not loop.last %} ; LD.MULT R0 LR7 {{cr.weights}}{% elif dw %} ; ADD LR8 LR4 LR5 ; SET LR9 LR2{% endif %} ;;
     {% endfor %}
-    SET LR8 LR4 ; SET LR9 LR2 ;;
+    {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
     {% if padding %}DEC LR9 {{padding}} ;;{% endif %}
 ky:
     SET LR10 LR3 ;;
