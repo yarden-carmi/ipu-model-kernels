@@ -1,62 +1,46 @@
 [kernel]
-op = "axis1_stable_lse"
+op = "axis1_lse_scan_2026"
 formats = ["e1"]
-
-[params.columns]
-type = "int"
-min = 1
-default = 513
-[params.reduction]
-type = "int"
-min = 1
-default = 513
-[params.in0_d0]
-type = "int"
-min = 1
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-default = 513
-[params.in0_d2]
-type = "int"
-min = 1
-default = 513
-[params.out0_d0]
-type = "int"
-min = 1
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-default = 513
-
+[params]
+columns = { type = "int", min = 1, max = 1048576, default = 513 }
+reduction = { type = "int", min = 1, max = 1048576, default = 513 }
+in0_d0 = { type = "int", min = 1, max = 16384, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 1048576, default = 513 }
+in0_d2 = { type = "int", min = 1, max = 1048576, default = 513 }
+out0_d0 = { type = "int", min = 1, max = 16384, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 1048576, default = 513 }
 [derived]
+input_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+output_rows = "out0_d0 * ceil(out0_d1 / 128)"
 blocks = "ceil(in0_d2 / 128)"
+batch_rows = "in0_d1 * blocks"
 full = "ds(128)"
-tail = "ds(out0_d1 - 128 * (ceil(out0_d1 / 128) - 1))"
-eighth = "constant(0, 124, 1, 1)"
-
+tail = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
+eighth = "constant(0, 123, 1, 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
+shape = ["input_rows", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
+shape = ["output_rows", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [scratch.ones]
 shape = [1, 128]
-
+[scratch.floor]
+shape = [1, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-reduction = "CR6"
-blocks = "CR7"
-full = "CR8"
-tail = "CR9"
-eighth = "CR10"
-lut_exp2 = "CR11"
-ones = "CR12"
-
+full = "CR6"
+tail = "CR7"
+reduction = "CR8"
+blocks = "CR9"
+in0_d0 = "CR10"
+batch_rows = "CR11"
+eighth = "CR12"
+lut_exp2 = "CR13"
+ones = "CR14"
+floor = "CR15"
 [cases.default]
