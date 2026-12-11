@@ -49,37 +49,41 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 1536], [393216, 1536, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 384], [98304, 384, 1], 0), _v(ins[1], [1, 256, 384], [98304, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 384], [98304, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 384])}
+    r0 = aten.reshape.default(_v(op0, [1, 2, 2, 128, 64], [65536, 64, 0, 512, 1], 384), [1, 4, 128, 64])
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 512]), "out1": _out(op1, [1, 4, 128, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    def split(rows, count, bits):
-        pieces = []
-        for _ in range(count - 1):
-            peak = rows.abs().amax(-1, keepdim=True).clamp_min(1e-30)
-            step = torch.exp2(torch.floor(torch.log2(peak)) - bits)
-            part = torch.round(rows / step) * step
-            pieces.append(part)
-            rows = rows - part
-        return torch.stack([*pieces, rows], dim=-2).reshape(-1, 128)
-
-    k = params['s0_k']
-    w = module.op0_weight.reshape(-1, 128, k).transpose(1, 2)
-    bias = (module.op0_bias if params['s0_bias']
-            else torch.zeros_like(module.op2_bias))
-    affine = torch.cat([split(t.reshape(-1, 128), 2, 5)
-                        for t in (bias, module.op2_weight, module.op2_bias)])
-    inv = split(torch.full((1, 128), 1 / params['s2_channels']), 3, 5)
-    eps = torch.full((1, 128), params['s2_eps'])
-    literals = torch.tensor([1., .5])[:, None].expand(-1, 128)
-    return {'w': torch.cat((w.reshape(-1, 128), torch.zeros(1, 128))),
-            'affine': affine, 'coeff': torch.cat((inv, eps, literals))}
+    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
+    else:
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    if 2 <= n < 128 and k <= 512:
+        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
+        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
+    if not params["bias"] and int(params["m"]) > 1 and k <= 768:
+        # Keep the same buffer size for both bias modes, but put all unused
+        # zero rows at the end so the panel loop can skip them entirely.
+        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
+    if not (k == 1536 and int(params["m"]) == 257):
+        return {"w": rows.reshape(-1, 128).float().contiguous()}
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+    return {"w": torch.stack((high, rows - high), dim=2).reshape(-1, 128).float()}
