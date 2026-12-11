@@ -13,12 +13,22 @@ height_chunk:
     DEC LR14 1 ;;
 height:
     LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR14 1 ;;
-    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR14 {{ cr.masks }}.L ; LD.MULT R1 LR12 {{ cr.in1 }} ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR14 {{ cr.masks }}.L ; ADD LR12 LR12 {{ cr.row_step }} ; INC LR6 1 ; BEQ LR6 {{ cr.hw }}.L store_tail ;;
+{% if out0_d2 <= 128 %}
+    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR14 {{ cr.masks }}.L ; ADD LR12 LR12 {{ cr.row_step }} ; INC LR6 1 ; BLT.S LR6 {{ cr.hw }}.L height ;;
+    B store_tail ;;
+{% else %}
+    MULT.EE LR1 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR14 {{ cr.masks }}.L ; ADD LR12 LR12 {{ cr.row_step }} ; INC LR6 1 ; BEQ LR6 {{ cr.hw }}.L store_tail ;;
     BLT.S LR14 {{ cr.last_lane }} height ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; B height_chunk ;;
+    SET LR11 LR4 ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; B height_chunk ;;
+{% endif %}
 store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.masks }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.step }} ;;
+    SET LR11 LR4 ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.masks }}.H {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.masks }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.step }} ;;
     BLT.S LR8 {{ cr.hw }}.H width ;;
     INC LR7 1 ; ADD LR3 LR3 {{ cr.batch_adjust }} ;;
     BLT.S LR7 {{ cr.cb }}.H batch ;;
