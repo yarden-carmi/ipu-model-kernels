@@ -1,14 +1,16 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Reduce channel-lane dot products directly into spatial accumulator slots. Output row scales stay within a channel."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = "min(2, max(1, 128 // d3))"
 [lut.out0]
 range_mode = 2
-range_exp = 3
+range_exp = "3 + (stride - 1) * max(0, 1 - max(cin - groups, cout - groups))"
