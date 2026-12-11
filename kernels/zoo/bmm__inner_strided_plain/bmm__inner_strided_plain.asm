@@ -1,5 +1,6 @@
-{# The original row/tile traversal now broadcasts query features into the
-   output lanes, eliminating the packed-key copy and scalar dot reductions. #}
+{# Query features are scalar lanes and key tokens are contiguous lanes.
+   The stream keeps the next key row one load ahead, so each reduction
+   iteration is one word without a packed-key copy. #}
 {% macro mac(first=false) -%}
     MULT.RC.VE LR0 LR15 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {%- endmacro %}
