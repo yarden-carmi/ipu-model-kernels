@@ -1,15 +1,39 @@
 [kernel]
-op = "unary_builtin"
-formats = ["e1"]
-[params.act_out0]
+op = "unary_builtin__binary_mul_scalar"
+formats = ["e3"]
+
+[params.act_s0]
 type = "str"
-choices = ["relu"]
-default = "relu"
-[params.numel]
+choices = ["reciprocal"]
+default = "reciprocal"
+[params.s0_numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 30400
+max = 65536
+default = 1
+[params.s0_operand]
+type = "int"
+min = 0
+max = 1
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 65536
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
@@ -19,17 +43,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
-[params.in0_d2]
+default = 512
+[params.in1_d0]
 type = "int"
 min = 1
 max = 65536
-default = 19
-[params.in0_d3]
+default = 1
+[params.in1_d1]
 type = "int"
 min = 1
 max = 65536
-default = 25
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -39,91 +63,46 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 19
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 25
+default = 512
+[cases.default]
 [derived]
-pack = "max(1, 128 // in0_d1)"
-in_rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-planes = "out0_d0 * out0_d2"
-pairs = "out0_d3 // 2"
-src0 = "50462976"
-src1 = "117835012"
-dst0 = "50462976"
-dst1 = "117835012"
-dst64a = "1128415552"
-dst64b = "1195787588"
-packed_full = "ds(min(128, out0_d1 * 2))"
-full = "ds(min(128, in0_d1))"
-one = "ds(1)"
-tail = "ds(in0_d1 - (ceil(in0_d1 / 128) - 1) * 128)"
-group_end = "ceil(in0_d1 / 128) - 2"
-plane_end = "in0_d0 * in0_d2 - 1"
-chunk_end = "in0_d3 // 128 - 1"
-channel_end = "in0_d1"
-pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
-slot_end = "pack - 1"
-remainder_end = "(in0_d3 % 128) // pack - 1"
-row_end = "in_rows - 1"
-pixel_rows_end = "in0_d0 * in0_d2 * in0_d3 - 1"
-groups_end = "ceil(in0_d1 / 4)"
-rows_end = "in0_d0 * in0_d2 - 1"
-all_groups_end = "out0_d0 * out0_d1 * out0_d2 - 1"
-blocks_end = "ceil(out0_d3 / 128) - 2"
-out_full = "ds(128)"
-out_tail = "ds((out0_d3 - 1) % 128 + 1)"
-odd_tail = "ds((out0_d3 - 1) % 128 + 1)"
-groups_per_channel = "ceil(out0_d2 / 2)"
-odd_full_blocks = "out0_d3 // 128"
-odd_zero_blocks = "ceil(2 * out0_d3 / 128) - ceil(out0_d3 / 128)"
-stride = "in0_d2 * ceil(in0_d3 / 128)"
-batch_stride = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-chunks = "ceil(in0_d3 / 128)"
-channels = "in0_d1"
-channels_end = "in0_d1 - 1"
-channels_before_last = "in0_d1 - 2"
-width = "in0_d3"
-height = "in0_d2"
-height_end = "in0_d2 - 1"
-channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
-batch_count = "in0_d0"
-batch_end = "in0_d0 - 1"
-pixel_stride = "ceil(in0_d1 * pack / 128)"
-rep128 = "128 * 16843009"
-lane_count = "128"
-width_end = "in0_d3 - 1"
-gather_tail_end = "(in0_d3 - 1) % 128 + 1"
-gather_full_end = "128"
-gather_tail_loop = "(in0_d3 - 1) % 128"
-gather_full_loop = "127"
-pack_last = "pack - 1"
+full = "ds(128)"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
+# 2^40 and -(1 + 60/64) * 2^87. After restoring the scale, the
+# magnitude cap is the largest finite e3 value at FP32's top exponent.
+up = "constant(0, 167, 1, 1)"
+bound = "constant(188, 214, 1, 1)"
+before_last = "ceil(out0_d1 / 128) - 1"
+rows = "out0_d0"
 [inputs.in0]
-shape = ["in_rows", 128]
-range = [-2.0, 2.0]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
+range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
+range = [0.5, 2]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+range = [0, 0]
+[inputs.lut_exp2]
+shape = [5, 128]
+range = [0, 0]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
+[scratch.scalar]
+shape = [4, 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-out_full = "CR13"
-chunks = "CR6"
-channels_before_last = "CR7"
-batch_stride = "CR8"
-height_end = "CR9"
-batch_end = "CR10"
-blocks_end = "CR11"
-stride = "CR12"
-out_tail = "CR14"
-channels_end = "CR15"
-[cases.default]
+in1 = "CR3"
+out0 = "CR4"
+lut_reciprocal = { register = "CR5", offset = -1 }
+scalar = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+full = "CR10"
+tail = "CR11"
+up = "CR12"
+lut_exp2 = { register = "CR15", offset = -1 }
+rows = "CR13"
+before_last = "LR14"
+bound = "CR14"
