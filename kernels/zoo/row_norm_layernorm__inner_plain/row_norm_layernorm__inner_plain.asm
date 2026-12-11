@@ -136,19 +136,18 @@
  {% if not prefetch %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% elif not ready %}SET LR10 LR11 ;;{% endif %}
  {# Multiply the hardware rsqrt by both weight pieces. #}
   {% for i in range(3) %}
-    {{ mac('LR0','ADD.FIRST' if loop.first else 'ADD') }} ;;
+     {{ mac('LR0','ADD.FIRST' if loop.first else 'ADD') }}{% if loop.first %} ; LD.MULT R1 LR9 {{ cr.tmp }}{% endif %} ;;
    {{ mac('LR4') }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.gamma }}{% else %} ; SET LR1 LR12 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1{% endif %} ;;
  {% endfor %}
  LD.MULT R0 LR1 {{ cr.tmp }} ;;
   {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR3 ;;
-  LD.MULT R0 LR9 {{ cr.tmp }} ;;
-  {{ mac('LR3','ADD.FIRST') }} ; INC LR9 1 ; LD.MULT R1 LR9 {{ cr.tmp }} ;;
-  {{ mac('LR3',src='R1') }} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
-  {% if narrow %}{{ mac('LR3',src='R1') }} ; INC LR9 1 ; LD.MULT R1 LR9 {{cr.tmp}} ;;
-  {{ mac('LR3',src='R1') }} ; LD.MULT.CYCLIC LR12 {{cr.tmp}} LR0 ;;
-  {{ mac('LR0',src='R1') }} ; DEC LR9 1 ;;
-  {% endif %}
-  {{ mac('LR3') }} ; SET LR10 LR11 ; INC LR9 1 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
+   {{ mac('LR3','ADD.FIRST','R1') }} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+   {{ mac('LR3') }} ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR3 ;;
+   {% if narrow %}{{ mac('LR3') }} ; INC LR9 1 ; LD.MULT R0 LR9 {{cr.tmp}} ;;
+   {{ mac('LR3') }} ; LD.MULT.CYCLIC LR12 {{cr.tmp}} LR0 ;;
+   {{ mac('LR0') }} ; DEC LR9 1 ;;
+   {% endif %}
+   {{ mac('LR3',src='R1') }} ; SET LR10 LR11 ; INC LR9 1 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
   {% for i in range(3) %}
       {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ rq if out0_d1 >= 64 else q }} {{ cr.tmp }} LR14{% if out0_d1 < 64 %} ; ADD LR1 LR14 {{cr.M}}{% endif %}{% endif %} ;;
    {% endfor %}
@@ -481,7 +480,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
-      {% if out0_d0 == 1 and out0_d1 >= 64 and out0_d1 % 16 == 0 and channels % 8 == 0 and k == 1 %}
+     {% if out0_d0 == 1 and out0_d1 >= 64 and out0_d1 % 16 == 0 and channels % 8 == 0 and k == 1 %}
       {# Transpose 16 tokens by eight channels into microtiles, then join
         the eight-token halves into the packed output rows. #}
      {{number('LR12',0x03020100)}} {{number('LR13',0x07060504)}}
@@ -492,47 +491,47 @@ affine_tail:
      SET LR6 CR0 ;; INC LR6 {{k}} ;;
      microtile:
      SET LR0 LR12 ; SET LR1 LR13 ; SET LR5 CR0 ;;
-      INC LR5 {{channels//8}} ;;
+     INC LR5 {{channels//8}} ;;
      microtile_slice:
      SET LR2 LR14 ; SET LR3 LR15 ; SET LR4 LR7 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
      SET LR11 LR4 ;; INC LR11 {{14*k}} ;;
-      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
+     MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
      microtile_token:
-      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{cr.tmp}} ; BLT.S LR4 LR11 microtile_token ;;
-      MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; ACTIVATE.QUANTIZE identity {{full}} {{rq}} {{cr.tmp}} LR8 ; ADDBI LRD2 1 ; DEC LR5 1 ;;
-      ADDBI LRD0 8 ; INC LR8 1 ; BNE LR5 CR0 microtile_slice ;;
-      INC LR7 1 ; DEC LR6 1 ;;
+     MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; INC LR4 {{k}} ; ADDBI LRD2 1 ; LD.MULT R0 LR4 {{cr.tmp}} ; BLT.S LR4 LR11 microtile_token ;;
+     MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; ACTIVATE.QUANTIZE identity {{full}} {{rq}} {{cr.tmp}} LR8 ; ADDBI LRD2 1 ; DEC LR5 1 ;;
+     ADDBI LRD0 8 ; INC LR8 1 ; BNE LR5 CR0 microtile_slice ;;
+     INC LR7 1 ; DEC LR6 1 ;;
      BNE LR6 CR0 microtile ;;
-      INC LR6 {{k}} ; INC LR7 {{15*k}} ;;
+     INC LR6 {{k}} ; INC LR7 {{15*k}} ;;
      BLT.S LR7 LR10 microtile ;;
      SET LR7 LR10 ; SET LR8 CR0 ;; 
      {{number('LR6',channels//8)}}
      ADD LR9 LR7 LR6 ;;
      output_group:
-      SET LR14 LR12 ; SET LR15 LR13 ; SET LR5 CR0 ;;
+     SET LR14 LR12 ; SET LR15 LR13 ; SET LR5 CR0 ;;
      INC LR5 8 ;;
      output_channel:
-     SET LR11 CR0 ; SET LR4 LR7 ;;
-      {% macro join_tile(n,ds) %}
-      SET LR2 LR12 ; SET LR3 LR13 ; SET LR0 LR14 ;;
-      SET LR1 LR15 ; SET LR9 CR0 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
-       {% for i in range(n//2) %}
-       MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0{% if not loop.first %} ; ADDBI LRD0 -8 ; ADDBI LRD2 8{% endif %} ;;
-       MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD0 8 ; ADDBI LRD2 8 ; ADD LR4 LR4 LR6{% if not loop.last %} ; LD.MULT R0 LR4 {{cr.tmp}}{% else %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% endif %} ;;
-      {% endfor %}
-      INC LR8 1 ;;
-      {% endmacro %}
-      {% if out0_d1 >= 128 %}
-      {{number('LR11',out0_d1//128)}}
-      output_tile:
-      {{join_tile(16,full)}}
-      DEC LR11 1 ;;
-      BNE LR11 CR0 output_tile ;;
-      {% endif %}
-      {% if out0_d1 % 128 %}
-      {{join_tile((out0_d1 % 128)//8,cr.outtail ~ '.L')}}
-      {% endif %}
-      ADDBI LRD14 16 ; DEC LR5 1 ;;
+     SET LR4 LR7 ;;
+     {% macro join_tile(n,ds) %}
+     SET LR2 LR12 ; SET LR3 LR13 ; SET LR0 LR14 ;;
+     SET LR1 LR15 ; SET LR9 CR0 ; LD.MULT R0 LR4 {{cr.tmp}} ;;
+     {% for i in range(n//2) %}
+     MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0{% if not loop.first %} ; ADDBI LRD0 -8 ; ADDBI LRD2 8{% endif %} ;;
+     MULT.VE LR9 CR1 0 LR9 {{full}} {{rq}} ; ACC.RESHAPE LRD0 LRD2 0 ; ADDBI LRD0 8 ; ADDBI LRD2 8 ; ADD LR4 LR4 LR6{% if not loop.last %} ; LD.MULT R0 LR4 {{cr.tmp}}{% else %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% endif %} ;;
+     {% endfor %}
+     INC LR8 1 ;;
+     {% endmacro %}
+     {% if out0_d1 >= 128 %}
+     {{number('LR11',out0_d1//128)}}
+     output_tile:
+     {{join_tile(16,full)}}
+     {# The branch tests the counter before the same-word decrement. #}
+     DEC LR11 1 ; BNE LR11 CR1 output_tile ;;
+     {% endif %}
+     {% if out0_d1 % 128 %}
+     {{join_tile((out0_d1 % 128)//8,cr.outtail ~ '.L')}}
+     {% endif %}
+     ADDBI LRD14 16 ; DEC LR5 1 ;;
      BNE LR5 CR0 output_channel ;;
      INC LR7 1 ;;
      {{number('LR9',stage)}} ADD LR9 LR9 {{cr.M}} ;; ADD LR9 LR9 LR6 ;;
