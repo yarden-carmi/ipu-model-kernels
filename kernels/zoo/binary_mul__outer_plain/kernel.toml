@@ -25,7 +25,7 @@ default = 56
 
 [derived]
 valid = "ds(in0_d2)"
-width = "in0_d3"
+width = "in0_d3 - 1"
 lanes = "128"
 last_inner = "inner - 1"
 
