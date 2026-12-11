@@ -223,6 +223,8 @@ def fold(module, **params):
         high[:, 1::3] = taps[:, 1::3]
         if iw > 100:
             high[:, 0::3] = taps[:, 0::3]
+            high[:, 2] = taps[:, 2]
+            high[:, 5] = taps[:, 5]
     rows[:, 1, 1:10] = high
     rows[:, 2, 1:10] = taps - high
     rows[:, 2, 0] = bias - bhi

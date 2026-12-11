@@ -51,8 +51,8 @@
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.weights }} ; SET LR6 LR15 ; SET LR7 CR0 ;;
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; ADD LR5 LR2 CR1 ; SET LR9 LR8 {% if top %}; BEQ LR2 LR3 {{ tag }}_top{% endif %} ;;
     {% for x in range(3) %}
-    MULT.RC.VE LR9 LR6 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR6 1 ; {{ 'DEC LR9 1' if x == 0 else 'INC LR9 1' }} {% if x == 2 or (x == 0 and in0_d3 > 100) %}; INC LR7 1{% endif %} ;;
-    {% if x != 1 and not (x == 0 and in0_d3 > 100) %}MULT.RC.VE LR9 LR7 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if x == 2 and top %}; B {{ tag }}_center{% endif %} ;;{% endif %}
+    MULT.RC.VE LR9 LR6 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR6 1 ; {{ 'DEC LR9 1' if x == 0 else 'INC LR9 1' }} {% if x == 2 or (x == 0 and in0_d3 > 100) %}; INC LR7 1{% endif %} {% if x == 2 and top and in0_d3 > 100 %}; B {{ tag }}_center{% endif %} ;;
+    {% if x != 1 and not (in0_d3 > 100) %}MULT.RC.VE LR9 LR7 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if x == 2 and top %}; B {{ tag }}_center{% endif %} ;;{% endif %}
     {% endfor %}
     {% if top %}
 {{ tag }}_top:
@@ -61,8 +61,8 @@
 {{ tag }}_center:
     {% for x in range(3) %}
     {% set idx = ['LR14', 'LR0', 'LR10'][x] %}
-    MULT.RC.VE {{ idx }} LR6 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR6 1 {% if x == 0 %}; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR11{% if in0_d3 > 100 %} ; INC LR7 1{% endif %}{% elif x == 2 %}; SUB LR9 LR11 CR1 ; INC LR7 1{% endif %} ;;
-    {% if x != 1 and not (x == 0 and in0_d3 > 100) %}MULT.RC.VE {{ idx }} LR7 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if x == 2 %}; SUB LR5 LR13 CR1{% endif %} ;;{% endif %}
+    MULT.RC.VE {{ idx }} LR6 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR6 1 {% if x == 0 %}; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR11{% if in0_d3 > 100 %} ; INC LR7 1{% endif %}{% elif x == 2 %}; SUB LR9 LR11 CR1 {% if in0_d3 > 100 %}; SUB LR5 LR13 CR1{% else %}; INC LR7 1{% endif %}{% endif %} ;;
+    {% if x != 1 and not (in0_d3 > 100) %}MULT.RC.VE {{ idx }} LR7 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR7 1 {% if x == 2 %}; SUB LR5 LR13 CR1{% endif %} ;;{% endif %}
     {% endfor %}
     {% for x in range(3) %}
     MULT.RC.VE LR9 LR6 {{ 1 if x == 0 else 0 }} {{ 'LR10' if x == 0 else 'LR0' }} {{ full }} {{ qi }} ; ACC.ADD
@@ -89,7 +89,13 @@
     {% if quarter %}SET LR5 CR0 ;; INC LR5 {{ quarter }} ;;{% endif %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.STRIDE 64 on off {{ 'LR5' if quarter else 'LR0' }} ; LD.MULT.CYCLIC LR4 {{ cr.spatial }} LR0 ; INC LR4 1 ;;
     {% else %}
-    {% for at in range(lo, hi, 8) %}
+    {% set partial_stride = spacing == 2 and lo == y * ow and (lo-start) % 32 == 0 and lo-start <= 96 and hi-lo > 32 %}
+    {% if partial_stride %}
+    {% set quarter = (lo-start) // 32 %}
+    {% if quarter %}SET LR5 CR0 ;; INC LR5 {{ quarter }} ;;{% endif %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.STRIDE 64 on on {{ 'LR5' if quarter else 'LR0' }} ;;
+    {% endif %}
+    {% for at in range(lo + (32 if partial_stride else 0), hi, 8) %}
     {% set n = [hi - at, 8] | min %}
     {% set src = spacing * (at - y * ow - (8 - n)) %}
     {% set dst = at - start - (8 - n) %}
@@ -218,9 +224,9 @@ phase_{{ tag }}:
     {% if ip > 1 %}
     {{ packed_block(tag, count) }}
     {% else %}
-    SET LR4 CR0 ; SET LR12 CR0 {% if stride == 2 %}; SET LR15 CR0{% endif %} ;;
-    DEC LR4 1 {% if count == 3 %}; SET LR12 CR1{% endif %} {% if stride == 2 %}; INC LR15 128 ; SUB LR14 LR0 CR1{% endif %} ;;
-    {% if count > 3 %}INC LR12 {{ count - 2 }} ;;{% elif count == 1 %}DEC LR12 1 ;;{% endif %}
+    {% if tag != 'first' %}SET LR4 CR0 ; {% else %}INC LR13 1 ; {% endif %}SET LR12 CR0 {% if stride == 2 %}; {{ 'INC LR15 128' if tag == 'first' and count > 3 else 'SET LR15 CR0' }}{% endif %} ;;
+    DEC LR4 1 {% if count == 3 %}; SET LR12 CR1{% elif tag == 'first' and stride == 2 and count > 3 %}; INC LR12 {{ count - 2 }}{% endif %} {% if stride == 2 %}; {% if not (tag == 'first' and count > 3) %}INC LR15 128 ; {% endif %}SUB LR14 LR0 CR1{% endif %} ;;
+    {% if count > 3 and not (stride == 2 and tag == 'first') %}INC LR12 {{ count - 2 }} ;;{% elif count == 1 %}DEC LR12 1 ;;{% endif %}
 {{ tag }}_row:
     {{ taps(tag, top) }}
     {{ pack(count) }}
@@ -258,8 +264,7 @@ packed_full:
     DEC LR1 1 ;;
 channel:
     LD.MULT R0 LR13 {{ cr.weights }} ; INC LR13 1 ; SET LR3 LR2 ;;
-    LD.MULT R1 LR13 {{ cr.weights }} ; INC LR13 1 ;;
-    INC LR13 1 ;;
+    LD.MULT R1 LR13 {{ cr.weights }} ; INC LR13 1 ; SET LR4 CR0 {% if stride == 2 and oh >= 4 %}; SET LR15 CR0{% endif %} ;;
     {{ block('first', [oh, 9] | min, true) }}
     {% if oh >= 18 %}
 interior:
