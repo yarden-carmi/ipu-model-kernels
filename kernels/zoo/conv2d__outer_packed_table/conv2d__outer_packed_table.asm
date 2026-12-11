@@ -11,6 +11,67 @@
 {# Stride-two windows with two 64-channel pixels per row.
    Each output half has its own folded weights, zero in the other half. #}
 {% set paired = dw and cin == 64 and stride == 2 and out0_d3 % 2 == 0 and in0_d3 >= 2 * out0_d3 + 1 - padding %}
+{% set fused_pair = paired and kh == 3 and kw == 3 and padding <= 1 and (padding == 0 or in0_d3 == 2 * out0_d3) %}
+
+{% macro fused_window() %}
+    # Three packed input rows cover both adjacent output windows for each ky.
+    ADD LR8 LR4 LR5 ; SET LR9 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+    INC LR9 64 ; INC LR12 128 ; INC LR13 192 ;;
+    INC LR14 128 ; INC LR15 128 ;;
+    INC LR15 128 ; SET LR7 LR6 ; SET LR10 LR2 ;;
+    INC LR7 {{kh * kw * digits}} ;;
+    {% for y in range(kh) %}
+    {% if padding %}
+    {% if y == 0 %}BLT.S LR10 CR0 fused_skip_{{y}} ;;{% endif %}
+    {% if y == kh - 1 %}BGE.S LR10 {{cr.idims}}.L fused_skip_{{y}} ;;{% endif %}
+    {% endif %}
+    SET LR11 LR8 ;;
+    {% if padding %}
+    BEQ LR5 CR0 fused_no_prev_{{y}} ;;
+    DEC LR11 1 ;;
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ;;
+    INC LR11 1 ;;
+fused_no_prev_{{y}}:
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR14 ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR15 ;;
+    {% else %}
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR14 ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR15 ;;
+    {% endif %}
+    LD.MULT R0 LR6 {{cr.weights}} ;;
+    {% for half in range(2) %}
+    {% set cursor = 'LR6' if half == 0 else 'LR7' %}
+    {% for x in range(kw) %}
+    {% set index = ['LR0', 'LR9', 'LR12', 'LR13', 'LR15'][x + half + padding] %}
+    {% if padding and half == 0 and x == 0 %}
+    BEQ LR5 CR0 fused_left_{{y}} ;;
+    {% endif %}
+    {% for d in range(digits) %}
+    MULT.RC.VV {{index}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC {{cursor}} 1
+      {% if not (half == 1 and x == kw - 1 and d == digits - 1) %}
+      ; LD.MULT R0 {{('LR7' if half == 0 else 'LR6') if x == kw - 1 and d == digits - 1 else cursor}} {{cr.weights}}
+      {% endif %}
+      ;;
+    {% endfor %}
+    {% if padding and half == 0 and x == 0 %}
+    B fused_center_{{y}} ;;
+fused_left_{{y}}:
+    INC LR6 {{digits}} ; LD.MULT R0 LR6 {{cr.weights}} ;;
+fused_center_{{y}}:
+    {% endif %}
+    {% endfor %}
+    {% endfor %}
+    {% if padding and y != 1 %}
+    B fused_advance_{{y}} ;;
+fused_skip_{{y}}:
+    INC LR6 {{kw * digits}} ; INC LR7 {{kw * digits}} ;;
+fused_advance_{{y}}:
+    {% endif %}
+    {% if y < kh - 1 %}ADD LR8 LR8 {{cr.rowstep}} ; INC LR10 1 ;;{% endif %}
+    {% endfor %}
+{% endmacro %}
 
 {% macro paired_window(half) %}
     ADD LR8 LR4 LR5 ; SET LR9 LR2 ; SET LR14 LR2 ;;
@@ -133,7 +194,10 @@ block:
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
     ; INC LR6 1 {% if not loop.last %}; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
     {% endfor %}
-    {% if paired %}
+    {% if fused_pair %}
+    {{fused_window()}}
+    INC LR5 2 ; INC LR3 4 ;;
+    {% elif paired %}
     SET LR12 CR0 ; SET LR13 CR0 ;;
     INC LR12 192 ; INC LR13 128 ;;
     {{paired_window(0)}}
