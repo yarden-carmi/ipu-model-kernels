@@ -62,7 +62,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Split coefficients into leading and residual rows per output tile."""
     n, k = params['s0_n'], params['s0_k']
     weight = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
 
