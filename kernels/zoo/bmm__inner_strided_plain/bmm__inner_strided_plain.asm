@@ -150,4 +150,15 @@ paired_norm_done:
     SET LR2 CR0 ; B paired_head ;;
 
 done:
+    SET LR5 CR0 ; SET LR0 CR0 ; SET LR6 CR1 ;;
+scale_loop:
+    LD.MULT.CYCLIC LR5 {{ cr.out0 }} LR0 ;;
+    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; BEQ LR6 {{ cr.tiles }} scale_tail ;;
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR6 1 ; B scale_next ;;
+scale_tail:
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR6 CR1 ;;
+scale_next:
+    INC LR5 1 ;;
+    BLT.S LR5 LR4 scale_loop ;;
     HALT ;;
