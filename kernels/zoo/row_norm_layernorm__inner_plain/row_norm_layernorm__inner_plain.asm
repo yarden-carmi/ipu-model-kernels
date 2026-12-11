@@ -405,7 +405,7 @@ affine_tail:
    HALT ;;
    {% endif %}
     {# packed output follows #}
-    {% if true %}
+     {% if false %}
    {# Gather each packed output row from the three residual planes. #}
    SET LR8 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
    {{number('LR14',stage)}}
@@ -470,7 +470,7 @@ affine_tail:
    BLT.S LR14 LR7 packed_batch ;;
    HALT ;;
     {% endif %}
-    {% if false %}
+     {% if true %}
    output_transpose:
    SET LR8 CR0 ;;
    {{number('LR4',stage)}}
