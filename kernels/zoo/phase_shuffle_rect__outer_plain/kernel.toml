@@ -72,6 +72,13 @@ default = 98
 chunks = "ceil(in0_d1 / 128)"
 phases = "kh * kw"
 tail = "ds(out0_d3 % 128)"
+group_tail = "ds((4 * out0_d2) % 128)"
+last_tail = "ds(((out0_d3 - 1) % 4 + 1) * out0_d2 % 128)"
+group_tails = "halves(group_tail, last_tail)"
+missingrows = "ceil(4 * out0_d2 / 128) - ceil(((out0_d3 - 1) % 4 + 1) * out0_d2 / 128)"
+zero = "ds(0)"
+outwidth = "out0_d3"
+channel_end = "cout * phases"
 packed_tail = "ds((2 * out0_d3) % 128)"
 one = "ds(1)"
 full = "ds(128)"
@@ -86,7 +93,7 @@ totalrows = "in0_d0 * in0_d2 * rowstep"
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(4 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -95,13 +102,14 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 chunks = "CR6"
 phases = "CR7"
-cout = "CR8"
-w = "CR9"
+channel_end = "CR8"
+outwidth = "CR9"
 kh = "CR10"
 kw = "CR11"
 h = "CR12"
-totalrows = "CR13"
-tails = "CR14"
+rowstep = "CR13"
+group_tails = "CR14"
 one_full = "CR15"
+missingrows = "LR15"
 
 [cases.default]
