@@ -3,9 +3,7 @@
 {% set pack = 1 %}
 {% set ob = (out0_d1 + 127) // 128 %}
 {% if cin == groups and cin == cout and cin <= 128 and 65 <= in0_d2 <= 128 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and kh == 3 and kw == 3 and padding == 1 and stride == 2 %}
-{# Convolve a whole vertical column at once, then gather the even lanes
-   into the handed channel-major rows. Preserve the intermediate with
-   successive residuals, rather than rounding to the output grid early. #}
+{# Vectorize over the vertical spatial axis, then gather channels. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR1 1 ; SET LR12 CR0 ; SET LR13 CR0 ;;
     DEC LR12 1 ; DEC LR13 1 ; SET LR14 CR0 ;;
@@ -35,7 +33,7 @@ dw_vector_next:
 {% endif %}
 {% if not loop.last %}    INC LR6 1 ;;{% endif %}
 {% endfor %}
-{% for d in range(3) %}
+{% for d in range(2) %}
     INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.spatial }} LR1 ;;
 {% if not loop.last %}
     LD.MULT.CYCLIC LR1 {{ cr.spatial }} LR0 ;;
@@ -44,7 +42,6 @@ dw_vector_next:
 {% endfor %}
     INC LR5 1 ; ADD LR3 LR3 {{ cr.stepc }} ; BLT.S LR5 {{ cr.channels }}.L dw_vector_c ;;
     INC LR2 2 ; BLT.S LR2 {{ cr.output_ends }}.L dw_vector_x ;;
-
     SET LR2 CR0 ; SET LR1 LR12 ;;
 dw_gather_y:
     SET LR3 LR12 ; SET LR6 CR0 ;;
@@ -52,7 +49,7 @@ dw_gather_x:
     SET LR5 LR12 ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.spatial }} ;;
 dw_gather_c:
 {% macro gather(last) %}
-{% for d in range(3) %}
+{% for d in range(2) %}
     MULT.EE LR2 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR5 {{ cr.tail }}.H {% if loop.first %}; INC LR5 1{% endif %} {% if not (loop.last and last) %}; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.spatial }}{% endif %} {% if loop.last and not last and cin > 2 %}; BLT.S LR5 {{ cr.interior_end }}.H dw_gather_c{% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -61,6 +58,68 @@ dw_gather_c:
     INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR6 2 ; BLT.S LR6 {{ cr.output_ends }}.L dw_gather_x ;;
     INC LR2 2 ; BLT.S LR2 {{ cr.output_ends }}.H dw_gather_y ;;
     HALT ;;
+{% if false %}
+{% macro channel(tag, left, final) %}
+{% if left %}    LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;{% endif %}
+{% for tap in range(1 if left else 0, 3) %}
+{% set win = ['LR2', 'LR9', 'LR10'][tap] %}
+{% if left %}
+    MULT.RC.VV {{ win }} R0 {{ tap + 1 }} LR3 {{ cr.full }}.H {{ qi }} ; AGG.SUM LR6 {{ full }} {% if loop.first %}; LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 1 ; INC LR6 1{% endif %} ;;
+    MULT.RC.VV {{ win }} R1 {{ tap + 1 }} LR3 {{ cr.full }}.H {{ qi }} ; AGG.SUM LR6 {{ full }} {% if not (loop.last and final) %}; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 {% if loop.last %}; ADD LR7 LR7 {{ cr.dw_column_step }}.H ; INC LR5 4 ; BLT.S LR6 {{ cr.interior_end }}.H dw_channel_{{ tag }}{% else %}; INC LR7 1{% endif %}{% endif %} ;;
+{% else %}
+    MULT.RC.VV {{ win }} R0 {{ tap + 1 }} LR3 {{ cr.full }}.H {{ qi }} ; AGG.SUM LR6 {{ full }} {% if loop.first %}; LD.MULT R1 LR5 {{ cr.weights }} ; INC LR5 {{ 5 if left and not final else 1 }} ; INC LR6 1{% elif loop.last and not final %}; LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1{% elif not final %}; INC LR5 4{% endif %} ;;
+    MULT.RC.VV {{ win }} R1 {{ tap + 1 }} LR3 {{ cr.full }}.H {{ qi }} ; AGG.SUM LR6 {{ full }} {% if not (loop.last and final) %}; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 {% if loop.last %}; ADD LR7 LR7 {{ cr.dw_column_step }}.{{ 'H' if left else 'L' }} ; BLT.S LR6 {{ cr.interior_end }}.H dw_channel_{{ tag }}{% else %}; INC LR7 1{% endif %}{% endif %} ;;
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{% macro pixel(tag, left=false) %}
+    {# The previous store (or the prologue) loaded the high bias digit. #}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.weights }} LR0 ; SET LR7 LR4 ; SET LR6 LR15 ; ADD LR5 LR12 CR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 2 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
+{% if not left %}    LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;{% endif %}
+{% if cin > 1 %}
+dw_channel_{{ tag }}:
+    {{ channel(tag, left, false) }}
+{% endif %}
+    {{ channel(tag, left, true) }}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR0 ; INC LR1 1 ; INC LR4 {{ 1 if left else 2 }} {% if not left %}; BLT.S LR4 {{ cr.output_ends }}.L dw_x{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR15 CR0 ;;
+    DEC LR1 1 ; SET LR3 CR1 ; SET LR11 CR0 ;;
+    DEC LR15 1 ; SET LR5 CR0 ; SET LR10 CR0 ;;
+    INC LR5 2 ; INC LR10 152 ;;
+    BEQ LR10 {{ cr.qf_in0 }}.L dw_mask ;;
+    INC LR5 1 ;;
+dw_mask:
+    LD.MASK LR5 {{ cr.weights }} ;;
+    INC LR3 2 ; SET LR8 CR1 ; LD.MULT.CYCLIC LR0 {{ cr.weights }} LR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ;;
+dw_y:
+    SET LR10 CR0 ; SET LR12 CR0 ;;
+{% for phase in range(7) %}
+    BEQ LR13 LR10 dw_phase_{{ phase }} ; INC LR10 1 ;;
+{% endfor %}
+{% for phase in [7, 0, 1, 2, 3, 4, 5, 6] %}
+dw_phase_{{ phase }}:
+    SET LR2 LR11 ; {% if phase // 3 %}INC LR12 {{ 2 * (phase // 3) }} ; {% endif %} ;;
+    {{ 'INC' if phase % 3 == 2 else 'DEC' }} LR2 {{ 1 if phase % 3 else 3 }} ; B dw_row ;;
+{% endfor %}
+dw_row:
+    INC.MODP2 LR2 CR0 9 ; SET LR4 CR0 ;;
+    SET LR9 LR2 ; SET LR10 LR2 ;;
+    DEC LR9 32 ; DEC LR10 64 ;;
+    {{ pixel('left', true) }}
+{% if out0_d3 > 1 %}
+dw_x:
+    {{ pixel('interior') }}
+{% endif %}
+    SET LR3 CR0 ; INC.MODP2 LR13 CR1 3 ; INC LR14 2 ;;
+    BGE.S LR14 {{ cr.bounds }}.L dw_end ;;
+    BNE LR13 CR0 dw_y ;;
+    INC LR11 16 ; B dw_y ;;
+dw_end:
+    HALT ;;
+{% endif %}
 {% else %}
 {# Valid unit-stride windows never leave the input. Track their packed
    row and lane directly rather than dividing the x coordinate per tap. #}
