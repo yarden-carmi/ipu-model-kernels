@@ -43,12 +43,13 @@ rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
 outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 active = "ds(128)"
 tail = "ds((in0_d2 - 1) % 128 + 1)"
-source_step = "in0_d1 * ceil(in0_d2 / 128)"
-batch_step = "ceil(in0_d2 / 128)"
+source_step = "ceil(in0_d2 / 128)"
+batch_step = "in0_d0 * ceil(in0_d2 / 128)"
 chunks = "ceil(in0_d2 / 128) - 1"
 height = "in0_d0 - 1"
 batches = "in0_d1 - 1"
 lanes = "128"
+logical_rows = "in0_d0 * in0_d1 - 1"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -68,4 +69,5 @@ height = "CR11"
 tail = "CR10"
 batches = "CR12"
 lanes = "CR13"
+logical_rows = "CR14"
 [cases.default]
