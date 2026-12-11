@@ -49,32 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 3072], [786432, 3072, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 197, 3072], [605184, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 256, 768], [196608, 768, 1], 0), _v(ins[1], [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 197, 768], [151296, 768, 1], 0), _v(op0, [1, 197, 768], [151296, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 197, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n = params['s0_n']
-
-    def split(x):
-        x = x.reshape(-1, 128)
-        peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-35)
-        step = torch.exp2(torch.floor(torch.log2(peak)) - 4)
-        hi = torch.round(x / step) * step
-        return torch.stack((hi, x - hi), dim=1).reshape(-1, 128)
-
-    bias = module.op0_bias if params['s0_bias'] else torch.zeros_like(module.op2_bias)
-    inv = bias.new_full((128,), 1 / n)
-    eps = bias.new_full((1, 128), params['s2_eps'])
-    w = module.op0_weight.reshape(n // 128, 128, -1).transpose(1, 2)
-    return {'w': split(w.reshape(-1, 128)), 'coeff': torch.cat((split(bias),
-            split(module.op2_weight), split(module.op2_bias), split(inv), eps,
-            torch.full_like(eps, 0.5)))}
+    """Pack bias and weights in output-channel panels."""
+    n, k = params["s0_n"], params["s0_k"]
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["s0_bias"] and module.bias is not None else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float().contiguous()}
