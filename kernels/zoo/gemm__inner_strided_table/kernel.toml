@@ -80,15 +80,13 @@ max = 16384
 default = 16
 [derived]
 full = "ds(128) + 128 * 65536"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-copy_tail = "ds((in1_d1 - 1) % 128 + 1)"
-tiles = "ceil(out0_d1 / 128) - in1_d1 // 128"
-copy_rows = "in1_d1 // 128"
-pitch = "ceil(in0_d2 / 128) + in0_d1 * ceil(in0_d2 / 128) * 65536"
+tail = "ds((out0_d3 - 1) % 128 + 1) + ds(1) * 65536"
+tiles = "ceil(n / 128)"
+pitch = "in0_d2 + (m % in0_d2) * 65536"
+steps = "(m // in0_d2) * ceil(in0_d2 / 128)"
 pixels = "m * out0_d0"
-single = "(1 - min(1, max(m - 1024, 1024 - m))) * (1 - min(1, max(k - 144, 144 - k))) * (1 - min(1, max(n - 96, 96 - n)))"
-packed = "(1 - min(1, max(0, n - 128))) * min(1, max(0, in1_d1 % 128 + n - 128))"
-guard = "(tiles - packed) * (2 * k + 2 - single * (k // 2))"
+guard = "tiles * (3 * k + 3)"
+wide = "qf(1, 5, 8, 0)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
@@ -96,15 +94,15 @@ range = [-2, 2]
 shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["guard + 4 + packed", 128]
+shape = ["guard + 7", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
-[scratch.activated]
-shape = [5, 128]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
+[scratch.sums]
+shape = ["65 + 2 * pixels * tiles", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -112,15 +110,16 @@ out0 = "CR4"
 lut = "CR5"
 qf_in0 = "CR6"
 qf_out0 = "CR7"
-copy_tail = "CR8"
+wide = "CR8"
 pixels = "CR9"
 in1 = "CR10"
 qf_in1 = "CR11"
 full = "CR12"
 tail = "CR13"
 pitch = "CR14"
-activated = "CR15"
+sums = "CR15"
 tiles = "LR12"
 guard = "LR11"
-k = "LR8"
+k = "LR9"
+steps = "LR15"
 [cases.default]

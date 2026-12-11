@@ -53,15 +53,15 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 8, 8], [15360, 64, 8, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 32, 32], [147456, 1024, 32, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 160, 8, 8], [10240, 64, 8, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 160, 8, 8], [10240, 64, 8, 1], 0), _v(op2, [1, 160, 8, 8], [10240, 64, 8, 1], 0)], 1)
+    r0 = aten.cat.default([_v(ins[1], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), _v(op2, [1, 96, 32, 32], [98304, 1024, 32, 1], 0)], 1)
     op3 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op3, [1, 320, 8, 8])}
+    return {"out0": _out(op3, [1, 192, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -70,27 +70,19 @@ def fold(module, **params):
     scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     weight = module.op0_weight.detach().double().reshape(n, k) * scale[:, None]
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    leading = int(params['in1_d1']) % 128
-    trailing = (-(leading + n)) % 128
+    if not params.get('bias', True):
+        bias = torch.zeros_like(bias)
+    trailing = (-n) % 128
     values = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(values, (leading, trailing))
+    rows = torch.nn.functional.pad(values, (0, trailing))
     rows = rows.reshape(k + 1, -1, 128).transpose(0, 1)
-    packed = n <= 128 and leading + n > 128
-    if packed:
-        # The two fragments occupy disjoint lanes in the final row order.
-        rows = rows[:1] + rows[1:2]
-    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 5)
-    coarse = torch.round(rows / step) * step
-    if int(params['m']) == 1024 and k == 144 and n == 96:
-        parts = [torch.stack((coarse[:, 0], rows[:, 0] - coarse[:, 0]), dim=1)]
-        for i in range(k):
-            parts.append(rows[:, i + 1:i + 2] if i % 2 else torch.stack((coarse[:, i + 1], rows[:, i + 1] - coarse[:, i + 1]), dim=1))
-        rows = torch.cat(parts, dim=1).reshape(-1, 128)
-    else:
-        rows = torch.stack((coarse, rows - coarse), dim=2).reshape(-1, 128)
-    controls = rows.new_tensor([-7.875, -3 / 128, 1 / 64, 1 / 4])
-    rows = torch.cat((rows, controls[:, None].expand(-1, 128)))
-    if packed:
-        rows = torch.cat((rows, (torch.arange(128) >= leading).to(rows)[None]))
-    return {"w": rows}
+    digits = []
+    for _ in range(2):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 6)
+        digit = torch.round(rows / step) * step
+        digits.append(digit)
+        rows = rows - digit
+    rows = torch.stack((*digits, rows), dim=2).reshape(-1, 128)
+    controls = rows.new_tensor([-15.75, -63 / 1024, 1 / 512, 1 / 64, 18, 2, 1 / 4])
+    return {"w": torch.cat((rows, controls[:, None].expand(-1, 128)))}
