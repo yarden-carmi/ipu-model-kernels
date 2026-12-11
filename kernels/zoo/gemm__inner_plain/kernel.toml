@@ -8,12 +8,12 @@ default = true
 type = "int"
 min = 1
 max = 65536
-default = 32
+default = 1
 [params.k]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 768
 [params.n]
 type = "int"
 min = 1
@@ -28,12 +28,7 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 32
-[params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,28 +39,23 @@ type = "int"
 min = 1
 max = 65536
 default = 32
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
 [derived]
 chunks = "ceil(k / 128)"
 batch_step = "in0_d1 * chunks"
 weight_step = "chunks + 1"
-batches = "in0_d0"
-rows = "in0_d1 - 1"
+batches = "n"
+rows = "out0_d0 - 1"
 channels = "n - 1"
 width = "128"
 full = "ds(128)"
-one = "halves(ds(1), ds(min(128, out0_d0)))"
+one = "halves(ds(1), ds((n - 1) % 128 + 1))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["n * weight_step", 128]
 [outputs.out0]
-shape = ["out0_d1 * out0_d2 * ceil(out0_d0 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
