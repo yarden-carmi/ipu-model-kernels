@@ -1,53 +1,40 @@
-{# Each source row supplies exactly one element of the current output row. #}
-{% macro gather(count, limit, label, mask) %}
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ;;
-{% if in0_d1 == 1 %}
-    ADDB LRD4 LR11 ;;
-    BNE LR11 CR0 cached_{{ label }} ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-cached_{{ label }}:
-{% else %}
-    ADDB LRD4 LR11 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-{% endif %}
-{% if count > 1 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; INC LR8 1 ;;
-{% if count > 2 %}
-{{ label }}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ; BLT.S LR8 {{ limit }} {{ label }} ;;
-{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADD LR3 LR3 {{ cr.channel_chunks }} ; ADDBI LRD6 1 ;;
-{% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
-{% endif %}
-    INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR15 CR0 ; DEC LR2 1 ;;
+{# Traverse output in N,H,C order, gathering whole width rows from N,C,H. #}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
+    SET LR14 CR0 ; DEC LR2 1 ;;
 batch:
-    SET LR14 CR0 ; SET LR11 CR0 ; SET LR12 LR1 ;;
+    SET LR13 LR15 ; SET LR12 CR0 ;;
+height:
+    SET LR3 LR13 ; SET LR11 CR0 ;;
+    DEC LR3 1 ;;
 channel:
-    SET LR3 LR12 {% if in0_d1 // 128 > 32 %}; SET LR9 CR0{% endif %} ;;
-{% if in0_d1 // 128 %}
-{% if in0_d1 // 128 <= 32 %}
-    {% for i in range(in0_d1 // 128) %}
-    {{ gather(128, cr.full_limit, 'full_pixel_' ~ i, cr.active) }}
-    {% endfor %}
+{% macro row(mask) %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% endmacro %}
+{% if 128 < in0_d3 <= 256 %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width_tail_new }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% else %}
-full_row:
-    {{ gather(128, cr.full_limit, 'full_pixel', cr.active) }}
-    INC LR9 1 ;;
-    BLT.S LR9 {{ lr.full_count }} full_row ;;
+{% if (in0_d3 - 1) // 128 <= 32 %}
+{% for chunk in range((in0_d3 - 1) // 128) %}
+    {{ row(cr.active) }}
+{% endfor %}
+{% else %}
+    SET LR10 CR0 ;;
+width_loop:
+    {{ row(cr.active) }}
+    INC LR10 1 ; BLT.S LR10 {{ cr.full_width_rows }} width_loop ;;
 {% endif %}
+    {{ row(cr.width_tail_new) }}
 {% endif %}
-{% if in0_d1 % 128 %}
-    {{ gather(in0_d1 % 128, lr.tail_limit, 'tail_pixel', cr.pixel_tail) }}
-{% endif %}
-    INC LR14 1 ; INC LR11 1 ;;
-    BGE.S LR14 {{ cr.channels_limit }} next_batch ;;
-    BLT.S LR11 {{ cr.lanes }} channel ;;
-    SET LR11 CR0 ; INC LR12 1 ; B channel ;;
-next_batch:
-    ADD LR1 LR1 {{ cr.batch_stride }} ; INC LR15 1 ;;
-    BLT.S LR15 {{ cr.batches_limit }} batch ;;
+    ADD LR3 LR3 {{ cr.channel_skip }} ; INC LR11 1 ;;
+    {% if in0_d1 > 1 %}BLT.S LR11 {{ cr.channels }} channel ;;{% endif %}
+    ADD LR13 LR13 {{ cr.width_rows }} ; INC LR12 1 ;;
+    {% if in0_d2 > 1 %}BLT.S LR12 {{ cr.height }} height ;;{% endif %}
+    ADD LR15 LR15 {{ cr.batch_stride_new }} ; INC LR14 1 ;;
+    {% if in0_d0 > 1 %}BLT.S LR14 {{ cr.batches_new }} batch ;;{% endif %}
     HALT ;;
