@@ -10,7 +10,7 @@
 {% set direct_mean = narrow %}
 {% set step = 'LR13' %}
 {% set stage = 32 + 2*k + (1 if narrow else 0) %}
-{% macro inputptr() %}{% for i in range(3) %}ADD LR5 LR5 {{cr.M}} ;;{% endfor %} INC LR5 {{stage}} ;;{% endmacro %}
+{% macro inputptr() %}{% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
  {% for bit in range(n.bit_length()-1,-1,-1) %}
@@ -149,9 +149,9 @@
    {% endif %}
    {{ mac('LR3',src='R1') }} ; SET LR10 LR11 ; INC LR9 1 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
   {% for i in range(3) %}
-      {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ rq if out0_d1 >= 64 else q }} {{ cr.tmp }} LR14{% if out0_d1 < 64 %} ; ADD LR1 LR14 {{cr.M}}{% endif %}{% endif %} ;;
+       {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ ds }} {{cr.qf_out0}}.L {{ cr.out0 }} LR14{% endif %} ;;
    {% endfor %}
-       {% if out0_d1 < 64 %}
+       {% if false %}
        LD.MULT R0 LR14 {{cr.tmp}} ;;
        {{scalar('SUB')}} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ;;
        {% endif %}
@@ -308,10 +308,11 @@
  {{number('LR13',k)}}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
  INC LR3 128 ; SET LR14 CR0 ; SET LR8 CR0 ;;
+ SET LR1 CR0 ;;
  SET LR4 LR3 ; INC LR8 27 ; SET LR7 CR0 ;;
  INC LR4 128 ; INC LR7 32 ; SET LR12 CR0 ;;
  ADD LR15 LR4 LR3 ; INC LR12 9 ;;
-   INC LR14 {{stage}} ;;
+   {# LR14 is the direct output row pointer. #}
  {% if direct_mean %}
  INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.epsilon}} LR15 ;;
  {% endif %}
@@ -353,10 +354,10 @@ sum_tail:
     MULT.VE LR0 CR1 0 LR0 {{tail if last else full}} {{iq}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{tail if last else full}}{% if not last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.in0}}{% endif %} ;;
    {% endmacro %}
     {% if direct_mean %}
-    SET LR9 LR7 ; SET LR1 CR0 ; LD.MULT.CYCLIC LR2 {{cr.in0}} LR4 ;;
+     SET LR9 LR7 ; SET LR1 CR0 ; SET LR5 LR2 ;; {{inputptr()}} LD.MULT.CYCLIC LR5 {{cr.in0}} LR4 ;;
     MULT.RC.VE LR4 {{cr.inv_channels}} 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ; ACTIVATE.QUANTIZE identity {{cr.half}}.H {{q}} {{cr.tmp}} LR1 ;;
     {% else %}
-    {{scalar('ADD.FIRST','CR0')}} ; SET LR5 LR2 ; SET LR9 LR7 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+     {{scalar('ADD.FIRST','CR0')}} ; SET LR5 LR2 ; SET LR9 LR7 ;; {{inputptr()}} LD.MULT R0 LR5 {{cr.in0}} ;;
     {% if k <= 8 %}
    {% for i in range(k) %}{{sum_input(loop.first,loop.last)}}{% endfor %}
    {% else %}
@@ -367,7 +368,7 @@ sum_tail:
    {{sum_input(false,true)}}
    {% endif %}
    {{ average() }}
-   SET LR1 LR8 ; SET LR5 LR2 ;;
+    SET LR1 LR8 ; SET LR5 LR2 ;; {{inputptr()}}
    {% endif %}
   {% if false %}
   {% if k <= 2 %}
@@ -405,7 +406,7 @@ center_tail:
   {{center(full,true)}}
   INC LR9 1 ; BLT.S LR5 LR6 center_chunks ;;
   {% endif %}
-    {% if direct_mean %}
+   {% if direct_mean %}
     LD.MULT R0 LR1 {{cr.tmp}} ;;
     {{scalar('SUB')}} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{cr.half}}.H {{q}} {{cr.tmp}} LR1 ;;
     LD.MULT R0 LR1 {{cr.tmp}} ;;
@@ -482,7 +483,8 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-   BLT.S LR2 {{ cr.M }} row_loop ;;
+    BLT.S LR2 {{ cr.M }} row_loop ;;
+    HALT ;;
      {% if out0_d0 == 1 and out0_d1 >= 64 and out0_d1 % 16 == 0 and channels % 8 == 0 and k == 1 %}
       {# Transpose 16 tokens by eight channels into microtiles, then join
         the eight-token halves into the packed output rows. #}

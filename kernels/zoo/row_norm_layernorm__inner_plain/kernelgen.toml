@@ -8,9 +8,8 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2]
-pack = "max(1, 64 // d1)"
+lanes = 2
+rows = [0, 1]
 [format.gamma]
 format = "e2"
 [format.beta]
