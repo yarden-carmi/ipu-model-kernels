@@ -13,6 +13,9 @@ rows = [0, 3, 1]
 [view.in0]
 kind = "whole"
 
+[format.in0]
+format = "e4"
+
 [layout.out0]
 lanes = 2
 rows = [0, 3, 1]

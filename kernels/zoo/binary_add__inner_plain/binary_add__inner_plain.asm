@@ -1,14 +1,12 @@
 {% macro gather(count, mask, label) %}
-    SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     DEC LR4 1 ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
 {% if count > 1 %}
     INC LR5 {{ count - 2 }} ;;
 {{ label }}:
     MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.masks }}.H ; ADD LR2 LR2 {{ cr.stride }} ; INC LR4 1 ; DEC LR5 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S CR0 LR5 {{ label }} ;;
 {% endif %}
-    MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.masks }}.H ; ADD LR2 LR2 {{ cr.stride }} ; INC LR4 1 ;;
-    LD.MULT R1 LR1 {{ cr.operand }} ; SET LR14 LR1 ;;
+    MULT.EE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.masks }}.H ; ADD LR2 LR2 {{ cr.stride }} ; INC LR4 1 ; LD.MULT R1 LR1 {{ cr.operand }} ; SET LR14 LR1 ;;
     MULT.VE LR13 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR1 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
