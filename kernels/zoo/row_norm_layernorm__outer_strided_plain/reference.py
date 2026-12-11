@@ -65,15 +65,15 @@ def fold(module, **params):
     inverse = split(torch.tensor(1 / channels))
     constants = torch.stack((*inverse, torch.tensor(params["eps"]),
                              torch.tensor(0.5), torch.tensor(1.0),
-                              torch.tensor(2.0**-9)))
-    padded = (-channels) % 128
+                               torch.tensor(2.0**-80)))
     def row_pieces(v):
-        v = torch.nn.functional.pad(v.flatten(), (0, padded)).reshape(-1, 128)
+        v = v.flatten()
         for _ in range(3):
-            step = 2.0 ** (torch.floor(torch.log2(v.abs().amax(dim=1, keepdim=True).clamp_min(1e-30))) - 4)
+            step = 2.0 ** (torch.floor(torch.log2(v.abs().clamp_min(1e-30))) - 4)
             piece = torch.round(v / step) * step
             yield piece
             v = v - piece
 
-    affine = torch.stack([*row_pieces(module.weight), *row_pieces(module.bias)], dim=1).reshape(-1, 128)
-    return {"affine": torch.cat((constants[:, None].expand(-1, 128), affine))}
+    affine = torch.stack([*row_pieces(module.weight), *row_pieces(module.bias)], dim=1).flatten()
+    zero_sign = torch.copysign(torch.zeros_like(module.bias), module.bias + 0.0 * module.weight)
+    return {"affine": torch.cat((constants, affine, zero_sign.flatten()))[:, None].expand(-1, 128).contiguous()}
