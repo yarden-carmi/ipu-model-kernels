@@ -1,65 +1,31 @@
-{# The other view addresses the stored input by i0 + D0*i1 + D0*D1*i2. #}
-{% set aligned = (in0_d1 * in0_d2) % 128 == 0 %}
-{% macro store(mask) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR15 ; SET LR15 LR3 ; INC LR3 1 ; SET LR4 LR11 ;;
+{# Each output row fixes the spatial lane and gathers consecutive channels.
+   The input row advances by the number of packed rows per channel. #}
+{% macro gather(chunk, count, mask) %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 {{ cr.minus_one }} ; {% if chunk %}ADD LR2 LR4 {{ cr.chunk_stride }}{% else %}SET LR2 LR4{% endif %} ;;
+{% if count > 32 %}
+gather_{{ chunk }}:
+    MULT.EE LR5 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.channel_stride }} ; INC LR3 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S LR3 {{ cr.full_limit if chunk == 0 else cr.tail_limit }} gather_{{ chunk }} ;;
+{% else %}
+{% for c in range(count - 1) %}
+    MULT.EE LR5 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.channel_stride }} ; INC LR3 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{% endfor %}
+{% endif %}
+    MULT.EE LR5 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.one }}.L ; INC LR3 1 ; SET LR11 LR1 ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR1 1 ; {% if chunk == (in0_d1 - 1) // 128 %}INC LR5 4 ; INC LR10 1 ; BEQ LR10 LR8 next_batch{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR9 CR0 ;;
-    SET LR13 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
-    INC LR13 128 ; INC LR11 127 ; INC LR14 255 ;;
+
+    SET LR7 CR0 ;;
 batch:
-    SET LR4 LR11 ; SET LR5 CR0 ; SET LR6 LR9 ;;
-{% if aligned %}
-base_split:
-    BLT.S LR6 LR13 base_ready ;;
-    DEC LR6 128 ; INC LR5 1 ; B base_split ;;
-base_ready:
-{% endif %}
-    SET LR8 CR0 ;;
-item:
-    SET LR1 LR5 ; SET LR2 LR6 ; SET LR7 CR0 ;;
-element:
-    BNE LR4 LR11 in1_ready ;;
-    LD.MULT R1 LR3 {{ cr.in1 }} ;;
-in1_ready:
-{% if aligned %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; ADD LR1 LR1 {{ cr.step_rows }} ; INC LR4 1 ;;
-{% if (in0_d0 * in0_d1) % 128 %}
-    ADD LR2 LR2 {{ cr.step_lane }} ;;
-    BLT.S LR2 LR13 input_ready ;;
-    DEC LR2 128 ; INC LR1 1 ;;
-input_ready:
-{% endif %}
-{% else %}
-    SET LR1 CR0 ; SET LR15 LR2 ;;
-plane_split:
-    BLT.S LR15 {{ cr.step_lane }} row_split ;;
-    SUB LR15 LR15 {{ cr.step_lane }} ; ADD LR1 LR1 LR12 ; B plane_split ;;
-row_split:
-    BLT.S LR15 LR13 address_ready ;;
-    DEC LR15 128 ; INC LR1 1 ; B row_split ;;
-address_ready:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR15 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.step_rows }} ; INC LR4 1 ;;
-{% endif %}
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.one }}.L ; INC LR7 1 ; BLT.S LR4 LR14 not_full ;;
-    {{ store('CR15.L') }}
-not_full:
-    BLT.S LR7 {{ cr.width }} element ;;
-    INC LR8 1 ;;
-    BGE.S LR8 {{ cr.items }} batch_end ;;
-    ADD LR6 LR6 {{ cr.batches }} ;;
-{% if aligned %}
-item_split:
-    BLT.S LR6 LR13 item ;;
-    DEC LR6 128 ; INC LR5 1 ; B item_split ;;
-{% else %}
-    B item ;;
-{% endif %}
-batch_end:
-{% if (out0_d1 * out0_d2) % 128 %}
-    {{ store(cr.tail ~ '.L') }}
-{% endif %}
-    INC LR9 1 ;;
-    BLT.S LR9 {{ cr.batches }} batch ;;
+    SET LR4 CR0 ; SET LR10 CR0 ;;
+group:
+    SET LR5 LR7 ;;
+pixel:
+{% for chunk in range((in0_d1 + 127) // 128) %}
+{% set count = [128, in0_d1 - 128 * chunk] | min %}
+    {{ gather(chunk, count, cr.full if count == 128 else cr.tail) }}
+{% endfor %}
+    BLT.S LR5 LR6 pixel ;;
+    INC LR4 1 ; BEQ LR0 CR0 group ;;
+next_batch:
+    INC LR7 1 ; BLT.S LR7 LR9 batch ;;
     HALT ;;
