@@ -49,21 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    k, n = params["s0_k"], params["s0_n"]
-    w = module.weight.reshape(n, k)
-    b = module.bias.reshape(n, 1) if params["s0_bias"] else w.new_zeros(n, 1)
-    panels = torch.cat((b, w), dim=1).reshape(-1, 128, k + 1)
-    return {"w": panels.transpose(1, 2).reshape(-1, 128).contiguous(),
-            "c": module.op2_const0.reshape(-1, 128).contiguous()}
+    """Pack bias and weights in output-channel tiles."""
+    k, n = int(params["k"]), int(params["n"])
+    raw = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)).detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if hasattr(module, 'op1_lambda1'):
+        scale = module.op1_lambda1.detach().reshape(n)
+        weight = weight * scale[:, None]
+        bias = bias * scale
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    def split(x):
+        if not hasattr(module, 'op1_lambda1'):
+            return (x, torch.zeros_like(x), torch.zeros_like(x))
+        parts = []
+        for _ in range(2):
+            a = x.abs()
+            scale = torch.floor(torch.log2(a.amax(dim=-1, keepdim=True).clamp_min(2.0**-126)))
+            exponent = torch.floor(torch.log2(a.clamp_min(2.0**-126)))
+            step = torch.pow(2.0, torch.maximum(exponent, scale - 2) - 5)
+            rounded = torch.floor(a / step + 0.5) * step
+            hi = x.sign() * torch.minimum(rounded, torch.pow(2.0, scale) * (2.0 - 2.0**-5))
+            parts.append(hi)
+            x = x - hi
+        return (*parts, x)
+    parts = torch.stack(split(weight), dim=2).reshape(n, -1, 128)
+    b = torch.stack(split(bias[:, None].expand(-1, 128)), dim=1)
+    return {"w": torch.cat((b, parts), dim=1).reshape(-1, 128).contiguous()}
