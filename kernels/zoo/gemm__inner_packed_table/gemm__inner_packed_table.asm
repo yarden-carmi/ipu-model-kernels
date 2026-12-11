@@ -4,10 +4,10 @@
 {% endfor %}
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
     SET LR13 CR0 ; SET LR5 CR0 ;; INC LR5 128 ;;
-{% set average = act_out0 in ['hardsigmoid', 'hardswish'] %}
+{% set average = act_out0 in ['hardsigmoid', 'hardswish', 'silu'] %}
 {% if average %}
     SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
-    DEC LR1 9 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+    DEC LR1 {{ 7 if act_out0 == 'silu' else 9 }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
 {% endif %}
 batch:
 {% if in0_d2 * in0_d3 >= 32768 %}
@@ -57,6 +57,10 @@ last_tap:
     {{ dot(false) }}
     SET LR14 LR6 ;;
 activate:
+{% if act_out0 == 'silu' %}
+    LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% endif %}
 {% if act_out0 == 'hardsigmoid' %}
 {% if average %}
     SET LR1 CR0 ;; INC LR1 15 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
@@ -80,10 +84,14 @@ activate:
     LD.MULT R0 LR1 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.neg }} ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
     INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
-    DEC LR1 8 ;;
+{% if act_out0 == 'silu' %}
+    INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
+    INC LR6 1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR6 ;;
+{% endif %}
+    DEC LR1 {{ 6 if act_out0 == 'silu' else 8 }} ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR6 CR0 ;;
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
-{% for i in range(2) %}
+{% for i in range(4 if act_out0 == 'silu' else 2) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} {% if not loop.last %}; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 {% endif %} ;;
 {% endfor %}
 {% set activation = 'identity' %}
