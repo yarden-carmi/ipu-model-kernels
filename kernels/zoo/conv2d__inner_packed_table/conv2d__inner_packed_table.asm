@@ -168,27 +168,27 @@ phase_{{tag}}:
 
 {% macro pixel_row(tag, n) %}
     {% if stream %}
-    {# Horizontal edge masks make both neighbouring chunks unnecessary. #}
-    SET LR11 LR13 ; DEC LR10 1 ; INC LR6 1 ;;
-    INC LR11 1 ; DEC LR14 1 ;;
-    {% for y in range(kh) %}
-    {% if y == 0 %}BLT.S LR10 LR3 stream_skip_{{tag}}_{{y}} ;;
-    {% elif y == 2 %}BGE.S LR10 LR9 stream_skip_{{tag}}_{{y}} ;;{% endif %}
+    {# Fixed shift and mask registers let each tap preload the next
+       coefficient, including across input rows. #}
+    BLT.S LR10 LR3 stream_top_{{tag}} ;;
+    {% for y in range(3) %}
+    {% if y == 1 %}stream_middle_{{tag}}:{% endif %}
+    {% if y == 2 %}BGE.S LR10 LR9 stream_end_{{tag}} ;;{% endif %}
     LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
-    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
     {% for x in range(kw) %}
     {% for d in range(vd) %}
-    {% set last = x == kw - 1 and d == vd - 1 %}
-    MULT.RC.VV LR12 R0 0 {{['LR6','LR0','LR14'][x]}} {{ds}} {{q}} ; ACC.ADD
-    {% if not last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
-    {% if d == 0 and x > 0 %}; INC LR12 1{% endif %}
+    {% set last = y == 2 and x == kw - 1 and d == vd - 1 %}
+    MULT.RC.VV {{['LR12','LR7','LR11'][x]}} R0 0 {{['LR6','LR0','LR14'][x]}} {{ds}} {{q}} ; ACC.ADD
+    {% if x == 0 and d == 0 %}; INC LR10 1{% endif %}
+    {% if not last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% else %}; B stream_end_{{tag}}{% endif %}
     ;;
     {% endfor %}
     {% endfor %}
-    {% if y != 1 %}DEC LR12 2 ;;{% endif %}
-stream_skip_{{tag}}_{{y}}:
-    INC LR11 6 {% if y < 2 %}; INC LR10 1{% endif %}{% if y == 1 %}; DEC LR12 2{% elif y == 2 %}; INC LR8 1{% endif %} ;;
     {% endfor %}
+stream_top_{{tag}}:
+    INC LR13 {{tap_rows}} ; INC LR10 1 ; LD.MULT R0 LR13 {{cr.weights}} ; B stream_middle_{{tag}} ;;
+stream_end_{{tag}}:
+    INC LR8 1 ; INC LR5 1 ;;
     {% elif direct %}
     {# Unroll vertical taps and load only the chunks the shifts can reach. #}
     SET LR11 LR2 ; SET LR9 LR5 ; SET LR6 CR0 ;;
@@ -371,17 +371,17 @@ pair_taps:
 {% endmacro %}
 
 {% macro packed(tag,n,count,half,partial=false) %}
-    SET LR13 LR2 ; SET LR6 CR0 {% if stream %}; SET LR10 LR8{% endif %} ;;
-    LD.MULT R0 LR13 {{cr.weights}} {% if stream %}; SET LR14 CR0{% endif %} ;;
+    SET LR13 LR2 ; {% if stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ;;
+    LD.MULT R0 LR13 {{cr.weights}} ;;
     {% for d in range(3) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
     {% if dense_pair %}
     {{dense_pair_rows()}}
     {% else %}
 slot_{{tag}}:
     {{pixel_row(tag,n)}}
-    {% if ow <= 128 %}INC LR5 {{stride}} ;;{% endif %}
+    {% if ow <= 128 and not stream %}INC LR5 {{stride}} ;;{% endif %}
     {% if partial %}BGE.S LR5 {{cr.limits}}.L finish_{{tag}} ;;{% endif %}
     {% if count > 1 %}
     SET LR15 CR0 ;; INC LR15 {{n * count}} ;;
@@ -413,7 +413,12 @@ stored_{{tag}}:
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
-    {% if stream %}SET LR8 LR3 ; SET LR12 CR0 ; ADD LR9 LR3 {{cr.plane}} ;; INC LR12 127 ; INC LR7 128 ;;{% endif %}
+    {% if stream %}
+    SET LR8 LR3 ; SET LR12 CR0 ; ADD LR9 LR3 {{cr.plane}} ;;
+    SET LR11 CR0 ; SET LR6 CR1 ; SET LR14 CR0 ;;
+    INC LR12 127 ; INC LR7 128 ; INC LR11 129 ;;
+    DEC LR8 1 ; DEC LR14 1 ;;
+    {% endif %}
 row:
     {% if fast %}
      SET LR7 CR0 ;; INC LR7 {{sweep_samples - 1}} ;;
@@ -437,7 +442,9 @@ chunk:
     {{packed('all',ow,pack,cr.full_ds ~ '.H',out0_d2 % pack != 0)}}
     {% endif %}
     BLT.S LR5 {{cr.limits}}.L row ;;
-    SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;
+    {% if stream %}INC LR2 {{3 + kh * tap_rows}} ;;
+    BGE.S LR2 {{cr.weight_end}} done ;;
+    {% else %}SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;{% endif %}
     {# The output channel counter is separate from the bias/clamp index. #}
     INC LR4 1 ;;
     BLT.S LR4 {{cr.limits}}.H group ;;
