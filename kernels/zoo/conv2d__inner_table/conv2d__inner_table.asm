@@ -18,7 +18,7 @@
 {% set digits = 6 %}
 {% set direct = vector and cin == groups == cout and pitch <= 2 %}
 {% set stream = false %}
-{% set vd = digits %}
+{% set vd = 5 if direct and ow * stride <= 32 else digits %}
 {% set tap_rows = 3 if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
