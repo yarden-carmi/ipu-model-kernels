@@ -1,117 +1,100 @@
 [kernel]
-op = "binary_add"
-formats = ["e1", "e2", "e3"]
+op = "binary_add_row"
+formats = ["e3"]
+
 [params.broadcast]
 type = "str"
-choices = ["scalar", "none"]
-default = "scalar"
+choices = ["row"]
+default = "row"
 [params.const]
 type = "int"
-min = 0
+min = 1
 max = 1
 default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
+[params.inner]
+type = "int"
+min = 1
+max = 2147483647
+default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 16384
+max = 2147483647
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 64
+max = 65536
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 16
+max = 65536
+default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 16384
-default = 16
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 64
+max = 65536
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 16
+max = 65536
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 16384
-default = 16
+max = 65536
+default = 64
+
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)"
-penultimate = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128) - 2"
-full = "halves(ds(128), ds(((out0_d2 % 4) * out0_d3) % 128))"
-normal_tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
-odd_tail = "ds((out0_d1 - 1) % 128 + 1)"
-zero = "ds(0)"
-normal_count = "ceil(2 * out0_d1 / 128) - 1"
-odd_count = "ceil(out0_d1 / 128) - 1"
-zero_count = "ceil(2 * out0_d1 / 128) - ceil(out0_d1 / 128)"
-group_count = "out0_d0 * out0_d2 * ceil(out0_d3 / 2)"
-width_groups = "ceil(out0_d3 / 2)"
-one = "halves(ds(1), ds((4 * out0_d3) % 128))"
-three = "constant(32, 128, 1, 1)"
-blocks = "ceil(in0_d1 / 128)"
-last_lane = "127"
-channel_limit = "out0_d1"
-batch_last = "out0_d0 - 1"
-batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-group_last = "out0_d2 // 4 - 1"
-chunk_last = "(4 * out0_d3) // 128 - 1"
-tail_last = "(4 * out0_d3) % 128 - 2"
-pixel_last = "126"
-tail_ds = "ds((4 * out0_d3) % 128)"
+chunks = "ceil(in0_d2 / 128)"
+chunk_end = "chunks - 1"
+rows = "in0_d0 * in0_d1 * in0_d3 * chunks"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.operand]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128)", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-[scratch.unit]
-shape = [1, 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+
 [abi]
 in0 = "CR2"
+operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
+qf_operand = "CR6"
 qf_out0 = "CR7"
-full = "CR15"
-one = "CR8"
-blocks = "CR9"
-last_lane = "CR10"
-channel_limit = "CR11"
-batch_last = "CR12"
-batch_step = "CR13"
-group_last = "LR12"
-pixel_last = "LR15"
-three = "CR3"
-lut_exp2 = "CR6"
-unit = "CR14"
+rows = "CR8"
+last_row = "CR9"
+penultimate_row = "CR11"
+chunks = "CR12"
+chunk_end = "CR13"
+tail = "CR10"
+
 [cases.default]
