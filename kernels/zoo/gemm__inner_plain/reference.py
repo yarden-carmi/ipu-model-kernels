@@ -49,19 +49,37 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 288], [73728, 288, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 1536], [2786304, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [4, 256, 144], [1, 4, 1024], 0), _v(op0, [4, 256, 144], [36864, 144, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 256, 144])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each channel's broadcast bias followed by its K rows."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
+    """Pack bias and weights in output-channel tiles."""
+    k, n = int(params["k"]), int(params["n"])
+    raw = getattr(module, 'op0_weight', getattr(module, 'weight', None)).detach()
+    weight = raw.T.contiguous() if k != n and tuple(raw.shape) == (k, n) else raw.reshape(n, k)
+    bias = getattr(module, 'op0_bias', getattr(module, 'bias', None)).detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if hasattr(module, 'op1_lambda1'):
+        scale = module.op1_lambda1.detach().reshape(n)
+        weight = weight * scale[:, None]
+        bias = bias * scale
+    weight = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    parts = []
+    for _ in range(3):
+        maximum = weight.abs().amax(dim=-1, keepdim=True).clamp(min=1e-30)
+        step = torch.pow(2.0, torch.floor(torch.log2(maximum)) - 5)
+        hi = torch.round(weight / step) * step
+        parts.append(hi)
+        weight = weight - hi
+    weight = torch.stack(parts, dim=2).reshape(n, -1, 128)
+    b = weight.new_zeros((n, 3, 128))
+    for i in range(3):
+        bs = torch.pow(2.0, torch.floor(torch.log2(bias.abs().clamp(min=1e-30))) - 5)
+        bh = torch.round(bias / bs) * bs
+        b[:, i, 0] = bh
+        bias = bias - bh
+    return {"w": torch.cat((b, weight), dim=1).reshape(-1, 128).contiguous()}
