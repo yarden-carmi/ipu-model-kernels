@@ -1,75 +1,29 @@
-{% set full = cr.ds_pair ~ '.H' %}
-{% set tail = cr.ds_pair ~ '.L' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% macro product(coefficient, acc) %}
-    MULT.VE LR14 {{ coefficient }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
-{% endmacro %}
-{% macro scatter(advance=false, prefetch=false, loop=false) %}
-    MULT.RC.VE LR14 LR11 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD12 7
-    {% if advance %}; ADDBI LRD12 1{% endif %}
-    {% if prefetch %}; ADD LR4 LR4 {{ cr.ic }} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %}
-    {% if loop %}; INC LR10 1 ; BLT.S LR10 LR0 gather_next{% endif %} ;;
-{% endmacro %}
-    SET LR14 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
-    SET LR3 CR0 ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
-    SET LR0 CR0 ;;
-    {{ product('CR0', 'ADD.FIRST') }}
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
-    BEQ LR4 CR0 scalar_ready ;;
-    LD.MULT R0 LR14 {{ cr.scalar }} ;;
-    {{ product(cr.fp_hi, 'ADD.FIRST') }}
-    {{ product(cr.fp_lo, 'SUB') }}
-    {{ product(cr.nx_scale, 'ADD') }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
-scalar_ready:
-    LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
+{# Gather two adjacent pixels from every channel into the packed output. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
+    SET LR15 CR0 ; DEC LR1 1 ;;
 batch:
-    SET LR2 CR0 ; SET LR10 LR1 ; SET LR11 CR0 ;;
-column:
-    SET LR5 CR0 ; SET LR7 LR10 ;;
+    SET LR13 LR15 ; SET LR12 CR0 ;;
+height:
+    SET LR10 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR14 CR0 ;;
+width:
+    SET LR3 LR13 ; SET LR9 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ;;
 channel:
-    SET LR4 LR7 ; SET LR6 CR0 ;;
-tile:
-    SET LR12 CR0 ; SET LR13 CR0 ; INC LR6 1 ;;
-    MULT.VE LR14 CR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    SET LR0 CR0 ;;
-    INC LR0 128 ; BNE LR6 {{ cr.oc }} gather ;;
-    SET LR0 LR15 ;;
-gather:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR10 CR1 ; BEQ LR0 CR1 singleton ;;
-    {{ scatter(prefetch=true) }}
-    INC LR10 2 ; BLT.S LR0 LR10 finish_gather ;;
-gather_next:
-    {{ scatter(advance=true, prefetch=true, loop=true) }}
-finish_gather:
-    {{ scatter(advance=true) }}
-    B gathered ;;
-singleton:
-    {{ scatter() }}
-gathered:
-    ADD LR4 LR4 {{ cr.ic }} ; BEQ LR6 {{ cr.oc }} tail_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B tile ;;
-tail_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-    BEQ LR3 LR9 done ;;
-    ADD LR7 LR7 LR8 ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.channels }} channel ;;
-    INC LR2 1 ; INC.MODP2 LR11 CR1 7 ; ADD LR10 LR1 CR0 ;;
-    BEQ LR2 {{ cr.width }} batch_end ;;
-    BNE LR11 CR0 column_base ;;
-    INC LR1 1 ;;
-column_base:
-    SET LR10 LR1 ; B column ;;
-batch_end:
-    SUB LR1 LR7 {{ cr.ic }} ;;
-    INC LR1 1 ;;
-    B batch ;;
-done:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR9 1 ;;
+    MULT.RC.VE LR0 {% if in0_d3 == 128 %}{{ cr.fp_base }}{% elif in0_d3 == 32 or in0_d3 == 1500 %}CR1{% elif in0_d3 == 160 %}{{ cr.nx_six }}{% else %}{{ cr.nx_other }}{% endif %} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
+    ADDBI LRD4 1 ; ADDBI LRD6 {{ in0_d1 }} ;;
+    MULT.RC.VE LR0 {% if in0_d3 == 128 %}{{ cr.fp_base }}{% elif in0_d3 == 32 or in0_d3 == 1500 %}CR1{% elif in0_d3 == 160 %}{{ cr.nx_six }}{% else %}{{ cr.nx_other }}{% endif %} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
+    ADDBI LRD4 -1 ; ADDBI LRD6 {{ 1 - in0_d1 }} ; ADD LR3 LR3 LR8 ; BLT.S LR9 {{ cr.full_lanes }}.L channel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; ADDBI LRD4 2 ; INC LR10 1 ;;
+    {% if in0_d3 > 128 %}
+    INC.MODP2 LR14 CR1 6 ;;
+    BNE LR14 CR0 width_continue ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; INC LR13 1 ;;
+width_continue:
+    {% endif %}
+    BLT.S LR10 {{ cr.last }}.L width ;;
+    {% if in0_d3 % 128 or in0_d3 <= 128 %} INC LR13 1 ;; {% endif %}
+    INC LR12 1 ; BLT.S LR12 {{ cr.full_lanes }}.H height ;;
+    ADD LR15 LR15 LR11 ; INC LR2 1 ; BLT.S LR2 {{ cr.last }}.H batch ;;
     HALT ;;
