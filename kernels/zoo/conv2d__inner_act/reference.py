@@ -241,5 +241,24 @@ def fold(module, **params):
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 5)
     high = (raw / step).round().clamp(-31, 31) * step
-    digits = torch.stack((high, raw - high), dim=2).reshape(-1, 128)
+    digits = torch.stack((high, raw - high), dim=2)
+    if (params['cin'] == params['groups'] == cout and kh == kw == 3
+            and stride == 2 and padding == 1 and params['in0_d3'] <= 128
+            and params['in0_d3'] % 16 == 0
+            and 2 * params['out0_d3'] == params['in0_d3']
+            and 2 * params['out0_d2'] == params['in0_d2']
+            and params['out0_d2'] % 2 == 0):
+        width = params['in0_d3']
+        vector = weight.new_zeros((cout, digits.shape[1], 2, 128))
+        vector[:, 0, :, :width:2] = digits[:, 0, :, :1]
+        for y in range(3):
+            for x in range(3):
+                v = weight[:, 0, y, x]
+                _, exp = torch.frexp(v.abs())
+                step = torch.exp2(exp - 5)
+                high = (v / step).round().clamp(-31, 31) * step
+                vector[:, 1 + 3*y + x, 0, 2 if x == 0 else 0:width:2] = high[:, None]
+                vector[:, 1 + 3*y + x, 1, 2 if x == 0 else 0:width:2] = (v - high)[:, None]
+        digits = vector
+    digits = digits.reshape(-1, 128)
     return {"weights": torch.cat((weight.new_zeros((1, 128)), digits))}
