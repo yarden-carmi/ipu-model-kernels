@@ -4,11 +4,11 @@
 batch:
     SET LR4 CR0 ; SET LR5 CR0 ;;
 channel:
-    SET LR6 CR0 ; SET LR7 LR2 ;;
+    SET LR6 CR0 ; SET LR7 LR2 ; SET LR13 CR0 ;;
 height:
     SET LR8 CR0 ; SET LR9 LR5 ;;
 phase_y:
-    SET LR10 CR0 ; SET LR11 LR7 ; SET LR13 CR0 ;;
+    SET LR10 CR0 ; SET LR11 LR7 ;;
 width:
     SET LR12 CR0 ;;
 phase_x:
@@ -17,9 +17,9 @@ normalize:
     BLT.S LR14 LR3 load ;;
     DEC LR14 128 ; INC LR15 1 ; B normalize ;;
 load:
-    LD.MULT R0 LR15 CR2 ;;
-    MULT.EE LR14 CR1 0 LR0 CR15.L CR4.L ; AGG.SUM.FIRST LR13 CR15.L ;;
-    INC LR13 1 ; INC LR12 1 ;;
+    LD.MULT R0 LR15 CR2 ; SET LR3 CR0 ;;
+    MULT.EE LR14 CR1 0 LR3 CR15.L CR4.L ; AGG.SUM.FIRST LR13 CR15.L ;;
+    INC LR13 1 ; INC LR12 1 ; INC LR3 128 ;;
     BLT.S LR13 LR3 next_phase ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.H CR5.L CR3 LR1 ;;
     INC LR1 1 ; SET LR13 CR0 ;;
@@ -27,9 +27,13 @@ next_phase:
     BLT.S LR12 CR11 phase_x ;;
     INC LR10 1 ; ADD LR11 LR11 CR6 ;;
     BLT.S LR10 CR9 width ;;
+    BEQ LR0 CR0 first_row ;;
+    SET LR0 CR0 ;;
     BEQ LR13 CR0 row_done ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR14.L CR5.L CR3 LR1 ;;
-    INC LR1 1 ;;
+    INC LR1 1 ; SET LR13 CR0 ; B row_done ;;
+first_row:
+    INC LR0 1 ;;
 row_done:
     INC LR8 1 ; ADD LR9 LR9 CR11 ;;
     BLT.S LR8 CR10 phase_y ;;
@@ -43,6 +47,13 @@ advance_more:
     ADD LR7 LR7 CR6 ; B advance_row ;;
 advanced:
     BLT.S LR6 CR12 height ;;
+    BEQ LR0 CR0 channel_done ;;
+    BEQ LR13 CR0 odd_done ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR14.H CR5.L CR3 LR1 ;;
+    INC LR1 1 ;;
+odd_done:
+    SET LR0 CR0 ;;
+channel_done:
     INC LR4 1 ; ADD LR5 LR5 CR7 ;;
     BLT.S LR4 CR8 channel ;;
     SET LR2 LR7 ;;

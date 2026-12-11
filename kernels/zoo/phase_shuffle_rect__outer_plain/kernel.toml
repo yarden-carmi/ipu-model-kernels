@@ -71,10 +71,12 @@ default = 98
 [derived]
 chunks = "ceil(in0_d1 / 128)"
 phases = "kh * kw"
-tail = "ds(out0_d3)"
+tail = "ds(out0_d3 % 128)"
+packed_tail = "ds((2 * out0_d3) % 128)"
 one = "ds(1)"
 full = "ds(128)"
 one_full = "halves(one, full)"
+tails = "halves(packed_tail, tail)"
 rowstep = "in0_d3 * chunks"
 batchstep = "in0_d2 * rowstep"
 totalrows = "in0_d0 * in0_d2 * rowstep"
@@ -83,7 +85,7 @@ totalrows = "in0_d0 * in0_d2 * rowstep"
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -98,7 +100,7 @@ kh = "CR10"
 kw = "CR11"
 h = "CR12"
 totalrows = "CR13"
-tail = "CR14"
+tails = "CR14"
 one_full = "CR15"
 
 [cases.default]
