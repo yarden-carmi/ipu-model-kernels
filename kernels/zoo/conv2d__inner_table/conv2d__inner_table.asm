@@ -4,6 +4,7 @@
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
+{% set pipe = spatial and padding == 1 and kh == 3 and kw == 3 and cin // groups == 3 and (out0_d2 - 1) * stride + 1 < in0_d2 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
@@ -150,7 +151,7 @@ skip_{{tag}}:
 
 {# Fixed horizontal offsets let the last products preload the next vertical row. #}
 {% macro pipelined_rows(chunk, ci) %}
-    BLT.S LR7 CR0 pipe_top_{{chunk}}_{{ci}} ;;
+    INC LR11 1 ; BLT.S LR7 CR0 pipe_top_{{chunk}}_{{ci}} ;;
     {% for y in range(3) %}
     {% if y == 0 %}
     LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ;;
@@ -166,7 +167,7 @@ pipe_y{{y}}_{{chunk}}_{{ci}}:
     {%- if y < 2 and x == 2 %}
     {%- if chunk or d %} ; INC LR10 {{1 if chunk else 2}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} {{'LR14' if chunk and d else 'LR0'}}{% endif %}
     {%- endif %}
-    {%- if y == 2 and x == 2 and d %} ; B pipe_done_{{chunk}}_{{ci}}{% endif %} ;;
+    {%- if y == 2 and x == 2 and d %}{% if ci < 2 %} ; ADD LR8 LR8 {{cr.plane}}{% endif %} ; B pipe_done_{{chunk}}_{{ci}}{% endif %} ;;
     {% endfor %}
     {% endfor %}
     {% endfor %}
@@ -177,29 +178,41 @@ pipe_done_{{chunk}}_{{ci}}:
 {% endmacro %}
 
 {% macro spatial_half(chunk) %}
-    {% set pipe = padding == 1 and kh == 3 and kw == 3 and cin // groups == 3 and (out0_d2 - 1) * stride + 1 < in0_d2 %}
     {# Keep the two adjacent XMEM rows at cyclic offsets 0 and 128. #}
-    SET LR14 CR0 ;; INC LR14 128 ;;
-    SET LR8 LR3 ; SET LR11 LR2 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
-    {% for d in range(3) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
-    {% endfor %}
-    SET LR11 LR13 ;;
+    {% if not pipe %}SET LR14 CR0 ;; INC LR14 128 ;;{% endif %}
     {% if pipe %}
-    SET LR12 {{'LR14' if chunk else 'CR0'}} ; SET LR15 {{'LR14' if chunk else 'CR0'}} ; SET LR6 CR1 ;;
-    DEC LR12 1 ; INC LR15 1 ;;
+    SET LR7 LR5 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% else %}
+    SET LR8 LR3 ; SET LR11 LR2 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% endif %}
+    {# On the pipelined path, prepare the source address and shifts in the
+       bias words. LR8 then advances by one plane in the last tap word. #}
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {%- if pipe %}
+    {%- if d == 0 %} ; DEC LR7 1 ; SET LR12 {{'LR14' if chunk else 'CR0'}}
+    {%- elif d == 1 %} ; ADD LR8 LR7 LR7 ; SET LR15 {{'LR14' if chunk else 'CR0'}}
+    {%- else %} ; DEC LR12 1 ; INC LR15 1{% endif %}
+    {%- endif %} ;;
+    {% endfor %}
+    {% if pipe %}
+    SET LR11 LR13 ; ADD LR8 LR8 LR3 ; SET LR6 CR1 ;;
+    {% else %}
+    SET LR11 LR13 ;;
     {% endif %}
     {% for ci in range(3 if cin // groups == 3 else 1) %}
     {% if cin // groups != 3 %}
 sp_ci_{{chunk}}:
     {% endif %}
+    {% if pipe %}
+    LD.MULT R0 LR11 {{cr.weights}} ; SET LR13 CR0 ; SET LR10 LR8 ; SET LR9 LR14 ;;
+    LD.MULT R1 LR11 {{cr.weights}} ; INC LR11 1 ; DEC LR9 1 ;;
+    {{pipelined_rows(chunk, ci)}}
+    {% else %}
     LD.MULT R0 LR11 {{cr.weights}} ; SET LR13 CR0 ; SET LR7 LR5 ; SET LR9 CR1 ;;
     LD.MULT R1 LR11 {{cr.weights}} ; INC LR11 1 ; INC LR9 126 {% if padding %}; DEC LR7 {{padding}}{% endif %} ;;
     ADD LR10 LR7 LR7 ; INC LR11 1 ;;
     ADD LR10 LR10 LR8 ;;
-    {% if pipe %}
-    {{pipelined_rows(chunk, ci)}}
-    {% else %}
     {% for ky_unroll in range(kh) %}
     {% set lower = padding and ky_unroll < padding %}
     {% set upper = padding and (out0_d2 - 1) * stride - padding + ky_unroll >= in0_d2 %}
@@ -226,7 +239,7 @@ sp_next_{{chunk}}_{{ci}}_{{ky_unroll}}:
     {% endfor %}
     {% endif %}
     {% if cin // groups == 3 %}
-    {% if not loop.last %}ADD LR8 LR8 {{cr.plane}} ;;{% endif %}
+    {% if not pipe and not loop.last %}ADD LR8 LR8 {{cr.plane}} ;;{% endif %}
     {% elif cin > groups %}
     ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR8 LR15 sp_ci_{{chunk}} ;;
@@ -281,6 +294,9 @@ stored_{{tag}}:
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
+    {% if pipe %}
+    SET LR14 CR0 ;; INC LR14 128 ;;
+    {% endif %}
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
 row:
