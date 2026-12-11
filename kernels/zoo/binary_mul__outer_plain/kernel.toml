@@ -8,7 +8,7 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 1
+min = 0
 max = 1
 default = 1
 [params.inner]
@@ -40,11 +40,6 @@ type = "int"
 min = 1
 max = 2147483647
 default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -60,32 +55,27 @@ type = "int"
 min = 1
 max = 2147483647
 default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
-[inputs.lut_exp2]
-shape = [5, 128]
+[inputs.scalar]
+shape = [128]
 
 [derived]
 next_in = "base(in0) + 1"
-oc = "ceil(out0_d2 / 128)"
-htail = "(out0_d2 - 1) % 128 + 1"
-groups = "in0_d0 * in0_d3 * in0_d1"
+oc = "ceil(out0_d1 / 128)"
+htail = "(out0_d1 - 1) % 128 + 1"
+groups = "in0_d0 * in0_d2"
 chunks = "oc"
 rows = "groups * chunks"
 penultimate = "rows - 2"
 stream_end = "penultimate - chunks"
 # The ABI omits the scalar literal; retain the scaled narrow-plane variant.
-scaled = "1 - min(1, max(in0_d3 - 49, 49 - in0_d3))"
+scaled = "0"
 ds_pair = "ds(htail) + ds(128) * 65536"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 fp_base = "0x43010080"
@@ -102,7 +92,7 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 nx_scale = "CR7"
 ds_pair = "CR12"
-lut_exp2 = "CR13"
+scalar = "CR13"
 fp_base = "CR14"
 fp_top = "CR15"
 chunks = "LR9"
