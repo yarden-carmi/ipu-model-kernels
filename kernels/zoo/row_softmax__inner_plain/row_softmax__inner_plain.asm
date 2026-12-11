@@ -469,6 +469,8 @@ single_done:
 {% endfor %}
 {% endmacro %}
 transpose_output:
+    B transpose_outer_setup ;;
+{% if false %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
     SET LR13 CR0 ;;
 {{ integer('LR2', 12 + rows) }}
@@ -526,4 +528,35 @@ transpose_copy:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ wide }} ; ACC.SUB ;;
     MULT.VE LR15 CR1 0 LR0 {{ full }} {{ wide }} ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S LR3 LR2 transpose_copy ;;
+    HALT ;;
+{% endif %}
+transpose_outer_setup:
+    SET LR1 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+{{ integer('LR2', 12 + rows) }}
+    DEC LR2 1 ;;
+transpose_outer_plane:
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+{{ integer('LR10', out0_d2) }}
+transpose_outer_column:
+    SET LR8 LR1 ; SET LR9 CR0 ; SET LR6 CR0 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; SET LR7 CR0 ;;
+transpose_outer_gather:
+    LD.MULT.CYCLIC LR8 {{ cr.out0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD4 LRD6 7 ; INC LR8 {{ (out0_d3 + 127) // 128 }} ; INC LR9 1 ;;
+    ADDBI LRD6 1 ;;
+    BLT.S LR9 LR10 transpose_outer_gather ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.tmp }} LR2 ; INC LR2 1 ; INC LR3 1 ;;
+    ADDBI LRD4 1 ;;
+{{ integer('LR15', out0_d3) }}
+    BLT.S LR3 LR15 transpose_outer_column ;;
+{{ integer('LR15', out0_d2 * ((out0_d3 + 127) // 128)) }}
+    ADD LR1 LR1 LR15 ; INC LR12 1 ;;
+{{ integer('LR15', out0_d0 * out0_d1) }}
+    BLT.S LR12 LR15 transpose_outer_plane ;;
+{{ integer('LR3', 12 + rows) }}
+    DEC LR3 1 ; SET LR4 CR0 ;;
+    DEC LR4 1 ;;
+transpose_outer_copy:
+    LD.MULT.CYCLIC LR3 {{ cr.tmp }} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; BLT.S LR3 LR2 transpose_outer_copy ;;
     HALT ;;
