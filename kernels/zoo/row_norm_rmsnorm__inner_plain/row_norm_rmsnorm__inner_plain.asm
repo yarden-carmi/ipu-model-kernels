@@ -70,6 +70,11 @@ LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+DEC LR8 2 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
 INC LR5 1 ;;
 {% endfor %}
 SET LR2 LR5 ;;
@@ -80,6 +85,8 @@ SET LR11 CR0 ; INC LR10 1 ;;
 row_next:
 BLT.S LR2 {{ cr.M }} row_loop ;;
 
+HALT ;;
+{% if false %}
 {# Transpose the completed rows into the required row-axis lane layout. #}
 {% macro add_const(reg, value) %}
 {% for i in range(value // 255) %}INC {{ reg }} 255 ;;{% endfor %}
@@ -174,3 +181,4 @@ BLT.S LR9 LR13 transpose_full_group ;;
 SET LR13 CR0 ;; INC LR13 {{ out0_d0 }} ;;
 BLT.S LR15 LR13 transpose_batch ;;
 HALT ;;
+{% endif %}
