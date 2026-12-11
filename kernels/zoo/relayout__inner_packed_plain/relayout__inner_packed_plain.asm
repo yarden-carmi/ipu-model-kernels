@@ -1,10 +1,10 @@
 {# Gather two heights from each packed input group. #}
-{% macro pair(tag) %}
+{% macro pair(tag, limit) %}
 {% if in0_d3 <= 64 %}
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDB LRD4 {{ cr.tail_params }}.L ; ADDBI LRD6 1 ;;
-    ADDBI LRD4 {{ -in0_d3 }} ; ADDBI LRD6 1 ; ADD LR3 LR3 {{ cr.width_stride }} ;;
+    ADDBI LRD4 {{ -in0_d3 }} ; ADDBI LRD6 1 ; ADD LR3 LR3 {{ cr.width_stride }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    INC LR1 1 ; BLT.S LR1 {{ limit }} {{ tag }}_pairs ;;
 {% else %}
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR14 LR3 {{ cr.odd_params }}.L ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
@@ -18,17 +18,22 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDBI LRD6 1 ; ADD LR3 LR3 {{ cr.width_stride }} ;;
     SET LR4 CR0 ; SET LR5 CR0 ; ADDBI LRD6 1 ;;
     ADDB LRD4 LR13 ;;
+    INC LR1 1 ; BLT.S LR1 {{ limit }} {{ tag }}_pairs ;;
 {% endif %}
 {% endmacro %}
 {% macro gather(n, mask, tag, limit) %}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR1 CR0 ;;
 {% if n // 2 %}
+{% if in0_d3 <= 64 %}
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+{% endif %}
 {{ tag }}_pairs:
-    {{ pair(tag) }}
-    INC LR1 1 ; BLT.S LR1 {{ limit }} {{ tag }}_pairs ;;
+    {{ pair(tag, limit) }}
 {% endif %}
 {% if n % 2 %}
+{% if in0_d3 > 64 or n // 2 == 0 %}
     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+{% endif %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ;;
 {% endif %}
     ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
