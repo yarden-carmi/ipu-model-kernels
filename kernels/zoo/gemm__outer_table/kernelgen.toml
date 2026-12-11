@@ -7,8 +7,8 @@ rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 [lut.out0]
 range_mode = 2
-range_exp = 4
+range_exp = 2
