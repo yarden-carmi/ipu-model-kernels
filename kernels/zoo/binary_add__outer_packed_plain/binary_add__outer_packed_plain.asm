@@ -1,33 +1,65 @@
-    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    SET LR6 CR0 ; SET LR9 CR0 ;;
-    INC LR9 128 ;;
-batch:
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 {{ cr.odd_lane }} ;;
-    ADD LR13 LR8 {{ cr.odd_block }} ; SET LR2 LR8 ;;
-channel:
-    SET LR1 LR2 ; SET LR3 LR13 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ;;
-pair:
+{% macro row(mask) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR11 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR4 1 ;;
-    INC LR5 1 ; BEQ LR4 {{ cr.out0_d2 }} last ;;
-    MULT.EE LR12 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR4 1 ; ADD LR1 LR1 {{ cr.blocks }} ; ADD LR3 LR3 {{ cr.blocks }} ;;
-    INC LR5 1 ; BEQ LR4 {{ cr.out0_d2 }} last ;;
-    BLT.S LR5 LR9 pair ;;
-    LD.MULT R0 LR7 {{ cr.operand }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; SET LR5 CR0 ;;
-    INC LR7 1 ; B pair ;;
-last:
-    LD.MULT R0 LR7 {{ cr.operand }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR10 1 ; INC LR11 1 ; INC LR12 1 ;;
-    INC LR7 1 ;;
-    BLT.S LR11 LR9 even_ok ;;
-    SET LR11 CR0 ; INC LR2 1 ;;
-even_ok:
-    BLT.S LR12 LR9 odd_ok ;;
-    SET LR12 CR0 ; INC LR13 1 ;;
-odd_ok:
-    BLT.S LR10 LR15 channel ;;
-    ADD LR8 LR8 {{ cr.plane }} ; INC LR6 1 ;;
-    BLT.S LR6 LR14 batch ;;
+{% if broadcast == 'scalar' %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% else %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% endif %}
+    INC LR1 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; INC LR2 128 ;;
+    SET LR3 CR0 ;;
+{% if broadcast == 'scalar' %}
+    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR5 1 ; LD.LUT 1 {{ cr.lut_exp2 }} LR5 ;;
+    INC LR5 1 ; LD.LUT 2 {{ cr.lut_exp2 }} LR5 ;;
+    INC LR5 1 ; LD.LUT 3 {{ cr.lut_exp2 }} LR5 ;;
+    INC LR5 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR5 ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 CR15.L {{ cr.qf_in0 }}.L {{ cr.unit }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.unit }} ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_in0 }}.L {{ cr.unit }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.unit }} ;;
+{% endif %}
+{# Gather the channel lane from each pixel into an output row. #}
+{% macro gather(label, count, mask) %}
+    SET LR5 CR0 ; SET LR14 CR0 ;;
+    INC LR14 {{ count }} ;;
+{{ label }}_element:
+    LD.MULT R0 LR12 {{ cr.in0 }} ; INC LR4 1 ; INC LR7 1 ;;
+    MULT.EE LR6 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.pack_and_one }}.H ;;
+    INC LR5 1 ; ADD LR6 LR6 {{ cr.channels }} ; BLT.S LR7 {{ cr.pack_and_one }}.L {{ label }}_packed ;;
+    SET LR7 CR0 ; SET LR6 LR9 ; INC LR12 1 ;;
+{{ label }}_packed:
+    BLT.S LR4 {{ cr.width }} {{ label }}_same_row ;;
+    SET LR4 CR0 ; SET LR7 CR0 ; SET LR6 LR9 ;;
+{% if in0_d3 % (128 // in0_d1) %}
+    INC LR12 1 ;;
+{% endif %}
+{{ label }}_same_row:
+    BLT.S LR5 LR14 {{ label }}_element ;;
+{% if broadcast != 'scalar' %}
+    LD.MULT R1 LR3 {{ cr.operand }} ;;
+{% endif %}
+    MULT.VE LR2 CR1 0 LR0 CR15.L {% if broadcast == 'scalar' %}{{ cr.qf_in0 }}{% else %}{{ cr.qf_operand }}{% endif %}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
+{% endmacro %}
+    SET LR3 CR0 ; SET LR9 CR0 ;;
+channel:
+    SET LR11 CR0 ; SET LR13 CR0 ;;
+group:
+    SET LR12 LR11 ; SET LR6 LR9 ; SET LR7 CR0 ;;
+    SET LR4 CR0 ;;
+{% set count = (2 * out0_d3 + 127) // 128 %}
+{% for i in range(count) %}
+    {{ gather('g' ~ i, [128, 2 * out0_d3 - 128 * i] | min, cr.group_tail ~ '.L' if loop.last else 'CR15.L') }}
+{% endfor %}
+    INC LR11 {{ 2 * ((in0_d3 + (128 // in0_d1) - 1) // (128 // in0_d1)) }} ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.half_height }} group ;;
+    INC LR9 1 ;;
+    BLT.S LR9 {{ cr.channels }} channel ;;
     HALT ;;
