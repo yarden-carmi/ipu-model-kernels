@@ -1,29 +1,25 @@
-{% macro copy(mask) %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ;;
-{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR3 CR0 ;;
-{% if in0_d3 <= 128 %}
-    DEC LR1 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-{% if in0_d0 * in0_d1 * in0_d2 > 1 %}
-plane_fast:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.single_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.copy_pipeline_limit }} plane_fast ;;
-{% endif %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.single_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-{% else %}
-plane:
-    {% if in0_d3 // 128 %}
-    SET LR4 CR0 ;;
-chunk:
-    {{ copy(cr.active) }}
-    INC LR4 1 ; BLT.S LR4 {{ cr.full_single_limit }} chunk ;;
-    {% endif %}
-    {% if in0_d3 % 128 %}{{ copy(cr.single_tail) }}{% endif %}
-    INC LR3 1 ; BLT.S LR3 {{ cr.copy_plane_limit }} plane ;;
-{% endif %}
+    DEC LR2 1 ; SET LR15 CR0 ;;
+batch:
+    SET LR14 CR0 ; SET LR11 CR0 ; SET LR12 LR1 ;;
+channel:
+    SET LR3 LR12 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    SET LR8 CR0 ;;
+pixel:
+    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; ADDB LRD4 LR11 ; INC LR8 1 ; ADD LR3 LR3 {{ cr.row_step }} ;;
+    ADDBI LRD6 1 ; BEQ LR8 {{ cr.height }} final_store ;;
+    BNE LR6 {{ cr.replicated128 }} pixel ;;
+    INC LR2 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR6 CR0 ; SET LR7 CR0 ; B pixel ;;
+final_store:
+    INC LR2 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.height_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR14 1 ; INC LR11 1 ;;
+    BGE.S LR14 {{ cr.channels_limit }} next_batch ;;
+    BLT.S LR11 {{ cr.lane_count }} channel ;;
+    SET LR11 CR0 ; INC LR12 1 ; B channel ;;
+next_batch:
+    ADD LR1 LR1 {{ cr.batch_stride }} ; INC LR15 1 ;;
+    BLT.S LR15 {{ lr.batches_limit }} batch ;;
     HALT ;;
