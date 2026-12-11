@@ -188,10 +188,18 @@ def fold(module, **params):
     bin_scale = 2 if packed_dw else 0.5 if packed else stride
     clamp = -7.875 * bin_scale if params.get('act_out0') == 'silu' else -3.75
     samples = 4096 if width <= 7 else 2048
+    dense_pair = (packed and not packed_dw and width in (16, 32) and ow == width
+                  and kh == kw == 3 and stride == pad == 1
+                  and params['in0_d2'] % (128 // width) == 0)
+    if dense_pair:
+        samples = 128
+        if params.get('act_out0') == 'silu':
+            clamp = -7.875
+    dense_span = 1 / 32
     sweep_samples = 8 if fast else 12 if vector and cin == groups == cout and ow == 128 else 32
     if packed_dw and stride == 2:
         sweep_samples = 2048 if width <= 32 else 256
-    controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else
+    controls = np.broadcast_to(np.array([0, clamp, -dense_span / 2, dense_span / samples, 1 / samples] if packed and not packed_dw else
                                          [0, clamp, -bin_scale / 32 if packed_dw and stride == 2 and width <= 32 else -(sweep_samples - 1) / (32 * sweep_samples) * bin_scale,
                                           bin_scale / (16 * sweep_samples), 1 / sweep_samples])[:, None], (5, 128)).copy()
     if packed_dw and stride == 2 and width <= 32:
