@@ -1,41 +1,33 @@
-{# Recover feature rows from the densely packed RHS. Each outer plane
-   starts on a physical row boundary, but its features need not. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR6 LR5 ; SET LR12 CR0 ;;
-    INC LR12 128 ;;
+{# Transpose the key view into feature-major rows. #}
+    SET LR0 CR0 ; SET LR1 {{ cr.keyrow }}.L ; SET LR2 {{ cr.keylane }} ;;
+    SET LR3 CR0 ; SET LR11 CR0 ; SET LR6 LR5 ;;
+    SET LR12 CR0 ; SET LR13 CR0 ;; INC LR12 128 ; INC LR13 127 ;;
 pack_plane:
-    SET LR5 LR6 ; SET LR2 CR0 ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    SET LR5 LR6 ;;
 pack_feature:
-    SET LR15 LR4 ; SET LR14 CR0 ;;
-pack_span:
-    SUB LR10 LR12 LR2 ; SUB LR13 LR12 LR14 ;;
-    BLT.S LR10 LR13 pack_clip ;;
-    SET LR10 LR13 ;;
-pack_clip:
-    BLT.S LR10 LR15 pack_begin ;;
-    SET LR10 LR15 ;;
-pack_begin:
-    SUB LR15 LR15 LR10 ; DEC LR2 1 ; DEC LR14 1 ;;
-pack_lane:
-    MULT.EE LR2 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in1 }}.L ; AGG.SUM.FIRST LR14 {{ cr.bstride_ds }}.H ; INC LR2 1 ; INC LR14 1 ; DEC LR10 1 ; BLT.S CR1 LR10 pack_lane ;;
-    INC LR14 1 ; INC LR2 1 ; BEQ LR15 CR0 pack_store ;;
-    BEQ LR14 LR12 pack_full ;;
-pack_continue:
-    BLT.S LR2 LR12 pack_span ;;
-    SET LR2 CR0 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in1 }} ; B pack_span ;;
-pack_full:
-    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in1 }}.L {{ cr.keys }} LR3 ;;
-    INC LR3 1 ; SET LR14 CR0 ; B pack_continue ;;
+    SET LR10 LR1 ; SET LR15 LR4 ; SET LR14 CR0 ;; DEC LR14 1 ;;
+pack_token:
+    LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR14 1 ;;
+    MULT.EE LR2 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR14 {{ cr.bstride_ds }}.H ; ADD LR10 LR10 {{ cr.arows }} ; DEC LR15 1 ; BEQ LR15 CR1 pack_store ;;
+    BLT.S LR14 LR13 pack_token ;;
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L {{ cr.keys }} LR3 ;;
+    INC LR3 1 ; SET LR14 CR0 ;;
+    DEC LR14 1 ; B pack_token ;;
 pack_store:
-    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in1 }}.L {{ cr.keys }} LR3 ;;
-    INC LR3 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 pack_next_plane ;;
-    BLT.S LR2 LR12 pack_feature ;;
-    INC LR1 1 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{ cr.in1 }} ; B pack_feature ;;
-pack_next_plane:
-    INC LR1 1 ; DEC LR7 1 ;;
-    BNE LR7 CR0 pack_plane ;;
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L {{ cr.keys }} LR3 ;;
+    INC LR3 1 ; INC LR2 1 ; DEC LR5 1 ;;
+    BLT.S LR2 LR12 pack_feature_check ;;
+    SET LR2 CR0 ; INC LR1 1 ;;
+pack_feature_check:
+    BNE LR5 CR0 pack_feature ;;
+    {# Advance to the next input plane's key offset. #}
+    SET LR2 {{ cr.keylane }} ; ADD LR11 LR11 {{ cr.keyrow }}.H ;;
+    ADD LR1 LR11 {{ cr.keyrow }}.L ;;
+    DEC LR7 1 ;;
+    BEQ LR7 CR0 pack_done ;;
+    B pack_plane ;;
+pack_done:
+    SET LR11 CR0 ;;
 
 {% macro mac(first=false) -%}
     MULT.RC.VE LR0 LR14 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
