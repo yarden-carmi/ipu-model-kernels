@@ -1,129 +1,123 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col__binary_add_col"
 formats = ["e1", "e2"]
-
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
+choices = ["col"]
+default = "col"
+[params.s0_const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
+[params.s0_inner]
 type = "int"
-min = 0
-max = 1
-default = 0
-[params.op]
+min = 1
+max = 65535
+default = 64
+[params.s0_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s0_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.numel]
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s1_numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 4096
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 65535
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 4096
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 65535
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 65535
+default = 512
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 320
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
-
+max = 65535
+default = 320
+[derived]
+pack = "max(1, 128 // in0_d1)"
+blocks = "ceil(in0_d1 * pack / 128)"
+active = "ds(min(in0_d1 * pack, 128))"
+pixels = "in0_d0 * in0_d2 * ceil(in0_d3 / pack)"
+total_rows = "pixels * blocks"
 [inputs.in0]
-shape = ["in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)", 128]
+shape = ["total_rows", 128]
+range = [-2.0, 2.0]
+[inputs.c0]
+shape = ["blocks", 128]
+range = [-2.0, 2.0]
+[inputs.c1]
+shape = ["blocks", 128]
+range = [-2.0, 2.0]
+[inputs.c2]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d1 * out0_d2 * ceil(out0_d3 / 64) * ceil(out0_d0 * 64 / 128)", 128]
-
-[inputs.lut_exp2]
-shape = [5, 128]
-
-[derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d2 / 128)"
-plane = "in0_d2 * ic"
-batch = "in0_d1 * plane"
-total_rows = "in0_d0 * batch"
-width = "in0_d3"
-channels = "in0_d1"
-batches = "in0_d0"
-htail = "(out0_d2 - 1) % 128 + 1"
-ds_trans = "ds(htail) + ds(128) * 65536"
-groups = "in0_d0 * in0_d1 * in0_d2"
-packed_rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)"
-packed_last = "packed_rows - 1"
-chunks = "ceil(in0_d3 / 128)"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds(min(128, in0_d0 * min(64, in0_d3))) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43010080"
-fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
-e2_qf = "qf(1, 2, 8)"
-end = "rows - 1"
-
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / pack) * blocks", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-nx_scale = "CR7"
-plane = "CR8"
-total_rows = "CR9"
-width = "CR10"
-channels = "CR11"
-ds_pair = "CR12"
-lut_exp2 = "CR13"
-fp_base = "CR14"
-fp_top = "CR15"
-chunks = "LR9"
-groups = "LR11"
-packed_rows = "LR7"
-packed_last = "LR6"
-htail = "LR10"
-e2_qf = "LR8"
-
+c0 = "CR3"
+c1 = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_c1 = "CR8"
+qf_out0 = "CR9"
+blocks = "CR10"
+active = "CR11"
+pixels = "CR12"
+c2 = "CR14"
 [cases.default]
+formats = ["e1", "e2"]
