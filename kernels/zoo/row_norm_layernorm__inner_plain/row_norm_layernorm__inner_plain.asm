@@ -427,8 +427,41 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
    BLT.S LR2 {{ cr.M }} row_loop ;;
-   {% if false %}
-   {# Results are staged in logical [d0,d1,channel] order; output rows
+    {% if true %}
+    {# Walk each output channel in token order, streaming each residual plane. #}
+    {% set tiles = (out0_d1+127)//128 %}
+    {% macro gather(tag,n,ds) %}
+    {% for p in [2,1,0] %}
+    SET LR6 LR11 ; SET LR7 CR0 ;;
+    {% for i in range(p) %}ADD LR6 LR6 {{cr.M}} ;;{% endfor %}
+    DEC LR7 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    {% if n > 1 %}
+    gather_{{tag}}_{{p}}:
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ; BLT.S LR7 LR10 gather_{{tag}}_{{p}} ;;
+    {% endif %}
+    MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR7 {{cr.outtail}}.H ; INC LR7 1 ; INC LR6 {{k}}{% if loop.last %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8{% endif %} ;;
+    {% endfor %}
+    SET LR11 LR6 ; INC LR8 1 ;;
+    {% endmacro %}
+    SET LR8 CR0 ; SET LR0 CR0 ; SET LR2 CR0 ;;
+    {{number('LR4',stage)}} {{number('LR12',out0_d2)}} {{number('LR13',128)}}
+    channel_out:
+    SET LR11 LR4 ;;
+    {% if tiles > 1 %}
+    {{number('LR14',tiles-1)}} SET LR10 LR13 ;; DEC LR10 3 ;;
+    tile_out:
+    {{gather('full',128,full)}}
+    DEC LR14 1 ;; BNE LR14 CR0 tile_out ;;
+    {% endif %}
+    {{number('LR10',(out0_d1-1)%128+1)}} DEC LR10 3 ;;
+    {{gather('tail',(out0_d1-1)%128+1,cr.outtail ~ '.L')}}
+    DEC LR12 1 ;; BEQ LR12 CR0 output_done ;;
+    INC LR0 1 ;; BLT.S LR0 LR13 channel_out ;;
+    SET LR0 CR0 ; INC LR4 1 ; B channel_out ;;
+    output_done:
+    HALT ;;
+    {% elif false %}
+    {# Results are staged in logical [d0,d1,channel] order; output rows
       interchange d0 and d1 without changing the lane dimension. #}
    SET LR8 CR0 ; {{number('LR4',stage)}}
    {{number('LR12',out0_d0)}} {{number('LR14',out0_d1)}}
