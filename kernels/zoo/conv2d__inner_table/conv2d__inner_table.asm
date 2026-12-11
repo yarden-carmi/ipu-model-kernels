@@ -3,6 +3,7 @@
 {% set pack = [1, 128 // ow] | max %}
 {% set vector = stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
+{% set spatial = wide and kw <= 3 and 2 * ow <= in0_d3 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
 {% set digits = 2 if wide else 3 %}
@@ -10,6 +11,19 @@
 {% set q = cr.qf_weights ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
+    {% if wide and ow <= 128 %}
+    SET LR12 CR0 ; SET LR13 LR10 ;;
+    {% if slot %}INC LR12 {{ [slot, 255] | min }} ;;{% endif %}
+    {% if slot > 255 %}INC LR12 {{ slot - 255 }} ;;{% endif %}
+    {% if delta >= pitch %}
+    LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
+    {% elif delta >= 0 %}
+    {% if delta %}INC LR13 {{delta}} ;;{% endif %}
+    LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ;;
+    {% else %}
+    LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
+    {% endif %}
+    {% else %}
     SET LR13 LR7 ; SET LR15 CR0 ; SET LR12 CR0 ;;
     {% if slot %}INC LR12 {{ [slot, 255] | min }} ;;{% endif %}
     {% if slot > 255 %}INC LR12 {{ slot - 255 }} ;;{% endif %}
@@ -20,6 +34,7 @@
 zero_{{tag}}:
     LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
 loaded_{{tag}}:
+    {% endif %}
 {% endmacro %}
 
 {# A source row contributes one short horizontal dot per output lane.
@@ -30,18 +45,8 @@ loaded_{{tag}}:
     {% if (pitch // (2 ** bit)) % 2 %}ADD LR10 LR10 LR13 ;;{% endif %}
     {% if 2 ** (bit + 1) <= pitch %}ADD LR13 LR13 LR13 ;;{% endif %}
     {% endfor %}
-    {% if vector and pack == 1 and padding == 1 and pitch == 1 and ow == 128 %}
-    SET LR12 CR0 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
-    INC LR12 128 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR12 ;;
-    INC LR12 128 ; LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;
-    {% elif vector and pack == 1 and padding == 0 and pitch == 2 and ow == 128 %}
-    SET LR12 CR0 ; SET LR13 LR10 ;; 
-    INC LR12 128 ; LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ; INC LR13 1 ;;
-    INC LR12 128 ; LD.MULT.CYCLIC LR13 {{cr.in0}} LR12 ;;
-    {% else %}
     {% if padding or (vector and pack > 1) %}{{load_chunk(tag ~ 'prev', -1, 0)}}{% endif %}
-    {% for j in range(stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
-    {% endif %}
+    {% for j in range(pitch if wide else stride + 1) %}{{load_chunk(tag ~ j, j, 128 * (j + 1))}}{% endfor %}
     SET LR12 CR0 ;; INC LR12 {{128 - padding}} ;;
     {% if vector %}
     {# Align the source with its destination half. The coefficients mask the other half. #}
@@ -94,6 +99,7 @@ phase_{{tag}}:
 ci_{{tag}}:
     SET LR9 LR5 ;;
     {% if padding %}DEC LR9 {{padding}} ;;{% endif %}
+    {% if wide %}SET LR15 LR5 ;; INC LR15 {{kh - padding - 1}} ;;{% endif %}
 ky_{{tag}}:
     {% if padding %}BLT.S LR9 CR0 skip_{{tag}} ;;{% endif %}
     BGE.S LR9 {{cr.tail_ds}}.H skip_{{tag}} ;;
@@ -108,9 +114,13 @@ source_end_{{tag}}:
     {% else %}
 skip_{{tag}}:
     {% endif %}
+    {% if wide %}
+    INC LR11 {{tap_rows}} ; INC LR9 1 ; BLT.S LR9 LR15 ky_{{tag}} ;;
+    {% else %}
     INC LR11 {{tap_rows}} ; INC LR9 1 ; SET LR15 LR5 ;;
     INC LR15 {{kh - padding}} ;;
     BLT.S LR9 LR15 ky_{{tag}} ;;
+    {% endif %}
     {% if cin > groups %}
     ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR8 LR15 ci_{{tag}} ;;
@@ -136,6 +146,66 @@ skip_{{tag}}:
     {% for i in range(32) %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0{% endif %} ;;
     {% endfor %}
+{% endmacro %}
+
+{% macro spatial_half(chunk) %}
+    SET LR8 LR3 ; SET LR11 LR2 ; SET LR13 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% for d in range(3) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR13 1 {% if not loop.last %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    SET LR11 LR13 ;;
+sp_ci_{{chunk}}:
+    SET LR7 LR5 ; SET LR9 CR0 ;;
+    {% if padding %}DEC LR7 {{padding}} ;;{% endif %}
+sp_ky_{{chunk}}:
+    {% if padding %}BLT.S LR7 CR0 sp_skip_{{chunk}} ;;{% endif %}
+    BGE.S LR7 {{cr.tail_ds}}.H sp_skip_{{chunk}} ;;
+    ADD LR10 LR8 LR7 ;;
+    ADD LR10 LR10 LR7 ;;
+    {% if chunk %}INC LR10 1 ;;{% endif %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; SET LR12 CR0 ;;
+    {% if not chunk and kw > 1 + padding %}
+    INC LR10 1 ; SET LR12 CR1 ;;
+    INC LR12 127 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR12 ;;
+    SET LR12 CR0 ;;
+    {% elif chunk and padding %}
+    DEC LR10 1 ; SET LR12 CR1 ;;
+    INC LR12 255 ;;
+    INC LR12 128 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR12 ;;
+    SET LR12 CR0 ;;
+    {% endif %}
+    SET LR6 CR0 ;;
+    {% if padding %}DEC LR12 {{padding}} ; INC LR6 {{padding}} ;;{% endif %}
+    LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for x in range(kw) %}
+    {% for d in range(2) %}
+    MULT.RC.VV LR12 R0 0 {{'LR6' if not chunk and x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 {% if x + 1 < kw or d == 0 %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %} {% if x and d == 0 %}; INC LR12 1 {% if not chunk and x <= padding %}; DEC LR6 1 {% endif %}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    B sp_next_{{chunk}} ;;
+sp_skip_{{chunk}}:
+    INC LR11 {{2 * kw}} ;;
+sp_next_{{chunk}}:
+    INC LR7 1 ; INC LR9 1 ; SET LR15 CR0 ;;
+    INC LR15 {{kh}} ;;
+    BLT.S LR9 LR15 sp_ky_{{chunk}} ;;
+    {% if cin > groups %}
+    ADD LR8 LR8 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
+    BLT.S LR8 LR15 sp_ci_{{chunk}} ;;
+    {% endif %}
+    {# Split the preactivation before crossing the NX8 scratch boundary. #}
+    {% set active = cr.widths ~ '.H' if chunk else ds %}
+    SET LR10 CR0 ;;
+    INC LR10 {{32 + 2 * chunk}} ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ; INC LR10 1 ; ACTIVATE.QUANTIZE identity {{active}} {{q}} {{cr.samples}} LR10 ;;
+{% endmacro %}
+
+{% macro spatial_join(first) %}
+    SET LR10 CR0 ;;
+    INC LR10 {{first}} ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR0 ; INC LR10 2 ; LD.MULT R0 LR10 {{cr.samples}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.STRIDE 16 on off LR12 ;;
 {% endmacro %}
 
 {% macro packed(tag,n,count,half,partial=false) %}
@@ -175,7 +245,20 @@ stored_{{tag}}:
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
 row:
-    {% if ow > 128 %}
+    {% if spatial %}
+    {{spatial_half(0)}}
+    {{spatial_half(1)}}
+    SET LR12 CR1 ;;
+    INC LR12 1 ;;
+    {{spatial_join(33)}}
+    INC LR10 1 ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{q}} {{cr.samples}} LR10 ;;
+    {{spatial_join(32)}}
+    INC LR10 2 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
+    {{activate()}}
+    {{store(cr.full_ds ~ '.H')}}
+    INC LR5 2 ;;
+    {% elif ow > 128 %}
     SET LR7 CR0 ;;
 chunk:
     {{packed('full',128,1,cr.full_ds ~ '.H')}}
