@@ -1,142 +1,95 @@
 [kernel]
-op = "gemm__binary_add_none__row_norm_layernorm"
-formats = ["e2", "e3"]
+op = "gemm"
+formats = ["e1", "e2"]
 
-[params.s0_bias]
+[params.bias]
 type = "bool"
 default = true
-[params.s0_k]
+[params.k]
 type = "int"
 min = 1
-max = 65536
-default = 768
-[params.s0_m]
+max = 4096
+default = 64
+[params.m]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 256
-[params.s0_n]
+[params.n]
 type = "int"
 min = 1
-max = 65536
-default = 768
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 65536
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 16777216
-default = 196608
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s2_channels]
-type = "int"
-min = 1
-max = 65536
-default = 768
-[params.s2_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 1e-12
-[params.s2_kind]
-type = "str"
-choices = ["layernorm"]
-default = "layernorm"
-[params.s2_rows]
-type = "int"
-min = 1
-max = 65536
-default = 256
+max = 4096
+default = 64
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 12
+max = 4096
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 64
-[params.in1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 256
-[params.in1_d2]
-type = "int"
-min = 1
-max = 65536
-default = 768
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 768
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+default = 16
+
 [derived]
-tiles = "ceil(s0_n / 128)"
-width = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
-rows = "out0_d0 * out0_d1"
+pack = "max(1, min(2, 128 // out0_d3))"
+xtiles = "ceil(out0_d3 / 128)"
+pairs = "ceil(n / pack)"
+groups = "out0_d2 * xtiles"
+batch_rows = "in0_d1 * ceil(in0_d2 / 128)"
+fast = "(1 - min(1, in0_d2 % 128)) * min(1, max(0, 114 - out0_d3))"
+tap_rows = "fast * (out0_d2 * out0_d3 // 128) + (1 - fast) * halves(ds(1), xtiles)"
+sizes = "halves(ds(128), ds(pack * ((out0_d3 - 1) % 128 + 1)))"
+bound = "halves(128, 64)"
+seq0 = "fast * 50462976 + (1 - fast) * in0_d2"
+seq1 = "fast * 117835012 + (1 - fast) * ceil(in0_d2 / 128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["in0_d0 * batch_rows", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (s0_k + 1) + 1", 128]
-[inputs.coeff]
-shape = ["6 * tiles + 5", 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["3 * tiles + 16", 128]
+shape = ["pairs * (2 + 2 * ceil(k / 64))", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * groups * pairs", 128]
+
+[scratch.tmp]
+shape = ["pack * (k + 1)", 128]
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-tmp = "CR9"
-width = "CR10"
-coeff = "CR11"
-qf_coeff = "CR14"
-rows = "LR15"
-lut_rsqrt = "LR7"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+tmp = "CR7"
+sizes = "CR8"
+groups = "CR9"
+k = "CR10"
+tap_rows = "CR11"
+bound = "CR12"
+seq0 = "CR13"
+seq1 = "CR14"
+pairs = "CR15"
+
 [cases.default]
