@@ -129,12 +129,12 @@ batch256_exp:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR0 ;;
 {% endif %}
     LD.MULT R1 LR0 {{ cr.tmp }} ;;
-{% for i in range(n // 128) %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% for i in range(n // 128) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR1 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
-    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR5 ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ root }} {{ cr.tmp }} LR5 {% if not loop.last %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
     INC LR5 1 ;;
 {% endfor %}
     BEQ LR1 {{ cr.M }} batch256_sum_setup ;;
