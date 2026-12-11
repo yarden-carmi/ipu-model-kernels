@@ -2,6 +2,57 @@
 {% set full = cr.full ~ '.L' %}
 {% set pack = [1, 128 // in0_d2] | max %}
 {% set ob = (out0_d1 + 127) // 128 %}
+{% if cin == groups and cin == cout and cin <= 128 and 65 <= in0_d2 <= 128 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and kh == 3 and kw == 3 and padding == 1 and stride == 2 %}
+{# LR2 is the vertical window start, LR3 its top padding mask, and
+   LR12 the coefficient phase offset. Each reduction lands in channel LR6. #}
+{% macro dot(next=true) %}
+    LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
+    MULT.RC.VV LR2 R0 0 LR3 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ cr.full }}.H ; LD.MULT R0 LR5 {{ cr.weights }} ; INC LR5 1 ;;
+    MULT.RC.VV LR2 R0 0 LR3 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ cr.full }}.H {% if next %}; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; INC LR7 1 {% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR1 1 ; SET LR3 CR1 ; SET LR11 CR0 ;;
+    INC LR3 2 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ;;
+dw_y:
+    SET LR10 CR0 ; SET LR12 CR0 ;;
+{% for phase in range(7) %}
+    BEQ LR13 LR10 dw_phase_{{ phase }} ; INC LR10 1 ;;
+{% endfor %}
+{% for phase in [7, 0, 1, 2, 3, 4, 5, 6] %}
+dw_phase_{{ phase }}:
+    SET LR2 LR11 ; {% if phase // 3 %}INC LR12 {{ 6 * (phase // 3) }} ; {% endif %} ;;
+    {{ 'INC' if phase % 3 == 2 else 'DEC' }} LR2 {{ 1 if phase % 3 else 3 }} ; B dw_row ;;
+{% endfor %}
+dw_row:
+    INC.MODP2 LR2 CR0 9 ;;
+    SET LR4 CR0 ;;
+dw_x:
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR8 LR4 ;;
+    DEC LR5 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.weights }} LR0 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ADD LR9 LR12 CR1 ;;
+dw_channel:
+    SET LR5 LR9 ; SET LR7 LR8 ; BEQ LR4 CR0 dw_left ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ; DEC LR7 1 ;;
+    {{ dot() }}
+    B dw_center ;;
+dw_left:
+    INC LR5 2 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
+dw_center:
+    {{ dot() }}
+    {{ dot(false) }}
+    INC LR9 18 ; ADD LR8 LR8 {{ cr.stepc }} ; INC LR6 1 ; BLT.S LR6 {{ cr.channels }}.L dw_channel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    INC LR4 2 ; BLT.S LR4 {{ cr.output_ends }}.L dw_x ;;
+    SET LR3 CR0 ; INC.MODP2 LR13 CR1 3 ; INC LR14 2 ;;
+    BGE.S LR14 {{ cr.bounds }}.L dw_end ;;
+    BNE LR13 CR0 dw_y ;;
+    INC LR11 16 ; B dw_y ;;
+dw_end:
+    HALT ;;
+{% else %}
 {# Valid unit-stride windows never leave the input. Track their packed
    row and lane directly rather than dividing the x coordinate per tap. #}
 {% set rolling = pack > 1 and padding == 0 and stride == 1 %}
@@ -236,3 +287,4 @@ output_x:
     INC LR3 {{ stride }} ; BLT.S LR3 {{ cr.output_ends }}.L output_x ;;
     INC LR2 {{ stride }} ; BLT.S LR2 {{ cr.output_ends }}.H output_y ;;
     HALT ;;
+{% endif %}
