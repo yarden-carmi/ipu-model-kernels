@@ -7,7 +7,7 @@
 {% set fast = stride == 2 and ow == 64 and cin == groups == cout and 127 <= in0_d3 <= 130 and kw <= 3 and padding <= 1 and out0_d2 % 2 == 0 %}
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {# Use a shorter LUT sweep for the even-column depthwise path. #}
-{% set sweep_samples = 8 if fast else 16 if vector and cin == groups == cout and ow == 128 else 32 %}
+{% set sweep_samples = 8 if fast or (vector and cin == groups == cout and ow == 128) else 32 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
    path; bias and the other paths retain all three residual digits. #}
