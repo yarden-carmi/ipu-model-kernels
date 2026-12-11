@@ -2,42 +2,47 @@
 op = "conv2d_table"
 formats = ["e1", "e2", "e3"]
 [params]
-act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="gelu"}
+act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
-cin = {type="int", min=1, max=640, default=512}
-cout = {type="int", min=1, max=640, default=1}
-groups = {type="int", min=1, max=640, default=1}
-h = {type="int", min=1, max=4096, default=1}
-w = {type="int", min=1, max=4096, default=3002}
-kh = {type="int", min=1, max=5, default=1}
-kw = {type="int", min=1, max=5, default=3}
-padding = {type="int", min=0, max=2, default=0}
-stride = {type="int", min=1, max=2, default=2}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=4096, default=14}
+w = {type="int", min=1, max=4096, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
-in0_d1 = {type="int", min=1, max=640, default=512}
-in0_d2 = {type="int", min=1, max=4096, default=3002}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
-out0_d1 = {type="int", min=1, max=640, default=1}
-out0_d2 = {type="int", min=1, max=4100, default=1500}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-rank4 = "min(1, h - 1)"
-in0_d3 = "rank4 * w"
-out0_d3 = "rank4 * ((w + 2 * padding - kw) // stride + 1)"
-ib = "ceil(in0_d1 / 128)"
-pitch = "ib * max(1, in0_d3)"
-steps = "stride * pitch"
-origin = "padding * pitch"
-idims = "halves(in0_d2, max(1, in0_d3))"
-limits = "halves(out0_d2 * stride, max(1, out0_d3) * stride)"
-ow = "out0_d2 * (1 - rank4) + out0_d3 * rank4"
-ds_pair = "halves(ds(128), ds((((ow - 1) % 16 + 1) * cout - 1) % 128 + 1))"
-pitch_pair = "halves(pitch, ds((16 * cout - 1) % 128 + 1))"
-out_group = "ceil(16 * cout / 128)"
-weight_block = "1 + 2 * kh * kw * ib"
-weight_end = "4 + cout * weight_block"
-one_lane = "halves(ds(1), 16)"
+pitch = "ceil(in0_d2 / 128)"
+vector = "1 - min(1, stride - 1 + max(0, out0_d2 - 128, kh - padding - 4))"
+ip = "1 + (max(1, 128 // in0_d2) - 1) * (1 - vector)"
+iy = "in0_d3"
+plane = "pitch * iy"
+ci = "cin // groups"
+groupstep = "plane * ci"
+op = "1"
+ox = "ceil(out0_d2 / 128)"
+oy = "out0_d3"
+packed = "min(1, ip - 1)"
+short_vector = "vector * max(0, 1 - max(128 - out0_d2, out0_d2 - 128, cin - groups, groups - cin, cout - groups, groups - cout))"
+tap_rows = "48 * (1 - vector - packed) + kh * vector * (3 - short_vector) + 3 * packed"
+weight_block = "3 + tap_rows * kw * ci"
+weight_end = "5 + 5 * (stride - 1) * max(0, 1 - max(0, in0_d2 - 64) - max(cin - groups, groups - cin) - max(cout - groups, groups - cout)) + cout * weight_block"
+full_ds = "halves(ds(128), ds(min(128, out0_d2)))"
+tail_ds = "halves(ds((out0_d2 - 1) % 128 + 1), in0_d3)"
+widths = "halves(pitch * (1 - packed) + ds(1) * packed, (ox - 1) * stride)"
+limits = "halves(out0_d3 * stride, cout // groups)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "max(1, in0_d3)", "ib", 128]
+shape = ["in0_d0", "in0_d1", "iy", "pitch", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -46,23 +51,22 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "max(1, rank4 * out0_d2)", "ceil(ow / 16)", "out_group", 128]
+shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
 [scratch.samples]
-shape = [16, 128]
+shape = ["32 + 4064 * packed", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-samples = "CR6"
 qf_in0 = "CR7"
+samples = "CR6"
 qf_out0 = "CR8"
-ds_pair = "CR9"
-idims = "CR10"
-limits = "CR11"
-pitch_pair = "CR12"
-steps = "CR13"
-one_lane = "CR14"
+full_ds = "CR9"
+tail_ds = "CR10"
+widths = "CR11"
+limits = "CR12"
+plane = "CR13"
+groupstep = "CR14"
 weight_end = "CR15"
-origin = "LR14"
 [cases.default]
