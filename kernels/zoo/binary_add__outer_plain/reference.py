@@ -57,6 +57,8 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    # Match the streamed [N, W, C, H-chunk] row order. Use the physical
+    # dimensions here: binary's logical `inner` can change when tiled.
     operand = module.op0_const0.expand(n, c, h, w).permute(0, 3, 1, 2)
     operand = torch.nn.functional.pad(operand, (0, (-h) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    return {"operand": operand.reshape(n * w * c * ((h + 127) // 128), 128)}
