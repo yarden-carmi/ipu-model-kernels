@@ -1,8 +1,9 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
-{% set ip = [1, 128 // in0_d3] | max %}
-{% set pack = [1, 128 // ow] | max %}
+{% set ip = [9, [1, 128 // in0_d3] | max] | min %}
+{% set pack = [9, [1, 128 // ow] | max] | min %}
 {% set packed_dw = ip > 1 and cin == groups == cout %}
+{% set aligned = packed_dw and stride == 1 and in0_d3 == ow and out0_d2 <= in0_d2 and ip == pack and padding < kh and padding < kw %}
 {% set dense_pair = pack == 2 and not packed_dw and in0_d3 in [16, 32] and ow == in0_d3 and kh == 3 and kw == 3 and stride == 1 and padding == 1 and in0_d2 % ip == 0 %}
 {% set correct_curve = packed_dw and stride == 2 %}
 {# Keep the LUT sweep interval, but sample it at half the density. #}
@@ -65,14 +66,13 @@ zero_{{tag}}:
     {% endfor %}
     {% endfor %}
     {% elif ip > 1 %}
-    SET LR10 LR8 ; SET LR13 LR9 ; SET LR15 CR0 ;;
+    SET LR12 LR9 ; SET LR10 LR8 ; SET LR15 CR0 ;;
     INC LR15 {{ip}} ;;
-    BLT.S LR13 LR15 input_slot_{{tag}} ;;
-input_row_{{tag}}:
-    SUB LR13 LR13 LR15 ; INC LR10 1 ;;
-    BGE.S LR13 LR15 input_row_{{tag}} ;;
-input_slot_{{tag}}:
-    SET LR12 CR0 ;;
+input_div_{{tag}}:
+    BLT.S LR12 LR15 input_rem_{{tag}} ;;
+    SUB LR12 LR12 LR15 ; INC LR10 1 ; B input_div_{{tag}} ;;
+input_rem_{{tag}}:
+    SET LR13 LR12 ; SET LR12 CR0 ;;
     {% for bit in range(7) %}
     {% if (in0_d3 // (2 ** bit)) % 2 %}ADD LR12 LR12 LR13 ;;{% endif %}
     {% if 2 ** (bit + 1) <= in0_d3 %}ADD LR13 LR13 LR13 ;;{% endif %}
@@ -88,6 +88,7 @@ input_slot_{{tag}}:
     {% set lo = [0, (stride-1-dx)//stride]|max %}
     {% set hi = [ow, (in0_d3-1-dx)//stride+1]|min %}
     {% if hi > lo %}
+    {% if aligned and x == padding %}BEQ LR9 LR5 packed_center_{{tag}} ;;{% endif %}
     SET LR15 LR14 ;;
     {{shift('LR15',hi)}}
     {{shift('LR14',lo)}}
@@ -102,6 +103,7 @@ packed_dot_{{tag}}_{{x}}:
     INC LR12 {{stride}} ; BLT.S LR14 LR15 packed_dot_{{tag}}_{{x}} ;;
     {{shift('LR14',-hi)}}
     {{shift('LR12',-hi*stride-dx)}}
+    {% if aligned and x == padding %}packed_center_{{tag}}:{% endif %}
     {% endif %}
     {% endfor %}
     B source_end_{{tag}} ;;
@@ -379,6 +381,15 @@ pair_taps:
     {% for d in range(3) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
+    {% if aligned %}
+    {# The center tap shares the output's lane coordinates, even across slots. #}
+    ADD LR10 LR3 LR7 ; SET LR13 LR2 ; SET LR12 CR0 ;;
+    INC LR13 {{3 + 3 * padding}} ; INC LR12 {{16 * padding}} ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ;;
+    LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% for d in range(3) %}
+    MULT.RC.VE LR0 LR12 0 LR0 {{ds}} {{q}} ; ACC.ADD{% if not loop.last %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% else %} ; INC LR7 1{% endif %} ;;
+    {% endfor %}
+    {% endif %}
     {% if dense_pair %}
     {{dense_pair_rows()}}
     {% else %}
@@ -444,9 +455,9 @@ chunk:
     BLT.S LR7 {{cr.widths}}.H chunk ;;
     {{packed('last',(ow - 1) % 128 + 1,1,cr.tail_ds ~ '.L')}}
     INC LR5 {{stride}} ;;
-    {% else %}
+{% else %}
     {{packed('all',ow,pack,cr.full_ds ~ '.H',out0_d2 % pack != 0)}}
-    {% endif %}
+{% endif %}
     BLT.S LR5 {{cr.limits}}.L row ;;
     {% if stream %}INC LR2 {{3 + kh * tap_rows}} ;;
     BGE.S LR2 {{cr.weight_end}} done ;;

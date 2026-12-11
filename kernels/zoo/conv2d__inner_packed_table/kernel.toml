@@ -23,12 +23,12 @@ out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 pitch = "ceil(in0_d3 / 128)"
-ip = "max(1, 128 // in0_d3)"
-iy = "ceil(in0_d2 / ip)"
-plane = "pitch * iy"
+ip = "min(9, max(1, 128 // in0_d3))"
+iy = "in0_d2"
+plane = "pitch * ceil(iy / ip)"
 ci = "cin // groups"
 groupstep = "plane * ci"
-op = "max(1, 128 // out0_d3)"
+op = "min(9, max(1, 128 // out0_d3))"
 ox = "ceil(out0_d3 / 128)"
 oy = "ceil(out0_d2 / op)"
 vector = "1 - min(1, ip - 1 + stride - 1 + out0_d3 % 64 + max(0, out0_d3 - 128, kw - padding - 4))"
@@ -45,7 +45,7 @@ dense_pair = "pair_width * max(0, 1 - max(0, op - 2)) * max(0, 1 - (stride - 1) 
 widths = "halves(pitch * (1 - packed) + ds(1) * packed * (1 - dense_pair) + ds(128 // (8 - 4 * min(1, max(0, in0_d3 - 16))), 8 - 4 * min(1, max(0, in0_d3 - 16))) * dense_pair, (ox - 1) * stride + (iy - 1) * dense_pair)"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "iy", "pitch", 128]
+shape = ["in0_d0", "in0_d1", "ceil(iy / ip)", "pitch", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
