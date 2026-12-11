@@ -33,7 +33,7 @@ small_x:
  {% endfor %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR1 1 ; INC LR2 1 ;;
  INC LR13 1 ; BLT.S LR2 {{ cr.xend }} small_x ;;
- ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 1 ;;
+ {{ step('LR1', stride * chunks * (in0_d3 - out0_d3)) }} INC LR0 1 ;;
  BLT.S LR0 {{ cr.yend }} small_y ;;
  HALT ;;
 {% else %}
@@ -115,7 +115,7 @@ packed_x:
 {% endmacro %}
 
 {% macro store(mask) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.row_delta if out0_d1 == 64 else cr.out0 }} LR13 ;;
 {% endmacro %}
 
 {# Reduce the input chunks directly into one output lane. The next
@@ -270,10 +270,36 @@ outer_setup:
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
  {% else %}
   BLT.S LR2 {{ cr.xend }} ox ;;
- ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
+ {{ step('LR1', stride * chunks * (in0_d3 - out0_d3)) }} INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
+ {% if out0_d1 == 64 %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+ SET LR4 CR0 ; SET LR5 CR0 ; INC LR3 2 ;;
+ SET LR6 CR0 ; SET LR7 CR0 ;;
+ {{ step('LR6', out0_d3) }}
+ {{ step('LR7', out0_d2) }}
+ pack_output_y:
+ SET LR2 CR0 ;;
+ pack_output_x:
+ LD.MULT R0 LR0 {{ cr.row_delta }} ;;
+ MULT.VE LR5 CR1 0 LR5 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR5 ; INC LR2 1 ; INC LR0 1 ;;
+ {% if out0_d3 % 2 %}
+ BGE.S LR2 LR6 pack_output_last ;;
+ {% endif %}
+ LD.MULT R0 LR0 {{ cr.row_delta }} ;;
+ MULT.VE LR5 CR1 0 LR5 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR3 ; INC LR2 1 ; INC LR0 1 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; BLT.S LR2 LR6 pack_output_x ;;
+ {% if out0_d3 % 2 %}B pack_output_next ;; 
+ pack_output_last:
+ ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ;;
+ pack_output_next:{% endif %}
+ INC LR4 1 ;;
+ BLT.S LR4 LR7 pack_output_y ;;
  HALT ;;
+ {% else %}HALT ;;{% endif %}
  {% if padding %}
  skip:
  {% if fork %}INC LR4 128 ; B next ;;{% else %}ADD LR4 LR4 {{ cr.panel_tail }}.L {% if chunks > 1 %}; INC LR9 {{ chunks }}{% endif %} ; B {{ 'next' if kw > 1 else 'next_row' }} ;;{% endif %}
