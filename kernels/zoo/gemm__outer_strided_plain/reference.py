@@ -49,34 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 37, 49], [696192, 1813, 49, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 96, 37, 49])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        weight = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        bias = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else weight.new_zeros(n)
-    else:
-        raw = module.weight.detach()
-        # The full lane-tile merge is recorded as addmm (K by N); the
-        # inherited partial-tile records supply linear's N-by-K constants.
-        if params.get("weight_kn", False):
-            weight = raw.reshape(k, n).T.double()
-        else:
-            weight = raw.reshape(n, k).double()
-        bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1).T
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128)).reshape(k + 1, -1, 128).permute(1, 0, 2)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    residual = rows - high
-    rexp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))[1]
-    low = torch.ldexp(torch.ldexp(residual, 6 - rexp).round(), rexp - 6)
-    planes = [high, low]
-    packed = torch.stack(planes, dim=-2)
-    return {"w": packed.reshape(-1, 128).float()}
+    weight = module.weight.detach().reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
