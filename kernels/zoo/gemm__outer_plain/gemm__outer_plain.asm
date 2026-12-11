@@ -29,15 +29,59 @@ scalar:
 {% endif %}
 scalar_done:
     DEC LR6 1 ; BEQ LR6 CR1 last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR5 ;;
     INC LR5 1 ; B tile ;;
 last_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ; DEC LR10 1 ; BEQ LR10 CR1 done ;;
-    INC LR11 1 ; ADD LR8 LR8 {{ cr.in_step }} ; BLT.S LR11 {{ cr.height }} row ;;
-    SET LR11 CR0 ; INC LR12 1 ; ADD LR13 LR13 {{ cr.chunks }} ;;
-    SET LR8 LR13 ; BLT.S LR12 {{ cr.width }} row ;;
-    SET LR12 CR0 ; SUB LR13 LR13 {{ cr.in_step }} ; ADD LR13 LR13 {{ cr.chunks }} ;;
-    ADD LR13 LR13 LR14 ; SET LR8 LR13 ; B row ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR5 ;;
+    INC LR5 1 ; DEC LR10 1 ; ADD LR8 LR8 {{ cr.chunks }} ;;
+    BNE LR10 CR0 row ;;
 done:
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR6 {{ cr.width }} ; SET LR7 CR0 ;;
+    SET LR8 {{ cr.rows }} ; SET LR9 CR0 ;;
+    INC LR9 127 ; DEC LR2 1 ;;
+pack_pixel:
+    SET LR1 CR0 ; SET LR5 LR14 ; LD.MULT R0 LR3 {{ cr.tmp }} ;;
+    INC LR3 1 ; DEC LR1 1 ;;
+pack_lane:
+    MULT.EE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.pairtail }}.H ; INC LR1 1 ; INC LR2 1 ; DEC LR5 1 ;;
+    BNE LR2 LR9 pack_no_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+pack_no_store:
+    BEQ LR5 CR0 pack_pixel_done ;;
+    BNE LR1 LR9 pack_lane ;;
+    SET LR1 CR0 ; LD.MULT R0 LR3 {{ cr.tmp }} ;;
+    INC LR3 1 ; DEC LR1 1 ; B pack_lane ;;
+pack_pixel_done:
+    DEC LR6 1 ; DEC LR8 1 ; INC LR7 1 ;;
+    BEQ LR6 CR0 pack_row_end ;;
+    BEQ LR7 CR1 pack_pixel ;;
+    SET LR7 CR0 ; BLT.S LR2 CR0 pack_pixel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pairtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; SET LR2 CR0 ;;
+    DEC LR2 1 ; B pack_pixel ;;
+pack_row_end:
+{% if out0_d3 % 2 %}
+    BLT.S LR2 CR0 pack_odd_padding ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+pack_odd_padding:
+{% if (2 * out0_d1 + 127) // 128 > (out0_d1 + 127) // 128 %}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+{% for i in range((2 * out0_d1 + 127) // 128 - (out0_d1 + 127) // 128) %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+{% endfor %}
+{% endif %}
+    B pack_next_row ;;
+{% else %}
+    BLT.S LR2 CR0 pack_next_row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pairtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+{% endif %}
+pack_next_row:
+    SET LR2 CR0 ; SET LR7 CR0 ; SET LR6 {{ cr.width }} ;;
+    DEC LR2 1 ; BNE LR8 CR0 pack_pixel ;;
     HALT ;;
