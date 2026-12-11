@@ -77,29 +77,29 @@ min = 1
 max = 4096
 default = 56
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d3", "ceil(out0_d2 / 128)", 128]
 
 [scratch.pooled]
 shape = ["out0_d2 * out0_d3 + 1", 128]
 
 [derived]
 blocks = "ceil(out0_d3 / 128)"
-row_step = "in0_d3"
+row_step = "in0_d2"
 y_step = "stride * row_step"
-input_fix = "(in0_d2 - out0_d2 * stride) * row_step"
+input_fix = "(in0_d3 - out0_d3 * stride) * row_step"
 full = "ds(128)"
 gather_ds = "halves(ds(1), ds(1 + (out0_d3 - 1) % 128))"
-channel_end = "out0_d1 - 1"
-width_end = "out0_d3 - 1"
-height_end = "out0_d2 - 1"
+channel_end = "out0_d3 * ceil(out0_d2 / 128)"
+width_end = "out0_d2 - 1"
+height_end = "out0_d3 - 1"
 groups_end = "out0_d2 // 9 - 1"
 channels_end = "out0_d1 - 1"
 batch_end = "in0_d0 - 1"
-tails = "halves(ds(1 + (9 * out0_d3 - 1) % 128), ds(1 + ((out0_d2 % 9) * out0_d3 - 1) % 128))"
-zero = "ds(0)"
+tails = "halves(ds(1 + (out0_d2 - 1) % 128), ds(1 + (out0_d2 - 1) % 128))"
+zero = "(out0_d0 - 1) * out0_d3 * ceil(out0_d2 / 128)"
 
 [abi]
 in0 = "CR2"
@@ -115,7 +115,6 @@ gather_ds = "CR12"
 tails = "CR13"
 width_end = "LR11"
 height_end = "LR12"
-groups_end = "LR13"
 channels_end = "LR14"
 batch_end = "LR15"
 qf_in0 = "CR14"
