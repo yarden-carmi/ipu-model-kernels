@@ -18,6 +18,8 @@
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.scalar }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    BNE LR8 CR0 fast_plane ;;
+    BEQ {{ cr.height }} CR1 linear_single ;;
     BEQ {{ cr.height }} CR1 single_plane ;;
     BNE {{ cr.height }} {{ cr.full }}.H not_square128 ;;
     BEQ LR11 {{ cr.full }}.H square_plane ;;
@@ -133,11 +135,29 @@ fast_plane:
     SET LR4 CR0 ;;
 fast_group:
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on LR0 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on_inv LR0 ; INC LR2 1 ; INC LR3 1 ; INC LR4 4 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 1 ; INC LR4 4 ;;
+    INC LR3 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 off on_inv LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; BLT.S LR4 {{ cr.height }} fast_group ;;
     DEC LR1 1 ;;
     BNE LR1 CR0 fast_plane ;;
+    HALT ;;
+
+linear_single:
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+linear_row:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR2 1 ; INC LR4 128 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
+    BLT.S LR4 LR11 linear_row ;;
+    ADD LR2 LR2 {{ cr.input_skip }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+linear_zero:
+    ACTIVATE.QUANTIZE identity {{ cr.group_rows }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR5 128 ;;
+    BLT.S LR5 LR11 linear_zero ;;
+    DEC LR1 1 ;;
+    BNE LR1 CR0 linear_single ;;
     HALT ;;
