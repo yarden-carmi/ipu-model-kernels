@@ -14,13 +14,9 @@
  {% for c in range(cin) %}
  {% if split %}
  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; INC LR11 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- {% if loop.last %}
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + 2 * (16 - cin) }} {% if more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 1 + (2 * (16 - cin) if loop.last else 0) }} {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% elif more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
  {% else %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- {% endif %}
- {% else %}
-  MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 2 + (2 * (16 - cin) if loop.last else 0) }} ; INC LR11 1 {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% elif more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 2 + (2 * (16 - cin) if loop.last else 0) }} ; INC LR11 1 {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% elif more %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
  {% endif %}
  {% endfor %}
 {% endmacro %}
