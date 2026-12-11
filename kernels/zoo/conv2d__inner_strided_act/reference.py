@@ -88,7 +88,6 @@ def fold(module, **params):
         return (values / step).round().clamp(-63, 63) * step
     remainder = rows[..., :1 + kh * kw]
     pieces = []
-    # Keep the leading digit and one residual for each bias or tap.
     for _ in range(2):
         piece = digit(remainder.unsqueeze(-1)).squeeze(-1)
         pieces.append(piece)
