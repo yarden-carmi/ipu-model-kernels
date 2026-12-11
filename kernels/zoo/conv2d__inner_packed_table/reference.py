@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 256)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 64)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 256, 64, 64], [1048576, 4096, 64, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 256, 64, 64])}
+    return {"out0": _out(op2, [1, 64, 128, 128])}
 # ---- end of the frozen reference ----
 
 
@@ -191,10 +191,8 @@ def fold(module, **params):
     dense_pair = (packed and not packed_dw and width in (16, 32) and ow == width
                   and kh == kw == 3 and stride == pad == 1
                   and params['in0_d2'] % (128 // width) == 0)
-    if dense_pair:
-        samples = 128
-        if params.get('act_out0') == 'silu':
-            clamp = -7.875
+    if dense_pair and params.get('act_out0') == 'silu':
+        clamp = -7.875
     sweep_samples = 8 if fast or (vector and cin == groups == cout and ow == 128) else 32
     if packed_dw and stride == 2:
         sweep_samples = 2048 if width <= 32 else 256

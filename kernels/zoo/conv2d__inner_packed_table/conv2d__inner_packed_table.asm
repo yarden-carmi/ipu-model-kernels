@@ -15,6 +15,7 @@
 {% set digits = 2 if wide else 3 %}
 {% set short_vector = vector and ow == 128 and cin == groups == cout %}
 {% set direct = short_vector and pitch <= 2 and padding <= 1 and kw <= 3 %}
+{% set stream = direct and pitch == 1 and padding == 1 and kh == 3 and kw == 3 %}
 {% set vd = 2 if short_vector else 3 %}
 {% set tap_rows = 3 if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
@@ -166,7 +167,29 @@ phase_{{tag}}:
 {% endmacro %}
 
 {% macro pixel_row(tag, n) %}
-    {% if direct %}
+    {% if stream %}
+    {# Horizontal edge masks make both neighbouring chunks unnecessary. #}
+    SET LR11 LR13 ; DEC LR10 1 ; INC LR6 1 ;;
+    INC LR11 1 ; DEC LR14 1 ;;
+    {% for y in range(kh) %}
+    {% if y == 0 %}BLT.S LR10 LR3 stream_skip_{{tag}}_{{y}} ;;
+    {% elif y == 2 %}BGE.S LR10 LR9 stream_skip_{{tag}}_{{y}} ;;{% endif %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
+    SET LR13 LR11 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for x in range(kw) %}
+    {% for d in range(vd) %}
+    {% set last = x == kw - 1 and d == vd - 1 %}
+    MULT.RC.VV LR12 R0 0 {{['LR6','LR0','LR14'][x]}} {{ds}} {{q}} ; ACC.ADD
+    {% if not last %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% if d == 0 and x > 0 %}; INC LR12 1{% endif %}
+    ;;
+    {% endfor %}
+    {% endfor %}
+    {% if y != 1 %}DEC LR12 2 ;;{% endif %}
+stream_skip_{{tag}}_{{y}}:
+    INC LR11 6 {% if y < 2 %}; INC LR10 1{% endif %}{% if y == 1 %}; DEC LR12 2{% elif y == 2 %}; INC LR8 1{% endif %} ;;
+    {% endfor %}
+    {% elif direct %}
     {# Unroll vertical taps and load only the chunks the shifts can reach. #}
     SET LR11 LR2 ; SET LR9 LR5 ; SET LR6 CR0 ;;
     INC LR11 3{% if padding %} ; DEC LR9 {{padding}}{% endif %} ;;
@@ -348,8 +371,8 @@ pair_taps:
 {% endmacro %}
 
 {% macro packed(tag,n,count,half,partial=false) %}
-    SET LR13 LR2 ; SET LR6 CR0 ;;
-    LD.MULT R0 LR13 {{cr.weights}} ;;
+    SET LR13 LR2 ; SET LR6 CR0 {% if stream %}; SET LR10 LR8{% endif %} ;;
+    LD.MULT R0 LR13 {{cr.weights}} {% if stream %}; SET LR14 CR0{% endif %} ;;
     {% for d in range(3) %}
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
@@ -390,6 +413,7 @@ stored_{{tag}}:
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
+    {% if stream %}SET LR8 LR3 ; SET LR12 CR0 ; ADD LR9 LR3 {{cr.plane}} ;; INC LR12 127 ; INC LR7 128 ;;{% endif %}
 row:
     {% if fast %}
      SET LR7 CR0 ;; INC LR7 {{sweep_samples - 1}} ;;
