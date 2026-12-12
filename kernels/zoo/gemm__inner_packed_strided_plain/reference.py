@@ -49,20 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 16, 240], [3840, 240, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 768], [768, 1], 0), [1, 128, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [4, 16, 240], [1, 4, 64], 0), _v(op0, [4, 16, 240], [3840, 240, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 128, 768], [98304, 768, 1], 0), _v(ins[1], [1, 128, 768], [98304, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 16, 240])}
+    return {"out0": _out(op1, [1, 128, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each channel tile's bias followed by one vector per K tap."""
-    weight = module.weight.detach().double()
+    """Store each channel's broadcast bias followed by its K rows."""
+    weight = module.weight.detach().T.double()
     n, k = weight.shape
     bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[None, :], weight.T), dim=0)
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
-    return {"w": rows.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float()}
+    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}

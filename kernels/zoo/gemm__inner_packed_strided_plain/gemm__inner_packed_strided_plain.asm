@@ -1,70 +1,68 @@
-{# Output channels occupy lanes. Stream tap vectors against scalar lanes
-   of the packed input, and add the patch row before the only store. #}
-{% set aligned = s0_k % (2 * in0_d3) == 0 %}
-{% macro mac(half, next=true) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{cr.width}}.{{half}} {{cr.qf_in0}}.L ; ACC.ADD{% if next %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.w}} LR0{% endif %}
-{%- endmacro %}
-{% macro compute(tag, half) %}
-    SET LR2 LR12 ; SET LR4 {{cr.steps}} ; LD.MULT R0 LR1 {{cr.w}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.width}}.{{half}} {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ;;
-{% if aligned %}
-    SET LR3 LR9 ; LD.MULT R0 LR2 {{cr.in0}} ; B lane_{{tag}} ;;
-chunk_{{tag}}:
-    SET LR3 LR9 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.w}} LR0 ;;
-lane_{{tag}}:
-    {{mac(half)}} ; INC LR3 1 ; BLT.S LR3 {{cr.last_before}} lane_{{tag}} ;;
-    DEC LR4 1 ; INC LR2 1 ; BEQ LR4 CR1 last_{{tag}} ;;
-    {{mac(half, false)}} ; INC LR3 1 ; LD.MULT R0 LR2 {{cr.in0}} ; B chunk_{{tag}} ;;
-{% else %}
-    SET LR3 LR10 ; LD.MULT R0 LR2 {{cr.in0}} ; DEC LR4 1 ;;
-    DEC LR3 1 ;;
-lane_{{tag}}:
-    BEQ LR4 CR0 last_{{tag}} ;;
-    {{mac(half)}} ; INC LR3 1 ; DEC LR4 1 ; BLT.S LR3 LR13 lane_{{tag}} ;;
-    INC LR2 1 ; SET LR3 LR9 ; LD.MULT R0 LR2 {{cr.in0}} ; B lane_{{tag}} ;;
-{% endif %}
-last_{{tag}}:
-    {{mac(half, false)}} ; INC LR3 1 ; INC LR1 1 ; LD.MULT R0 LR5 {{cr.in1}} ;;
-{% if not aligned %}
-    BLT.S LR3 {{cr.last_lane}} input_ready_{{tag}} ;;
-    SET LR3 LR9 ; INC LR2 1 ;;
-input_ready_{{tag}}:
-{% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{cr.width}}.{{half}} {{cr.qf_in1}}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.width}}.{{half}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-    INC LR8 1 ; INC LR5 1 ;;
+{% set chunks = s0_k // 128 %}
+{% set rem = in1_d1 % 128 %}
+{% macro dot(i, stride, branch='') %}
+    MULT.RC.VV LR{{8+i}} R0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR7 {{cr.full}}.L {% if stride %}; LD.MULT R0 LR6 {{cr.in0}} ; INC LR6 {{stride}}{% endif %} {% if i == 0 %}; INC LR7 1{% endif %} {{branch}} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR8 CR0 ; SET LR10 CR0 ;;
-    SET LR12 CR0 ; SET LR14 {{cr.s0_m}} ; SET LR9 CR0 ;;
-    SET LR6 CR0 ; SET LR5 CR0 ; SET LR11 {{cr.out0_d1}} ;;
-    DEC LR9 1 ;;
-{% if not aligned %}
-    SET LR13 {{cr.last_lane}} ;;
-    DEC LR13 1 ;;
+{% macro sweep(tag, start, count) %}
+    SET LR6 LR5 ; SET LR7 CR0 ; SET LR14 {{cr.slot}} ;;
+    DEC LR7 1 ; {% if start %}INC LR6 {{start-1}}{% else %}DEC LR6 1{% endif %} ;;
+{% if rem %}
+    BNE LR15 CR1 {{tag}}_full_limit ;;
+    SET LR14 CR0 ;;
+    INC LR14 {{rem}} ;;
+{{tag}}_full_limit:
 {% endif %}
-row:
-    SET LR1 CR0 ;;
-{% set tiles = (s0_n + 127) // 128 %}
-{% if tiles <= 4 %}
-{% for t in range(tiles) %}
-    {{compute(t, 'H' if loop.last else 'L')}}
+    DEC LR14 {{3 if count == 1 else 2}} ;;
+{% for i in range(count) %}
+    LD.MULT.CYCLIC LR3 {{cr.w}} LR{{8+i}} ; INC LR3 1 ;;
 {% endfor %}
-{% else %}
-    SET LR7 {{cr.tiles}} ;;
+    LD.MULT R0 LR6 {{cr.in0}} ; INC LR6 1 {% if rem == 1 %}; BEQ LR15 CR1 {{tag}}_drain{% endif %} ;;
+{{tag}}_position:
+{% for i in range(count) %}
+    {{dot(i, chunks-count+1 if i == count-1 else 1, '; BLT.S LR7 LR14 ' ~ tag ~ '_position' if i == count-1 else '')}}
+{% endfor %}
+{{tag}}_drain:
+{% for i in range(count) %}
+    {{dot(i, 1 if i < count-1 else 0)}}
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    SET LR8 CR0 ;;
+{% if chunks > 1 %}
+    SET LR9 {{cr.slot}} ;;
+{% endif %}
+{% for i in range(2, [chunks,4] | min) %}
+    ADD LR{{8+i}} LR{{7+i}} {{cr.slot}} ;;
+{% endfor %}
+batch:
+    SET LR15 {{cr.blocks}} ;;
 tile:
-    {{compute('full', 'L')}}
-    DEC LR7 1 ;;
-    BNE LR7 CR1 tile ;;
-    {{compute('tail', 'H')}}
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 LR1 ;;
+    DEC LR3 1 ; SUB LR4 LR4 {{cr.blocks}} ;;
+channel:
+    LD.MULT R0 LR4 {{cr.in1}} ; ADD LR4 LR4 {{cr.blocks}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 {{cr.w}} ; INC LR3 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ;;
+    {{sweep('first', 0, [chunks,4] | min)}}
+{% if chunks > 4 %}
+    {{sweep('second', 4, chunks-4)}}
 {% endif %}
-next_row:
-    SET LR12 LR2 ; DEC LR14 1 ;;
-{% if not aligned %}
-    SET LR10 LR3 ; INC LR10 1 ;;
+{% if rem %}
+    BEQ LR15 CR1 store_tail ;;
 {% endif %}
-    BEQ LR14 CR0 done ;;
-    # Patches read spatial position token*out0_d0 + group.
-    ADD LR5 LR5 LR15 ; DEC LR11 1 ; BNE LR11 CR1 row ;;
-    ADD LR6 LR6 {{cr.tiles}} ; SET LR11 {{cr.out0_d1}} ;;
-    SET LR5 LR6 ; B row ;;
-done:
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 {% if rem %}; B advance{% endif %} ;;
+{% if rem %}
+store_tail:
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ;;
+{% endif %}
+advance:
+    INC LR2 1 ;;
+    BNE LR2 {{cr.s0_n}} channel ;;
+    INC LR6 1 ; INC LR1 1 ; DEC LR15 1 ;;
+    SET LR5 LR6 ; BNE LR15 CR0 tile ;;
+    BLT.S LR1 {{cr.total_rows}} batch_test ;;
+    HALT ;;
+batch_test:
+    INC LR4 1 ;;
+    SET LR1 LR4 ; BLT.S LR4 {{cr.total_rows}} batch ;;
     HALT ;;

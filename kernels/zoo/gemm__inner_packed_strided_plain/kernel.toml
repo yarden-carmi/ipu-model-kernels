@@ -7,19 +7,20 @@ type = "bool"
 default = true
 [params.s0_k]
 type = "int"
-min = 1
-max = 65535
-default = 240
+min = 128
+max = 768
+multiple_of = 128
+default = 384
 [params.s0_m]
 type = "int"
 min = 1
 max = 2080800
-default = 64
+default = 256
 [params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 240
+default = 192
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -33,7 +34,7 @@ default = 0
 type = "int"
 min = 1
 max = 8522956800
-default = 15360
+default = 49152
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -47,38 +48,33 @@ default = 4
 type = "int"
 min = 1
 max = 8160
-default = 4
+default = 64
 [params.in0_d2]
 type = "int"
 min = 2
 max = 8160
 multiple_of = 2
-default = 16
+default = 64
 [params.in0_d3]
 type = "int"
-min = 1
+min = 64
 max = 64
-default = 60
+default = 64
 [params.in1_d0]
 type = "int"
 min = 1
 max = 255
-default = 1
+default = 4
 [params.in1_d1]
 type = "int"
 min = 1
 max = 8160
-default = 240
+default = 64
 [params.in1_d2]
 type = "int"
 min = 1
 max = 4096
-default = 8
-[params.in1_d3]
-type = "int"
-min = 1
-max = 4096
-default = 8
+default = 192
 [params.out0_d0]
 type = "int"
 min = 1
@@ -88,33 +84,33 @@ default = 4
 type = "int"
 min = 1
 max = 8160
-default = 16
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 240
+default = 192
 
 [derived]
-tiles = "ceil(s0_n / 128)"
-span = "2 * in0_d3"
-steps = "s0_k // span * (1 - min(1, s0_k % span)) + s0_k * min(1, s0_k % span)"
-last_before = "span - 3"
-last_lane = "span - 1"
-width = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
-patch_step = "(out0_d0 - 1) * tiles"
+chunks = "s0_k // 128"
+blocks = "ceil(out0_d1 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+slot = "128"
+batch_rows = "in1_d2 * ceil(in1_d1 / 128)"
+total_rows = "out0_d0 * out0_d2 * blocks"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * (in0_d2 // 2)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * in0_d3 // 128", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
+shape = ["in1_d0 * batch_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (s0_k + 1)", 128]
+shape = ["s0_n * (chunks + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["total_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -124,13 +120,11 @@ out0 = "CR5"
 qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
-width = "CR9"
-steps = "CR10"
-last_before = "CR11"
-tiles = "CR12"
-s0_m = "CR13"
-last_lane = "CR14"
-out0_d1 = "CR15"
-patch_step = "LR15"
+full = "CR9"
+tail = "CR10"
+slot = "CR11"
+blocks = "CR12"
+s0_n = "CR13"
+total_rows = "CR15"
 
 [cases.default]
