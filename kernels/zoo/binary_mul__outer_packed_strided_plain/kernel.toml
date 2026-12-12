@@ -60,7 +60,7 @@ min = 1
 max = 65536
 default = 36
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d2 / 4)", "ceil(in0_d1 * 4 / 128) * 128"]
+shape = ["in0_d0", "batch_rows", 128]
 range = [-2.0, 2.0]
 [scratch.scalar]
 shape = [1, 128]
@@ -69,16 +69,18 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 4)", "ceil(out0_d2 * 4 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(plane / 128)", 128]
 [derived]
 ds_full = "ds(128)"
-ds_group = "ds((out0_d2 * 4 - 1) % 128 + 1)"
-ds_tail = "ds((out0_d2 * ((out0_d3 - 1) % 4 + 1) - 1) % 128 + 1)"
-batchstride = "ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)"
-totalrows = "in0_d0 * batchstride"
-batch_last = "max(0, out0_d1 * (out0_d3 // 4) * ceil(out0_d2 * 4 / 128) - 2)"
-pad_last = "max(0, ceil(out0_d2 * 4 / 128) - ceil(out0_d2 * ((out0_d3 - 1) % 4 + 1) / 128) - 1)"
-four_and_pad = "4 + 65536 * pad_last"
+plane = "out0_d2 * out0_d3"
+ds_tail = "ds((plane - 1) % 128 + 1)"
+batch_rows = "ceil(in0_d1 * in0_d2 / 128)"
+batch_end = "batch_rows * out0_d0"
+full_rows = "plane // 128"
+plane_tail = "plane % 128"
+rows_last = "max(0, full_rows - 1)"
+shifted_last = "max(0, full_rows - 2)"
+aligned_last = "max(0, full_rows * out0_d1 - 2)"
 scale_last = "out0_d3 - 1"
 [abi]
 in0 = "CR2"
@@ -89,16 +91,16 @@ lut_rsqrt = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 ds_full = "CR9"
-ds_group = "CR10"
-ds_tail = "CR11"
-batch_last = "CR12"
-four_and_pad = "CR13"
-out0_d3 = "CR14"
-out0_d2 = "CR15"
-out0_d1 = "LR15"
-batchstride = "LR14"
-totalrows = "LR9"
+ds_tail = "CR10"
+batch_rows = "CR11"
+batch_end = "CR12"
+full_rows = "CR13"
+plane_tail = "CR14"
+out0_d1 = "CR15"
 scale_last = "LR7"
+rows_last = "LR6"
+aligned_last = "LR5"
+shifted_last = "LR14"
 [cases.default]
 [cases.unaligned]
 in0_d0 = 1
