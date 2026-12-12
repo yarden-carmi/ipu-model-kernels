@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_lse_scan_2026"
+op = "column_lse_twoscan_primitive"
 formats = ["e1"]
 
 [params.columns]
