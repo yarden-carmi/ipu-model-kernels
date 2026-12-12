@@ -1,13 +1,16 @@
-chain = ["fill_bitclear_lane", "binary", "guarded_lse_rows_dec26"]
+chain = ["fill_bitclear_lane", "binary", "column_lse_guarded_v29"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
 [layout.in0]
 lanes = 1
 rows = [0, 2]
+[prefer.in0]
+lanes = 2
+rows = [0, 1]
 [layout.in1]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
 [layout.in2]
 lanes = 1
 rows = [0]

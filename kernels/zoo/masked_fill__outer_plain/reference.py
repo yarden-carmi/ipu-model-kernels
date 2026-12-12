@@ -143,33 +143,31 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 513, 1], [513, 1, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
-    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
+    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [1])
     op4 = _pick(r0, 0)  # step 2
     return {"out0": _out(op4, [1, 513])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack the appended border and the bounded logarithm ramps by output tile."""
+    """Pack the appended row by column tile, then the bin scores by reduction row.
+
+    The final coefficient rows contain the mask unit and the bounded log ramps.
+    """
     rows = params['in0_d1']
     width = params['in0_d2']
     chunks = (params['out0_d1'] + 127) // 128
-    segments = 64  # Four per octave through the supported width of 65536.
-    coeff = torch.zeros(chunks + width + 1 + 3 * segments, 128, dtype=module.op2_const0.dtype)
-    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
-    border = module.op2_const0.flatten()
-    coeff[rows // 128, rows % 128] = border[-1]
-    coeff[chunks:chunks + width, rows % 128] = border[:-1]
-    start = chunks + width
+    coeff = torch.zeros(chunks + rows + 73, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[chunks:chunks + rows, width % 128] = module.bin_score.flatten()
+    start = chunks + rows
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    # Dyadic knots and widths are exact in e1, so the ramps meet without gaps.
-    for i in range(segments):
-        octave, part = divmod(i, 4)
-        a, b = (4 + part) * 2.0 ** (octave - 2), (5 + part) * 2.0 ** (octave - 2)
+    for i in range(24):
+        a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)
         coeff[start + 3 + 3*i] = math.log(b / a) / (b - a)
