@@ -113,17 +113,19 @@ def fold(module, **params):
             lanes = (torch.arange(ip)[:, None] * iw + cols[good]).flatten()
             rows[:, 2 + 2 * kx, lanes] = high[:, None]
             rows[:, 3 + 2 * kx, lanes] = (values - high)[:, None]
+        extent = ((iw + 15) // 16) * 16
+        top_start = ((ip - 1) * iw // 16) * 16 - 128
         for j in range(ip):
-            digits = 2 if j in (0, ip - 1) else 1
-            dots = rows[:, offset:offset + digits * ow].view(cout, ow, digits, 128)
+            start = top_start if j == 0 else extent if j == ip - 1 else 0
+            dots = rows[:, offset:offset + ow]
             for ky in (0, 2):
                 pack, line = divmod(j + ky - 1, ip)
                 for kx in range(kw):
                     x = cols + kx - 1
                     good = (0 <= x) & (x < iw)
-                    lane = line * iw + x[good]
-                    dots[:, cols[good], 1 if pack else 0, lane] = weight[:, 0, ky, kx, None]
-            offset += digits * ow
+                    lane = pack * 128 + line * iw + x[good] - start
+                    dots[:, cols[good], lane] = weight[:, 0, ky, kx, None]
+            offset += ow
         return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
     for p in range(ip):
         if (p + 1) % gcd(ip, params['stride']):
