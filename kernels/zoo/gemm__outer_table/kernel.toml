@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "hardswish", "hardsigmoid"]
-default = "silu"
+choices = ["silu", "hardsigmoid", "hardswish"]
+default = "hardsigmoid"
 [params.bias]
 type = "bool"
 default = true
@@ -73,13 +73,13 @@ full = "ds(128)"
 shape = ["m * ceil(k / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["3 * ceil(n / 128) * (k + 1) + 1", 128]
+shape = ["ceil(n / 128) * (k + 1) + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [14, 128]
+shape = [16, 128]
 range = [-16, 128]
 [outputs.out0]
 shape = ["m * ceil(n / 128)", 128]
