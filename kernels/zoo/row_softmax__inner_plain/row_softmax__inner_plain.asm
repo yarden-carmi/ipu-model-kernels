@@ -36,13 +36,12 @@
 {# Outer reduction reads packed rows directly. #}
 {% elif not outer %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
-{{ num('LR9', in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)) }}
+{{ num('LR9', in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128) - 1) }}
 copy_input_rows:
     ADD LR4 LR15 LR2 ;;
     LD.MULT R0 LR4 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.staged }} LR3 ;;
-    INC LR2 1 ; INC LR3 1 ;;
-    BLT.S LR2 LR9 copy_input_rows ;;
+    INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR9 copy_input_rows ;;
 {% elif in0_d3 <= 64 and in0_d2 % ([in0_d2, 64 // in0_d3] | min) == 0 %}
 {% set p = [in0_d2, 64 // in0_d3] | min %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
@@ -208,6 +207,62 @@ dispatch_single:
 {% endfor %}
 {% endmacro %}
 transpose_start:
+    B output_transpose ;;
+output_transpose:
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ lut(cr.lut_exp2) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+output_tiny:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 output_tiny ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    INC LR2 64 ; DEC LR3 1 ;;
+{{ num('LR9', out0_d0) }}
+output_batch:
+    SET LR8 CR0 ; SET LR7 CR0 ;;
+{{ num('LR6', out0_d3 - 1) }}
+output_column:
+    SET LR4 LR2 ;;
+{{ num('LR10', out0_d1) }}
+output_channel:
+{% if out0_d2 == 1 %}
+    {# A single output lane needs no per-row gather loop. #}
+    LD.MULT R0 LR4 {{ cr.roots }} ; ADD LR15 LR4 {{ cr.M }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR0 {{ cr.full }}.H ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR0 {{ cr.full }}.H ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ cr.full }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% else %}
+    ADD LR13 LR4 CR0 ;;
+{{ num('LR11', out0_d2) }}
+output_chunk:
+    SET LR14 CR0 ;; DEC LR14 1 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+output_gather:
+    LD.MULT R0 LR13 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR15 LR13 {{ cr.M }} ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; DEC LR11 1 ; BEQ LR11 CR1 output_last ;;
+{{ num('LR12', (n + 127) // 128) }}
+    ADD LR13 LR13 LR12 ;;
+{{ num('LR12', 127) }}
+    BLT.S LR14 LR12 output_gather ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; B output_chunk ;;
+output_last:
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endif %}
+{{ num('LR12', out0_d2 * ((n + 127) // 128)) }}
+    ADD LR4 LR4 LR12 ; DEC LR10 1 ; BNE LR10 CR1 output_channel ;;
+    INC LR7 1 ; INC LR8 1 ; BEQ LR8 LR6 output_batch_done ;;
+{{ num('LR12', 128) }}
+    BLT.S LR7 LR12 output_column ;;
+    SET LR7 CR0 ; INC LR2 1 ; B output_column ;;
+output_batch_done:
+{{ num('LR12', out0_d1 * out0_d2 * ((n + 127) // 128) - (n - 1) // 128) }}
+    ADD LR2 LR2 LR12 ; DEC LR9 1 ; BNE LR9 CR1 output_batch ;;
+    HALT ;;
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
@@ -283,6 +338,7 @@ outer_out_pixel:
     ADD LR6 LR6 LR4 ; DEC LR9 1 ; BNE LR9 CR1 outer_out_batch ;;
     HALT ;;
 {% else %}
+direct_output_begin:
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     INC LR2 64 ; SET LR6 CR0 ; SET LR8 {{ cr.M }} ;;
     DEC LR8 1 ;;
