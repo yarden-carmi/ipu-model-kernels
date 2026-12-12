@@ -71,11 +71,10 @@ range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
 [scratch.horizontal]
-shape = ["out0_d2 * (1 + vector_y)", "ceil(in0_d1 / 128)", 128]
+shape = ["2 * out0_d2", "ceil(in0_d1 / 128)", 128]
 [derived]
-vector_y = "(1 - min(1, max(k - 7, 7 - k))) * (1 - min(1, max(padding - 3, 3 - padding))) * (2 - stride)"
-mask = "halves(ds(128), ds(1))"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+mask = "halves(ds(128, 1, 1, 2), ds(1))"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(min(128, max(1, in0_d1 - 128 - padding))))"
 height = "h"
 width = "w"
 yend = "(out0_d1 - 1) * stride - padding"
