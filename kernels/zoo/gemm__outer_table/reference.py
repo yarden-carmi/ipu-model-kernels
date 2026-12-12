@@ -55,11 +55,11 @@ def reference(module, *ins, _round=None, **params):
                                       for k, v in vars(module).items()})
     r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 288, 14, 14], [56448, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 288, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -72,12 +72,6 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    pad = (-2 * n) % 128
-    zero = torch.zeros_like(weight)
-    w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
-    w = torch.nn.functional.pad(w, (0, 0, 0, pad))
-    w = w.reshape(2, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias.repeat(2), (0, pad)).reshape(-1, 128)
     def split(x):
         digits = []
         # Round each coarse digit before encoding its residual. The binary
@@ -88,7 +82,9 @@ def fold(module, **params):
             digit = (x / step).round() * step
             digits.append(digit)
             x = x - digit
-        return torch.stack(digits, dim=1).reshape(-1, 128)
-    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
-    guard = torch.tensor([-3.96875, 3., -127/8192, 1/4096, 1/128])
-    return {"w": rows, "b": split(b), "guard": guard[:, None].expand(-1, 128)}
+        return torch.stack(digits, dim=-1)
+    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    rows = split(w).transpose(1, 2).reshape(-1, 128)
+    b = split(bias[:, None]).reshape(-1, 1).expand(-1, 128)
+    guard = torch.tensor([-3.96875, 3., -3/256, 1/128, 1/4, 2.**-128])
+    return {"w": rows, "b": b, "guard": guard[:, None].expand(-1, 128)}

@@ -64,35 +64,31 @@ min = 1
 max = 65535
 default = 1
 [derived]
-width = "ceil(in0_d3 / 2)"
-first_only = "n // 128"
-tiles = "ceil(2 * n / 128)"
-tile_limits = "halves(tiles, ceil(n / 128))"
-groups = "in0_d0 * in0_d2 * ceil(in0_d3 / 2)"
-weight_rows = "tiles * k * 8 + 1"
-tap_count = "halves(k, 4 * k)"
-out_rows = "groups * tiles"
-tail = "halves(ds((2 * n - 1) % 128 + 1), ds((n - 1) % 128 + 1))"
-full = "halves(ds(128), ds(0))"
+height = "halves(ceil(out0_d2 / 128) - 1, ceil(out0_d2 / 128))"
+plane = "in0_d3 * ceil(in0_d2 / 128)"
+limits = "halves(n, (in0_d0 + 32768) % 65536)"
+weight_rows = "4 * n * ceil(k / 128)"
+tap_count = "halves(k - 1, 127)"
+full = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["weight_rows", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["tiles * 4", 128]
+shape = ["n * 4", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.guard]
-shape = [5, 128]
+shape = [6, 128]
 range = [-4, 4]
 [scratch.tmp]
 shape = [128, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -102,12 +98,10 @@ lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 guard = "CR9"
-groups = "CR10"
+plane = "CR10"
 tmp = "CR11"
-tail = "CR12"
+limits = "CR12"
 full = "CR13"
 tap_count = "CR14"
-tile_limits = "CR15"
-width = "LR13"
-first_only = "LR15"
+height = "CR15"
 [cases.default]
