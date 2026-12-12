@@ -29,15 +29,21 @@ plane = "in0_d2 * in0_d3"
 cutoff = "(plane - 2) * chunks"
 full = "ds(128)"
 tail = "ds(inner - (chunks - 1) * 128)"
+single = "ds(1)"
+gather_full_end = "125"
+gather_tail_end = "max(0, inner - (chunks - 1) * 128 - 3)"
 
 [inputs.in0]
 shape = ["chunks * plane", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["(inner + 127) // 128", 128]
+shape = ["inner * 2", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["chunks * plane", 128]
+
+[scratch.weights]
+shape = ["chunks", 128]
 
 [abi]
 in0 = "CR2"
@@ -50,6 +56,10 @@ chunks = "CR8"
 cutoff = "CR9"
 full = "CR14"
 tail = "CR15"
+single = "CR10"
+weights = "CR11"
+gather_full_end = "CR12"
+gather_tail_end = "CR13"
 
 [cases.default]
 numel = 50176
