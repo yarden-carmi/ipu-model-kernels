@@ -136,22 +136,24 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack the appended row by column tile, then the bin scores by reduction row.
+    """Pack constants in reduction order, independent of the logits layout.
 
+    The bin column follows the output tiles. Each subsequent row places one
+    appended-row value in its output lane, with zeros in the ordinary lanes.
     The final coefficient rows contain the mask unit and the bounded log ramps.
     """
-    rows = params['s2_width'] - 1
-    width = params['s2_rows'] - 1
-    chunks = (width + 128) // 128
-    coeff = torch.zeros(chunks + rows + 73, 128, dtype=module.op2_const0.dtype)
-    coeff[:chunks].view(-1)[:width] = module.bin_score.flatten()
-    coeff[:chunks].view(-1)[width] = module.op2_const0.flatten()[-1]
-    coeff[chunks:chunks + rows, width % 128] = module.op2_const0.flatten()[:rows]
-    start = chunks + rows
+    rows = params['s2_rows'] - 1
+    width = params['s2_width'] - 1
+    chunks = (rows + 128) // 128
+    coeff = torch.zeros(chunks + width + 193, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
+    coeff[:chunks].view(-1)[rows] = module.op2_const0.flatten()[width]
+    coeff[chunks:chunks + width, rows % 128] = module.op2_const0.flatten()[:width]
+    start = chunks + width
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    for i in range(24):
-        a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
+    for i in range(64):
+        a, b = 2 ** (i / 4), 2 ** ((i + 1) / 4)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)
         coeff[start + 3 + 3*i] = math.log(b / a) / (b - a)
