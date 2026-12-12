@@ -83,15 +83,13 @@
  {% if not staged %}{{ encode('LR0',1) }}{% endif %}
  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR1 CR0 ;;
  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
- LD.MULT R0 LR1 {{ cr.tmp }} ;;
- {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
+  LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR4 CR0 ;;
+  {{ scalar('SUB') }} ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR1 ; INC LR4 3 ; LD.MULT.CYCLIC LR4 {{ cr.epsilon }} LR0 ;;
  {# The folded reciprocal has no residual pieces for powers of two. #}
  {% for i in range(1 if exact_recip else 3) %}
- SET LR1 CR0 ;;
- INC LR1 {{ i+3 }} ; LD.MULT.CYCLIC LR1 {{ cr.epsilon }} LR0 ;;
- SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
  {% for j in range(3) %}
- MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% endif %} ;;
+  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if i == 0 and j == 0 %}.FIRST{% endif %}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% elif i < (0 if exact_recip else 2) %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.epsilon }} LR0{% endif %} ;;
  {% endfor %}
  {% endfor %}
  {% endif %}
@@ -150,7 +148,7 @@
    {% endif %}
    {{ mac('LR3',src='R1') }} ; SET LR10 LR11 ; INC LR9 1 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
   {% for i in range(3) %}
-         {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ADD LR1 LR14 {{cr.stage}} ; ACTIVATE.QUANTIZE identity {{ ds }} {{rq}} {{ cr.tmp }} LR1{% endif %} ;;
+          {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ ds }} {{cr.qf_out0}}.L {{ cr.out0 }} LR14{% endif %} ;;
    {% endfor %}
     {% if false %}
        LD.MULT R0 LR14 {{cr.tmp}} ; ADD LR10 LR14 {{cr.M}} ;;
@@ -326,12 +324,9 @@
   ACTIVATE.QUANTIZE identity {{tail}} {{iq}} {{cr.tmp}} LR8 ;;
   {% endif %}
   {{number('LR13',k)}}
-  SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-  INC LR3 128 ; SET LR14 CR0 ; SET LR8 CR0 ;;
- SET LR1 CR0 ;;
- SET LR4 LR3 ; INC LR8 27 ; SET LR7 CR0 ;;
- INC LR4 128 ; INC LR7 32 ; SET LR12 CR0 ;;
- ADD LR15 LR4 LR3 ; INC LR12 9 ;;
+  SET LR0 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+  INC LR3 128 ; SET LR8 CR0 ; SET LR7 CR0 ;;
+  INC LR8 27 ; INC LR7 32 ;;
    {# LR14 is the direct output row pointer. #}
  {% if direct_mean %}
  INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.epsilon}} LR15 ;;
@@ -531,10 +526,10 @@ variance_loop:
   {{variance(true)}} ;;
   {% endif %}
   {{ average() }}
-  LD.MULT R0 LR0 {{ cr.epsilon }} ; SET LR1 CR0 ;;
-  {{ scalar() }} ; INC LR1 12 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
-  SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-  INC LR5 12 ; INC LR6 9 ; INC LR7 14 ;;
+   LD.MULT R0 LR0 {{ cr.epsilon }} ; SET LR5 CR0 ; SET LR6 CR0 ;;
+   {{ scalar() }} ; INC LR5 12 ; INC LR6 9 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR5 ;;
+   SET LR7 CR0 ;;
+   INC LR7 14 ;;
   SET LR9 CR0 ; SET LR10 CR0 ;;
   INC LR9 16 ; INC LR10 18 ; SET LR1 LR6 ;;
   {{ encode('LR1',3) }}
@@ -550,7 +545,6 @@ variance_loop:
    {% else %}
   INC LR7 32 ; SET LR8 CR0 ; SET LR12 CR0 ;;
   INC LR8 27 ; INC LR12 9 ; SET LR9 LR7 ;;
-  {% if k <= 2 %}SET LR10 CR0{% else %}SET LR5 LR2{% endif %} ;;
    {% if k > 8 %}SET LR5 CR0 ; SET LR6 LR13 ;; DEC LR6 1 ;;{% endif %}
    {% if k <= 2 %}LD.MULT R0 LR0 {{ cr.gamma }} ;;{% endif %}
    {% endif %}
@@ -565,7 +559,9 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-      BLT.S LR14 {{ cr.M }} row_loop ;;
+       BLT.S LR14 {{ cr.M }} row_loop ;;
+       HALT ;;
+       {% if false %}
       {% if false %}
       SET LR8 CR0 ; SET LR0 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ;;
       {{number('LR5',stage)}} {{number('LR12',out0_d0*out0_d2)}} {{number('LR13',128)}}
@@ -580,6 +576,7 @@ affine_tail:
       SET LR0 CR0 ; SET LR3 CR0 ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.tmp}} ;; DEC LR0 1 ; INC LR3 127 ; ADD LR4 LR5 {{cr.M}} ;; LD.MULT R1 LR4 {{cr.tmp}} ; B scatter_output ;;
      scatter_done:
      {% endif %}
+       {% endif %}
       {# The two channels of a pack are concatenated before the final row padding. #}
       {% set tokens = out0_d1 %}
       {% set rem = tokens % 128 %}
