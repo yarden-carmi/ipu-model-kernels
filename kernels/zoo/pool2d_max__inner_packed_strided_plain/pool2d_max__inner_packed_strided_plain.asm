@@ -3,6 +3,8 @@
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
 {% set slab_rows = (in0_d2 * in0_d3 + 127) // 128 %}
+{% set width_rows = w // 128 %}
+{% set width_lanes = w % 128 %}
 
 {# The merge-view cursor skips the physical tail of each stored slab. #}
 {% macro step(row, lane, pos, tag) %}
@@ -38,10 +40,10 @@ clip_right:
     BLT.S LR8 {{ cr.width }} horizontal_start ;;
     SET LR8 {{ cr.width }} ;;
 horizontal_start:
-    ADD LR13 LR13 LR10 ;;
+    ADD LR13 LR13 LR10 ; SUB LR8 LR8 LR10 ;;
     B normalize_row ;;
-horizontal_row:
-    SET LR4 LR12 ; SET LR5 LR13 ; SET LR6 LR13 ;;
+locate_horizontal:
+    SET LR4 LR12 ; SET LR5 LR13 ;;
 {% if slab_rows <= 32 %}
 {% for _ in range(slab_rows - 1) %}
     BLT.S LR5 {{ cr.lanes }}.L horizontal_begin ;;
@@ -53,31 +55,42 @@ locate_row:
     DEC LR5 128 ; INC LR4 1 ; B locate_row ;;
 {% endif %}
 horizontal_begin:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR9 LR10 ;;
-    SUB LR3 LR8 LR10 ;;
-    BNE LR3 {{ cr.lanes }}.H horizontal_clipped ; SET LR3 LR5 ;;
-    INC LR3 {{ k - 1 }} ;;
-    BGE.S LR3 {{ cr.lanes }}.L horizontal_clipped ; SET LR3 LR6 ;;
-    INC LR3 {{ k - 1 }} ;;
-    BGE.S LR3 {{ cr.slab }} horizontal_clipped ;;
+    B horizontal_row ;;
+{# Move the physical cursor with the logical row, relocating only at slab tails. #}
+horizontal_carry:
+    DEC LR5 128 ; INC LR4 1 ;;
+horizontal_row:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 LR5 ; SET LR6 LR13 ;;
+    INC LR3 {{ k - 1 }} ; INC LR6 {{ k - 1 }} ; BNE LR8 {{ cr.lanes }}.H horizontal_clipped ;;
+    BGE.S LR3 {{ cr.lanes }}.L horizontal_clipped ; SET LR3 LR5 ;;
+    BGE.S LR6 {{ cr.slab }} horizontal_clipped ;;
 {% for tap in range(k) %}
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ one }}{% if not loop.first %} ; INC LR5 1{% endif %}{% if loop.last %} ; B horizontal_store{% endif %} ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ one }}{% if not loop.first %} ; INC LR3 1{% endif %}{% if loop.last %} ; B horizontal_store{% endif %} ;;
 {% endfor %}
 horizontal_clipped:
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; INC LR9 1 ;;
+    SET LR3 LR5 ; SET LR6 LR13 ; SET LR9 LR4 ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; SET LR10 CR1 ;;
 {% for tap in range(1, k) %}
-    BEQ LR9 LR8 horizontal_store ;;
-    {{ step('LR4', 'LR5', 'LR6', tap) }}
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ one }} ; INC LR9 1 ;;
+    BEQ LR10 LR8 horizontal_store ;;
+    {{ step('LR9', 'LR3', 'LR6', tap) }}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ one }} ; INC LR10 1 ;;
 {% endfor %}
 horizontal_store:
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }} ;;
     INC LR11 1 ;;
-    BGE.S LR11 {{ cr.height }} horizontal_finish ;;
-    {{ normalize('row', 'horizontal_row') }}
+    BGE.S LR11 {{ cr.height }} horizontal_finish{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    BGE.S LR13 {{ cr.slab }} wrap_horizontal ;;
+{% if width_lanes %}
+    BGE.S LR5 {{ cr.lanes }}.L horizontal_carry ;;
+{% endif %}
+    B horizontal_row ;;
+wrap_horizontal:
+    B normalize_row ;;
+    {{ normalize('row', 'locate_horizontal') }}
 horizontal_finish:
     BNE LR7 {{ cr.xend }} vertical_setup ;;
-    SUB LR13 LR13 LR10 ;;
+    BLT.S LR7 CR0 normalize_plane ;;
+    SUB LR13 LR13 LR7 ;;
     {{ normalize('plane', 'save_plane') }}
 save_plane:
     SET LR1 LR12 ; SET LR2 LR13 ;;
@@ -85,9 +98,20 @@ save_plane:
 {# Keep independent scales for horizontal maxima, then reduce directly into
    the consumer's Y lanes. The same column scratch is reused for every X. #}
 vertical_setup:
-    SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }} ;;
+    DEC LR12 {{ k - 1 }} ;;
 {% if padding %}    DEC LR5 {{ padding }} ;;{% endif %}
 vertical_y:
+    BLT.S LR5 CR0 vertical_edge ;;
+    BGE.S LR5 LR12 vertical_edge ; SET LR9 LR5 ;;
+    LD.MULT R0 LR9 {{ cr.pooled }} ;;
+{% macro vertical_tap(first, last) %}
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR6 {{ one }}{% if not last %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.pooled }}{% else %} ; B vertical_store{% endif %} ;;
+{% endmacro %}
+{% for tap in range(k) %}
+    {{ vertical_tap(loop.first, loop.last) }}
+{% endfor %}
+vertical_edge:
     SET LR9 LR5 ; SET LR8 LR5 ;;
     INC LR8 {{ k }} ;;
     BLT.S LR8 {{ cr.height }} vertical_clip_top ;;
