@@ -103,15 +103,23 @@ height = "in0_d3"
 channels_count = "in0_d1"
 batch_count = "in0_d0 - 1"
 width_full = "(in0_d3 - 1) // 128 - 1"
+ic = "ceil(in0_d3 / 128)"
+oc = "ceil(in0_d2 / 128)"
+last = "(in0_d2 - 1) % 128 + 1"
+width = "in0_d3"
+planes = "in0_d0 * in0_d1"
+row_step = "(in0_d1 - 1) * oc"
+plane_advance = "(in0_d2 - 1) * ic + min(1, in0_d3 % 128)"
+batch_advance = "(in0_d3 - 1) * in0_d1 * oc"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d3 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -120,10 +128,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-height = "CR12"
-out_rows_last = "LR10"
-seq0 = "CR8"
-seq1 = "CR9"
-packed_tail = "CR10"
+ic = "CR8"
+oc = "CR9"
+partial_tail = "CR10"
+width = "CR11"
+planes = "CR12"
+row_step = "CR13"
+plane_advance = "CR14"
+batch_advance = "LR15"
 
 [cases.default]
