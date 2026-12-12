@@ -1,31 +1,38 @@
-{% macro row(mask) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ;;
-{% endmacro %}
-    SET LR4 CR0 ;;
-    SET LR6 CR0 ;;
-    SET LR9 CR0 ;;
-batch:
-    SET LR5 LR6 ;;
-    SET LR8 CR0 ;;
-channel:
-    SET LR2 LR5 ;;
-    SET LR7 CR0 ;;
-height:
-    SET LR1 LR2 ;;
-{% if (out0_d3 + 127) // 128 > 1 %}
-    SET LR3 CR1 ;;
-chunk:
-    {{ row('CR15.L') }}
-    INC LR3 1 ; BLT.S LR3 {{ lr.last_chunk }} chunk ;;
+{# Gather each output column directly from the input rows; the two mandated
+   layouts transpose the lane axis, so this gather cannot be eliminated. #}
+{% macro chunk(count, label) %}
+    SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    DEC LR10 1 ;;
+{{ label }}_gather:
+{% if count > 1 %}
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.tail_one }}.H ; LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR7 LR7 {{ cr.width_rows }} ; INC LR10 1 ; BLT.S LR10 {{ lr.gather_last if count == 128 else lr.tail_last }} {{ label }}_gather ;;
 {% endif %}
-    {{ row(cr.tail ~ '.L') }}
-    ADD LR2 LR2 {{ cr.hstep }} ;;
-    INC LR7 1 ; BLT.S LR7 {{ cr.last_h }} height ;;
-    ADD LR5 LR5 {{ cr.chunks }} ;;
-    INC LR8 1 ; BLT.S LR8 {{ cr.last_c }} channel ;;
-    ADD LR6 LR6 {{ cr.nstep }} ;;
-    INC LR9 1 ; BLT.S LR9 {{ cr.last_n }} batch ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.tail_one }}.H ; LD.MULT R1 LR1 {{ cr.operand }} ; INC LR10 1 ;;
+    MULT.VE LR12 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_one if count != 128 else 'CR15' }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR7 LR7 {{ cr.width_rows }} ;;
+    INC LR1 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR12 CR0 ; SET LR14 CR0 ;;
+    INC LR12 128 ;;
+batch:
+    SET LR3 LR2 ; SET LR4 CR0 ; SET LR13 CR0 ;;
+width:
+    SET LR5 LR3 ; SET LR6 CR0 ;;
+channel:
+    SET LR7 LR5 ; SET LR9 CR0 ;;
+{% if in0_d2 // 128 %}
+full_chunk:
+{{ chunk(128, 'full') }}
+    INC LR9 1 ; BLT.S LR9 {{ lr.chunks_last }} full_chunk ;;
+{% endif %}
+{% if in0_d2 % 128 %}
+{{ chunk(in0_d2 % 128, 'partial') }}
+{% endif %}
+    ADD LR5 LR5 {{ cr.channel_step }} ; INC LR6 1 ; BLT.S LR6 {{ cr.channels_last }} channel ;;
+    INC LR4 1 ; INC LR13 1 ;;
+    BLT.S LR4 LR12 no_wrap ;;
+    SET LR4 CR0 ; INC LR3 1 ;;
+no_wrap:
+    BLT.S LR13 {{ cr.width_last }} width ;;
+    ADD LR2 LR2 {{ cr.batch_step }} ; INC LR14 1 ; BLT.S LR14 {{ cr.batch_last }} batch ;;
     HALT ;;
