@@ -1,107 +1,95 @@
 [kernel]
-op = "unary_builtin__binary_mul_scalar"
-formats = ["e3"]
+op = "unary_builtin"
+formats = ["e2", "e3"]
 
-[params.act_s0]
+[params.act_out0]
 type = "str"
-choices = ["reciprocal"]
-default = "reciprocal"
-[params.s0_numel]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s0_operand]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s1_broadcast]
-type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
+choices = ["relu", "relu6"]
+default = "relu"
+[params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 512
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
+default = 1228800
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 512
-[params.in1_d0]
+max = 65535
+default = 64
+[params.in0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.in1_d1]
+max = 65535
+default = 120
+[params.in0_d3]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 65535
+default = 160
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 65535
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 120
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 160
 
 [derived]
+stride = "ceil(in0_d3 / 128)"
+plane_skip = "(in0_d1 - 1) * ceil(in0_d3 / 128)"
+planes_last = "in0_d0 * in0_d2 - 1"
+gather_tail = "(in0_d1 - 1) % 128 - 2"
+gather_full = "125"
+minus_one = "-1"
+pixel_full = "127"
+pixel_tail = "(in0_d3 - 1) % 128"
+width_full_last = "in0_d3 // 128 - 1"
+channel_full_last = "in0_d1 // 128 - 1"
+one = "ds(1)"
 full = "ds(128)"
-single = "ds(1)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-outer_rows = "out0_d0"
-last_row = "out0_d0 * ceil(out0_d1 / 128) - 1"
-full_chunks = "(out0_d1 - 1) // 128"
-prescale = "constant(0, 129, 1, 1)"
-lower_bound = "constant(188, 254, 1, 1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
+shape = ["in0_d0", "in0_d2", "in0_d1", "ceil(in0_d3 / 128)", 128]
+range = [-2.0, 8.0]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
-[scratch.recip]
-shape = [3, 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-lut_reciprocal = "CR5"
-recip = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-full = "CR10"
-single = "CR11"
-tail = "CR12"
-lower_bound = "CR13"
-prescale = "CR14"
-full_chunks = "CR15"
-outer_rows = "LR7"
-last_row = "LR8"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+tail = "CR7"
+one = "CR8"
+stride = "CR9"
+plane_skip = "CR10"
+planes_last = "CR11"
+gather_full = "CR12"
+pixel_full = "CR13"
+gather_tail = "LR11"
+minus_one = "LR12"
+pixel_tail = "LR13"
+width_full_last = "LR14"
+channel_full_last = "LR15"
 
 [cases.default]

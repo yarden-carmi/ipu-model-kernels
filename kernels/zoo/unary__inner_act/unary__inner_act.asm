@@ -1,47 +1,40 @@
-{% set chunks = (out0_d1 + 127) // 128 %}
-{% set rows = out0_d0 * chunks %}
-{% macro product(ds, next=true, control='') %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
-    # Clamp the negated product, then reload to negate and clamp the other sign.
-    MULT.EE LR9 {{ cr.lower_bound }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
-    MULT.EE LR9 {{ cr.lower_bound }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5{% if next %} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %}{{ control }} ;;
+{# Transpose width lanes into channel lanes, gathering one channel per word. #}
+{% macro channels(count, tag, limit) %}
+    SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+{% if count > 1 %}
+gather_{{ tag }}:
+    MULT.EE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; ADD LR4 LR4 {{ cr.stride }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR5 {{ limit }} gather_{{ tag }} ;;
+{% endif %}
+    MULT.EE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.one }}.L ; INC LR5 1 ; ADD LR8 LR4 {{ cr.stride }} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail if count < 128 else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
 {% endmacro %}
-
-    LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR1 1 ; DEC LR5 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1 ; INC LR1 1{% if loop.first %} ; SET LR6 CR1{% endif %} ;;
-{% endfor %}
-    # Scale away from the reciprocal LUT floor, then restore the scalar's scale.
-    MULT.VE LR0 {{ cr.prescale }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR10 CR1 ;;
-    INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ; LD.MULT R0 LR0 {{ cr.recip }} ;;
-    LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR10 ; INC LR9 128 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    MULT.VE LR0 {{ cr.prescale }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR10 {{ cr.recip }} ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-
-{% if rows <= 32 %}
-{% for i in range(rows) %}
-    {{ product(cr.tail if (i + 1) % chunks == 0 else cr.full, not loop.last) }}
-{% endfor %}
-{% elif chunks == 1 or out0_d1 % 128 == 0 %}
-linear:
-    {{ product(cr.tail, true, ' ; BLT.S LR2 LR8 linear') }}
-    {{ product(cr.tail, false) }}
-{% else %}
-outer:
-{% if chunks - 1 <= 32 %}
-{% for i in range(chunks - 1) %}
-    {{ product(cr.full) }}
-{% endfor %}
-{% else %}
+{% macro pixels(count, tag, limit) %}
     SET LR3 CR0 ;;
-full:
-    {{ product(cr.full, true, ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.full_chunks ~ ' full') }}
+pixel_{{ tag }}:
+    SET LR8 LR1{% if in0_d1 // 128 %} ; SET LR9 CR0{% endif %} ;;
+{% if in0_d1 // 128 %}
+channel_{{ tag }}:
+    {{ channels(128, tag ~ '_full', cr.gather_full) }}
+    INC LR9 1 ; BLT.S LR9 LR15 channel_{{ tag }} ;;
 {% endif %}
-    {{ product(cr.tail, false, ' ; INC LR4 1 ; BGE.S LR4 LR7 done') }}
-    INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; B outer ;;
-done:
+{% if in0_d1 % 128 %}
+    {{ channels(in0_d1 % 128, tag ~ '_tail', 'LR11') }}
 {% endif %}
+{% if count > 1 %}
+    INC LR3 1 ; BLT.S LR3 {{ limit }} pixel_{{ tag }} ;;
+{% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR7 CR0 ; DEC LR2 1 ;;
+plane:
+{% if in0_d3 // 128 %}
+    SET LR10 CR0 ;;
+width:
+    {{ pixels(128, 'full', cr.pixel_full) }}
+    INC LR1 1 ; INC LR10 1 ; BLT.S LR10 LR14 width ;;
+{% endif %}
+{% if in0_d3 % 128 %}
+    {{ pixels(in0_d3 % 128, 'tail', 'LR13') }}
+    INC LR1 1 ;;
+{% endif %}
+    ADD LR1 LR1 {{ cr.plane_skip }} ; INC LR7 1 ; BLT.S LR7 {{ cr.planes_last }} plane ;;
     HALT ;;
