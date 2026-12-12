@@ -61,22 +61,12 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold inference BN and split each tap block into coarse and fine rows."""
-    n, k = params['s0_n'], params['s0_k']
-    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
-    weight = source.detach().double().reshape(n, k)
-    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
-    bias = weight.new_zeros(n) if source_bias is None or not params['s0_bias'] else source_bias.double()
-    if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    taps = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
-    exponent = torch.frexp(taps.abs().amax(-1, keepdim=True))[1]
-    grid = torch.ldexp(torch.ones_like(taps[..., :1]), exponent - 4)
-    high = torch.round(taps / grid) * grid
-    split = torch.arange(32) < 20
-    high = torch.where(split, high, taps)
-    digits = torch.stack((high, taps - high), dim=2).reshape(n, -1, 32)
-    digits = torch.nn.functional.pad(digits, (0, 96))
-    return {'w': torch.cat((bias[:, None, None].expand(n, 1, 128), digits), 1).reshape(-1, 128).float()}
+    """Store each channel's broadcast bias followed by its K rows."""
+    weight = module.op0_weight.detach().double().flatten(1)
+    n, k = weight.shape
+    scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    weight = weight * scale[:, None]
+    blocks = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
+    dots = torch.nn.functional.pad(blocks, (0, 96))
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
