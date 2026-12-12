@@ -1,4 +1,5 @@
-{# Separate signed components retain bounded values in mixed-magnitude rows. #}
+{# Separate signed components retain bounded values in mixed-magnitude rows.
+   The intermediate rows are needed for quantized relu and rescaling. #}
 {% macro chunk(ds, last=false, inner=false) %}
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR10 ;;
