@@ -30,16 +30,18 @@ batch:
     SET LR11 LR10 ; LD.MULT R1 LR1 {{cr.in0}} ;;
 {% endif %}
 pixel:
-    SET LR7 LR1 ; SET LR9 CR0 ;;
+    SET LR7 LR1 {% if not cache or in0_d1 // 128 > 32 %}; SET LR9 CR0{% endif %} ;;
 {% if in0_d1 // 128 %}
 {% if cache %}
     {{gather(128, 'first', cr.full_ds, true)}}
-    ADD LR7 LR13 {{cr.plane_step}} ; INC LR9 1 ;;
+    ADD LR7 LR13 {{cr.plane_step}} {% if in0_d1 // 128 > 32 %}; INC LR9 1{% endif %} ;;
 {% if in0_d1 // 128 > 1 %}
 {% if in0_d1 // 128 <= 32 %}
 {% for b in range(1, in0_d1 // 128) %}
     {{gather(128, 'unroll' ~ b, cr.full_ds)}}
+{% if not loop.last or in0_d1 % 128 %}
     ADD LR7 LR13 {{cr.plane_step}} ;;
+{% endif %}
 {% endfor %}
 {% else %}
 block:
