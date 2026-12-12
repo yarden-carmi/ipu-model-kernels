@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 1, 1], [64, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 240, 1, 1], [240, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 96, 1, 1])}
+    return {"out0": _out(op1, [1, 240, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -66,12 +66,16 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    pad = (-2 * n) % 128
-    zero = torch.zeros_like(weight)
-    w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
+    pack = min(2, params["in0_d3"])
+    pad = (-pack * n) % 128
+    if pack == 1:
+        w = weight.unsqueeze(0)
+    else:
+        zero = torch.zeros_like(weight)
+        w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
     w = torch.nn.functional.pad(w, (0, 0, 0, pad))
-    w = w.reshape(2, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias.repeat(2), (0, pad)).reshape(-1, 128)
+    w = w.reshape(pack, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias.repeat(pack), (0, pad)).reshape(-1, 128)
     def split(x):
         digits = []
         # Round each coarse digit before encoding its residual. The binary

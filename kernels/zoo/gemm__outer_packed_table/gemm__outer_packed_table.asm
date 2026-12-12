@@ -6,6 +6,7 @@
 {% set tiles = cr.tile_limits %}
 {% set smooth = act_out0 == 'hardswish' %}
 {% set output = cr.out0 %}
+{% set paired = in0_d3 > 1 %}
 {% macro mac(extra='') %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 {{ extra }} ;;
 {% endmacro %}
@@ -41,7 +42,7 @@ end_{{ p }}:
 {% endif %}
 {% endmacro %}
 {% macro store_rows(fn, tag) %}
-{% if in0_d3 % 2 %}
+{% if paired and in0_d3 % 2 %}
     BEQ LR14 LR13 odd_{{ tag }} ;;
 {% endif %}
     BEQ LR9 {{ tiles }}.L tail_{{ tag }} ;;
@@ -49,7 +50,7 @@ full_{{ tag }}:
     ACTIVATE.QUANTIZE {{ fn }} {{ ds }} {{ oq }} {{ output }} LR3 ; B stored ;;
 tail_{{ tag }}:
     ACTIVATE.QUANTIZE {{ fn }} {{ cr.tail }}.L {{ oq }} {{ output }} LR3 ; B stored ;;
-{% if in0_d3 % 2 %}
+{% if paired and in0_d3 % 2 %}
 odd_{{ tag }}:
     BLT.S LR9 {{ tiles }}.H full_{{ tag }} ;;
     BEQ LR9 {{ tiles }}.H odd_tail_{{ tag }} ;;
@@ -80,8 +81,9 @@ tile:
 {% for i in range(parts) %}
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; INC LR5 1 {% if not loop.last %}; LD.MULT R0 LR5 {{ cr.b }}{% endif %} ;;
 {% endfor %}
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; BGE.S LR9 {{ tiles }}.H skip_first ;;
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 {% if paired %}; BGE.S LR9 {{ tiles }}.H skip_first{% endif %} ;;
     {{ phase(0) }}
+{% if paired %}
 {% if n//128 %}
     BGE.S LR9 LR15 second ;;
     ADD LR6 LR6 {{ cr.tap_count }}.H ; B post ;;
@@ -100,6 +102,7 @@ skip_second:
     ADD LR6 LR6 {{ cr.tap_count }}.H ;;
 {% endif %}
 post:
+{% endif %}
 {% if act_out0 == 'hardswish' %}
     LD.MULT R0 LR0 {{ cr.guard }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
