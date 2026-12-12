@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.softmax.int(_fl(_v(ins[0], [1, 5, 196, 49], [48020, 9604, 49, 1], 0)), -1, torch.float32)
+    r0 = aten.softmax.int(_fl(_v(ins[0], [1, 65, 28, 28], [50960, 784, 28, 1], 0)), 1)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 5, 196, 49])}
+    return {"out0": _out(op0, [1, 65, 28, 28])}
 # ---- end of the frozen reference ----
 
 
