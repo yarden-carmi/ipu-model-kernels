@@ -1,98 +1,92 @@
 [kernel]
-op = "binary_add"
+op = "binary_add_none__row_norm_rmsnorm"
 formats = ["e2"]
-
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.inner]
+[params.s0_const]
 type = "int"
-min = 0
-max = 0
+default = 1
+[params.s0_inner]
+type = "int"
 default = 0
-[params.op]
+[params.s0_numel]
+type = "int"
+default = 256
+[params.s0_op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.numel]
+[params.s1_channels]
 type = "int"
-min = 1
-max = 16777216
-default = 16384
+default = 256
+[params.s1_rows]
+type = "int"
+default = 1
+[params.s1_eps]
+type = "float"
+default = 0.00001
+[params.s1_kind]
+type = "str"
+choices = ["rmsnorm"]
+default = "rmsnorm"
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 32
+default = 1
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 512
+default = 256
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 32
+default = 1
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 512
-
+default = 256
 [derived]
-in1_d0 = "in0_d0"
-in1_d1 = "in0_d1"
-in1_d2 = "in0_d2"
-full = "ds(128)"
-one = "ds(1)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-step = "in0_d0"
-last_chunk = "ceil(in0_d2 / 128) - 1"
-last_width = "(in0_d2 - 1) % 128 + 1"
-column_limit = "out0_d2 - 1"
-batch_limit = "out0_d0 - 1"
-full_limit = "ceil(out0_d1 / 128) - 2"
-full_end = "126"
-tail_end = "(out0_d1 - 1) % 128 - 1"
-
+K = "(s1_channels + 127) // 128"
+M = "s1_rows * K"
+tail = "ds(s1_channels - (K - 1) * 128) + 65536 * ds(128)"
+scratch_qf = "halves(qf(1, 4, 8), qf(1, 3, 8))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1 / 128) * 128"]
-range = [-2, 2]
+shape = ["s1_rows * K", 128]
+[inputs.operand]
+shape = ["2 * K", 128]
+[inputs.weight]
+shape = ["2 * K", 128]
+[inputs.scale]
+shape = [1, 128]
+[inputs.epsilon]
+shape = [1, 128]
+[inputs.half]
+shape = [1, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["8 + K", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
-
+shape = ["s1_rows * K", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-one = "CR9"
-tail = "CR10"
-step = "CR11"
-last_chunk = "CR12"
-last_width = "CR13"
-column_limit = "CR14"
-batch_limit = "CR15"
-full_limit = "LR15"
-full_end = "LR13"
-tail_end = "LR14"
-
+qf_out0 = "CR6"
+scale = "CR7"
+epsilon = "CR8"
+tmp = "CR9"
+M = "LR15"
+scratch_qf = "CR10"
+weight = "CR11"
+tail = "CR12"
+qf_weight = "CR13"
+qf_operand = "CR14"
+lut_rsqrt = "LR6"
+half = "LR12"
 [cases.default]
