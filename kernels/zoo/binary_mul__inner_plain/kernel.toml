@@ -72,7 +72,7 @@ range = [-2.0, 2.0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 4) * ceil(out0_d1 * 4 / 128)", 128]
 [scratch.scalar]
 shape = [1, 128]
 
@@ -100,7 +100,7 @@ scale_hi = "0x43012d40"
 scale_nx = "0x00017c35"
 stream_end = "ceil(in0_d3 / 128)"
 one = "ds(1)"
-pack_count = "ds((in0_d2 - 1) % 128 + 1)"
+pack_count = "ds((in0_d1 * 4 - 1) % 128 + 1)"
 group_count = "ceil(in0_d2 / pack_count)"
 channel_count = "in0_d0 * in0_d1"
 packed_tail = "ds(min(128, ((in0_d2 - 1) % pack_count + 1) * in0_d3))"
@@ -122,5 +122,6 @@ scalar = "CR15"
 scale_hi = "CR7"
 scale_nx = "CR9"
 stream_end = "CR8"
+plane = "LR15"
 
 [cases.default]

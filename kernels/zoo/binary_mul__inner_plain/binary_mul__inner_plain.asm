@@ -13,6 +13,31 @@
 {% macro product(c, acc) %}
     MULT.VE LR14 {{ c }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
+{% macro group(valid, tag) %}
+    SET LR6 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    {% for slot in range(4) %}
+    SET LR7 LR12 ; SET LR5 CR0 ;;
+    {% if slot %}INC LR8 1 ;;{% endif %}
+{{tag}}_channel_{{slot}}:
+    {% if slot < valid %}
+    LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    MULT.RC.VE LR14 LR8 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD10 7 ; ADD LR7 LR7 LR15 ;;
+    {% else %}
+    MULT.VE LR14 CR0 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD10 7 ;;
+    {% endif %}
+    ADDBI LRD10 1 ; INC LR6 1 ; INC LR5 1 ;;
+    BNE LR6 LR1 {{tag}}_notfull_{{slot}} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    SET LR6 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+{{tag}}_notfull_{{slot}}:
+    BLT.S LR5 LR0 {{tag}}_channel_{{slot}} ;;
+    {% endfor %}
+    {% if (in0_d1 * 4) % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pack_count }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+    {% endif %}
+{% endmacro %}
     SET LR14 CR0 ; SET LR0 CR0 ;;
     LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
     INC LR0 1 ; LD.LUT 1 {{ cr.lut_exp2 }} LR0 ;;
@@ -21,6 +46,13 @@
     INC LR0 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR0 ;;
     {{ product('CR0', 'ADD.FIRST') }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    {% if in0_d2 == 120 or in0_d2 == 240 %}
+    LD.MULT R0 LR14 {{ cr.scalar }} ;;
+    {{ product(cr.scale_hi, 'ADD.FIRST') }}
+    {{ product(cr.fp_neg, 'SUB') }}
+    {{ product(cr.scale_nx, 'ADD') }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    {% endif %}
     {% if in0_d2 == 197 %}
     LD.MULT R0 LR14 {{ cr.scalar }} ;;
     {{ product(cr.fp_hi, 'ADD.FIRST') }}
@@ -29,40 +61,32 @@
     ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
     {% endif %}
     LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
+    {{ number('LR0', in0_d1) }}
+    {{ number('LR1', 128) }}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR13 CR0 ;;
 batch:
-    SET LR4 CR0 ; SET LR8 CR0 ; SET LR15 CR0 ;;
+    SET LR4 CR0 ;;
+height:
+    SET LR12 LR13 ; SET LR9 CR0 ; SET LR8 CR0 ;;
+    {% if in0_d3 // 4 %}
 width:
-    SET LR5 CR0 ; SET LR12 LR13 ;;
-channel:
-    ADD LR7 LR12 LR15 ; SET LR6 CR0 ;;
-tile:
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR0 CR0 ;;
-    {{ number('LR9', in0_d2) }}
-    {{ number('LR1', 128) }}
-gather:
-    LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    MULT.RC.VE LR14 LR8 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD10 7 ; ADD LR7 LR7 {{ cr.stream_end }} ; INC LR6 1 ;;
-    INC LR0 1 ; ADDBI LRD10 1 ;;
-    BEQ LR6 LR9 final_tile ;;
-    BLT.S LR0 LR1 gather ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; B tile ;;
-final_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.pack_count }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
-    {{ number('LR1', in0_d2 * ((in0_d3 + 127) // 128)) }}
-    ADD LR12 LR12 LR1 ; INC LR5 1 ;;
-    {{ number('LR1', in0_d1) }}
-    BLT.S LR5 LR1 channel ;;
-    INC LR4 1 ; INC.MODP2 LR8 CR1 7 ;;
-    BNE LR8 CR0 width_continue ;;
-    INC LR15 1 ;;
-width_continue:
-    {{ number('LR1', in0_d3) }}
-    BLT.S LR4 LR1 width ;;
-    {{ number('LR1', in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)) }}
-    ADD LR13 LR13 LR1 ; INC LR3 1 ;;
-    {{ number('LR1', in0_d0) }}
-    BLT.S LR3 LR1 batch ;;
+    {{ group(4, 'full') }}
+    INC LR9 1 ; INC LR8 1 ;;
+    BNE LR8 LR1 width_next ;;
+    SET LR8 CR0 ; INC LR12 1 ;;
+width_next:
+    {{ number('LR7', in0_d3 // 4) }}
+    BLT.S LR9 LR7 width ;;
+    {% endif %}
+    {% if in0_d3 % 4 %}
+    {{ group(in0_d3 % 4, 'tail') }}
+    {% endif %}
+    {{ number('LR7', (in0_d3 + 127) // 128) }}
+    ADD LR13 LR13 LR7 ; INC LR4 1 ;;
+    {{ number('LR7', in0_d2) }}
+    BLT.S LR4 LR7 height ;;
+    {{ number('LR7', (in0_d1 - 1) * in0_d2 * ((in0_d3 + 127) // 128)) }}
+    ADD LR13 LR13 LR7 ; INC LR3 1 ;;
+    {{ number('LR7', in0_d0) }}
+    BLT.S LR3 LR7 batch ;;
     HALT ;;
