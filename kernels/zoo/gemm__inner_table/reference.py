@@ -49,46 +49,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 128, 560], [71680, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 128, 560])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack K panels and residual digits for the affine constants."""
-    def digits(x, mantissa=3, depth=14, count=3):
-        parts = []
-        for _ in range(count):
-            scale = torch.floor(torch.log2(x.abs().amax(-1, keepdim=True).clamp_min(1e-38)))
-            exponent = torch.maximum(torch.floor(torch.log2(x.abs())), scale - depth)
-            step = torch.exp2(exponent - mantissa)
-            hi = (x / step).round() * step
-            hi = torch.minimum(hi.abs(), (2 - 2**-mantissa) * torch.exp2(scale)).copysign(hi)
-            parts.append(hi)
-            x = x - hi
-        return torch.stack(parts, dim=-2)
-
-    def broadcast(x):
-        return x.reshape(-1, 1).expand(-1, 128)
-
-    n, k, c = (params[key] for key in ('s0_n', 's0_k', 's1_channels'))
-    w = module.op0_weight.double().reshape(n, k)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = module.op0_bias.double() if params['s0_bias'] else w.new_zeros(n)
-
-    def pack(x):
-        return digits(torch.nn.functional.pad(x, (0, (-n) % 128)).reshape(-1, 128))
-
-    scalar = broadcast(w.new_tensor([-3.75, params['s1_eps'], 2.0]))
-    reciprocal = digits(broadcast(w.new_tensor([1 / c]))).reshape(3, 128)
-    offsets = broadcast(torch.arange(32, dtype=w.dtype) / 1024 - 31 / 2048)
-    factors = broadcast(w.new_tensor([1 / 32, 1 / 1024]))
-    affine = torch.cat((pack(b), pack(module.op2_weight.double()), pack(module.op2_bias.double())), dim=1)
-    return {'w': digits(w, 4, 6, 2).reshape(-1, 128),
-            'aux': torch.cat((scalar, reciprocal, offsets, factors, affine.reshape(-1, 128)))}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach()
+    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
+        weight = weight.transpose(0, 1)
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if params['act_out0'] == 'sigmoid':
+        weight, bias = weight * 0.5, bias * 0.5
+    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    if params['act_out0'] == 'sigmoid':
+        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
+    else:
+        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
+        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
+    values += [2.875, 2 * 1.4426950408889634 - 2.875]
+    guard = w.new_tensor(values)[:, None].expand(-1, 128)
+    return {"w": w, "b": torch.cat((b, guard))}
