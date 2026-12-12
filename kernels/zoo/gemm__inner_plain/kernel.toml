@@ -1,81 +1,159 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
 
 [params.bias]
 type = "bool"
 default = true
-[params.k]
-type = "int"
-min = 1
-max = 4096
-default = 64
 [params.m]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 16384
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
-default = 16
+max = 16384
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-default = 16
-[params.out0_d3]
+max = 16384
+default = 384
+
+[params.in1_d0]
 type = "int"
 min = 1
-default = 16
+max = 65536
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 256
+default = 12
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 511
+[params.in1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.in2_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 256
+default = 12
+[params.in2_d2]
+type = "int"
+min = 1
+max = 16384
+default = 511
+[params.in2_d3]
+type = "int"
+min = 1
+max = 64
+default = 64
+[params.out1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+max = 256
+default = 12
+[params.out1_d2]
+type = "int"
+min = 2
+max = 16384
+default = 512
+[params.out1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
+[params.out2_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out2_d1]
+type = "int"
+min = 1
+max = 256
+default = 12
+[params.out2_d2]
+type = "int"
+min = 2
+max = 16384
+default = 512
+[params.out2_d3]
+type = "int"
+min = 1
+max = 64
+default = 64
+
 [derived]
+tiles = "ceil(n / 128)"
 pitch = "ceil(in0_d2 / 128)"
-batch_rows = "pitch"
-width = "out0_d3 - 1"
-pixels = "out0_d2 * width"
-height_last = "out0_d2 - 1"
-aligned = "1 - min(1, in0_d2 % 128)"
-tap_step = "out0_d1 - 1"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-weight_end = "n * (2 * ceil(k / 128) + 2)"
-sizes = "halves(ds(128), ds(1))"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-counts = "halves(ceil(k / 128) - 1, 128)"
+full = "ds(128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+store_ds = "halves(full, tail)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * batch_rows", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["weight_end", 128]
-range = [-1, 1]
+shape = ["tiles * (k + 1)", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
 [outputs.out0]
-shape = ["out_rows", 128]
-[scratch.hi]
-shape = ["out0_d2", 128]
-[scratch.lo]
-shape = ["out0_d2", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 2) * ceil(out1_d3 / 64)", 128]
+[outputs.out2]
+shape = ["out2_d0 * out2_d1 * ceil(out2_d2 / 2)", 128]
 
 [abi]
 in0 = "CR2"
@@ -83,14 +161,22 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-hi = "CR7"
-sizes = "CR8"
-lo = "CR9"
-tail = "CR10"
-counts = "CR11"
-tap_step = "CR12"
-height_last = "CR13"
-width = "CR14"
-batch_rows = "CR15"
+tiles = "LR15"
+store_ds = "CR8"
+in1 = "CR7"
+in2 = "CR10"
+out1 = "CR11"
+out2 = "CR12"
+qf_in1 = "CR13"
+qf_in2 = "CR14"
+qf_out1 = "CR15"
+qf_out2 = "CR9"
 
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
