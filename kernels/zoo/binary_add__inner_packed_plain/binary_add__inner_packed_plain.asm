@@ -1,28 +1,21 @@
-{# Transpose packed input into output lanes, then add the aligned second input. #}
-{% macro group(count, mask) %}
-{% for x in range(count) %}
-{% for y in range(in0_d2) %}
-    SET LR1 LR11 ; SET LR5 LR12 ; SET LR2 CR0 ;;
-    INC LR1 {{ y // 2 }} ; INC LR5 {{ x + (y % 2) * in0_d3 }} ; INC LR2 {{ x * in0_d2 + y }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ;;
-{% endfor %}
-{% endfor %}
-    LD.MULT R1 LR14 {{ cr.in1 }} ;;
-    MULT.VE LR3 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR12 4 ;;
-    INC LR14 1 ;;
+{% macro row(mask, prefetch=true) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR3 CR0 ;;
-    INC LR3 128 ;;
-    SET LR14 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-channel:
-    SET LR12 CR0 ; SET LR10 CR0 ;;
-{% if in0_d3 // 4 > 0 %}
-full_group:
-    {{ group(4, cr.packed_tail ~ '.L') }}
-    INC LR10 1 ; BLT.S LR10 {{ cr.groups }} full_group ;;
+outer:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d1 > 4 %}
+    SET LR3 CR0 ;;
+groups:
+    {{ row(cr.m0) }}
+    {{ row(cr.m1) }}
+    {{ row(cr.m2) }}
+    {{ row(cr.m3) }}
+    INC LR3 1 ; BLT.S LR3 {{ lr.group_limit }} groups ;;
 {% endif %}
-{% if in0_d3 % 4 %}
-    {{ group(in0_d3 % 4, cr.last_tail ~ '.L') }}
-{% endif %}
-    ADD LR11 LR11 {{ cr.channel_rows }} ; INC LR9 1 ; BLT.S LR9 {{ cr.channel_limit }} channel ;;
+    {{ row(cr.t0) }}
+    {{ row(cr.t1) }}
+    {{ row(cr.t2) }}
+    {{ row(cr.t3, false) }}
+    INC LR2 1 ; BLT.S LR2 {{ lr.outer_limit }} outer ;;
     HALT ;;
