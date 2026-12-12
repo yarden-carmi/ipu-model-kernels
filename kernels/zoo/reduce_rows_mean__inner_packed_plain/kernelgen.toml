@@ -1,14 +1,13 @@
 chain = ["reduce_rows"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Reduce each channel's spatial rows in place, gathering channel means into the output lanes."
+notes = "Reduce each four-row packed channel plane in place; store one mean per channel row."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
-pad = "max(512, ceil(9 * d3 / 128) * 128) - 9 * d3"
+pack = 4
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]

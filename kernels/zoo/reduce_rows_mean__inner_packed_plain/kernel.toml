@@ -52,44 +52,43 @@ type = "int"
 choices = [1]
 default = 1
 [derived]
-cb = "ceil(in0_d1 / 128)"
-cbm1 = "ceil(in0_d1 / 128) - 1"
-nm1 = "n - 1"
-nm2 = "max(0, n - 2)"
-pack = "9"
+pack = "4"
 chunks = "ceil(pack * in0_d3 / 128)"
 height = "ceil(in0_d2 / pack)"
-tail = "ds(((pack * in0_d3 - 1) % 128) + 1)"
-lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128) + 1)"
-block = "128"
-lastout = "ds((rows - 1) % 128 + 1)"
+groups_m3 = "max(0, height - 3)"
+chunks_m2 = "max(0, chunks - 3)"
+last_chunks = "ceil((((in0_d2 - 1) % pack + 1) * in0_d3) / 128)"
+last_chunks_m2 = "max(0, last_chunks - 3)"
+skip = "chunks - last_chunks + 1"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3) - 1) % 128 + 1)"
 rowsm1 = "rows - 1"
+one = "ds(1)"
 # Encode the reciprocal as an unsigned E1 MULT scalar with its own exponent.
 shift = "min(1, (n-1)//1) + min(1, (n-1)//2) + min(1, (n-1)//4) + min(1, (n-1)//8) + min(1, (n-1)//16) + min(1, (n-1)//32) + min(1, (n-1)//64) + min(1, (n-1)//128) + min(1, (n-1)//256) + min(1, (n-1)//512) + min(1, (n-1)//1024) + min(1, (n-1)//2048) + min(1, (n-1)//4096) + min(1, (n-1)//8192) + min(1, (n-1)//16384) + min(1, (n-1)//32768)"
 factor = "1 + min(1, (n-1)//1) + 2*min(1, (n-1)//2) + 4*min(1, (n-1)//4) + 8*min(1, (n-1)//8) + 16*min(1, (n-1)//16) + 32*min(1, (n-1)//32) + 64*min(1, (n-1)//64) + 128*min(1, (n-1)//128) + 256*min(1, (n-1)//256) + 512*min(1, (n-1)//512) + 1024*min(1, (n-1)//1024) + 2048*min(1, (n-1)//2048) + 4096*min(1, (n-1)//4096) + 8192*min(1, (n-1)//8192) + 16384*min(1, (n-1)//16384) + 32768*min(1, (n-1)//32768)"
 mantissa = "(256 * factor + n) // (2 * n) - 128"
 inv = "65536 + 256 * (127 - shift + mantissa // 128) + mantissa % 128"
 valid = "ds(128)"
-lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
 [inputs.in0]
-shape = ["in0_d1", "height", "max(512, chunks * 128)"]
+shape = ["in0_d1", "height", "chunks * 128"]
 [outputs.out0]
-shape = ["cb", 128]
+shape = ["out0_d1", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-rows = "CR7"
-rowsm1 = "CR11"
-block = "CR8"
-chunks = "CR9"
+rowsm1 = "CR7"
+groups_m3 = "CR8"
+one = "CR9"
+tail = "CR10"
+lastds = "CR11"
+chunks_m2 = "CR12"
+last_chunks_m2 = "CR13"
+skip = "CR14"
 valid = "CR15"
-lastds = "CR14"
-lastout = "CR10"
-height = "CR12"
-tail = "CR13"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
