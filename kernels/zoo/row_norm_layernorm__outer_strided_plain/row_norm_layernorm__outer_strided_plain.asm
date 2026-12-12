@@ -247,8 +247,8 @@
  {% if not loop.first %}ADD LR3 LR3 LR3 ;;{% endif %}
  {% if (blocks // 2**b) % 2 %}ADD LR3 LR3 LR4 ;;{% endif %}
  {% endfor %}
- SET LR4 LR8 ;;
- {{number('LR13',128)}}
+ SET LR4 LR8 ; SET LR13 CR0 ;;
+ INC LR13 128 ;;
  gather_decode_tile:
  BLT.S LR4 LR13 gather_tile_done ;;
  DEC LR4 128 ; INC LR7 1 ; B gather_decode_tile ;;
