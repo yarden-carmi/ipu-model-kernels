@@ -54,7 +54,6 @@ min = 1
 default = 28
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-last_row = "rows - 1"
 penultimate = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128) - 1"
 inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
 active = "ds(128)"
@@ -71,10 +70,18 @@ lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
 neg_hi = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
 lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 143 + lo_e, 1, 1)"
 active_full = "halves(active, full)"
-tail = "halves(ds((out0_d3 - 1) % 128 + 1), ds(0))"
+tail = "halves(ds((out0_d1 - 1) % 128 + 1), ds(0))"
 scale_down = "constant(0, 111, 1, 1)"
 scale_up = "constant(0, 143, 1, 1)"
 group_step = "128 * row_step"
+one_full = "halves(ds(128), ds(1))"
+pixel_step = "ceil(in0_d1 / 128)"
+height_step = "in0_d3 * ceil(in0_d1 / 128)"
+batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+width_tail = "ds((out0_d3 - 1) % 128 + 1)"
+channel_limit = "in0_d1"
+height_limit = "in0_d2 - 1"
+plane_step = "in0_d2 * ceil(in0_d3 / 128)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -84,28 +91,25 @@ shape = [5, 128]
 [scratch.work]
 shape = [1, 128]
 [scratch.work2]
-shape = [1, 128]
+shape = [128, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
+neg_hi = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-active_full = "CR7"
-last_row = "LR6"
-tail = "CR12"
-work = "CR10"
-scale_down = "CR11"
-neg_hi = "CR4"
+one_full = "CR7"
 lower = "CR8"
 scale_up = "CR9"
-lut_exp2 = "CR14"
+work = "CR10"
+lut_exp2 = "CR11"
+tail = "CR12"
+scale_down = "CR13"
+plane_step = "CR14"
 work2 = "CR15"
-floor_scalar = "CR13"
-slot_shift = "LR8"
-slot_next = "LR9"
-inner_end = "LR1"
+height_limit = "LR15"
 
 [cases.default]
