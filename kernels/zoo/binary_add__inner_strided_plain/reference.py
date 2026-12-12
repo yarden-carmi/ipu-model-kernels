@@ -62,40 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 768], [932352, 1], 0), _v(ins[0], [1, 768], [932352, 1], 768))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 1, 64], [256, 64, 256, 1], 0), _v(ins[1], [1, 4, 1, 64], [256, 64, 64, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.div.Tensor(_v(op0, [1, 768], [768, 1], 0), 2)
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 768], [768, 1], 0), [768], module.weight, module.bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 768])}
+    return {"out0": _out(op0, [1, 4, 1, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Arrange affine parameters and normalization constants as residual rows."""
-    channels = params["s2_channels"]
-
-    def split(values):
-        values = values.reshape(-1, 128)
-        magnitude = values.abs()
-        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
-        scale = torch.floor(torch.log2(peak))
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale)
-        step = torch.exp2(exponent - 6)
-        limit = 1.984375 * torch.exp2(scale)
-        hi = (torch.round(values / step) * step).clamp(-limit, limit)
-        return torch.cat((hi, values - hi))
-
-    def affine(values):
-        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
-        parts = split(values)
-        k = (channels + 127) // 128
-        return torch.cat((parts[:k], split(parts[k:])))
-
-    crow = split(torch.full((128,), 1 / channels))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.tensor([params["s2_eps"], 1.0, 1.5])[:, None].expand(-1, 128),
-                                  crow[:1], split(crow[1:])[:1], split(split(crow[1:])[1:])))}
+    return {}
