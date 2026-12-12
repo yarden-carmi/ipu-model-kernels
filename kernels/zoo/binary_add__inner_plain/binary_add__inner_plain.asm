@@ -1,38 +1,26 @@
-{# Gather each output column directly from the input rows; the two mandated
-   layouts transpose the lane axis, so this gather cannot be eliminated. #}
-{% macro chunk(count, label) %}
-    SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
-    DEC LR10 1 ;;
-{{ label }}_gather:
-{% if count > 1 %}
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.tail_one }}.H ; LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR7 LR7 {{ cr.width_rows }} ; INC LR10 1 ; BLT.S LR10 {{ lr.gather_last if count == 128 else lr.tail_last }} {{ label }}_gather ;;
-{% endif %}
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.tail_one }}.H ; LD.MULT R1 LR1 {{ cr.operand }} ; INC LR10 1 ;;
-    MULT.VE LR12 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_one if count != 128 else 'CR15' }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR7 LR7 {{ cr.width_rows }} ;;
-    INC LR1 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR12 CR0 ; SET LR14 CR0 ;;
-    INC LR12 128 ;;
-batch:
-    SET LR3 LR2 ; SET LR4 CR0 ; SET LR13 CR0 ;;
-width:
-    SET LR5 LR3 ; SET LR6 CR0 ;;
-channel:
-    SET LR7 LR5 ; SET LR9 CR0 ;;
-{% if in0_d2 // 128 %}
-full_chunk:
-{{ chunk(128, 'full') }}
-    INC LR9 1 ; BLT.S LR9 {{ lr.chunks_last }} full_chunk ;;
-{% endif %}
-{% if in0_d2 % 128 %}
-{{ chunk(in0_d2 % 128, 'partial') }}
-{% endif %}
-    ADD LR5 LR5 {{ cr.channel_step }} ; INC LR6 1 ; BLT.S LR6 {{ cr.channels_last }} channel ;;
-    INC LR4 1 ; INC LR13 1 ;;
-    BLT.S LR4 LR12 no_wrap ;;
-    SET LR4 CR0 ; INC LR3 1 ;;
-no_wrap:
-    BLT.S LR13 {{ cr.width_last }} width ;;
-    ADD LR2 LR2 {{ cr.batch_step }} ; INC LR14 1 ; BLT.S LR14 {{ cr.batch_last }} batch ;;
+{# Create a row of ones from exp2(0), then use a CR scalar for the addend. #}
+    SET LR0 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 1 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 2 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 3 {{ cr.lut_exp2 }} LR0 ;;
+    INC LR0 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR0 ;;
+    SET LR0 CR0 ; MULT.VE LR0 CR0 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 CR15.L {{ cr.qf_in0 }}.L {{ cr.one }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.one }} ; SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR6 CR0 ;;
+    INC LR6 128 ;;
+group:
+{% for j in range((2 * in0_d3 + 127) // 128) %}
+{% for b in range(([128, 2 * in0_d3 - j*128] | min) // 8) %}
+{% set pos = j*128 + b*8 %}
+{% set source = (pos // in0_d3) * ((in0_d3 + 127)//128) + (pos % in0_d3)//128 %}
+{% set lane = (pos % in0_d3) % 128 %}
+    SET LR4 LR1 ; SET LR8 {{ cr.seq0 }} ; SET LR9 {{ cr.seq1 }} ;;
+    INC LR4 {{ source }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR10 {{ cr.seq0 }} ; SET LR11 {{ cr.seq1 }} ;;
+    ADDBI LRD8 {{ lane }} ; ADDBI LRD10 {{ b*8 }} ; MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ;;
+{% endfor %}
+    MULT.VE LR6 {{ cr.three }} 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if j == (2 * in0_d3 + 127)//128 - 1 else 'CR15' }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+{% endfor %}
+    INC LR1 {{ 2*((in0_d3+127)//128) }} ; INC LR3 1 ; BLT.S LR3 {{ cr.groups }} group ;;
     HALT ;;
