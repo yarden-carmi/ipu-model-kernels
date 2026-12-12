@@ -1,4 +1,4 @@
-chain = ["ordered_ge_zero_2026_primitive", "rotate_mask_gate"]
+chain = ["ordered_ge_zero_dec11", "packed_shift_select"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
@@ -7,6 +7,9 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
+[prefer.in0]
+lanes = 2
+rows = [1, 0, 3]
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [1, 0, 3]

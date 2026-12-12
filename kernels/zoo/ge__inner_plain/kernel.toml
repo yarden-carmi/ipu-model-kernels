@@ -1,5 +1,5 @@
 [kernel]
-op = "ordered_ge_zero_2026_primitive__rotate_mask_gate"
+op = "ordered_ge_zero_dec11__packed_shift_select"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -50,9 +50,13 @@ plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
 border_rows = "2 * ceil(out0_d3 / 128)"
 planes = "in0_d0 * in0_d1"
 height = "in0_d2"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 full = "ds(128)"
-gain = "constant(0, 220, 1, 1)"
+full_one = "halves(ds(128), ds(1))"
+pitch = "ceil(in0_d3 / 128)"
+width = "in0_d3"
+out_blocks = "ceil(out0_d2 / 128)"
+gain = "constant(128, 220, 1, 1)"
 sixth = "constant(21, 124, 1, 1)"
 
 [inputs.in0]
@@ -76,13 +80,16 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 gain = "CR7"
-in_rows = "CR8"
+full_one = "CR8"
 a = "CR9"
 step = "CR10"
 gate = "CR11"
 sixth = "CR12"
-border_rows = "CR13"
-planes = "CR14"
-height = "CR15"
+out_blocks = "CR13"
+height = "CR14"
+pitch = "LR12"
+width = "LR13"
+plane_rows = "LR14"
+planes = "LR15"
 
 [cases.default]
