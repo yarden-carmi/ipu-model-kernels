@@ -3,21 +3,17 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 2
-rows = [0, 1]
-pack = "d1"
+lanes = 3
+rows = [1, 0, 2]
+pack = "max(1, 128 // d3)"
 [view.in0]
-kind = "other"
-[prefer.in0]
-lanes = 1
-rows = [0, 2]
+kind = "patches"
 [layout.out0]
 lanes = 1
-rows = [0, 2]
-pack = 2
+rows = [2, 0]
 [format.gamma]
 format = "e2"
 [format.beta]
 format = "e2"
-[format.epsilon]
+[format.crow]
 format = "e2"
