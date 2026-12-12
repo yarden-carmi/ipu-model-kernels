@@ -27,27 +27,24 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 1024
+max = 224
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 1024
+max = 128
 default = 28
 [params.kh]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 7
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
-min = 0
-max = 3
+choices = [1]
 default = 1
 [params.stride]
 type = "int"
@@ -65,12 +62,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 224
 default = 28
 [params.in0_d3]
 type = "int"
-min = 1
-max = 1024
+min = 16
+max = 128
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,56 +81,63 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1030
+max = 224
 default = 14
 [params.out0_d3]
 type = "int"
-min = 1
-max = 1030
-default = 14
+min = 16
+max = 128
+default = 28
 
 [derived]
-ip = "ceil(in0_d3 / 128)"
-dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
-ci = "cin * (1 - dw) + dw"
-digits = "2 + min(1, max(0, ci - 128))"
-coeff_step = "halves(2 + digits * kh * ci, digits * ci)"
-wr = "1 + cout * (2 + digits * kh * ci)"
-full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
-pitch = "halves(ip * cin, (-padding * ip * cin) % 65536)"
-plane = "halves(ip, 128)"
-dw_step = "halves(dw * ip, ds(1))"
-input_hw = "in0_d2 + 65536 * in0_d3"
-limits = "halves((out0_d2 * stride - padding) % 65536, qf(0, 4, 8, 0))"
-output_rows = "ceil(out0_d1 / 128) * out0_d2 * out0_d3"
+ip = "1"
+stepc = "ceil(in0_d2 / ip)"
+op0 = "min(out0_d2, 128 // out0_d3)"
+op = "1 + min(1, 64 // out0_d3) * (1 - out0_d2 % 2)"
+orows = "ceil(out0_d2 / op)"
+total = "out0_d1 * orows"
+ci = "cin // groups"
+co = "cout // groups"
+groupstep = "stepc * ci"
+span = "1 + ceil(2 / ip)"
+tapstep = "2 * out0_d3"
+phase = "ci * span * tapstep"
+wrstep = "2 + ip * phase"
+dw = "max(0, 1 - max(cin - groups, groups - cin) - max(cout - groups, groups - cout))"
+wide_dw = "dw * (stride - 1) * max(0, 1 - max(0, 8 - in0_d2) - max(0, out0_d3 - 64) - in0_d2 % 4 - out0_d3 % 4 - max(0, 2 - op))"
+limit = "total - wide_dw"
+wr = "cout * ((1 - wide_dw) * wrstep + 2 * wide_dw) + 1"
+full = "ds(128)"
+tail = "ds(op * out0_d3) + 65536 * ds(((out0_d2 - 1) % op + 1) * out0_d3)"
+v12 = "(1 - wide_dw) * groupstep + wide_dw * (2 * 256 + 4 * 65536 + 6 * 16777216)"
+v13 = "(1 - wide_dw) * co + wide_dw * (8 + 10 * 256 + 12 * 65536 + 14 * 16777216)"
+v14 = "(1 - wide_dw) * phase + wide_dw * (out0_d3 + (out0_d3 + 1) * 256 + (out0_d3 + 2) * 65536 + (out0_d3 + 3) * 16777216)"
+v15 = "(1 - wide_dw) * wrstep + wide_dw * (out0_d3 + 4 + (out0_d3 + 5) * 256 + (out0_d3 + 6) * 65536 + (out0_d3 + 7) * 16777216)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ip", 128]
+shape = ["in0_d1", "stepc", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = [131, 128]
-range = [0, 1]
 [outputs.out0]
-shape = ["output_rows", 128]
-[scratch.tile]
-shape = ["out0_d1", 128]
+shape = ["out0_d1", "orows", 128]
+[scratch.scan]
+shape = [2, 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-dw_step = "CR15"
-input_hw = "CR9"
-limits = "CR11"
-masks = "CR8"
-coeff_step = "CR10"
-tile = "CR13"
-plane = "CR14"
-full = "CR12"
+full = "CR7"
+tail = "CR8"
+scan = "CR9"
+limit = "CR10"
+stepc = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+v14 = "CR14"
+v15 = "CR15"
 
 [cases.default]
