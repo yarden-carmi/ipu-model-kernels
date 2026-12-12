@@ -1,6 +1,6 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_row__guarded_lse_last"
-formats = ["e1"]
+op = "fill_bitclear_lane__binary_add_row__guarded_lse_rows_dec26"
+formats = ["e1", "e2"]
 
 [params.in0_d0]
 type = "int"
@@ -40,7 +40,7 @@ default = 1
 [params.in2_d1]
 type = "int"
 min = 2
-max = 4096
+max = 65536
 default = 513
 [params.out0_d0]
 type = "int"
