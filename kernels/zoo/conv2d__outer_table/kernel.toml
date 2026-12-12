@@ -2,43 +2,43 @@
 op = "conv2d_table"
 formats = ["e1", "e2", "e3"]
 [params]
-act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="gelu"}
+act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
-cin = {type="int", min=1, max=640, default=512}
-cout = {type="int", min=1, max=640, default=1}
-groups = {type="int", min=1, max=640, default=1}
-h = {type="int", min=1, max=4096, default=1}
-w = {type="int", min=1, max=4096, default=3002}
-kh = {type="int", min=1, max=5, default=1}
-kw = {type="int", min=1, max=5, default=3}
-padding = {type="int", min=0, max=2, default=0}
-stride = {type="int", min=1, max=2, default=2}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=4096, default=14}
+w = {type="int", min=1, max=4096, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
-in0_d1 = {type="int", min=1, max=640, default=512}
-in0_d2 = {type="int", min=1, max=4096, default=3002}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
-out0_d1 = {type="int", min=1, max=640, default=1}
-out0_d2 = {type="int", min=1, max=4100, default=1500}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-rank4 = "min(1, h - 1)"
-in0_d3 = "rank4 * w"
-out0_d3 = "rank4 * ((w + 2 * padding - kw) // stride + 1)"
 ib = "ceil(in0_d1 / 128)"
-pitch = "ib * max(1, in0_d3)"
-steps = "stride * pitch"
-origin = "padding * pitch"
-idims = "halves(in0_d2, max(1, in0_d3))"
-limits = "halves(out0_d2 * stride, max(1, out0_d3) * stride)"
-ow = "out0_d2 * (1 - rank4) + out0_d3 * rank4"
-ds_pair = "halves(ds(128), ds((((ow - 1) % 16 + 1) * cout - 1) % 128 + 1))"
-pitch_pair = "halves(pitch, ds((16 * cout - 1) % 128 + 1))"
-out_group = "ceil(16 * cout / 128)"
-weight_block = "1 + 2 * kh * kw * ib"
-weight_end = "4 + cout * weight_block"
-tap_rows = "256 * ib"
-one_lane = "halves(ds(1), 16)"
+ob = "ceil(out0_d1 / 128)"
+dense = "min(1, max(cin - groups, cout - groups))"
+tapstep = "3 * (1 + dense * (cin - 1))"
+wide_offset = "4 + ob * (3 + kh * kw * tapstep)"
+weight_end = "wide_offset + (1 - dense) * (ob * (7 + kh * kw * 7) + 3)"
+tap_config = "halves(tapstep, min(32767, wide_offset))"
+input_formats = "halves(qf_in0, qf(1, 3, 8))"
+output_formats = "halves(qf_out0, qf(1, 2, 8))"
+ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
+idims = "halves(in0_d2, in0_d3)"
+odims = "halves(out0_d2 * stride, out0_d3 * stride)"
+rowsteps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
+origin = "padding * (in0_d3 + 1) * ib"
+blocks_formats = "halves(ob, qf(1, 5, 8))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "max(1, in0_d3)", "ib", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -47,24 +47,22 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "max(1, rank4 * out0_d2)", "ceil(ow / 16)", "out_group", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
 [scratch.samples]
-shape = [16, 128]
+shape = [32, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
+input_formats = "CR7"
 samples = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
+output_formats = "CR8"
 ds_pair = "CR9"
 idims = "CR10"
-limits = "CR11"
-pitch_pair = "CR12"
-steps = "CR13"
-one_lane = "CR14"
-weight_end = "CR15"
-origin = "LR14"
-tap_rows = "LR12"
+odims = "CR11"
+rowsteps = "CR12"
+tap_config = "CR13"
+blocks_formats = "CR14"
+origin = "CR15"
 [cases.default]
