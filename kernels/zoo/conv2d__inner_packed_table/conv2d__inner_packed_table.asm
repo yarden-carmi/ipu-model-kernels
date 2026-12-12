@@ -1,13 +1,14 @@
 {% set ip = 9 if in0_d3 == 14 else 1 %}
 {% set split = false %}
 {% set op = 4 if out0_d3 == 14 else 1 %}
+{% set pack32 = stride == 2 and out0_d3 == 32 %}
 {% set ix = (in0_d3 * ip + 127) // 128 %}
 {% set q = cr.input_formats ~ '.L' %}
 {% set oq = cr.output_formats ~ '.L' %}
 {% set aq = cr.output_formats ~ '.H' if stride == 2 and ip > 1 and not split else oq %}
 {% set ds = cr.full_ds ~ '.L' %}
-{% set wide = stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
-{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
+{% set wide = not pack32 and stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
+{% set vector = not pack32 and (wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4)) %}
 {% set samples = 8 if wide else 16 if vector and act_out0 != 'hardswish' else 256 %}
 {% set packed_weights = false %}
 {% set narrow = vector and not wide and not packed_weights %}
@@ -17,7 +18,7 @@
 {% set center = split and stride == 1 and ip > 1 and cin == groups == cout and in0_d2 == out0_d2 and out0_d2 <= op and padding < kh and kw - padding <= 4 %}
 {# Four residual digits suffice for the short packed unit-stride dot product. #}
 {% set short_dot = ip > 1 and op > 1 and stride == 1 and cin == groups == cout %}
-{% set spatial = cin == cout == groups and kh == kw == 3 and padding == 1 and in0_d3 == 128 and in0_d2 == stride*out0_d2 and out0_d3*stride == 128 and out0_d2 % op == 0 %}
+{% set spatial = stride == 1 and not pack32 and cin == cout == groups and kh == kw == 3 and padding == 1 and in0_d3 == 128 and in0_d2 == stride*out0_d2 and out0_d3*stride == 128 and out0_d2 % op == 0 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{r}} {{[255, n|abs - 255*i]|min}} ;;
@@ -114,7 +115,7 @@ window_ready:
     {% if (ix // (2 ** b)) % 2 %}ADD LR11 LR11 LR12 ;;{% endif %}
     {% if 2 ** (b+1) <= ix %}ADD LR12 LR12 LR12 ;;{% endif %}
 {% endfor %}
-    SET LR12 {{'LR0' if split else 'LR6'}} ;;
+    SET LR12 {{'LR0' if split or pack32 else 'LR6'}} ;;
     {% if stride == 2 %}ADD LR12 LR12 LR12 ;;{% endif %}
     {{shift('LR12', dx)}}
 {% if dx < 0 %}
@@ -131,12 +132,12 @@ x_div_{{tag}}:
 load_x_{{tag}}:
     LD.MULT R0 LR11 {{cr.in0}} ;;
     {{number('LR12', stop - 1)}}
-    SUB LR12 LR12 {{'LR0' if split else 'LR6'}} ;;
+    SUB LR12 LR12 {{'LR0' if split or pack32 else 'LR6'}} ;;
     BLT.S LR12 {{cr.counts}}.H x_bound_{{tag}} ;;
     SET LR12 {{cr.counts}}.H ;;
     DEC LR12 1 ;;
 x_bound_{{tag}}:
-{% if op > 1 %}
+{% if op > 1 or pack32 %}
     ADD LR12 LR12 LR7 ;;
 {% endif %}
     BLT.S LR12 LR13 tap_end_{{tag}} ;;
@@ -147,7 +148,7 @@ pixel_{{tag}}:
     BLT.S LR13 CR0 next_x_{{tag}} ;;
 {% endif %}
 {% for digit in range(4) %}
-    MULT.RC.VE LR15 LR14 0 LR0 {{ds}} {{q}} ; AGG.SUM LR13 {{cr.full_ds}}.H{% if ip > 1 %} ; INC.MODP2 LR15 {{cr.counts}}.H 9{% if loop.first and not split %} ; INC LR14 {{stride}} ; INC LR13 1{% endif %}{% elif not loop.first %} ; INC LR15 128{% endif %}
+    MULT.RC.VE LR15 LR14 0 LR0 {{ds}} {{q}} ; AGG.SUM LR13 {{cr.output_formats if pack32 else cr.full_ds}}.H{% if ip > 1 %} ; INC.MODP2 LR15 {{cr.counts}}.H 9{% if loop.first and not split %} ; INC LR14 {{stride}} ; INC LR13 1{% endif %}{% elif not loop.first %} ; INC LR15 128{% endif %}
     {% if loop.last and ip > 1 and not split %} ; DEC LR12 1 ; BLT.S CR1 LR12 pixel_{{tag}}
     {% elif loop.last and ip == 1 %} ; BLT.S LR13 LR12 next_x_{{tag}}
 {% endif %} ;;
@@ -330,10 +331,12 @@ spatial_next:
     SET LR14 {{cr.counts}}.H ; INC LR15 1 ; LD.MULT.CYCLIC LR15 {{cr.weights}} LR14 ;;
 {% endif %}
 channel:
-    SET LR5 CR0 ;;
+    SET LR5 CR0 {% if pack32 %}; SET LR6 CR0{% endif %} ;;
 row:
+{% if not pack32 %}
     SET LR6 CR0 ;;
 chunk:
+{% endif %}
     SET LR7 CR0 ; SET LR10 LR2 ; LD.MULT R0 LR10 {{cr.weights}} ;;
 {% if split %}
     BZ LR6 bias_start ;;
@@ -429,7 +432,14 @@ block_ready:
 {% endif %}
     ADD LR9 LR9 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR9 LR15 input_channel ;;
-{% if split %}
+{% if pack32 %}
+    INC LR5 {{stride}} ; INC LR7 32 ; INC LR6 1 ;;
+    SET LR15 CR0 ;;
+    INC LR15 9 ;;
+    BGE.S LR6 LR15 activation ;;
+    BGE.S LR5 {{cr.output_dims}}.L activation ;;
+    BLT.S LR7 {{cr.counts}}.H slot ;;
+{% elif split %}
     INC LR5 {{stride}} ; INC LR7 14 ;;
     BGE.S LR5 {{cr.output_dims}}.L activation ;;
     BNZ LR6 second_slots ;;
@@ -450,6 +460,11 @@ second_slots:
 {% endif %}
 activation:
     {# Average sub-bin samples, preserving the original LUT store path. #}
+{% if stride == 2 and in0_d3 <= 128 %}
+    SET LR10 CR0 ;;
+    INC LR10 6 ; LD.MULT R0 LR10 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
+{% endif %}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
     INC LR14 {{samples - 2}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
@@ -481,7 +496,39 @@ finish_wide:
 chunk_wide:
     INC LR6 128 ; B chunk ;;
 {% endif %}
-{% if split %}
+{% if pack32 %}
+{% for n, sd in [(32,cr.tail_ds ~ '.L'), (64,cr.tail_ds ~ '.H'), (96,cr.input_formats ~ '.H')] %}
+    SET LR14 CR0 ;;
+    INC LR14 {{n}} ;;
+    BEQ LR7 LR14 pack_store{{n}} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ; B pack_finish ;;
+{% for n, sd in [(32,cr.tail_ds ~ '.L'), (64,cr.tail_ds ~ '.H'), (96,cr.input_formats ~ '.H')] %}
+pack_store{{n}}:
+    ACTIVATE.QUANTIZE identity {{sd}} {{oq}} {{cr.out0}} LR1 ; B pack_finish ;;
+{% endfor %}
+pack_finish:
+    SET LR14 CR0 ; INC LR1 1 ;;
+    INC LR14 9 ;;
+    BGE.S LR6 LR14 pad_one ;;
+    BLT.S LR5 {{cr.output_dims}}.L row ;;
+    DEC LR14 4 ;;
+    BLT.S LR6 LR14 pad_three ;;
+    SET LR6 CR1 ;;
+    INC LR6 1 ; B pack_pad ;;
+pad_three:
+    SET LR6 CR0 ;;
+    INC LR6 3 ; B pack_pad ;;
+pad_one:
+    SET LR6 CR1 ;;
+pack_pad:
+    NOP ;;
+pack_zero:
+    ACTIVATE.QUANTIZE identity {{cr.full_ds}}.H {{oq}} {{cr.out0}} LR1 ;;
+    INC LR1 1 ; DEC LR6 1 ; BLT.S CR1 LR6 pack_zero ;;
+    SET LR6 CR0 ; BLT.S LR5 {{cr.output_dims}}.L row ;;
+    B channel_next ;;
+{% elif split %}
     BNZ LR6 second_store ;;
     BGE.S LR7 {{cr.counts}}.H first_full ;;
     ACTIVATE.QUANTIZE identity {{cr.tail_ds}}.H {{oq}} {{cr.out0}} LR1 ; B second_empty ;;
@@ -500,15 +547,18 @@ second_store:
 {% else %}
     BGE.S LR6 {{cr.output_dims}}.H tail ;;
 {% endif %}
-{% if not split %}
+{% if not split and not pack32 %}
     ACTIVATE.QUANTIZE identity {{ds if op == 1 else cr.input_formats ~ '.H'}} {{oq}} {{cr.out0}} LR1 ;;
     INC LR1 1 ; B {{'row' if op > 1 else 'chunk'}} ;;
 {% endif %}
+{% if not pack32 %}
 tail:
     ACTIVATE.QUANTIZE identity {{cr.tail_ds}}.L {{oq}} {{cr.out0}} LR1 ;;
 row_next:
     INC LR1 1 {% if op == 1 %}; INC LR5 {{stride}}{% endif %} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
+{% endif %}
+channel_next:
     {{number('LR15', 8 + (4 * kw if center else 0) + (digits * ((cin // groups + block - 1) // block) if packed_weights else 8 * kh * (cin // groups) * (kw if vector else 1)))}}
     ADD LR2 LR2 LR15 ; INC LR4 1 ;;
     BLT.S LR4 {{cr.counts}}.L channel ;;

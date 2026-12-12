@@ -25,17 +25,20 @@ out0_d3 = {type="int", min=1, max=4100, default=14}
 ip = "1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))"
 split = "0"
 op = "1 + 3 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))"
+pack32 = "(stride - 1) * max(0, 1 - max(out0_d3 - 32, 32 - out0_d3))"
 ix = "ceil(in0_d3 * ip / 128)"
 ox = "ceil(out0_d3 * op / 128)"
 iy = "ceil(in0_d2 / ip)"
 oy = "ceil(out0_d2 / op)"
+stored_y = "(1-pack32) * oy + pack32 * ceil(out0_d2 / 9)"
+stored_x = "(1-pack32) * ox + 4 * pack32"
 wide = "(stride - 1) * max(0, 1 - max(ix - 2, 2 - ix)) * (1 - min(1, max(0, kw - padding - 4))) * (1 - min(1, max(0, out0_d3 - 128))) * min(1, 1 // op)"
-vector = "max(wide, (1 // ip) * (1 // op) * (1 // ix) * (2 - stride) * (1 - min(1, max(0, kw - padding - 4))))"
+vector = "(1-pack32) * max(wide, (1 // ip) * (1 // op) * (1 // ix) * (2 - stride) * (1 - min(1, max(0, kw - padding - 4))))"
 sample_rows = "257"
 packed_weights = "0"
 weight_block = "128 // (kh * kw)"
 center = "split * (2 - stride) * min(1, ip - 1) * (1 - min(1, max(cin - groups, cout - groups))) * (1 - min(1, max(in0_d2 - out0_d2, out0_d2 - in0_d2, out0_d2 - op, padding + 1 - kh, kw - padding - 4)))"
-spatial = "1 - min(1, max(cin-groups, groups-cin, cout-groups, groups-cout, kh-3, 3-kh, kw-3, 3-kw, padding-1, 1-padding, in0_d3-128, 128-in0_d3, in0_d2-stride*out0_d2, stride*out0_d2-in0_d2, out0_d3*stride-128, 128-out0_d3*stride, out0_d2 % op))"
+spatial = "(2-stride) * (1-pack32) * (1 - min(1, max(cin-groups, groups-cin, cout-groups, groups-cout, kh-3, 3-kh, kw-3, 3-kw, padding-1, 1-padding, in0_d3-128, 128-in0_d3, in0_d2-stride*out0_d2, stride*out0_d2-in0_d2, out0_d3*stride-128, 128-out0_d3*stride, out0_d2 % op)))"
 fast = "spatial * (2 - stride) * min(1, max(0, out0_d2 - 1))"
 weight_end = "8 + 2 * fast + cout * (spatial * 20 + (1-spatial) * (8 + center * 4 * kw + packed_weights * 5 * ceil((cin // groups) / weight_block) + (1 - packed_weights) * 8 * kh * (cin // groups) * (1 + vector * (kw - 1))))"
 input_dims = "halves(in0_d2, in0_d3)"
@@ -44,11 +47,11 @@ counts = "halves(cout // groups, 128)"
 weight_stop = "weight_end"
 plane = "ix * iy * (1-spatial) + spatial * (weight_end - 2 * fast)"
 groupstep = "plane * (cin // groups)"
-full_ds = "halves(ds(128), ds(1))"
+full_ds = "halves(ds(128), ds(1-pack32))"
 last_y = "(out0_d2 - 1) % op + 1"
-tail_ds = "halves(ds(max(1, last_y * ((out0_d3 - 1) % 128 + 1) - 128 * split)), ds(min(128, last_y * out0_d3)))"
-input_formats = "halves(qf_in0, ds(min(128, out0_d3 * op)))"
-output_formats = "halves(qf_out0, qf(1, 2, 8))"
+tail_ds = "halves(ds(max(1, last_y * ((out0_d3 - 1) % 128 + 1) - 128 * split)), ds(64 * pack32 + (1-pack32) * min(128, last_y * out0_d3)))"
+input_formats = "halves(qf_in0, ds(96 * pack32 + (1-pack32) * min(128, out0_d3 * op)))"
+output_formats = "halves(qf_out0, pack32 * ds(1) + (1-pack32) * qf(1, 2, 8))"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "iy", "ix", 128]
 range = [-2, 2]
@@ -59,7 +62,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
+shape = ["out0_d0", "out0_d1", "stored_y", "stored_x", 128]
 [scratch.samples]
 shape = ["sample_rows", 128]
 [abi]

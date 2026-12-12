@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 64)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 256)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 32, 32], [262144, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 64, 128, 128], [1048576, 16384, 128, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 256, 32, 32], [262144, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 128, 128])}
+    return {"out0": _out(op2, [1, 256, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -292,19 +292,23 @@ def fold(module, **params):
     stride, pad = params['stride'], params['padding']
     ip, op = (9 if iw == 14 else 1), (4 if ow == 14 else 1)
     pitch = (ip * iw + 127) // 128
-    spatial = (params['cin'] == params['groups'] == cout and kh == kw == 3 and pad == 1
+    spatial = (stride == 1 and params['cin'] == params['groups'] == cout and kh == kw == 3 and pad == 1
                and iw == ow * stride == 128 and ih == stride * oh and oh % op == 0)
-    wide = stride == 2 and pitch == 2 and ow <= 128 and op == 1 and kw - pad <= 4
-    vector = wide or (stride == ip == op == pitch == 1 and kw - pad <= 4)
+    wide = ow != 32 and stride == 2 and pitch == 2 and ow <= 128 and op == 1 and kw - pad <= 4
+    vector = spatial or wide or (stride == ip == op == pitch == 1 and kw - pad <= 4)
     samples = (4 if stride == 2 else 8) if spatial else 8 if wide else 16 if vector and params['act_out0'] != 'hardswish' else 256
     clamp = -7.875 if params['act_out0'] == 'silu' else -3.75
     controls = ([clamp*stride, -(samples-1)*stride/(32*samples), 1/samples, stride/(16*samples)]
                 if spatial else [clamp, -1/32, 1/(32*samples), 1/(16*samples), 1/samples])
+    if not spatial and stride == 2 and iw <= 128:
+        controls[:4] = [2 * x for x in controls[:4]]
     if wide and params['act_out0'] == 'hardswish':
         controls[1] = -(samples + 1) / (32 * samples)
         controls[2] = 1 / (32 * samples)
     header = np.zeros((8, 128))
     header[:len(controls)] = np.array(controls)[:, None]
+    if not spatial and stride == 2 and iw <= 128:
+        header[6] = -1 / 2048
 
     if spatial and stride == 1 and oh >= 2:
         stencil = np.concatenate((bias.numpy()[:, None], w.numpy().reshape(cout, 9)), axis=1)
