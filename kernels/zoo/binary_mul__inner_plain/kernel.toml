@@ -1,82 +1,137 @@
 [kernel]
-op = "binary_mul"
-formats = ["e1", "e2"]
-[params.broadcast]
+op = "binary_mul_scalar__binary_add_none__row_norm_rmsnorm"
+formats = ["e2"]
+[params.s0_broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
-[params.inner]
+choices = ["scalar"]
+default = "scalar"
+[params.s0_const]
 type = "int"
 min = 0
-max = 2147483647
+max = 1
 default = 0
-[params.op]
+[params.s0_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s0_numel]
+type = "int"
+min = 1
+max = 16777216
+default = 131072
+[params.s0_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.numel]
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 560
+max = 16777216
+default = 131072
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s2_channels]
+type = "int"
+min = 128
+max = 4096
+multiple_of = 128
+default = 256
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 0.00001
+[params.s2_kind]
+type = "str"
+choices = ["rmsnorm"]
+default = "rmsnorm"
+[params.s2_rows]
+type = "int"
+min = 1
+max = 65536
+default = 512
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 512
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 560
+min = 128
+max = 4096
+multiple_of = 128
+default = 256
 [params.in1_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1024
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 512
 [params.in1_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 560
+min = 128
+max = 4096
+multiple_of = 128
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 512
 [params.out0_d2]
 type = "int"
-min = 1
-max = 2147483647
-default = 560
+min = 128
+max = 4096
+multiple_of = 128
+default = 256
 [derived]
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-rows = "out0_d0 * out0_d1 - 1"
-chunks = "ceil(out0_d2 / 128) - 2"
+count = "s2_rows * (s2_channels // 128)"
+scratch_qf = "halves(qf(1, 4, 8), qf(1, 3, 8))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
-range = [-2.0, 2.0]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
-range = [-2.0, 2.0]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
+[inputs.weight]
+shape = ["s2_channels // 128", 128]
+[inputs.scalar]
+shape = [1, 128]
+[inputs.scale]
+shape = [1, 128]
+[inputs.epsilon]
+shape = [1, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["4 + s2_channels // 128", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -84,8 +139,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-rows = "CR10"
-chunks = "CR11"
+weight = "CR8"
+scale = "CR9"
+epsilon = "CR10"
+tmp = "CR11"
+full = "CR12"
+scratch_qf = "CR13"
+count = "LR15"
+lut_rsqrt = "LR6"
+qf_weight = "CR14"
+scalar = "CR15"
 [cases.default]
