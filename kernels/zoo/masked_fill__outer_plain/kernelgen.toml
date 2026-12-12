@@ -1,4 +1,4 @@
-chain = ["fill_bitclear_lane", "binary", "stable_row_lse"]
+chain = ["fill_bitclear_lane", "binary", "guarded_lse_last"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
@@ -21,4 +21,6 @@ kind = "whole"
 [view.in2]
 kind = "whole"
 [format.coeff]
+format = "e1"
+[format.out0]
 format = "e1"
