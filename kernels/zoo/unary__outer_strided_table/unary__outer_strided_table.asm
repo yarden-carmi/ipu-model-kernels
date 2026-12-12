@@ -28,7 +28,7 @@
 {%- elif act_out0 == 'gelu' %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; SET LR4 CR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; SET LR4 CR1 ; LD.MULT R0 LR8 {{ cr.neg }} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR4 ;;
     LD.MULT R0 LR4 {{ cr.correction }} ;;
     MULT.VE LR0 {{ cr.gate_scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR4 {{ cr.neg }} ;;
@@ -57,6 +57,8 @@
 {% elif act_out0 == 'gelu' %}
     SET LR7 CR0 ;;
     INC LR7 128 ;;
+    SET LR8 CR0 ;;
+    INC LR8 3 ;;
     LD.MULT R0 LR0 {{ cr.neg }} ;;
 {% endif %}
 {% if single_row %}
