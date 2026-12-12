@@ -33,5 +33,5 @@ height_block:
     SET LR12 CR0 ; INC LR11 1 ;;
 column_check:
     BLT.S LR10 {{ cr.width_limit }} column ;;
-    ADD LR8 LR8 {{ cr.channel_rows }} ; INC LR9 {{ (h + 127) // 128 }} ; BLT.S LR9 {{ cr.channel_limit }} channel ;;
+    ADD LR8 LR8 {{ cr.channel_rows }} ; ADD LR9 LR9 {{ cr.output_channel_step }} ; BLT.S LR9 {{ cr.channel_limit }} channel ;;
     HALT ;;
