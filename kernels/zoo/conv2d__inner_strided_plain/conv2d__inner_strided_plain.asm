@@ -1,11 +1,13 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set chunks = (cin + 127) // 128 %}
+{% set row_step = (h * w // cin) * chunks %}
+{% set lane_step = h * w % cin %}
 {% macro step(reg, n) %}
 {% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
 {% endmacro %}
  SET LR2 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
- SET LR15 CR0 ;;
+ SET LR15 CR0 ; SET LR0 CR0 ;;
  {{step('LR15', -padding * (w + 1))}}
 pixel:
  SET LR1 CR0 ;;
@@ -34,26 +36,22 @@ initial_div:
  SUB LR7 LR7 {{cr.channels}}.L ;
  {% if chunks == 1 %}INC LR3 1{% else %}INC LR3 {{chunks}}{% endif %} ; B initial_div ;;
 initial_done:
+ SET LR8 LR7 ;;
  {% endif %}
  LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- {% if padding and chunks == 1 %}
- {# The quotient is the input row and the remainder is already its lane.
-    Advance by one spatial plane, correcting the quotient only on carry. #}
- channel:
- LD.MULT R0 LR3 {{cr.in0}} ;;
- MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; ADD LR3 LR3 {{cr.plane_rows}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; {% if h * w % cin %}INC LR7 {{h * w % cin}} ; {% endif %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- BEQ LR14 CR0 next_tap ;;
- {% if h * w % cin %}
- BLT.S LR7 {{cr.channels}}.L channel ;;
- SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 1 ; B channel ;;
- {% else %}
- B channel ;;
- {% endif %}
- {% else %}
- channel:
- {% if padding == 0 %}
+channel:
+ {% if padding == 0 or chunks == 1 %}
  SET LR8 LR7 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+ {% elif chunks <= 3 %}
+ {# Compare the original lane while applying each known chunk crossing. #}
+ SET LR8 LR7 ; SET LR0 LR3 ; BLT.S LR7 {{cr.full}}.H lane_done ;;
+ {% if chunks == 3 %}
+ DEC LR8 128 ; INC LR0 1 ; BLT.S LR7 {{cr.lane_boundary}} lane_done ;;
+ {% endif %}
+ DEC LR8 128 ; INC LR0 1 ;;
+ lane_done:
+ LD.MULT R0 LR0 {{cr.in0}} ;;
+ SET LR0 CR0 ;;
  {% else %}
  SET LR8 LR7 ; SET LR0 LR3 ;;
 lane_div:
@@ -64,18 +62,20 @@ lane_done:
  SET LR0 CR0 ;;
  {% endif %}
  MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0
+ {% if padding and 0 < row_step <= 255 %}; INC LR3 {{row_step}}{% elif padding and lane_step %}; INC LR7 {{lane_step}}{% endif %} ;;
  BEQ LR14 CR0 next_tap ;;
  {% if padding == 0 %}
  INC LR7 1 ;;
  BLT.S LR7 {{cr.full}}.H channel ;;
  SET LR7 CR0 ; INC LR3 1 ; B channel ;;
  {% else %}
- {{step('LR3', (h * w // cin) * chunks)}}
- {{step('LR7', h * w % cin)}}
+ {% if row_step > 255 %}{{step('LR3', row_step)}}{% endif %}
+ {% if 0 < row_step <= 255 and lane_step %}INC LR7 {{lane_step}} ;;{% endif %}
+ {% if lane_step %}
  BLT.S LR7 {{cr.channels}}.L channel ;;
  SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 {{chunks}} ; B channel ;;
- {% endif %}
+ {% else %}B channel ;;{% endif %}
  {% endif %}
  {% if padding %}skip:
  ADD LR1 LR1 {{cr.channels}}.H ;;
