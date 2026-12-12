@@ -62,30 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 8, 32, 64], [16384, 2048, 64, 1], 0), _v(ins[1], [1, 8, 64, 32], [16384, 2048, 1, 64], 0))
+    r0 = aten.matmul.default(_v(ins[0], [1, 12, 1, 64], [768, 64, 768, 1], 0), _v(ins[1], [1, 12, 64, 1024], [786432, 65536, 1, 64], 0))
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(op0, [1, 8, 32, 32], [8192, 1024, 32, 1], 0), 1.0)
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 8, 32, 32], [8192, 1024, 32, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    op2 = r_(op2, "s2")  # stored
-    r0 = aten.softmax.int(_fl(_v(op2, [1, 8, 32, 32], [8192, 1024, 32, 1], 0)), -1)
-    op3 = _pick(r0, 0)  # step 3
-    return {"out0": _out(op3, [1, 8, 32, 32])}
+    return {"out0": _out(op0, [1, 12, 1, 1024])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n = params["s0_n"]
-    bias = module.op2_const0.reshape(params["s0_m"], n)
-    bias = torch.nn.functional.pad(bias, (1, 127 - n))
-    scale = torch.frexp(bias.abs().amax(dim=1, keepdim=True))[1] - 1
-    exponent = torch.frexp(bias.abs())[1] - 1
-    step = torch.exp2(torch.maximum(exponent, scale - 6).float() - 4)
-    hi = (bias / step).abs().add(0.5).floor().copysign(bias) * step
-    limit = torch.exp2(scale.float()) * (31 / 16)
-    hi = hi.clamp(-limit, limit)
-    return {"bias": torch.cat((torch.full((1, 128), 512.0),
-                              torch.stack((hi, bias - hi), dim=1).reshape(-1, 128)))}
+    return {}
