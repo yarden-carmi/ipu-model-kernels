@@ -1,11 +1,12 @@
 [kernel]
-op = "guarded_lse_rows_513"
+op = "column_lse_stable"
 formats = ["e1"]
-[params.rows]
+
+[params.columns]
 type = "int"
 min = 1
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -25,18 +26,20 @@ default = 1
 [params.out0_d1]
 type = "int"
 default = 513
+
 [derived]
 stride = "ceil(in0_d1 / 128)"
 batchstep = "stride * in0_d2"
-full_tiles = "(rows - 1) // 128"
+full_tiles = "(columns - 1) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
 six = "constant(32, 129, 1, 1)"
-w0 = "constant(24, 122, 1, 0)"
+w0 = "constant(26, 122, 1, 0)"
 w1 = "constant(121, 121, 1, 0)"
 w2 = "constant(82, 121, 1, 0)"
 w3 = "constant(54, 121, 1, 0)"
+
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "stride", 128]
 [inputs.lut_exp2]
@@ -44,8 +47,8 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-# The exponent store increments its row pointer in the same word: rows 68..67+reduction.
-shape = ["width + 68", 128]
+shape = ["reduction + 68", 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -62,8 +65,9 @@ w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
-width = "LR11"
+reduction = "LR11"
 full_tiles = "LR12"
 batchstep = "LR13"
 in0_d0 = "LR14"
+
 [cases.default]
