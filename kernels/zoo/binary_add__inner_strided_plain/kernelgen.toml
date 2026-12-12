@@ -9,7 +9,8 @@ rows = [0, 1, 2]
 kind = "other"
 [layout.in1]
 lanes = 3
-rows = [0, 1, 2]
+rows = [0, 2, 1]
+pack = "128 // d3"
 [view.in1]
 kind = "whole"
 [layout.in2]
