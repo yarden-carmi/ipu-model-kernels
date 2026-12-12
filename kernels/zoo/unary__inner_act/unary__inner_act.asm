@@ -1,5 +1,7 @@
+{% set chunks = (out0_d1 + 127) // 128 %}
+{% set rows = out0_d0 * chunks %}
 {% macro product(ds, next=true, control='') %}
-    # Bound both signs before quantization to prevent overflow wraparound.
+    # Clamp both signs before the final quantization to prevent wraparound.
     MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
     MULT.EE LR9 {{ cr.lower_bound }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;
@@ -9,9 +11,9 @@
 
     LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR1 1 ; DEC LR5 1 ;;
 {% for i in range(5) %}
-    INC LR1 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1{% if loop.first %} ; SET LR6 CR1{% endif %} ;;
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1 ; INC LR1 1{% if loop.first %} ; SET LR6 CR1{% endif %} ;;
 {% endfor %}
-    # Scale the denominator away from the reciprocal LUT input floor.
+    # Prescale the denominator away from the LUT floor, then restore the reciprocal scale.
     MULT.VE LR0 {{ cr.prescale }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR10 CR1 ;;
     INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ; LD.MULT R0 LR0 {{ cr.recip }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;
@@ -19,15 +21,13 @@
     MULT.VE LR0 {{ cr.prescale }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR10 {{ cr.recip }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
 
-{% set chunks = (out0_d1 + 127) // 128 %}
-{% set rows = out0_d0 * chunks %}
 {% if rows <= 32 %}
 {% for i in range(rows) %}
     {{ product(cr.tail if (i + 1) % chunks == 0 else cr.full, not loop.last) }}
 {% endfor %}
 {% elif chunks == 1 or out0_d1 % 128 == 0 %}
-rows:
-    {{ product(cr.tail, true, ' ; BLT.S LR2 LR8 rows') }}
+linear:
+    {{ product(cr.tail, true, ' ; BLT.S LR2 LR8 linear') }}
     {{ product(cr.tail, false) }}
 {% else %}
 outer:
