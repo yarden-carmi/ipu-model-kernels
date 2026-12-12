@@ -1,79 +1,97 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e6", "e2"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 49152
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 64
+default = 56
 
 [derived]
-step = "ceil(in0_d2 / 128)"
+input_stride = "ceil(in0_d3 / 128)"
+plane_stride = "in0_d2 * input_stride"
+width_bound = "in0_d3 - 1"
+plane_bound = "in0_d0 * in0_d1 - 1"
+height_bound = "in0_d2 - 1"
+chunk_count = "in0_d2 // 128"
+out_tail = "ds((in0_d2 - 1) % 128 + 1)"
+planes = "in0_d0 * in0_d1"
+width = "in0_d3"
+blocks = "in0_d2 * in0_d3 // 128"
+indices0 = "50462976"
+indices1 = "117835012"
 full_ds = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
-one = "ds(1)"
-batch_step = "in0_d1 * step"
-batch_end = "in0_d0"
-groups_end = "in0_d1 // 128"
-lane_end = "128"
-tail_loop = "in0_d1 % 128 - 3"
-full_loop = "125"
-chunk_end = "in0_d2 // 128"
-chunk_tail = "in0_d2 % 128"
+dst_pair = "65536"
+src_pair = "0"
+tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+group_ds = "ds(max(1, 128 // in0_d3) * in0_d3)"
+remainder_ds = "ds(max(1, in0_d2 % max(1, 128 // in0_d3)) * in0_d3)"
+row_count = "in0_d0 * in0_d1 * ceil(in0_d2 / (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))) * ceil((1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))) * in0_d3 / 128)"
+row_ds = "ds(min(128, (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))) * in0_d3))"
+last_ds = "ds((in0_d3 - 1) % 128 + 1)"
+packed_tail_ds = "ds(max(1, in0_d2 % 9) * 14)"
+row_groups = "in0_d2 // (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-step = "CR6"
-batch_step = "CR7"
-chunk_end = "CR8"
-chunk_tail = "CR9"
-one = "CR10"
-tail_loop = "CR11"
-full_loop = "CR12"
-lane_end = "CR14"
-batch_end = "LR12"
-groups_end = "LR13"
-full_ds = "CR13"
-tail = "CR15"
+dst_pair = "CR6"
+full_ds = "CR7"
+out_tail = "CR8"
+input_stride = "CR9"
+plane_stride = "CR10"
+width_bound = "CR11"
+plane_bound = "CR12"
+src_pair = "CR13"
+chunk_count = "CR14"
 
 [cases.default]
