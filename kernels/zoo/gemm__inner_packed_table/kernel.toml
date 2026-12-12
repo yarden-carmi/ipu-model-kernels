@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
-default = "hardsigmoid"
+choices = ["gelu"]
+default = "gelu"
 [params.bias]
 type = "bool"
 default = true
@@ -38,11 +38,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.in0_d3]
-type = "int"
-min = 1
-max = 28
-default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -58,57 +53,45 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.out0_d3]
-type = "int"
-min = 1
-max = 28
-default = 1
 [derived]
-group_rows = "ceil(9 * in0_d3 / 128)"
-pitch = "ceil(in0_d2 / 9) * group_rows"
-out_ds = "halves(ds(out0_d3), qf(1, 4, 8, 0))"
-coeff_rows = "n * (3 * ceil(k / 128) + 3)"
-channel_last = "n - 1"
-group_last = "(ceil(in0_d2 / 9) - 1) * group_rows"
-tap_last = "halves(125, (k % 128 + 65533) % 65536)"
-seed_lo = "50462976"
-seed_hi = "117835012"
+tiles = "ceil(n / 128)"
+groups = "in0_d0 * in0_d1"
+weight_rows = "tiles * k * 3 + 1"
+tap_count = "k"
+tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 16) * ceil(16 * in0_d2 / 128)", 128]
 range = [-2, 2]
-[inputs.coeff]
-shape = ["coeff_rows", 128]
+[inputs.w]
+shape = ["weight_rows", 128]
+range = [-1, 1]
+[inputs.b]
+shape = ["tiles * 3", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.guard]
-shape = [23, 128]
-range = [-16, 3]
-[inputs.masks]
-shape = [10, 128]
-range = [-2, 2]
+shape = [5, 128]
+range = [-4, 4]
 [scratch.tmp]
-shape = [524, 128]
+shape = [128, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
-tmp = "CR5"
+b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-pitch = "CR9"
-masks = "CR10"
-tap_last = "CR11"
-channel_last = "CR12"
+guard = "CR9"
+groups = "CR10"
+tmp = "CR11"
+tail = "CR12"
 full = "CR13"
-out_ds = "CR15"
-seed_lo = "LR12"
-seed_hi = "LR13"
-group_last = "LR4"
-guard = "CR14"
+tap_count = "CR14"
+tiles = "CR15"
 [cases.default]
