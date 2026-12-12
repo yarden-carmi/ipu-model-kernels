@@ -12,6 +12,7 @@
    For a same-size depthwise stencil, each horizontal tap can cross at most
    one edge. Use the guard word to preload the first weight digit. #}
 {% set short_dw = dw and stride == 1 and in0_d3 <= 7 and in0_d3 == out0_d3 %}
+{% set stride_pair = packed and stride == 2 and in0_d1 <= 64 and kw == 3 and padding == 1 and 2*out0_d3 == in0_d3 %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
@@ -137,7 +138,10 @@ block{{s}}:
         {% if loop.last and pipelined %}; DEC LR7 {{digits - 1}}{% else %}; INC LR7 {{pitch - digits + 1 if loop.last else 1}}{% endif %}{% if not loop.last %} ; LD.MULT R0 LR7 {{cr.weights}}{% elif dw %} ; ADD LR8 LR4 LR5 ; SET LR9 LR2{% endif %} ;;
     {% endfor %}
     {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
-    {% if linear %}
+    {% if stride_pair %}
+    SET LR12 CR0 ; SET LR6 CR0 ;;
+    INC LR12 {{skew}} ; INC LR6 128 ;;
+    {% elif linear %}
     SET LR6 CR0 ; SET LR12 CR0 ;;
     INC LR6 128 {% if skew %}; INC LR12 {{skew}}{% endif %} ;;
     {% endif %}
@@ -155,7 +159,31 @@ ky{{s}}:
     SET LR10 LR3 ;;
     {% if padding %}DEC LR10 {{padding}} ; BLT.S LR9 CR0 skip_ky{{s}} ;;{% endif %}
     BGE.S LR9 {{cr.idims}}.L skip_ky{{s}} ;;
-    {% if linear %}
+    {% if stride_pair %}
+    {# For even centers the center and right tap share one physical row. #}
+    BZ LR3 left_pad{{s}} ; SET LR11 LR7 ;;
+    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ;;
+    LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% for d in range(digits) %}
+    MULT.RC.VV LR12 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    {% endfor %}
+    B center_pair{{s}} ;;
+left_pad{{s}}:
+    INC LR11 {{pitch}} ; LD.MULT R0 LR11 {{cr.weights}} ;;
+center_pair{{s}}:
+    SET LR14 LR8 ;;
+    INC LR14 1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR0 ;;
+    {% for x in range(2) %}
+    {% set right = loop.last %}
+    {% for d in range(digits) %}
+    MULT.RC.VV {{'LR12' if right else 'LR0'}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if not (right and loop.last) %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    B next_ky{{s}} ; INC LR7 {{pitch * kw}} ;;
+skip_ky{{s}}:
+    INC LR7 {{pitch * kw}} ;;
+    {% elif linear %}
     {% if stride == 1 %}BGT.S LR13 CR0 packed_row_odd ;;{% endif %}
     {{packed_row(0, digits, pitch, 'even')}}
     {% if stride == 1 %}
