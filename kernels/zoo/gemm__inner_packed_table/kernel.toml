@@ -64,27 +64,27 @@ min = 1
 max = 65535
 default = 1
 [derived]
-tiles = "ceil(n / 128)"
-pack = "min(4, in0_d2, max(1, 128 // in0_d3))"
+pack = "max(1, 128 // in0_d3)"
 pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 / 128)"
-input_rows = "in0_d0 * in0_d1 * pitch"
-plane_stride = "pitch"
-tail = "halves(ds((n - 1) % 128 + 1), qf(1, 4, 8, 0))"
-full = "ds(128)"
+outpack = "max(1, 128 // out0_d3)"
+outpitch = "ceil(out0_d2 / outpack) * ceil(out0_d3 / 128)"
+wide = "min(1, max(0, out0_d3 - 128))"
+body = "ds((1 - wide) * outpack * out0_d3 + wide * 128)"
+tail = "halves(ds((1 - wide) * ((out0_d2 - 1) % outpack + 1) * out0_d3 + wide * ((out0_d3 - 1) % 128 + 1)), qf(1, 4, 8, 0))"
+full = "halves(ds(128), qf(1, 1, 8, 0))"
 samples = "4 + 60 * (1 - min(1, in0_d3 - 1)) + 4 * min(1, max(0, in0_d3 - 16))"
-group_pixels = "in0_d3 * pack"
-plane_pixels = "in0_d2 * in0_d3"
-batch_skip = "(in0_d1 - 1) * pitch"
 digits = "2 + min(1, max(0, in0_d3 - 1)) * (1 - min(1, max(0, in0_d3 - 16)))"
-weight_end = "tiles * k * digits - 1"
+taps = "128"
+chunks = "ceil(k / taps)"
+batch_step = "k * pitch"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * digits", 128]
+shape = ["n * chunks * digits", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["n * 3", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -92,8 +92,11 @@ range = [0, 0]
 [inputs.neg]
 shape = [30, 128]
 range = [-3, 3]
+[inputs.refine]
+shape = [8, 128]
+range = [-4096, 4096]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * n * outpitch", 128]
 [scratch.tmp]
 shape = [515, 128]
 [abi]
@@ -104,15 +107,12 @@ b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-batch_skip = "CR14"
+refine = "CR14"
 pitch = "CR10"
 samples = "LR10"
-group_pixels = "LR12"
-plane_pixels = "LR13"
 tail = "CR12"
 full = "CR13"
-weight_end = "CR15"
-input_rows = "LR14"
+body = "CR15"
 neg = "CR9"
 tmp = "CR11"
 [cases.default]

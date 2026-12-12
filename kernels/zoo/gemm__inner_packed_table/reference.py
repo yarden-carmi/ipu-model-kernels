@@ -72,9 +72,8 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    b = bias[:, None].expand(-1, 128)
     def split(x, bits=5):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
         step = torch.ldexp(torch.ones_like(x), e - bits)
@@ -87,6 +86,8 @@ def fold(module, **params):
     rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
     if 1 < params['in0_d3'] <= 16:
         rows = split(w, bits=5)
+    digits = 3 if 1 < params['in0_d3'] <= 16 else 2
+    rows = rows.reshape(n, -1, digits, 128).transpose(1, 2).reshape(-1, 128)
     if False:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
@@ -161,4 +162,5 @@ def fold(module, **params):
         vals[-1] = -1.0
         masks.append(vals)
     masks.append([-63 / 64] * 127 + [-1.0])
-    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine, torch.full((1, 128), 1 / 16), precise_guard))}
+    factors = torch.tensor([-4096., 4096., -2048., 6., 1 / 6, 0.5, 1., 11 / 64])[:, None].expand(-1, 128)
+    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine, torch.full((1, 128), 1 / 16), precise_guard)), "refine": factors}
