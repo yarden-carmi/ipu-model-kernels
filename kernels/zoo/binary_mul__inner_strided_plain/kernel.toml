@@ -7,9 +7,9 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 0
+min = 1
 max = 1
-default = 0
+default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -23,56 +23,86 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 65536
+default = 432
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
+max = 65536
 default = 256
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 36
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
-[inputs.scalar]
+[scratch.scalar]
 shape = [1, 128]
-range = [-2.0, 2.0]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-groups = "in0_d0 * in0_d1"
-ds_pair = "ds((out0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+ds_full = "ds(128)"
+ds_tail = "ds((out0_d3 - 1) % 128 + 1)"
+tokenstride = "ceil(in0_d2 / 128)"
+batchstride = "in0_d1 * tokenstride"
+lastrow = "in0_d0 * batchstride - 1"
+lanes_lo = "50462976"
+lanes_hi = "117835012"
+scale_last = "out0_d3 - 1"
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 scalar = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-chunks = "CR7"
-groups = "CR8"
-ds_pair = "CR9"
+lut_exp2 = "CR5"
+lut_rsqrt = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+ds_full = "CR9"
+ds_tail = "CR10"
+lastrow = "CR11"
+tokenstride = "CR12"
+batchstride = "CR13"
+lanes_lo = "CR14"
+lanes_hi = "CR15"
+scale_last = "LR7"
 [cases.default]
+[cases.unaligned]
+in0_d0 = 1
+in0_d1 = 40
+in0_d2 = 15
+out0_d0 = 1
+out0_d1 = 3
+out0_d2 = 40
+out0_d3 = 5
+numel = 600
+formats = ["e2"]
