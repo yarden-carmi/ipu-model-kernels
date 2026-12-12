@@ -67,20 +67,21 @@ src_pair = "0"
 tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
 group_ds = "ds(max(1, 128 // in0_d3) * in0_d3)"
 remainder_ds = "ds(max(1, in0_d2 % max(1, 128 // in0_d3)) * in0_d3)"
-row_count_minus_one = "ceil(in0_d2 / 2) - 1"
-row_ds = "ds(2 * in0_d3)"
-last_row_ds = "ds(in0_d3 * (1 + (in0_d2 + 1) % 2))"
+row_count_minus_one = "ceil(in0_d2 * in0_d3 / 128) - 1"
+row_ds = "ds(128)"
+last_row_ds = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
 plane_count = "in0_d0 * in0_d1"
-total_rows_minus_one = "in0_d0 * in0_d1 * ceil(in0_d2 / 2) - 1"
+plane_count_minus_one = "in0_d0 * in0_d1 - 1"
+total_rows_minus_one = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128) - 1"
 last_ds = "ds((in0_d3 - 1) % 128 + 1)"
 packed_tail_ds = "ds(max(1, in0_d2 % 9) * 14)"
 row_groups = "in0_d2 // (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -93,5 +94,6 @@ row_ds = "CR8"
 last_row_ds = "CR9"
 plane_count = "CR10"
 total_rows_minus_one = "CR11"
+plane_count_minus_one = "CR12"
 
 [cases.default]
