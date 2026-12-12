@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_guarded_lse"
+op = "axis1_column_lse"
 formats = ["e1"]
 
 [params.reduction]
@@ -28,7 +28,6 @@ type = "int"
 default = 513
 
 [derived]
-block = "64"
 stride = "ceil(in0_d2 / 128)"
 batchstep = "stride * in0_d1"
 input_rows = "batchstep * in0_d0"
@@ -71,6 +70,5 @@ reduction = "LR11"
 full_tiles = "LR12"
 batchstep = "LR13"
 input_rows = "LR14"
-block = "LR15"
 
 [cases.default]
