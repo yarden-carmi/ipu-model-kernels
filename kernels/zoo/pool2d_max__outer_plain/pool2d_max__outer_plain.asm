@@ -27,20 +27,20 @@ channel:
     SET LR2 LR1 ; SET LR4 CR0 ;;
 output_row:
     SET LR6 LR2 ; SET LR5 CR0 ; SET LR7 CR0 ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
 pixel:
-    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX.FIRST LR7 {{ one }} ; ADD LR9 LR6 {{ cr.segments }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; ADD LR9 LR6 {{ cr.rowstep }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; ADD LR9 LR9 {{ cr.segments }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; INC LR5 1 ; ADD LR6 LR6 {{ cr.xstep }} ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX.FIRST LR7 {{ one }} ; ADD LR9 LR6 {{ cr.rowstep }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; ADD LR9 LR6 {{ cr.segments }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; ADD LR9 LR9 {{ cr.rowstep }} ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    MULT.EE LR0 CR1 0 LR10 {{ full }} {{ q }} ; AGG.MAX LR7 {{ one }} ; INC LR5 1 ; ADD LR6 LR6 {{ cr.ystep }} ;;
     BEQ LR5 LR13 row_tail ; INC.MODP2 LR7 CR1 7 ;;
     BNZ LR7 pixel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; B pixel ;;
 row_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; ADD LR2 LR2 {{ cr.ystep }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; ADD LR2 LR2 {{ cr.xstep }} ;;
     INC LR3 1 ;;
-    BLT.S LR4 {{ cr.yend }} output_row ; INC LR4 2 ;;
+    BLT.S LR4 {{ cr.xend }} output_row ; INC LR4 2 ;;
     INC LR8 1 ; INC.MODP2 LR0 CR1 7 ;;
     BEQ LR8 LR14 done ;;
     {{ batch_boundary('fast', 'channel') }}
@@ -53,11 +53,11 @@ done:
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
 {% macro taprow(y) %}
-    SET LR11 LR4 ;;
+    SET LR11 LR5 ;;
 {% if y %}    INC LR11 {{ y }} ;;{% endif %}
     BLT.S LR11 CR0 row_skip_{{ y }} ;;
     BGE.S LR11 {{ cr.height }} row_skip_{{ y }} ;;
-    SET LR12 LR5 ; SET LR15 LR9 ; SET LR11 LR5 ;;
+    SET LR12 LR4 ; SET LR15 LR9 ; SET LR11 LR4 ;;
     INC LR11 {{ k }} ;;
 tap_{{ y }}:
     BLT.S LR12 CR0 tap_skip_{{ y }} ;;
@@ -85,14 +85,14 @@ generic_row:
 generic_pixel:
     SET LR9 LR6 ; SET LR13 CR0 ;;
 {% for y in range(k) %}{{ taprow(y) }}{% endfor %}
-    BEQ LR5 {{ cr.xend }} generic_tail ; INC.MODP2 LR7 CR1 7 ; INC LR5 {{ stride }} ; ADD LR6 LR6 {{ cr.xstep }} ;;
+    BEQ LR5 {{ cr.yend }} generic_tail ; INC.MODP2 LR7 CR1 7 ; INC LR5 {{ stride }} ; ADD LR6 LR6 {{ cr.ystep }} ;;
     BNZ LR7 generic_pixel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; B generic_pixel ;;
 generic_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ;;
-    BEQ LR4 {{ cr.yend }} generic_channel_end ; INC LR4 {{ stride }} ; ADD LR2 LR2 {{ cr.ystep }} ;;
+    BEQ LR4 {{ cr.xend }} generic_channel_end ; INC LR4 {{ stride }} ; ADD LR2 LR2 {{ cr.xstep }} ;;
     B generic_row ;;
 generic_channel_end:
     INC LR8 1 ; INC.MODP2 LR0 CR1 7 ;;

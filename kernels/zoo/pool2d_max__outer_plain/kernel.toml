@@ -80,11 +80,11 @@ default = 112
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d1", "out0_d0", "out0_d3", "ceil(out0_d2 / 128)", 128]
 
 [derived]
 mask = "halves(ds(128, 1, 1, 2), ds(1))"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 segments = "ceil(in0_d1 / 128)"
 rowstep = "w * ceil(in0_d1 / 128)"
 ystep = "stride * w * ceil(in0_d1 / 128)"
@@ -114,7 +114,7 @@ width = "CR12"
 yend = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-outwidth = "LR13"
+outheight = "LR13"
 channels_total = "LR14"
 batchstep = "LR15"
 
