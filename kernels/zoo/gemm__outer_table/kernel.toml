@@ -68,7 +68,7 @@ blocks = "n // 128"
 chunks = "k // 128"
 instep = "ceil(k / 128)"
 tail = "ds(max(1, n % 128))"
-full = "ds(128)"
+full = "halves(ds(128), qf(1, 4, 8))"
 [inputs.in0]
 shape = ["m * ceil(k / 128)", 128]
 range = [-2, 2]

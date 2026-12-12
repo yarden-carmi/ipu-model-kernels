@@ -4,6 +4,19 @@
 {% macro v(op, ds, extra='', q=iq) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.{{op}} {{extra}} ;;
 {% endmacro %}
+{% macro gate_swish(ds) %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmp}} LR0 ; SET LR11 CR0 ;;
+    INC LR11 9 ; LD.MULT R0 LR11 {{cr.neg}} ;;
+    {{v('ADD', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ oq ~ ' ' ~ cr.tmp ~ ' LR11')}}
+    LD.MULT R0 LR11 {{cr.neg}} ;;
+    {{v('ADD.FIRST', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ oq ~ ' ' ~ cr.tmp ~ ' LR11')}}
+    LD.MULT.CYCLIC LR11 {{cr.tmp}} LR0 ;;
+    DEC LR11 1 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmp}} LR11 ;;
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR0 ;;
+    LD.MULT R0 LR11 {{cr.tmp}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
+{% endmacro %}
 {% macro swish(label, ds) %}
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR7 CR0 ;;
     LD.MULT R0 LR11 {{cr.neg}} ; INC LR7 2 ;;
@@ -103,7 +116,7 @@ sum_{{label}}:
     MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 {% if k > 2 %}; BLT.S LR8 LR14 {{label}}{% endif %} ;;
 {% endif %}
 {% endmacro %}
-{% macro group(label, ds) %}
+{% macro group(label, ds, wide) %}
 {{label}}:
     # One accumulator lane per output channel, starting from the folded bias.
 {% if reuse_pixel %}
@@ -134,32 +147,43 @@ chunk_{{label}}_{{digit}}:
     {{v('ADD.FIRST', ds, '; LD.MULT R0 LR11 ' ~ cr.neg)}}
     {{v('SUB', ds)}}
 {% elif act_out0 == 'hardswish' %}
+    {% if wide %}
+    {{gate_swish(ds)}}
+    {% else %}
     {{swish(label,ds)}}
+    {% endif %}
 {% else %}
     {{activation(label,ds)}}
 {% endif %}
     ACTIVATE.QUANTIZE {{'generic' if act_out0 == 'hardsigmoid' else 'identity'}} {{ds}} {{oq}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR5 1 ; SET LR1 LR2 ;;
     LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR9 CR0 ; DEC LR3 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{i}} {{cr.lut}} LR9 {% if not loop.first %}; INC LR9 1{% endif %}{% if loop.last %} ; SET LR10 CR0{% endif %} ;;
-{% endfor %}
-{% if reuse_pixel and k > 2 %}
-    SET LR14 CR0 ;; INC LR14 {{k-2}} ;;
-{% endif %}
-pixel:
+{% macro pixels(label, wide=false) %}
+pixel_{{label}}:
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR1 LR2 ;;
     DEC LR4 1 ;;
     LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
 {% if n//128 %}
-    {{group('full_group',full)}}
-    BLT.S LR5 {{cr.blocks}} full_group ;;
+    {{group('full_'~label,full,wide)}}
+    BLT.S LR5 {{cr.blocks}} full_{{label}} ;;
 {% endif %}
 {% if n%128 %}
-    {{group('tail_group',cr.tail~'.L')}}
+    {{group('tail_'~label,cr.tail~'.L',wide)}}
 {% endif %}
     ADD LR2 LR2 {{cr.instep}} ; INC LR10 1 ;;
-    BLT.S LR10 {{cr.m}} pixel ;;
+    BLT.S LR10 {{cr.m}} pixel_{{label}} ;;
     HALT ;;
+{% endmacro %}
+{% set dispatch = ' ; BEQ ' ~ oq ~ ' ' ~ cr.full ~ '.H pixel_wide' if act_out0 == 'hardswish' else '' %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR9 CR0 ; DEC LR3 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{i}} {{cr.lut}} LR9 {% if not loop.first %}; INC LR9 1{% endif %}{% if loop.last %} ; SET LR10 CR0 {% if not (reuse_pixel and k > 2) %}{{dispatch}}{% endif %}{% endif %} ;;
+{% endfor %}
+{% if reuse_pixel and k > 2 %}
+    SET LR14 CR0 ;; INC LR14 {{k-2}}{{dispatch}} ;;
+{% endif %}
+    {{pixels('standard')}}
+{% if act_out0 == 'hardswish' %}
+    {{pixels('wide',true)}}
+{% endif %}
