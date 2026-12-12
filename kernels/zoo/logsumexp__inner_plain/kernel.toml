@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_column_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
 
 [params.reduction]
@@ -32,10 +32,11 @@ default = 513
 [derived]
 stride = "(in0_d2 + 127) // 128"
 chunks = "(columns + 127) // 128"
+batch_skip = "in0_d1 * stride - chunks"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(columns - 128 * (chunks - 1)))"
 log2e = "constant(57, 127, 1, 0)"
-half = "constant(0, 126, 1, 1)"
+six = "constant(32, 129, 1, 1)"
 w0 = "constant(20, 122, 1, 0)"
 w1 = "constant(124, 121, 1, 0)"
 w2 = "constant(88, 121, 1, 0)"
@@ -48,7 +49,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["reduction + 137", 128]
+shape = ["reduction + 136", 128]
 
 [abi]
 in0 = "CR2"
@@ -60,7 +61,7 @@ lut_exp2 = "CR7"
 work_qf = "CR8"
 lanes = "CR9"
 log2e = "CR10"
-half = "CR11"
+six = "CR11"
 w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
@@ -68,6 +69,7 @@ w3 = "CR15"
 stride = "LR10"
 chunks = "LR11"
 reduction = "LR12"
+batch_skip = "LR14"
 in0_d0 = "LR15"
 
 [cases.default]
