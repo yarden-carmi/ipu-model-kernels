@@ -1,11 +1,26 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    INC LR2 128 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in0_d0 * in0_d1 * ((in0_d2 + 1) // 2) * ((2 * in0_d3 + 127) // 128) > 1 %}
-loop:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; BLT.S LR1 {{ cr.penultimate_row }} loop ;;
+{# Gather spatial values from each channel-packed input row into the output row. #}
+{% macro four(prefetch) %}
+{% for slot in range(128 // out0_d1) %}
+    MULT.EE LR7 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.one }}.L ; {% if loop.first %}SET LR7 LR12{% else %}INC LR7 {{ out0_d1 }}{% endif %} ; INC LR8 1 {% if prefetch and loop.last %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ; BLT.S LR8 {{ cr.limit }} gather{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR12 CR0 ; DEC LR6 1 ;;
+channel:
+    SET LR5 CR0 ; SET LR11 {{ cr.pairs }} ;;
+pair:
+    SET LR10 {{ cr.valid_rows }} ;;
+row:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR8 {{ cr.minus_one }} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
+gather:
+    {{ four(true) }}
+    {{ four(false) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR5 1 ; DEC LR10 1 ; BLT.S CR0 LR10 row ;;
+{% if ((2 * out0_d3 + 255) // 256) * 2 > (2 * out0_d3 // 128) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; DEC LR11 1 ; BLT.S CR0 LR11 pair ;;
+{% else %}
+    DEC LR11 1 ; BLT.S CR0 LR11 pair ;;
 {% endif %}
-final:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR12 1 ; BLT.S LR12 {{ cr.channels }} channel ;;
     HALT ;;
