@@ -183,35 +183,44 @@
 {% endmacro %}
 
 {# The recorded view reads channel c of token t at t+c*in0_d1
-   within a batch. Walk that address as a row/lane pair. #}
+   within a batch. Walk that address as a row/lane pair. Test the old
+   lane against the carry threshold in the multiply word; advance the
+   lane in the load word so MULT.EE still selects the current element.
+   Peel the last element so the lookahead never reads past the chunk. #}
 {% macro gather_chunk(label, count, ds) %}
  SET LR5 CR0 ;; DEC LR5 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
- {{ number('LR7',count) }}
- gather_{{label}}:
- MULT.EE LR2 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR7 1 ; ADD LR1 LR1 LR3 ;;
+ {% if count > 1 %}
+ {{ number('LR7',count-2) }}
+ {% if not in0_d1 % 128 %}DEC LR7 1 ;;{% endif %}
  {% if in0_d1 % 128 %}
- INC LR2 {{in0_d1 % 128}} ; BEQ LR7 CR0 gather_finish_{{label}} ;;
- LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR2 LR4 gather_{{label}} ;;
- DEC LR2 128 ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ; B gather_{{label}} ;;
- gather_finish_{{label}}:
- {% if label == 'full' %}
- BLT.S LR2 LR4 gather_store_{{label}} ;;
- DEC LR2 128 ; INC LR1 1 ;;
+ B gather_{{label}} ;;
+ gather_carry_{{label}}:
+ INC LR1 1 ; INC.MODP2 LR2 LR10 7 ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR7 gather_{{label}} ;;
+ B gather_last_{{label}} ;;
  {% endif %}
+ gather_{{label}}:
+ {% if in0_d1 % 128 %}
+ MULT.EE LR2 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; ADD LR1 LR1 LR3 ; BGE.S LR2 LR4 gather_carry_{{label}} ;;
+ INC.MODP2 LR2 LR10 7 ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR7 gather_{{label}} ;;
+ gather_last_{{label}}:
  {% else %}
- BEQ LR7 CR0 gather_store_{{label}} ;;
- LD.MULT R0 LR1 {{cr.in0}} ; B gather_{{label}} ;;
+ MULT.EE LR2 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; ADD LR1 LR1 LR3 ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR7 gather_{{label}} ;;
  {% endif %}
- {% if not in0_d1 % 128 or label == 'full' %}gather_store_{{label}}:{% endif %}
- ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.gathered}} LR8 ;;
- INC LR8 1 ;;
+ {% endif %}
+ MULT.EE LR2 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1{% if label == 'full' %} ; ADD LR1 LR1 LR3{% if in0_d1 % 128 %} ; BLT.S LR2 LR4 gather_advance_{{label}}{% endif %}{% endif %} ;;
+ {% if label == 'full' and in0_d1 % 128 %}
+ INC LR1 1 ;;
+ gather_advance_{{label}}:
+ {% endif %}
+ INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.gathered}} LR8{% if label == 'full' and in0_d1 % 128 %} ; INC.MODP2 LR2 LR10 7{% endif %} ;;
 {% endmacro %}
 
  {% for i in range(5) %}
  {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
  {% endfor %}
  SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
- {{number('LR3',in0_d1//128)}} {{number('LR4',128)}}
+ DEC LR8 1 ;;
+ {{number('LR3',in0_d1//128)}} {{number('LR4',128 - in0_d1%128)}}
  {{number('LR10',in0_d1)}} {{number('LR12',in0_d0)}}
  {{number('LR15',(in0_d1*in0_d2+127)//128)}}
  gather_batch_view:
@@ -225,9 +234,9 @@
  DEC LR6 1 ;; BNE LR6 CR0 gather_regular ;;
  {% endif %}
  {{gather_chunk('tail',(channels-1)%128+1,tail)}}
- INC LR14 1 ; INC LR9 1 ;;
- BLT.S LR14 LR4 gather_token_next ;;
- SET LR14 CR0 ; INC LR13 1 ;;
+ INC.MODP2 LR14 CR1 7 ; INC LR9 1 ;;
+ BNE LR14 CR0 gather_token_next ;;
+ INC LR13 1 ;;
  gather_token_next:
  BLT.S LR9 LR10 gather_token ;;
  DEC LR12 1 ; ADD LR11 LR11 LR15 ;;
