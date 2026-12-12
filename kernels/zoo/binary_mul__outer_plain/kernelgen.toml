@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Multiply directly in the handed channel-lane layout."
+notes = "Multiply channel vectors and pack adjacent spatial positions into the required output layout."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
@@ -15,3 +15,5 @@ kind = "whole"
 [layout.out0]
 lanes = 1
 rows = [0, 2, 3]
+pack = 2
+pad = "(-2 * d1) % 256"
