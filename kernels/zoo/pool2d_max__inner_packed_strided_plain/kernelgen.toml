@@ -8,5 +8,5 @@ pack = "d2"
 [view.in0]
 kind = "merge"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]

@@ -75,22 +75,21 @@ default = 224
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [scratch.pooled]
-shape = ["out0_d0 * h", "ceil(out0_d2 / 128)", 128]
+shape = ["h", 128]
 
 [derived]
 mask = "halves(ds(128), ds(1))"
-tail = "halves(ds((out0_d2 - 1) % 128 + 1), w - k + 1)"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
 slab = "in0_d2 * in0_d3"
-width = "halves(w, 129 - k)"
+width = "w"
 xend = "(out0_d2 - 1) * stride - padding"
-input_rows = "out0_d0 * h - 1"
-height = "halves(h, 127)"
+lanes = "halves(128, k)"
+height = "h"
 yend = "(out0_d1 - 1) * stride - padding"
-planes = "out0_d0 - 1"
-segments = "ceil(out0_d2 / 128)"
-slab_fast_end = "slab - k"
+slab_rows = "ceil(slab / 128)"
+last_output = "out0_d0 * out0_d2 * ceil(out0_d1 / 128) - 1"
 
 [abi]
 in0 = "CR2"
@@ -101,14 +100,13 @@ tail = "CR6"
 slab = "CR7"
 width = "CR8"
 xend = "CR9"
-input_rows = "CR10"
+lanes = "CR10"
 height = "CR11"
 yend = "CR12"
-planes = "CR13"
+last_output = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-segments = "LR14"
-slab_fast_end = "LR15"
+slab_rows = "LR14"
 
 [cases.default]
 k = 9
