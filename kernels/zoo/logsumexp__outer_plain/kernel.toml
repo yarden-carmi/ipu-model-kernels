@@ -1,12 +1,12 @@
 [kernel]
-op = "guarded_row_lse_v27"
+op = "column_lse_stable"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -28,10 +28,10 @@ type = "int"
 default = 513
 
 [derived]
-stride = "ceil(in0_d1 / 128)"
+stride = "1"
 batchstep = "ceil(in0_d1 / 128) * in0_d2"
-chunks = "width"
-full_tiles = "(rows - 1) // 128"
+chunks = "reduction"
+full_tiles = "(columns - 1) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["width + 68", 128]
+shape = ["reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
