@@ -1,25 +1,24 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
-
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 512
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 1500
 [params.n]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 512
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,17 +28,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 6
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 64
+max = 16384
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -49,59 +43,59 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 384
+max = 16384
+default = 512
 [derived]
-tiles = "ceil(in0_d2 / 128)"
-full = "halves(ds(128), ds((2 * m - 1) % 128 + 1))"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-rows = "out0_d0 * out0_d1"
-last_lane = "in0_d1"
-stride = "ceil(in0_d1 / 128)"
-plane = "in0_d1 * in0_d3 * tiles"
-weight_rows = "1 + k"
-one = "halves(ds(1), ds((m - 1) % 128 + 1))"
-lanes = "128"
-chunks = "(k - k % 4) / 4"
-slot = "128"
-minusone = "-1"
-last = "127"
-pairs = "n // 2"
-pair_tail = "ds((2 * m - 1) % 128 + 1)"
-single_tail = "ds((m - 1) % 128 + 1)"
-
+width = "ceil(in0_d2 / 128)"
+tiles = "ceil(n / 128)"
+chunks = "ceil(k / (128 // (in0_d1 // in0_d2)))"
+inner = "128 // (in0_d1 // in0_d2)"
+inputstep = "in0_d0 * ceil(in0_d1 / 128)"
+poslast = "in0_d2 - 1"
+ratiolast = "in0_d1 // in0_d2 - 1"
+batchlast = "in0_d0 * ceil(in0_d1 / 128)"
+tail = "ds((n - 1) % 128 + 1)"
+pack = "max(1, 128 // out0_d0)"
+full = "halves(ds(128), ds((k - 1) % 128 + 1))"
+store_ds = "halves(ds(min(128, out0_d0 * pack)), ds(((out0_d0 - 1) % 128 + 1) * ((out0_d1 - 1) % pack + 1)))"
+nm1 = "n - 1"
+gm1 = "out0_d1 // pack - 1"
+pm1 = "max(pack, out0_d0 // 128) - 1"
+bm1 = "min(out0_d0, 128) - 1"
+cm1 = "ceil(k / 128) - 1"
+wrows = "ceil(k / 128) + 1"
+batch = "in0_d1 * width"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d2 * in0_d0 * ceil(in0_d1 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["n * (1 + k)", 128]
+shape = ["ceil(n / 128) * (k + 1)", 128]
+range = [-1, 1]
+[inputs.wlo]
+shape = ["ceil(n / 128) * (k + 1)", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
+wlo = "CR13"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 tiles = "CR7"
 full = "CR8"
-one = "CR9"
-lanes = "CR10"
-m = "CR11"
-k = "CR12"
-last = "CR13"
-pairs = "CR14"
-minusone = "CR15"
-plane = "LR1"
-weight_rows = "LR14"
-n = "LR15"
-in0_d0 = "LR11"
-
+tail = "CR9"
+chunks = "CR10"
+inner = "CR11"
+inputstep = "CR12"
+poslast = "CR14"
+ratiolast = "CR15"
+batchlast = "LR15"
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
 [cases.default]

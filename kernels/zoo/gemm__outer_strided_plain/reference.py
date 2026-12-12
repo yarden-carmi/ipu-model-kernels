@@ -49,18 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 1, 512], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [2, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack four adjacent K coefficients per row, after a broadcast bias row."""
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) == (k, n) and (k != n or int(params["m"]) == 512):
-        weight = weight.transpose(0, 1).contiguous()
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    return {"w": torch.cat((bias[:, None], weight), dim=1)[:, :, None].expand(-1, -1, 128).contiguous().reshape(-1, 128)}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    high = torch.ldexp(torch.ldexp(rows, 4 - exp).round(), exp - 4)
+    return {"w": high.float(), "wlo": (rows - high).float()}
