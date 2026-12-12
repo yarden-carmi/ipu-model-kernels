@@ -8,8 +8,8 @@ rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 [view.in1]
 kind = "whole"
 [layout.out0]
