@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
+max = 230
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
+max = 230
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,50 +84,64 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
+max = 224
 default = 14
 
 [derived]
-stepc = "ceil(in0_d1 / 128)"
-opack = "1 + (max(1, 128 // out0_d3) - 1) * (1 - min(1, out0_d2 % max(1, 128 // out0_d3)))"
-row_lanes = "halves(min(128, out0_d3 * opack), out0_d3 * stride - padding - stride)"
-coeff_step = "2 + 2 * kh * kw * stepc"
-wr = "cout * coeff_step"
-full = "halves(ds(128), ds((out0_d3 * opack - 1) % 128 + 1))"
-pitch = "in0_d3 * stepc"
-row_step = "stride * pitch"
-origin = "-padding * (pitch + stepc)"
-input_hw = "in0_d2 + 65536 * in0_d3"
-limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
-output_rows = "out0_d1 * (out0_d2 // opack) * ceil(out0_d3 * opack / 128)"
+fast = "min(1, max(0, 65 - cin)) * min(1, max(0, 129 - cout)) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * min(1, max(0, 1 - (kh - 3) * (kh - 3))) * min(1, max(0, 1 - (kw - 3) * (kw - 3))) * min(1, max(0, 1 - (padding - 1) * (padding - 1)))"
+ib = "ceil(in0_d1 / 128)"
+interleaved = "min(1, max(0, h - 32)) * min(1, min(1, max(0, 9 - cout)) + max(0, 1 - (cin - 64) * (cin - 64)))"
+precise = "min(1, max(0, h - 32)) * min(1, max(0, 65 - cin)) * (1 - interleaved)"
+ob = "ceil(out0_d1 / 128)"
+compact = "max(0, 1 - (cin - 128) * (cin - 128)) * max(0, 1 - cout % 128) * min(1, max(0, 2 - groups)) * min(1, max(0, 2 - stride)) * max(0, 1 - (kh - 3) * (kh - 3)) * max(0, 1 - (kw - 3) * (kw - 3)) * max(0, 1 - (padding - 1) * (padding - 1))"
+wr = "fast * ((25 * cout + 1) * (1 + precise + interleaved) + 1) + (1 - fast) * (min(1, in0_d1 - groups + out0_d1 - groups) + ob * (2 + kh * kw * (1 + (in0_d1 - 1) * min(1, in0_d1 - groups + out0_d1 - groups)) * (2 - compact)))"
+full = "ds(128) + fast * 65536 * 15 * cout * (1 + interleaved)"
+tail = "ds((out0_d1 - 1) % 128 + 1) + fast * 65536 * 18 * cout * (1 + interleaved)"
+v9 = "fast * (out0_d3 - 1) + (1 - fast) * in0_d2"
+v10 = "fast * (out0_d2 - 1) + (1 - fast) * in0_d3"
+v11 = "fast * in0_d3 + (1 - fast) * kh"
+v12 = "fast * (cout - 2 + interleaved + 65536 * interleaved * max(0, cout - 2)) + (1 - fast) * kw"
+v13 = "fast * (in0_d2 * in0_d3 - 1) + (1 - fast) * (min(128, in0_d1) - 1)"
+offsets = "(20 * cout + 65536 * 23 * cout) * (1 + interleaved)"
+top_middle = "2 * cout * (1 + interleaved)"
+top_right = "5 * cout * (1 + interleaved)"
+middle_left = "7 * cout * (1 + interleaved)"
+middle = "10 * cout * (1 + interleaved)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "stepc", 128]
+shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = ["out0_d2", "out0_d3", "ob", 128]
+[scratch.staged]
+shape = ["fast * in0_d2 * in0_d3 + (1 - fast)", 128]
+
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-origin = "CR15"
-input_hw = "CR9"
-limits = "CR11"
-row_step = "CR8"
-coeff_step = "CR10"
-output_rows = "CR13"
-row_lanes = "CR14"
-full = "CR12"
+full = "CR7"
+tail = "CR8"
+v9 = "CR9"
+v10 = "CR10"
+v11 = "CR11"
+v12 = "CR12"
+v13 = "CR13"
+offsets = "CR14"
+staged = "CR15"
+top_middle = "LR9"
+top_right = "LR10"
+middle_left = "LR13"
+middle = "LR14"
 
 [cases.default]
