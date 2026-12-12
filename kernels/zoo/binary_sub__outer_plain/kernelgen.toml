@@ -1,0 +1,23 @@
+chain = ["binary"]
+chain_in = ["in0", "in1"]
+chain_out = ["out0"]
+
+[layout.in0]
+lanes = 0
+rows = [1, 2]
+[view.in0]
+kind = "whole"
+[layout.in1]
+lanes = 0
+rows = [1, 2]
+[view.in1]
+kind = "whole"
+[layout.out0]
+lanes = 0
+rows = [1, 2]
+
+[format.in1]
+format = "s0e1w8"
+
+[format.in0]
+format = "s0e1w8"
