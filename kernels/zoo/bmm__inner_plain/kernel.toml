@@ -18,20 +18,22 @@ out0_d1 = {type="int", min=1, max=65535, default=1}
 out0_d2 = {type="int", min=1, max=65535, default=3136}
 out0_d3 = {type="int", min=1, max=65535, default=64}
 [derived]
-astride = "ceil(in0_d3/128)"
+astride = "ceil(m/128)"
+mtail = "ds((m-1)%128+1)"
 chunks = "ceil(k/128)"
 ntiles = "ceil(n/128)"
 bgroup = "in1_d1*ceil(in1_d2/128)"
-fullcount = "127"
+fullcount = "128"
 width = "halves(ds(128),ds((n-1)%128+1))"
+one = "ds(1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "astride*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
+shape = ["in1_d2", "in1_d1", "ceil(in1_d0/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -41,6 +43,8 @@ ntiles = "CR6"
 bgroup = "CR7"
 fullcount = "CR8"
 width = "CR10"
+mtail = "CR11"
+one = "CR9"
 qf_in0 = "CR12"
 qf_in1 = "CR13"
 qf_out0 = "CR14"
