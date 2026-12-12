@@ -43,9 +43,10 @@
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR15 ;;
 tile:
     # The appended row is always eligible for the maximum.
-    SET LR4 CR0 ;;
+    SET LR4 CR0 ; SET LR6 CR0 ;;
+    INC LR6 {{ last_bias }} ;;
     INC.MODP2 LR4 LR11 7 ;;
-    {{ bias_load('LR13','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
+    {{ bias_load('LR6','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR11') }} ; SET LR3 CR0 ; SET LR2 LR1 ;;
     LD.MULT.CYCLIC LR11 {{ cr.work }} LR14 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR4 LR11 ;;
 prepare:
@@ -54,7 +55,7 @@ prepare:
     LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
     MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
     MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.SUB {{ save('LR4',q,'relu') }} ;;
-    # Input and mask share the row-major tile address.
+    # The logits and mask now share the same column-tile address.
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; B bias ;;
 all_bin:

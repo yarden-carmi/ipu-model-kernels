@@ -153,6 +153,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Pack the appended row by column tile, then the bin scores by reduction row.
+
+    The final coefficient rows contain the mask unit and the bounded log ramps.
+    """
     rows = params['in0_d1']
     width = params['in0_d2']
     chunks = (params['out0_d1'] + 127) // 128

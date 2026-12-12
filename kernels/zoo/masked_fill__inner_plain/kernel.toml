@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__column_lse_tile"
+op = "fill_bitclear_lane__binary_add_col__column_lse_guarded_v29"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -124,6 +124,5 @@ qf_in2 = "CR15"
 stride = "LR10"
 r = "LR11"
 ko = "LR12"
-last_bias = "LR13"
 
 [cases.default]
