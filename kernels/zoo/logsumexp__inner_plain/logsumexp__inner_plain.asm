@@ -6,7 +6,8 @@
 {% set ramp_end = ramp_start + 4 * 17 %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 {% macro tile(tag, ds) %}
-    {# Scratch: max, ones, half, running octave sum, 68 ramps, then exp rows. #}
+    {# Reserve scratch for max, constants, the running sum, logarithm ramps,
+       and one exponential row per reduction element, plus a guard row. #}
     SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
