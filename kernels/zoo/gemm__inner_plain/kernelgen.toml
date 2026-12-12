@@ -1,24 +1,33 @@
-chain = ["gemm", "binary", "row_norm"]
-chain_in = ["in0", "in1"]
-chain_out = ["out0"]
+chain = ["gemm"]
+chain_in = ["in0", "in1", "in2"]
+chain_out = ["out0", "out1", "out2"]
+
 [layout.in0]
 lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
-[layout.in1]
-lanes = 2
-rows = [0, 1]
-[view.in1]
-kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[format.weight]
-format = "e3"
-[format.scale]
-format = "e3"
-[format.epsilon]
-format = "e2"
-[format.half]
-format = "e3"
+
+[layout.in1]
+lanes = 3
+rows = [0, 1, 2]
+[view.in1]
+kind = "other"
+[prefer.in1]
+lanes = 2
+rows = [0, 1, 3]
+[layout.in2]
+lanes = 3
+rows = [0, 1, 2]
+[view.in2]
+kind = "other"
+[layout.out1]
+lanes = 2
+rows = [0, 1, 3]
+[layout.out2]
+lanes = 3
+rows = [0, 1, 2]
+pack = 2
