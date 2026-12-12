@@ -238,10 +238,14 @@ channel_pixel:
 {% endfor %}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR7 1 ; INC LR8 1 ;;
+{% if n > 128 %}
     BEQ LR8 LR6 channel_row_done ;;
 {{ num('LR4', 128) }}
     BLT.S LR7 LR4 channel_pixel ;;
     SET LR7 CR0 ; INC LR2 1 ; B channel_pixel ;;
+{% else %}
+    BNE LR8 LR6 channel_pixel ;;
+{% endif %}
 channel_row_done:
     INC LR2 1 ; DEC LR10 1 ; BNE LR10 CR1 channel_row ;;
 {{ num('LR4', out0_d2 * ((n + 127) // 128) * (out0_d1 - 1)) }}
