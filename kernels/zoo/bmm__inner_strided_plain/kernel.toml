@@ -1,76 +1,49 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
-
 [params]
-b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=2147483647, default=32}
-m = {type="int", min=1, max=32767, default=256}
-n = {type="int", min=1, max=4194176, default=256}
+b = {type="int", min=1, max=2147483647, default=8}
+k = {type="int", min=1, max=4194176, default=64}
+m = {type="int", min=1, max=32767, default=32}
+n = {type="int", min=1, max=4194176, default=32}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=256}
-in0_d2 = {type="int", min=1, max=4194176, default=384}
+in0_d1 = {type="int", min=1, max=2147483647, default=32}
+in0_d2 = {type="int", min=1, max=2147483647, default=512}
 in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=4194176, default=256}
-in1_d2 = {type="int", min=1, max=2147483647, default=384}
+in1_d1 = {type="int", min=1, max=2147483647, default=8}
+in1_d2 = {type="int", min=1, max=4194176, default=32}
+in1_d3 = {type="int", min=1, max=4194176, default=64}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
-out0_d1 = {type="int", min=1, max=32767, default=12}
-out0_d2 = {type="int", min=1, max=2147483647, default=256}
-out0_d3 = {type="int", min=1, max=4194176, default=256}
-
+out0_d1 = {type="int", min=1, max=32767, default=8}
+out0_d2 = {type="int", min=1, max=2147483647, default=32}
+out0_d3 = {type="int", min=1, max=4194176, default=32}
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "arows*128"]
 range = [-1, 1]
-
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1/16)", "ceil(16*in1_d2/128)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "bpitch*128"]
 range = [-1, 1]
-
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/outpack)", "ceil(outpack*out0_d3/128)*128"]
-
-[scratch.keys]
-shape = ["n*ceil((k+127)/128)", 128]
-
+shape = ["out0_d0", "out0_d1", "out0_d2", "tiles*128"]
 [derived]
-outpack = "1+min(1,max(0,65-out0_d3))"
-dsfull = "halves(ds(128-(outpack-1)*(128-2*n)), ds((n-1)%128+1))"
-flat = "min(1,max(0,max(m,n)-128))*(1-min(1,max(k-64,64-k)))*(1-min(1,in0_d2%128+in1_d2%128))"
-query_ds = "halves(ceil(in0_d2/128), ds(128-64*flat))"
+tiles = "ceil(n/128)"
+bpitch = "tiles+1-min(1,tiles%4)"
 arows = "ceil(in0_d2/128)"
-group_step = "ceil(16*in1_d2/128)-15*in1_d2//128"
-key_step_or_lanes = "min(1,in1_d2%128)*(in1_d2//128) + (1-min(1,in1_d2%128))*50462976"
-key_lanes = "in1_d2%128 + 65536*128"
-
+ds = "ds(128) + ds((n-1)%128+1)*65536"
+loop_end = "max(0,k-3)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-b = "LR6"
+b = "CR5"
 k = "CR6"
-n = "CR7"
-keys = "CR8"
-query_ds = "CR9"
-dsfull = "CR10"
+m = "CR7"
+tiles = "CR8"
+bpitch = "CR9"
+ds = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
-key_step_or_lanes = "CR14"
-key_lanes = "CR15"
-group_step = "CR5"
-
+in0_d2 = "CR14"
+loop_end = "CR15"
 [cases.default]
-b = 12
-k = 32
-m = 256
-n = 256
-in0_d0 = 1
-in0_d1 = 256
-in0_d2 = 384
-in1_d0 = 1
-in1_d1 = 256
-in1_d2 = 384
-out0_d0 = 1
-out0_d1 = 12
-out0_d2 = 256
-out0_d3 = 256
