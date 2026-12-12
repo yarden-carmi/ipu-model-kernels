@@ -1,4 +1,4 @@
-chain = ["bmm"]
+chain = ["bmm", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -7,20 +7,13 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "heads"
+
 [layout.in1]
-# Stream one vector of key tokens for each query feature, without staging.
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1, 3]
 [view.in1]
-kind = "heads"
+kind = "other"
+
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e2"
-scale = 8
-
-[format.in1]
-format = "e2"
-scale = 8
