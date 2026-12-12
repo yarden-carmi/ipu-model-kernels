@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_column_lse"
+op = "axis1_lse_guarded_new27"
 formats = ["e1", "e2"]
 
 [params.columns]
@@ -29,11 +29,10 @@ default = 513
 
 [derived]
 stride = "ceil(columns / 128)"
-chunks = "reduction"
 full_tiles = "(columns - 1) // 128"
 batch_skip = "reduction * stride - full_tiles"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
+lanes = "halves(ds(128), ds(columns - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
 six = "constant(32, 129, 1, 1)"
 w0 = "constant(20, 122, 1, 0)"
@@ -60,15 +59,15 @@ lut_exp2 = "CR7"
 work_qf = "CR8"
 lanes = "CR9"
 log2e = "CR10"
-six = "CR11"
 w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
-chunks = "LR11"
+reduction = "LR11"
 full_tiles = "LR12"
 batch_skip = "LR14"
 in0_d0 = "LR15"
+six = "CR11"
 
 [cases.default]
