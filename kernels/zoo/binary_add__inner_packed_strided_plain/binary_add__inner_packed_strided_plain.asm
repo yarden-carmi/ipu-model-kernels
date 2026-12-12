@@ -1,90 +1,97 @@
-{# The input view advances by height elements per output column. Walk its
-   packed storage directly, adding the group padding only on group crossings. #}
-{% set pad = (-16 * in0_d2) % 128 %}
-{% macro gather() -%}
-    MULT.EE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L
-{%- endmacro %}
-{% macro step(carry=false) -%}
-    ADD LR1 LR1 {{ cr.step_carry if carry else cr.step_rows }}.L ; INC.MODP2 LR2 LR15 7
-{%- endmacro %}
-{% macro chunk(n, limit, mask, label) %}
-    SET LR4 CR0 ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR4 1 {% if n > 1 and not pad and out0_d1 % 128 %}; B {{ label }}_start{% endif %} ;;
-{% if n > 1 and not pad and out0_d1 % 128 %}
-{{ label }}_carry:
-    {{ step(true) }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR4 {{ limit }} {{ label }}_start ;;
-    B {{ label }}_last ;;
-{% endif %}
-{{ label }}_start:
-{% if n > 1 %}
-{% if pad %}
-    {{ gather() }} ; INC LR4 1 ;;
-    {{ advance_padded(label ~ '_step') }}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR4 {{ limit }} {{ label }}_start ;;
-{% elif out0_d1 % 128 %}
-    {{ gather() }} ; INC LR4 1 ; BGE.S LR2 {{ cr.one }}.H {{ label }}_carry ;;
-    {{ step() }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR4 {{ limit }} {{ label }}_start ;;
-{% else %}
-    {{ gather() }} ; INC LR4 1 ; ADD LR1 LR1 {{ cr.step_rows }}.L ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR4 {{ limit }} {{ label }}_start ;;
-{% endif %}
-{% endif %}
-{{ label }}_last:
-    {{ gather() }} ; INC LR4 1 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+{# In each output batch the view visits backing offsets b + d0*(y+d1*x).
+   The two columns of a packed group are consecutive in that walk. #}
+{% set fast = 128 % (4 * in0_d0) == 0 and (in0_d1 * in0_d2) % 128 == 0 and (out0_d1 * (2 - out0_d2 % 2)) % 4 == 0 %}
+{% set padding0 = (-in0_d1 * in0_d2) % 128 %}
+{% set advance = 4 * in0_d0 %}
+{% macro fast_row(mask, width, label) %}
+    SET LR7 {{ cr.dst_four }} ; SET LR11 CR0 ; SET LR15 CR0 ; LD.MULT R1 LR5 {{ cr.in1 }} ;;
+    INC LR15 {{ width - 4 }} ;;
+{{ label }}_load:
+    LD.MULT R0 LR13 {{ cr.in0 }} ;;
+{{ label }}_reshape:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD6 4 ; INC LR11 4 ;;
+    {# LR12 is one chunk ahead so the branch can share the cursor update. #}
+    ADDBI LRD2 {{ advance }} ; INC LR12 {{ advance }} ; ADDBI LRD6 4 ; BLT.S LR12 LR8 {{ label }}_more ;;
+    SET LR12 CR0 ; SET LR3 LR1 ; INC LR13 1 ;;
+    INC LR12 {{ advance }} ; ADDB LRD2 LR9 ; BLE.S LR11 LR15 {{ label }}_load ;;
+    B {{ label }}_add ;;
+{{ label }}_more:
+    BLE.S LR11 LR15 {{ label }}_reshape ;;
+{{ label }}_add:
+    MULT.VE LR8 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
 {% endmacro %}
-{% macro advance_padded(label) %}
-    BGE.S LR2 {{ cr.one }}.H {{ label }}_carry ;;
-    {{ step() }} ; B {{ label }}_group ;;
-{{ label }}_carry:
-    {{ step(true) }} ;;
-{{ label }}_group:
-{% if out0_d1 % (16 * in0_d2) %}
-    ADD LR3 LR3 LR14 ;;
-    BLT.S LR3 LR13 {{ label }}_done ;;
-    SUB LR3 LR3 LR13 ; BGE.S LR2 {{ cr.step_carry }}.H {{ label }}_pad_carry ;;
-    INC.MODP2 LR2 {{ cr.step_rows }}.H 7 ; B {{ label }}_done ;;
-{{ label }}_pad_carry:
-    INC.MODP2 LR2 {{ cr.step_rows }}.H 7 ; INC LR1 1 ;;
-{{ label }}_done:
+{% macro add_row(mask, width, label) %}
+{% if fast %}
+    {{ fast_row(mask, width, label) }}
+{% else %}
+    SET LR7 CR0 ; SET LR15 CR0 ; LD.MULT R1 LR5 {{ cr.in1 }} ;;
+    DEC LR7 1 ; INC LR15 {{ width - 1 }} ;;
+{{ label }}_gather:
+    LD.MULT R0 LR13 {{ cr.in0 }} ;;
+    INC LR7 1 ; MULT.EE LR12 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; INC LR11 {{ in0_d0 }} ;;
+    INC LR12 {{ in0_d0 }} ;;
+{{ label }}_batch_wrap:
+    BLT.S LR11 {{ cr.backing_batch }} {{ label }}_row_wrap ;;
+    SUB LR11 LR11 {{ cr.backing_batch }} ; INC LR12 {{ padding0 }} ; B {{ label }}_batch_wrap ;;
+{{ label }}_row_wrap:
+    BLT.S LR12 LR8 {{ label }}_next ;;
+    DEC LR12 128 ; INC LR13 1 ; B {{ label }}_row_wrap ;;
+{{ label }}_next:
+    BLT.S LR7 LR15 {{ label }}_gather ;;
+    MULT.VE LR8 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
+{% endif %}
+{% endmacro %}
+{% macro group(columns, mask, label) %}
+{% set length = columns * out0_d1 %}
+{% set full = (length - 1) // 128 %}
+{% if full %}
+    SET LR14 CR0 ; SET LR4 CR0 ;;
+    INC LR14 {{ full }} ;;
+{{ label }}_full:
+    {{ add_row(cr.full ~ '.L', 128, label ~ '_full') }}
+    INC LR4 1 ;;
+    BLT.S LR4 LR14 {{ label }}_full ;;
+{% endif %}
+    {{ add_row(mask, (length - 1) % 128 + 1, label ~ '_tail') }}
+{% set padding = (2 * out0_d1 + 127) // 128 - (length + 127) // 128 %}
+{% if padding %}
+    SET LR14 CR0 ; SET LR4 CR0 ;;
+    INC LR14 {{ padding }} ;;
+{{ label }}_padding:
+    {# An absent second slot contains only padding. #}
+    MULT.VE LR8 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; INC LR4 1 ;;
+    BLT.S LR4 LR14 {{ label }}_padding ;;
 {% endif %}
 {% endmacro %}
 
-    DEC LR5 1 ;;
+    INC LR8 128 ;;
 batch:
-    SET LR6 LR9 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    ADD LR9 LR9 {{ cr.batch_rows }} ; SET LR10 CR0 ;;
-row:
-    SET LR1 LR6 ; SET LR2 LR7 ; SET LR3 LR8 ;;
-{% set chunks = (out0_d2 + 127) // 128 %}
-{% if chunks > 1 %}
-    SET LR11 CR0 ; SET LR12 CR0 ;;
-    INC LR11 {{ chunks - 1 }} ; INC LR12 {{ 126 if pad or out0_d1 % 128 else 125 }} ;;
-full:
-    {{ chunk(128, 'LR12', 'CR15.L', 'full_chunk') }}
-{% if pad %}
-    {{ advance_padded('full_advance') }}
-{% elif out0_d1 % 128 %}
-    BGE.S LR2 {{ cr.one }}.H full_carry ;;
-    {{ step() }} ; B full_advanced ;;
-full_carry:
-    {{ step(true) }} ;;
-full_advanced:
+{% if fast %}
+    SET LR12 CR0 ; SET LR13 CR0 ; SET LR3 LR1 ;;
+    ADDB LRD2 LR9 ; INC LR12 {{ advance }} ;;
 {% else %}
-    ADD LR1 LR1 {{ cr.step_rows }}.L ;;
+    SET LR11 LR9 ; SET LR12 LR9 ; SET LR13 CR0 ;;
+initial_batch_wrap:
+    BLT.S LR11 {{ cr.backing_batch }} initial_row_wrap ;;
+    SUB LR11 LR11 {{ cr.backing_batch }} ; INC LR12 {{ padding0 }} ; B initial_batch_wrap ;;
+initial_row_wrap:
+    BLT.S LR12 LR8 groups ;;
+    DEC LR12 128 ; INC LR13 1 ; B initial_row_wrap ;;
 {% endif %}
-    DEC LR11 1 ; BLT.S CR1 LR11 full ;;
+groups:
+{% if out0_d2 >= 2 %}
+    SET LR10 CR0 ;;
+pair:
+    {{ group(2, cr.pair_tail ~ '.L', 'pair') }}
+    INC LR10 1 ;;
+    BLT.S LR10 {{ cr.pair_count }} pair ;;
 {% endif %}
-    {{ chunk((out0_d2 - 1) % 128 + 1, cr.tail ~ '.H', cr.tail ~ '.L', 'tail_chunk') }}
-    INC LR10 1 ; INC.MODP2 LR7 CR1 7 ;;
-    BGE.S LR10 {{ cr.out0_d1 }} batch_end ;;
-{% if pad %}
-    INC LR8 1 ;;
-    BNE LR8 LR13 row_lane ;;
-    SET LR8 CR0 ; SET LR7 CR0 ; INC LR6 1 ; B row ;;
-row_lane:
+{% if out0_d2 % 2 %}
+    {{ group(1, cr.tail ~ '.L', 'odd') }}
 {% endif %}
-    BNE LR7 CR0 row ;;
-    INC LR6 1 ; B row ;;
-batch_end:
-    BLT.S LR9 {{ cr.batch_end }} batch ;;
+    INC LR9 1 ;;
+    BLT.S LR9 {{ cr.batch_count }} batch ;;
     HALT ;;
