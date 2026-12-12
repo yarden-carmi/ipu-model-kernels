@@ -1,49 +1,24 @@
-{# Gather the four consecutive width rows into each packed group. #}
-{% macro group(tag, count) %}
-    SET LR2 CR0 ;;
-    DEC LR2 1 ;;
-{% for slot in range(count) %}
-    SET LR5 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{{ tag }}_slot{{ slot }}:
-    MULT.EE LR5 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; INC LR2 1 ; BLT.S LR2 {{ cr.store_limit }} {{ tag }}_nostore{{ slot }} ;;
-    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
-{{ tag }}_nostore{{ slot }}:
-    BLT.S LR6 {{ cr.width }} {{ tag }}_more{{ slot }} ;;
-    INC LR1 1 ; B {{ tag }}_end{{ slot }} ;;
-{{ tag }}_more{{ slot }}:
-    BLT.S LR5 LR7 {{ tag }}_next{{ slot }} ;;
-    SET LR5 CR0 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR6 1 ; B {{ tag }}_slot{{ slot }} ;;
-{{ tag }}_next{{ slot }}:
-    INC LR5 1 ; INC LR6 1 ; B {{ tag }}_slot{{ slot }} ;;
-{{ tag }}_end{{ slot }}:
-{% endfor %}
-{% set valid = count * in0_d3 %}
-{% if valid % 128 %}
-    ACTIVATE.QUANTIZE identity {{ cr.group_tail if count == 4 else cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
-{% endif %}
-{% set padding = ((4 * in0_d3 + 127) // 128) - ((valid + 127) // 128) %}
-{% if padding > 32 %}
-    SET LR11 CR0 ;;
-{{ tag }}_padding:
-    ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR11 1 ; BLT.S LR11 {{ cr.pad_limit }} {{ tag }}_padding ;;
-{% else %}
-{% for i in range(padding) %}
-    ACTIVATE.QUANTIZE identity {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
-{% endfor %}
-{% endif %}
+{% macro copy(mask, last=false) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE identity {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 {% if last %}; BLT.S LR4 {{ cr.groups }} group ; INC LR4 1{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
-    SET LR8 CR0 ; DEC LR4 1 ;;
-plane:
-{% if in0_d2 // 4 %}
-    SET LR10 CR0 ;;
-group_loop:
-    {{ group('full', 4) }}
-    INC LR10 1 ; BLT.S LR10 {{ cr.groups }} group_loop ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; DEC LR2 1 ; SET LR4 CR0 ;;
+group:
+{% if in0_d3 // 128 %}
+{% if in0_d3 // 128 <= 32 %}
+{% for chunk in range(in0_d3 // 128) %}
+    {{ copy(cr.full_ds, loop.last and in0_d3 % 128 == 0) }}
+{% endfor %}
+{% else %}
+    SET LR3 CR0 ;;
+full:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; BLT.S LR3 {{ cr.chunks }} full ; INC LR3 1 ;;
 {% endif %}
-{% if in0_d2 % 4 %}
-    {{ group('partial', in0_d2 % 4) }}
 {% endif %}
-    INC LR8 1 ; BLT.S LR8 {{ cr.planes }} plane ;;
+{% if in0_d3 % 128 %}
+    {{ copy(cr.tail, true) }}
+{% endif %}
+{% if in0_d3 // 128 > 32 and in0_d3 % 128 == 0 %}
+    BLT.S LR4 {{ cr.groups }} group ; INC LR4 1 ;;
+{% endif %}
     HALT ;;
