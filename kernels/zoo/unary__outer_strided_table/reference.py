@@ -71,4 +71,4 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     import math
 
-    return {"log_floor": torch.full((1, 128), 20 * math.log(2)), "neg": torch.stack((torch.full((128,), -3.9375), torch.full((128,), 0.5), torch.full((128,), 0.5), torch.full((128,), -7.875)))}
+    return {"log_floor": torch.full((1, 128), 20 * math.log(2)), "neg": torch.stack((torch.full((128,), -3.96875), torch.full((128,), 0.5), torch.full((128,), 0.5), torch.full((128,), -7.875)))}
