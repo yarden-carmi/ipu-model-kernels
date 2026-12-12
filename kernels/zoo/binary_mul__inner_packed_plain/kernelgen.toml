@@ -1,20 +1,19 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Matching the input packing to the required output avoids in-kernel lane rearrangement and its extra multiply instructions."
+notes = "Multiply in the producer's packed spatial layout, keeping every output row within one channel."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, 512 // d3)"
+pack = 4
 [view.in0]
 kind = "whole"
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+lanes = 1
+rows = [0, 2, 3]
 [view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, 512 // d3)"
+pack = 4
