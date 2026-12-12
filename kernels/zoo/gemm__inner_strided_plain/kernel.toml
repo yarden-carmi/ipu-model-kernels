@@ -9,17 +9,17 @@ default = true
 type = "int"
 min = 1
 max = 8192
-default = 768
+default = 384
 [params.s0_m]
 type = "int"
 min = 1
 max = 2080800
-default = 1
+default = 32
 [params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 768
+default = 384
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -33,7 +33,7 @@ default = 0
 type = "int"
 min = 1
 max = 8522956800
-default = 768
+default = 12288
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -47,12 +47,12 @@ default = 1
 type = "int"
 min = 1
 max = 8160
-default = 12
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 512
-default = 1
+default = 32
 [params.in0_d3]
 type = "int"
 min = 1
@@ -67,12 +67,12 @@ default = 1
 type = "int"
 min = 1
 max = 8160
-default = 1
+default = 32
 [params.in1_d2]
 type = "int"
 min = 1
 max = 4096
-default = 768
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -82,12 +82,12 @@ default = 1
 type = "int"
 min = 1
 max = 8160
-default = 1
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 768
+default = 384
 
 [derived]
 full = "ds(128)"
