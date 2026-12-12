@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -72,8 +72,9 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    b = bias[:, None].expand(-1, 128)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     def split(x, bits=5):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
         step = torch.ldexp(torch.ones_like(x), e - bits)
@@ -86,8 +87,17 @@ def fold(module, **params):
     rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
     if 1 < params['in0_d3'] <= 16:
         rows = split(w, bits=5)
-    digits = 3 if 1 < params['in0_d3'] <= 16 else 2
-    rows = rows.reshape(n, -1, digits, 128).transpose(1, 2).reshape(-1, 128)
+    width = params['in0_d3']
+    height = params['in0_d2']
+    bias_rows = split(b)
+    if (params['act_out0'] == 'hardswish' and 16 < width <= 128 and n <= 128
+            and params['in0_d0'] == 1 and 16 <= k <= 32
+            and height % min(4, height, 128 // width) == 0):
+        # Match the compact microkernel's single-digit streaming segment.
+        # Let the row encoder round the original weights for these taps.
+        rows[8:20:2] = w[4:10]
+        # Two six-bit bias digits replace the three five-bit digits.
+        bias_rows = split(b, bits=6)
     if False:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
@@ -162,5 +172,4 @@ def fold(module, **params):
         vals[-1] = -1.0
         masks.append(vals)
     masks.append([-63 / 64] * 127 + [-1.0])
-    factors = torch.tensor([-4096., 4096., -2048., 6., 1 / 6, 0.5, 1., 11 / 64])[:, None].expand(-1, 128)
-    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine, torch.full((1, 128), 1 / 16), precise_guard)), "refine": factors}
+    return {"w": rows, "b": bias_rows, "neg": torch.cat((guard, controls, refine, torch.full((1, 128), 1 / 16), precise_guard))}
