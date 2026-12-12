@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
+
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -28,37 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 8
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 16384
-default = 64
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 8
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 64
-[params.in1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 64
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -68,34 +44,48 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 8
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 64
-[params.out0_d3]
+default = 512
+
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
 [derived]
-stride = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * stride"
-batch = "(in0_d1 - 1) * plane"
-height = "out0_d2"
-width = "out0_d3"
-counts = "halves(out0_d1 - 1, out0_d0)"
-one = "halves(ds(1), ds(min(128, out0_d1 * ((out0_d3 - 1) % max(1, 128 // out0_d1) + 1))))"
-pack = "max(1, 128 // out0_d1)"
+chunks = "(in0_d2 + 127) // 128"
+batch_step = "in0_d1 * chunks"
+rows_end = "in0_d1 - 1"
+cols_end = "in0_d2 - 1"
+batches_end = "in0_d0 - 1"
+one = "ds(1) + 65536 * ds(128)"
+tail_pair = "ds((2 * out0_d1 - 1) % 128 + 1)"
+tail_single = "ds((out0_d1 - 1) % 128 + 1)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0 * in0_d1 * chunks", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3 / 128) * 128"]
+shape = ["in1_d0 * in1_d1 * ((in1_d2 + 127) // 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / max(1, 128 // out0_d1))", "ceil(out0_d1 * max(1, 128 // out0_d1) / 128) * 128"]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2) * ((2 * out0_d1 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -103,12 +93,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-stride = "CR8"
-plane = "CR9"
-batch = "CR10"
-height = "CR11"
-width = "CR12"
-counts = "CR13"
-one = "CR14"
-pack = "LR15"
+chunks = "CR8"
+batch_step = "CR9"
+rows_end = "CR10"
+cols_end = "CR11"
+batches_end = "CR12"
+one = "CR13"
+tail_pair = "CR14"
+tail_single = "CR15"
+
 [cases.default]

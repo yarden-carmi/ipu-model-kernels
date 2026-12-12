@@ -1,34 +1,41 @@
-{# Gather each channel into the packed output row, accumulating both inputs. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR12 CR0 ;;
-    INC LR12 127 ;;
-batch_loop:
-    SET LR11 CR0 ;;
-row_loop:
-    SET LR5 CR0 ; SET LR1 CR0 ; SET LR7 LR3 ;;
-group_loop:
-    SET LR9 CR0 ;;
-    SET LR8 CR0 ; DEC LR9 1 ;;
-slot_loop:
-    SET LR6 CR0 ; SET LR10 LR7 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-channel_loop:
-    MULT.EE LR1 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; LD.MULT R0 LR10 {{ cr.in1 }} ; INC LR9 1 ;;
-    MULT.EE LR1 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR9 {{ cr.one }}.L ; ADD LR10 LR10 {{ cr.plane }} ; LD.MULT R0 LR10 {{ cr.in0 }} ; INC LR6 1 ; BLT.S LR6 {{ cr.counts }}.L channel_loop ;;
-    INC LR5 1 ; INC LR1 1 ; INC LR8 1 ;;
-    BLT.S LR12 LR1 wrap ;;
-    B no_wrap ;;
-wrap:
-    SET LR1 CR0 ; INC LR7 1 ;;
-no_wrap:
-    BEQ LR5 {{ cr.width }} last_group ;;
-    BLT.S LR8 LR15 slot_loop ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; B group_loop ;;
-last_group:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; ADD LR3 LR3 {{ cr.stride }} ; INC LR11 1 ;;
-    INC LR2 1 ;;
-    BLT.S LR11 {{ cr.height }} row_loop ;;
-    ADD LR3 LR3 {{ cr.batch }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.counts }}.H batch_loop ;;
+{# Gather both input scalars directly into the packed output row. #}
+{% macro column(name) %}
+    ADD LR5 LR8 LR9 ; SET LR6 CR0 ;;
+{{ name }}_row:
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    LD.MULT R1 LR5 {{ cr.in1 }} ; MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ;;
+    MULT.EE LR3 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.one }}.L ; ADD LR5 LR5 {{ cr.chunks }} ; BEQ LR4 LR10 {{ name }}_full ;;
+    INC LR4 1 ; B {{ name }}_next ;;
+{{ name }}_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR4 CR0 ;;
+{{ name }}_next:
+    INC LR6 1 ; BLT.S LR6 {{ cr.rows_end }} {{ name }}_row ;;
+    INC LR2 1 ; INC LR3 1 ; INC LR7 1 ; BLT.S LR2 LR10 {{ name }}_nowrap ;;
+    SET LR2 CR0 ; SET LR3 LR11 ; INC LR9 1 ;;
+{{ name }}_nowrap:
+{% endmacro %}
+    INC LR10 127 ; INC LR11 128 ;;
+    DEC LR1 1 ;;
+batch:
+    SET LR2 CR0 ; SET LR3 LR11 ; SET LR7 CR0 ;;
+    SET LR9 CR0 ; SET LR4 CR0 ;;
+pair:
+    {{ column('first') }}
+{% if out0_d2 % 2 %}
+    BGT LR7 {{ cr.cols_end }} single_end ;;
+{% endif %}
+    {{ column('second') }}
+{% if (2 * out0_d1) % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR4 CR0 ;;
+{% endif %}
+    BLE.S LR7 {{ cr.cols_end }} pair ;;
+    B batch_end ;;
+{% if out0_d2 % 2 %}
+single_end:
+{% if out0_d1 % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_single }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endif %}
+{% endif %}
+batch_end:
+    ADD LR8 LR8 {{ cr.batch_step }} ; INC LR12 1 ; BLT.S LR12 {{ cr.batches_end }} batch ;;
     HALT ;;
