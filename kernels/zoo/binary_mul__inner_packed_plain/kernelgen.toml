@@ -1,7 +1,13 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Multiply channel vectors and pack adjacent spatial positions into the required output layout."
+notes = "Spatially packed inputs allow each channel scale to be reused directly without an in-kernel transpose. Output rows remain within a channel plane."
+[format.in0]
+format = "e4"
+[format.in1]
+format = "e4"
+[format.out0]
+format = "e4"
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
