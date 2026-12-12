@@ -62,31 +62,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 3072], [3729408, 3072, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 32128])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1214, 768], [932352, 768, 1], 0), _v(ins[1], [1, 1214, 768], [932352, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 1214, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Store bias and K weight rows with output channels on the lanes."""
     weight = module.weight.detach().double()
     n, k = weight.shape
-    def planes(rows):
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    if 2 <= padded.shape[1] // 128 <= 4:
-        result = {"w": padded.reshape(-1, 128).float()}
-        if params["bias"]:
-            if params['out0_d1'] == 64:
-                b = torch.nn.functional.pad(module.bias.detach(), (0, n % 2))
-                packed = b.reshape(-1, 2, 1).expand(-1, -1, 64).reshape(-1, 128)
-                result["b"] = packed.contiguous()
-            else:
-                result["b"] = module.bias.detach()[:, None].expand(-1, 128).contiguous()
-        return result
-    result = {"w": planes(padded.reshape(n, -1, 128))}
-    if params["bias"]:
-        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
-    return result
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias[None, :], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float()}
