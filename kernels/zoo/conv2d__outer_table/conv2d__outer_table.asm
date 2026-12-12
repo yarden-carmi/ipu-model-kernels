@@ -147,4 +147,4 @@ tail{{s}}:
     HALT ;;
 {% endmacro %}
 {{stencil('', 3)}}
-{% if dw %}{{stencil('_wide', 10)}}{% endif %}
+{% if dw %}{{stencil('_wide', 8)}}{% endif %}
