@@ -62,30 +62,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 2, 511, 64], [65408, 64, 128, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 128, 1], 384)], 2)
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 64, 64], [32768, 64, 512, 1], 0)], -2)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 512, 64], [65536, 32768, 0, 64, 1], 0), [1, 4, 512, 64])
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 512]), "out1": _out(op2, [1, 4, 512, 64])}
+    return {"out0": _out(op1, [1, 8, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Place each channel's bias and K-vector in consecutive rows."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    rows = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    biases = torch.nn.functional.pad(b[:, None], (0, 127)).reshape(n, 1, 128)
-    return {"w": torch.cat((biases, rows), dim=1).reshape(-1, 128).float().contiguous()}
+    w = module.weight.detach().reshape(n, k)
+    return {"w": torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(-1, 128).float().contiguous()}
