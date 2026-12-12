@@ -1,10 +1,12 @@
-{% set ip = 9 if in0_d3 == 14 else 1 %}
+{% set ip = 4 if in0_d3 == 14 else 1 %}
 {% set op = 9 if out0_d3 == 14 else 1 %}
 {% set ix = (in0_d3 + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
-{% set samples = 32 %}
+{% set wide = stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
+{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
+{% set samples = 256 if vector and not wide else 32 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{r}} {{[255, n|abs - 255*i]|min}} ;;
@@ -17,6 +19,42 @@
     {% if n >= 2**(b+1) %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
     {% if (n // 2**b) % 2 %}INC {{r}} 1 ;;{% endif %}
 {% endif %}
+{% endfor %}
+{% endmacro %}
+
+{% macro vector_tap() %}
+    {# Load a shifted window directly from the handed rows. #}
+    ADD LR11 LR9 LR8 ; SET LR14 CR0 ;;
+    SET LR12 CR0 ;;
+    INC LR12 5 ;;
+{% if wide %}
+    ADD LR11 LR11 LR8 ;;
+    BZ LR6 first_window ;;
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ;;
+    INC LR11 1 ; B center_window ;;
+first_window:
+    LD.MULT.CYCLIC LR12 {{cr.weights}} LR0 ;;
+center_window:
+{% else %}
+    LD.MULT.CYCLIC LR12 {{cr.weights}} LR0 ;;
+{% endif %}
+    INC LR14 128 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR14 ;;
+    INC LR14 128 ;;
+{% if wide %}
+    BNZ LR6 zero_right ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR14 ; B window_ready ;;
+zero_right:
+{% endif %}
+    LD.MULT.CYCLIC LR12 {{cr.weights}} LR14 ;;
+window_ready:
+    SET LR13 LR10 ; SET LR14 {{cr.counts}}.H ; LD.MULT R0 LR10 {{cr.weights}} ;;
+    {{shift('LR14', -padding)}}
+{% for x in range(kw) %}
+{% for digit in range(8) %}
+    MULT.RC.VV LR14 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+    {% if not (x == kw - 1 and loop.last) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% if loop.first and x > 0 %}; INC LR14 1{% endif %} ;;
+{% endfor %}
 {% endfor %}
 {% endmacro %}
 
@@ -33,15 +71,15 @@
     {# The source slot base was recovered from the packed y coordinate. #}
     SET LR12 LR8 ; SET LR11 LR9 ;;
     SET LR14 CR0 ; SET LR15 CR0 ;;
-    INC LR15 9 ;;
+    INC LR15 {{ip}} ;;
 packed_div_{{x}}:
     BLT.S LR12 LR15 packed_load_{{x}} ;;
-    DEC LR12 9 ; INC LR11 1 ; B packed_div_{{x}} ;;
+    DEC LR12 {{ip}} ; INC LR11 1 ; B packed_div_{{x}} ;;
 packed_load_{{x}}:
     LD.MULT R0 LR11 {{cr.in0}} ; SET LR15 CR0 ;;
     BZ LR12 packed_offset_{{x}} ;;
 packed_rem_{{x}}:
-    INC LR14 14 ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem_{{x}} ;;
+    INC LR14 {{in0_d3}} ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem_{{x}} ;;
 packed_offset_{{x}}:
     {{shift('LR15', [0,1,2,3,13][x])}}
 {% if op == 1 and out0_d3 > 128 %}
@@ -133,15 +171,19 @@ input_channel:
 ky:
     BLT.S LR8 CR0 ky_next ;;
     BGE.S LR8 {{cr.input_dims}}.L ky_next ;;
+{% if vector %}
+    {{vector_tap()}}
+{% else %}
     SET LR15 CR0 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR15 ;;
 {% for digit in range(1,4) %}
     INC LR15 128 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR15 ;;
 {% endfor %}
     DEC LR10 3 ;;
 {% for x in range(kw) %}{{tap(x)}}{% endfor %}
+{% endif %}
 ky_next:
-{% if cin // groups > 1 %}
-    INC LR10 8 ;;
+{% if vector %}
+    INC LR10 {{8 * kw}} ;;
 {% else %}
     INC LR10 4 ;;
     SET LR15 LR10 ;;
@@ -159,7 +201,7 @@ ky_next:
     SET LR15 CR0 ;;
     INC LR15 {{op*out0_d3}} ;;
     BLT.S LR7 LR15 slot ;;
-{% else %}
+{% elif not wide %}
     INC LR6 128 ;;
 {% endif %}
 activation:
@@ -180,6 +222,21 @@ sample:
 sum:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
+{% if wide %}
+    {# The two 128-column source windows produce 64 output lanes each. #}
+    BNZ LR6 finish_wide ;;
+    INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.samples}} LR10 ; B chunk_wide ;;
+finish_wide:
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.samples}} LR0 ;;
+    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{oq}} ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ;;
+    SET LR10 CR0 ;;
+    INC LR10 2 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{oq}} ; ACC.STRIDE 64 on off LR10 ; ACTIVATE.QUANTIZE identity {{cr.tail_ds}}.L {{oq}} {{cr.out0}} LR1 ;;
+    B row_next ;;
+chunk_wide:
+    INC LR6 128 ; B chunk ;;
+{% endif %}
 {% if op > 1 %}
     BGE.S LR5 {{cr.output_dims}}.L tail ;;
 {% else %}
@@ -189,9 +246,10 @@ sum:
     INC LR1 1 ; B {{'row' if op > 1 else 'chunk'}} ;;
 tail:
     ACTIVATE.QUANTIZE identity {{cr.tail_ds}}.L {{oq}} {{cr.out0}} LR1 ;;
+row_next:
     INC LR1 1 {% if op == 1 %}; INC LR5 {{stride}}{% endif %} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    {{number('LR15', 8 + 8 * kh * (cin // groups))}}
+    {{number('LR15', 8 + 8 * kh * (cin // groups) * (kw if vector else 1))}}
     ADD LR2 LR2 LR15 ; INC LR4 1 ;;
     BLT.S LR4 {{cr.counts}}.L channel ;;
     SET LR4 CR0 ; ADD LR3 LR3 {{cr.groupstep}} ;;
