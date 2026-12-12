@@ -3,19 +3,6 @@
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
-{% macro block_count() %}
-    SET LR1 CR0 ;;
-{% set count = [64, reduction] | min %}
-{% for bit in range(16, -1, -1) %}
-{% if count >= 2 ** bit %}
-    ADD LR1 LR1 LR1 ;;
-{% if (count // (2 ** bit)) % 2 %}
-    INC LR1 1 ;;
-{% endif %}
-{% endif %}
-{% endfor %}
-{% endmacro %}
-
 {% macro tile(tag, ds) %}
     {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
     SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
@@ -42,22 +29,15 @@
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR2 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 67 ;;
-    {# Use one common max: exp(block_lse - max) is the sum of
-       exp(x - max) over that block. This avoids rounding intermediate logs. #}
-{{ tag }}_block:
-    {{ block_count() }}
+    {# Use the same column maximum for every reduction row. Take one log
+       only after all the shifted exponentials have been summed. #}
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
-    BEQ LR5 LR11 {{ tag }}_exp_done ;;
-    DEC LR1 1 ;;
-    BEQ LR1 CR0 {{ tag }}_block ;;
-    BEQ CR0 CR0 {{ tag }}_exp ;;
-{{ tag }}_exp_done:
-    SET LR1 CR1 ;;
+    BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 67 ;;
