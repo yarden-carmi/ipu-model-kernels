@@ -67,7 +67,7 @@ default = 1
 [params.in2_d0]
 type = "int"
 min = 1
-max = 4
+max = 16384
 default = 1
 [params.in2_d1]
 type = "int"
@@ -78,7 +78,7 @@ default = 2
 type = "int"
 min = 1
 max = 16384
-default = 1023
+default = 511
 [params.in2_d3]
 type = "int"
 min = 1
@@ -91,8 +91,9 @@ max = 16384
 default = 32
 [params.out0_d2]
 type = "int"
-min = 1
+min = 2
 max = 16384
+multiple_of = 2
 default = 16
 [params.out0_d3]
 type = "int"
@@ -100,14 +101,12 @@ min = 1
 max = 16384
 default = 128
 [derived]
-copy_end = "in2_d2 - 1"
-plane_stride = "out0_d2"
-channel_end = "in0_d1"
-row_limit = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128) - 1"
-penultimate = "out0_d0 * out0_d1 * out0_d2 - 2"
-planes = "out0_d0 * out0_d1 * out0_d2 - 1"
-blocks = "ceil(out0_d3 / 128) - 2"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
+copy_limit = "in2_d2 - 2"
+lane_tail = "ds(out0_d3)"
+half = "64"
+row_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 256) * 2 - 1"
+pair_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) - 1"
+valid_tail = "ds((2 * out0_d3 - 1) % 128 + 1)"
 zero = "ds(0)"
 one = "ds(1)"
 full = "ds(128)"
@@ -116,7 +115,7 @@ minus_one = "-1"
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d2 * ceil(in1_d1 / (128 // in1_d3))", 128]
+shape = ["in1_d0 * in1_d2 * ceil(in1_d1 / 2) * ceil(2 * in1_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in2]
 shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
@@ -126,14 +125,16 @@ shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
+in2 = "CR14"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-tail = "CR11"
-in2 = "CR8"
-qf_in2 = "CR9"
-copy_end = "CR10"
-plane_stride = "CR12"
-channel_end = "CR13"
+one = "CR10"
+full = "CR13"
+minus_one = "CR15"
+qf_in2 = "CR8"
+copy_limit = "CR9"
+lane_tail = "CR11"
+half = "CR12"
 [cases.default]
