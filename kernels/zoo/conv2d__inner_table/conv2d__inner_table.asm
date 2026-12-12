@@ -14,7 +14,8 @@
 {% set vector = column_vector %}
 {# Use the short LUT sweep of the paired depthwise path. #}
 {% set short_vector = vector and ow == 128 and cin == groups == cout %}
-{% set sweep_samples = 8 if short_vector else 32 %}
+{% set short_sweep = vector and stride == 1 and ow <= 32 and cin == groups == cout and act_out0 == 'hardswish' %}
+{% set sweep_samples = 8 if short_vector else 16 if short_sweep else 32 %}
 {% set digits = 6 %}
 {% set direct = vector and cin == groups == cout and pitch <= 2 %}
 {% set stream = false %}
