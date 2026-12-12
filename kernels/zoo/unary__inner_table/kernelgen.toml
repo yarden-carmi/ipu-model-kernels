@@ -10,9 +10,11 @@ rows = [0]
 kind = "whole"
 
 [layout.out0]
-lanes = 0
-rows = []
+lanes = 1
+rows = [0]
 
 [lut.out0]
+# The sqrt path already computes the root. Nonzero roots are outside this
+# window and use the generic store's identity path.
 range_mode = 0
-range_exp = 6
+range_exp = -66
