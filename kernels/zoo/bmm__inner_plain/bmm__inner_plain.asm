@@ -24,8 +24,7 @@ packed_next:
     MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ;;
     DEC LR8 1 ; BEQ LR8 CR1 store ;;
     BEQ LR12 CR0 packed_upper ;;
-    SET LR12 CR0 ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ;;
-    B packed_check ;;
+    SET LR12 CR0 ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; B packed_check ;;
 packed_upper:
     INC LR12 64 ;;
 packed_check:
