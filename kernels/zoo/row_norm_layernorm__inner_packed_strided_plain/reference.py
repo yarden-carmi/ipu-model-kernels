@@ -49,24 +49,35 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 512], [768000, 1, 1500], 0), [512], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Split the affine parameters and reciprocal into NX8 residual pieces.
+
+    Constants follow logical channel order independently of tensor packing.
+    Only the last channel chunk is padded.
+    """
     channels = params["channels"]
     def split(values):
         values = values.reshape(-1, 128)
-        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
-        hi = torch.round(values / step) * step
+        magnitude = values.abs()
+        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
+        scale = torch.floor(torch.log2(peak))
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
+        step = torch.exp2(exponent - 5)
+        limit = 1.96875 * torch.exp2(scale)
+        hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
-        values = values.reshape(-1, 1).expand(-1, 128)
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
         parts = split(values)
-        return torch.cat((parts[:channels], split(parts[channels:])))
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
     crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": torch.cat((crow[:1], split(crow[1:]), torch.full((1, 128), params["eps"])))}
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
+                                  crow[:1], split(crow[1:])[:1], split(split(crow[1:])[1:])))}

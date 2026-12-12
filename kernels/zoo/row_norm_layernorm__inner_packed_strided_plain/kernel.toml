@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
 
 [params.kind]
 type = "str"
@@ -34,10 +34,6 @@ default = 256
 type = "int"
 min = 1
 default = 192
-[params.in0_d3]
-type = "int"
-min = 1
-default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -52,29 +48,31 @@ min = 1
 max = 4096
 default = 192
 [derived]
-pack_h = "max(1, 128 // in0_d3)"
-width_chunks = "(pack_h * in0_d3 + 127) // 128"
-span = "in0_d0 * in0_d1 * ((in0_d2 + pack_h - 1) // pack_h) * width_chunks"
-full = "halves(ds(128), ds(1))"
-spatial_ds = "halves(ds(1 + ((1 + (in0_d2 - 1) % pack_h) * in0_d3 - 1) % 128), ds(1 + (out0_d1 - 1) % 128))"
-half = "1277440"
+K = "(channels + 127) // 128"
+M = "rows * K"
+tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
+step = "K"
+half = "32256 + 65536 * ds(1)"
+outtail = "ds((out0_d2 * ((out0_d1 - 1) % 16 + 1) - 1) % 128 + 1) + 65536 * ds(1)"
+inv_channels = "constant(0, 127 - min(1, channels//2) - min(1, channels//4) - min(1, channels//8) - min(1, channels//16) - min(1, channels//32) - min(1, channels//64) - min(1, channels//128) - min(1, channels//256) - min(1, channels//512) - min(1, channels//1024) - min(1, channels//2048) - min(1, channels//4096), 2, 1)"
+residual_formats = "halves(qf_gamma, qf(1, 4, 8))"
+direct = "8 - min(1, max(channels - 1, 1 - channels)) - min(1, max(channels - 2, 2 - channels)) - min(1, max(channels - 4, 4 - channels)) - min(1, max(channels - 8, 8 - channels)) - min(1, max(channels - 16, 16 - channels)) - min(1, max(channels - 32, 32 - channels)) - min(1, max(channels - 64, 64 - channels)) - min(1, max(channels - 128, 128 - channels))"
+mean_scalar = "direct * inv_channels + (1 - direct) * constant(128, 127, 2, 1)"
 
 [inputs.in0]
-shape = ["span", 128]
+shape = ["in0_d0 * ((in0_d1 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["3 * channels", 128]
+shape = ["3 * K", 128]
 [inputs.beta]
-shape = ["3 * channels", 128]
-[inputs.crow]
-shape = [4, 128]
+shape = ["3 * K", 128]
+[inputs.epsilon]
+shape = [7, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * channels", 128]
-[scratch.y]
-shape = ["2 * span", 128]
+shape = ["32 + 3 * K + 4 * M", 128]
 [outputs.out0]
-shape = ["out0_d2 * out0_d0 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d1 + 15) // 16) * ((16 * out0_d2 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -82,15 +80,16 @@ gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+mean_scalar = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-y = "CR11"
-spatial_ds = "CR12"
-span = "CR13"
-full = "CR14"
-qf_gamma = "CR15"
+M = "CR11"
+epsilon = "CR12"
+outtail = "CR13"
+tail = "CR14"
+residual_formats = "CR15"
 half = "CR10"
+step = "LR13"
 lut_rsqrt = "LR6"
 
 [golden]
