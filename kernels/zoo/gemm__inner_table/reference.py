@@ -61,7 +61,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n, k = params["s0_n"], params["s0_k"]
+    n, k = params['s0_n'], params['s0_k']
     tiles = (n + 127) // 128
 
     def split(values):
@@ -69,9 +69,9 @@ def fold(module, **params):
         for _ in range(3):
             _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
             step = torch.ldexp(torch.ones_like(exp, dtype=values.dtype), exp - 5)
-            hi = (values / step).round().clamp(-31, 31) * step
-            digits.append(hi)
-            values = values - hi
+            digit = (values / step).round().clamp(-31, 31) * step
+            digits.append(digit)
+            values = values - digit
         return torch.stack(digits, dim=-2)
 
     def pad(values):
@@ -79,13 +79,13 @@ def fold(module, **params):
 
     weight = torch.nn.functional.pad(module.op0_weight.double(), (0, 0, 0, tiles * 128 - n))
     weight = weight.reshape(tiles, 128, k).transpose(1, 2)
-    bias = pad(module.op0_bias) if params["s0_bias"] else weight.new_zeros(tiles * 128)
+    bias = pad(module.op0_bias) if params['s0_bias'] else weight.new_zeros(tiles * 128)
     guard = weight.new_full((tiles, 1, 128), -3.875)
-    w = torch.cat((split(bias.reshape(tiles, 128)), split(weight).reshape(tiles, 3 * k, 128), guard), dim=1)
-    scalars = weight.new_tensor([1, params["s1_eps"], 1.5]).reshape(-1, 1).expand(-1, 128)
-    reciprocal = weight.new_full((1, 128), 1 / params["s1_channels"])
+    w = torch.cat((split(bias.reshape(tiles, 128)), split(weight).reshape(tiles, 3*k, 128), guard), dim=1)
+    scalars = weight.new_tensor([1, params['s1_eps'], 1.5]).reshape(-1, 1).expand(-1, 128)
+    reciprocal = weight.new_full((1, 128), 1 / params['s1_channels'])
     affine = torch.stack((pad(module.op2_weight).reshape(tiles, 128),
                           pad(module.op2_bias).reshape(tiles, 128)), dim=1)
-    norm = torch.cat((scalars, split(reciprocal).reshape(3, 128), split(affine).reshape(-1, 128)))
-    shifts = weight.new_tensor([-7 / 1024, 1 / 512]).reshape(2, 1).expand(-1, 128)
-    return {"w": w.reshape(-1, 128), "norm": torch.cat((norm, shifts))}
+    shifts = weight.new_tensor([-7/1024, 1/512]).reshape(2, 1).expand(-1, 128)
+    norm = torch.cat((scalars, split(reciprocal).reshape(3, 128), split(affine).reshape(-1, 128), shifts))
+    return {'w': w.reshape(-1, 128), 'norm': norm}
