@@ -43,10 +43,23 @@
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
-{{ tag }}_sum:
+    {# Merge block masses under a shared maximum. This is equivalent to
+       merging block LSEs, without quantizing an intermediate log per block. #}
+    SET LR2 LR15 ;;
+{{ tag }}_sum_block:
+    BLT.S LR2 LR11 {{ tag }}_sum_check ;;
+    SET LR2 LR11 ;;
+{{ tag }}_sum_check:
+    BEQ LR5 LR2 {{ tag }}_next_block ;;
+{{ tag }}_sum_row:
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_sum ;;
+    BLT.S LR5 LR2 {{ tag }}_sum_row ;;
+{{ tag }}_next_block:
+    BEQ LR5 LR11 {{ tag }}_sum_restore ;;
+    ADD LR2 LR2 LR15 ; BEQ CR0 CR0 {{ tag }}_sum_block ;;
+{{ tag }}_sum_restore:
+    SUB LR2 LR4 LR13 ;;
 {{ tag }}_sum_store:
     SET LR6 CR0 ; SET LR4 CR0 ;;
     INC LR6 3 ; INC LR4 3 ;;
@@ -78,7 +91,7 @@
     MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
-    SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR8 CR0 ;;
     INC LR9 128 ;;
     SET LR4 CR0 ;;
     DEC LR4 1 ;;
@@ -93,6 +106,6 @@ full:
     BLT.S LR7 LR12 full ;;
 tail:
 {{ tile('tail', cr.lanes ~ '.H') }}
-    ADD LR8 LR8 LR13 ; INC LR3 1 ; INC LR15 1 ;;
-    BLT.S LR15 LR14 batch ;;
+    ADD LR8 LR8 LR13 ; INC LR3 1 ;;
+    BLT.S LR8 LR14 batch ;;
     HALT ;;
