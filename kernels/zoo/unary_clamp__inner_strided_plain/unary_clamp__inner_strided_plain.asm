@@ -13,7 +13,10 @@
     INC LR7 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR7 ;;
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R1 LR0 {{ cr.work }} ; DEC LR3 1 ;;
+    LD.MULT R1 LR0 {{ cr.work }} ; DEC LR3 1 {% if out0_d1 > 1 %}; SET LR13 CR1{% endif %} ;;
+{% if out0_d1 > 1 %}
+    INC LR13 1 ;;
+{% endif %}
 {% for group in range((out0_d1 + 127) // 128) %}
     SET LR12 CR0 ; SET LR14 CR0 ;;
 {% for _ in range(group) %}
@@ -26,22 +29,24 @@
 row_{{ group }}:
 {% for block in range((in0_d3 + 127) // 128) %}
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR11 CR0 ;;
-    SET LR15 CR0 {% if out0_d1 == 1 %}; SET LR6 CR0 ; SET LR7 LR9{% endif %} ;;
+    SET LR15 CR0 ; SET LR6 CR0 {% if out0_d1 == 1 %}; SET LR7 LR9{% endif %} ;;
     INC LR15 {{ [128, in0_d3 - block * 128] | min - 1 }} {% if out0_d1 == 1 %}; SET LR2 LR12 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
 pixel_{{ group }}_{{ block }}:
 {% if out0_d1 != 1 %}
-    SET LR2 LR12 ; SET LR6 CR0 ; SET LR7 LR9 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    SET LR2 LR12 ; SET LR7 LR9 {% if [128, out0_d1 - group * 128] | min == 128 %}; SET LR8 LR10{% endif %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% endif %}
 {% if [128, out0_d1 - group * 128] | min > 1 %}
+{% if [128, out0_d1 - group * 128] | min != 128 %}
     SET LR8 CR0 ;;
     INC LR8 {{ [128, out0_d1 - group * 128] | min }} ;;
+{% endif %}
 channel_{{ group }}_{{ block }}:
-    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 LR9 ; ADD LR2 LR2 {{ cr.row_step }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; DEC LR8 1 ; BNE LR8 CR1 channel_{{ group }}_{{ block }} ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 LR9 ; ADD LR2 LR2 {{ cr.row_step }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; DEC LR8 1 ; BNE LR8 LR13 channel_{{ group }}_{{ block }} ;;
 {% else %}
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 LR9 ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.L {{ cr.qf_in0 }}.L {{ cr.work2 }} LR0 ;;
 {% endif %}
 {% if [128, out0_d1 - group * 128] | min > 1 %}
-    ACTIVATE.QUANTIZE identity {{ cr.active_full }}.L {{ cr.qf_in0 }}.L {{ cr.work2 }} LR0 ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 7 ; SUB LR7 LR7 LR9 ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.L {{ cr.qf_in0 }}.L {{ cr.work2 }} LR0 ;;
 {% endif %}
     LD.MULT.CYCLIC LR0 {{ cr.work2 }} LR10 ;;
     {{ compute(cr.tail ~ '.L' if group == (out0_d1 + 127) // 128 - 1 else cr.active_full ~ '.L', 'pixel_' ~ group ~ '_' ~ block) }}
