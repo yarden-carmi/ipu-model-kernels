@@ -10,11 +10,14 @@ pack = "d2"
 lanes = 1
 rows = [0, 2]
 [layout.out0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
 [prefer.in0]
 lanes = 1
 rows = [0, 2, 3]
+[prefer.in1]
+lanes = 2
+rows = [0, 1]
 [view.in0]
 kind = "merge"
 [view.in1]

@@ -51,11 +51,10 @@ stride_rows = "(out0_d2 // span) * ceil(span / 128)"
 src_rows = "in0_d0 * in0_d1 * ceil(span / 128)"
 y_rows = "in1_d0 * in1_d2 * ceil(in1_d1 / 128)"
 height_chunks = "ceil(out0_d1 / 128)"
-output_rows = "out0_d0 * out0_d2 * height_chunks"
+output_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 full = "halves(ds(128), 128)"
-tail = "ds(out0_d1 - 128 * (height_chunks - 1))"
+tail = "halves(ds(out0_d2 - 128 * (ceil(out0_d2 / 128) - 1)), ds(1))"
 gain = "constant(0, 223, 1, 1)"
-neg_gain = "constant(128, 223, 1, 1)"
 sixth = "constant(22, 124, 1, 1)"
 inf_mask = "halves(ds(128, 1, 1, 1), qf(1, 6, 8))"
 [inputs.in0]
@@ -65,9 +64,11 @@ range = [-1, 1]
 shape = ["y_rows", 128]
 range = [-1, 1]
 [scratch.gate]
-shape = [3, 128]
+shape = [4, 128]
+[scratch.yrow]
+shape = [130, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * height_chunks", 128]
+shape = ["output_rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -78,10 +79,9 @@ qf_out0 = "CR7"
 full = "CR8"
 gain = "CR9"
 sixth = "CR13"
-neg_gain = "CR11"
 gate = "CR12"
 inf_mask = "CR15"
 tail = "CR10"
 output_rows = "LR13"
-stride_rows = "CR14"
+yrow = "CR14"
 [cases.default]
