@@ -1,53 +1,31 @@
-{# Pack nine successive input rows into the output row group. #}
-{% set w = in0_d3 %}
-{% set group_rows = (9 * w + 127) // 128 %}
-{% macro group(n) %}
-{% for r in range(group_rows) %}
-{% set start = r * 128 %}
-{% set end = [start + 128, n * w] | min %}
-    MULT.RC.VE LR0 CR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
-{% if end > start %}
-{% for i in range(9) %}
-{% set a = [start, i * w] | max %}
-{% set b = [end, (i + 1) * w] | min %}
-{% if b > a %}
-    SET LR4 LR1 ;;
-    INC LR4 {{i}} ; LD.MULT.CYCLIC LR4 {{cr.in0}} LR0 ;;
-{% if b - a >= 8 %}
-    SET LR10 {{cr.src_lo}} ; SET LR11 {{cr.src_hi}} ; SET LR12 {{cr.src_lo}} ;;
-    SET LR13 {{cr.src_hi}} ;;
-{% endif %}
-{% for j in range((b - a + 7) // 8) %}
-{% set count = [8, b - a - j * 8] | min %}
-{% if count < 8 %}
-    SET LR10 {{cr.src_lo}} ; SET LR11 {{cr.src_hi}} ; SET LR12 {{cr.src_lo}} ;;
-    SET LR13 {{cr.src_hi}} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD10 LRD12 {{8 - count}} ; ADDBI LRD10 {{(a - i * w + j * 8 - (8 - count)) % 256}} ; ADDBI LRD12 {{(a - start + j * 8 - (8 - count)) % 256}} ;;
-{% elif j == 0 %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD10 LRD12 0 ; ADDBI LRD10 {{a - i * w}} ; ADDBI LRD12 {{a - start}} ;;
-{% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD10 LRD12 0 ; ADDBI LRD10 8 ; ADDBI LRD12 8 ;;
-{% endif %}
-{% endfor %}
-{% endif %}
-{% endfor %}
-{% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.empty if end <= start else (cr.full if end - start == 128 else (cr.full_tail if n == 9 else cr.last_tail))}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-    INC LR2 1 ;;
-{% endfor %}
-    INC LR1 {{n}} ;;
+{# Walk columns in input row order. A full output block's store also
+   preloads the first input row for the next block of that column. #}
+{% macro pick() %}
+    MULT.EE LR13 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.active }}.H ; INC.MODP2 LR7 CR1 7 ;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR9 CR0 ;;
-plane:
-{% if in0_d2 // 9 > 0 %}
-    SET LR3 CR0 ;;
-groups:
-    {{group(9)}}
-    INC LR3 1 ; BLT.S LR3 {{cr.group_bound}} groups ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; DEC LR2 1 ;;
+batch:
+    SET LR12 LR1 ; SET LR10 {{ cr.columns }} ; SET LR13 CR0 ;;
+column:
+    SET LR3 LR12 ; SUB LR7 LR0 CR1 ; ADD LR8 LR12 {{ cr.tail_last }} ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+{% if in0_d1 > 128 %}
+    ADD LR9 LR12 {{ cr.full_last }} ;;
+full_gather:
+    {{ pick() }} ADD LR3 LR3 {{ cr.step }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; BNE LR7 {{ cr.penultimate }} full_gather ;;
+    {{ pick() }} ADD LR3 LR3 {{ cr.step }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; BNE LR3 LR9 full_gather ;;
 {% endif %}
-{% if in0_d2 % 9 %}
-    {{group(in0_d2 % 9)}}
+{% if (in0_d1 - 1) % 128 > 0 %}
+tail_gather:
+    {{ pick() }} ADD LR3 LR3 {{ cr.step }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; BNE LR3 LR8 tail_gather ;;
 {% endif %}
-    INC LR9 1 ; BLT.S LR9 {{cr.planes}} plane ;;
+    {{ pick() }} INC LR2 1 ; DEC LR10 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC.MODP2 LR13 CR1 7 ; BEQ LR10 CR0 next_batch ;;
+    {% if in0_d2 > 128 %}
+    BNE LR13 CR0 column ;;
+    INC LR12 1 ; B column ;;
+    {% else %}
+    B column ;;
+    {% endif %}
+next_batch:
+    ADD LR1 LR1 {{ cr.batch_rows }} ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
     HALT ;;
