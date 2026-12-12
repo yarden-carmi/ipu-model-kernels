@@ -1,9 +1,8 @@
-chain = ["blocked_column_lse"]
+chain = ["stable_row_lse"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-# Match the forwarded binary_add__inner_plain tensor in place.
 lanes = 2
 rows = [0, 1]
 [view.in0]
