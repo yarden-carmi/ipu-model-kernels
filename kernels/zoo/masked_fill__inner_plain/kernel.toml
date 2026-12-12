@@ -1,131 +1,84 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_lse_scan_2026"
-formats = ["e1", "e2"]
+op = "fill_bitclear_lane"
+formats = ["e1"]
 
+[params.numel]
+type = "int"
+min = 1
+default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
 default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
 default = 512
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 65535
 default = 512
 [params.in1_d2]
 type = "int"
 min = 1
-max = 65535
 default = 512
-[params.in2_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in2_d1]
-type = "int"
-min = 2
-max = 65536
-default = 513
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 2
-max = 65536
 default = 513
-[params.s0_numel]
-type = "int"
-min = 1
-default = 262144
-[params.s1_numel]
-type = "int"
-min = 1
-default = 263169
-[params.s1_inner]
+[params.out0_d2]
 type = "int"
 min = 2
 default = 513
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s1_broadcast]
-type = "str"
-choices = ["row", "col"]
-default = "col"
-[params.s2_columns]
-type = "int"
-min = 2
-max = 65536
-default = 513
-[params.s2_reduction]
-type = "int"
-min = 2
-max = 65536
-default = 513
+
 [derived]
-stride = "ceil(in0_d2 / 128)"
-ko = "ceil(s2_columns / 128)"
-ki = "ceil(in2_d1 / 128)"
-last_bias = "(in2_d1 - 1) // 128"
-r = "s2_reduction - 1"
-shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
-exp_row = "max(33, 2*r + 2)"
-log2e = "65536 + 127*256 + 57"
+ki = "ceil(in0_d2 / 128)"
+ko = "ceil(out0_d2 / 128)"
+widths = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
+sentinel = "constant(191, 253, 1, 1)"
+gain = "constant(0, 254, 1, 1)"
+right_end = "1 + in0_d0 * in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "stride", 128]
+shape = ["in0_d0", "in0_d1", "ki", 128]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
-[inputs.in2]
-shape = ["in2_d0", "ki", 128]
-[inputs.coeff]
-shape = ["ko + r + 97", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
+[inputs.border]
+shape = ["right_end + ko", 128]
 [outputs.out0]
-shape = ["out0_d0", "ko", 128]
+shape = ["out0_d0", "out0_d1", "ko", 128]
 [scratch.work]
-shape = ["exp_row + 2", 128]
+shape = [1, 128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-coeff = "CR5"
-lut_exp2 = "CR6"
-work = "CR7"
-qf_in0 = "CR8"
-qf_in1 = "CR9"
-qf_out0 = "CR10"
-qf_coeff = "CR11"
-shape_ds = "CR12"
-in2 = "CR13"
-log2e = "CR14"
-qf_in2 = "CR15"
-stride = "LR10"
-r = "LR11"
-ko = "LR12"
-exp_row = "LR5"
-last_bias = "LR7"
+border = "CR5"
+work = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+qf_border = "CR10"
+widths = "CR11"
+sentinel = "CR12"
+gain = "CR13"
+ki = "CR14"
+ko = "CR15"
+in0_d0 = "LR10"
+in0_d1 = "LR11"
+right_end = "LR12"
 
 [cases.default]
