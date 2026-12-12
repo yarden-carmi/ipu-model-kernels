@@ -1,9 +1,7 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.ds_full ~ '.L' %}
-{% set tail = (out0_d3 - 1) % 128 + 1 %}
-{% set chunks = (out0_d3 + 127) // 128 %}
-{% macro product() -%}
-    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }}
+{% macro product(slot='LR0') -%}
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ qi }}
 {%- endmacro %}
 {% macro store(ds) -%}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3
@@ -32,93 +30,108 @@ scale_loop:
     ACTIVATE.QUANTIZE rsqrt {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.scalar }} ; DEC LR3 1 ;;
 
-{# Read adjacent feature rows into the cyclic window. Aligned heads can
-   store the product directly; other heads gather eight lanes per word. #}
-{% macro chunk(label, n, ds) %}
-    SET LR14 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    BEQ LR2 {{ cr.lastrow }} {{ label }}_ready ;;
-    ADD LR4 LR2 CR1 ; INC LR14 128 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR14 ;;
-{{ label }}_ready:
-    {% if out0_d3 % 16 == 0 %}
-    SET LR14 LR7 ;;
-    {{ product() }} ; ACC.ADD.FIRST ; {{ store(ds) }} ; INC LR3 1 ;;
-    {% else %}
-    SET LR15 LR7 ;;
-    INC.MODP2 LR15 CR0 4 ;;
-    SUB LR14 LR7 LR15 ;;
-    SET LR12 {{ cr.lanes_lo }} ; SET LR13 {{ cr.lanes_hi }} ;;
-    ADDB LRD12 LR15 ; SET LR10 {{ cr.lanes_lo }} ; SET LR11 {{ cr.lanes_hi }} ;;
-    {% for group in range((n + 7) // 8) %}
-    {% if group and group % 2 == 0 %}
-    INC LR14 16 ;;
-    {% endif %}
-    {{ product() }} ; ACC.RESHAPE LRD12 LRD10 0
-    {% if group % 2 == 1 %}; ADDBI LRD12 8{% elif group % 2 == 0 and group %} ; ADDBI LRD12 -8{% endif %}
-    {% if group %}; ADDBI LRD10 8{% endif %}
-    {% if loop.last %}; {{ store(ds) }} ; INC LR3 1{% endif %} ;;
+{% set heads = out0_d1 %}
+{% set width = out0_d3 %}
+{% set live = (heads * width + 127) // 128 %}
+{% if 2 <= heads <= 32 and width <= 128 and live <= 4 %}
+{# Reuse the resident feature rows for the whole token. Split the width
+   only at columns where a head crosses a physical row boundary. #}
+{% set slots = ['LR0', 'LR1', 'LR2', 'LR7'] %}
+{% for slot in slots[1:live] %}
+    ADD {{ slot }} {{ slots[loop.index0] }} {{ cr.lane_limit }} ;;
+{% endfor %}
+token:
+    SET LR6 LR5 ;;
+{% for slot in slots[:live] %}
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ slot }} {% if not loop.first %}; INC LR6 1{% endif %} ;;
+{% endfor %}
+{% set segments = [0] %}
+{% for h in range(heads) %}
+    {% for r in range(1,live) %}
+        {% set x = 128*r - h*width %}
+        {% if 0 < x < width and x not in segments %}{% set _ = segments.append(x) %}{% endif %}
     {% endfor %}
+{% endfor %}
+{% set segments = segments | sort %}
+{% for start in segments %}
+    {% set end = segments[loop.index] if not loop.last else width %}
+    SET LR6 CR0 ; SET LR4 CR0 ;;
+    {% if start %}INC LR6 {{ start }} ;;{% endif %}
+    DEC LR6 1 ;;
+    {% if end > 1 %}INC LR4 {{ end - 1 }} ;;{% endif %}
+column_{{ start }}:
+    INC LR6 1 ; SET LR13 CR0 ;;
+    {% for h in range(heads) %}
+        {% set f = h*width + start %}
+        {{ product(slots[f // 128]) }} ; ACC.RESHAPE LRD12 LRD14 7
+        {% if loop.first %}
+            ; ADDB LRD12 LR6 ; SET LR15 CR0 ;;
+        {% elif loop.last %}
+            ; ADDBI LRD12 {{ f % 128 - ((f-width) % 128) }} ; ADDBI LRD14 1 ; INC LR3 1
+            ; {{ store(cr.ds_tail) }} {% if end - start > 1 %}; BLT.S LR6 LR4 column_{{ start }} {% endif %} ;;
+        {% else %}
+            ; ADDBI LRD12 {{ f % 128 - ((f-width) % 128) }} ; ADDBI LRD14 1 ;;
+        {% endif %}
+    {% endfor %}
+{% endfor %}
+    BLT.S LR5 {{ cr.lastrow }} token ; ADD LR5 LR5 {{ cr.tokenstride }} ;;
+    HALT ;;
+{% else %}
+{# Traverse the original token row at head-width intervals. The high
+   byte of each pair selects one source and one destination lane. #}
+{% macro advance(tag) %}
+    ADD LR1 LR1 {{ cr.headstep }} {% if out0_d3 % 128 %}; INC LR2 {{ out0_d3 % 128 }} {% endif %} ;;
+    {% if out0_d3 % 128 %}
+    BLT.S LR2 {{ cr.lane_limit }} {{ tag }} ;;
+    DEC LR2 128 ; INC LR1 1 ;;
     {% endif %}
+{{ tag }}:
+{% endmacro %}
+{% macro gather(tag, n, ds, more=false) %}
+    SET LR9 CR0 ; INC LR3 1 ;;
+{{ tag }}_head:
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
+    ADDB LRD12 LR2 ; ADDB LRD14 LR9 ;;
+    {{ product() }} ; ACC.RESHAPE LRD12 LRD14 7
+    {% if n > 1 %}; BLT.S LR9 LR4 {{ tag }}_next {% endif %} ;;
+    {{ store(ds) }} ;;
+    {% if n > 1 %}B {{ tag }}_end ;;
+{{ tag }}_next:
+    INC LR9 1 ;;
+    {{ advance(tag ~ '_advanced') }}
+    B {{ tag }}_head ;;
+{{ tag }}_end:
+    {% endif %}
+    {% if more %}{{ advance(tag ~ '_next_chunk') }}{% endif %}
 {% endmacro %}
 
-{% if chunks == 1 and out0_d3 % 16 == 0 and out0_d1 <= 32 %}
-{# A head at a legal cyclic offset needs no reshape. Stream its tokens,
-   prefetching the next token in the multiply word. A crossing head uses
-   the adjacent slot for the right-hand fragment. #}
-{% macro stream(h) %}
-    {% set feature = h * out0_d3 %}
-    {% set lane = feature % 128 %}
-    {% set cross = lane + out0_d3 > 128 %}
-    SET LR2 LR5 ; SET LR14 CR0 ; SET LR8 CR0 ;;
-    {% if feature // 128 %}INC LR2 {{ feature // 128 }} ;{% endif %}
-    {% if lane %}INC LR14 {{ lane }} ;{% endif %}
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    {% if cross %}
-    ADD LR4 LR2 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR15 ;;
-    {% endif %}
-    {% if out0_d2 > 1 %}
-    {% if out0_d2 > 2 %}INC LR8 {{ out0_d2 - 2 }} ;;{% endif %}
-stream_{{ h }}:
-    {{ product() }} ; ACC.ADD.FIRST ; {{ store(cr.ds_tail) }}
-    ; INC LR3 1 ; ADD LR2 LR2 {{ cr.tokenstride }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0
-    {% if not cross %}; DEC LR8 1 ; BLT.S CR0 LR8 stream_{{ h }}{% endif %} ;;
-    {% if cross %}
-    ADD LR4 LR2 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR15 ; DEC LR8 1 ; BLT.S CR0 LR8 stream_{{ h }} ;;
-    {% endif %}
-    {% endif %}
-    {{ product() }} ; ACC.ADD.FIRST ; {{ store(cr.ds_tail) }} ; INC LR3 1 ;;
-{% endmacro %}
-    SET LR15 CR0 ;;
-    INC LR15 128 ;;
-batch:
-    {% for h in range(out0_d1) %}
-    {{ stream(h) }}
-    {% endfor %}
-{% else %}
-batch:
-    SET LR1 LR5 ; SET LR7 CR0 ; SET LR6 CR0 ;;
-    {% if out0_d1 > 1 %}INC LR6 {{ out0_d1 - 1 }} ;;{% endif %}
-head:
-    SET LR2 LR1 ; SET LR8 CR0 ;;
-    {% if out0_d2 > 1 %}INC LR8 {{ out0_d2 - 1 }} ;;{% endif %}
 token:
-    {% if chunks > 1 %}
-    SET LR9 CR0 ;;
-    {% if chunks > 2 %}INC LR9 {{ chunks - 2 }} ;;{% endif %}
-full_chunk:
-    {{ chunk('full', 128, cr.ds_full) }}
-    INC LR2 1 ; DEC LR9 1 ; BLT.S CR0 LR9 full_chunk ;;
-    {% endif %}
-    {{ chunk('tail', tail, cr.ds_tail) }}
-    {% if chunks > 1 %}DEC LR2 {{ chunks - 1 }} ;;{% endif %}
-    ADD LR2 LR2 {{ cr.tokenstride }} ; DEC LR8 1 ; BLT.S CR0 LR8 token ;;
-    BEQ LR6 CR0 next_batch ;;
-    INC LR1 {{ out0_d3 // 128 }} ; INC LR7 {{ out0_d3 % 128 }} ; DEC LR6 1 ;;
+    SET LR7 LR5 ; SET LR6 CR0 ; SET LR8 CR0 ;;
+feature:
+    SET LR1 LR7 ; SET LR2 LR6 ;;
+    {% if out0_d1 > 128 %}
+    SET LR10 CR0 ;;
+    INC LR10 {{ ((out0_d1 - 1) // 128 - 1) % 128 + 1 }} ;;
+    {% for i in range(((out0_d1 - 1) // 128 - 1) // 128) %}
+    INC LR10 128 ;;
+    {% endfor %}
     SET LR4 CR0 ;;
-    INC LR4 128 ;;
-    BLT.S LR7 LR4 head ;;
-    INC LR1 1 ; DEC LR7 128 ; B head ;;
-next_batch:
-{% endif %}
-    ADD LR5 LR5 {{ cr.batchstride }} ;;
-    BGE.S {{ cr.lastrow }} LR5 batch ;;
+    INC LR4 127 ;;
+head_chunk:
+    {{ gather('full', 128, cr.ds_full, true) }}
+    DEC LR10 1 ;;
+    BLT.S CR0 LR10 head_chunk ;;
+    {% endif %}
+    {% set n = (out0_d1 - 1) % 128 + 1 %}
+    {% if n > 1 %}
+    SET LR4 CR0 ;;
+    INC LR4 {{ n - 1 }} ;;
+    {% endif %}
+    {{ gather('tail', n, cr.ds_tail) }}
+    BLT.S LR8 {{ cr.width_last }} next_feature ; INC LR8 1 ; INC LR6 1 ;;
+    BLT.S LR5 {{ cr.lastrow }} token ; ADD LR5 LR5 {{ cr.tokenstride }} ;;
     HALT ;;
+next_feature:
+    BLT.S LR6 {{ cr.lane_limit }} feature ;;
+    SET LR6 CR0 ; INC LR7 1 ; B feature ;;
+{% endif %}

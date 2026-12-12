@@ -69,15 +69,16 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 [derived]
 ds_full = "ds(128)"
-ds_tail = "ds((out0_d3 - 1) % 128 + 1)"
+ds_tail = "ds((out0_d1 - 1) % 128 + 1)"
 tokenstride = "ceil(in0_d2 / 128)"
 batchstride = "in0_d1 * tokenstride"
-lastrow = "in0_d0 * batchstride - 1"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+lastrow = "out0_d0 * batchstride - tokenstride"
+lane_limit = "128"
+headstep = "out0_d3 // 128"
+width_last = "out0_d3 - 1"
 scale_last = "out0_d3 - 1"
 [abi]
 in0 = "CR2"
@@ -91,9 +92,9 @@ ds_full = "CR9"
 ds_tail = "CR10"
 lastrow = "CR11"
 tokenstride = "CR12"
-batchstride = "CR13"
-lanes_lo = "CR14"
-lanes_hi = "CR15"
+lane_limit = "CR13"
+headstep = "CR14"
+width_last = "CR15"
 scale_last = "LR7"
 [cases.default]
 [cases.unaligned]
