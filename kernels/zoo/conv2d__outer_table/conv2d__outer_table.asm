@@ -8,7 +8,7 @@
 {# Channel lanes already match the handed layout and are full except the tail.
    For a same-size depthwise stencil, each horizontal tap can cross at most
    one edge. Use the guard word to preload the first weight digit. #}
-{% set short_dw = dw and stride == 1 and in0_d3 <= 7 and in0_d3 == out0_d3 %}
+{% set short_dw = dw and stride == 1 and in0_d3 == out0_d3 and padding < kw %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
@@ -62,7 +62,6 @@ chunk_{{tag}}:
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
 {% set short = short_dw and not s %}
-{% set pipelined = s == '_medium' and (out0_d3 - 1) * stride < in0_d3 %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
 row{{s}}:
     SET LR3 CR0 ;;
@@ -93,13 +92,6 @@ ky{{s}}:
     LD.MULT R0 LR7 {{cr.weights}} ; SET LR11 LR7 ; {{'BLT.S' if x < padding else 'BGE.S'}} LR10 {{'CR0' if x < padding else cr.idims ~ '.H'}} skip_{{x}} ;;
     {% endif %}
     {{tap(x, x != padding)}}
-    {% elif pipelined %}
-    {# Channel lanes already give full rows except the channel tail. Load
-       the first weight while checking the only edge this tap can cross. #}
-    LD.MULT R0 LR7 {{cr.weights}} ; SET LR11 LR7
-        {% if x < padding %}; BLT.S LR10 CR0 skip_{{x}}{{s}}
-        {% elif x > padding %}; BGE.S LR10 {{cr.idims}}.H skip_{{x}}{{s}}{% endif %} ;;
-    {{tap(x, true, digits)}}
     {% else %}
     {% if x < padding %}BLT.S LR10 CR0 skip_{{x}}{{s}} ;;{% endif %}
     BGE.S LR10 {{cr.idims}}.H skip_{{x}}{{s}} ;;
@@ -108,14 +100,13 @@ ky{{s}}:
 skip_{{x}}{{s}}:
     {% if s %}INC LR7 {{pitch}}{% else %}ADD LR7 LR7 {{cr.tap_config}}.L{% endif %} ; INC LR8 {{ib}} ; INC LR10 1 ;;
     {% endfor %}
-    {% if not pipelined %}B next_ky{{s}} ;;
+    B next_ky{{s}} ;;
 skip_ky{{s}}:
     {% if short or s %}
     INC LR7 {{pitch * kw}} ; INC LR8 {{ib * kw}} ;;
     {% else %}
     {% for x in range(kw) %}ADD LR7 LR7 {{cr.tap_config}}.L{% if not loop.first %} ; INC LR8 {{ib}}{% endif %} ;;{% endfor %}
     INC LR8 {{ib}} ;;
-    {% endif %}
     {% endif %}
 next_ky{{s}}:
     {% if short or s %}
@@ -156,10 +147,6 @@ tail{{s}}:
     INC LR2 {{stride}} ; ADD LR4 LR4 {{cr.rowsteps}}.H ;;
     BLT.S LR2 {{cr.odims}}.L row{{s}} ;;
     HALT ;;
-    {% if pipelined %}
-skip_ky{{s}}:
-    INC LR7 {{pitch * kw}} ; INC LR8 {{ib * kw}} ; B next_ky{{s}} ;;
-    {% endif %}
 {% endmacro %}
 {{stencil('', 3)}}
 {% if dw %}
