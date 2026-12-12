@@ -146,7 +146,8 @@ LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ;;
 LD.MULT R0 LR7 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; SET LR8 LR7 ;;
 INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
-MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR13 LR5 ;;
+INC LR13 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ q }} {{ cr.tmp }} LR13 ;;
 {% endfor %}
 INC LR5 1 ;; SET LR2 LR5{% if in0_d1 > 1 %} ; SET LR8 CR0{% endif %} ;;
 {% if tiled %}
@@ -166,7 +167,62 @@ SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
 {% if not tiled %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
+{# Transpose the staged channel-major rows to rows along the output lane axis. #}
+{% if out0_d1 == 1 and out0_d0 == 1 and k <= 32 %}
+SET LR7 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
+INC LR6 {{ 8 + k }} ; DEC LR7 1 ;;
+{% for chunk in range(k) %}
+SET LR4 CR0 ; SET LR13 CR0 ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
+{% if [128, channels - chunk * 128] | min > 1 %}INC LR13 {{ ([128, channels - chunk * 128] | min) - 1 }} ;;{% endif %}
+transpose_single_{{ chunk }}:
+MULT.EE LR4 CR1 0 LR14 {{ full }} {{ q }} ; AGG.SUM.FIRST LR14 {{ cr.transpose_ds }}.L ; INC LR7 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+INC LR4 1 ; BLT.S LR4 LR13 transpose_single_{{ chunk }} ;;
+{% if not loop.last %}INC LR6 1 ;;{% endif %}
+{% endfor %}
 HALT ;;
+{% else %}
+{% macro group(n, label) %}
+SET LR8 CR0 ; SET LR12 LR6 ; SET LR13 CR0 ;;
+INC LR13 {{ n }} ;;
+{{ label }}:
+LD.MULT R0 LR12 {{ cr.tmp }} ;;
+MULT.EE LR4 CR1 0 LR14 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR12 {{ k }} ;;
+INC LR8 1 ;; BLT.S LR8 LR13 {{ label }} ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full if n == 128 else cr.transpose_ds ~ '.H' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+INC LR7 1 ;;
+{% endmacro %}
+SET LR4 CR0 ; SET LR7 CR0 ; SET LR10 CR0 ;;
+INC LR10 {{ 8 + k }} ; SET LR11 CR0 ; SET LR14 CR0 ;;
+transpose_batch:
+SET LR6 LR10 ; SET LR4 CR0 ; SET LR11 CR0 ;;
+transpose_channel:
+{% if out0_d1 // 128 %}
+SET LR9 CR0 ;;
+transpose_group:
+{{ group(128, 'transpose_lane') }}
+{% for i in range(k) %}INC LR6 128 ;;{% endfor %}
+INC LR9 1 ; SET LR13 CR0 ;;
+{% for i in range((out0_d1 // 128) // 255) %}INC LR13 255 ;;{% endfor %}
+{% if (out0_d1 // 128) % 255 %}INC LR13 {{ (out0_d1 // 128) % 255 }} ;;{% endif %}
+BLT.S LR9 LR13 transpose_group ;;
+{% for i in range(k * (out0_d1 // 128)) %}DEC LR6 128 ;;{% endfor %}
+{% endif %}
+{% if out0_d1 % 128 %}
+{% for i in range(k * (out0_d1 // 128)) %}INC LR6 128 ;;{% endfor %}
+{{ group(out0_d1 % 128, 'transpose_tail_lane') }}
+{% for i in range(k * (out0_d1 // 128)) %}DEC LR6 128 ;;{% endfor %}
+{% endif %}
+INC LR4 1 ; INC LR11 1 ; SET LR13 CR0 ;;
+INC LR13 128 ;;
+BLT.S LR4 LR13 transpose_no_chunk ;;
+SET LR4 CR0 ; INC LR6 1 ;;
+transpose_no_chunk:
+SET LR13 CR0 ;;
+{% for i in range(channels // 255) %}INC LR13 255 ;;{% endfor %}
+{% if channels % 255 %}INC LR13 {{ channels % 255 }} ;;{% endif %}
+BLT.S LR11 LR13 transpose_channel ;;
+HALT ;;
+{% endif %}
 
 {% if false %}
 transpose_start:
