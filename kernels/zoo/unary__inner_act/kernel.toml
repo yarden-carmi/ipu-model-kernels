@@ -37,9 +37,9 @@ shape = [5, 128]
 range = [0, 0]
 [scratch.recip]
 shape = [1, 128]
-[scratch.unit]
-shape = [1, 128]
 [scratch.neg]
+shape = [1, 128]
+[scratch.unit]
 shape = [1, 128]
 [outputs.out0]
 shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
@@ -56,8 +56,8 @@ recip = "CR9"
 ds_pair = "CR11"
 zero_guard = "CR10"
 neg_limit = "CR13"
-unit = "CR14"
 neg = "CR15"
+unit = "CR14"
 tail = "CR12"
 full_end = "LR14"
 outer_end = "LR15"
