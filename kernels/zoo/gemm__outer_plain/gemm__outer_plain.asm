@@ -1,36 +1,59 @@
-{% set chunks = (s0_k + 127) // 128 %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
-{% set active = cr.active ~ '.L' %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; DEC LR1 1 ;;
-{% for c in range(1, [chunks, 4] | min) %}
-    SET LR{{8+c}} {{ 'CR0' if c == 1 else 'LR' ~ (7+c) }} ;;
-    INC LR{{8+c}} 128 ;;
-{% endfor %}
+{# Input rows have M in lanes; output rows have N in lanes. #}
+    SET LR0 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    SET LR15 {{ cr.batches }} ; SET LR12 CR0 ; DEC LR10 1 ;;
+batch:
+    SET LR8 CR0 ; SET LR9 CR0 ;;
 pixel:
-    LD.MULT R0 LR1 {{cr.in1}} ; INC LR1 1 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    MULT.VE LR0 CR1 0 LR0 {{active}} {{cr.qf_in1}}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 {{cr.w}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{active}} {{qi}} ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{cr.in0}} LR0 ; INC LR2 1 ;;
-{% for c in range(1, [chunks, 4] | min) %}
-    LD.MULT.CYCLIC LR2 {{cr.in0}} LR{{8+c}} ; INC LR2 1 ;;
-{% endfor %}
-    LD.MULT R0 LR3 {{cr.w}} ; INC LR3 1 ; DEC LR4 1 {% if chunks == 5 %}; SET LR5 LR2{% endif %} ;;
-{% if chunks == 5 %}
-    DEC LR5 3 ; INC LR2 1 ;;
+    SET LR4 CR0 ; SET LR6 CR0 ;;
+    DEC LR4 1 ;;
+panel:
+{% if not bias %}
+    INC LR4 2 ; LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR2 LR11 ; SET LR3 LR8 ;;
+    SET LR7 CR0 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR2 LR2 {{ cr.pitch }} ; INC LR7 1 ;;
+{% if k > 1 %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
 {% endif %}
-channel:
-{% for c in range(chunks) %}
-{% if c == 4 %}
-    LD.MULT.CYCLIC LR2 {{cr.in0}} LR0 ;;
-{% endif %}
-    MULT.RC.VV {{'LR0' if c in [0,4] else 'LR' ~ (8+c)}} R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR4 {{full}} ; LD.MULT R0 LR3 {{cr.w}} ; INC LR3 1
-{% if c == 0 %} ; INC LR4 1 {% endif %}
-{% if loop.last and s0_n > 1 %} ; BLT.S LR4 {{cr.last_channel}} {{'reload' if chunks == 5 else 'channel'}} {% endif %} ;;
+{% else %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SUB LR2 LR11 {{ cr.pitch }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR2 LR11 ; SET LR3 LR8 ; SET LR7 CR0 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+{% for i in range(1) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{active}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; BLT.S LR1 {{cr.end_row}} pixel ;;
+{% endif %}
+{% if (bias and k > 1) or (not bias and k > 2) %}
+dot:
+{% for i in range(2) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 {% if loop.last %}; ADD LR2 LR2 {{ cr.pitch }} ; INC LR7 1{% endif %} ;;
+{% endfor %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; BLT.S LR7 {{ cr.klast }} dot ;;
+{% endif %}
+{% if bias or k > 1 %}
+{% for i in range(2) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD {% if not loop.last %}; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% else %}; INC LR6 1{% endif %} ;;
+{% endfor %}
+{% else %}
+    INC LR6 1 ;;
+{% endif %}
+{% if n % 128 %}
+    BEQ LR6 {{ cr.tiles }} tail ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; BLT.S LR6 {{ cr.tiles }} panel ;;
+{% if n % 128 %}
+    B next_pixel ;;
+tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ;;
+next_pixel:
+{% endif %}
+    INC LR8 1 ; INC LR9 1 ;;
+    BLT.S LR8 {{ cr.width }} lane_ok ;;
+    SET LR8 CR0 ; INC LR11 1 ;;
+lane_ok:
+    BLT.S LR9 {{ cr.msize }} pixel ;;
+    ADD LR12 LR12 {{ cr.batchstep }} ; DEC LR15 1 ;;
+    SET LR11 LR12 ; BNE LR15 CR0 batch ;;
     HALT ;;
-{% if chunks == 5 and s0_n > 1 %}
-reload:
-    LD.MULT.CYCLIC LR5 {{cr.in0}} LR0 ; B channel ;;
-{% endif %}
