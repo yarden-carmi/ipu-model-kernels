@@ -1,191 +1,173 @@
-{% set ip = 1 %}
-{% set op = 2 if out0_d3 <= 64 and out0_d2 % 2 == 0 else 1 %}
-{% set span = 1 + (ip + 1) // ip %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
-{% set reuse = stride == 1 and cin == groups == cout and ip == op and ip > 1 and in0_d2 == out0_d2 and out0_d2 % op == 0 %}
-{% set wide = stride == 2 and cin == groups == cout and out0_d3 <= 64 and out0_d3 % 4 == 0 and in0_d2 >= 8 and in0_d2 % 4 == 0 and op == 2 %}
-{% set qo = cr.qf_out0 ~ '.L' %}
-{% if wide %}
-{% set prefix = 64 - out0_d3 %}
-{# Two scanlines share a packed store. Carry the lower halo into the next
-   scanline in the cyclic window, and keep the folded coefficients resident. #}
-{% macro line(top, bottom, first=false) %}
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR5 LR9 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR9 ; INC LR3 1 ;;
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ADD {{ 'LR8 LR9' if first else 'LR6 ' ~ top }} LR7 ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} {{ bottom }} ;;
-    {% for ky in range(1 if first else 0, 3) %}
-    {% set idx = 'LR8' if ky == 1 else 'LR6' %}
-    {% for dx in range(3) %}
-    {% set mask = 'LR11' if dx == 0 else 'LR0' %}
-    MULT.RC.VE {{ idx }} LR5 0 {{ mask }} {{ full }} {{ qi }} ; ACC.ADD ; DEC LR5 {{ 124 if first and ky == 1 and dx == 0 else 127 }} {% if dx %}; INC {{ idx }} 1 {% endif %} ;;
-    MULT.RC.VE {{ idx }} LR5 0 {{ mask }} {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 128 {% if dx == 2 and ky < 2 %}; ADD {{ 'LR8 LR9' if ky == 0 else 'LR6 ' ~ bottom }} LR7 {% endif %}{% if dx == 2 and ky == 2 %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ qo }} {{ cr.scan }} {{ 'LR0' if bottom == 'LR10' else 'LR11' }}{% endif %} ;;
-    {% endfor %}
-    {% endfor %}
-{% endmacro %}
-{% macro pair(first=false) %}
-    {{ line('LR0', 'LR10', first) }}
-    {{ line('LR10', 'LR0') }}
-    {% if out0_d3 % 8 or prefix > 32 %}
-    SET LR12 {{ cr.v12 }} ; SET LR13 {{ cr.v13 }} ; SET LR14 {{ cr.v14 }} ;;
-    SET LR15 {{ cr.v15 }} ;;
-    {% endif %}
-    LD.MULT.CYCLIC LR0 {{ cr.scan }} LR9 ; SET LR8 LR9 ; SET LR6 CR1 ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR11 {{ cr.scan }} LR9 {% if prefix %}; INC LR8 {{ 2 * prefix }} {% endif %}; INC LR6 1 ;;
-    {% macro finish() %}
-    ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR1 ; INC LR1 1 {% if not first %}; BLT.S LR3 LR4 wide_pair {% endif %}
-    {%- endmacro %}
-    {% if out0_d3 % 8 == 0 and prefix <= 32 %}
-    MULT.RC.VE LR8 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.STRIDE 64 on off LR6 {% if not prefix %}{{ finish() }}{% endif %} ;;
-    {% for block in range(prefix // 8) %}
-    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD12 LRD14 0 {% if not loop.first %}; ADDBI LRD12 16 ; ADDBI LRD14 8 {% endif %}{% if loop.last %}{{ finish() }}{% endif %} ;;
-    {% endfor %}
-    {% else %}
-    {# The second scanline can start at an arbitrary packed lane. Gather
-       directly from the even columns, overlapping the final four if needed. #}
-    {% for block in range((out0_d3 + 7) // 8) %}
-    {% set step = 4 if loop.last and out0_d3 % 8 else 8 %}
-    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD12 LRD14 0 {% if not loop.first %}; ADDBI LRD12 {{ 2 * step }} ; ADDBI LRD14 {{ step }}{% endif %}{% if loop.last %}{{ finish() }}{% endif %} ;;
-    {% endfor %}
-    {% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 {{ cr.stepc }} ; SET LR9 CR0 ;;
-    INC LR9 128 ; SET LR7 CR0 ; SET LR11 CR1 ;;
-    ADD LR10 LR9 LR9 ; DEC LR1 1 ; DEC LR7 1 ;;
-    DEC LR3 1 ; DEC LR4 1 ; DEC LR2 1 ;;
-    SET LR12 {{ cr.v12 }} ; SET LR13 {{ cr.v13 }} ; SET LR14 {{ cr.v14 }} ;;
-    SET LR15 {{ cr.v15 }} ;;
-wide_channel:
-    LD.MULT R0 LR2 {{ cr.weights }} ; INC LR2 1 ;;
-    LD.MULT R1 LR2 {{ cr.weights }} ; INC LR2 1 ;;
-    {{ pair(true) }}
-wide_pair:
-    {{ pair() }}
-    ADD LR4 LR4 {{ cr.stepc }} ; BLT.S LR1 {{ cr.limit }} wide_channel ;;
-    HALT ;;
-{% else %}
+{% set tail = cr.full ~ '.H' %}
+{% set ip = (in0_d3 + 127) // 128 %}
+{% set pitch = (out0_d3 + 127) // 128 %}
+{% set vector = stride == 1 and out0_d3 <= in0_d3 and kw - 1 - padding <= 3 %}
+{% set pipeline = vector and kw == 3 and (padding == 0 or (padding == 1 and pitch > 1)) %}
 
-{# Each coefficient row is a horizontal stencil on one packed source row.
-   Aggregate it straight into its final output pixel, without quantizing partials. #}
-{% macro source(tag, s, slot='LR0', single=false) %}
-    BLT.S LR9 CR0 skip_{{ tag }}_{{ s }} ;;
-    {% if reuse %}
-    BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
-    {% else %}
-    ADD LR12 LR10 LR9 ; BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
-    LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
-    {% endif %}
-    LD.MULT R0 LR11 {{ cr.weights }} ; SET LR12 LR7 ;;
-    {% if single %}DEC LR8 1 ;;{% endif %}
-x_{{ tag }}_{{ s }}:
-    {% if single %}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; INC LR12 1 ; INC LR11 2 ; LD.MULT R0 LR11 {{ cr.weights }} ; BLT.S LR12 LR8 x_{{ tag }}_{{ s }} ;;
-    {% else %}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; INC LR12 1 ; LD.MULT R1 LR11 {{ cr.weights }} ; INC LR11 1 ;;
-    MULT.RC.VV {{ slot }} R1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; BLT.S LR12 LR8 x_{{ tag }}_{{ s }} ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR11 1 ;;
-    {% endif %}
-    {% if single %}INC LR8 1 ;;{% endif %}
-    {% if s + 1 < span %}INC LR9 1 ; B after_{{ tag }}_{{ s }} ;;{% else %}
-    B after_{{ tag }}_{{ s }} ;;
-    {% endif %}
-skip_{{ tag }}_{{ s }}:
-    INC LR11 {{ out0_d3 }} {% if s + 1 < span %}; INC LR9 1{% endif %} ;;
-    INC LR11 {{ out0_d3 }} ;;
-after_{{ tag }}_{{ s }}:
+{% macro bias_init() %}
+ SET LR11 CR0 ;;
+ INC LR11 130 ; LD.MASK LR11 {{cr.masks}} ;;
+ LD.MULT R0 LR2 {{cr.weights}} ; ADD LR6 LR2 CR1 ;;
+ MULT.EE LR0 CR1 7 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{cr.weights}} ;;
+ MULT.EE LR0 CR1 7 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR6 1 ;;
 {% endmacro %}
 
-{% macro pixel_row(tag, lane) %}
-    {% if reuse %}
-    {% set j = lane // out0_d3 %}
-    {% set p = (j - 1) % ip %}
-    SET LR7 CR0 ; SET LR11 LR2 ; SET LR9 LR4 ;;
-    INC LR11 2 {% if j %}; INC LR9 1{% endif %} ;;
-    {% for i in range(p) %}ADD LR11 LR11 {{ cr.v14 }} ;;{% endfor %}
-    {% else %}
-    SET LR7 CR0 ; SET LR10 LR3 ; SET LR11 LR5 ;;
-    {% endif %}
-    {% if lane %}INC LR7 {{ lane - 1 }}{% else %}DEC LR7 1{% endif %} ;;
-    SET LR8 LR7 ;;
-    INC LR8 {{ out0_d3 }} ;;
-ci_{{ tag }}:
-    {% if reuse %}
-    {% for s in range(1 + (p + 2) // ip) %}
-    {{ source(tag, s, ['LR6', 'LR0', 'LR14'][(1 if j else 0) + s], (j == 0 and s == 0) or (j == ip - 1 and s == 1)) }}
-    {% endfor %}
-    {% else %}
-    SET LR9 LR4 ;;
-    {% for s in range(span) %}{{ source(tag, s) }}{% endfor %}
-    {% if cin > groups %}
-    ADD LR10 LR10 {{ cr.stepc }} ;;
-    BLT.S LR10 LR14 ci_{{ tag }} ;;
-    {% endif %}
-    {% if stride // ip %}INC LR4 {{ stride // ip }} ;;{% endif %}
-    {% if stride % ip %}
-    INC LR6 {{ stride % ip }} ; ADD LR5 LR5 {{ cr.v14 }} ;;
-    {% if stride % ip == 2 %}ADD LR5 LR5 {{ cr.v14 }} ;;{% endif %}
-    SET LR12 CR0 ;;
-    INC LR12 {{ ip }} ;;
-    BLT.S LR6 LR12 phase_ok_{{ tag }} ;;
-    INC LR4 1 ; DEC LR6 {{ ip }} ;;
-    {% for i in range(ip) %}SUB LR5 LR5 {{ cr.v14 }} ;;{% endfor %}
-phase_ok_{{ tag }}:
-    {% endif %}
-    {% endif %}
+{% macro store(ds) %}
+ INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
 {% endmacro %}
 
-{% macro output(tag, count, ds) %}
-    {% if reuse %}
-    {# Keep the three packed rows resident across all output phases. #}
-    ADD LR10 LR3 LR4 ; SET LR9 LR4 ; BLT.S LR4 CR0 prev_done_{{ tag }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR6 ;;
-prev_done_{{ tag }}:
-    INC LR10 1 ; INC LR9 2 ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; BGE.S LR9 {{ cr.stepc }} next_done_{{ tag }} ;;
-    INC LR10 1 ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR14 ;;
-next_done_{{ tag }}:
-    {% endif %}
-    LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR12 LR2 CR1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R1 LR12 {{ cr.weights }} ;;
-    SET LR12 CR0 ;;
-    INC LR12 128 ;;
-    MULT.VE LR12 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
-    {% for j in range(count) %}{{ pixel_row(tag ~ j, j * out0_d3) }}{% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 {% if reuse %}; INC LR4 1{% endif %} ;;
+{# With no left padding, consume the right halo before the unshifted tap.
+   The two unshifted products then give room to load both rows for the
+   next channel, without clobbering a row still in use. #}
+{% macro piped_unpadded(tag, right) %}
+ {% if right %}ADD LR11 LR9 CR1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR12 ;;{% endif %}
+ LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; SET LR15 CR1 ;;
+pipe_{{tag}}:
+ INC LR15 1 ; INC LR6 1 ; LD.MULT R1 LR6 {{cr.weights}} ; MULT.RC.VE LR15 LR15 2 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+ ADD LR11 LR12 LR15 ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD ; BEQ LR6 LR10 pipe_tail_{{tag}} ;;
+ {% for last in [false, true] %}
+ {% if last %}pipe_tail_{{tag}}:{% endif %}
+ DEC LR15 1 ; SET LR11 CR1{% if not last %} ; ADD LR9 LR9 {{cr.plane}}.L{% endif %} ; MULT.RC.VE LR15 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+ ADD LR11 LR12 CR1 ; INC LR6 1 ; MULT.RC.VE LR15 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last and right %} ; ADD LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR12{% endif %} ;;
+ MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
+ MULT.RC.VE LR0 LR12 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; B pipe_{{tag}}{% endif %} ;;
+ {% endfor %}
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
-    {% if reuse %}
-    SET LR6 CR0 ; SET LR14 CR0 ;;
-    INC LR6 128 ; INC LR14 255 ;;
-    INC LR14 1 ;;
-    {% endif %}
-channel:
-    {% if cin > groups %}ADD LR14 LR3 {{ cr.v12 }} ;;{% endif %}
-    {% if reuse %}
-    SET LR4 CR0 ;;
-    DEC LR4 1 ;;
-    {% else %}
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR5 LR2 ;;
-    DEC LR4 1 ; INC LR6 {{ ip - 1 }} ; INC LR5 2 ;;
-    {% for p in range(ip - 1) %}ADD LR5 LR5 {{ cr.v14 }} ;;{% endfor %}
-    {% endif %}
-    {% set rows = (out0_d2 + op - 1) // op %}
-    {% if rows > 1 or out0_d2 % op == 0 %}
-    INC LR13 {{ out0_d2 // op }} ;;
-packed:
-    {{ output('body', op, cr.tail) }}
-    BLT.S LR1 LR13 packed ;;
-    {% endif %}
-    {% if out0_d2 % op %}
-    {{ output('tail', out0_d2 % op, cr.tail) | replace(cr.tail ~ '.L', cr.tail ~ '.H') }}
-    INC LR13 1 ;;
-    {% endif %}
-    ADD LR2 LR2 {{ cr.v15 }} ; INC LR15 1 ; BGE.S LR1 {{ cr.limit }} done ;;
-    BLT.S LR15 {{ cr.v13 }} channel ;;
-    ADD LR3 LR3 {{ cr.v12 }} ; SET LR15 CR0 ; B channel ;;
-done:
-    HALT ;;
+{% macro piped_channels(tag, left, right) %}
+ {% if padding == 0 %}
+ {{piped_unpadded(tag, right)}}
+ {% else %}
+ {% if left %}SUB LR11 LR9 CR1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR13 ;;{% endif %}
+ LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; SET LR15 CR0 ;;
+pipe_{{tag}}:
+ DEC LR15 1 ; INC LR6 1{% if not left %} ; SET LR14 CR1{% endif %} ; LD.MULT R1 LR6 {{cr.weights}} ; MULT.RC.VE LR15 LR0 0 {{'LR0' if left else 'LR14'}} {{full}} {{qi}} ; ACC.ADD ;;
+ {% if right %}ADD LR11 LR9 CR1 ;{% endif %} MULT.RC.VE LR15 LR12 0 {{'LR0' if left else 'LR14'}} {{full}} {{qi}} ; ACC.ADD{% if right %} ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR12{% endif %} ; BEQ LR6 LR10 pipe_tail_{{tag}} ;;
+ {% for last in [false, true] %}
+ {% if last %}pipe_tail_{{tag}}:{% endif %}
+ INC LR15 2 ; SET LR11 CR1{% if not last %} ; ADD LR9 LR9 {{cr.plane}}.L{% endif %} ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+ ADD LR11 LR12 CR1{% if not last and left %} ; SUB LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR13{% endif %} ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+ DEC LR15 1 ; SET LR11 CR1 ; INC LR6 1 ; MULT.RC.VE LR15 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
+ ADD LR11 LR12 CR1 ; MULT.RC.VE LR15 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; B pipe_{{tag}}{% endif %} ;;
+ {% endfor %}
+ {% endif %}
+{% endmacro %}
+
+{% macro stencil(tag, left, right, last=false) %}
+ {{bias_init()}}
+ SET LR11 CR0 ;;
+ INC LR11 {{129 if right else 128}} ; LD.MASK LR11 {{cr.masks}} ;;
+ SET LR7 LR3 ; ADD LR8 LR4 LR5 ;;
+vy_{{tag}}:
+ BLT.S LR7 CR0 vskip_{{tag}} ; SET LR9 LR8 ; ADD LR10 LR6 {{cr.coeff_step}}.H ;;
+ BLT.S LR7 {{cr.input_hw}}.L vvalid_{{tag}} ;;
+vskip_{{tag}}:
+ SET LR6 LR10 ; B vnext_{{tag}} ;;
+vvalid_{{tag}}:
+ LD.MULT R0 LR6 {{cr.weights}} ; DEC LR10 1 ;;
+ {% if pipeline %}
+ {{piped_channels(tag, left, right)}}
+ {% else %}
+vc_{{tag}}:
+ {% if left and padding %}
+ SUB LR11 LR9 CR1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR13 ;;
+ {% endif %}
+ LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; {{'SUB LR15 LR0 CR1' if padding == 1 else 'SET LR15 CR0'}} ;;
+ {% if right and padding == 0 and kw > 1 %}
+ ADD LR11 LR9 CR1 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR12 ;;
+ {% endif %}
+ {% if padding > 1 %}DEC LR15 {{padding}} ;;{% endif %}
+ {% for x in range(kw) %}
+ {% set dx = x - padding %}
+ {% set cut = dx < 0 and not left and right %}
+ {% if cut and not loop.first %}INC LR15 1 ;;{% endif %}
+ {{'SET LR11 CR0' if loop.first else 'DEC LR11 127'}} ; {% if cut %}SUB LR14 LR0 LR15 ; {% elif not loop.first %}INC LR15 1 ; {% endif %}MULT.RC.VE LR15 LR11 {{x}} {{'LR14' if cut else 'LR0'}} {{full}} {{qi}} ; ACC.ADD{% if loop.first %} ; INC LR6 1 ; LD.MULT R1 LR6 {{cr.weights}}{% endif %} ;;
+ INC LR11 128 ; MULT.RC.VE LR15 LR11 {{x}} {{'LR14' if cut else 'LR0'}} {{full}} {{qi}} ; ACC.ADD{% if loop.first and right and padding and kw > padding + 1 %} ; ADD LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR12{% endif %}{% if loop.last %} ; INC LR6 1 ; ADD LR9 LR9 {{cr.plane}}.L ; LD.MULT R0 LR6 {{cr.weights}} ; BLT.S LR6 LR10 vc_{{tag}}{% endif %} ;;
+ {% endfor %}
+ {% endif %}
+vnext_{{tag}}:
+ INC LR7 1 ; ADD LR8 LR8 {{cr.pitch}}.L ; SET LR11 LR3 ;;
+ INC LR11 {{kh}} ;;
+ BLT.S LR7 LR11 vy_{{tag}} ;;
+ {{store(tail if last else full)}}
+ INC LR5 1 ;;
+{% endmacro %}
+
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ DEC LR1 1 ; SET LR4 {{cr.pitch}}.H ;;
+{% if vector %}
+ SET LR12 CR0 ; SET LR13 CR0 ;;
+ INC LR12 128 ; INC LR13 192 ;;
+ ADD LR13 LR13 LR13 ;;
 {% endif %}
+channel:
+ SET LR3 CR0 ;;
+ DEC LR3 {{padding}} ;;
+output_y:
+{% if vector %}
+ SET LR5 CR0 ;;
+ {{stencil('first', false, ip > 1, pitch == 1)}}
+ {% if pitch > 2 %}
+middle:
+ {{stencil('middle', true, true)}}
+ SET LR14 CR0 ;;
+ INC LR14 {{pitch - 1}} ;;
+ BLT.S LR5 LR14 middle ;;
+ {% endif %}
+ {% if pitch > 1 %}{{stencil('last', true, ip > pitch, true)}}{% endif %}
+{% else %}
+ SET LR5 CR0 ;;
+ DEC LR5 {{padding}} ;;
+output_row:
+ SET LR14 CR0 ;;
+ {{bias_init()}}
+output_x:
+ SET LR6 LR2 ; SET LR7 LR3 ; SET LR8 LR4 ;;
+ INC LR6 2 ;;
+tap_y:
+ BLT.S LR7 CR0 skip_y ; SET LR9 LR8 ; ADD LR10 LR6 {{cr.coeff_step}}.H ;;
+ BGE.S LR7 {{cr.input_hw}}.L skip_y ;;
+input_channel:
+ LD.MULT R0 LR6 {{cr.weights}} ; SET LR13 LR5 ;;
+ INC LR6 1 ; LD.MULT R1 LR6 {{cr.weights}} ;;
+ {% for x in range(kw) %}
+ BLT.S LR13 CR0 skip_x_{{x}} ; SET LR11 LR9 ;;
+ BGE.S LR13 {{cr.input_hw}}.H skip_x_{{x}} ; SET LR12 LR13 ;;
+locate_{{x}}:
+ BLT.S LR12 {{cr.plane}}.H load_{{x}} ;;
+ DEC LR12 128 ; INC LR11 1 ; B locate_{{x}} ;;
+load_{{x}}:
+ LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ; SET LR15 CR0 ;;
+ LD.MASK LR12 {{cr.masks}} ;;
+ {% if x %}INC LR15 {{x}} ;;{% endif %}
+ MULT.RC.VE LR0 LR15 0 LR0 {{full}} {{qi}} ; AGG.SUM LR14 {{full}} ;;
+ INC LR15 128 ; MULT.RC.VE LR0 LR15 0 LR0 {{full}} {{qi}} ; AGG.SUM LR14 {{full}} ;;
+skip_x_{{x}}:
+ INC LR13 1 ;;
+ {% endfor %}
+ INC LR6 1 ; ADD LR9 LR9 {{cr.plane}}.L ;;
+ BLT.S LR6 LR10 input_channel ;;
+ B next_y ;;
+skip_y:
+ SET LR6 LR10 ;;
+next_y:
+ INC LR7 1 ; ADD LR8 LR8 {{cr.pitch}}.L ; SET LR11 LR3 ;;
+ INC LR11 {{kh}} ;;
+ BLT.S LR7 LR11 tap_y ;;
+ INC LR14 1 ; INC LR5 {{stride}} ;;
+ BGE.S LR5 {{cr.limits}}.H finish_y ;;
+ BLT.S LR14 {{cr.plane}}.H output_x ;;
+ {{store(full)}}
+ B output_row ;;
+finish_y:
+ {{store(tail)}}
+{% endif %}
+ INC LR3 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
+{% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
+ BLT.S LR3 {{cr.limits}}.L output_y ;;
+ SUB LR4 LR4 {{cr.rewind}} ; ADD LR2 LR2 {{cr.coeff_step}}.L ;;
+ ADD LR11 LR1 CR1 ;;
+ BLT.S LR11 {{cr.output_rows}} channel ;;
+ HALT ;;
