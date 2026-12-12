@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_guarded_lse_dec"
+op = "axis1_lse_scan_2026"
 formats = ["e1"]
 
 [params.reduction]
