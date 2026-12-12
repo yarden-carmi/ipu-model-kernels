@@ -22,6 +22,13 @@
     LD.LUT 4 {{ cr.lut_exp2 }} LR0 ;;
     {{ product('CR0', 'ADD.FIRST') }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    {% if in0_d3 >= 128 %}
+    LD.MULT R0 LR14 {{ cr.scalar }} ;;
+    {{ product(cr.scale_hi, 'ADD.FIRST') }}
+    {{ product(cr.fp_neg, 'SUB') }}
+    {{ product(cr.scale_nx, 'ADD') }}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
+    {% endif %}
     {% if in0_d2 == 197 %}
     LD.MULT R0 LR14 {{ cr.scalar }} ;;
     {{ product(cr.fp_hi, 'ADD.FIRST') }}
@@ -31,7 +38,7 @@
     {% endif %}
     LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-{% if in0_d3 < 128 %}
+{% if false %}
 channel:
     SET LR4 CR0 ;;
 group:
@@ -66,6 +73,16 @@ stored:
     INC LR3 1 ;;
     BLT.S LR3 {{ cr.channel_count }} channel ;;
 {% else %}
+    {% if in0_d3 % 128 == 0 and in0_d0 == 1 %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    DEC LR2 1 ;;
+stream:
+    MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+    ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 {{ cr.stream_end }} stream ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+    {% else %}
     {{ number('LR4', in0_d0 * in0_d1 * in0_d2) }}
 row:
     SET LR5 CR0 ;;
@@ -80,5 +97,6 @@ lastchunk:
     MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; INC LR3 1 ;;
     BLT.S LR3 LR4 row ;;
+    {% endif %}
 {% endif %}
     HALT ;;
