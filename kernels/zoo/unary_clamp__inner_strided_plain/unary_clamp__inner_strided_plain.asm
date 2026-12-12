@@ -1,6 +1,6 @@
 // Gather one spatial position into channel lanes, then clamp that row.
 {% macro compute(ds, branch) %}
-    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.RC.VE LR10 CR1 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST {% if out0_d1 == 1 %}; SET LR7 LR9{% endif %} ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
@@ -26,10 +26,12 @@
 row_{{ group }}:
 {% for block in range((in0_d3 + 127) // 128) %}
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR11 CR0 ;;
-    SET LR15 CR0 ;;
-    INC LR15 {{ [128, in0_d3 - block * 128] | min - 1 }} ;;
+    SET LR15 CR0 {% if out0_d1 == 1 %}; SET LR6 CR0 ; SET LR7 LR9{% endif %} ;;
+    INC LR15 {{ [128, in0_d3 - block * 128] | min - 1 }} {% if out0_d1 == 1 %}; SET LR2 LR12 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
 pixel_{{ group }}_{{ block }}:
+{% if out0_d1 != 1 %}
     SET LR2 LR12 ; SET LR6 CR0 ; SET LR7 LR9 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% endif %}
 {% if [128, out0_d1 - group * 128] | min > 1 %}
     SET LR8 CR0 ;;
     INC LR8 {{ [128, out0_d1 - group * 128] | min }} ;;
@@ -43,8 +45,10 @@ channel_{{ group }}_{{ block }}:
 {% endif %}
     LD.MULT.CYCLIC LR0 {{ cr.work2 }} LR10 ;;
     {{ compute(cr.tail ~ '.L' if group == (out0_d1 + 127) // 128 - 1 else cr.active_full ~ '.L', 'pixel_' ~ group ~ '_' ~ block) }}
+{% if (in0_d3 + 127) // 128 > 1 %}
     INC LR12 1 ;;
+{% endif %}
 {% endfor %}
-    INC LR14 1 ; BLT.S LR14 LR1 row_{{ group }} ;;
+    INC LR14 1 {% if (in0_d3 + 127) // 128 == 1 %}; INC LR12 1{% endif %} ; BLT.S LR14 LR1 row_{{ group }} ;;
 {% endfor %}
     HALT ;;
