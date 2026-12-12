@@ -4,12 +4,12 @@
 {% set q = cr.input_formats ~ '.L' %}
 {% set oq = cr.output_formats ~ '.L' %}
 {% set ds = cr.ds_pair ~ '.L' %}
-{% set short_sweep = stride == 1 and act_out0 == 'hardswish' %}
-{% set samples = 8 if dw and (in0_d3 > 7 or short_sweep) else 16 %}
+{% set samples = 8 if dw and in0_d3 > 7 else 16 %}
 {# Channel lanes already match the handed layout and are full except the tail.
    For a same-size depthwise stencil, each horizontal tap can cross at most
    one edge. Use the guard word to preload the first weight digit. #}
 {% set short_dw = dw and stride == 1 and in0_d3 <= 7 and in0_d3 == out0_d3 %}
+{% set wide_inner = dw and ib == 1 and (out0_d3 - 1) * stride < in0_d3 and kw > padding + 1 and in0_d3 >= kw %}
 
 {% macro dot_lane(prefetch, advance=false, branch='') %}
     {% for digit in range(3) %}
@@ -62,11 +62,15 @@ chunk_{{tag}}:
     SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
-{# Pipeline every depthwise digit width when the center column is in bounds.
-   Keep the guarded fallback for geometries with a padded center column. #}
-{% set pipelined = dw and (out0_d3 - 1) * stride < in0_d3 %}
-{% set short = short_dw and not s and not pipelined %}
+{% set short = short_dw and not s %}
+{% set pipelined = dw and not short and (out0_d3 - 1) * stride < in0_d3 %}
+{% set interior = s == '_wide' and wide_inner %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
+{% if interior %}
+setup_wide:
+    SET LR12 {{cr.idims}}.H ; SET LR13 CR0 ;;
+    DEC LR12 {{kw - 1 - padding}}{% if padding %} ; INC LR13 {{padding}}{% endif %} ;;
+{% endif %}
 row{{s}}:
     SET LR3 CR0 ;;
 pixel{{s}}:
@@ -86,6 +90,10 @@ block{{s}}:
     {% if short or (pipelined and not s) %}
     SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
+    {% endif %}
+    {% if interior %}
+    {% if padding %}BLT.S LR3 LR13 ky{{s}} ;;{% endif %}
+    BLT.S LR3 LR12 ky_inner{{s}} ;;
     {% endif %}
 ky{{s}}:
     SET LR10 LR3 ;;
@@ -119,7 +127,7 @@ skip_{{x}}{{s}}:
     {% if not pipelined %}
     B next_ky{{s}} ;;
 skip_ky{{s}}:
-    {% if short or s %}
+    {% if short or s or pipelined %}
     INC LR7 {{pitch * kw}} ; INC LR8 {{ib * kw}} ;;
     {% else %}
     {% for x in range(kw) %}ADD LR7 LR7 {{cr.tap_config}}.L{% if not loop.first %} ; INC LR8 {{ib}}{% endif %} ;;{% endfor %}
@@ -127,7 +135,7 @@ skip_ky{{s}}:
     {% endif %}
     {% endif %}
 next_ky{{s}}:
-    {% if short or s or pipelined %}
+    {% if short or s %}
     INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
     {% else %}
     SET LR15 LR2 ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
@@ -135,6 +143,7 @@ next_ky{{s}}:
     {% endif %}
     {% if kh > 1 %}BLE.S LR9 LR15 ky{{s}} ;;{% endif %}
 
+    {% if interior %}finish{{s}}:{% endif %}
     # Average sub-bin samples of the activation table, not the preactivations.
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
     INC LR14 {{samples - 2}}{% if pipelined %} ; INC LR7 {{pitch}}{% endif %} ;;
@@ -150,11 +159,13 @@ sample{{s}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
 sum{{s}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum{{s}} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD{% if ob > 1 %} ; INC LR5 1{% endif %} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD ;;
     {% if ob > 1 %}
-    BGE.S LR5 {{cr.blocks_formats}}.L tail{{s}} ;;
+    SET LR14 {{cr.blocks_formats}}.L ;;
+    DEC LR14 1 ;;
+    BGE.S LR5 LR14 tail{{s}} ;;
     ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ;;
-    INC LR1 1 ; SET LR6 LR7 ; B block{{s}} ;;
+    INC LR1 1 ; INC LR5 1 ; SET LR6 LR7 ; B block{{s}} ;;
 tail{{s}}:
     {% endif %}
     ACTIVATE.QUANTIZE identity {{cr.ds_pair}}.H {{oq}} {{cr.out0}} LR1 ;;
@@ -167,14 +178,34 @@ tail{{s}}:
 skip_ky{{s}}:
     INC LR7 {{pitch * kw}} ; INC LR8 {{ib * kw}} ; B next_ky{{s}} ;;
     {% endif %}
+    {% if interior %}
+    {# In-bounds horizontal windows stream the next weight digit without
+       per-tap guards. Vertical and horizontal edges retain their checks. #}
+ky_inner{{s}}:
+    {% if padding %}BLT.S LR9 CR0 skip_inner{{s}} ; INC LR7 {{pitch}} ;;{% endif %}
+    BGE.S LR9 {{cr.idims}}.L skip_inner{{s}}{% if not padding %} ; INC LR7 {{pitch}}{% endif %} ; LD.MULT R0 LR7 {{cr.weights}} ;;
+    {% for x in range(kw) %}
+    {% set last = loop.last %}
+    INC LR8 {{ib}} ; LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ;;
+    {% for digit in range(digits) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+        {% if not loop.last or not last %}; INC LR7 {{pitch - digits + 1 if loop.last else 1}} ; LD.MULT R0 LR7 {{cr.weights}}
+        {% else %}; DEC LR7 {{digits - 1}} ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L{% if kh > 1 %} ; BLT.S LR9 LR15 ky_inner{{s}}{% endif %}{% endif %} ;;
+    {% endfor %}
+    {% endfor %}
+    B finish{{s}} ;;
+skip_inner{{s}}:
+    INC LR7 {{pitch * (kw - 1)}} ; INC LR8 {{ib * kw}} ; INC LR9 1 ;;
+    ADD LR8 LR8 {{cr.rowsteps}}.L{% if kh > 1 %} ; BLE.S LR9 LR15 ky_inner{{s}}{% endif %} ;;
+    B finish{{s}} ;;
+    {% endif %}
 {% endmacro %}
-{# Narrow depthwise rows use the leading two digits on small 5x5 planes.
-   Keep the three-row pitch so the wider-format paths retain their offsets. #}
-{% set compact = short_dw and kh == 5 and kw == 5 and padding == 2 %}
-{{stencil('', 2 if compact else 3, 3)}}
+{{stencil('', 3)}}
 {% if dw %}
 select_wide:
-    BGE.S {{q}} {{cr.blocks_formats}}.H row_wide ;;
+    BGE.S {{q}} {{cr.blocks_formats}}.H {{'setup_wide' if wide_inner else 'row_wide'}} ;;
 {{stencil('_medium', 4, 7)}}
-{{stencil('_wide', 7)}}
+{# The strided single-block interior path uses three residual digits.
+   Keep the seven-row pitch shared with the medium path's folded constants. #}
+{{stencil('_wide', 3 if wide_inner and stride == 2 else 4, 7)}}
 {% endif %}
