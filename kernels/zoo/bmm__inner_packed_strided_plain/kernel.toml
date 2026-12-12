@@ -13,6 +13,7 @@ in0_d2 = {type="int", min=1, max=4194176, default=384}
 in1_d0 = {type="int", min=1, max=2147483647, default=1}
 in1_d1 = {type="int", min=1, max=4194176, default=256}
 in1_d2 = {type="int", min=1, max=2147483647, default=384}
+in1_d3 = {type="int", min=1, max=2147483647, default=32}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
@@ -23,48 +24,38 @@ shape = ["in0_d0", "aplane", 128]
 range = [-1, 1]
 
 [inputs.in1]
-shape = ["in1_d0", "bplane", 128]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/9)", "ceil(9*in1_d3/128)*128"]
 range = [-1, 1]
 
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
 [scratch.query]
-shape = ["aligned+(1-aligned)*k*(full_tiles+1)", 128]
+shape = ["scratch_rows", 128]
 
 [derived]
-dsfull = "ds(128) + ds((n-1)%128+1)*65536"
-dotds = "ds(min(k,128))"
-aligned = "(1-min(1,k%16))*(1-min(1,128%k))*(1-min(1,n%max(1,128//k)))"
-dot_config = "aligned*dotds+(1-aligned)*k"
 apack = "1+127*min(1,in0_d2%128)"
-bpack = "1+127*min(1,in1_d2%128)"
 aplane = "ceil(in0_d1/apack)*ceil(in0_d2*apack/128)"
-bplane = "ceil(in1_d1/bpack)*ceil(in1_d2*bpack/128)"
-astep = "min(1,in0_d0-1)*aplane-(out0_d1*m*k)//128"
-bstep = "min(1,in1_d0-1)*bplane-(out0_d1*n*k)//128"
-last_col = "aligned*(n-1)+(1-aligned)*((n-1)%128)"
-last_row = "m-1"
-full_tiles = "(n-1)//128"
-tile_config = "halves(full_tiles+1,ds(4))"
+dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+unit = "halves(ds(1),ds(min(k,128)))"
+scratch_rows = "max(n,k*ceil(n/128))"
+feature_rows = "k*ceil(n/128)"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 b = "CR5"
-last_col = "CR6"
-last_row = "CR7"
-dot_config = "CR8"
+n = "CR6"
+m = "CR7"
+k = "CR8"
 query = "CR9"
 dsfull = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
-tile_config = "CR14"
-out0_d1 = "CR15"
-astep = "LR14"
-bstep = "LR13"
+unit = "CR14"
+feature_rows = "CR15"
 
 [cases.default]
 b = 12
@@ -75,8 +66,8 @@ in0_d0 = 1
 in0_d1 = 256
 in0_d2 = 384
 in1_d0 = 1
-in1_d1 = 256
-in1_d2 = 384
+in1_d1 = 12
+in1_d2 = 256
 out0_d0 = 1
 out0_d1 = 12
 out0_d2 = 256
@@ -91,8 +82,9 @@ in0_d0 = 1
 in0_d1 = 5
 in0_d2 = 98
 in1_d0 = 1
-in1_d1 = 129
-in1_d2 = 98
+in1_d1 = 2
+in1_d2 = 129
+in1_d3 = 49
 out0_d0 = 1
 out0_d1 = 2
 out0_d2 = 5
