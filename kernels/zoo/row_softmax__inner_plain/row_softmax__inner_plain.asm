@@ -150,15 +150,69 @@ transpose_start:
 vector_tiny:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 vector_tiny ;;
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
+{% if n > 32 and n < 128 and n == out0_d3 %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+{% for i in range(7) %}    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+{% endfor %}
+    SET LR1 CR1 ; SET LR5 CR0 ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR1 ; INC LR5 2 ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.K }}.H {{ cr.tmp }} LR5 ;;
+{% endif %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     INC LR2 64 ; DEC LR3 1 ;;
+{% if n > 32 and n < 128 and n == out0_d3 %}    SET LR6 CR0 ;; INC LR6 128 ;;
+{% endif %}
 {{ num('LR9', rows * ((n + 127) // 128)) }}
 vector_output:
+{% if n > 32 and n < 128 and n == out0_d3 %}
+    LD.MULT.CYCLIC LR2 {{ cr.roots }} LR0 ; SET LR1 CR1 ;;
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; ADD LR13 LR2 {{ cr.M }} ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; LD.MULT.CYCLIC LR13 {{ cr.roots }} LR0 ; SET LR1 CR0 ;;
+    INC LR1 2 ;;
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.SUB ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ full }} {{ qo }} {{ cr.exps }} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR1 vector_output ;;
+{% else %}
     LD.MULT R0 LR2 {{ cr.roots }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; ADD LR13 LR2 {{ cr.M }} ;;
     LD.MULT R0 LR13 {{ cr.roots }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR1 vector_output ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {% if n < 128 and n == out0_d3 %}{{ cr.exps }}{% else %}{{ cr.out0 }}{% endif %} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR1 vector_output ;;
+{% endif %}
+{% if n < 128 and n == out0_d3 %}
+{% set opack = [out0_d2, 128 // out0_d3] | min %}
+{% macro pack_rows(count) %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{% for slot in range(count) %}
+    LD.MULT R0 LR2 {{ cr.exps }} ; INC LR2 1 ;;
+    SET LR4 LR12 ; SET LR5 LR13 ; SET LR6 LR12 ;;
+    SET LR7 LR13 ;;
+{% if slot %}{{ num('LR8', slot * n) }}
+    ADDB LRD6 LR8 ;;
+{% endif %}
+{% for chunk in range((n + 7) // 8) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD4 LRD6 {{ (8 - n % 8) if loop.last and n % 8 else 0 }} {% if not loop.first %}; ADDBI LRD4 {{ n % 8 if loop.last and n % 8 else 8 }} ; ADDBI LRD6 {{ n % 8 if loop.last and n % 8 else 8 }}{% elif loop.last and n % 8 %}; ADDBI LRD4 {{ 256 - (8 - n % 8) }} ; ADDBI LRD6 {{ 256 - (8 - n % 8) }}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endmacro %}
+    SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR2 1 ; DEC LR3 1 ;;
+{{ num('LR12', 50462976) }}
+{{ num('LR13', 117835012) }}
+{{ num('LR9', out0_d0 * out0_d1) }}
+pack_output_plane:
+{% if out0_d2 // opack %}
+{{ num('LR10', out0_d2 // opack) }}
+pack_output_group:
+{{ pack_rows(opack) }}
+    DEC LR10 1 ; BNE LR10 CR1 pack_output_group ;;
+{% endif %}
+{% if out0_d2 % opack %}{{ pack_rows(out0_d2 % opack) }}{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 pack_output_plane ;;
+{% endif %}
     HALT ;;
 {% if false %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
