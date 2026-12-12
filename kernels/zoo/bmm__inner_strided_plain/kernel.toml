@@ -23,32 +23,17 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "(ceil(in1_d2/128)+1-ceil(in1_d2/128)%2)*128"]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
 [derived]
-arows = "ceil(k/128)"
-brows = "ceil(in1_d2/128)"
-stride = "brows + arows*65536"
-ds = "ds(128) + ds((n-1)%128+1)*65536"
-mh = "m + in0_d1*65536"
-group_rows = "in1_d1*brows"
-all_group_rows = "(b//in0_d1)*group_rows"
-b_next = "base(in1)+1"
-k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
-bstride = "ceil(in1_d1/128)"
-chunks = "ceil(k/128)"
-widths = "ds(128)+65536*ds((k-1)%128+1)"
-ostore = "ds((m*n-1)%128+1)"
-tail = "ds((n-1)%128+1)"
-dot = "ds(min(k,128))"
-astride = "ceil(k/128)"
-headstride = "n*bstride"
-groupstride = "in1_d2*bstride"
-groupend = "in1_d0*groupstride"
-mh2 = "m+65536*in0_d1"
+query_step = "k%128 + 65536*(k//128)"
+tiles = "ceil(n/128)"
+widths = "ds(128)+65536*ds((n-1)%128+1)"
+rhs_step = "ceil(in1_d2/128)+1-ceil(in1_d2/128)%2"
+head_rows = "(ceil(in1_d2/128)+1-ceil(in1_d2/128)%2)*in1_d3"
 
 [abi]
 in0 = "CR2"
@@ -58,9 +43,12 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 widths = "CR8"
-n = "CR9"
+tiles = "CR9"
 b = "CR10"
-tail = "CR11"
-dot = "CR12"
+k = "CR11"
+m = "CR12"
+query_step = "CR13"
+head_rows = "CR14"
+rhs_step = "CR15"
 
 [cases.default]
