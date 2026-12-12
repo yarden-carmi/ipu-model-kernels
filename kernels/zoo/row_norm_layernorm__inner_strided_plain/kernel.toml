@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2"]
+formats = ["e3"]
 [params.kind]
 type = "str"
 choices = ["layernorm"]
@@ -56,7 +56,7 @@ K = "(channels + 127) // 128"
 phase_limit = "2130706432"
 M = "rows * K"
 tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
-half = "(1181653 + 95787) % 65536 + 65536 * ds(1 + ((out0_d1 * channels - 1) % 128))"
+half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
 transpose_dst = "1614815232"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
@@ -75,9 +75,9 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["max(32 + 2 * K, 4 * K, 64 + channels // 16)", 128]
 [scratch.flat]
-shape = ["M + (rows * channels + 127) // 128", 128]
+shape = ["(rows * channels + 127) // 128", 128]
 [outputs.out0]
-shape = ["out0_d0 * ((out0_d1 + 15) // 16) * (out0_d2 // 8)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
