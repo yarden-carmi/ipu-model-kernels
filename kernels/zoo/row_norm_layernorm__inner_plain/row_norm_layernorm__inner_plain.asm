@@ -517,6 +517,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
      {% if k > 8 %}BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
+ {% if false %}
  SET LR8 CR0 ; SET LR11 CR0 ;;
  {{number('LR11',stage)}}
  output_rows:
@@ -526,7 +527,8 @@ affine_tail:
  INC LR8 1 ;;
  BLT.S LR8 {{cr.M}} output_rows ;;
  HALT ;;
- {% if false %}
+ {% endif %}
+ {% if true %}
  {% macro packed(tag,n,ds) %}
  SET LR5 CR0 ; SET LR7 CR0 ; SET LR15 LR11 ;;
  {{number('LR10',n)}}
@@ -578,7 +580,7 @@ affine_tail:
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
   {{number('LR1',stage)}} {{number('LR3',out0_d1*k)}} {{number('LR4',out0_d0)}}
   {{number('LR12',channels)}} {{number('LR13',128)}}
- {% if out0_d0 == 1 and out0_d1 == 32 and channels % 2 == 0 %}
+  {% if false %}
  packed_pair:
   SET LR5 CR0 ; SET LR11 LR1 ;;
  {% for channel in range(2) %}
@@ -602,17 +604,17 @@ affine_tail:
  {% elif out0_d0 == 1 and channels % 2 == 0 %}
  {{number('LR14',channels//2)}}
  packed_general_pair:
-  SET LR5 CR0 ; SET LR11 LR1 ;; DEC LR5 1 ;; {{number('LR9',127)}}
+  SET LR5 CR0 ;; DEC LR5 1 ;; {{number('LR9',127)}}
  {% for channel in range(2) %}
-  SET LR15 LR11 ;;
- {{number('LR10',out0_d1)}}
- packed_general_token_{{channel}}:
+  SET LR15 LR1 ;;
+  {{number('LR10',out0_d1)}}
   LD.MULT R0 LR15 {{cr.tmp}} ;;
-  MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR15 {{k}} ; INC LR5 1 ;;
+  packed_general_token_{{channel}}:
+   MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR15 {{k}} ; INC LR5 1 ; LD.MULT R0 LR15 {{cr.tmp}} ; DEC LR10 1 ;;
   BLT.S LR5 LR9 packed_general_noflush_{{channel}} ;;
-  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;; INC LR8 1 ; DEC LR5 1 ;;
+   ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;; INC LR8 1 ; DEC LR5 1 ;;
  packed_general_noflush_{{channel}}:
- DEC LR10 1 ;; BNE LR10 CR0 packed_general_token_{{channel}} ;;
+  BNE LR10 CR0 packed_general_token_{{channel}} ;;
  INC LR0 1 ;; BLT.S LR0 LR13 packed_general_lane_{{channel}} ;;
  SET LR0 CR0 ; INC LR1 1 ;;
  packed_general_lane_{{channel}}:
