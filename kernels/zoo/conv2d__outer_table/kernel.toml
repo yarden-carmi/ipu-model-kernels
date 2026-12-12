@@ -20,21 +20,15 @@ in0_d3 = {type="int", min=1, max=32, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
 out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=132, default=14}
-out0_d3 = {type="int", min=1, max=36, default=14}
+out0_d3 = {type="int", min=1, max=32, default=14}
 [derived]
-ib = "ceil(in0_d1 / 128)"
-pack = "128 // out0_d3"
-weight_end = "4 + ib * (stride + 1) * (1 + kh * kw)"
+blocks = "ceil(in0_d1 / 128)"
+weight_end = "4 + blocks * (stride + 1) * (1 + kh * kw)"
 qformats = "halves(qf_in0, qf_out0)"
 config = "halves(ds(128), qf(1, 2, 8))"
-limits = "halves(in0_d2, (out0_d2 - 1) * stride)"
-steps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
-blocks = "ib"
-width = "in0_d3"
-kh_count = "kh - 1"
-pixel_end = "(out0_d3 - 1) * stride"
+limits = "halves(in0_d2 - 1, (out0_d2 - 1) * stride - padding)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "blocks", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -43,7 +37,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ib", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "blocks", 128]
 [scratch.samples]
 shape = [4, 128]
 [abi]
@@ -55,9 +49,5 @@ samples = "CR6"
 qformats = "CR7"
 config = "CR8"
 limits = "CR9"
-steps = "CR10"
-blocks = "CR11"
-width = "CR12"
-kh_count = "CR13"
-pixel_end = "CR14"
+blocks = "CR10"
 [cases.default]

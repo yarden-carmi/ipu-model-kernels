@@ -272,7 +272,7 @@ def _outer_fold(module, **params):
     return {'weights': np.concatenate((controls, values))}
 
 
-def _legacy_fold(module, **params):
+def _packed_fold(module, **params):
     import numpy as np
 
     fused = not hasattr(module, 'weight')
@@ -364,10 +364,10 @@ def fold(module, **params):
         w = w * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
-    taps = w.numpy().reshape(cout, -1)
+    values = np.concatenate((bias.numpy()[:, None], w.numpy().reshape(cout, -1)), axis=1)
     blocks = (cout + 127) // 128
-    values = np.concatenate((bias.numpy()[:, None], taps), axis=1)
-    rows = np.pad(values, ((0, blocks*128-cout), (0, 0))).reshape(blocks, 128, -1).transpose(0, 2, 1)
+    rows = np.pad(values, ((0, blocks * 128 - cout), (0, 0)))
+    rows = rows.reshape(blocks, 128, -1).transpose(0, 2, 1)
     digits = []
     for _ in range(params['stride'] + 1):
         if params['stride'] == 2:
@@ -377,6 +377,5 @@ def fold(module, **params):
         digit = np.rint(rows / grid) * grid
         digits.append(digit)
         rows = rows - digit
-    rows = np.stack(digits, axis=2)
-    controls = np.broadcast_to(np.array([-3.75, -5/512, 1/256, 1/4])[:, None], (4, 128))
-    return {'weights': np.concatenate((controls, rows.reshape(-1, 128)))}
+    controls = np.broadcast_to(np.array([-3.75, -3/256, 1/128, 1/2])[:, None], (4, 128))
+    return {'weights': np.concatenate((controls, np.stack(digits, axis=2).reshape(-1, 128)))}
