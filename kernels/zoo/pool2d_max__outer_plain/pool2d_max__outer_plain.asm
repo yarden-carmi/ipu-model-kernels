@@ -86,8 +86,9 @@ pixel:
     LD.MULT R0 LR12 {{ cr.horizontal }} ; SET LR6 LR7 ;;
     {{ tap('.FIRST') }} ;;
     BLT.S LR3 LR7 first_done ;;
-first_segment:
-    {{ tap('') }} ; INC LR6 1 ; BLT.S LR6 LR3 first_segment ;;
+{% for _ in range(k - 1) %}
+    {{ tap('') }} ; INC LR6 1 ; BGE.S LR6 LR3 first_done ;;
+{% endfor %}
 first_done:
 {% if in0_d1 > 128 %}
     BLT.S LR11 CR0 pixel_done ; ADD LR9 LR12 CR1 ;;
