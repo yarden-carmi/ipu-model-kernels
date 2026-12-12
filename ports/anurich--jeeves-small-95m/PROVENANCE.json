@@ -1,0 +1,27 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 3.0994415283203125e-05,
+  "parameters": 114746710,
+  "perplexity": 54.02012023496663,
+  "perplexity_bound": 357.77087639996637,
+  "tokens": 1016,
+  "vocab": 32000
+ },
+ "license": "apache-2.0",
+ "manifest_sha256": "9ff62d514051d2d0456f9360ff702cf92186166f5927be3d983ec532b6d7b9fb",
+ "port_sha256": "683fde922652ee8246cd9524fbf3f069dd0f38cf450d50281982c578ad385322",
+ "ported_at": 1797115068.8897269,
+ "repo": "Anurich/Jeeves-Small-95M",
+ "revision": "08c5f05990fd4e88f6ea2bc3e6a9d17d77472b8d",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_jeeves.py": "889485b9ba01eaa1e095cb79bd912931300d0f442d04c98b3b48acc2c47f4a5a",
+  "modeling_jeeves.py": "e15f0d0991c6fc7057a7c66785caf0fd7c3dbe2a07f79b5765a115131b3dce2a",
+  "tokenization_jeeves.py": "66d39779e6dccf391c65b78fe5afbd3102b85817516eeba69dfd7a6af418da76"
+ },
+ "weights": {
+  "model.safetensors": "262a9dc20d2816a7c7fffa818e9b5b065725347874a0e771a1d7768f92a32ed1"
+ }
+}
