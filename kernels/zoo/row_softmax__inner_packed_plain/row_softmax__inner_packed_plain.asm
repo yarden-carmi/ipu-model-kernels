@@ -142,7 +142,7 @@ dispatch_single:
 {% endfor %}
 {% endmacro %}
 transpose_start:
-{% if not outer %}
+{% if false %}
 {% if out0_d2 == 1 %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
