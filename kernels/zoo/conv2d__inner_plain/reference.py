@@ -199,6 +199,7 @@ def _legacy_fold(module, **params):
 
 
 def fold(module, **params):
+    """Pack coefficient panels independently of the four-row output layout."""
     weight = module.weight.detach().double()
     co, ci, _, _ = weight.shape
     bias = getattr(module, 'bias', None) if params['bias'] else None

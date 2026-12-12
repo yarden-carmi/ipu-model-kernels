@@ -8,7 +8,8 @@ rows = [0, 1, 2]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 2, 1]
+rows = [0, 1, 2]
+pack = 4
 
 [format.masks]
 format = "fp8_e2m5"

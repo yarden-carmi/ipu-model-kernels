@@ -94,11 +94,13 @@ pitch = "ceil(in0_d3 / 128)"
 plane = "in0_d2 * pitch"
 wide = "2 - stride + (stride - 1) * min(1, max(0, in0_d3 - 128))"
 coeff_step = "2 + wide * 3 * ceil(cin / 32) + (1 - wide) * 9 * ceil(cin / 128)"
-full = "halves(ds(128), ds(1 + (out0_d3 - 1) % 128))"
-one = "ds(1)"
+full = "halves(ds(128), ds(1 + (4 * out0_d3 - 1) % 128))"
+step_tail = "halves(coeff_step, ds(1 + ((1 + (out0_d2 - 1) % 4) * out0_d3 - 1) % 128))"
+pitch_zero = "halves(pitch, ds(0))"
 height = "halves(in0_d2, out0_d2 * stride - padding)"
-output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+output_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)"
 weight_end = "cout * coeff_step"
+pack_info = "halves(ds(1), out0_d3)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * plane", 128]
@@ -111,7 +113,7 @@ shape = [1, 128]
 [outputs.out0]
 shape = ["output_rows", 128]
 [scratch.partial]
-shape = [18, 128]
+shape = ["18 + 8 * pitch", 128]
 
 [abi]
 in0 = "CR2"
@@ -120,13 +122,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 plane = "CR7"
-coeff_step = "CR10"
+step_tail = "CR10"
 height = "CR9"
-pitch = "CR11"
+pitch_zero = "CR11"
 full = "CR12"
 weight_end = "CR13"
 masks = "CR8"
-one = "CR14"
+pack_info = "CR14"
 partial = "CR15"
 
 [golden]
