@@ -34,8 +34,8 @@
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; {{ acc }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-    INC LR14 128 ; ADD LR5 LR11 LR11 ; SET LR13 CR0 ;;
-    ADD LR15 LR14 LR14 ; INC LR5 2 ;;
+    INC LR14 128 ; SET LR13 CR0 ;;
+    ADD LR15 LR14 LR14 ;;
     ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ; SET LR9 CR0 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR9 ;;
@@ -75,7 +75,6 @@ gather_start:
     ADD LR6 LR13 LR9 ; DEC LR7 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
     BLT.S LR4 LR7 gather_last ;;
 gather:
-    # log2e's high half is 1, also the DS encoding for one active lane.
     MULT.EE LR8 CR1 0 LR0 {{ d }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.log2e }}.H ; INC LR7 1 ; INC LR6 {{ groups }} ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR7 LR4 gather ;;
 gather_last:
     MULT.EE LR8 CR1 0 LR0 {{ d }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.log2e }}.H ; INC LR7 1 ; ADD LR4 LR11 LR3 ;;
@@ -106,6 +105,7 @@ next_row:
     SUB LR6 LR11 CR1 ;;
     SUB LR4 LR6 CR1 ;;
 {{ reduce('max','ACC.MAX') }}
+    # Keep the maximum above the log ramp workspace even for short reductions.
     SUB LR4 LR5 CR1 ; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR4 ; SET LR3 CR0 ;;
     LD.MULT.CYCLIC LR4 {{ cr.work }} LR14 ;;
     SET LR4 LR11 ;;

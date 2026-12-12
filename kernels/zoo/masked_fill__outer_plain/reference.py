@@ -157,9 +157,9 @@ def fold(module, **params):
 
     The final coefficient rows contain the mask unit and the bounded log ramps.
     """
-    rows = params['in0_d1']
-    width = params['in0_d2']
-    chunks = (params['out0_d1'] + 127) // 128
+    rows = params['s2_reduction'] - 1
+    width = params['s2_columns'] - 1
+    chunks = (width + 128) // 128
     coeff = torch.zeros(chunks + rows + 73, 128, dtype=module.op2_const0.dtype)
     coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
     coeff[chunks:chunks + rows, width % 128] = module.bin_score.flatten()
