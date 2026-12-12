@@ -1,69 +1,81 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e1", "e2"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 49152
+default = 576000
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 1500
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 1500
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
 
 [derived]
-full_ds = "halves(ds(128), ds(1))"
-tail_ds = "ds((2 * in0_d1 - 1) % 128 + 1)"
-odd_ds = "ds((in0_d1 - 1) % 128 + 1)"
-feature_rows = "ceil(in0_d1 / 128)"
-feature_bound = "in0_d1"
-pair_bound = "in0_d2 // 2 - 1"
+ds_pair = "halves(ds(128), ds(1))"
+full_tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
+last_tail = "ds(((in0_d2 - 1) % 4 * in0_d3 + in0_d3 - 1) % 128 + 1)"
+pixel_stride = "ceil(in0_d1 / 128)"
+group_bound = "in0_d2 // 4 - 1"
+channel_bound = "in0_d1"
 batch_bound = "in0_d0 - 1"
+batch_stride = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full_ds = "CR6"
-tail_ds = "CR7"
-odd_ds = "CR8"
-feature_rows = "CR9"
-feature_bound = "CR10"
-pair_bound = "CR11"
-batch_bound = "CR12"
+ds_pair = "CR6"
+pixel_stride = "CR7"
+group_bound = "CR8"
+channel_bound = "CR9"
+batch_bound = "CR10"
+batch_stride = "CR11"
+full_tail = "CR12"
+last_tail = "CR13"
 
 [cases.default]
