@@ -1,15 +1,14 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Height lanes on both tensors let the stencil accumulate directly in output order without an elementwise transpose. Output row scales stay within a channel."
 [layout.in0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 1
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 1
+rows = [0, 2, 3]
 [lut.out0]
 range_mode = 2
-range_exp = "2 + 2 * min(1, max(0, in0_d2 - 64))"
+range_exp = 3
