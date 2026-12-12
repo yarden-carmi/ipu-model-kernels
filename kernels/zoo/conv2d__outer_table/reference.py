@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 256)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 32, 32], [262144, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 256, 32, 32], [262144, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op2, [1, 256, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -216,47 +216,23 @@ def fold(module, **params):
         w = w * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
-    if cin == groups == cout:
-        taps = w[:, 0].reshape(cout, kh * kw).T.numpy()
-    else:
-        taps = np.zeros((kh, kw, cin, cout))
-        co = cout // groups
-        for g in range(groups):
-            taps[:, :, g*ni:(g+1)*ni, g*co:(g+1)*co] = w[g*co:(g+1)*co].permute(2, 3, 1, 0).numpy()
-        taps = taps.reshape(-1, cout)
-    blocks = (cout + 127) // 128
-    rows = np.concatenate((bias.numpy()[None], taps))
-    rows = np.pad(rows, ((0, 0), (0, blocks * 128 - cout)))
-    rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
-    original = rows
+    dw = cin == groups == cout
+    blocks = 1 if dw else (cin + 127) // 128
+    rows = np.zeros((cout, 1 + kh * kw * blocks, 128))
+    rows[:, 0] = bias.numpy()[:, None]
+    taps = rows[:, 1:].reshape(cout, kh, kw, blocks * 128)
+    co = cout // groups
+    for g in range(groups):
+        start = g % 128 if dw else g * ni
+        taps[g*co:(g+1)*co, :, :, start:start+ni] = w[g*co:(g+1)*co].permute(0, 2, 3, 1).numpy()
     digits = []
-    for _ in range(3):
+    for _ in range(4):
         step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 5.)
         digit = np.clip(np.rint(rows / step), -31, 31) * step
         digits.append(digit)
         rows = rows - digit
     values = np.stack(digits, axis=2).reshape(-1, 128)
     clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
-    samples = 4 if cin == groups == cout and params['in0_d3'] > 7 else 16
-    controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
-    if cin == groups == cout:
-        # Each wide-format digit is exactly representable with one mantissa
-        # bit. Subtract that digit, rather than a finer grid the codec rounds.
-        residual = original.copy()
-        wide = []
-        for _ in range(7):
-            exp = np.frexp(np.abs(residual))[1] - 1
-            peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
-            step = np.exp2(np.maximum(exp - 1, peak - 15).astype(float))
-            digit = np.rint(residual / step) * step
-            # Carry to the next binade is valid, but can change the row scale.
-            # Round again against the digit's actual scale for e4 subnormals.
-            peak = np.frexp(np.max(np.abs(digit), axis=-1, keepdims=True))[1] - 1
-            substep = np.exp2(peak.astype(float) - 17)
-            digit = np.rint(digit / substep) * substep
-            wide.append(digit)
-            residual -= digit
-        values = np.concatenate((values, np.stack(wide, axis=2).reshape(-1, 128)))
-        quick = np.broadcast_to(np.array([-1 / 64, 1 / 32, 1 / 2])[:, None], (3, 128))
-        values = np.concatenate((values, quick))
+    samples = 128 if dw else 16
+    controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples, 16, 5])[:, None], (6, 128))
     return {'weights': np.concatenate((controls, values))}
