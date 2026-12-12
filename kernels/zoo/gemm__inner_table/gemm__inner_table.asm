@@ -234,8 +234,7 @@ refine_seed:
     LD.MULT.CYCLIC LR1 {{cr.tmp}} LR0 ;;
     LD.MULT.CYCLIC LR1 {{cr.tmp}} LR2 ; INC LR1 1 ;;
     {{number('LR6',32)}} {{number('LR9',43)}}
-    SET LR11 CR0 ;;
-    ADD LR14 LR3 LR2 ;;
+    SET LR11 CR0 ; ADD LR14 LR3 LR2 ;;
 
 affine:
     {% for i in range(3) %}
