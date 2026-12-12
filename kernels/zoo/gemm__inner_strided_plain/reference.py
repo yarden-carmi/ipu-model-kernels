@@ -62,24 +62,45 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
-    op0 = _pick(r2, 0)  # step 0
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 512], [131072, 512, 1], 0), module.op0_weight)
+    op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1, 768], [768, 768, 1], 0), _v(ins[1], [1, 1, 768], [768, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 512], [131072, 512, 1], 0), _v(op0, [1, 256, 512], [131072, 512, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 768])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 256, 512], [131072, 512, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 256, 512], [131072, 512, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 256, 1], [256, 1, 1], 0), 1e-06)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 256, 1], [256, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), _l(r4, 0, [1, 256, 1], [256, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 256, 512], [131072, 512, 1], 0))
+    op2 = _pick(r6, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack addmm's K-by-N weights into output tiles, each headed by bias."""
+    """Pack output-channel vectors into fixed-point digit planes."""
     k, n = params["s0_k"], params["s0_n"]
-    weight = module.weight.detach().reshape(k, n)
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    data = torch.cat((bias.reshape(1, n), weight), dim=0)
-    data = torch.nn.functional.pad(data, (0, (-n) % 128))
-    rows = data.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128)
-    # A valid landing row for the final pipelined prefetch.
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1)).float()}
+    pad = torch.nn.functional.pad
+
+    def planes(rows, bits, count):
+        rows = rows.double()
+        exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        size = bits * count
+        digits = torch.ldexp(rows.abs(), size - exponent).round().long().clamp(max=(1 << size) - 1)
+        return torch.stack([
+            torch.ldexp(((digits >> shift) & ((1 << bits) - 1)) * rows.sign(), exponent + shift - size)
+            for shift in range(size - bits, -1, -bits)
+        ], dim=-2).float()
+
+    w = pad(module.op0_weight.detach().reshape(n, k), (0, 0, 0, (-n) % 128))
+    w = w.reshape(-1, 128, k).transpose(1, 2)
+    bias = getattr(module, "op0_bias", None) if params["s0_bias"] else None
+    bias = w.new_zeros((w.shape[0], 1, 128)) if bias is None else pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
+    w = torch.cat((bias, planes(w, 5, 2).reshape(-1, 2 * k, 128)), dim=1)
+    gamma = pad(module.op2_weight.detach().reshape(n) * n**0.5, (0, (-n) % 128)).reshape(-1, 128)
+    scale = planes(gamma, 5, 2).reshape(-1, 128)
+    epsilon = scale.new_full((1, 128), n * params["s2_eps"])
+    return {"w": pad(w.reshape(-1, 128), (0, 0, 0, 1)), "norm": torch.cat((scale, epsilon))}
