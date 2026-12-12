@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__axis1_guarded_lse_dec"
+op = "fill_bitclear_lane__binary_add_col__column_lse_stable"
 formats = ["e1", "e2"]
 
 [params.in0_d0]
@@ -90,13 +90,14 @@ r = "s2_reduction - 1"
 shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
 exp_row = "max(65, 2*r + 2)"
 log2e = "constant(57, 127, 1, 0)"
+bias_last_row = "ceil(s2_reduction / 128) - 1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "stride", 128]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
 [inputs.in2]
-shape = ["in2_d1", 128]
+shape = ["in2_d0", "ki", 128]
 [inputs.coeff]
 shape = ["ko + r + 194", 128]
 [inputs.lut_exp2]
@@ -125,5 +126,6 @@ stride = "LR10"
 r = "LR11"
 ko = "LR12"
 exp_row = "LR5"
+bias_last_row = "LR6"
 
 [cases.default]

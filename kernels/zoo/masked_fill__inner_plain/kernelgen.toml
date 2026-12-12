@@ -1,4 +1,4 @@
-chain = ["fill_bitclear_lane", "binary", "axis1_guarded_lse_dec"]
+chain = ["fill_bitclear_lane", "binary", "column_lse_stable"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
@@ -10,8 +10,8 @@ rows = [0, 1]
 lanes = 2
 rows = [0, 1]
 [layout.in2]
-lanes = 0
-rows = [1]
+lanes = 1
+rows = [0]
 [layout.out0]
 lanes = 1
 rows = [0]

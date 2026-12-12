@@ -34,8 +34,9 @@
 {% endfor %}
 tile:
     # The appended row is always eligible and supplies a safe masked substitute.
-    SET LR9 CR0 ; SET LR7 CR0 ;;
-    SET LR9 LR11 ;;
+    # Biases use packed rows: the reduction index selects both row and lane.
+    SET LR9 LR6 ; SET LR7 LR11 ;;
+    INC.MODP2 LR7 CR0 7 ;;
     {{ bias_load('LR9','LR7','ACC.ADD.FIRST') }}
     {{ vec('LR1',cr.coeff,'CR1','ACC.ADD',q,save('LR11')) }}
     SET LR9 CR0 ; SET LR7 CR0 ;;
@@ -47,7 +48,8 @@ prepare:
     BGE.S LR1 LR10 all_bin ;;
     LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
     # Boolean conversion is nonzero, including negative mask inputs.
-    MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST {{ save('LR5') }} ; ADD LR6 LR12 LR11 ;;
+    MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.SUB.FIRST ;;
+    MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.MAX {{ save('LR5') }} ; ADD LR6 LR12 LR11 ;;
     INC LR6 193 ; LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     LD.MULT R0 LR6 {{ cr.coeff }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; ADD LR6 LR12 LR11 ; LD.MULT R0 LR6 {{ cr.coeff }} ;;
@@ -75,9 +77,12 @@ no_bin:
     MULT.RC.VV LR15 R0 0 LR0 {{ d }} {{ q }} ; ACC.SUB ;;
     LD.MULT R0 LR5 {{ cr.work }} ;;
     MULT.RC.VV LR15 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR3') }} ; INC LR8 1 ; ADD LR2 LR2 LR10 ;;
-    INC LR3 1 ; INC LR4 1 ; INC LR9 1 ;;
+    INC LR3 1 ; INC LR4 1 ; INC.MODP2 LR7 CR1 7 ;;
+    BLT.S CR0 LR7 next_row ;;
+    INC LR9 1 ;;
 next_row:
     BLT.S LR3 LR11 prepare ;;
+    SET LR2 LR9 ;; # Preserve the appended bias row across the reduction.
 
     {{ vec('LR11',cr.work,'CR1','ACC.ADD.FIRST') }}
     SET LR4 LR11 ;;
@@ -119,7 +124,7 @@ spline:
     ADD LR6 LR1 CR1 ;;
     BGE.S LR6 LR12 tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ d }} {{ oq }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; B tile ;;
+    INC LR1 1 ; SET LR6 LR2 ; B tile ;;
 tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.shape_ds }}.H {{ oq }} {{ cr.out0 }} LR1 ;;
     HALT ;;

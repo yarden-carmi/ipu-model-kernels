@@ -153,10 +153,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Lay out the appended row and column, followed by gate and log coefficients."""
+    """Tile the appended row by output columns and place each bin score in its column lane."""
     rows = params['s2_reduction'] - 1
     width = params['s2_columns'] - 1
-    chunks = (width + 128) // 128
+    chunks = (params['s2_columns'] + 127) // 128
     # The gate gain must stay finite even when the appended scores are FP16.
     coeff = torch.zeros(chunks + rows + 194, 128, dtype=torch.float32)
     coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
