@@ -65,7 +65,7 @@ rows = "out0_d0 * out0_d1"
 all_groups_end = "out0_d0 * out0_d1 - 1"
 blocks_end = "ceil(out0_d2 / 128) - 2"
 flat_end = "out0_d0 * out0_d1 * ceil(out0_d2 / 128) - 1"
-gate_scale = "constant(0, 136, 1, 1)"
+gate_scale = "constant(0, 128, 1, 1)"
 scale_up = "constant(0, 129, 1, 1)"
 
 [inputs.in0]
