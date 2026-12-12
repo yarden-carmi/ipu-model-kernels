@@ -1,120 +1,93 @@
 [kernel]
-op = "binary_add"
-formats = ["e1", "e2", "e3"]
-[params.broadcast]
+op = "row_softmax"
+formats = ["e2"]
+
+[params.s0_broadcast]
 type = "str"
-choices = ["none"]
 default = "none"
-[params.inner]
+[params.s0_const]
 type = "int"
-min = 0
-max = 0
+default = 1
+[params.s0_inner]
+type = "int"
 default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.numel]
+[params.s0_numel]
 type = "int"
-min = 1
-max = 16777216
-default = 16384
+default = 524288
+[params.s0_op]
+type = "str"
+default = "add"
+[params.s1_n]
+type = "int"
+default = 256
+[params.s1_rows]
+type = "int"
+default = 2048
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 128
-default = 64
+default = 8
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 16
+default = 256
 [params.in0_d3]
 type = "int"
-min = 1
-max = 16384
-default = 16
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 128
-default = 64
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 16
-[params.in1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 16
+default = 256
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 128
-default = 64
+default = 8
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 16
+default = 256
 [params.out0_d3]
 type = "int"
-min = 1
-max = 16384
-default = 16
+default = 256
+
 [derived]
-pack = "128 // out0_d1"
-width = "ceil(out0_d3 / pack) - 1"
-rows = "out0_d0 * out0_d2 * (width + 1)"
-tail = "ds((out0_d3 - width * pack) * out0_d1)"
-full = "ds(pack * out0_d1)"
-minus_one = "-1"
-fast_limit = "rows - 2"
-group_limit = "rows - width - 2"
-src_lo = "50462976"
-src_hi = "117835012"
-groups = "out0_d0 * out0_d2"
-pack_limit = "pack - 2"
-tail_limit = "out0_d3 - width * pack - 2"
+tiles = "ceil(in0_d2 / 128)"
+end = "in0_d0 * in0_d1 * s1_n * tiles"
+width = "halves(ds(128), ds((in0_d2 - 1) % 128 + 1))"
+scalar = "halves(ds(1), 56)"
+log2e = "65536 + 126 * 256 + 57"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3", 128]
+shape = ["in0_d0", "in0_d1", "s1_n", "tiles", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0 * in1_d2 * ceil(in1_d3 / (128 // in1_d1))", 128]
+[inputs.bias]
+shape = ["end + 1", 128]
 range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "out0_d1", "s1_n", "tiles", 128]
+[scratch.added]
+shape = [2, 128]
+[scratch.exps]
+shape = ["s1_n", 128]
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+bias = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-width = "CR9"
-tail = "CR10"
-minus_one = "CR11"
-pack_limit = "CR12"
-full = "CR13"
-tail_limit = "CR14"
-src_lo = "LR10"
-src_hi = "LR11"
-groups = "LR12"
+added = "CR5"
+exps = "CR6"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
+qf_bias = "CR10"
+width = "CR11"
+scalar = "CR12"
+log2e = "CR13"
+lut_exp2 = "CR14"
+lut_reciprocal = "CR15"
+end = "LR15"
+tiles = "LR10"
+s1_n = "LR9"
+
 [cases.default]
