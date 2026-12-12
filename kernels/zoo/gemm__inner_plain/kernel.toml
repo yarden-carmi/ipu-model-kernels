@@ -1,5 +1,5 @@
 [kernel]
-op = "gemm__binary_add_none__binary_add_row"
+op = "gemm__binary_add_none__row_norm_rmsnorm"
 formats = ["e2"]
 [params.s0_bias]
 type = "bool"
@@ -13,7 +13,7 @@ default = 560
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 1
 [params.s0_n]
 type = "int"
 min = 1
@@ -32,34 +32,30 @@ default = 0
 type = "int"
 min = 1
 max = 2147483647
-default = 32768
+default = 256
 [params.s1_op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.s2_broadcast]
-type = "str"
-choices = ["row"]
-default = "row"
-[params.s2_const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.s2_inner]
+[params.s2_channels]
 type = "int"
 min = 1
 max = 65536
 default = 256
-[params.s2_numel]
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-5
+[params.s2_kind]
+type = "str"
+choices = ["rmsnorm"]
+default = "rmsnorm"
+[params.s2_rows]
 type = "int"
 min = 1
-max = 2147483647
-default = 32768
-[params.s2_op]
-type = "str"
-choices = ["add"]
-default = "add"
+max = 65536
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -67,7 +63,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 128
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
@@ -79,7 +75,7 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-default = 128
+default = 1
 [params.in1_d2]
 type = "int"
 min = 1
@@ -91,7 +87,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 128
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
@@ -99,35 +95,41 @@ default = 256
 [derived]
 chunks = "ceil(in0_d2 / 128)"
 tiles = "ceil(out0_d2 / 128)"
-rows = "out0_d0 * out0_d1"
 full = "ds(128)"
 tail = "ds((out0_d2 - 1) % 128 + 1)"
+calcq = "qf(1, 3, 8)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks", 128]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * tiles", 128]
 [inputs.weight]
 shape = ["out0_d2 * chunks", 128]
-[inputs.bias]
-shape = ["tiles", 128]
+[inputs.norm_weight]
+shape = ["2 * tiles + 2", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [scratch.tmp]
 shape = [2, 128]
+[scratch.data]
+shape = ["out0_d0 * out0_d1 * tiles", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * tiles", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 weight = "CR4"
-bias = "CR5"
+norm_weight = "CR5"
 out0 = "CR6"
 qf_in0 = "CR7"
 qf_in1 = "CR8"
 qf_out0 = "CR9"
 full = "CR10"
-chunks = "CR11"
-out0_d2 = "LR15"
-tmp = "CR13"
-rows = "CR14"
-tail = "CR15"
-qf_bias = "CR12"
+calcq = "CR11"
+chunks = "CR12"
+out0_d2 = "CR13"
+tmp = "CR14"
+tiles = "LR13"
+s2_rows = "LR15"
+lut_rsqrt = "LR6"
+data = "CR15"
 [cases.default]
