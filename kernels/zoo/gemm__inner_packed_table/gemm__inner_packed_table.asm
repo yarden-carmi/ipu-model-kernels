@@ -1,10 +1,12 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
+{% set pack = [4, in0_d2, [1, 128 // in0_d3]|max]|min %}
+{% set extra_digit = 1 < in0_d3 <= 16 %}
 {# Wide rows use eight LUT samples. With one output tile, the next pixel's
    first bias row can be prefetched in the final output word. #}
 {% set fast = act_out0 == 'hardswish' and in0_d3 > 16 and in0_d3 <= 128 and n <= 128 %}
-{% set short = fast and in0_d2 % (128 // in0_d3) == 0 %}
+{% set short = fast and in0_d2 % pack == 0 %}
 {% set compact = short and 3 <= k <= 32 and in0_d0 == 1 %}
 {% set sample_count = 4 if short else 8 %}
 {% set tiles = (n + 127) // 128 %}
@@ -65,14 +67,15 @@ scatter_done:
     INC LR7 128 ; INC LR1 2 ; LD.MULT.CYCLIC LR1 {{ cr.w }} LR7 ;;
 column:
     SET LR9 CR0 ; SET LR8 LR14 ; SET LR12 LR14 ;;
-    INC LR12 {{(128 // in0_d3 - 1) * in0_d3}} ;;
-    {{number('LR13', in0_d2 // (128 // in0_d3) - 1)}}
+    INC LR12 {{(pack - 1) * in0_d3}} ;;
+    {{number('LR13', in0_d2 // pack - 1)}}
 {% endif %}
 {% else %}
 {% if act_out0 == 'hardswish' %}
 {% if 1 < in0_d3 <= 16 %}
     BNE {{oq}} {{cr.tail}}.H short_lut ;;
-    INC LR15 24 ; INC LR10 12 ;;
+    INC LR15 24 ; INC LR10 254 ;;
+    INC LR10 254 ;;
 short_lut:
 {% endif %}
     SET LR1 LR15 ;; INC LR1 3 ;; LD.MULT R0 LR1 {{ cr.neg }} ;;
@@ -112,6 +115,9 @@ tile:
     DEC LR7 {{ [255, k - 1 - 255*i]|min }} ;;
 {% endfor %}
 tap:
+{% if extra_digit %}
+    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+{% endif %}
     {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; ADD LR11 LR11 ' ~ cr.pitch ~ ' ; INC LR7 1' ~ (' ; BEQ LR7 CR0 final_tap' if k > 1 else '')) }}
 {% if k > 1 %}
     {{ mac(extra='; LD.MULT R0 LR11 ' ~ cr.in0) }}
@@ -202,6 +208,15 @@ sample:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.tmp }} LR1 ; BLT.S LR1 LR7 sample ;;
     INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
     SET LR1 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+{% if 1 < in0_d3 <= 16 %}
+    BEQ LR15 CR0 ordinary_sum ;;
+    LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+precise_sum:
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; BLT.S LR1 LR7 precise_sum ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD ; B average_done ;;
+ordinary_sum:
+{% endif %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
 sum_samples:
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ oq }} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ; BLT.S LR1 LR7 sum_samples ;;
@@ -223,6 +238,9 @@ sum_samples:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.SUB ; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
+{% if 1 < in0_d3 <= 16 %}
+average_done:
+{% endif %}
 {% elif act_out0 != 'silu' %}
     LD.MULT R0 LR0 {{ cr.neg }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
@@ -251,7 +269,7 @@ next_batch:
     INC LR9 1 ;;
     ADD LR9 LR9 {{ cr.batch_skip }} ; SET LR2 CR0 ;;
     SET LR8 CR0 ;;
-    {{number('LR1', in0_d0 * in0_d1 * ((in0_d2 + (128 // in0_d3) - 1) // (128 // in0_d3)) if in0_d3 <= 128 else 0)}}
+    {{number('LR1', in0_d0 * in0_d1 * ((in0_d2 + pack - 1) // pack) * ((in0_d3 + 127) // 128))}}
     BLT.S LR9 LR1 pixel ;;
 {% endif %}
     HALT ;;

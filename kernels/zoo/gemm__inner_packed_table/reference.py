@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -85,6 +85,8 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
+    if 1 < params['in0_d3'] <= 16:
+        rows = split(w, bits=5)
     if False:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
@@ -101,8 +103,9 @@ def fold(module, **params):
         rows = torch.nn.functional.pad(rows, (0, 0, 0, 3 * w.shape[0] - rows.shape[0]))
     guard = torch.tensor([-3.96875, -1 / 16, 1 / 512, 1 / 64, 2**-28, 1 / 512, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     precise_guard = guard[:6].clone()
-    precise_guard[2] = 1 / 128
-    precise_guard[3] = 1 / 16
+    precise_guard[2] = 1 / 4096
+    precise_guard[3] = 1 / 512
+    precise_guard[5] = 1 / 8192
     if 1 < params['in0_d3'] <= 16 and params['act_out0'] == 'hardswish':
         # Cover the same LUT bin with four sub-bin samples. The
         # positive half-step compensates for signed quantization bias.
