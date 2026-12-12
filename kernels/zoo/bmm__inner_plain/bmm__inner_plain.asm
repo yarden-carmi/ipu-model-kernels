@@ -1,38 +1,41 @@
-{# Stream RHS columns and reduce each dot into an output lane. #}
-{% macro columns(tag, width, first) %}
+{# Stream RHS columns, reducing each K chunk directly into output lanes. #}
+{% macro chunk(tag, first, width) %}
 {{ tag }}:
-    SET LR7 CR0 ; SET LR9 LR12 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
-    DEC LR7 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
-{% if n > 1 %}
-{{ tag }}_loop:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; INC LR7 1 ; ADD LR9 LR9 {{ cr.strides }}.H ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; BLT.S LR7 LR15 {{ tag }}_loop ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; SET LR8 LR3 ; SET LR7 CR0 ;;
+    LD.MULT R0 LR8 {{ cr.in1 }} ; DEC LR7 1 ; INC LR10 1 ; BEQ LR6 CR1 {{ tag }}_last ;;
+{{ tag }}_inner:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; ADD LR8 LR8 {{ cr.chunks }} ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR7 1 ; BLT.S LR7 LR12 {{ tag }}_inner ;;
+{{ tag }}_last:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; INC LR7 1 ; DEC LR9 1 ; BEQ LR9 CR1 store ;;
+{% if k > 128 %}
+    INC LR3 1 ; {% if k % 128 %}BEQ LR9 CR1 tail_chunk{% else %}B more_chunk{% endif %} ;;
+{% if k % 128 %}    B more_chunk ;;{% endif %}
 {% endif %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; INC LR7 1 ;;
-    INC LR5 1 ; INC LR12 1 ; DEC LR11 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ;;
-    SET LR15 {{ cr.n }} ;;
-    DEC LR15 3 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR13 CR0 ; SET LR4 {{ cr.groups }} ;;
+    DEC LR13 1 ;;
 group:
-    SET LR2 LR1 ; SET LR3 LR14 ;;
-head:
-    SET LR4 {{ cr.m }} ;;
+    SET LR5 {{ cr.m }} ;;
 row:
-    SET LR12 LR2 ; SET LR11 LR13 ;;
-{% if k <= 128 %}
-    {{ columns('first_tail', 'H', true) }}
-{% else %}
-    {{ columns('first_full', 'L', true) }}
-more:
-    BEQ LR11 CR1 tail ;;
-    {{ columns('more_full', 'L', false) }}
-    B more ;;
-    {{ columns('tail', 'H', false) }}
+    SET LR6 {{ cr.n }} ; SET LR3 LR1 ;;
+tile:
+    SET LR10 LR2 ; SET LR9 {{ cr.chunks }} ; SET LR12 LR6 ;;
+    BLE.S LR6 {{ cr.limit }} tile_width ;;
+    SET LR12 {{ cr.limit }} ;;
+tile_width:
+    DEC LR12 3 ;;
+    {{ chunk('first_chunk', true, 'H' if k <= 128 else 'L') }}
+{% if k > 128 %}
+    {{ chunk('more_chunk', false, 'L') }}
+{% if k % 128 %}
+    {{ chunk('tail_chunk', false, 'H') }}
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.out_width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; DEC LR4 1 ;;
-    INC LR6 1 ; BNE LR4 CR0 row ;;
-    ADD LR2 LR2 {{ cr.head_stride }} ; DEC LR3 1 ; BNE LR3 CR1 head ;;
-    ADD LR1 LR1 {{ cr.group_stride }} ;;
-    BNE LR1 {{ cr.rhs_end }} group ;;
+{% endif %}
+store:
+    BGT.S LR6 {{ cr.limit }} full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; ADD LR2 LR2 {{ cr.chunks }} ; DEC LR5 1 ; BNE LR5 CR1 row ;;
+    ADD LR1 LR1 {{ cr.batchrows }} ; DEC LR4 1 ; BNE LR4 CR1 group ;;
     HALT ;;
+full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; DEC LR6 128 ; ADD LR3 LR8 {{ cr.chunks }} ; B tile ;;
