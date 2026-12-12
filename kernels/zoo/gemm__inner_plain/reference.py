@@ -49,20 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 2304], [2304, 1], 0), [1, 1, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 768)], 2)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 1500, 64], [768000, 96000, 64, 1], 0)], -2)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 1536)], 2)
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 2304]), "out1": _out(op1, [1, 12, 512, 64]), "out2": _out(op2, [1, 12, 512, 64])}
+    return {"out0": _out(op1, [1, 8, 1500, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack a bias row followed by one weight row per feature for each output tile."""
+    """Pack each channel's bias row followed by its K-lane weights."""
     k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
@@ -75,7 +71,8 @@ def fold(module, **params):
             w = w.reshape(k, n).T
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
+    weights = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    bias_rows = b[:, None, None].expand(-1, 1, 128)
+    weights = torch.cat((bias_rows, weights), dim=1)
+    # Allow the resident loop's final prefetch to skip the bias position.
+    return {"w": torch.nn.functional.pad(weights.reshape(-1, 128), (0, 0, 0, 2)).float().contiguous()}
