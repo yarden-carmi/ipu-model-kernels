@@ -79,6 +79,7 @@ shape = [1, 128]
 
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+last_row = "rows - 2"
 chunks = "ceil(in0_d3 / 128)"
 ic = "ceil(in0_d3 / 128)"
 oc = "ceil(in0_d2 / 128)"
@@ -122,7 +123,7 @@ scalar = "CR15"
 scale_hi = "CR7"
 scale_nx = "CR9"
 stream_end = "CR8"
-plane = "LR15"
+last_row = "LR15"
 rows = "CR13"
 
 [cases.default]

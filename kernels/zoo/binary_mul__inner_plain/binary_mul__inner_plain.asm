@@ -28,6 +28,19 @@
     LD.MULT R0 LR14 {{ cr.scalar }} ;;
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ;;
+    {% if in0_d3 % 128 == 0 or in0_d3 <= 128 %}
+    DEC LR1 1 ; DEC LR2 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
+    {% if in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128) > 1 %}
+stream:
+    MULT.RC.VE LR0 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.{% if in0_d3 <= 128 %}L{% else %}H{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; INC LR1 1 ; BLT.S LR2 LR15 stream ;;
+    {% endif %}
+    MULT.RC.VE LR0 LR14 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.{% if in0_d3 <= 128 %}L{% else %}H{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    HALT ;;
+    {% else %}
 loop:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     {% if in0_d3 % 128 and in0_d3 > 128 %}
@@ -48,4 +61,5 @@ tail:
     INC LR1 1 ;;
     BLT.S LR1 {{ cr.rows }} loop ;;
     HALT ;;
+    {% endif %}
     {% endif %}
