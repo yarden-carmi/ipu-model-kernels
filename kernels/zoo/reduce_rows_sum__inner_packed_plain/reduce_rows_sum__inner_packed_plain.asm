@@ -3,7 +3,7 @@
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR12 CR0 ;;
     SET LR14 CR0 ; BNE {{ cr.n }} LR9 row ;;
     BNE LR10 LR9 row ;;
-    BEQ {{ cr.pair_misalignment }} CR0 pair4_start ;;
+    BEQ {{ cr.pair_misalignment }} CR0 pair8_start ;;
 {% macro pair_loop(label, step) %}
 {{ label }}_start:
     BEQ LR2 {{ cr.final_block_start }} {{ label }}_tail_limit ;;
@@ -43,7 +43,7 @@
     SET LR3 {{ cr.tail_last_lane }} ; BEQ CR0 CR0 {{ label }}_row ;;
 {% endmacro %}
 {{ pair_loop('pair', 1) }}
-{{ pair_loop('pair4', 4) }}
+{{ pair_loop('pair8', 8) }}
 row:
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; SET LR3 CR1 ; INC LR7 1 ; BEQ LR7 {{ cr.group }} first_group ;;
     BEQ LR1 {{ cr.last_lane }} first_wrap ;;
