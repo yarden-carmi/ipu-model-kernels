@@ -1,12 +1,12 @@
 [kernel]
-op = "guarded_row_lse_v27"
+op = "column_lse_stable"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -29,13 +29,13 @@ default = 513
 
 [derived]
 stride = "ceil(in0_d1 / 128)"
-chunks = "width"
-full_tiles = "(rows - 1) // 128"
-batch_skip = "width * stride - full_tiles"
+chunks = "ceil(reduction / 128)"
+full_tiles = "columns"
+batch_skip = "in0_d2"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
+lanes = "halves(ds(128), ds(reduction - 128 * (chunks - 1)))"
 log2e = "constant(57, 127, 1, 0)"
-six = "constant(32, 129, 1, 1)"
+one = "ds(1)"
 w0 = "constant(21, 122, 1, 0)"
 w1 = "constant(124, 121, 1, 0)"
 w2 = "constant(88, 121, 1, 0)"
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["width + 68", 128]
+shape = ["chunks + columns + 68", 128]
 
 [abi]
 in0 = "CR2"
@@ -60,7 +60,7 @@ lut_exp2 = "CR7"
 work_qf = "CR8"
 lanes = "CR9"
 log2e = "CR10"
-six = "CR11"
+one = "CR11"
 w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
