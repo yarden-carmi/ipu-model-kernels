@@ -76,10 +76,23 @@ last_tile:
     INC LR10 1 ; B {{id}}_head ;;
 {{id}}_done:
 {% endmacro %}
-{% if in1_d3 == 64 and in1_d2 % 2 == 1 %}
-    {{append('key', in1_d2, in1_d1, n // 3, cr.in1, cr.out1, cr.qf_in1, cr.qf_out1, act_out1 | default('identity'))}}
-{% endif %}
-{% if in2_d3 == 64 and in2_d2 % 2 == 1 %}
-    {{append('value', in2_d2, in2_d1, 2 * (n // 3), cr.in2, cr.out2, cr.qf_in2, cr.qf_out2, act_out2 | default('identity'))}}
+{% if in1_d3 == 64 and in1_d1 == 2 and out1_d1 == 4 %}
+    {{number('LR6', in1_d2)}}
+    {{number('LR10', (n - 128) // 128)}}
+    SET LR2 CR0 ; SET LR1 CR0 ; SET LR13 CR0 ;;
+    INC LR13 2 ; DEC LR1 1 ;
+    LD.MULT.CYCLIC LR2 {{cr.in1}} LR0 ;;
+key_loop:
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_in1}}.L ; ACC.STRIDE 64 off on LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_in1}}.L ; ACC.STRIDE 64 off on LR13 ; LD.MULT.CYCLIC LR2 {{cr.in1}} LR0 ; INC LR2 1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out1 | default('identity')}} {{full}} {{cr.qf_out1}}.L {{cr.out1}} LR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_in1}}.L ; ACC.STRIDE 64 off on LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_in1}}.L ; ACC.STRIDE 64 off on LR13 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out1 | default('identity')}} {{full}} {{cr.qf_out1}}.L {{cr.out1}} LR1 ; DEC LR6 1 ; BEQ LR6 CR1 key_last ;;
+    LD.MULT.CYCLIC LR2 {{cr.in1}} LR0 ; INC LR2 1 ; B key_loop ;;
+key_last:
+    LD.MULT.CYCLIC LR10 {{cr.out0}} LR0 ; SET LR11 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 off on LR0 ; INC LR11 64 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 off on LR13 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out1 | default('identity')}} {{full}} {{cr.qf_out1}}.L {{cr.out1}} LR1 ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 off on LR0 ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 off on LR13 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out1 | default('identity')}} {{full}} {{cr.qf_out1}}.L {{cr.out1}} LR1 ;;
 {% endif %}
     HALT ;;

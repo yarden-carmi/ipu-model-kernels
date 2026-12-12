@@ -1,6 +1,6 @@
 chain = ["gemm"]
-chain_in = ["in0", "in1", "in2"]
-chain_out = ["out0", "out1", "out2"]
+chain_in = ["in0", "in1"]
+chain_out = ["out0", "out1"]
 
 [layout.in0]
 lanes = 2
@@ -15,16 +15,7 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in1]
 kind = "other"
-[layout.in2]
-lanes = 3
-rows = [0, 1, 2]
-[view.in2]
-kind = "other"
 [layout.out1]
 lanes = 3
-rows = [0, 1, 2]
-pack = 2
-[layout.out2]
-lanes = 3
-rows = [0, 1, 2]
-pack = 2
+rows = [0, 2, 1]
+pack = 4

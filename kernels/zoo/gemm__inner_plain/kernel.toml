@@ -71,26 +71,6 @@ type = "int"
 min = 1
 max = 16384
 default = 64
-[params.in2_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in2_d1]
-type = "int"
-min = 1
-max = 256
-default = 12
-[params.in2_d2]
-type = "int"
-min = 1
-max = 16384
-default = 511
-[params.in2_d3]
-type = "int"
-min = 1
-max = 64
-default = 64
 [params.out1_d0]
 type = "int"
 min = 1
@@ -111,26 +91,6 @@ type = "int"
 min = 1
 max = 16384
 default = 64
-[params.out2_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out2_d1]
-type = "int"
-min = 1
-max = 256
-default = 12
-[params.out2_d2]
-type = "int"
-min = 2
-max = 16384
-default = 512
-[params.out2_d3]
-type = "int"
-min = 1
-max = 64
-default = 64
 
 [derived]
 tiles = "ceil(n / 128)"
@@ -146,14 +106,10 @@ range = [-2, 2]
 shape = ["tiles * (k + 1)", 128]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
-[inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [outputs.out1]
-shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 2) * ceil(out1_d3 / 64)", 128]
-[outputs.out2]
-shape = ["out2_d0 * out2_d1 * ceil(out2_d2 / 2)", 128]
+shape = ["out1_d0 * out1_d2 * ceil(out1_d1 / 2) * ceil(out1_d3 / 64)", 128]
 
 [abi]
 in0 = "CR2"
@@ -164,13 +120,9 @@ qf_out0 = "CR6"
 tiles = "LR15"
 store_ds = "CR8"
 in1 = "CR7"
-in2 = "CR10"
 out1 = "CR11"
-out2 = "CR12"
 qf_in1 = "CR13"
-qf_in2 = "CR14"
 qf_out1 = "CR15"
-qf_out2 = "CR9"
 
 [cases.default]
 m = 2
