@@ -1,66 +1,109 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e6", "e2"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 49152
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
 
 [derived]
-rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
-loop_end = "max(0, rows - 2)"
+input_stride = "ceil(in0_d3 / 128)"
+plane_stride = "in0_d2 * input_stride"
+width_bound = "in0_d3 - 1"
+plane_bound = "in0_d0 * in0_d1 - 1"
+height_bound = "in0_d2 - 1"
+chunk_count = "in0_d2 // 128"
+out_tail = "ds((in0_d2 - 1) % 128 + 1)"
+planes = "in0_d0 * in0_d1"
+width = "in0_d3"
+blocks = "in0_d2 * in0_d3 // 128"
+indices0 = "50462976"
+indices1 = "117835012"
 full_ds = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
-bands = "in0_d0 * in0_d2"
-full_rows = "in0_d1 // 128"
+dst_pair = "65536"
+src_pair = "0"
+tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+row_count_minus_one = "ceil(in0_d2 * in0_d3 / 128) - 1"
+row_ds = "ds(128)"
+last_row_ds = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+plane_count = "in0_d0 * in0_d1"
+plane_count_minus_one = "in0_d0 * in0_d1 - 1"
+total_rows_minus_one = "in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128) - 1"
+last_ds = "ds((in0_d3 - 1) % 128 + 1)"
+packed_tail_ds = "ds(max(1, in0_d2 % 9) * 14)"
+row_groups = "in0_d2 // (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))"
+channel_step = "ceil(in0_d2 / 128) * in0_d3"
+batch_step = "in0_d1 * channel_step"
+height_full_blocks = "in0_d2 // 128"
+height_tail = "in0_d2 % 128"
+width_count = "in0_d3"
+batch_count = "in0_d0"
+channel_count = "in0_d1 % 128"
+one_ds = "ds(1)"
+channel_ds = "ds(max(1, in0_d1 % 128))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", "in0_d3", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-loop_end = "CR6"
-full_ds = "CR13"
-tail = "CR15"
-bands = "CR7"
-full_rows = "CR8"
+channel_step = "CR6"
+full_ds = "CR7"
+one_ds = "CR8"
+channel_ds = "CR9"
+height_full_blocks = "CR10"
+width_count = "CR11"
+batch_count = "CR12"
+channel_count = "CR13"
+height_tail = "CR14"
+batch_step = "CR15"
 
 [cases.default]
