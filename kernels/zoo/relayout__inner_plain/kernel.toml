@@ -1,6 +1,6 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.numel]
 type = "int"
@@ -43,7 +43,7 @@ step = "ceil(in0_d2 / 128)"
 batch_step = "in0_d1 * ceil(in0_d2 / 128)"
 block_step = "(in0_d0 - 1) * in0_d1 * ceil(in0_d2 / 128) - ceil(in0_d2 / 128)"
 full_ds = "ds(128)"
-tail = "ds((in0_d0 * in0_d1 - 1) % 128 + 1)"
+tail = "ds((in0_d0 * ((in0_d1 - 1) % 64 + 1) - 1) % 128 + 1)"
 one = "ds(1)"
 batch_end = "in0_d2 // 128 - 1"
 blocks_end = "in0_d1 - 1"
@@ -54,7 +54,7 @@ out_batch = "in0_d2 * ceil(in0_d1 / 128)"
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 256)", "256 * out0_d0"]
+shape = ["out0_d2", "ceil(out0_d1 / 64)", "ceil(64 * out0_d0 / 128) * 128"]
 
 [abi]
 in0 = "CR2"

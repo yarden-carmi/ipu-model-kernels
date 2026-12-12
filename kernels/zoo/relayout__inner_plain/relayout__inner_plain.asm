@@ -7,23 +7,29 @@
 {% endif %}
 pixel_{{tag}}:
     SET LR6 LR11 ;;
-{% for row in range((in0_d0 * in0_d1 + 127) // 128) %}
-{% set n = [128, in0_d0 * in0_d1 - 128 * row] | min %}
+{% for group in range((in0_d1 + 63) // 64) %}
+{% set group_n = [64, in0_d1 - 64 * group] | min %}
+{% for row in range((in0_d0 * group_n + 127) // 128) %}
+{% set n = [128, in0_d0 * group_n - 128 * row] | min %}
+{% set unroll = 4 if (n // in0_d0) % 4 == 0 else 1 %}
     SET LR7 LR6 ; SET LR8 CR0 ; SET LR14 CR0 ;;
     DEC LR8 1 ;;
     SET LR15 CR0 ;;
-{% if n // in0_d0 > 1 %}
-    INC LR15 {{n // in0_d0 - 1}} ;;
+{% if n // in0_d0 // unroll > 1 %}
+    INC LR15 {{n // in0_d0 // unroll - 1}} ;;
 {% endif %}
     LD.MULT R0 LR7 {{cr.in0}} ;;
-gather_{{tag}}_{{row}}:
+gather_{{tag}}_{{group}}_{{row}}:
+{% for u in range(unroll) %}
 {% for b in range(in0_d0) %}
-    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L ; INC LR8 1 {% if loop.last %}; SUB LR7 LR7 {{cr.block_step}} ; INC LR14 1{% else %}; ADD LR7 LR7 {{cr.batch_step}}{% endif %} ; LD.MULT R0 LR7 {{cr.in0}} {% if loop.last and n // in0_d0 > 1 %}; BLT.S LR14 LR15 gather_{{tag}}_{{row}}{% endif %} ;;
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L ; INC LR8 1 {% if loop.last %}; SUB LR7 LR7 {{cr.block_step}} {% if u == unroll - 1 %}; INC LR14 1{% endif %}{% else %}; ADD LR7 LR7 {{cr.batch_step}}{% endif %} ; LD.MULT R0 LR7 {{cr.in0}} {% if loop.last and u == unroll - 1 and n // in0_d0 // unroll > 1 %}; BLT.S LR14 LR15 gather_{{tag}}_{{group}}_{{row}}{% endif %} ;;
+{% endfor %}
 {% endfor %}
     SET LR6 LR7 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full_ds if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% endfor %}
-{% for r in range(2 * in0_d0 - ((in0_d0 * in0_d1 + 127) // 128)) %}
+{% for r in range((64 * in0_d0 + 127) // 128 - ((in0_d0 * group_n + 127) // 128)) %}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.out_step}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endfor %}
 {% endfor %}
     INC LR3 1 ; INC LR4 1 {% if count > 1 %}; BLT.S LR4 LR5 pixel_{{tag}}{% endif %} ;;
 {% endmacro %}
