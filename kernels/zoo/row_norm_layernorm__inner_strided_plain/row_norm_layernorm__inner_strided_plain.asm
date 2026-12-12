@@ -482,7 +482,7 @@ sum_done:
  {% endif %}
  {% endif %}
  variance_start:
- {% if channels != 384 %}SET LR5 LR2 ; SET LR9 LR15{% if channels > 128 and channels <= 240 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; {{ scalar(first=true,imm='CR0') }}{% endif %} ;;{% endif %}
+ {% if channels != 384 %}{% if not fast %}SET LR5 LR2 ; {% endif %}SET LR9 LR15{% if fast %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; {{ scalar(first=true,imm='CR0') }}{% endif %} ;;{% endif %}
  {% if channels == 384 %}{% for chunk in range(3) %}
  {# The residual is retained for output; only the leading piece is squared. #}
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ full }}{% if not loop.last %} ; INC LR9 2 ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% else %} ; SET LR11 CR0{% endif %} ;;
@@ -527,9 +527,10 @@ sum_done:
  {{ average(fast) }}
  {% if not fast %}LD.MULT R0 LR0 {{ cr.epsilon }} ;;{% endif %}
   {{ scalar() }} ; SET LR1 LR14 ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR1{% if channels == 384 %} ; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %} ;;
-    {% if compact %}
-    SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
-   {% else %}
+     {% if compact or fast %}
+     {# These paths use the LUT seed directly for the affine multiply. #}
+     SET LR5 LR2 ; SET LR9 LR15 ; SET LR11 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+    {% else %}
  {# Store variance and its residual while keeping the rsqrt seed resident. #}
  ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
  LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR1 CR1 ;;
