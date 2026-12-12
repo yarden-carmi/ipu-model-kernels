@@ -1,0 +1,155 @@
+[kernel]
+op = "unary_builtin"
+formats = ["e1"]
+[params.act_out0]
+type = "str"
+choices = ["relu", "relu6"]
+default = "relu"
+[params.numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 30400
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 19
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 25
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65536
+default = 19
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 25
+[derived]
+pack = "max(1, 128 // in0_d1)"
+in_rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)"
+out_rows = "out0_d1 * out0_d2 * ceil(out0_d3 / 64) * ceil(out0_d0 * 64 / 128)"
+plane_size = "in0_d2 * ceil(in0_d3 / 128)"
+input_channel_step = "in0_d0 * plane_size"
+output_batch_step = "in0_d1 * plane_size"
+plane_limit = "plane_size - 1"
+total_last = "in_rows - 1"
+height_full = "in0_d2 // 128"
+height_full_last = "in0_d1 // 128 - 1"
+height_tail = "ds((in0_d1 - 1) % 128 + 1)"
+column_last = "in0_d0 * in0_d2 * in0_d3 - 1"
+batch_limit = "in0_d0 - 1"
+channel_limit = "in0_d1 - 1"
+width_blocks = "ceil(in0_d3 / 128) - 1"
+width_tail = "ds((in0_d3 - 1) % 128 + 1)"
+planes = "out0_d0 * out0_d2"
+pairs = "out0_d3 // 2"
+src0 = "50462976"
+src1 = "117835012"
+dst0 = "50462976"
+dst1 = "117835012"
+dst64a = "1128415552"
+dst64b = "1195787588"
+packed_full = "ds(min(128, out0_d1 * 2))"
+full = "ds(128)"
+one = "ds(1)"
+zero = "ds(0)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+group_end = "ceil(in0_d1 / 128) - 2"
+plane_end = "in0_d1 - 1"
+chunk_end = "in0_d3 // 128 - 1"
+channel_end = "in0_d1"
+pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+slot_end = "pack - 1"
+remainder_end = "(in0_d3 % 128) // pack - 1"
+row_end = "in_rows - 1"
+pixel_rows_end = "in0_d0 * in0_d2 * in0_d3 - 1"
+groups_end = "ceil(in0_d1 / 4)"
+rows_end = "in0_d0 * in0_d2 - 1"
+all_groups_end = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) - 1"
+blocks_end = "ceil(out0_d3 / 128) - 2"
+out_full = "ds(128)"
+out_tail = "ds((4 * out0_d3 - 1) % 128 + 1)"
+odd_tail = "ds((max(1, out0_d2 % 4) * out0_d3 - 1) % 128 + 1)"
+groups_per_channel = "ceil(out0_d2 / 4) - 1"
+odd_full_blocks = "out0_d3 // 128"
+odd_zero_blocks = "ceil(2 * out0_d3 / 128) - ceil(out0_d3 / 128)"
+stride = "ceil(in0_d3 / 128)"
+plane_stride = "in0_d2 * ceil(in0_d3 / 128)"
+batch_step = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+height_blocks_end = "max(0, out0_d2 // 128 - 1)"
+tail_end = "(out0_d2 - 1) % 128 - 2"
+full_end = "125"
+batch_stride = "in0_d2 * ceil(in0_d3 / pack) * ceil(in0_d1 * pack / 128)"
+channels = "in0_d1"
+channels_end = "in0_d1 - 1"
+width = "in0_d3"
+height = "in0_d2"
+channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
+batch_count = "in0_d0"
+batch_end = "in0_d0 - 1"
+pixel_stride = "ceil(in0_d1 * pack / 128)"
+rep128 = "128 * 16843009"
+lane_count = "128"
+last_lane = "127"
+plane_rows = "ceil(out0_d2 * out0_d3 / 128)"
+plane_pixels = "out0_d2 * out0_d3"
+pack_count = "pack"
+plane_last = "out0_d2 * out0_d3 - 1"
+width_last = "in0_d3 - 1"
+slot_last = "pack - 1"
+width_end = "in0_d3"
+gather_tail_end = "(in0_d3 - 1) % 128 + 1"
+gather_full_end = "128"
+gather_tail_loop = "(in0_d3 - 1) % 128"
+gather_full_loop = "127"
+pack_last = "pack - 1"
+groups_full_last = "max(0, (in0_d3 - 1) // 64 - 1)"
+planes_last = "in0_d1 * in0_d2 - 1"
+group_mask = "ds((in0_d0 * 64 - 1) % 128 + 1)"
+last_mask = "ds((in0_d0 * ((in0_d3 - 1) % 64 + 1) - 1) % 128 + 1)"
+[inputs.in0]
+shape = ["in_rows", 128]
+range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["out_rows", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+total_last = "CR7"
+height_full_last = "CR8"
+height_tail = "CR9"
+zero = "CR10"
+groups_full_last = "CR11"
+planes_last = "CR12"
+group_mask = "CR13"
+last_mask = "CR14"
+[cases.default]
