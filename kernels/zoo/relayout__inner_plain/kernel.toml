@@ -49,41 +49,39 @@ max = 65535
 default = 56
 
 [derived]
-stride = "in0_d2 * ceil(in0_d3 / 128)"
-nstride = "in0_d1 * stride"
-wchunks = "ceil(in0_d3 / 128)"
-climit = "in0_d2 - 1"
-nlimit = "in0_d0 - 1"
-wlimit = "max(0, in0_d3 // 2 - 1)"
-hlimit = "max(0, in0_d3 // 2 - 1)"
+planes = "in0_d0 * in0_d1 - 1"
+groups = "max(0, in0_d2 // 4 - 1)"
+width = "in0_d3 - 1"
 full_ds = "ds(128)"
 one = "ds(1)"
 zero = "ds(0)"
-tail = "halves(ds((2 * in0_d1 - 1) % 128 + 1), ds((in0_d1 - 1) % 128 + 1))"
-full_limit = "127"
+tail = "ds((in0_d2 % 4 * in0_d3 - 1) % 128 + 1)"
+group_tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
+limit = "127"
+store_limit = "126"
+pad_limit = "max(0, ceil(4 * in0_d3 / 128) - ceil((in0_d2 % 4) * in0_d3 / 128) - 1)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-stride = "CR6"
-nstride = "CR7"
-wchunks = "CR8"
-climit = "CR9"
-nlimit = "CR10"
-wlimit = "CR11"
-hlimit = "CR12"
+planes = "CR6"
+groups = "CR7"
+width = "CR8"
 full_ds = "CR13"
 one = "CR14"
 tail = "CR15"
-full_limit = "LR7"
+group_tail = "CR9"
+limit = "LR7"
+store_limit = "CR10"
+pad_limit = "CR11"
 zero = "LR9"
 
 [cases.default]
