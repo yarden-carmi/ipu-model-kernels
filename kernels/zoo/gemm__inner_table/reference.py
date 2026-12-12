@@ -49,49 +49,83 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 1214, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["s0_n"], params["s0_k"]
-    weight = module.op0_weight.double().reshape(n, k)
-    bias = module.op0_bias.double() if params["s0_bias"] else weight.new_zeros(n)
+    n, k = int(params['n']), int(params['k'])
+    if hasattr(module, 'op1_weight'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double() if params['bias'] else None
+    if bias is None:
+        bias = weight.new_zeros(n)
+    # Layout: channel tile, bias or reduction tap, coarse or residual, lane.
+    coeff = torch.cat((bias.reshape(n, 1), weight), dim=1)
+    coeff = torch.nn.functional.pad(coeff, (0, 0, 0, (-n) % 128))
+    coeff = coeff.reshape(-1, 128, k + 1).transpose(1, 2)
+    _, exponent = torch.frexp(coeff.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(exponent), exponent - 6)
+    coarse = torch.round(coeff / step) * step
+    rows = torch.stack((coarse, coeff - coarse), dim=2).reshape(-1, 128)
+    return {
+        'coeff': torch.nn.functional.pad(rows, (0, 0, 0, 1)),
+        'guard': weight.new_full((1, 128), -3.96875),
+    }
 
-    def split(values, exponent_bits, count):
-        parts = []
-        mantissa = 7 - exponent_bits
-        for _ in range(count - 1):
-            _, exp = torch.frexp(values.abs())
-            row_exp = exp.amax(-1, keepdim=True)
-            grid_exp = torch.maximum(exp, row_exp - (2**exponent_bits - 2))
-            step = torch.exp2((grid_exp - 1 - mantissa).double())
-            bound = (2 - 2.0**-mantissa) * torch.exp2((row_exp - 1).double())
-            hi = (values / step).round().mul(step).clamp(-bound, bound)
-            parts.append(hi)
-            values = values - hi
-        return torch.stack([*parts, values], dim=-2)
+    chunks = (k + 127) // 128
+    rows = torch.zeros((n, 5 * chunks + 5, 128), dtype=torch.float64)
+    for channel in range(n):
+        for chunk in range(chunks):
+            values = weight[channel, chunk * 128:(chunk + 1) * 128]
+            for part in range(5):
+                _, exponent = torch.frexp(values.abs().max())
+                step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                coarse = torch.round(values / step) * step
+                rows[channel, 5 * chunk + part, :len(values)] = coarse
+                values = values - coarse
+        if bias is not None:
+            value = bias[channel]
+            for part in range(5):
+                _, exponent = torch.frexp(value.abs())
+                step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                coarse = torch.round(value / step) * step
+                rows[channel, 5 * chunks + part, 0] = coarse
+                value = value - coarse
+    guard = torch.tensor([-3.96875 if params['act_out0'] == 'hardswish' else 3.0, -1/64, 1/16384, 1/512, 2**-28, 1/32768, -2**-16, 2**-16, 0.5, -15.75, -31/512, 1/256, 1/32, -2**-126, 2**-12])[:, None].expand(-1, 128)
+    return {'coeff': rows.reshape(-1, 128), 'guard': guard}
 
-    def padded(t):
-        return torch.nn.functional.pad(t, (0, (-n) % 128)).reshape(-1, 128)
-
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    w = w.reshape(-1, 128, k).transpose(1, 2)
-    b = split(padded(bias), 3, 2)
-    guard = torch.full_like(b[:, :1], -3.875)
-    coeff = torch.cat((b, w, guard), 1)
-    affine = torch.cat((split(padded(module.op2_weight.double()), 2, 3),
-                        split(padded(module.op2_bias.double()), 2, 3)), 1)
-    inv = torch.full((1, 128), 1 / params["s1_channels"], dtype=torch.float64)
-    scalars = torch.cat((split(inv, 2, 3).reshape(3, 128),
-                         torch.tensor([params["s1_eps"], 1.5, -31/2048, 1/1024, 1/32, -3.875], dtype=torch.float64)
-                         [:, None].expand(-1, 128)))
-    return {"coeff": coeff.reshape(-1, 128), "affine": affine.reshape(-1, 128),
-            "scalars": scalars}
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    pad = (-2 * n) % 128
+    zero = torch.zeros_like(weight)
+    w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
+    w = torch.nn.functional.pad(w, (0, 0, 0, pad))
+    w = w.reshape(2, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias.repeat(2), (0, pad)).reshape(-1, 128)
+    def split(x):
+        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x), e - 6)
+        h = (x / step).round() * step
+        rem = x - h
+        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - 6)
+        h2 = (rem / step2).round() * step2
+        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
+    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
+    guard = torch.tensor([-3.96875, 3., -7 / 512, 1 / 256, 1 / 8])
+    return {"w": rows, "b": split(b), "guard": guard[:, None].expand(-1, 128)}

@@ -1,62 +1,58 @@
 [kernel]
-op = "gemm_table__row_norm_layernorm"
-formats = ["e3"]
+op = "gemm_table"
+formats = ["e1", "e2"]
 
 [params]
-act_s0 = {type = "str", choices = ["gelu"], default = "gelu"}
-s0_bias = {type = "bool", default = true}
-s0_k = {type = "int", min = 1, max = 4096, default = 768}
-s0_m = {type = "int", min = 1, max = 65535, default = 256}
-s0_n = {type = "int", min = 1, max = 4096, default = 768}
-s1_channels = {type = "int", min = 1, max = 4096, default = 768}
-s1_rows = {type = "int", min = 1, max = 65535, default = 256}
-s1_eps = {type = "float", min = 1e-30, max = 1.0, default = 1e-12}
-s1_kind = {type = "str", choices = ["layernorm"], default = "layernorm"}
+act_out0 = {type = "str", choices = ["gelu", "gelu_tanh", "hardsigmoid", "hardswish", "silu"], default = "gelu"}
+bias = {type = "bool", default = true}
+k = {type = "int", min = 1, max = 4096, default = 32}
+m = {type = "int", min = 1, max = 65535, default = 7}
+n = {type = "int", min = 1, max = 4096, default = 120}
 in0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65535, default = 256}
-in0_d2 = {type = "int", min = 1, max = 4096, default = 768}
+in0_d1 = {type = "int", min = 1, max = 65535, default = 7}
+in0_d2 = {type = "int", min = 1, max = 65535, default = 32}
 out0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65535, default = 256}
-out0_d2 = {type = "int", min = 1, max = 4096, default = 768}
+out0_d1 = {type = "int", min = 1, max = 65535, default = 7}
+out0_d2 = {type = "int", min = 1, max = 65535, default = 120}
 
 [derived]
-tiles = "ceil(s1_channels / 128)"
+pitch = "ceil(2 * in0_d1 / 128)"
+batch_pitch = "ceil(in0_d2 / 2) * pitch"
+odd_row = "in0_d1 // 128"
+odd_lane = "in0_d1 % 128"
+pair_last = "max(0, k // 2 - 1)"
+tiles = "ceil(n / 128)"
 rows = "in0_d0 * in0_d1"
-widths = "halves(ds(128), ds((s1_channels - 1) % 128 + 1))"
-norm = "halves(qf_affine, ds(1))"
-half = "constant(0, 126, 2, 1)"
+out_ds = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
 
 [inputs.in0]
-shape = ["rows * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.coeff]
-shape = ["tiles * (s0_k + 3)", 128]
-[inputs.affine]
-shape = ["tiles * 6", 128]
-[inputs.scalars]
-shape = [9, 128]
+shape = ["tiles * (2 * k + 2) + 1", 128]
+[inputs.guard]
+shape = [1, 128]
 [inputs.lut]
 shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["48 + 4 * tiles", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-coeff = "CR4"
-affine = "CR5"
-scalars = "CR6"
-tmp = "CR7"
-lut = "CR8"
-lut_rsqrt = "CR9"
-qf_in0 = "CR10"
-qf_out0 = "CR11"
-widths = "CR12"
-norm = "CR13"
-half = "CR14"
-rows = "CR15"
+coeff = "CR3"
+out0 = "CR4"
+lut = "CR5"
+guard = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+pitch = "CR9"
+batch_pitch = "CR10"
+odd_row = "CR11"
+odd_lane = "CR12"
+pair_last = "CR13"
+tiles = "CR14"
+out_ds = "CR15"
+rows = "LR1"
+in0_d0 = "LR13"
 
 [cases.default]
