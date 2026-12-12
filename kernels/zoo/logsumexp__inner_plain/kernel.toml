@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stream_lse_guard"
+op = "column_lse_tile"
 formats = ["e1"]
 [params.columns]
 type = "int"
