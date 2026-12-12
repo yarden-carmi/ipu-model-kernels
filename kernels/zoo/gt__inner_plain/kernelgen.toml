@@ -1,6 +1,6 @@
-chain = ["ordered_gt_zero_predicate"]
-chain_in = ["in0"]
-chain_out = ["out0"]
+chain = ["ordered_gt_zero_predicate", "disjoint_word_sum"]
+chain_in = ["in0", "in1"]
+chain_out = ["out0", "out1"]
 
 [layout.in0]
 lanes = 2
@@ -8,5 +8,14 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
+lanes = 2
+rows = [0, 1]
+[layout.in1]
+lanes = 3
+rows = [0, 1, 2]
+pack = 28
+[view.in1]
+kind = "merge"
+[layout.out1]
 lanes = 2
 rows = [0, 1]

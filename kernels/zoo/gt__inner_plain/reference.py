@@ -135,8 +135,13 @@ def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
     op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 224, 224], [50176, 224, 1], 0)], [_v(ins[0], [1, 224, 224], [50176, 224, 1], 0), 0])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 224, 224])}
+    r0 = aten.where.self((_v(op0, [1, 224, 224], [50176, 224, 1], 0)).bool(), module.op1_const0, _v(ins[1], [1, 224, 224], [50176, 224, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 224, 224]), "out1": _out(op1, [1, 224, 224])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    return {}
+    a = module.op1_const0
+    a = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128))
+    return {"a": torch.cat((a.new_ones((1, 128)), a.reshape(-1, 128)), dim=0)}

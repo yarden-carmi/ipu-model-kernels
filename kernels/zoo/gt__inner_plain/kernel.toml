@@ -26,7 +26,39 @@ default = 224
 type = "int"
 min = 1
 default = 224
-[params.numel]
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 65
+[params.in1_d2]
+type = "int"
+min = 1
+default = 28
+[params.in1_d3]
+type = "int"
+min = 1
+default = 28
+[params.out1_d0]
+type = "int"
+min = 1
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+default = 224
+[params.out1_d2]
+type = "int"
+min = 1
+default = 224
+[params.s0_numel]
+type = "int"
+min = 1
+default = 50176
+[params.s1_numel]
 type = "int"
 min = 1
 default = 50176
@@ -36,19 +68,32 @@ rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 groups = "out0_d0 * out0_d1"
 chunks = "ceil(out0_d2 / 128)"
 last = "chunks - 1"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-full = "ds(128)"
+tail_count = "(out0_d2 - 1) % 128 + 1"
+tail = "ds(tail_count)"
+mask = "halves(ds(128), ds(1))"
 gain = "constant(0, 254, 1, 1)"
-sixth = "constant(22, 124, 1, 1)"
-six = "constant(32, 129, 1, 1)"
+packed = "28 * in1_d3"
+packed_rows = "ceil(packed / 128)"
+in1_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 28) * packed_rows"
+spatial = "in1_d2 * in1_d3"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-1, 1]
+[inputs.in1]
+shape = ["in1_rows", 128]
+range = [-1, 1]
+[inputs.a]
+shape = ["rows + 1", 128]
+range = [-1, 1]
 [scratch.gate]
+shape = [1, 128]
+[scratch.predicate]
 shape = [1, 128]
 [outputs.out0]
 shape = ["rows", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -56,13 +101,19 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 gain = "CR6"
-sixth = "CR7"
-full = "CR8"
-rows = "CR9"
+in1 = "CR7"
+mask = "CR8"
+a = "CR9"
 gate = "CR10"
-groups = "CR11"
-last = "CR12"
+out1 = "CR11"
+qf_in1 = "CR12"
 tail = "CR13"
-six = "CR14"
+qf_out1 = "CR14"
+predicate = "CR15"
+last = "LR10"
+rows = "LR11"
+packed = "LR12"
+spatial = "LR13"
+tail_count = "LR14"
 
 [cases.default]
