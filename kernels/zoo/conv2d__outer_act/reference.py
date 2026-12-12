@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 112, 112])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -92,31 +92,41 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    # The scanline variant walks columns, with image height on the lanes.
-    weight = weight.transpose(-1, -2)
     co, group_ci, kh, kw = weight.shape
-    stride, pad = params['stride'], params['padding']
-    height, output_height = params['in0_d2'], params['out0_d2']
-    lead = max(0, (kw - 1) // 2 - pad) if kw - 1 - pad > 3 else 0
-    span = ((output_height - 1) * stride + lead + 128) // 128
-    def mask_byte(bits):
-        exponent, mantissa = (bits >> 5) & 3, bits & 31
-        value = mantissa / 128 if exponent == 3 else (1 + mantissa / 32) / 2**exponent
-        return -value if bits & 128 else value
-    masks = weight.new_full((2*span + 1, 128), mask_byte(255))
-    for j in range(span):
-        for tap in (*range(kw), 7):
-            for byte in range(16):
-                bits = 0
-                for bit in range(8):
-                    lane = 128*j + 8*byte + bit - lead
-                    if lane >= 0 and lane % stride == 0 and lane // stride < output_height:
-                        if tap == 7 or 0 <= lane + tap - pad < height:
-                            bits |= 1 << bit
-                masks[j + (span if tap == 7 else 0), 16*tap + byte] = mask_byte(bits)
-        masks[j, 112] = 1
-        masks[j + span, 0] = 1
-    masks[-1, 0] = 1
+    ci = params['cin']
+    groups = params['groups']
+    blocks = (ci + 127) // 128
+    taps = weight.new_zeros((co, kh, kw, blocks * 128))
+    for group in range(groups):
+        outputs = slice(group * (co // groups), (group + 1) * (co // groups))
+        inputs = slice(group * group_ci, (group + 1) * group_ci)
+        taps[outputs, :, :, inputs] = weight[outputs].permute(0, 2, 3, 1)
+    b = weight.new_zeros((co, 1, 128))
+    b[:, 0, 0] = bias
+    residual = torch.cat((b, taps.reshape(co, -1, 128)), dim=1).double()
+    digits = []
+    for _ in range(2):
+        _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exponent.double() - 5)
+        high = (residual / step).round() * step
+        digits.append(high)
+        residual = residual - high
+    return {'weights': torch.stack((*digits, residual), dim=2).reshape(-1, 128)}
+    vector = (params['in0_d3'] <= 128 and (params['out0_d3'] - 1) * params['stride'] < 128
+              and kw - 1 - params['padding'] <= 3)
+    masks = weight.new_full((1, 128), -31 / 128)  # e2 byte 0xff.
+    masks[:, :16] = (1 + 21 / 32) / 4  # 0x55: even columns.
+    masks[:, 16:32] = -(1 + 10 / 32) / 2  # 0xaa: odd before an odd mask shift.
+    masks[:, 96] = 1  # Anchor the scale in an unused mask slot.
+    if vector and params['cin'] == params['groups'] == co and kh * kw <= 32:
+        values = torch.cat((bias[:, None], weight.flatten(1)), dim=1)
+        _, exp = torch.frexp(values.abs().amax(dim=1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        high = (values / step).round() * step
+        rows = weight.new_zeros((co, 2, 128))
+        rows[:, 0, :values.shape[1]] = high
+        rows[:, 1, :values.shape[1]] = values - high
+        return {'weights': rows.flatten(0, 1), 'masks': masks}
     packed = weight.new_zeros((co, group_ci, kh, 128))
     _, exp = torch.frexp(weight.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 6)

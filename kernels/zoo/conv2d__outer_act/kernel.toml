@@ -93,50 +93,37 @@ max = 224
 default = 14
 
 [derived]
-digits = "2 + (stride - 1) * min(1, cin - groups)"
-ipitch = "ceil(in0_d2 / 128)"
-plane_rows = "in0_d3 * ipitch"
-group_rows = "plane_rows * (cin // groups)"
-pack_out = "4"
-opitch = "ceil(out0_d2 * pack_out / 128)"
-orows = "ceil(out0_d3 / pack_out) * opitch"
-total_rows = "out0_d1 * orows - 1"
-limits = "in0_d3 + 65536 * (out0_d3 * stride - padding)"
-sizes = "ds(128) + 65536 * ds((out0_d2 * pack_out - 1) % 128 + 1)"
-channel_weights = "2 + kw * (cin // groups) * digits"
-channel_steps = "channel_weights + 65536 * (cout // groups)"
-lane_config = "50462976"
-lane_lead = "max(0, (kh - 1) // 2 - padding) * min(1, max(0, kh - 4 - padding))"
-scan_pitch = "ceil(((out0_d2 - 1) * stride + lane_lead + 1) / 128)"
-mask_config = "base(masks)"
+ib = "ceil(in0_d1 / 128)"
+input_bounds = "in0_d2 + 65536 * in0_d3"
+output_bounds = "(((out0_d2 - 1) * stride - padding) % 65536) + 65536 * ((out0_d3 * stride - padding) % 65536)"
+input_steps = "in0_d3 * ib + 65536 * in0_d3 * ib * stride"
+tap_steps = "ds(1) + 65536 * ib * kw * 3"
+store_ds = "ds(128) + 65536 * ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
+channel_count = "cout - 1"
+channel_weights = "3 + kh * kw * ib * 3"
+x_interior = "in0_d3 - kw + 1"
 
 [inputs.in0]
-shape = ["in0_d1", "plane_rows", 128]
+shape = ["in0_d2", "in0_d3", "ib", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["cout * channel_weights", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = ["2 * scan_pitch + 1", 128]
-range = [0, 1]
 [outputs.out0]
-shape = ["out0_d1", "orows", 128]
-[scratch.scan]
-shape = ["2 * pack_out * scan_pitch + 1", 128]
+shape = ["out0_d1", "ceil(out0_d2 * out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-limits = "CR7"
-lane_config = "CR8"
-plane_rows = "CR9"
-group_rows = "CR10"
-sizes = "CR11"
-total_rows = "CR12"
-channel_steps = "CR13"
-mask_config = "CR14"
-scan = "CR15"
+input_bounds = "CR7"
+output_bounds = "CR8"
+input_steps = "CR9"
+tap_steps = "CR10"
+store_ds = "CR11"
+channel_count = "CR12"
+channel_weights = "CR13"
+x_interior = "CR14"
 
 [cases.default]
