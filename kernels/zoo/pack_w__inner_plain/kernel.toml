@@ -72,7 +72,8 @@ unit_num = "32768 * (1 + wide)"
 unit = "constant((unit_num + denom // 2) // denom - 128, 119 - wide, 1, 0)"
 full_one = "halves(ds(128), ds(1))"
 tail_block = "halves(ds(max(1, 2 * (out0_d2 % 392 % 64))), ds(16))"
-input_end = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+height_stride = "in0_d1 * ceil(in0_d3 / 128)"
+height_rewind = "halves(in0_d2, ((1 - in0_d1 * in0_d2) * ceil(in0_d3 / 128)) % 65536)"
 row_pairs = "halves(64, 128)"
 
 [inputs.in0]
@@ -98,7 +99,7 @@ unit = "CR10"
 step = "CR11"
 denom = "CR12"
 row_pairs = "CR13"
-in0_d2 = "CR14"
-input_end = "CR15"
+height_rewind = "CR14"
+height_stride = "CR15"
 
 [cases.default]

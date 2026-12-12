@@ -61,8 +61,8 @@ scanline:
     SET LR3 CR1 ; SET LR9 CR0 ; SET LR10 CR0 ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 {% if in0_d3 > 128 %}
-    INC LR1 1 ; SET LR15 {{ cr.row_pairs }}.H ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
+    ADD LR13 LR1 CR1 ; SET LR15 {{ cr.row_pairs }}.H ;;
+    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR15 ;;
 {% endif %}
     SET LR15 CR0 ;;
 column:
@@ -108,8 +108,8 @@ advance_left:
 {% endif %}
     B advance_left ;;
 scanline_done:
-    INC LR1 1 ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.in0_d2 }} scanline ;;
+    ADD LR1 LR1 {{ cr.height_stride }} ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.height_rewind }}.L scanline ;;
 {% if out0_d2 % 392 % 64 %}
     {{ store_row(cr.tail_block ~ '.L') }}
 {% endif %}
@@ -122,5 +122,7 @@ pad_group:
     {{ store_row(one) }}
     DEC LR3 1 ; BNE LR3 CR1 pad_group ;;
 {% endif %}
-    BNE LR1 {{ cr.input_end }} channel ;;
+    {# Return to height zero, at the next channel's first width row. #}
+    ADD LR1 LR1 {{ cr.height_rewind }}.H ;;
+    BLT.S LR1 {{ cr.height_stride }} channel ;;
     HALT ;;

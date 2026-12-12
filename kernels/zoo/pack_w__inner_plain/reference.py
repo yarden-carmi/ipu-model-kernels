@@ -79,8 +79,8 @@ def fn(x, channels, hin, win, wout):
 
 import torch
 
-_STEP_PARAMS = {'channels': 64, 'hin': 74, 'win': 98, 'wout': 196}
-_STEP_NUMEL = 1856512
+_STEP_PARAMS = {'channels': 64, 'hin': 148, 'win': 196, 'wout': 392}
+_STEP_NUMEL = 7426048
 
 def forward(module, *inputs):
     """Step 1 of 6 of the replacement (pack_w): its primitive's recorded reference, as the chain check calls it."""
@@ -133,8 +133,8 @@ def forward(module, *inputs):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = forward(module, _v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0))  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 64, 14504, 2])}
+    op0 = forward(module, _v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0))  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 64, 58016, 2])}
 # ---- end of the frozen reference ----
 
 
