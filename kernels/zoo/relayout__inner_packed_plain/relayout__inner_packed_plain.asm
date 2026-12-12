@@ -1,53 +1,43 @@
-{# Gather channels for each spatial position, from the packed input planes. #}
-{% macro channels(count, ds, tag) %}
-    SET LR3 CR0 ; SET LR4 CR0 ;;
-    DEC LR3 1 ;;
-    LD.MULT R0 LR5 {{cr.in0}} ;;
-{% if count > 1 %}
-    {% if count == 128 %}SET LR11 CR0 ;; INC LR11 126 ;;{% endif %}
-channel_{{tag}}:
-    MULT.EE LR2 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR3 {{cr.one}}.L ; INC LR3 1 ; ADD LR5 LR5 {{cr.plane_stride}} ; INC LR4 1 ; LD.MULT R0 LR5 {{cr.in0}} {% if count > 2 %}; BLT.S LR4 {{'LR11' if count == 128 else cr.tail_count}} channel_{{tag}}{% endif %} ;;
+{# Bytes 6 and 7 select the same column from the two packed heights.
+   Byte 7 selects the even height so the odd-height tail can omit byte 6. #}
+{% macro move(mask, advance, next) -%}
+    MULT.VE LR0 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD14 LRD6 {{mask}}
+    {% if advance %}; ADDBI LRD6 2{% endif %}
+    ; INC LR2 1 {% if next %}; LD.MULT R0 LR2 {{cr.in0}}{% endif %}
+{%- endmacro %}
+
+{% macro gather(n, ds, tag) %}
+    SET LR7 {{cr.dst_pair}} ; SET LR8 LR2 ; LD.MULT R0 LR2 {{cr.in0}} ;;
+{% if n // 2 > 2 %}
+    INC LR8 {{n // 2 - 2}} ; {{move(6, false, true)}} ;;
+pair_{{tag}}:
+    {{move(6, true, true)}} ; BLT.S LR2 LR8 pair_{{tag}} ;;
+{% elif n >= 4 %}
+    {{move(6, false, true)}} ;;
 {% endif %}
-    MULT.EE LR2 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR3 {{cr.one}}.L ; INC LR3 1 ; ADD LR5 LR5 {{cr.plane_stride}} ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ; INC LR9 1 ;;
+{% if n >= 2 %}
+    {{move(6, n >= 4, n % 2)}} ;;
+{% endif %}
+{% if n % 2 %}
+    {{move(7, n > 1, false)}} ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR9 CR0 ; SET LR13 CR0 ;;
-    SET LR15 CR0 ; SET LR12 CR0 ; DEC LR9 1 ;;
-    INC LR12 128 ;;
-batch:
-    SET LR14 LR13 ; SET LR1 LR13 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ;;
-row:
-    SET LR8 CR0 ;;
-pixel:
-    SET LR5 LR1 ;;
-{% if in0_d1 // 128 %}
-    SET LR10 CR0 ;;
-block:
-    {{channels(128, cr.full_ds, 'full')}}
-    INC LR10 1 ;;
-    {% if in0_d1 // 128 > 1 %}
-    SET LR11 CR0 ;; {% for i in range(23, -1, -1) %}{% if in0_d1 // 128 >= 2**i %}{% if in0_d1 // 128 >= 2**(i+1) %}ADD LR11 LR11 LR11 ;;{% endif %}{% if (in0_d1 // 128 // 2**i) % 2 %}INC LR11 1 ;;{% endif %}{% endif %}{% endfor %}
-    BLT.S LR10 LR11 block ;;
-    {% endif %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    SET LR9 CR0 ; DEC LR5 1 ; SET LR14 CR0 ;;
+plane:
+    SET LR15 {{cr.src_pair}} ; SET LR10 CR0 ;;
+column:
+    SET LR2 LR1 ; SET LR6 CR0 ; SET LR11 CR0 ;;
+{% if in0_d2 // 128 %}
+full_chunk:
+    {{gather(128, cr.full_ds, 'full')}}
+    INC LR11 1 ;;
+    {% if in0_d2 // 128 > 1 %}BLT.S LR11 {{cr.chunk_count}} full_chunk ;;{% endif %}
 {% endif %}
-{% if in0_d1 % 128 %}
-    {{channels(in0_d1 % 128, cr.tail, 'tail')}}
+{% if in0_d2 % 128 %}
+    {{gather(in0_d2 % 128, cr.out_tail, 'tail')}}
 {% endif %}
-    INC LR2 1 ; INC LR8 1 ;;
-    BLT.S LR2 LR12 lane_ok ;;
-    SET LR2 CR0 ; INC LR1 1 ;;
-lane_ok:
-    BLT.S LR8 {{cr.width}} pixel ;;
-    INC LR6 1 ; INC LR7 1 ;;
-{% if in0_d2 > 9 %}
-    SET LR11 CR0 ;; INC LR11 9 ;;
-    BLT.S LR7 LR11 group_ok ;;
-    SET LR7 CR0 ; ADD LR14 LR14 {{cr.input_stride}} ; SET LR2 CR0 ;;
-    SET LR1 LR14 ;;
-group_ok:
-{% endif %}
-    BLT.S LR6 {{cr.height}} row ;;
-    ADD LR13 LR13 {{cr.batch_stride}} ; INC LR15 1 ;;
-    BLT.S LR15 {{cr.batches}} batch ;;
+    ADDBI LRD14 1 ; INC LR10 1 ; BLT.S LR10 {{cr.width_bound}} column ;;
+    ADD LR1 LR1 {{cr.plane_stride}} ; INC LR9 1 ; BLT.S LR9 {{cr.plane_bound}} plane ;;
     HALT ;;
