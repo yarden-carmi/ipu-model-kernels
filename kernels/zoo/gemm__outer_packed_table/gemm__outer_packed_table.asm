@@ -137,6 +137,10 @@ tile:
 {% endmacro %}
 {% if act_out0 == 'hardswish' %}
     BEQ {{cr.qf_out0}}.L {{cr.body}}.H precise_tap ;;
+    {# A narrow third (or later) tile can use the leading weight digit. #}
+    {% if n > 256 and 0 < n % 128 <= 64 and in0_d3 > 128 // in0_d2 %}
+    BEQ LR10 CR1 tap ;;
+    {% endif %}
     BEQ {{cr.qf_in0}}.L {{cr.body}}.L residual_tap ;;
 {% endif %}
 {% if k > 1 %}
@@ -170,17 +174,13 @@ finish_tile:
     // The gate product avoids the LUT's quantization step close to zero.
     // Keep the shifted LUT refinement for the e4 output format.
     BEQ {{cr.qf_out0}}.L {{cr.body}}.H lut_swish_{{label}} ;;
-    SET LR11 CR0 ; LD.MULT R0 LR11 {{cr.neg}} ;;
-    {{v('MAX', ds, '; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR0')}}
-    INC LR11 9 ; LD.MULT R0 LR11 {{cr.neg}} ;;
-    {{v('ADD', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR11')}}
-    INC LR11 1 ; LD.MULT R0 LR11 {{cr.neg}} ;;
+    SET LR11 CR0 ; SET LR12 CR0 ; LD.MULT R0 LR0 {{cr.neg}} ;;
+    {{v('MAX', ds, '; INC LR11 9 ; INC LR12 11 ; LD.MULT R0 LR11 ' ~ cr.neg ~ ' ; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR0')}}
+    {{v('ADD', ds, '; INC LR11 1 ; LD.MULT.CYCLIC LR0 ' ~ cr.tmp ~ ' LR0 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR11')}}
+    LD.MULT R0 LR12 {{cr.neg}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; LD.MULT R0 LR11 {{cr.tmp}} ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR0 ;;
     LD.MULT.CYCLIC LR0 {{cr.tmp}} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; DEC LR11 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR0 ;;
-    LD.MULT R0 LR11 {{cr.tmp}} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
-    B store_{{label}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; B store_{{label}} ;;
 lut_swish_{{label}}:
     {{swish(label, ds)}}
 store_{{label}}:
