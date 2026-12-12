@@ -63,9 +63,7 @@ cache:
     {{ number('LR5', n // 3 % 128) }}
     {{ number('LR10', 127 if near_full else 128) }}
     {{ number('LR11', in1_d2) }}
-{% if not key_block %}
-    {{ number('LR12', in1_d3 * kh) }}
-{% endif %}
+    {{ number('LR12', 127 - 2 * in1_d1 if key_block else in1_d3 * kh) }}
     {{ number('LR13', in1_d1) }}
     SET LR14 CR0 ;;
 key_plane:
@@ -74,34 +72,16 @@ key_plane:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
 key_token:
 {% if key_block %}
-    {# Translate the destination-row boundary into a source-lane bound.
-       The branch in key_run then enforces both boundaries at once. #}
-    BGE.S LR7 LR10 key_scalar ; SUB LR12 LR10 LR6 ;;
-    BEQ LR6 LR10 key_scalar ; DEC LR12 1 ;;
-    INC LR0 {{ (127 + in1_d1 - 1) // in1_d1 }} ;;
-    BGE.S LR12 LR0 key_run_full ; SET LR0 CR0 ;;
-{% for bit in range(in1_d1.bit_length()-2, -1, -1) %}
-    {% if loop.first %}SET LR0 LR12 ;;{% endif %}
-    ADD LR12 LR12 LR12 ;;
-    {% if (in1_d1 // 2**bit) %}ADD LR12 LR12 LR0 ;;{% endif %}
-{% endfor %}
-    ADD LR12 LR12 LR7 ; SET LR0 CR0 ;;
-    INC LR0 {{ 127 - in1_d1 }} ;;
-    BLT.S LR12 LR0 key_run_init ; SET LR0 CR0 ;;
-key_run_full:
-    SET LR12 LR10 ;;
-    DEC LR12 {{ in1_d1 }} ;;
-key_run_init:
+    {# With room for a full source-row run, only the source lane needs
+       a hot-loop bound. Keep the logical token offset out of that loop. #}
+    INC LR0 {{ 127 - (127 + in1_d1 - 1) // in1_d1 }} ;;
+    BGE.S LR6 LR0 key_scalar ; SET LR0 CR0 ;;
     SUB LR9 LR9 LR7 ; DEC LR6 1 ; DEC LR7 {{ in1_d1 }} ;;
-    DEC LR12 {{ in1_d1 }} ;;
 key_run:
     {{ key_lane() }} ; INC LR6 1 ; ADD LR7 LR7 LR13 ; DEC LR8 1 ; BLT.S LR7 LR12 key_run ;;
-    INC LR6 1 ; INC LR7 {{ in1_d1 }} ;;
-    ADD LR9 LR9 LR7 ; BEQ LR8 CR0 key_append_from_run ;;
-    BGE.S LR7 LR10 key_source ;;
-    B key_scalar ;;
-key_append_from_run:
-    DEC LR6 1 ; B key_append ;;
+    INC LR6 1 ; ADD LR7 LR7 LR13 ;;
+    {# The run ends at or beyond lane 127, so skip the in-row check. #}
+    ADD LR9 LR9 LR7 ; B key_boundary ;;
 {% endif %}
 key_scalar:
     {{ key_lane() }} ; ADD LR9 LR9 LR13 ; DEC LR8 1 ; BEQ LR8 CR1 key_append ;;
@@ -110,10 +90,16 @@ key_scalar:
     BLT.S LR6 LR10 key_source ;;
 {% endif %}
     {{ put('out1') }} ; INC LR2 1 ; SET LR6 CR0 ;;
+{% if key_block %}
+    {# A new destination row can take a full source-row run again. #}
+    BLT.S LR7 LR10 key_token ;;
+    B key_boundary ;;
+{% endif %}
 key_source:
 {% if near_full %}
-    BLT.S LR7 LR10 {{ 'key_token' if key_block else 'key_scalar' }} ;;
+    BLT.S LR7 LR10 key_scalar ;;
 {% endif %}
+key_boundary:
     BGE.S LR9 LR11 key_next_head ;;
 {% if near_full %}
     BEQ LR7 LR10 key_scalar ;;
@@ -123,8 +109,15 @@ key_source:
     SUB LR7 LR7 LR10 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in1 }} ; B key_token ;;
 {% endif %}
 key_next_head:
-    SUB LR9 LR9 LR11 ;;
     {# Advance from the final row of one stored head to the first of the next. #}
+{% set head_gap = (in1_d3 - 1) * kh + 1 %}
+{% if head_gap <= 3 * 127 %}
+{% for step in range((head_gap + 126) // 127) %}
+    INC LR1 {{ [127, head_gap - step * 127] | min }}{% if loop.first %} ; SUB LR9 LR9 LR11{% endif %} ;;
+{% endfor %}
+    SET LR7 LR9 ; LD.MULT R0 LR1 {{ cr.in1 }} ; B key_token ;;
+{% else %}
+    SUB LR9 LR9 LR11 ;;
     {{ number('LR7', ((in1_d2 + 127) // 128) - 1) }}
 {% if key_block %}
     SUB LR1 LR1 LR7 ;;
@@ -133,6 +126,7 @@ key_next_head:
 {% else %}
     SUB LR1 LR1 LR7 ; SET LR7 LR9 ;;
     ADD LR1 LR1 LR12 ; LD.MULT R0 LR1 {{ cr.in1 }} ; B key_token ;;
+{% endif %}
 {% endif %}
 key_append:
     LD.MULT R0 LR4 {{ cr.out0 }} ;;
@@ -143,8 +137,7 @@ key_append:
     INC LR6 1 ;;
 {% endif %}
     {{ move(cr.qf_out0, 'LR5', 'CR1', 'EE') }} ; AGG.SUM.FIRST LR6 {{ cr.full }}.H ; {{ put('out1') }} ; INC LR2 1 ;;
-    {{ move(cr.qf_out0) }} ; ACC.ADD.FIRST ;;
-    {{ move(cr.qf_out0) }} ; ACC.SUB ; {{ put('out1') }} ; INC LR2 1{% if not near_full %} ; INC LR5 1{% endif %} ; DEC LR3 1 ; BEQ LR3 CR1 value_init ;;
+    {{ move(cr.qf_out0, 'LR0', 'CR0') }} ; ACC.ADD.FIRST ; {{ put('out1') }} ; INC LR2 1{% if not near_full %} ; INC LR5 1{% endif %} ; DEC LR3 1 ; BEQ LR3 CR1 value_init ;;
 {% if near_full %}
     INC LR5 1 ; BLT.S LR5 LR10 key_channel ;;
 {% else %}
