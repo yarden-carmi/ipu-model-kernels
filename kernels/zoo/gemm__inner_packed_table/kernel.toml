@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
-default = "hardsigmoid"
+choices = ["silu", "hardswish", "hardsigmoid"]
+default = "silu"
 [params.bias]
 type = "bool"
 default = true
@@ -41,7 +41,7 @@ default = 1
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [params.out0_d0]
 type = "int"
@@ -61,58 +61,53 @@ default = 1
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [derived]
-tiles = "ceil(n / 128)"
-pack = "min(4, in0_d2, max(1, 128 // in0_d3))"
-pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 / 128)"
-input_rows = "in0_d0 * in0_d1 * pitch"
-plane_stride = "pitch"
-tail = "halves(ds((n - 1) % 128 + 1), qf(1, 4, 8, 0))"
-full = "ds(128)"
-samples = "4 + 60 * (1 - min(1, in0_d3 - 1)) + 4 * min(1, max(0, in0_d3 - 16))"
-group_pixels = "in0_d3 * pack"
-plane_pixels = "in0_d2 * in0_d3"
-batch_skip = "(in0_d1 - 1) * pitch"
-digits = "2 + min(1, max(0, in0_d3 - 1)) * (1 - min(1, max(0, in0_d3 - 16)))"
-weight_end = "tiles * k * digits - 1"
+pack = "min(4, max(1, 2 * (64 // in0_d3)))"
+steps = "ceil(in0_d2 / pack)"
+plane = "halves(ds((2*out0_d3-1)%128+1), ds(out0_d3))"
+batchout = "n * 2 * ceil(out0_d2 / 2)"
+endout = "out0_d0 * batchout - 1"
+biasend = "3 * n"
+inbatch = "k * steps"
+seq0 = "50462976"
+sixth = "constant(21, 124, 1, 1)"
+full = "halves(ds(128), qf(1, 4, 8))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * steps", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * digits", 128]
-range = [-1, 1]
+shape = ["3 * n * ceil(k / 128)", 128]
 [inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["3 * n", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [30, 128]
-range = [-3, 3]
+shape = [14, 128]
+range = [-16, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * batchout", 128]
 [scratch.tmp]
-shape = [515, 128]
+shape = [40, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-batch_skip = "CR14"
-pitch = "CR10"
-samples = "LR10"
-group_pixels = "LR12"
-plane_pixels = "LR13"
-tail = "CR12"
+steps = "CR14"
+inbatch = "LR14"
+seq0 = "LR15"
+sixth = "CR11"
+plane = "CR12"
 full = "CR13"
-weight_end = "CR15"
-input_rows = "LR14"
+b = "CR15"
+endout = "CR10"
+biasend = "LR13"
 neg = "CR9"
-tmp = "CR11"
+tmp = "CR5"
 [cases.default]
