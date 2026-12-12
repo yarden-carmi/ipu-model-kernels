@@ -9,9 +9,9 @@ column:
     ADD LR5 LR10 LR11 ; SET LR6 CR0 ;;
 element:
     {# The required layouts transpose the lane axis; gather each source element. #}
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR6 1 ;;
     MULT.EE LR12 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
-    MULT.EE LR12 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.one }}.L ; ADD LR5 LR5 {{ cr.source_stride }} ; INC LR6 1 ;;
+    MULT.EE LR12 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.one }}.L ; ADD LR5 LR5 {{ cr.source_stride }} ;;
     INC LR4 1 ; BLT.S LR4 LR3 continue_element ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR4 CR0 ;;
     INC LR1 1 ;;
