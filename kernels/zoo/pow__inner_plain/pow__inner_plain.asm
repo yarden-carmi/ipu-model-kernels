@@ -1,5 +1,5 @@
- {# Walk the handed lane-major layout row by row; each row's final chunk uses the output tail mask.
-    Both multiply operands use the input format, independently of the output store format. #}
+ {# Walk each logical row in 128-lane chunks, masking the final output chunk.
+    Feed the same input to both multiply ports using its own format; store in the output format. #}
  {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  {% endmacro %}
