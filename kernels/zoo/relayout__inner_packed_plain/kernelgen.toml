@@ -5,7 +5,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+pack = "1 + 8 * max(0, 1 - max(d3 - 14, 14 - d3))"
 
 [view.in0]
 kind = "whole"
@@ -13,3 +13,4 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "1 + 8 * max(0, 1 - max(d3 - 14, 14 - d3))"
