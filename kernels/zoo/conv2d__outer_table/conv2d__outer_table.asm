@@ -58,17 +58,17 @@ chunk_{{tag}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR4 CR0 ; SET LR15 CR0 ;;
-    SUB LR4 LR4 {{cr.origin}}.L ; DEC LR15 1 ;;
+    SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
 {% set short = short_dw and not s %}
-{% set pipelined = s == '_medium' and (out0_d3 - 1) * stride < in0_d3 %}
+{% set pipelined = s and (out0_d3 - 1) * stride < in0_d3 %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
 row{{s}}:
     SET LR3 CR0 ;;
 pixel{{s}}:
     SET LR5 CR0 ; SET LR6 CR0 ;;
-    {% if s %}SET LR6 {{cr.origin if s == '_wide' else cr.tap_config}}.H ; SET LR15 LR2 ;;
+    {% if s %}SET LR6 {{cr.tap_config}}.H ; SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% else %}INC LR6 4 ;;{% endif %}
 block{{s}}:
@@ -171,6 +171,8 @@ skip_ky{{s}}:
 {% if dw %}
 select_wide:
     BGE.S {{q}} {{cr.blocks_formats}}.H row_wide ;;
-{{stencil('_medium', 2)}}
-{{stencil('_wide', 7)}}
+{{stencil('_medium', 4, 7)}}
+{# Skip the two lowest residual digits on the wide-format path, while
+   retaining the seven-row pitch shared with the medium-format path. #}
+{{stencil('_wide', 5, 7)}}
 {% endif %}
