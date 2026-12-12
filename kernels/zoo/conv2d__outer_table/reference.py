@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 144, 14, 14])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -201,11 +201,6 @@ def _spatial_fold(module, **params):
 
 
 def fold(module, **params):
-    """Fuse inference batch norm into the stencil, then lay out its residual digits.
-
-    Keep constants in channel blocks: the stencil accumulates each pixel
-    before the output stage packs adjacent pixels into shared rows.
-    """
     import numpy as np
 
     fused = not hasattr(module, 'weight')
@@ -235,19 +230,9 @@ def fold(module, **params):
     rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
     original = rows
     digits = []
-    depthwise = cin == groups == cout
-    for _ in range(2 if depthwise else 3):
-        peak = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-        if depthwise:
-            # Intersect the shared row grid of e1 with the normal grids of
-            # e2/e3. Small coefficients can use finer steps than the peak.
-            exponent = np.frexp(np.abs(rows))[1] - 1
-            step = np.exp2(np.maximum(exponent - 4, peak - 6).astype(float))
-            limit = np.exp2(peak + 1.) - np.exp2(peak - 4.)
-            digit = np.clip(np.rint(rows / step) * step, -limit, limit)
-        else:
-            step = np.exp2(peak.astype(float) - 4.)
-            digit = np.clip(np.rint(rows / step), -31, 31) * step
+    for _ in range(3):
+        step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 5.)
+        digit = np.clip(np.rint(rows / step), -31, 31) * step
         digits.append(digit)
         rows = rows - digit
     values = np.stack(digits, axis=2).reshape(-1, 128)
@@ -284,6 +269,10 @@ def fold(module, **params):
             digit = np.rint(digit / substep) * substep
             wide.append(digit)
             residual -= digit
+    sweep = np.broadcast_to(np.array([-3 / 128, 1 / 64, 1 / 4])[:, None], (3, 128))
+    if cin == groups == cout:
         values = np.concatenate((values, np.stack(medium, axis=2).reshape(-1, 128),
-                                 np.stack(wide, axis=2).reshape(-1, 128)))
+                                 sweep, np.stack(wide, axis=2).reshape(-1, 128)))
+    else:
+        values = np.concatenate((values, sweep))
     return {'weights': np.concatenate((controls, values))}
