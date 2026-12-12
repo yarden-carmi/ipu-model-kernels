@@ -1,10 +1,16 @@
 {% if out0_d3 == 64 and out0_d2 == 1 and out0_d1 <= 32 %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR2 {{ cr.start_row }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    SET LR4 {{ cr.half_row }} ; LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR3 1 ;;
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR2 {{ cr.start_row }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    SET LR4 {{ cr.half_row }} ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
     {% set base = [0, in0_d2 - 2 * numel] | max %}
     {% for h in range(out0_d1) %}
     {% set offset = base + h * 64 %}
-    MULT.RC.VV {% if offset % 128 == 0 %}LR0{% else %}LR4{% endif %} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if h + 1 < out0_d1 and (offset + 64) % 128 == 0 %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+    MULT.RC.VV {% if offset % 128 == 0 %}LR0{% else %}LR4{% endif %} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
+    {% if h + 1 < out0_d1 and (offset + 64) % 128 == 0 %}
+    INC LR2 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    {% endif %}
     {% endfor %}
     HALT ;;
 {% else %}
@@ -14,7 +20,7 @@
 {% for h in range(out0_d1) %}
 {% for t in range(out0_d2) %}
 {% for c in range((out0_d3 + 127) // 128) %}
-    {% set offset = [0, in0_d2 - 2 * numel] | max + h * out0_d3 + c * 128 %}
+    {% set offset = h * out0_d3 + c * 128 %}
     {% set row = t * ((in0_d2 + 127) // 128) + offset // 128 %}
     {% if row != state.row %}
     SET LR2 CR0 ;;
