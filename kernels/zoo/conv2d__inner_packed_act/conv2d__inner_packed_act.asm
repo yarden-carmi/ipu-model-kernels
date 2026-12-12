@@ -48,8 +48,8 @@ wide_end:
     ADD LR4 LR4 {{ cr.stepc }} ; BLT.S LR1 {{ cr.total }} wide_channel ;;
     HALT ;;
 {% elif fused and in0_d3 == 28 %}
-{# Keep only the current pack's four horizontal partials in scratch. Shift
-   their origins by two lanes so the vertical reads satisfy RC alignment. #}
+{# Ping-pong the upper and lower horizontal partials. Each pack's
+   partial is formed once and supplies both its own output and a halo. #}
 {% macro taps(ky, start, first, dest=none) %}
     INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} {% if dest %}; ADD LR6 LR5 CR1 {% endif %} ;;
     {% for t in range(6) %}
@@ -57,19 +57,17 @@ wide_end:
     {% endfor %}
 {% endmacro %}
 {% macro partial(ky, src, dest) %}
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 CR0 ;;
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 {{ 'LR0' if ky == 0 else 'LR8' }} {% if dest %}; INC LR5 {{ dest }}{% endif %} ;;
+    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 {{ dest }} ;;
+    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 {{ 'LR0' if ky == 0 else 'LR8' }} ;;
     {{ taps(ky, 1 if ky == 0 else -3, true, 'LR5') }}
     LD.MULT R0 LR5 {{ cr.last }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} LR6 ;;
 {% endmacro %}
-{% macro add_partial(n, shift) %}
-    {# Only the current pack's upper partial crosses a cyclic slot boundary
-       within the nonzero coefficient lanes. #}
+{% macro add_partial(n, shift, src) %}
+    {# Only the current pack's upper partial needs both slots on live lanes. #}
     {% set slot = 'LR8' if n == 3 else 'LR0' %}
-    {% set index = shift % 128 %}
-    SET LR10 LR2 ; SET LR5 CR0 ; SET LR9 CR0 ;;
-    INC LR10 {{ 20 + n }} ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR9 {{ index }} {% if n %}; INC LR5 {{ n * 2 }}{% endif %} ;;
+    SET LR10 LR2 ; SET LR5 {{ src }} ; SET LR9 CR0 ;;
+    INC LR10 {{ 20 + n }} ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR9 {{ shift % 128 }} ;;
     LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
     {% if n == 1 %}LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;{% endif %}
     MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
@@ -78,36 +76,34 @@ wide_end:
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR8 CR0 ; SET LR4 CR0 ;;
-    INC LR8 128 ;;
+    INC LR8 128 ; SET LR15 CR1 ;;
+    INC LR15 1 ;;
 shift_channel:
-    SET LR1 LR3 ; INC LR4 {{ in0_d2 // 4 - 1 }} ;;
+    SET LR1 LR3 ; INC LR4 {{ in0_d2 // 4 - 1 }} ; SET LR11 CR0 ;;
+    SET LR13 CR0 ;;
+    INC LR13 4 ;;
+    {{ partial(2, 'LR3', 'LR13') }}
 shift_pack:
-    SET LR7 LR3 ; BEQ LR3 LR1 no_prev_partial ;;
-    DEC LR7 1 ;;
-    {{ partial(0, 'LR7', 0) }}
-no_prev_partial:
-    {{ partial(0, 'LR3', 2) }}
-    {{ partial(2, 'LR3', 4) }}
-    BEQ LR3 LR4 no_next_partial ;;
-    SET LR7 LR3 ;;
-    INC LR7 1 ;;
-    {{ partial(2, 'LR7', 6) }}
+    SUB LR12 LR15 LR11 ; ADD LR7 LR3 CR1 ; BEQ LR3 LR4 no_next_partial ;;
+    SET LR14 LR12 ;;
+    INC LR14 4 ;;
+    {{ partial(2, 'LR7', 'LR14') }}
 no_next_partial:
+    {{ partial(0, 'LR3', 'LR11') }}
     LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR10 {{ cr.weights }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 LR8 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR10 LR2 ; SET LR9 LR8 ;;
     {{ taps(1, -1, false) }}
     BEQ LR3 LR1 no_prev_add ;;
-    {{ add_partial(0, -46) }}
+    {{ add_partial(0, -46, 'LR12') }}
 no_prev_add:
-    {{ add_partial(1, -30) }}
-    {{ add_partial(2, 30) }}
+    {{ add_partial(1, -30, 'LR11') }}
+    {{ add_partial(2, 30, 'LR13') }}
     BEQ LR3 LR4 no_next_add ;;
-    {{ add_partial(3, 46) }}
+    {{ add_partial(3, 46, 'LR14') }}
 no_next_add:
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    BLT.S LR3 LR4 shift_pack ; INC LR3 1 ;;
+    BLT.S LR3 LR4 shift_pack ; INC LR3 1 ; SET LR11 LR12 ; SET LR13 LR14 ;;
     SET LR4 LR3 ; ADD LR2 LR2 {{ cr.v15 }} ; BLT.S LR3 {{ cr.total }} shift_channel ;;
     HALT ;;
 {% elif fused %}
