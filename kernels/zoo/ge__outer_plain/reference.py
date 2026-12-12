@@ -48,7 +48,10 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
-    return x0 >= 0.0
+    import torch
+    u = x0.contiguous().view(torch.int32).to(torch.int64) & 0xffffffff
+    a = u & 0x7fffffff
+    return (a <= 0x7f800000) & (((u & 0x80000000) == 0) | (a == 0))
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)

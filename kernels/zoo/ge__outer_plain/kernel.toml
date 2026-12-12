@@ -56,7 +56,7 @@ full_one = "halves(ds(128), ds(1))"
 pitch = "in0_d3 * ceil(in0_d1 / 128)"
 width = "in0_d3"
 out_blocks = "ceil(out0_d2 / 128)"
-gain = "constant(128, 220, 1, 1)"
+gain = "constant(128, 254, 1, 1)"
 sixth = "constant(21, 124, 1, 1)"
 
 [inputs.in0]

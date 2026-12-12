@@ -1,5 +1,4 @@
-{# The upstream channel-lane layout requires gathering height; prefer.in0 requests height lanes.
-   LR5 selects the channel block, LR7 its lane, and LR8 the column's row offset. #}
+{# Channel-lane input requires gathering height; prefer.in0 requests height lanes. #}
 {% macro border(tag) %}
     SET LR9 CR0 ;;
 {{ tag }}:
