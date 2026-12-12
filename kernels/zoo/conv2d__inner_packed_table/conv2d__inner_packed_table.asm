@@ -22,6 +22,7 @@
 {% set short_vector = vector and ow == 128 and cin == groups == cout %}
 {% set direct = short_vector and pitch <= 2 and padding <= 1 and kw <= 3 %}
 {% set stream = direct and pitch == 1 and padding == 1 and kh == 3 and kw == 3 %}
+{% set padded_stream = direct and pitch == 2 and padding == 0 and kh == 3 and kw == 3 and out0_d2 + 2 == in0_d2 %}
 {% set vd = 2 if short_vector else 3 %}
 {% set tap_rows = ip * ow * tap_digits if horizontal_dot else (9 if hs_dw else 3) if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
@@ -240,6 +241,22 @@ stream_top_{{tag}}:
     INC LR13 {{tap_rows}} ; INC LR10 1 ; LD.MULT R0 LR13 {{cr.weights}} ; B stream_middle_{{tag}} ;;
 stream_end_{{tag}}:
     INC LR8 1 ; INC LR5 1 ;;
+    {% elif padded_stream %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
+    {% for y in range(3) %}
+    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR11 ; SET LR12 LR7 ;;
+    {% for x in range(3) %}
+    {% for d in range(2) %}
+    {% set boundary = x == 2 and d == 1 %}
+    MULT.RC.VV LR12 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+      {% if x and d == 0 %}; INC LR12 1{% endif %}
+      {% if not boundary %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+      {% if boundary and y < 2 %}; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR7{% endif %}
+      {% if boundary and y == 2 %}; INC LR8 2 ; INC LR5 1{% endif %} ;;
+    {% if boundary and y < 2 %}INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;{% endif %}
+    {% endfor %}
+    {% endfor %}
+    {% endfor %}
     {% elif direct %}
     {# Unroll vertical taps and load only the chunks the shifts can reach. #}
     SET LR11 LR2 ; SET LR9 LR5 ; SET LR6 CR0 ;;
@@ -306,10 +323,9 @@ skip_{{tag}}:
 {% endmacro %}
 
 {% macro bias() %}
-    SET LR13 LR2 ; {% if stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ;;
-    LD.MULT R0 LR13 {{cr.weights}} ;;
+    SET LR13 LR2 ; {% if stream or padded_stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ; LD.MULT R0 LR2 {{cr.weights}} ;;
     {% for d in range(bias_digits) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream or padded_stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
     {% endfor %}
 {% endmacro %}
 
@@ -389,10 +405,17 @@ wide_last:
 {% macro activate() %}
     {% set ds = cr.full_ds ~ '.H' if dense_pair else cr.full_ds ~ '.L' %}
     {% set oq = cr.qf_out0 ~ '.L' %}
+    {% if short_vector %}
+    SET LR13 CR0 ; SET LR10 CR0 ;;
+    INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
+    {% else %}
     SET LR15 CR0 ; SET LR13 CR1 ; SET LR10 CR0 ;;
     INC LR15 128 ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
+    {% endif %}
     {% if hs_dw or (packed_dw and stride == 2) %}
     {% set samples = 128 if horizontal_dot else 256 if hs_dw else 2048 if in0_d3 <= 32 else 256 %}
     SET LR14 CR0 ;;
@@ -480,7 +503,7 @@ pair_taps:
     {% else %}
 slot_{{tag}}:
     {{pixel_row(tag,n)}}
-    {% if ow <= 128 and not stream %}INC LR5 {{stride}} ;;{% endif %}
+    {% if ow <= 128 and not stream and not padded_stream %}INC LR5 {{stride}} ;;{% endif %}
     {% if partial %}BGE.S LR5 {{cr.limits}}.L finish_{{tag}} ;;{% endif %}
     {% if count > 1 %}
     SET LR15 CR0 ;; INC LR15 {{n * count}} ;;
@@ -517,6 +540,10 @@ group:
     SET LR11 CR0 ; SET LR6 CR1 ; SET LR14 CR0 ;;
     INC LR12 127 ; INC LR7 128 ; INC LR11 129 ;;
     DEC LR8 1 ; DEC LR14 1 ;;
+    {% elif padded_stream %}
+    SET LR8 LR3 ; SET LR11 CR0 ;;
+    INC LR7 128 ; INC LR11 255 ;;
+    INC LR11 1 ;;
     {% endif %}
 row:
     {% if fast %}
@@ -569,7 +596,7 @@ chunk:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
     {% endif %}
-    {% if stream %}INC LR2 {{3 + kh * tap_rows}} ;;
+    {% if stream or padded_stream %}INC LR2 {{3 + kh * tap_rows}} ;;
     BGE.S LR2 {{cr.weight_end}} done ;;
     {% else %}SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;{% endif %}
     {# The output channel counter is separate from the bias/clamp index. #}
