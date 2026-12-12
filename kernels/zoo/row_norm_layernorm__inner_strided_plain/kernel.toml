@@ -1,20 +1,20 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e2", "e3"]
+
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
+max = 4096
 default = 192
 [params.rows]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 256
 [params.eps]
 type = "float"
@@ -23,82 +23,74 @@ max = 1.0
 default = 1e-12
 [params.in0_d0]
 type = "int"
-choices = [4]
-default = 4
+min = 1
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.in0_d2]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
 default = 192
 [params.out0_d0]
 type = "int"
-choices = [4]
-default = 4
+min = 1
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+default = 256
 [params.out0_d2]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
+max = 4096
 default = 192
 [derived]
 K = "(channels + 127) // 128"
-phase_limit = "2130706432"
 M = "rows * K"
-tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
-half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
-transpose_dst = "1614815232"
- tile_lo = "403703808"
-tile_hi = "942680096"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
+tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
+step = "K"
+half = "32256 + 65536 * ds(1)"
+outtail = "ds((2 * out0_d1 - 1) % 128 + 1) + 65536 * ds((out0_d1 - 1) % 128 + 1)"
+inv_channels = "constant(0, 127 - min(1, channels//2) - min(1, channels//4) - min(1, channels//8) - min(1, channels//16) - min(1, channels//32) - min(1, channels//64) - min(1, channels//128) - min(1, channels//256) - min(1, channels//512) - min(1, channels//1024) - min(1, channels//2048) - min(1, channels//4096), 2, 1)"
+residual_formats = "halves(qf_gamma, qf(1, 4, 8))"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["3 * K", 128]
 [inputs.beta]
-shape = ["2 * K", 128]
-[inputs.crow]
-shape = [3, 128]
+shape = ["3 * K", 128]
 [inputs.epsilon]
-shape = [2, 128]
+shape = [6, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, 4 * K)", 128]
-[scratch.flat]
- shape = ["(rows * channels + 127) // 128", 128]
+shape = ["33 + 2 * K + 4 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2) * ((2 * out0_d1 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
 out0 = "CR5"
 qf_out0 = "CR6"
-crow = "CR7"
+inv_channels = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-flat = "CR10"
-M = "LR12"
+M = "CR11"
 epsilon = "CR12"
-half = "CR13"
+outtail = "CR13"
 tail = "CR14"
-qf_gamma = "CR15"
-lut_rsqrt = "CR11"
-transpose_dst = "LR13"
- tile_lo = "LR9"
- tile_hi = "LR10"
-lanes_lo = "LR14"
-lanes_hi = "LR15"
+residual_formats = "CR15"
+half = "CR10"
+step = "LR13"
+lut_rsqrt = "LR6"
+
+[golden]
+tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+
 [cases.default]
