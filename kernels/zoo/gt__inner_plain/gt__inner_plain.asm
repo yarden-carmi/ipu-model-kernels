@@ -3,10 +3,8 @@
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qb = cr.qf_in1 ~ '.L' %}
 {% set xs = (in0_d2 + 127) // 128 %}
-{% set packed = 28 * in1_d3 %}
 {% set spatial = in1_d2 * in1_d3 %}
-{% set pitch = (packed + 127) // 128 %}
-{% set channel_rows = ((in1_d2 + 27) // 28) * pitch %}
+{% set channel_chunks = (in1_d1 + 127) // 128 %}
 {% set ytail = (out1_d1 - 1) % 128 + 1 %}
 {% macro adjust(op, reg, amount) %}
 {% for _ in range(amount // 255) %}
@@ -96,26 +94,49 @@ x_done:
     SET LR11 CR0 ; SET LR12 LR7 ;;
 b_channel:
     BLT.S LR12 {{ cr.limits }}.H b_channel_ready ;;
-    SUB LR12 LR12 {{ cr.limits }}.H ; INC LR11 {{ channel_rows }} ; BEQ CR0 CR0 b_channel ;;
+    SUB LR12 LR12 {{ cr.limits }}.H ; INC LR11 1 ; BEQ CR0 CR0 b_channel ;;
 b_channel_ready:
     SET LR8 CR0 ; SET LR9 CR0 ;;
 b_lane:
-    SET LR13 LR11 ; SET LR14 LR12 ;;
-{% if packed % 128 and in1_d2 > 28 %}
-    {{ locate('LR14', 'LR13', packed, pitch, spatial, 'b_pack') }}
-    {{ locate('LR14', 'LR13', 128, 1, packed, 'b_row') }}
+{% if in1_d0 == 1 and channel_chunks == 1 %}
+    # With one batch and one channel chunk, the split coordinates are
+    # already the physical row and lane. No address decomposition per lane.
+    LD.MULT R0 LR12 {{ cr.in1 }} ;;
+    MULT.RC.VE LR15 LR11 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR10 1 ; BEQ LR10 CR1 b_done ;;
 {% else %}
-    {{ locate('LR14', 'LR13', 128, 1, spatial, 'b_row') }}
+    SET LR14 LR11 ;;
+{% if in1_d0 > 1 %}
+    SET LR13 CR0 ;;
+    {{ locate('LR14', 'LR13', in1_d1, spatial * channel_chunks, in1_d0 * in1_d1, 'b_batch') }}
+{% endif %}
+    # Rows are [batch, spatial, channel chunk], lanes are channels.
+{% if channel_chunks == 1 %}
+{% if in1_d0 > 1 %}
+    ADD LR13 LR13 LR12 ;;
+{% else %}
+    SET LR13 LR12 ;;
+{% endif %}
+{% else %}
+    SET LR0 CR0 ;;
+{% for bit in range(30, -1, -1) if 2 ** bit <= channel_chunks %}
+    ADD LR0 LR0 LR0 {% if (channel_chunks // (2 ** bit)) % 2 %}; ADD LR0 LR0 LR12{% endif %} ;;
+{% endfor %}
+{% if in1_d0 > 1 %}
+    ADD LR13 LR13 LR0 ; SET LR0 CR0 ;;
+{% else %}
+    SET LR13 LR0 ; SET LR0 CR0 ;;
+{% endif %}
+    {{ locate('LR14', 'LR13', 128, 1, in1_d1, 'b_chunk') }}
 {% endif %}
     LD.MULT R0 LR13 {{ cr.in1 }} ;;
-    MULT.RC.VE LR15 LR14 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR10 1 ;;
-    BEQ LR10 CR0 b_done ;;
-    ADDBI LRD8 1 {% if out1_d2 // spatial %}; INC LR11 {{ (out1_d2 // spatial) * channel_rows }}{% endif %} ;;
+    MULT.RC.VE LR15 LR14 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR10 1 ; BEQ LR10 CR1 b_done ;;
+{% endif %}
+    ADDBI LRD8 1 {% if out1_d2 // spatial %}; INC LR11 {{ out1_d2 // spatial }}{% endif %} ;;
 {% if out1_d2 % spatial %}
     {{ adjust('INC', 'LR12', out1_d2 % spatial) }}
     SUB LR12 LR12 {{ cr.limits }}.H ;;
     BLT.S LR12 CR0 b_same_channel ;;
-    INC LR11 {{ channel_rows }} ; BEQ CR0 CR0 b_lane ;;
+    INC LR11 1 ; BEQ CR0 CR0 b_lane ;;
 b_same_channel:
     ADD LR12 LR12 {{ cr.limits }}.H ;;
 {% endif %}

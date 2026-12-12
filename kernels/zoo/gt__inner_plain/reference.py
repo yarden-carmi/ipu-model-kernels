@@ -142,6 +142,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Pack the true branch in out1 row order, preceded by the gate's unit row."""
     a = module.op1_const0.transpose(-1, -2)
     a = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128))
     return {"a": torch.cat((a.new_ones((1, 128)), a.reshape(-1, 128)), dim=0)}
