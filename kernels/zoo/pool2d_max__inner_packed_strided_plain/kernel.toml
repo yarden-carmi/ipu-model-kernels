@@ -77,11 +77,11 @@ range = [-1.0, 1.0]
 [outputs.out0]
 shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
 [scratch.pooled]
-shape = ["h", 128]
+shape = ["h + 3", 128]
 
 [derived]
-mask = "halves(ds(128), ds(1))"
-tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
+mask = "halves(ds(128, 1, 1, 2), ds(1))"
+tail = "halves(ds((h + k - 2 - padding) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
 slab = "in0_d2 * in0_d3"
 width = "w"
 xend = "(out0_d2 - 1) * stride - padding"

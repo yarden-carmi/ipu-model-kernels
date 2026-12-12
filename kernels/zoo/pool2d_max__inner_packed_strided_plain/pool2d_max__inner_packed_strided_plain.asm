@@ -7,13 +7,26 @@
 {% set width_lanes = w % 128 %}
 {% set slab_tail = (-in0_d2 * in0_d3) % 128 %}
 {% set aligned = w % 16 == 0 and slab_tail % 16 == 0 and k <= 16 %}
+{% set right = k - 1 - padding %}
+{% set packed_y = stride == 1 and out0_d1 == h and 0 <= right <= 3 and padding <= 3 and 0 < h % 128 <= 127 - right %}
+{% set last_tile = h + right - 1 %}
+{% set dest = 'LR11' if packed_y else 'LR0' %}
 
 {% macro horizontal_tap(first, last, target) %}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
 {% endmacro %}
 
 {% macro save_horizontal(wrap) %}
+{% if packed_y %}
+    BGE.S LR11 {{ cr.height }}.H horizontal_pad ; SET LR10 LR11 ;;
+    INC.MODP2 LR10 CR1 7 ;;
+    BNE LR10 CR0 advance_{{ wrap }} ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
+advance_{{ wrap }}:
+    ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+{% else %}
     ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ; BGE.S LR11 {{ cr.height }}.H horizontal_finish ;;
+{% endif %}
     BGE.S LR13 {{ cr.slab }} {{ wrap }} ; INC LR11 1 ;;
 {% endmacro %}
 
@@ -110,11 +123,11 @@ horizontal_row:
 {% endfor %}
 horizontal_clipped:
     SET LR3 LR5 ; SET LR6 LR13 ; SET LR9 LR4 ;;
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ one }} ; SET LR10 CR1 ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ one }} ; SET LR10 CR1 ;;
 {% for tap in range(1, k) %}
     BEQ LR10 LR8 horizontal_store ;;
     {{ step('LR9', 'LR3', 'LR6', tap) }}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ one }} ; INC LR10 1 ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX {{ dest }} {{ one }} ; INC LR10 1 ;;
 {% endfor %}
 horizontal_store:
     {{ save_horizontal('wrap_horizontal') }}
@@ -125,6 +138,18 @@ horizontal_store:
 wrap_horizontal:
     B normalize_row ;;
     {{ normalize('row', 'locate_horizontal') }}
+{% if packed_y %}
+{# Repeat the last horizontal maximum for the right-hand Y halo. #}
+horizontal_pad:
+    SET LR10 {{ cr.height }}.H ;;
+{% if right %}
+    INC LR10 {{ right }} ;;
+    BGE.S LR11 LR10 horizontal_pack_tail ;;
+    INC LR11 1 ; B horizontal_begin ;;
+horizontal_pack_tail:
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }} ;;
+{% endif %}
 horizontal_finish:
     BNE LR7 {{ cr.xend }} vertical_setup ;;
     BLT.S LR7 CR0 normalize_plane ;;
@@ -136,19 +161,70 @@ save_plane:
 {# Keep independent scales for horizontal maxima, then reduce directly into
    the consumer's Y lanes. The same column scratch is reused for every X. #}
 vertical_setup:
+{% if packed_y %}
+{# The horizontal maxima are packed by Y; adjacent cyclic slots supply
+   the halo between tiles. Mask only the top edge, not internal seams. #}
+{% macro vertical_vector(top) %}
+    SET LR5 LR6 ; SET LR10 CR0 ;;
+{% if padding %}
+    DEC LR5 {{ padding }}{% if top %} ; INC LR10 {{ padding }}{% endif %} ;;
+{% endif %}
+{% for tap in range(k) %}
+    MULT.RC.VE LR5 CR1 0 {% if top and tap < padding %}LR10{% else %}LR0{% endif %} {{ full }} {{ q }} ; ACC.MAX{% if loop.first %}.FIRST{% endif %}{% if not loop.first %} ; INC LR5 1{% if top and tap < padding %} ; DEC LR10 1{% endif %}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR8 {{ cr.height }}.H ; SET LR6 CR0 ; SET LR3 {{ cr.lanes }}.L ;;
+    SET LR11 CR0 ; SET LR9 LR3{% if right %} ; INC LR8 {{ right }}{% endif %} ;;
+    INC LR11 {{ [127, last_tile] | min }} ; LD.MULT.CYCLIC LR11 {{ cr.pooled }} LR6 ;;
+{% if h > 128 %}
+    ADD LR4 LR11 LR3 ;;
+    BLT.S LR4 LR8 vertical_top_load ;;
+    SET LR4 LR8 ;;
+vertical_top_load:
+    LD.MULT.CYCLIC LR4 {{ cr.pooled }} LR9 ;;
+{% endif %}
+    {{ vertical_vector(true) }}
+{% if h > 128 %}
+    B vertical_vector_full ;;
+vertical_vector_next:
+    BEQ LR11 LR8 vertical_vector_run ; ADD LR4 LR11 LR3 ;;
+    BLT.S LR4 LR8 vertical_vector_load ;;
+    SET LR4 LR8 ;;
+vertical_vector_load:
+    LD.MULT.CYCLIC LR4 {{ cr.pooled }} LR9 ;;
+vertical_vector_run:
+    {{ vertical_vector(false) }}
+    BEQ LR11 LR8 vertical_tail ;;
+vertical_vector_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR15 ; SET LR11 LR4 ; INC.MODP2 LR6 LR3 9 ;;
+    INC LR15 1 ; INC.MODP2 LR9 LR3 9 ; B vertical_vector_next ;;
+{% endif %}
+{% else %}
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }}.L ;;
     DEC LR12 {{ k - 1 }} ;;
+{% if stride == 1 %}    DEC LR12 1 ; SET LR3 CR0 ;;
+    INC LR3 127 ;;{% endif %}
 {% if padding %}    DEC LR5 {{ padding }} ;;{% endif %}
 vertical_y:
     BLT.S LR5 CR0 vertical_edge ;;
-    BGE.S LR5 LR12 vertical_edge ; SET LR9 LR5 ;;
+{% if stride == 1 %}    BGT.S LR5 LR12 vertical_edge ; SET LR9 LR5 ;;
+vertical_interior:
+{% else %}    BGE.S LR5 LR12 vertical_edge ; SET LR9 LR5 ;;
+{% endif %}
     LD.MULT R0 LR9 {{ cr.pooled }} ;;
 {% macro vertical_tap(first, last) %}
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR6 {{ one }}{% if not last %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.pooled }}{% else %} ; B vertical_store{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR6 {{ one }}{% if not last %} ; INC LR9 1 ; LD.MULT R0 LR9 {{ cr.pooled }}{% elif stride == 1 %} ; BGE.S LR5 LR12 vertical_store{% else %} ; B vertical_store{% endif %} ;;
 {% endmacro %}
 {% for tap in range(k) %}
     {{ vertical_tap(loop.first, loop.last) }}
 {% endfor %}
+{% if stride == 1 %}
+    INC.MODP2 LR6 CR1 7 ; INC LR5 1 ; BNE LR6 LR3 vertical_interior_next ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR15 ;;
+    INC LR15 1 ;;
+vertical_interior_next:
+    SET LR9 LR5 ; B vertical_interior ;;
+{% endif %}
 vertical_edge:
     SET LR9 LR5 ; SET LR8 LR5 ;;
     INC LR8 {{ k }} ;;
@@ -174,6 +250,7 @@ vertical_store:
     BNE LR6 CR0 vertical_y ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR15 ;;
     INC LR15 1 ; B vertical_y ;;
+{% endif %}
 vertical_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR15 ;;
     BEQ LR15 {{ cr.last_output }} done ; INC LR15 1 ;;
