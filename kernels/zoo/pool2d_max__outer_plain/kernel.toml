@@ -80,7 +80,7 @@ xend = "(out0_d2 - 1) * stride - padding"
 planes = "out0_d0 - 1"
 segments = "ceil(in0_d1 / 128)"
 plane_rows = "in0_d2 * ceil(in0_d1 / 128)"
-lanes = "128"
+lanes = "halves(128, ds(k))"
 [abi]
 in0 = "CR2"
 out0 = "CR3"

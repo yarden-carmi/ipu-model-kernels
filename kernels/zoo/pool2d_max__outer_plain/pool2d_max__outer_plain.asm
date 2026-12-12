@@ -2,6 +2,8 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
+{% set lanes = cr.lanes ~ '.L' %}
+{% set window = cr.lanes ~ '.H' %}
 {% macro tap(mode) %}MULT.EE LR6 CR1 0 LR5 {{ full }} {{ q }} ; AGG.MAX{{ mode }} LR10 {{ one }}{% endmacro %}
 {# Full windows within one lane segment need no tap-loop setup or branches. #}
 {% macro interior() %}
@@ -10,11 +12,23 @@
     BGE.S LR15 {{ cr.width }} clipped_pixel ; SET LR15 LR7 ;;
     INC LR15 {{ k - 2 }} ;;
     BNE LR15 LR3 clipped_pixel ;;
+    # A cyclic read starting within three lanes of a 16-lane boundary
+    # presents the entire Y window to one reduction, with no repacking.
+    SET LR6 LR7 ; SET LR15 CR0 ;;
+    INC LR6 3 ; INC LR15 7 ;;
+    INC.MODP2 LR6 CR0 4 ;;
+    BLT.S LR6 LR15 vector_pixel ;;
 {% for x in range(k) %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR6 LR7 ;;
 {% for y in range(k) %}
     {{ tap('.FIRST' if x == 0 and y == 0 else '') }}{% if not loop.first %} ; INC LR6 1{% elif x + 1 < k %} ; ADD LR9 LR9 {{ cr.segments }}{% endif %} ;;
 {% endfor %}
+{% endfor %}
+    B pixel_done ;;
+vector_pixel:
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR5 ;;
+{% for x in range(k) %}
+    MULT.RC.VE LR7 CR1 0 LR5 {{ full }} {{ q }} ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR10 {{ window }}{% if not loop.last %} ; ADD LR9 LR9 {{ cr.segments }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR5{% endif %} ;;
 {% endfor %}
     B pixel_done ;;
 clipped_pixel:
@@ -33,7 +47,7 @@ clip_bottom:
     SET LR3 {{ cr.height }} ;;
 locate_segment:
 {% if in0_d1 > 128 %}
-    BLT.S LR7 {{ cr.lanes }} split_segment ;;
+    BLT.S LR7 {{ lanes }} split_segment ;;
     DEC LR7 128 ; DEC LR3 128 ; INC LR14 1 ; B locate_segment ;;
 split_segment:
 {% endif %}
@@ -41,9 +55,9 @@ split_segment:
     DEC LR11 1 ;;
 {% if in0_d1 > 128 %}
     DEC LR3 1 ;;
-    BLT.S LR3 {{ cr.lanes }} lane_limits ;;
+    BLT.S LR3 {{ lanes }} lane_limits ;;
     # LR3 is now the last lane before splitting, not the exclusive end.
-    SUB LR11 LR3 {{ cr.lanes }} ; SET LR3 {{ cr.lanes }} ;;
+    SUB LR11 LR3 {{ lanes }} ; SET LR3 {{ lanes }} ;;
     DEC LR3 1 ;;
 lane_limits:
 {% else %}
