@@ -2,14 +2,12 @@ chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 [layout.in0]
-# Pack two d2 positions with d1 on the lanes for the strided-view gather.
 lanes = 1
-rows = [0, 2]
+rows = [0, 2, 3]
 pack = 2
 [view.in0]
-kind = "other"
+kind = "patches"
 [layout.in1]
-# Match the output row order so each addition reads in1 directly.
 lanes = 2
 rows = [0, 1]
 [view.in1]
