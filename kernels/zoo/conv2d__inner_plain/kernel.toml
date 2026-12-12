@@ -32,23 +32,21 @@ max = 1024
 default = 16
 [params.kh]
 type = "int"
-min = 1
-max = 32
+choices = [3]
 default = 3
 [params.kw]
 type = "int"
-min = 1
-max = 32
+choices = [3]
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 16
+max = 1
 default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 32
+max = 2
 default = 1
 [params.in0_d0]
 type = "int"
@@ -94,27 +92,26 @@ default = 16
 [derived]
 pitch = "ceil(in0_d3 / 128)"
 plane = "in0_d2 * pitch"
-chunks = "ceil(((out0_d3 - 1) * stride + 1) / 128)"
-panel = "2 + kh * kw * ceil(cin / 64)"
-size = "halves(in0_d2, out0_d2 * stride - padding)"
-widths = "halves(pitch, chunks)"
-limits = "halves(ds(1), cout)"
-group_tail = "halves(ds(128), ds(1 + (4 * out0_d3 - 1) % 128))"
-channel_last = "halves(63, qf(1, 1, 8, 0))"
+wide = "2 - stride + (stride - 1) * min(1, max(0, in0_d3 - 128))"
+coeff_step = "2 + wide * 3 * ceil(cin / 32) + (1 - wide) * 9 * ceil(cin / 128)"
+full = "halves(ds(128), ds(1 + (out0_d3 - 1) % 128))"
+one = "ds(1)"
+height = "halves(in0_d2, out0_d2 * stride - padding)"
+output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+weight_end = "cout * coeff_step"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * plane", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + cout * panel", 128]
+shape = ["cout * coeff_step", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = [2, 128]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 4) * ceil(4 * out0_d3 / 128)", 128]
-
-[scratch.result]
-shape = ["8 * chunks", 128]
+shape = ["output_rows", 128]
+[scratch.partial]
+shape = [18, 128]
 
 [abi]
 in0 = "CR2"
@@ -123,14 +120,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 plane = "CR7"
-result = "CR8"
-size = "CR9"
-widths = "CR10"
-panel = "CR11"
-limits = "CR12"
-masks = "CR13"
-group_tail = "CR14"
-channel_last = "CR15"
+coeff_step = "CR10"
+height = "CR9"
+pitch = "CR11"
+full = "CR12"
+weight_end = "CR13"
+masks = "CR8"
+one = "CR14"
+partial = "CR15"
 
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
