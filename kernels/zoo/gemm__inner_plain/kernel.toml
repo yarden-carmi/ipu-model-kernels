@@ -1,74 +1,74 @@
 [kernel]
-op = "gemm"
+op = "gemm__binary_add_none__row_norm_rmsnorm"
 formats = ["e2", "e3"]
 [params]
-bias = {type="bool", default=true}
-k = {type="int", min=1, max=16384, default=768}
-m = {type="int", min=1, max=65536, default=1}
-n = {type="int", min=1, max=16384, default=2304}
+s0_bias = {type="bool", default=false}
+s0_k = {type="int", min=1, max=4096, default=560}
+s0_m = {type="int", min=1, max=65536, default=512}
+s0_n = {type="int", min=1, max=4096, default=256}
+s1_broadcast = {type="str", choices=["none"], default="none"}
+s1_inner = {type="int", min=0, max=65536, default=0}
+s1_numel = {type="int", min=1, max=16777216, default=131072}
+s1_op = {type="str", choices=["add"], default="add"}
+s2_channels = {type="int", min=1, max=4096, default=256}
+s2_eps = {type="float", min=0.0, max=1.0, default=0.00001}
+s2_kind = {type="str", choices=["rmsnorm"], default="rmsnorm"}
+s2_rows = {type="int", min=1, max=65536, default=512}
 in0_d0 = {type="int", min=1, max=65536, default=1}
-in0_d1 = {type="int", min=1, max=65536, default=1}
-in0_d2 = {type="int", min=1, max=16384, default=768}
-out0_d0 = {type="int", min=1, max=65536, default=1}
-out0_d1 = {type="int", min=1, max=65536, default=1}
-out0_d2 = {type="int", min=1, max=16384, default=2304}
+in0_d1 = {type="int", min=1, max=65536, default=512}
+in0_d2 = {type="int", min=1, max=4096, default=560}
 in1_d0 = {type="int", min=1, max=65536, default=1}
-in1_d1 = {type="int", min=1, max=16384, default=12}
-in1_d2 = {type="int", min=1, max=16384, default=511}
-in1_d3 = {type="int", min=1, max=64, default=64}
-in2_d0 = {type="int", min=1, max=65536, default=1}
-in2_d1 = {type="int", min=1, max=16384, default=12}
-in2_d2 = {type="int", min=1, max=16384, default=511}
-in2_d3 = {type="int", min=1, max=16384, default=64}
-out1_d0 = {type="int", min=1, max=65536, default=1}
-out1_d1 = {type="int", min=1, max=16384, default=12}
-out1_d2 = {type="int", min=2, max=16385, default=512}
-out1_d3 = {type="int", min=1, max=64, default=64}
-out2_d0 = {type="int", min=1, max=65536, default=1}
-out2_d1 = {type="int", min=1, max=16384, default=12}
-out2_d2 = {type="int", min=2, max=16385, default=512}
-out2_d3 = {type="int", min=1, max=16384, default=64}
+in1_d1 = {type="int", min=1, max=65536, default=512}
+in1_d2 = {type="int", min=1, max=4096, default=256}
+out0_d0 = {type="int", min=1, max=65536, default=1}
+out0_d1 = {type="int", min=1, max=65536, default=512}
+out0_d2 = {type="int", min=1, max=4096, default=256}
 [derived]
-gemm_fmt = "halves(qf_in0, ds(128))"
-result_fmt = "halves(qf_out0, ds((out0_d2 - 1) % 128 + 1))"
-cache_in_fmt = "halves(qf_in1, qf_in2)"
-cache1_fmt = "halves(qf_out1, ds(out1_d3 * ((out1_d2 - 1) % 2 + 1)))"
-cache2_fmt = "halves(qf_out2, ds((out2_d2 - 1) % 128 + 1))"
-copy_fmt = "halves(ds(1), ds(2 * out1_d3))"
+full = "ds(128)"
+tail = "ds((s0_n - 1) % 128 + 1) + 65536 * ds(128)"
+scratch_qf = "halves(qf(1, 4, 8), qf(1, 3, 8))"
+rows = "s0_m"
+output_rows = "s0_m * ceil(s0_n / 128) - 1"
+tiles = "ceil(s0_n / 128)"
+chunks = "ceil(s0_k / 128)"
+end = "(s0_k - 1) % 128"
+width = "128"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)",128]
-range = [-2,2]
-[inputs.w]
-shape = ["ceil(n / 128) * (k + 1)",128]
-range = [-1,1]
-[inputs.wlo]
-shape = ["ceil(n / 128) * (k + 1)",128]
-range = [-1,1]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)",128]
-range = [-2,2]
-[inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)",128]
-range = [-2,2]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+[inputs.w]
+shape = ["tiles * s0_k", 128]
+[inputs.weight]
+shape = ["2 * tiles", 128]
+[inputs.scale]
+shape = [1, 128]
+[inputs.epsilon]
+shape = [1, 128]
+[inputs.half]
+shape = [1, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["8 + tiles", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)",128]
-[outputs.out1]
-shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 2)",128]
-[outputs.out2]
-shape = ["out2_d0 * out2_d1 * out2_d3 * ceil(out2_d2 / 128)",128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
-w = "CR3"
-wlo = "CR4"
-out0 = "CR5"
-in1 = "CR6"
-in2 = "CR7"
-out1 = "CR8"
-out2 = "CR9"
-gemm_fmt = "CR10"
-result_fmt = "CR11"
-cache_in_fmt = "CR12"
-cache1_fmt = "CR13"
-cache2_fmt = "CR14"
-copy_fmt = "CR15"
+in1 = "CR3"
+w = "CR4"
+weight = "CR5"
+out0 = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+scale = "CR10"
+epsilon = "CR11"
+tmp = "CR12"
+scratch_qf = "CR13"
+tail = "CR14"
+qf_weight = "CR15"
+half = "LR12"
+lut_rsqrt = "LR6"
+output_rows = "LR13"
 [cases.default]
