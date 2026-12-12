@@ -35,6 +35,21 @@ type = "int"
 min = 1
 max = 16384
 default = 512
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -52,27 +67,22 @@ max = 16384
 default = 512
 
 [derived]
-in1_d0 = "in0_d0"
-in1_d1 = "in0_d1"
-in1_d2 = "in0_d2"
-full = "halves(ds(128), ds(1))"
-tail = "halves(ds((2 * out0_d1 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
-blocks = "ceil(2 * in0_d1 / 128)"
-source_width = "halves(in0_d2, blocks)"
-odd_start = "halves(ceil((in0_d1 - 127) / 128), in0_d1 % 128)"
-pair_size = "2 * out0_d1"
-last_pair = "halves(ceil(out0_d2 / 2) - 1, out0_d1)"
-pairs = "halves(ceil(out0_d2 / 2), out0_d0)"
-batch = "ceil(in0_d2 / 2) * blocks"
+group_rows = "ceil(in0_d0 * 64 / 128)"
+rows_per_plane = "ceil(in0_d1 / 64) * group_rows"
+z_step = "in0_d0 * in0_d1 % in0_d2"
+row_step = "z_step * rows_per_plane"
+wrap_rows = "in0_d2 * rows_per_plane"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+one = "ds(1)"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d2 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
+shape = ["in0_d2", "ceil(in0_d1 / 64)", "ceil(in0_d0 * 64 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d2 / 2)", "ceil(2 * in1_d1 / 128) * 128"]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -81,13 +91,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-batch = "CR9"
-tail = "CR10"
-last_pair = "CR11"
-source_width = "CR12"
-odd_start = "CR13"
-pair_size = "CR14"
-pairs = "CR15"
+in0_d2 = "CR8"
+in0_d1 = "CR9"
+rows_per_plane = "CR10"
+row_step = "CR11"
+wrap_rows = "CR12"
+tail = "CR13"
+one = "CR14"
+in0_d0 = "LR13"
+out0_d0 = "LR14"
 
 [cases.default]
