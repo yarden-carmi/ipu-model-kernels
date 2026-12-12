@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 224
+max = 1024
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 230
+max = 1024
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 224
+max = 1024
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 230
+max = 1024
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,43 +84,40 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 224
+max = 1030
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 224
+max = 1030
 default = 14
 
 [derived]
-digits = "2 + (stride - 1) * min(1, cin - groups)"
 ipitch = "ceil(in0_d3 / 128)"
+opitch = "ceil(out0_d3 / 128)"
+pitch = "ipitch + 65536 * stride * opitch"
 plane_rows = "in0_d2 * ipitch"
-group_rows = "plane_rows * (cin // groups)"
-pack_out = "1 + (1 - out0_d2 % 2) * min(1, max(0, out0_d3 - 32)) * min(1, max(0, 65 - out0_d3))"
-opitch = "ceil(out0_d3 * pack_out / 128)"
-orows = "ceil(out0_d2 / pack_out) * opitch"
-total_rows = "out0_d1 * orows - 1"
-limits = "in0_d2 + 65536 * (out0_d2 * stride - padding) % 4294967296"
-sizes = "ds(min(128, (out0_d3 - 1) * stride + 1)) + 65536 * ds((out0_d3 * pack_out - 1) % 128 + 1)"
-vector = "max(0, 1 - max(0, in0_d3 - 128) - max(0, (out0_d3 - 1) * stride - 127) - max(0, kw - 4 - padding))"
-compact_dw = "vector * max(0, 1 - (cin - groups) - (cout - groups) - max(0, kh * kw - 32))"
-channel_weights = "2 + (1 - compact_dw) * kh * (cin // groups) * digits"
-channel_steps = "channel_weights + 65536 * (cout // groups)"
-lane_config = "vector * 50462976 + (1 - vector) * (in0_d3 + 65536 * (((out0_d3 - 1) * stride - padding) % 65536))"
-mask_config = "vector * base(masks) + (1 - vector) * (ds(1) + 65536 * (out0_d3 * pack_out - 1))"
+input_bounds = "in0_d2 + 65536 * in0_d3"
+output_limits = "((out0_d2 * stride - padding) % 65536) + 65536 * ((out0_d3 * stride - padding) % 65536)"
+vector = "1 - min(1, max(0, kw - padding - 4) + (stride - 1) * max(0, out0_d3 - 64))"
+digits = "2 + (stride - 1) * vector"
+channels = "cin // groups + 65536 * digits * (cin // groups)"
+cweights = "2 + digits * kh * (cin // groups)"
+channel_steps = "cweights + 65536 * (cout // groups)"
+store_ds = "ds(128 - (stride - 1) * max(0, 129 - 2 * out0_d3)) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
+scan_or_scalar = "vector * base(scan) + (1 - vector) * ds(1)"
 
 [inputs.in0]
-shape = ["in0_d1", "plane_rows", 128]
+shape = ["in0_d1", "in0_d2", "ipitch", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["cout * channel_weights", 128]
+shape = ["1 + cout * cweights", 128]
 range = [-1, 1]
 [inputs.masks]
 shape = [1, 128]
 range = [0, 1]
 [outputs.out0]
-shape = ["out0_d1", "orows", 128]
+shape = ["out0_d1", "out0_d2", "opitch", 128]
 [scratch.scan]
 shape = [2, 128]
 [abi]
@@ -129,14 +126,14 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-limits = "CR7"
-lane_config = "CR8"
+input_bounds = "CR7"
+pitch = "CR8"
 plane_rows = "CR9"
-group_rows = "CR10"
-sizes = "CR11"
-total_rows = "CR12"
-channel_steps = "CR13"
-mask_config = "CR14"
-scan = "CR15"
+channels = "CR10"
+store_ds = "CR11"
+channel_steps = "CR12"
+output_limits = "CR13"
+masks = "CR14"
+scan_or_scalar = "CR15"
 
 [cases.default]

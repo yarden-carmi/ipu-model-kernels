@@ -12,7 +12,6 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "1 + (1 - d2 % 2) * min(1, max(0, d3 - 32)) * min(1, max(0, 65 - d3))"
 
 [format.masks]
 format = "e2"
