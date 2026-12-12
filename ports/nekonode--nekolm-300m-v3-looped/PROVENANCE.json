@@ -1,0 +1,26 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 7.843971252441406e-05,
+  "parameters": 306535424,
+  "perplexity": 40.01774596177454,
+  "perplexity_bound": 357.77087639996637,
+  "tokens": 1016,
+  "vocab": 32000
+ },
+ "license": "apache-2.0",
+ "manifest_sha256": "aadc014f7abcec1f643ed5f7d571d735c9ff186f4df35699f889a90d8f28ae04",
+ "port_sha256": "e0f2d502f8888d00e3db6b264b0d2587b4e8e37363d062c158fcacf612a4fc02",
+ "ported_at": 1797118477.9831119,
+ "repo": "nekonode/NekoLM-300M-V3-Looped",
+ "revision": "367ab53f05301ba9064a370038d67691d9115089",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_nekolm_loop.py": "e9d88523e7dfbb6df824d317ced8589a2633c549100a2bc6aeea693f6a031ad9",
+  "modeling_nekolm_loop.py": "5013e0be7f216cc711988afdd27237c9330a5e2db1905a980fc1ce1b977a22a1"
+ },
+ "weights": {
+  "model.safetensors": "3aaac01619ab5d3320f02f23213def170976b86b8b5a25644842756ff07d25b9"
+ }
+}
