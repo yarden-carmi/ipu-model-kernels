@@ -1,62 +1,85 @@
 [kernel]
 op = "relayout"
-formats = ["e2"]
+formats = ["e1", "e2"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
+
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-full = "ds(128)"
-limit = "rows - 1"
-groups = "in0_d0 * in0_d1 - 1"
-chunks = "in0_d2 // 128 - 1"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
+stride = "in0_d2 * ceil(in0_d3 / 128)"
+batchstride = "in0_d1 * stride"
+groupstride = "ceil(in0_d3 / 128)"
+batchlimit = "in0_d0 - 1"
+heightlimit = "in0_d2 - 1"
+widthlimit = "in0_d3 - 1"
+full_ds = "ds(128)"
+one = "ds(1)"
+tail = "ds(min(128, 4 * in0_d3))"
+chlimit = "ds(max(0, min(128, 4 * in0_d3 - 128)))"
+
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 4)", "ceil(4 * out0_d3 / 256) * 256"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-limit = "CR7"
-groups = "CR8"
-chunks = "CR9"
-tail = "CR10"
+stride = "CR6"
+batchstride = "CR7"
+groupstride = "CR8"
+full_ds = "CR13"
+one = "CR14"
+tail = "CR15"
+batchlimit = "CR9"
+heightlimit = "CR10"
+widthlimit = "CR11"
+chlimit = "CR12"
+
 [cases.default]
