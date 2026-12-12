@@ -1,5 +1,5 @@
  {# Walk each logical row at its runtime width in 128-lane chunks, masking each row's final output chunk.
-    Feed the same input to both multiply ports using its own format; store in the output format. #}
+    Feed the same input to both multiply ports in qf_in0; quantize independently in qf_out0. #}
  {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  {% endmacro %}
