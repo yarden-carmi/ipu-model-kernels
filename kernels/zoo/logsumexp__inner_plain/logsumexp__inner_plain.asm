@@ -14,8 +14,14 @@
 {{ tag }}_single:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
 {{ tag }}_max_store:
+    {# Keep the error of the row-scaled maximum separately. AaQ leaves R_ACC intact. #}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
+    SET LR6 LR11 ;;
+    INC LR6 67 ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ;;
+    {# An extra factor of 1/2 keeps exp2 on its nonpositive domain. The log ramps undo it. #}
     {{ mul('LR0','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.work }} ; SET LR6 CR1 ;;
     INC LR6 1 ;;
@@ -28,6 +34,7 @@
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
+    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
     SET LR6 CR0 ; SET LR5 CR0 ;;
@@ -68,7 +75,7 @@
     LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
     {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
     SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
