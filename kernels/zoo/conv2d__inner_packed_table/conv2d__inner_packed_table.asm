@@ -1,12 +1,16 @@
-{% set ip = 9 if in0_d3 == 14 else 1 %}
-{% set op = 9 if out0_d3 == 14 else 1 %}
-{% set ix = (in0_d3 + 127) // 128 %}
+{% set ip = 4 %}
+{% set op = 1 %}
+{% set ix = (in0_d3 * ip + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% set wide = stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
-{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and out0_d3 <= 128 and stride == 1 and kw - padding <= 4) %}
-{% set samples = 256 if vector and not wide else 32 %}
+{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
+{% set samples = 256 if vector and not wide else 64 %}
+{% set packed_weights = vector and not wide and in0_d3 >= 16 %}
+{% set sample_ds = cr.tail_ds ~ '.L' if packed_weights else ds %}
+{% set block = 128 // (kh * kw) %}
+{% set digits = 5 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{r}} {{[255, n|abs - 255*i]|min}} ;;
@@ -47,15 +51,27 @@ zero_right:
 {% endif %}
     LD.MULT.CYCLIC LR12 {{cr.weights}} LR14 ;;
 window_ready:
+{% if not packed_weights %}
     SET LR13 LR10 ; SET LR14 {{cr.counts}}.H ; LD.MULT R0 LR10 {{cr.weights}} ;;
     {{shift('LR14', -padding)}}
+{% endif %}
+{% if packed_weights %}
+{% for digit in range(digits) %}
+    SET LR13 LR7 ; SET LR12 LR10 ; SET LR14 {{cr.counts}}.H ;;
+    {% if digit or padding %}{% if digit %}INC LR12 {{digit}} ;{% endif %}{% if padding %}DEC LR14 {{padding}} ;{% endif %} NOP ;;{% endif %}
 {% for x in range(kw) %}
-{% for digit in range(4) %}
+    MULT.RC.VE LR14 LR13 0 LR0 {{ds}} {{q}} ; ACC.ADD {% if loop.first %}; LD.MULT R0 LR12 {{cr.weights}}{% else %}; INC LR13 1 ; INC LR14 1{% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% else %}
+{% for x in range(kw) %}
+{% for digit in range(8) %}
     MULT.RC.VV LR14 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-    {% if not (x == kw - 1 and loop.last) %}; INC LR13 {{5 if loop.last else 1}} ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% if not (x == kw - 1 and loop.last) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
     {% if loop.first and x > 0 %}; INC LR14 1{% endif %} ;;
 {% endfor %}
 {% endfor %}
+{% endif %}
 {% endmacro %}
 
 {# Packed weights occupy legal cyclic-window starts. Each product adds to
@@ -68,8 +84,23 @@ window_ready:
     SET LR13 LR7 ; SET LR15 CR0 ; SET LR14 LR0 ;;
     {{shift('LR15', [0,1,2,3,13][x])}}
 {% if ip > 1 %}
-    {# All horizontal taps reuse the packed source row and slot. #}
-    SET LR14 LR6 ; SET LR12 CR0 ;;
+    {# The source slot base was recovered from the packed y coordinate. #}
+    SET LR12 LR8 ; SET LR11 LR9 ;;
+    SET LR14 CR0 ; SET LR15 CR0 ;;
+    INC LR15 {{ip}} ;;
+packed_div_{{x}}:
+    BLT.S LR12 LR15 packed_load_{{x}} ;;
+    DEC LR12 {{ip}} ; INC LR11 {{ix}} ; B packed_div_{{x}} ;;
+packed_load_{{x}}:
+    LD.MULT R0 LR11 {{cr.in0}} ; SET LR15 CR0 ;;
+    BZ LR12 packed_offset_{{x}} ;;
+packed_rem_{{x}}:
+    INC LR14 {{in0_d3}} ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem_{{x}} ;;
+packed_offset_{{x}}:
+    {{shift('LR15', [0,1,2,3,13][x])}}
+{% if op == 1 and out0_d3 > 128 %}
+    BNZ LR6 tap_end_{{x}} ;;
+{% endif %}
     {{shift('LR14', start * stride + dx)}}
     {{shift('LR13', start)}}
     {{shift('LR12', stop - start - 1)}}
@@ -164,22 +195,12 @@ ky:
     INC LR15 128 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR15 ;;
 {% endfor %}
     DEC LR10 3 ;;
-{% if ip > 1 %}
-    SET LR12 LR8 ; SET LR11 LR9 ; SET LR15 CR0 ;;
-    INC LR15 {{ip}} ; SET LR6 CR0 ;;
-packed_div:
-    BLT.S LR12 LR15 packed_load ;;
-    DEC LR12 {{ip}} ; INC LR11 1 ; B packed_div ;;
-packed_load:
-    LD.MULT R0 LR11 {{cr.in0}} ; BZ LR12 packed_ready ;;
-packed_rem:
-    INC LR6 {{in0_d3}} ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem ;;
-packed_ready:
-{% endif %}
 {% for x in range(kw) %}{{tap(x)}}{% endfor %}
 {% endif %}
 ky_next:
-{% if vector %}
+{% if packed_weights %}
+    INC LR7 {{kw}} ;;
+{% elif vector %}
     INC LR10 {{8 * kw}} ;;
 {% else %}
     INC LR10 4 ;;
@@ -190,6 +211,12 @@ ky_next:
     SET LR15 LR5 ;;
     {{shift('LR15', kh - padding - 1)}}
     INC LR8 1 ; BLT.S LR8 LR15 ky ;;
+{% if packed_weights %}
+    {{number('LR15', block * kh * kw)}}
+    BLT.S LR7 LR15 block_ready ;;
+    SET LR7 CR0 ; INC LR10 {{digits}} ;;
+block_ready:
+{% endif %}
     ADD LR9 LR9 {{cr.plane}} ; ADD LR15 LR3 {{cr.groupstep}} ;;
     BLT.S LR9 LR15 input_channel ;;
 {% if op > 1 %}
@@ -198,8 +225,6 @@ ky_next:
     SET LR15 CR0 ;;
     INC LR15 {{op*out0_d3}} ;;
     BLT.S LR7 LR15 slot ;;
-{% elif ip > 1 %}
-    SET LR6 {{cr.counts}}.H ;;
 {% elif not wide %}
     INC LR6 128 ;;
 {% endif %}
@@ -210,10 +235,10 @@ activation:
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}
-        ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
+        ; ACTIVATE.QUANTIZE generic {{sample_ds}} {{oq}} {{cr.samples}} LR10 ;;
 sample:
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1
-        ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample ;;
+        ; ACTIVATE.QUANTIZE generic {{sample_ds}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample ;;
     INC LR11 1 ; SET LR10 CR0 ;;
     LD.MULT R0 LR11 {{cr.weights}} ;;
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
@@ -248,7 +273,7 @@ tail:
 row_next:
     INC LR1 1 {% if op == 1 %}; INC LR5 {{stride}}{% endif %} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    {{number('LR15', 8 + 8 * kh * (cin // groups) * (kw if vector else 1))}}
+    {{number('LR15', 8 + (digits * ((cin // groups + block - 1) // block) if packed_weights else 8 * kh * (cin // groups) * (kw if vector else 1)))}}
     ADD LR2 LR2 LR15 ; INC LR4 1 ;;
     BLT.S LR4 {{cr.counts}}.L channel ;;
     SET LR4 CR0 ; ADD LR3 LR3 {{cr.groupstep}} ;;
