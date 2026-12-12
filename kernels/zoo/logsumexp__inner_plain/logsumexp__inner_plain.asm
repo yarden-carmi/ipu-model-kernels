@@ -6,7 +6,10 @@
 
 {% macro tile(tag, ds) %}
     {# Each lane retains its column throughout the strided reduction. #}
-    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
+    {# Fuse the two LSE levels: exp(LSE(block)) is the block's sum of exponentials.
+       A single column-wide max stabilizes the merged sum for any block size,
+       without storing or rounding intermediate block logarithms. #}
+    {# Scratch: max, ones, half, four ramps per octave, then exp rows. #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -29,8 +32,7 @@
     {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ;;
-    INC LR6 67 ;;
+    SET LR6 LR7 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
@@ -40,8 +42,9 @@
     INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
-    SET LR6 CR0 ; SET LR5 CR0 ;;
-    INC LR6 66 ;;
+    {# LD.MULT uses the index after the same word's increment. #}
+    SET LR6 LR7 ; SET LR5 CR0 ;;
+    DEC LR6 1 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
@@ -51,8 +54,8 @@
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
-    SET LR6 CR0 ; SET LR4 CR0 ;;
-    INC LR6 67 ; INC LR4 3 ;;
+    SET LR6 LR7 ; SET LR4 CR0 ;;
+    INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
     LD.MULT R1 LR1 {{ cr.work }} ;;
     {# Make an unsigned row of ones for the ramp thresholds. #}
@@ -60,8 +63,7 @@
     LD.MULT R1 LR1 {{ cr.work }} ; SET LR5 CR1 ;;
     INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
-    SET LR5 CR0 ;;
-    INC LR5 67 ;;
+    SET LR5 LR7 ;;
 {{ tag }}_octave:
     LD.MULT R0 LR6 {{ cr.work }} ;;
     {{ mul('LR0',cr.six,ds,u) }} ; ACC.ADD.FIRST ;;
@@ -85,6 +87,14 @@
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
+    {# LR7 starts after the fixed rows and the first octave's four ramps.
+       Add one octave for each doubling needed to cover the reduction. #}
+    SET LR7 CR0 ; SET LR4 CR1 ;;
+    INC LR7 7 ;;
+octave_count:
+    BGE.S LR4 LR11 octave_count_done ;;
+    ADD LR4 LR4 LR4 ; INC LR7 4 ; BEQ CR0 CR0 octave_count ;;
+octave_count_done:
     SET LR9 CR0 ; SET LR8 CR0 ;;
     INC LR9 128 ;;
     SET LR4 CR0 ;;
