@@ -3,8 +3,8 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 0
-rows = []
+lanes = 1
+rows = [0]
 
 [view.in0]
 kind = "whole"
@@ -15,4 +15,6 @@ rows = [0]
 
 [lut.out0]
 range_mode = 2
-range_exp = 4
+# The sqrt path computes the result before the generic store. Keep nonzero
+# results outside the LUT's active domain so that the store passes them through.
+range_exp = -80
