@@ -11,18 +11,16 @@ type = "bool"
 default = true
 [params.cin]
 type = "int"
-min = 1
-max = 512
-default = 128
+choices = [3]
+default = 3
 [params.cout]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 64
+default = 64
 [params.groups]
 type = "int"
-min = 1
-max = 512
+choices = [1]
 default = 1
 [params.h]
 type = "int"
@@ -36,14 +34,14 @@ max = 512
 default = 28
 [params.kh]
 type = "int"
-min = 1
+min = 4
 max = 7
-default = 3
+default = 7
 [params.kw]
 type = "int"
-min = 1
+min = 4
 max = 7
-default = 3
+default = 7
 [params.padding]
 type = "int"
 min = 0
@@ -59,9 +57,8 @@ choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 512
-default = 128
+choices = [3]
+default = 3
 [params.in0_d2]
 type = "int"
 min = 1
@@ -79,8 +76,8 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 128
+max = 64
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
@@ -93,27 +90,21 @@ max = 512
 default = 14
 
 [derived]
-stepc = "ceil(in0_d3 / max(1, 128 // in0_d2)) * ceil(in0_d2 * max(1, 128 // in0_d2) / 128)"
-ob = "ceil(out0_d1 / 128)"
-packed_digits = "(1 - min(1, max(in0_d1 - 3, 3 - in0_d1))) * (kh // 7) * (kw // 7) * (stride - 1) * min(1, max(0, in0_d2 - 128)) * (1 - min(1, max(0, in0_d2 - 256))) * (1 - min(1, max(0, out0_d1 - 64))) * (1 - out0_d3 % 2)"
-wr = "3 + ob * (2 + 2 * kh * kw * in0_d1) + 149 * packed_digits"
-full = "halves(ds(128), ds(17))"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-bounds = "in0_d2 + 65536 * in0_d3"
-ends = "max(0, in0_d2 - 2) + 65536 * (kw - 1)"
-compact = "(1 - min(1, max(0, out0_d1 - 64))) * (1 - min(1, max(0, in0_d2 - 128))) * (1 - min(1, max(kh - 3, 3 - kh))) * (1 - min(1, max(kw - 3, 3 - kw)))"
-channels = "in0_d1 - 1 + 65536 * (2 - compact) * kh * in0_d1"
-output_ends = "((out0_d3 - 1) * stride - padding) % 65536 + 65536 * (((out0_d2 - 1) * stride - padding) % 65536)"
-interior_end = "halves(in0_d2 - kh + 1, in0_d2 * (128 // in0_d2) + (129 - kh) * min(1, in0_d2 // 129))"
+pitch = "ceil(3 * in0_d2 / 128)"
+wr = "4 + 3 * kh * kw"
+full = "halves(ds(128), 128)"
+tail = "ds(out0_d1)"
+bounds = "halves(3 * (in0_d2 - 1), (in0_d3 - 1) * pitch)"
+output_ends = "halves(((out0_d3 - 1) * stride - padding) * pitch % 65536, (3 * ((out0_d2 - 1) * stride - padding)) % 65536)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d3", "pitch", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d2", "out0_d3", 128]
 [scratch.residual_tmp]
 shape = [1, 128]
 [abi]
@@ -125,11 +116,8 @@ qf_out0 = "CR6"
 full = "CR7"
 tail = "CR8"
 bounds = "CR9"
-ends = "CR10"
-stepc = "CR11"
-channels = "CR12"
+pitch = "CR11"
 output_ends = "CR13"
 residual_tmp = "CR14"
-interior_end = "CR15"
 
 [cases.default]

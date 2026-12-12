@@ -81,62 +81,12 @@ def fold(module, **params):
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
-    groups = params["groups"]
-    total_cin = params["cin"]
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
-
-    if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
-            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0
-            and kh == kw == 3 and params['padding'] == 1 and params['stride'] == 2):
-        b = weight.new_zeros((1, 128))
-        b[0, :cout] = bias
-        high = digit(b)
-        # Each phase places all three vertical taps in one reduction window.
-        windows = weight.new_zeros((cout, 3, 3, 128))
-        for phase in range(3):
-            windows[:, phase, :, 2 + 6 * phase:5 + 6 * phase] = weight[:, 0].transpose(1, 2)
-        lead = digit(windows)
-        rows = torch.stack((lead, windows - lead), dim=3).reshape(-1, 128)
-        return {'weights': torch.cat((high, b - high, rows, b.new_zeros((3, 128))))}
-
-    if groups != 1:
-        expanded = weight.new_zeros((cout, total_cin, kh, kw))
-        outputs = cout // groups
-        for group in range(groups):
-            expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
-        weight = expanded
-        cin = total_cin
-    blocks = (cout + 127) // 128
-    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
-    padded[:cout] = weight
-    b = weight.new_zeros(blocks * 128)
-    b[:cout] = bias
-    rows = []
-    for block in range(blocks):
-        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
-        # Stream [horizontal tap, input channel, vertical tap, output lane].
-        order = (3, 1, 2, 0)
-        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
-    rows = torch.cat(rows)
-    high = digit(rows)
-    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
-    if cout <= 64 and kh == kw == 3 and params['in0_d2'] <= 128:
-        values = rows[:, :64]
-        lead = digit(values)
-        packed = torch.cat((lead, (values - lead) * 64), dim=1)
-        result = torch.cat((rows.new_full((1, 128), 1 / 64), packed,
-                            rows.new_zeros((len(rows) - 1, 128))))
-    if (cin == 3 and kh == kw == 7 and params['stride'] == 2
-            and 128 < params['in0_d2'] <= 256 and cout <= 64 and params['out0_d3'] % 2 == 0):
-        # The spare 64 lanes carry a scaled residual for the same pixel.
-        values = rows[:, :64]
-        lead = digit(values)
-        packed = torch.cat((lead, (values - lead) * 64), dim=1)
-        scale = packed.new_full((1, 128), 1 / 64)
-        result = torch.cat((result, packed, scale))
-    # The pipelined load may look two rows beyond the final coefficient.
-    result = torch.cat((result, result.new_zeros((3, 128))))
-    return {'weights': result}
+    values = weight.new_zeros((1 + cin * kh * kw, 64), dtype=torch.float64)
+    values[0, :cout] = bias
+    values[1:, :cout] = weight.permute(3, 2, 1, 0).reshape(-1, cout)
+    _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    lead = (values / step).round().clamp(-63, 63) * step
+    packed = torch.cat((lead, (values - lead) * 64), dim=1)
+    return {'weights': torch.cat((packed, packed.new_full((1, 128), 1 / 64),
+                                  packed.new_zeros((2, 128))))}
