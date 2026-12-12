@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,9 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 12, 1214, 64], [932352, 64, 768, 1], 0), _v(ins[1], [1, 12, 64, 1214], [932352, 64, 1, 768], 0))
+    r0 = aten.matmul.default(_v(ins[0], [1, 12, 197, 64], [151296, 64, 768, 1], 0), _v(ins[1], [1, 12, 64, 197], [151296, 64, 1, 768], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 1214, 1214])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.mul.Tensor(_v(op0, [1, 12, 197, 197], [465708, 38809, 197, 1], 0), 0.125)
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.softmax.int(_v(op1, [1, 12, 197, 197], [465708, 38809, 197, 1], 0), -1, torch.float32)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 12, 197, 197])}
 # ---- end of the frozen reference ----
 
 
