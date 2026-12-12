@@ -1,75 +1,91 @@
-{# Outer product: put N rather than M on the vector lanes. The resident
-   query row supplies the scalar and RHS vectors stream through RC. #}
-{% set one_row = k <= 128 and 128 % k == 0 and in0_d2 % 128 == 0 %}
-{% macro product(first) -%}
-    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{# A query remains in R0 while packed key feature rows stream through RC. #}
+{% set chunks = (s0_n + 127) // 128 %}
+{% set aq = cr.qf_in0 ~ '.L' %}
+{% set sq = cr.qf_out0 ~ '.L' %}
+{% set uq = cr.aux ~ '.L' %}
+{% set one = cr.aux ~ '.H' %}
+{% set full = cr.widths ~ '.L' %}
+{% set tail = cr.widths ~ '.H' %}
+{% macro number(r, n) %}
+    SET {{ r }} CR0 ;;
+{% for j in range(16, -1, -1) %}
+{% if n >= 2 ** (j + 1) %}    ADD {{ r }} {{ r }} {{ r }} ;;
+{% endif %}
+{% if n // (2 ** j) % 2 %}    INC {{ r }} 1 ;;
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{% macro lut(base) %}
+    SUB LR10 LR0 CR1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ base }} LR10 ; INC LR10 1 ;;
+{% endfor %}
+{% endmacro %}
+{% macro mac(ds, first=false) -%}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ aq }} ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {%- endmacro %}
-{% macro next_rhs() -%}
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; ADD LR9 LR9 {{ cr.bpitch }} ;
-{%- endmacro %}
-{% macro store(half) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR1 {{ cr.b }} ; SET LR2 CR0 ;;
+{% macro tile(tag, ds) %}
+{{ tag }}:
+    SET LR8 LR3 ; ADD LR9 LR4 LR7 ; SET LR10 LR11 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; DEC LR8 1 ;;
+    {{ mac(ds, true) }} ADD LR9 LR9 {{ cr.tiles }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC LR8 1 ;;
+{{ tag }}_mac:
+    {{ mac(ds) }} ADD LR9 LR9 {{ cr.tiles }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC LR8 1 ; DEC LR10 1 ; BLT.S CR1 LR10 {{ tag }}_mac ;;
+    {{ mac(ds) }} INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.rowbuf }} LR7 ;;
+    INC LR7 1 ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR7 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ; DEC LR5 1 ; SUB LR4 LR4 {{ cr.bpitch }} ;;
+    INC LR1 128 ;;
+{{ number('LR6', s0_b) }}
+{{ number('LR11', s0_k - 2) }}
+{{ number('LR12', chunks - 1) }}
+{{ number('LR15', chunks) }}
 head:
-    SET LR6 {{ cr.m }} ;;
-row:
-    SET LR8 CR0 ; {% if one_row %}LD.MULT R0 LR2 {{ cr.in0 }} ;{% endif %} ;;
-tile:
-    ADD LR9 LR4 LR8 ; SET LR10 LR3 ; {% if one_row and k > 2 %}ADD LR12 LR3 {{ cr.loop_end }} ;{% endif %} ;;
-{% if one_row %}
-    {{ next_rhs() }} DEC LR10 1 ;;
-    {% if k > 1 %}
-    {{ product(true) }} {{ next_rhs() }} INC LR10 1 ;;
-    {% if k > 2 %}
-reduce:
-    {{ product(false) }} {{ next_rhs() }} INC LR10 1 ; BLT.S LR10 LR12 reduce ;;
-    {% endif %}
-    {{ product(false) }} INC LR10 1 ;;
-    {% else %}
-    {{ product(true) }} INC LR10 1 ;;
-    {% endif %}
-{% else %}
-    SET LR11 {{ cr.k }} ; SET LR13 LR2 ; SET LR12 LR7 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    {{ next_rhs() }} DEC LR10 1 ;;
-    {{ product(true) }} DEC LR11 1 ; INC LR10 1 ;;
-advance:
-    INC LR10 1 ; INC LR12 1 ;;
-    BEQ LR12 {{ cr.in0_d2 }} wrap_feature ;;
-    BLT.S LR10 LR15 check_remaining ;;
-    B next_a ;;
-wrap_feature:
-    SET LR12 CR0 ;;
-next_a:
-    INC LR13 1 ; SET LR10 CR0 ;;
-    BEQ LR11 CR0 reduced ;;
-    LD.MULT R0 LR13 {{ cr.in0 }} ;;
-check_remaining:
-    BEQ LR11 CR0 reduced ;;
-    {{ next_rhs() }} ;;
-    {{ product(false) }} DEC LR11 1 ; B advance ;;
+    SET LR13 LR2 ;;
+{{ number('LR14', s0_m) }}
+query:
+    LD.MULT R0 LR13 {{ cr.in0 }} ; SET LR7 CR0 ;;
+{% if chunks > 1 %}
+    {{ tile('full_tile', full) }}
+    BLT.S LR7 LR12 full_tile ;;
 {% endif %}
-reduced:
-    INC LR8 1 ;;
-    BLT.S LR8 {{ cr.tiles }} full ;;
-    {{ store('H') }} DEC LR6 1 ;;
-{% if one_row %}
-    ADD LR3 LR3 {{ cr.k }} ;;
-    BLT.S LR3 LR15 row_advanced ;;
-    SET LR3 CR0 ; INC LR2 1 ;;
-row_advanced:
-{% else %}
-    SET LR2 LR13 ; SET LR3 LR10 ; SET LR7 LR12 ;;
-{% endif %}
-    BNE LR6 CR0 row ;;
-    DEC LR1 1 ; SUB LR4 LR9 LR8 ;;
-    INC LR4 1 ;;
-    BNE LR1 CR0 head ;;
-    B done ;;
-full:
-    {{ store('L') }} B tile ;;
+    {{ tile('tail_tile', tail) }}
+
+{# Reduce the stored logits, center them, and overwrite them with exponentials. #}
+    SET LR7 CR0 ;;
+    LD.MULT R0 LR7 {{ cr.rowbuf }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; AGG.MAX{{ '.FIRST' if loop.first else '' }} LR0 {{ ds }} {% if loop.last %}; ACTIVATE.QUANTIZE identity {{ one }} {{ sq }} {{ cr.rowbuf }} LR15{% else %}; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.rowbuf }}{% endif %} ;;
+{% endfor %}
+    {{ lut(cr.lut_exp2) }}
+    LD.MULT R1 LR15 {{ cr.rowbuf }} ; SET LR7 CR0 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    LD.MULT R0 LR7 {{ cr.rowbuf }} ;;
+    MULT.VE LR0 {{ cr.beta }} 0 LR0 {{ ds }} {{ sq }} ; ACC.ADD.FIRST ;;
+    MULT.EE LR1 {{ cr.beta }} 0 LR0 {{ ds }} {{ sq }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ uq }} {{ cr.rowbuf }} LR7 ;;
+    INC LR7 1 ;;
+{% endfor %}
+    {{ lut(cr.lut_reciprocal) }}
+    SET LR7 CR0 ;;
+    LD.MULT R0 LR7 {{ cr.rowbuf }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ uq }} ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR0 {{ ds }} {% if loop.last %}; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ uq }} {{ cr.rowbuf }} LR15{% else %}; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.rowbuf }}{% endif %} ;;
+{% endfor %}
+    LD.MULT R0 LR15 {{ cr.rowbuf }} ; SET LR7 CR0 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    LD.MULT.CYCLIC LR7 {{ cr.rowbuf }} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ uq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR7 1 ; INC LR5 1 ;;
+{% endfor %}
+    ADD LR13 LR13 {{ cr.astep }} ; DEC LR14 1 ; BLT.S CR1 LR14 query ;;
+    ADD LR4 LR9 CR1 ; INC LR3 {{ s0_k }} ; DEC LR6 1 ; BEQ LR6 CR1 done ;;
+    BLT.S LR3 LR1 head ;;
+    INC LR2 1 ; DEC LR3 128 ; B head ;;
 done:
     HALT ;;
