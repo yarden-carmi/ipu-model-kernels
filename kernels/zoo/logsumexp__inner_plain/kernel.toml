@@ -1,7 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_stream_lse_guard"
 formats = ["e1"]
-
 [params.columns]
 type = "int"
 min = 1
@@ -11,10 +10,6 @@ type = "int"
 min = 1
 max = 65536
 default = 513
-[params.block]
-type = "int"
-min = 1
-default = 64
 [params.in0_d0]
 type = "int"
 default = 1
@@ -30,7 +25,6 @@ default = 1
 [params.out0_d1]
 type = "int"
 default = 513
-
 [derived]
 stride = "ceil(in0_d2 / 128)"
 batchstep = "stride * in0_d1"
@@ -43,7 +37,6 @@ w0 = "constant(24, 122, 1, 0)"
 w1 = "constant(121, 121, 1, 0)"
 w2 = "constant(82, 121, 1, 0)"
 w3 = "constant(54, 121, 1, 0)"
-
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "stride", 128]
 [inputs.lut_exp2]
@@ -52,7 +45,6 @@ shape = [5, 128]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
 shape = ["reduction + 68", 128]
-
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -73,6 +65,4 @@ reduction = "LR11"
 full_tiles = "LR12"
 batchstep = "LR13"
 in0_d0 = "LR14"
-block = "LR15"
-
 [cases.default]
