@@ -1,136 +1,132 @@
-{% set kc = (k + 127) // 128 %}
-{% set slots = ['LR0', 'LR10', 'LR11', 'LR12'] %}
-{% set iq = cr.qf_in0 ~ '.L' %}
-{% set oq = cr.qf_out0 ~ '.L' %}
-{% set ds = cr.body ~ '.L' %}
-{% set tail = cr.tail ~ '.L' %}
-{% set bd = cr.one ~ '.L' %}
-{% set act = act_out0 | default('identity') %}
-{% macro number(reg, value) %}
-    SET {{reg}} CR0 ;;
-{% for bit in range(value.bit_length() - 1, -1, -1) %}
-{% if not loop.first %}    ADD {{reg}} {{reg}} {{reg}} ;;
+{% set qw = cr.qf_in0 ~ '.L' %}
+{% set step = 8 if in1_d3 % 8 == 0 else 4 if in1_d3 % 4 == 0 else 2 if in1_d3 % 2 == 0 else 1 %}
+{% set mask = 8 - step %}
+{% set chunks = (s0_k + 127) // 128 %}
+{% set cap = [out0_d2, 128 // out0_d3] | min %}
+{% set pack = cap if out0_d2 % cap == 0 else 1 %}
+{% set tiles = out0_d2 // pack %}
+{% set live = out0_d3 * pack %}
+{% set rpack = 256 // in1_d3 %}
+{% set group = rpack * in1_d3 %}
+{% set straight = tiles <= 16 and live // step <= 32 and tiles * (live // step + 7) + 38 * chunks <= 455 %}
+{% macro integer(reg, value) %}
+    SET {{ reg }} CR0 ;;
+{% for shift in [24,16,8,0] %}
+{% if value // (2 ** (shift+8)) %}
+{% for bit in range(8) %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+{% endfor %}
 {% endif %}
-{% if (value // 2**bit) % 2 %}    INC {{reg}} 1 ;;
+{% if (value // (2 ** shift)) % 256 %}
+    INC {{ reg }} {{ (value // (2 ** shift)) % 256 }} ;;
 {% endif %}
 {% endfor %}
 {% endmacro %}
-{% macro weight(step=1) %}LD.MULT R0 LR2 {{cr.w}} ; INC LR2 {{step}}{% endmacro %}
-{% macro multiply(slot, first=false) %}
-MULT.RC.VV {{slot}} R0 0 LR0 {{ds}} {{iq}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR3 {{ds}}
-{%- endmacro %}
-{% macro add_bias() %}MULT.VE LR0 CR1 0 LR0 {{bd}} {{iq}} ; AGG.SUM.FIRST LR3 {{bd}}{% endmacro %}
-{% macro store(mask) %}ACTIVATE.QUANTIZE {{act}} {{mask}} {{oq}} {{cr.out0}} LR5 ; INC LR5 1{% endmacro %}
-{% set step = in0_d2 // 128 %}
-{% set rem = in0_d2 % 128 %}
-{% set run = out0_d3 * (2 if out0_d3 <= 64 and out0_d2 % 2 == 0 else 1) %}
-{% set batch_gap = ((in0_d1 + 15) // 16 * 16 - in0_d1) * step %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    DEC LR5 1 ;;
-{% if not rem and kc <= 4 and run <= 128 and n % run == 0 %}
-{# Keep all input chunks resident while walking the weight channels. #}
-{# Unroll complete short rows; for wider rows keep one pipelined group
-   under the word budget and carry its setup in the preceding store. #}
-{% set unroll = run if run <= 32 else (32 if run % 32 == 0 else (8 if run % 8 == 0 else 1)) %}
-    {{number('LR6', run // unroll)}}
-    {{number('LR15', in0_d1)}}
-    {{number('LR14', run)}}
-{% for slot in slots[1:kc] %}
-    {{number(slot, 128 * loop.index)}}
+{% macro mac(next, branch='') %}
+    MULT.RC.VE LR4 LR3 0 LR4 {{ cr.dsout }}.L {{ qw }} ; ACC.ADD ; INC LR3 1{% if next %} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR4 ; ADD LR1 LR1 {{ cr.tiles }}{% endif %}{{ branch }} ;;
+{% endmacro %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR8 CR0 ; SET LR11 CR0 ;;
+batch:
+    SET LR10 CR0 ;;
+plane:
+    SET LR7 LR6 ; SET LR12 LR8 ; ADD LR11 LR11 {{ cr.tiles }} ;;
+    SET LR9 CR0 ; SET LR13 CR0 ;;
+tile:
+{% if straight %}
+    SET LR15 LR9 ; INC LR9 1 ;;
+{% for t in range(tiles - 1) %}
+    BEQ LR15 CR0 residual_{{ t }} ; DEC LR15 1 ;;
 {% endfor %}
-sample:
-    SET LR2 CR0 ; SET LR4 {{cr.n}} ; SET LR8 LR1 ;;
-{% if bias %}    DEC LR2 1 ;;
+{% for t in [tiles - 1] + (range(tiles - 1) | list) %}
+{% set initial = (t * live // group) * 2 + (t * live % group) // 128 %}
+{# Split the tile only at physical row boundaries. For an eight-lane
+   reshape, overlap the last two windows of a short row tail if needed. #}
+{% set plan = namespace(cuts=[0], wide=step == 4) %}
+{% for i in range(1, live // step) %}
+{% set p = t * live + i * step %}
+{% if p % group == 0 or p % group == 128 %}
+{% set plan.cuts = plan.cuts + [i * step] %}
 {% endif %}
-    DEC LR8 1 ; {{weight()}} ;;
-{% for slot in slots[:kc] %}
-    LD.MULT.CYCLIC LR8 {{cr.in0}} {{slot}} ; INC LR8 1 ;;
 {% endfor %}
-row:
-    SET LR3 CR0 ; SET LR7 LR6 ;;
+{% set plan.cuts = plan.cuts + [live] %}
+{% for cut in plan.cuts[1:] %}
+{% if cut - plan.cuts[loop.index0] < 8 %}{% set plan.wide = false %}{% endif %}
+{% endfor %}
+{% set width = 8 if plan.wide else step %}
+{% set plan.moves = [] %}
+{% for end in plan.cuts[1:] %}
+{% set start = plan.cuts[loop.index0] %}
+{% set n = (end - start + width - 1) // width %}
+{% for i in range(n) %}
+{% set plan.moves = plan.moves + [[([start + i * width, end - width] | min), loop.last]] %}
+{% endfor %}
+{% endfor %}
+residual_{{ t }}:
+    SET LR12 LR8 ; SET LR0 {{ cr.indexlo }} ; SET LR1 {{ cr.indexhi }} ;;
+{% if plan.wide %}
+    ADDBI LRD0 4 ;;
+    SET LR0 {{ cr.indexhi }} ;;
+{% endif %}
+    SET LR2 LR0 ; SET LR3 LR1 ; LD.MULT R0 LR12 {{ cr.in1 }}{% if initial %} ; INC LR12 {{ initial }}{% endif %} ;;
+{% for dst, last_in_row in plan.moves %}
+{% set prevdst = plan.moves[loop.index0 - 1][0] if not loop.first else 0 %}
+{% set pos = t * live + dst %}
+{% set prev = (t * live + prevdst) % group % 128 if not loop.first else 0 %}
+{% set src = pos % group % 128 %}
+    MULT.VE LR4 CR1 0 LR4 {{ cr.dsout }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 {{ 8 - width }}{% if src != prev %} ; ADDBI LRD0 {{ src - prev }}{% endif %}{% if dst != prevdst %} ; ADDBI LRD2 {{ dst - prevdst }}{% endif %}{% if last_in_row and not loop.last %} ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in1 }}{% endif %} ;;
+{% endfor %}
+{% if not loop.last %}
+    B residual_done ;;
+{% endif %}
+{% endfor %}
+{% else %}
+    SET LR14 CR0 ; LD.MULT R0 LR12 {{ cr.in1 }} ;;
+residual:
+    SET LR0 {{ cr.indexlo }} ; SET LR1 {{ cr.indexhi }} ;;
+    SET LR2 LR0 ; SET LR3 LR1 ;;
+    MULT.VE LR4 CR1 0 LR4 {{ cr.dsout }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD0 LRD2 {{ mask }} ; ADDB LRD0 LR13 ; ADDB LRD2 LR14 ; INC LR9 {{ step }} ;;
+    INC LR13 {{ step }} ; INC LR14 {{ step }} ; BGE.S LR9 {{ cr.group }} group_end ;;
+    BLT.S LR13 {{ cr.rowlen }} residual_check ;;
+    INC LR12 1 ; SET LR13 CR0 ; B reload_residual ;;
+group_end:
+    INC LR12 1 ; SET LR13 CR0 ; SET LR9 CR0 ;;
+reload_residual:
+    BEQ LR14 {{ cr.live }} residual_done ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ; B residual ;;
+residual_check:
+    BLT.S LR14 {{ cr.live }} residual ;;
+{% endif %}
+residual_done:
+    LD.MULT R0 LR10 {{ cr.w }} ; SUB LR1 LR7 {{ cr.tiles }} ; SET LR0 LR10 ;;
+    MULT.VE LR4 CR1 0 LR4 {{ cr.dsout }}.L {{ qw }} ; ACC.ADD ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR4 ; ADD LR1 LR1 {{ cr.tiles }} ;;
+{% for chunk in range(chunks) %}
+{% set count = [128, s0_k - chunk * 128] | min %}
+    SET LR3 CR0 ; LD.MULT R0 LR0 {{ cr.w }} ; INC LR0 1 ;;
     DEC LR3 1 ;;
-group:
-{% for i in range(unroll) %}
-{% if bias %}
-    {{add_bias()}} ; INC LR3 1 ; {{weight()}} ;;
-{% endif %}
-{% for slot in slots[:kc] %}
-    {{multiply(slot, loop.first and not bias)}} ; {{weight(2 if loop.last and not bias else 1)}}{% if loop.first and not bias %} ; INC LR3 1{% endif %}{% if loop.last and i == unroll - 1 and run > unroll %} ; DEC LR7 1 ; BNE LR7 CR1 group{% endif %} ;;
+{% if count > 1 %}
+{% if count <= 32 %}
+{% for i in range(count - 1) %}
+    {{ mac(true) }}
 {% endfor %}
+{% else %}
+    SET LR15 CR0 ;;
+    INC LR15 {{ count - 3 }} ;;
+mac_{{chunk}}:
+    {{ mac(true, ' ; BLT.S LR3 LR15 mac_' ~ chunk) }}
+{% endif %}
+{% endif %}
+    {{ mac(not loop.last) }}
 {% endfor %}
-    {{store(tail)}} ; SUB LR4 LR4 LR14{% if run == 128 %} ; SET LR7 LR6 ; BNE LR4 LR14 group{% else %} ; BNE LR4 LR14 row{% endif %} ;;
-    BEQ LR5 {{cr.out_last}} done ;;
-    INC LR1 {{step}} ; DEC LR15 1 ; BNE LR15 CR1 sample ;;
-{% if batch_gap %}
-    {{number('LR8', batch_gap)}}
-    ADD LR1 LR1 LR8 ;;
-{% endif %}
-    {{number('LR15', in0_d1)}}
-    B sample ;;
-{% else %}
-{# Stream longer or unaligned dots. The phase table aligns the weights,
-   so every input load is a whole row and no input needs repacking. #}
-    SET LR3 CR0 ; SET LR7 {{cr.width}} ; SET LR12 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
-    {{number('LR15', in0_d1)}}
-generic_sample:
-    SET LR4 {{cr.n}} ; SET LR14 LR11 ;;
-dot:
-    SET LR2 LR14 ; SET LR8 LR1 ; SET LR9 CR0 ;;
-{% if bias %}    DEC LR2 1 ;;
-{% endif %}
-    DEC LR8 1 ; INC LR9 {{kc}} ; {{weight()}} ;;
-{% if rem %}
-    {{number('LR6', 128 * kc - k)}}
-    BGE.S LR6 LR10 aligned_count ;;
-    INC LR9 1 ;;
-aligned_count:
-{% endif %}
-    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ; INC LR8 1 ;;
-{% if bias %}
-    {{add_bias()}} ; {{weight()}} ;;
-{% else %}
-    {{multiply('LR0', true)}} ; DEC LR9 1 ; BEQ LR9 CR1 dot_end ;;
-    {{weight()}} ; LD.NOP ;;
-    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ; INC LR8 1 ;;
-{% endif %}
-chunks:
-    {{multiply('LR0')}} ; DEC LR9 1 ; BEQ LR9 CR1 dot_end ;;
-    {{weight()}} ;;
-    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0 ; INC LR8 1 ; B chunks ;;
-dot_end:
-    INC LR3 1 ; DEC LR4 1 ; INC LR14 {{kc + (1 if rem else 0) + 1}} ;;
-    BNE LR7 CR1 full_check ;;
-    INC LR3 0 ;;
-    BNE LR3 {{cr.tail_lanes}} next_dot ;;
-    {{store(tail)}} ; SET LR7 {{cr.width}} ; SET LR3 CR0 ;;
-    BEQ LR5 {{cr.out_last}} done ;;
-    B next_dot ;;
-full_check:
-    SET LR6 CR0 ;;
-    INC LR6 128 ;;
-    BNE LR3 LR6 next_dot ;;
-    {{store(ds)}} ; DEC LR7 1 ; SET LR3 CR0 ;;
-next_dot:
-    BNE LR4 CR0 dot ;;
-    DEC LR15 1 ; BEQ LR15 CR1 batch_end ;;
-    INC.MODP2 LR13 CR1 4 ;;
-    BEQ LR13 CR0 next_group ;;
-{% if step %}
-    INC LR1 {{step}} ;;
-{% endif %}
-{% if rem %}
-    SET LR8 LR10 ; INC LR10 {{rem}} ; ADD LR11 LR11 {{cr.phase_rows}} ;;
-    INC.MODP2 LR10 CR0 7 ;;
-    BGE.S LR10 LR8 generic_sample ;;
-    INC LR1 1 ;;
-{% endif %}
-    B generic_sample ;;
-batch_end:
-    {{number('LR15', in0_d1)}}
-next_group:
-    ADD LR12 LR12 {{cr.group_rows}} ; SET LR13 CR0 ; SET LR10 CR0 ;;
-    SET LR1 LR12 ; SET LR11 CR0 ; B generic_sample ;;
-{% endif %}
-done:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsout }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; INC LR7 1 ;;
+    BLT.S LR5 LR11 tile ;;
+    {{ integer('LR15', 2 * ((in1_d2 + rpack - 1) // rpack)) }}
+    ADD LR8 LR8 LR15 ; ADD LR10 LR0 CR1 ;;
+    {{ integer('LR15', s0_n * (chunks + 1)) }}
+    BLT.S LR10 LR15 plane ;;
+    {{ integer('LR15', s0_k * tiles) }}
+    ADD LR6 LR6 LR15 ;;
+    {{ integer('LR15', out0_d0 * out0_d1 * tiles) }}
+    BLT.S LR5 LR15 batch ;;
     HALT ;;

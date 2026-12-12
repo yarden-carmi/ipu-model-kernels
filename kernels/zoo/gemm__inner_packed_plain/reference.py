@@ -49,34 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 1500, 64], [768000, 96000, 64, 1], 0)], -2)
+    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 8, 1500, 64])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 24, 28, 28], [18816, 784, 28, 1], 0), _v(ins[1], [1, 24, 28, 28], [18816, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 24, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Place each dot's weights at the input sample's lane offset."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    stride = int(params["in0_d2"])
-    chunks = (k + 127) // 128 + int(stride % 128 != 0)
-    phases = []
-    for i in range(16 if stride % 128 else 1):
-        offset = i * stride % 128
-        weights = torch.nn.functional.pad(w, (offset, chunks * 128 - k - offset)).reshape(n, chunks, 128)
-        weights = torch.cat((b[:, None, None].expand(-1, 1, 128), weights), dim=1)
-        phases.append(weights.reshape(-1, 128))
-    return {"w": torch.nn.functional.pad(torch.cat(phases), (0, 0, 0, 2)).float().contiguous()}
+    """Fold inference batch norm into the 1x1 convolution."""
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    weight = module.op0_weight.detach().double().flatten(1) * scale[:, None]
+    n, k = weight.shape
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
