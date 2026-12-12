@@ -1,23 +1,3 @@
-{% if k == 64 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    INC LR5 64 ; SET LR8 CR0 ;;
-    INC LR8 126 ;;
-dot_head:
-    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR6 CR0 ;;
-dot_tile:
-    SET LR7 CR0 ;;
-    DEC LR7 1 ;;
-dot_pair:
-    LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR2 ;;
-    MULT.RC.VV LR2 R0 0 LR2 {{ cr.astep }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.astep }}.L ; INC LR7 1 ;;
-    MULT.RC.VV LR5 R0 0 LR2 {{ cr.astep }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.astep }}.L ; INC LR7 1 ; INC LR1 1 ; BLT.S LR7 LR8 dot_pair ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR6 1 ;;
-    INC LR3 1 ; BLT.S LR6 {{ cr.ntiles }} dot_tile ;;
-    INC LR0 1 ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.b }} dot_head ;;
-    HALT ;;
-{% else %}
 {# Stream RHS rows while selecting each scalar from the packed A row. #}
 {% macro product(first) %}
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; INC.MODP2 LR10 CR1 7 ;;
@@ -41,8 +21,7 @@ tile:
     INC LR12 64 ;;
     DEC LR8 1 ; BEQ LR8 CR1 store ;;
 packed_next:
-    MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ;;
-    DEC LR8 1 ; BEQ LR8 CR1 store ;;
+    MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ; BEQ LR8 CR1 store ;;
     BEQ LR12 CR0 packed_upper ;;
     SET LR12 CR0 ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; B packed_check ;;
 packed_upper:
@@ -109,4 +88,3 @@ end_head:
     ADD LR1 LR1 {{ cr.ahead }} ; ADD LR6 LR6 {{ cr.bhead_new }} ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.b }} head ;;
     HALT ;;
-{% endif %}
