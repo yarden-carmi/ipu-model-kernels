@@ -8,53 +8,39 @@
 {% set fused = reuse and ip >= 4 and in0_d3 == out0_d3 %}
 
 {% if fused %}
-{# One aligned cyclic window contains both vertical stencils, even
-   when they straddle two packed rows. The center taps stay vectorized. #}
+{# Slide the three packed rows through the cyclic slots. Interior lines
+   share one aligned window and one continuous coefficient stream. #}
 {% set extent = ((in0_d3 + 15) // 16) * 16 %}
 {% set top_start = ((ip - 1) * in0_d3 // 16) * 16 %}
 {% set zero_row = ip * out0_d3 + 8 %}
-{% macro fused_line(j) %}
-    {% set window = 'LR9' if j == 0 else ('LR5' if j == ip - 1 else 'LR6') %}
-    SET LR12 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{ cr.weights }} ;;
-    {% if j %}INC LR12 {{ j * out0_d3 - 1 }}{% else %}DEC LR12 1{% endif %} ; INC LR7 {{ (j + 1) * out0_d3 - 2 }} ;;
-dot_{{ j }}:
-    MULT.RC.VV {{ window }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR11 1 ; INC LR12 1 ; BLT.S LR12 LR7 dot_{{ j }} ;;
+{% macro fused_dot(tag, window, advance=0) %}
+dot_{{ tag }}:
+    MULT.RC.VV {{ window }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; INC LR12 1 ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.weights }} ; BLT.S LR12 LR7 dot_{{ tag }} ;;
+    MULT.RC.VV {{ window }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; INC LR12 1 {% if advance %}; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR7 {{ advance }}{% else %}; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3{% endif %} ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
-    INC LR6 128 ; INC LR14 255 ;;
-    INC LR14 1 ;;
+    SET LR8 CR0 ;;
+    INC LR8 128 ;;
 fused_channel:
-    SET LR13 LR3 ; SET LR4 LR3 ; SET LR15 LR2 ;;
-    INC LR4 {{ in0_d2 // ip - 1 }} ; INC LR15 {{ zero_row }} ;;
+    SET LR4 LR3 ; SET LR15 LR2 ; SET LR6 LR8 ;;
+    INC LR4 {{ in0_d2 // ip - 1 }} ; INC LR15 {{ zero_row }} ; SET LR9 CR0 ;;
+    LD.MULT.CYCLIC LR15 {{ cr.weights }} LR0 ; INC LR9 {{ top_start }} ; SET LR14 LR8 ; SET LR5 LR8 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR6 ; INC LR14 128 ; INC LR5 {{ extent }} ;;
 fused_pack:
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR6 ; BGE.S LR13 LR3 fused_top ;;
-    SET LR9 LR3 ;;
-    DEC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; B fused_after_top ;;
-fused_top:
-    LD.MULT.CYCLIC LR15 {{ cr.weights }} LR0 ;;
-fused_after_top:
-    SET LR9 LR3 ; BGE.S LR3 LR4 fused_bottom ;;
-    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ; B fused_after_bottom ;;
+    SET LR10 LR3 ; SET LR11 LR2 ; BGE.S LR3 LR4 fused_bottom ;;
+    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR14 ; B fused_after_bottom ;;
 fused_bottom:
     LD.MULT.CYCLIC LR15 {{ cr.weights }} LR14 ;;
 fused_after_bottom:
-    LD.MULT R0 LR2 {{ cr.weights }} ; SET LR11 LR2 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R1 LR11 {{ cr.weights }} ;;
-    MULT.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.weights }} ; SET LR5 LR6 ;;
-    {% for dx in range(-1, 2) %}
-    {% for digit in range(2) %}
-    MULT.RC.VV LR5 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.weights }} {% if digit == 0 %}; {{ 'DEC' if dx == -1 else 'INC' }} LR5 1{% endif %} ;;
-    {% endfor %}
-    {% endfor %}
-    SET LR9 CR0 ; SET LR5 LR6 ;;
-    INC LR9 {{ top_start }} ; INC LR5 {{ extent }} ;;
-    {% for j in range(ip) %}
-    {{ fused_line(j) }}
-    {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    BLT.S LR3 LR4 fused_pack ; INC LR3 1 ;;
+    LD.MULT R0 LR11 {{ cr.weights }} ; SET LR12 CR0 ; SET LR7 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R1 LR11 {{ cr.weights }} ; DEC LR12 1 ; INC LR7 {{ out0_d3 - 3 }} ;;
+    MULT.VE LR8 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.weights }} ;;
+    {{ fused_dot('top', 'LR9', (ip - 2) * out0_d3) }}
+    {{ fused_dot('middle', 'LR6', out0_d3) }}
+    {{ fused_dot('bottom', 'LR5') }}
+    INC.MODP2 LR9 LR8 9 ; INC.MODP2 LR6 LR8 9 ; INC.MODP2 LR5 LR8 9 ;;
+    INC.MODP2 LR14 LR8 9 ; BLT.S LR3 LR4 fused_pack ; INC LR3 1 ;;
     ADD LR2 LR2 {{ cr.wrstep }} ; BLT.S LR3 {{ cr.total }} fused_channel ;;
     HALT ;;
 {% else %}

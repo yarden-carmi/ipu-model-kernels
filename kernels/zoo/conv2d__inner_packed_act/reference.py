@@ -104,21 +104,13 @@ def fold(module, **params):
              and ip == op and ip > 1 and params['in0_d2'] == params['out0_d2']
              and params['out0_d2'] % op == 0)
     if reuse and ip >= 4 and iw == ow:
-        offset = 8
-        for kx in range(kw):
-            values = weight[:, 0, 1, kx]
-            high = high_digit(values, values.abs())
-            x = cols + kx - 1
-            good = (0 <= x) & (x < iw)
-            lanes = (torch.arange(ip)[:, None] * iw + cols[good]).flatten()
-            rows[:, 2 + 2 * kx, lanes] = high[:, None]
-            rows[:, 3 + 2 * kx, lanes] = (values - high)[:, None]
+        offset = 2
         extent = ((iw + 15) // 16) * 16
         top_start = ((ip - 1) * iw // 16) * 16 - 128
         for j in range(ip):
             start = top_start if j == 0 else extent if j == ip - 1 else 0
             dots = rows[:, offset:offset + ow]
-            for ky in (0, 2):
+            for ky in range(kh):
                 pack, line = divmod(j + ky - 1, ip)
                 for kx in range(kw):
                     x = cols + kx - 1
