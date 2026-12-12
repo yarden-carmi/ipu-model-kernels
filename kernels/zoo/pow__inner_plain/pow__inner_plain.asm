@@ -1,5 +1,5 @@
  {# Walk each logical row at its runtime width in 128-lane chunks, masking each row's final output chunk.
-    Square in the input format and quantize independently in the output format. #}
+    Decode the square using the input's runtime format and store using the output's runtime format. #}
  {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  {% endmacro %}
