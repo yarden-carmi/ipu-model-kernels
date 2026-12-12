@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 120)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.sigmoid.default(_v(op0, [1, 1, 60, 80], [4800, 4800, 80, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 60, 80])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 120, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -285,8 +278,15 @@ def fold(module, **params):
 
     iw, ow = params['in0_d3'], params['out0_d3']
     stride, padding = params['stride'], params['padding']
-    pitch = (4 * iw + 127) // 128
-    vector = kw - padding <= 4 and stride == 2 and pitch == 2 and ow <= 128
+    ip = 1 if iw < 14 else max(1, 128 // iw)
+    op = 1 if ow < 14 else max(1, 128 // ow)
+    pitch = (ip * iw + 127) // 128
+    vector = op == 1 and kw - padding <= 4 and (
+        (stride == 2 and pitch == 2 and ow <= 128)
+        or (stride == 1 and ip == 1 and pitch == 1))
+    center = (stride == 1 and ip > 1 and params['cin'] == params['groups'] == cout
+              and iw == ow and params['in0_d2'] == params['out0_d2']
+              and padding < kh and kw - padding <= 4)
     rows = np.zeros((cout, 1 + ci * kh * (kw if vector else 1), 128))
     rows[:, 0] = bias.numpy()[:, None]
     if vector:
@@ -331,4 +331,13 @@ def fold(module, **params):
         taps = np.stack(parts, axis=2).reshape(cout, -1, 128)
         return {'weights': np.concatenate((controls, np.zeros((3, 128)),
                                            np.concatenate((bias_rows, taps), axis=1).reshape(-1, 128)))}
-    return {'weights': np.concatenate((controls, np.zeros((3, 128)), np.stack(digits, axis=2).reshape(-1, 128)))}
+    values = np.stack(digits, axis=2).reshape(cout, -1, 128)
+    if center:
+        middle = np.zeros((cout, kw, 4, 128))
+        for x, lane in enumerate([0, 1, 2, 3, 13][:kw]):
+            dx = x - padding
+            for s in range(ip):
+                lo, hi = s * iw + max(0, -dx), s * iw + min(iw, iw - dx)
+                middle[:, x, :, lo:hi] = values[:, 8*(padding+1):8*(padding+1)+4, lane, None]
+        values = np.concatenate((values[:, :8], middle.reshape(cout, -1, 128), values[:, 8:]), axis=1)
+    return {'weights': np.concatenate((controls, np.zeros((3, 128)), values.reshape(-1, 128)))}
