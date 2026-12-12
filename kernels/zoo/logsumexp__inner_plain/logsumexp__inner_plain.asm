@@ -41,13 +41,13 @@
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
-    INC LR6 66 ;;
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
+    INC LR6 67 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ; INC LR6 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
 {{ tag }}_sum:
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ; INC LR6 1 ;;
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
