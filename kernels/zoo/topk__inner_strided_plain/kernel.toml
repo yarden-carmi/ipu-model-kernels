@@ -1,0 +1,83 @@
+[kernel]
+op = "guarded_bilinear_grid_dec"
+formats = ["e3"]
+
+[params.s0_numel]
+type = "int"
+min = 1
+default = 1024
+[params.s1_elements]
+type = "int"
+min = 1
+default = 131072
+[params.in0_d0]
+type = "int"
+min = 1
+default = 224
+[params.in0_d1]
+type = "int"
+min = 1
+default = 224
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 256
+[params.in1_d2]
+type = "int"
+min = 1
+default = 28
+[params.in1_d3]
+type = "int"
+min = 1
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 256
+[params.out0_d2]
+type = "int"
+min = 1
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+default = 512
+[derived]
+grid_rows = "in0_d0 * ceil(in0_d1 / 128)"
+image_rows = "in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)"
+planes = "out0_d0 * out0_d1 * out0_d2"
+width_rows = "ceil(out0_d3 / 128)"
+out_rows = "planes * width_rows"
+full = "ds(128)"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+last_full = "width_rows - 2"
+last_plane = "planes - 1"
+
+[inputs.in0]
+shape = ["grid_rows", 128]
+[inputs.in1]
+shape = ["image_rows", 128]
+[outputs.out0]
+shape = ["out_rows", 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+last_plane = "CR10"
+last_full = "CR11"
+
+[cases.default]
