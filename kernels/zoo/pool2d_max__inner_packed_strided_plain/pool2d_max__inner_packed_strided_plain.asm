@@ -32,25 +32,21 @@ horizontal_x:
     {{ step('LR1', 'LR2', 'LR3', 'start') }}
     INC LR13 1 ; BEQ CR0 CR0 horizontal_x ;;
 horizontal_begin:
-    SET LR4 LR1 ; SET LR5 LR2 ; SET LR6 LR3 ;;
-    SET LR9 LR13 ; SET LR8 LR7 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    INC LR8 {{ k }} ;;
-    BLT.S LR7 CR0 horizontal_clip ;;
-    BGE.S LR8 {{ cr.width }} horizontal_clip ;;
-    SET LR4 CR0 ;;
-    INC LR4 {{ 129 - k }} ;;
-    BGE.S LR2 LR4 horizontal_restore ;;
+    SET LR5 LR2 ; SET LR8 LR7 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    INC LR8 {{ k }} ; SET LR9 LR13 ; SET LR6 LR3 ; BLT.S LR7 CR0 horizontal_clip ;;
+    BGE.S LR8 {{ cr.width }}.L horizontal_clip ;;
+    BGE.S LR2 {{ cr.width }}.H horizontal_clip ;;
 {% if partial_slab %}
-    BLT.S LR15 LR3 horizontal_restore ;;
+    BLT.S LR15 LR3 horizontal_clip ;;
 {% endif %}
+{# An interior window with more taps than the stride proves that the
+   next start stays in this physical row and slab. Advance it in the taps. #}
 {% for tap in range(k) %}
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR10 {{ one }}{% if not loop.first %} ; INC LR5 1{% endif %}{% if loop.last %} ; BEQ CR0 CR0 horizontal_done{% endif %} ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR10 {{ one }}{% if not loop.first %} ; INC LR5 1{% endif %}{% if loop.first and k > stride %} ; INC LR2 {{ stride }} ; INC LR13 {{ stride }}{% if partial_slab %} ; INC LR3 {{ stride }}{% endif %}{% endif %}{% if loop.last %} ; BEQ CR0 CR0 horizontal_done{% endif %} ;;
 {% endfor %}
-horizontal_restore:
-    SET LR4 LR1 ;;
 horizontal_clip:
-    BLT.S LR8 {{ cr.width }} horizontal_first ;;
-    SET LR8 {{ cr.width }} ;;
+    BLT.S LR8 {{ cr.width }}.L horizontal_first ; SET LR4 LR1 ;;
+    SET LR8 {{ cr.width }}.L ;;
 horizontal_first:
     MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR10 {{ one }} ; INC LR9 1 ;;
 {# The clipped path may cross either kind of packed-row boundary. #}
@@ -75,7 +71,7 @@ horizontal_tail:
 horizontal_finish_row:
     {{ step('LR1', 'LR2', 'LR3', 'finish') }}
     INC LR13 1 ;;
-    BLT.S LR13 {{ cr.width }} horizontal_finish_row ;;
+    BLT.S LR13 {{ cr.width }}.L horizontal_finish_row ;;
     INC LR12 1 ; BEQ CR0 CR0 horizontal_row ;;
 
 {# Pool the horizontal maxima a whole row segment at a time. #}
