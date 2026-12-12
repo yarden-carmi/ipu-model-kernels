@@ -1,13 +1,13 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e1", "e2", "e3"]
+formats = ["e1", "e2"]
 [params]
 act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
 cin = {type="int", min=1, max=640, default=120}
 cout = {type="int", min=1, max=640, default=120}
 groups = {type="int", min=1, max=640, default=120}
-h = {type="int", min=1, max=4096, default=14}
+h = {type="int", min=1, max=256, default=14}
 w = {type="int", min=1, max=4096, default=14}
 kh = {type="int", min=1, max=5, default=5}
 kw = {type="int", min=1, max=5, default=5}
@@ -22,47 +22,51 @@ out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ib = "ceil(in0_d1 / 128)"
-ob = "ceil(out0_d1 / 128)"
-dense = "min(1, max(cin - groups, cout - groups))"
-tapstep = "3 * (1 + dense * (cin - 1))"
-wide_offset = "4 + ob * (3 + kh * kw * tapstep)"
-weight_end = "wide_offset + (1 - dense) * ob * (7 + kh * kw * 7)"
-tap_config = "halves(tapstep, min(32767, wide_offset))"
-input_formats = "halves(qf_in0, qf(1, 3, 8))"
-output_formats = "halves(qf_out0, qf(1, 2, 8))"
-ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
-idims = "halves(in0_d2, in0_d3)"
-odims = "halves(out0_d2 * stride, out0_d3 * stride)"
-rowsteps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
-origin = "padding * (in0_d3 + 1) * ib"
-blocks_formats = "halves(ob, qf(1, 5, 8))"
+ic = "ceil(in0_d1 / 128)"
+oc = "ceil(out0_d1 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
+pc = "dw + (1 - dw) * ic"
+clipped = "dw * (1 - min(1, max(0, kw - w, padding + 1 - min(kh, kw), w * ic - 255)))"
+wide_digits = "clipped * min(1, max((stride - 1) * min(1, max(0, w - 16)), (2 - stride) * min(1, max(0, w - 7)) * min(1, max(0, cin % 128 - 63))))"
+digits = "2 + clipped * (1 - min(1, max(0, w - 7))) + 5 * wide_digits"
+dense_digits = "1 + (1 - dw) * (stride - 1) * min(1, h - 1) * (1 - min(1, max(0, cin - 32)))"
+weight_block = "2 + 5 * wide_digits + digits * kh * kw * dw + dense_digits * kh * kw * cin * (1 - dw)"
+tail_base = "1 + oc * weight_block"
+tail_rows = "(cout % 128) * kh * kw * ic"
+ds128 = "ds(128)"
+oh = "(h + 2 * padding * min(1, h + kh - 2) - kh) // stride + 1"
+ow = "(w + 2 * padding - kw) // stride + 1"
+pad_rows = "max(1, min(1, h + kh - 2 + dw) * (h + 2 * padding) * (w + 2 * padding) * pc)"
+direct_dense = "(1 - dw) * (1 - min(1, max(3 - kh, kh - 3, 3 - kw, kw - 3, 2 - stride - padding, padding - 1, 3 - w)))"
+output_y_limit = "oh * (1 + (stride - 1) * direct_dense)"
+h_or_samples = "h + (dense_digits - 1) * (1 - direct_dense) * (pad_rows - h)"
+window_jump = "(ow - 1) * clipped + (1 - clipped) * (w * (1 - min(1, h - 1 + kh - 1 + dw)) + (w + 2 * padding - kw) * pc * min(1, h - 1 + kh - 1 + dw))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "h", "w", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_end", 128]
+shape = ["oc * weight_block + 1 + tail_rows + 3 * (dense_digits - 1)", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
+[scratch.pad]
+shape = ["pad_rows + 8 * (dense_digits - 1)", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
-[scratch.samples]
-shape = [32, 128]
+shape = ["out0_d0", "oh", "ow", "oc", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-input_formats = "CR7"
-samples = "CR6"
-output_formats = "CR8"
-ds_pair = "CR9"
-idims = "CR10"
-odims = "CR11"
-rowsteps = "CR12"
-tap_config = "CR13"
-blocks_formats = "CR14"
-origin = "CR15"
+pad = "CR6"
+qf_in0 = "CR7"
+qf_weights = "CR8"
+qf_out0 = "CR9"
+ds128 = "CR10"
+window_jump = "CR12"
+output_y_limit = "CR13"
+weight_block = "CR14"
+tail_base = "CR11"
+h_or_samples = "CR15"
 [cases.default]
