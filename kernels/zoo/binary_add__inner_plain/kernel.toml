@@ -1,87 +1,102 @@
 [kernel]
-op = "binary_add"
-formats = ["e1", "e2", "e3"]
+op = "binary_add_row"
+formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["row"]
+default = "row"
 [params.const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
+[params.inner]
+type = "int"
+min = 1
+max = 2147483647
+default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 256
+max = 2147483647
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 65536
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 1
+max = 65536
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 256
+max = 65536
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
+
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-outrows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
-last_chunk = "rows - 1"
-last_lane = "127"
-one = "ds(1)"
-full = "ds(128)"
-offset = "128"
-minus_one = "-1"
+partial_tail = "ds((in0_d2 - 1) % 128 + 1)"
+height = "in0_d3"
+ic = "in0_d2 * ceil(in0_d3 / 128)"
+oc = "ceil(in0_d2 / 128)"
+planes = "in0_d3 * in0_d1 * oc"
+column_step = "ceil(in0_d3 / 128)"
+batch_advance = "in0_d1 * oc"
+
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0 * in0_d1 * ic", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["rows", 128]
+[inputs.operand]
+shape = ["height * oc", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
+qf_operand = "CR6"
 qf_out0 = "CR7"
-last_chunk = "CR8"
-last_lane = "CR9"
-one = "CR10"
-full = "CR11"
-offset = "CR12"
-minus_one = "CR13"
+ic = "CR8"
+oc = "CR9"
+partial_tail = "CR10"
+height = "CR11"
+planes = "CR12"
+column_step = "CR13"
+batch_advance = "CR14"
+
 [cases.default]
