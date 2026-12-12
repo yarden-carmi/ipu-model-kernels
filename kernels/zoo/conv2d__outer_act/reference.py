@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 56, 56])}
+    return {"out0": _out(op2, [1, 64, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -80,41 +80,46 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    cout, ni, kh, kw = weight.shape
-    groups = params['groups']
-    cin = params['cin']
-    chunks = (cout + 127) // 128
-    dense = weight.new_zeros((chunks * 128, cin, kh, kw), dtype=torch.double)
-    outputs = cout // groups
-    for group in range(groups):
-        channels = slice(group * outputs, (group + 1) * outputs)
-        dense[channels, group * ni:(group + 1) * ni] = weight[channels]
-    taps = dense.reshape(chunks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(chunks, -1, 128)
-    digits = 3 if params['stride'] == 2 else 1
-    parts = []
-    for _ in range(digits - 1):
-        _, exp = torch.frexp(taps.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 5)
-        hi = (taps / step).round() * step
-        parts.append(hi)
-        taps = taps - hi
-    taps = torch.stack((*parts, taps), dim=2).reshape(chunks, -1, 128)
-    bias = torch.nn.functional.pad(bias.double(), (0, chunks * 128 - cout)).reshape(chunks, 128)
-    _, exp = torch.frexp(bias.abs())
-    step = torch.exp2(exp.double() - 6)
-    high = (bias / step).round().clamp(-63, 63) * step
-    bias_rows = torch.stack((high, bias - high), dim=1)
-    if params['stride'] == 1 and cout <= 64:
-        _, exp = torch.frexp(taps.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 7)
-        hi = (taps[..., :64] / step).round().clamp(-127, 127) * step
-        taps = torch.cat((hi, (taps[..., :64] - hi) * 64), dim=-1)
-    elif params['stride'] == 1:
-        # Keep each output channel's coefficients on their own quantization scale.
-        padded = torch.nn.functional.pad(dense[:cout], (0, 0, 0, 0, 0, (-cin) % 128))
-        taps = padded.reshape(cout, -1, 128, kh, kw).permute(3, 4, 1, 0, 2).reshape(1, -1, 128)
-        _, exp = torch.frexp(taps.abs().amax(dim=-1, keepdim=True))
+    cout, cin, kh, kw = weight.shape
+    groups = params["groups"]
+    total_cin = params["cin"]
+    def digit(values):
+        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
         step = torch.exp2(exp.double() - 6)
-        hi = (taps / step).round().clamp(-63, 63) * step
-        taps = torch.stack((hi, taps - hi), dim=2).reshape(1, -1, 128)
-    return {'weights': torch.cat((bias_rows, taps), dim=1).reshape(-1, 128)}
+        return (values / step).round().clamp(-63, 63) * step
+
+    if groups != 1 and not (groups == total_cin == cout):
+        expanded = weight.new_zeros((cout, total_cin, kh, kw))
+        outputs = cout // groups
+        for group in range(groups):
+            expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
+        weight = expanded
+        cin = total_cin
+    rows = weight.new_zeros((cout, 1 + kw * cin, kh))
+    rows[:, 0, 0] = bias
+    rows[:, 1:] = weight.permute(0, 3, 1, 2).reshape(cout, kw * cin, kh)
+    high = digit(rows)
+    digits = torch.stack((high, rows - high), dim=-2)
+    chunks = params['stride'] * ((params['out0_d2'] + 127) // 128)
+    masks = torch.zeros((131 + chunks, 128), dtype=torch.uint8)
+    masks[:, 112:] = 255
+    masks[129] = 255
+    for lane in range(128):
+        masks[lane, lane // 8] = 1 << (lane % 8)
+    for chunk in range(chunks):
+        for y in range(kh):
+            dy = y - params['padding']
+            for lane in range(128):
+                source = 128 * chunk + lane + dy
+                center = 128 * chunk + lane
+                if (lane % params['stride'] == 0 and
+                        center < params['stride'] * params['out0_d2'] and
+                        0 <= source < params['in0_d2']):
+                    masks[131 + chunk, y * 16 + lane // 8] |= 1 << (lane % 8)
+    masks[:130, -1] = 0
+    masks[131:, -1] = 0
+    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
+    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
+    decoded = torch.where(masks >= 128, -decoded, decoded)
+    packed = torch.nn.functional.pad(digits, (0, 128 - kh)).reshape(-1, 128)
+    return {'weights': torch.cat((packed, packed.new_zeros((1, 128)))), 'masks': decoded}

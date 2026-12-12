@@ -17,7 +17,7 @@ default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.groups]
 type = "int"
@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.out0_d0]
 type = "int"
@@ -79,73 +79,63 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 1030
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 128
+max = 1030
 default = 14
 
 [derived]
-ic = "ceil(in0_d1 / 128)"
-oc = "ceil(out0_d1 / 128)"
-wide = "min(1, max(0, cout - 64))"
-tapstep = "(2 - stride) * ((1 - wide) * cin + wide * 2 * cout * ic) + (stride - 1) * cin * 3"
-ystep = "kw * tapstep"
-blockstep = "2 + kh * ystep"
-wr = "oc * blockstep"
-full = "halves(ds(128), ds(min(64, cout)))"
-yend = "(out0_d2 - 1) * stride - padding"
-xend = "(out0_d3 - 1) * stride - padding"
-rowfix = "(in0_d3 - out0_d3) * stride * ic"
-horizontal = "in0_d3 + 65536 * tapstep"
-vertical = "in0_d2 + 65536 * (oc - 1)"
-pitches = "in0_d3 * ic"
-# MULT constant: signed e1, code 0, scale 121 (2^-6).
-unscale = "1145088"
+ip = "ceil(in0_d2 / 128)"
+op = "ceil(out0_d2 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
+ci = "cin * (1 - dw) + dw"
+tap_rows = "2 * ci"
+wr = "1 + cout * (2 + kw * tap_rows)"
+coeff_step = "halves(2 + kw * tap_rows, tap_rows)"
+full = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
+pitch = "ip * cin"
+plane = "halves(ip, ip - 1 + (in0_d2 - ip + 1) * min(1, max(0, kh - 4 - padding)))"
+rewind = "out0_d3 * stride * ip * cin - dw * ip"
+width = "halves(in0_d3, out0_d3 * stride - padding)"
+output_rows = "out0_d1 * out0_d3 * op"
+mask_rows = "131 + stride * op"
+work_qf = "halves(qf_out0, qf(1, 3, 8))"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", "ic", 128]
+shape = ["in0_d0", "in0_d3", "in0_d1", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = ["mask_rows", 128]
+range = [0, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "oc", 128]
-[scratch.partial]
-shape = [1, 128]
+shape = ["output_rows", 128]
+[scratch.scan]
+shape = [2, 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR7"
-horizontal = "CR8"
-vertical = "CR9"
-pitches = "CR10"
-ystep = "LR3"
-partial = "CR12"
-yend = "CR13"
-xend = "CR14"
-rowfix = "CR15"
-unscale = "CR11"
+work_qf = "CR6"
+pitch = "CR7"
+rewind = "CR15"
+width = "CR9"
+masks = "CR8"
+coeff_step = "CR10"
+output_rows = "CR13"
+plane = "CR14"
+full = "CR12"
+scan = "CR11"
 
 [cases.default]
-cin = 4
-cout = 4
-groups = 2
-h = 7
-w = 130
-in0_d1 = 4
-in0_d2 = 7
-in0_d3 = 130
-out0_d1 = 4
-out0_d2 = 4
-out0_d3 = 65
