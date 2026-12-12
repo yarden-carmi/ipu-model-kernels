@@ -41,31 +41,28 @@ default = 192
 [derived]
 step = "ceil(in0_d0 * in0_d1 / 128)"
 full_ds = "ds(128)"
-one = "ds(1)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-chunks = "in0_d2 // 128"
-dim0 = "in0_d0"
-dim1 = "in0_d1"
-limit = "128"
+tail = "ds((in0_d0 * in0_d1 - 1) % 128 + 1)"
+rows = "in0_d2 * ceil(in0_d0 * in0_d1 / 128)"
+loop_end = "max(0, rows - 2)"
+full_rows = "(in0_d0 * in0_d1) // 128"
+bands = "in0_d2"
 
 [inputs.in0]
 shape = ["in0_d2", "ceil(in0_d0 * in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d2", "ceil(out0_d0 * out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-step = "CR6"
-chunks = "CR7"
-dim0 = "CR8"
-dim1 = "CR9"
-limit = "CR10"
+rows = "CR6"
+loop_end = "CR9"
+full_rows = "CR7"
+bands = "CR8"
 full_ds = "CR13"
-one = "CR14"
 tail = "CR15"
 
 [cases.default]
