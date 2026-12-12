@@ -10,6 +10,9 @@
 {% set row_step = (h * w // cin) * chunks %}
 {% set plane = h * w %}
 {% set batch = 16 if padding and chunks == 1 and plane % 16 == 0 and cin % 16 == 0 and plane // 16 <= 255 else 1 %}
+{# With an even plane and stride 2, the center tap always has an even
+   lane. Its right neighbor is in bounds and shares that physical row. #}
+{% set fuse_x = batch > 1 and not depthwise and padding == 1 and stride == 2 and kw == 3 and w % 2 == 0 and 2 * out0_d3 == w %}
 {% macro step(reg, n) %}
 {% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
 {% endmacro %}
@@ -73,23 +76,36 @@ initial_done:
  SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 {{chunks}} ; B grouped_channel ;;
  {% else %}B grouped_channel ;;{% endif %}
  {% elif batch > 1 %}
+ {% macro batched(taps, label, done) %}
  {# Channels spaced cin/batch apart stay in the same lane. Stream their
     coefficient pairs, paying for the lane carry only between batches. #}
  SET LR14 CR0 ;;
  INC LR14 {{cin // batch}} ;;
- batched_channel:
+ {{label}}:
  SET LR8 LR3 ;;
  {% for pair in range(batch) %}
  LD.MULT R0 LR8 {{cr.in0}} ;;
- MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if not loop.last %}; INC LR8 {{plane // batch}}{% endif %} ;;
- MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if loop.last %}; DEC LR14 1{% endif %} ;;
+ {% set last = loop.last %}
+ {% for x in range(taps) %}
+ {% set lane = 'LR7' if x == 0 else 'LR13' %}
+ MULT.RC.VE LR0 {{lane}} 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if x == 0 and taps == 2 and pair == 0 %}; SET LR13 LR7{% endif %}{% if loop.last and not last %}; INC LR8 {{plane // batch}}{% endif %} ;;
+ MULT.RC.VE LR0 {{lane}} 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 {% if x == 0 and taps == 2 and pair == 0 %}; INC LR13 1{% endif %}{% if loop.last and last %}; DEC LR14 1{% endif %} ;;
  {% endfor %}
- BEQ LR14 CR0 next_tap ;;
+ {% endfor %}
+ BEQ LR14 CR0 {{done}} ;;
  ADD LR3 LR3 {{cr.plane_rows}} {% if lane_step %}; INC LR7 {{lane_step}}{% endif %} ;;
  {% if lane_step %}
- BLT.S LR7 {{cr.channels}}.L batched_channel ;;
- SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 1 ; B batched_channel ;;
- {% else %}B batched_channel ;;{% endif %}
+ BLT.S LR7 {{cr.channels}}.L {{label}} ;;
+ SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 1 ; B {{label}} ;;
+ {% else %}B {{label}} ;;{% endif %}
+ {% endmacro %}
+ {% if fuse_x %}BEQ LR12 LR4 adjacent_x ;;
+ {% endif %}
+ {{batched(1, 'batched_channel', 'next_tap')}}
+ {% if fuse_x %}
+ adjacent_x:
+ {{batched(2, 'paired_channel', 'next_y')}}
+ {% endif %}
  {% elif padding and chunks == 1 %}
  {# The quotient is the input row and the remainder is already its lane.
     Advance by one spatial plane, correcting the quotient only on carry. #}
@@ -148,7 +164,14 @@ lane_done:
  {% endif %}
  {% endif %}
  {% if padding %}skip:
- {% if depthwise %}INC LR1 2{% else %}ADD LR1 LR1 {{cr.channels}}.H{% endif %} ;;
+  {% if fuse_x %}BEQ LR12 LR4 skip_pair ;;
+  {% endif %}
+  {% if depthwise %}INC LR1 2{% else %}ADD LR1 LR1 {{cr.channels}}.H{% endif %}{% if fuse_x %}; B next_tap{% endif %} ;;
+  {% if fuse_x %}
+ skip_pair:
+ ADD LR1 LR1 {{cr.channels}}.H ;;
+ ADD LR1 LR1 {{cr.channels}}.H ; B next_y ;;
+  {% endif %}
  {% endif %}
 next_tap:
  {{step('LR10', pixel_rows)}}
@@ -163,6 +186,7 @@ next_tap:
  INC LR12 1 ; INC LR13 1 ;;
  {% if kw > 1 %}BLT.S LR13 {{cr.taps}}.L tap_x ;;{% endif %}
  {% endif %}
+ {% if fuse_x %}next_y:{% endif %}
  {{step('LR6', w * pixel_rows)}}
  INC LR11 1 ; INC LR9 1 ;;
  {% if kh > 1 %}BLT.S LR9 {{cr.taps}}.H tap_y ;;{% endif %}

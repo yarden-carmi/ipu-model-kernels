@@ -95,6 +95,10 @@ def fold(module, **params):
         taps = taps.reshape(blocks, kh, kw, 4, ci // 4, 128).transpose(3, 4)
     elif params['padding'] and chunks == 1 and plane % 16 == cin % 16 == 0 and plane // 16 <= 255:
         taps = taps.reshape(blocks, kh, kw, 16, ci // 16, 128).transpose(3, 4)
+        if params['padding'] == 1 and params['stride'] == 2 and kw == 3 and params['w'] % 2 == 0 and 2 * params['out0_d3'] == params['w']:
+            left = taps[:, :, :1].reshape(blocks, kh, ci, 128)
+            adjacent = taps[:, :, 1:].permute(0, 1, 3, 4, 2, 5).reshape(blocks, kh, 2 * ci, 128)
+            taps = torch.cat((left, adjacent), dim=2)
     raw[:, 1:] = taps.reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
