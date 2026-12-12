@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stream_lse_guard"
+op = "lse_columns_guard_v30"
 formats = ["e1"]
 
 [params.columns]
@@ -13,30 +13,25 @@ max = 65536
 default = 513
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
 default = 513
 [params.in0_d2]
 type = "int"
-min = 1
 default = 513
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
 default = 513
 
 [derived]
 stride = "ceil(in0_d2 / 128)"
 chunks = "reduction"
 full_tiles = "(columns - 1) // 128"
-batch_skip = "chunks * stride - full_tiles"
+batch_skip = "reduction * stride - full_tiles"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
@@ -53,8 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-# Three fixed rows and up to 17 octaves of four ramps each.
-shape = ["reduction + 71", 128]
+shape = ["reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
