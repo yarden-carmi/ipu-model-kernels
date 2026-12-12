@@ -1,20 +1,20 @@
 [kernel]
 op = "row_norm"
-formats = ["e3"]
+formats = ["e1", "e2", "e3"]
+
 [params.kind]
 type = "str"
 choices = ["layernorm"]
 default = "layernorm"
 [params.channels]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
+max = 4096
 default = 192
 [params.rows]
 type = "int"
 min = 1
-max = 4096
+max = 65536
 default = 256
 [params.eps]
 type = "float"
@@ -23,78 +23,77 @@ max = 1.0
 default = 1e-12
 [params.in0_d0]
 type = "int"
-choices = [4]
-default = 4
+min = 1
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 64
+default = 256
 [params.in0_d2]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
 default = 192
+[params.in0_d3]
+type = "int"
+min = 1
+default = 1
 [params.out0_d0]
 type = "int"
-choices = [4]
-default = 4
+min = 1
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+default = 256
 [params.out0_d2]
 type = "int"
-min = 128
-max = 240
-multiple_of = 16
+min = 1
+max = 4096
 default = 192
 [derived]
-K = "(channels + 127) // 128"
-phase_limit = "2130706432"
-tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
-half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
-transpose_dst = "1614815232"
-lanes_lo = "50462976"
-lanes_hi = "117835012"
-gamma_tail = "halves(qf_gamma, ds(4 * (out0_d1 % 32)))"
-input_empty = "halves(qf_in0, ds(0))"
+pack_h = "1"
+width_chunks = "(pack_h * in0_d3 + 127) // 128"
+span = "in0_d0 * in0_d1 * ((in0_d2 + pack_h - 1) // pack_h) * width_chunks"
+full = "halves(ds(128), ds(1))"
+spatial_ds = "halves(ds(1 + ((1 + (in0_d2 - 1) % pack_h) * in0_d3 - 1) % 128), ds(1 + (2 * out0_d1 - 1) % 128))"
+half = "1277440"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
+shape = ["span", 128]
 [inputs.gamma]
-shape = ["2 * K", 128]
+shape = ["3 * channels", 128]
 [inputs.beta]
-shape = ["2 * K", 128]
+shape = ["3 * channels", 128]
 [inputs.crow]
-shape = [5, 128]
+shape = [4, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["max(32 + 2 * K, 4 * K, 64 + channels // 16)", 128]
-[scratch.flat]
-shape = ["(rows * channels + 127) // 128", 128]
-[scratch.stage]
-shape = ["2 * rows * K", 128]
+shape = ["32 + 2 * channels", 128]
+[scratch.y]
+shape = ["2 * span", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * 2", 128]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2) * ((2 * out0_d1 + 127) // 128)", 128]
+
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
-stage = "CR5"
+out0 = "CR5"
 qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
-input_empty = "CR9"
-flat = "CR10"
-out0 = "CR12"
-half = "CR13"
-tail = "CR14"
-gamma_tail = "CR15"
-lut_rsqrt = "CR11"
-transpose_dst = "LR13"
-lanes_lo = "LR14"
-lanes_hi = "LR15"
+qf_in0 = "CR9"
+y = "CR11"
+spatial_ds = "CR12"
+span = "CR13"
+full = "CR14"
+qf_gamma = "CR15"
+half = "CR10"
+lut_rsqrt = "LR6"
+
+[golden]
+tolerance = { e2 = "NX8_STEP", e3 = "NX8_STEP" }
+
 [cases.default]
