@@ -1,6 +1,12 @@
 [kernel]
-op = "lse_columns_guard_v30"
+op = "blocked_column_lse"
 formats = ["e1", "e2"]
+
+[params.block]
+type = "int"
+min = 1
+max = 65536
+default = 64
 
 [params.columns]
 type = "int"
@@ -68,6 +74,7 @@ w3 = "CR15"
 stride = "LR10"
 chunks = "LR11"
 full_tiles = "LR12"
+block = "LR7"
 batch_skip = "LR14"
 in0_d0 = "LR15"
 
