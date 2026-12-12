@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_lse_guarded_new27"
+op = "column_lse_guarded_v29"
 formats = ["e1"]
 
 [params.reduction]
