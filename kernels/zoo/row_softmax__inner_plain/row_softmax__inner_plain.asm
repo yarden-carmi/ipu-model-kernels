@@ -79,8 +79,8 @@ dispatch_single:
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {% if n < 128 %}{{ cr.exps }}{% else %}{{ cr.out0 }}{% endif %} LR4 ; INC LR4 1 {{ extra }} ;;
 {% endmacro %}
 {% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root, with_lut=true) %}
-{% if with_lut %}{{ lut(cr.lut_reciprocal) }}{% endif %}
-    MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {{ extra }} ;;
+{% if with_lut %}{{ lut(cr.lut_reciprocal, open=true) }}{% endif %}
+    MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {% if with_lut %}; SET LR0 CR0{% endif %} {{ extra }} ;;
 {% endmacro %}
 
 {% macro scale(ds, root_slot, exp_slot, extra='', fmt=root) %}
@@ -361,7 +361,7 @@ pair_cube_coeff:
 
 {% endif %}
 single_start:
-    SET LR9 {{ cr.M }} ; SET LR1 CR1 ;;
+    SET LR1 CR1 ; SET LR9 {{ cr.M }} ;;
 {% if n < 128 %}    INC LR4 12 ;;{% endif %}
     DEC LR4 1 ; DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
 {% macro single_max(extra='') %}
@@ -395,9 +395,9 @@ single_last:
     LD.MULT R0 LR0 {{ cr.exps }} ;;
 {{ store(tail, 'LR10') }}
 single_done:
-{% if n < 128 and 128 % n == 0 %}    B pack_start ;;{% else %}    HALT ;;{% endif %}
+{% if n < 128 %}    B pack_start ;;{% else %}    HALT ;;{% endif %}
 
-{% if n < 128 and 128 % n == 0 %}
+{% if n < 128 %}
 {% macro number(reg, value) %}
     SET {{ reg }} CR0 ;;
 {% for bit in range(30, -1, -1) %}
@@ -429,6 +429,46 @@ pack_start:
     INC LR8 12 ;;
     DEC LR9 1 ;;
 pack_channel:
+{% if 128 % n != 0 %}
+{% macro general_pack(count) %}
+{% for block in range((count*n + 127)//128) %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{% for r in range(count) %}
+{% set lo = [r*n, block*128] | max %}
+{% set hi = [(r+1)*n, (block+1)*128] | min %}
+{% if hi > lo %}
+    SET LR1 LR8 ;;
+    INC LR1 {{ r }} ; LD.MULT.CYCLIC LR1 {{ cr.exps }} LR0 ;;
+    SET LR4 LR12 ; SET LR5 LR13 ; SET LR6 LR12 ;;
+    SET LR7 LR13 ;;
+    ADDBI LRD4 {{ (lo-r*n) % 256 }} ; ADDBI LRD6 {{ (lo-block*128) % 256 }} ;;
+{% set whole = (hi-lo)//8 %}
+{% set rest = (hi-lo)%8 %}
+{% if whole %}
+    SET LR14 CR0 ;;
+    INC LR14 {{ whole }} ;;
+pack_{{ count }}_{{ block }}_{{ r }}:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD4 LRD6 0 ;;
+    ADDBI LRD4 8 ; ADDBI LRD6 8 ; DEC LR14 1 ; BNE LR14 CR1 pack_{{ count }}_{{ block }}_{{ r }} ;;
+{% endif %}
+{% if rest %}
+    ADDBI LRD4 {{ 256-(8-rest) }} ; ADDBI LRD6 {{ 256-(8-rest) }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD4 LRD6 {{ 8-rest }} ;;
+{% endif %}
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR9 ; INC LR9 1 ;;
+{% endfor %}
+    INC LR8 {{ count }} ; INC LR9 {{ ((9*n+1023)//1024)*8 - (count*n+127)//128 }} ;;
+{% endmacro %}
+{% if out0_d2 // 9 %}
+{{ number('LR10',out0_d2 // 9) }}
+general_group:
+{{ general_pack(9) }}
+    DEC LR10 1 ; BNE LR10 CR1 general_group ;;
+{% endif %}
+{% if out0_d2 % 9 %}{{ general_pack(out0_d2 % 9) }}{% endif %}
+{% else %}
 {% set p = 128 // n %}
 {% if out0_d2 // 9 %}
 {{ number('LR10',out0_d2 // 9) }}
@@ -442,6 +482,7 @@ pack_group:
 {% for j in range(rem // p) %}{{ pack_items(p) }}{% endfor %}
 {% if rem % p %}{{ pack_items(rem % p) }}{% endif %}
 {% if rem %}    INC LR9 {{ ((9 * n + 1023) // 1024) * 8 - (rem + p - 1) // p }} ;;{% endif %}
+{% endif %}
     DEC LR11 1 ; BNE LR11 CR1 pack_channel ;;
     HALT ;;
 {% endif %}
