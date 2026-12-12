@@ -58,8 +58,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
-    Constants follow the input's channel chunks independently of the packed
-    output order.
+    Constants follow the channel chunks used by the direct output stores.
     Only the last channel chunk is padded.
     """
     channels = params["channels"]
