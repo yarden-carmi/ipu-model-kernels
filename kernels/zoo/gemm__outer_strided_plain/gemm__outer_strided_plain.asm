@@ -9,8 +9,7 @@ pixel:
     ADD LR2 LR8 LR9 ; SET LR12 {{ cr.k }} ;;
     SUB LR2 LR2 {{ cr.tiles }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.tiles }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.tiles }} ;;
 feature:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.tiles }} ; DEC LR12 1 ; BNE LR12 CR1 feature ;;
