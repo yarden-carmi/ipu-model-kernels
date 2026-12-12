@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 56, 56])}
+    return {"out0": _out(op2, [1, 64, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -92,7 +92,57 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
+    # The scanline variant walks columns, with image height on the lanes.
+    weight = weight.transpose(-1, -2)
     co, group_ci, kh, kw = weight.shape
+    stride, pad = params['stride'], params['padding']
+    height, output_height = params['in0_d2'], params['out0_d2']
+    lead = max(0, (kw - 1) // 2 - pad) if kw - 1 - pad > 3 else 0
+    span = ((output_height - 1) * stride + lead + 128) // 128
+    def mask_byte(bits):
+        exponent, mantissa = (bits >> 5) & 3, bits & 31
+        value = mantissa / 128 if exponent == 3 else (1 + mantissa / 32) / 2**exponent
+        return -value if bits & 128 else value
+    masks = weight.new_full((2*span + 1, 128), mask_byte(255))
+    for j in range(span):
+        for tap in (*range(kw), 7):
+            for byte in range(16):
+                bits = 0
+                for bit in range(8):
+                    lane = 128*j + 8*byte + bit - lead
+                    if lane >= 0 and lane % stride == 0 and lane // stride < output_height:
+                        if tap == 7 or 0 <= lane + tap - pad < height:
+                            bits |= 1 << bit
+                masks[j + (span if tap == 7 else 0), 16*tap + byte] = mask_byte(bits)
+        masks[j, 112] = 1
+        masks[j + span, 0] = 1
+    masks[-1, 0] = 1
+    packed = weight.new_zeros((co, group_ci, kh, 128))
+    _, exp = torch.frexp(weight.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 6)
+    high = (weight / step).round() * step
+    packed[..., :16 * kw:16] = high
+    residual = weight - high
+    if params['stride'] == 2 and params['cin'] > params['groups']:
+        _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        middle = (residual / step).round() * step
+        low = torch.zeros_like(packed)
+        low[..., :16 * kw:16] = middle
+        extra = torch.zeros_like(packed)
+        extra[..., :16 * kw:16] = residual - middle
+        packed = torch.stack((packed, low, extra), dim=3)
+    else:
+        low = torch.zeros_like(packed)
+        low[..., :16 * kw:16] = residual
+        packed = torch.stack((packed, low), dim=3)
+    b = weight.new_zeros((co, 2, 128))
+    _, exp = torch.frexp(bias.abs())
+    step = torch.exp2(exp.double() - 6)
+    b[:, 0, 0] = (bias / step).round() * step
+    b[:, 1, 0] = bias - b[:, 0, 0]
+    return {'weights': torch.cat((b, packed.reshape(co, -1, 128)), dim=1).flatten(0, 1),
+            'masks': masks}
     ci = params['cin']
     groups = params['groups']
     blocks = (ci + 127) // 128
