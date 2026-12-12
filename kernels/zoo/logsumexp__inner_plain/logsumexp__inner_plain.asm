@@ -15,9 +15,10 @@
 {{ tag }}_max_store:
     {# Keep both pieces of the maximum: re-encoding a vector can change its scale. #}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    {{ replay('LR0', 'CR1', ds) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ; SET LR6 LR14 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ; SET LR6 CR1 ;;
+    {{ replay('LR0', 'CR1', ds) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ;;
+    SET LR6 LR14 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul(cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
@@ -65,10 +66,10 @@
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR1 CR1 ; SET LR2 CR1 ;;
+    SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
     SET LR4 CR0 ;;
-    INC LR9 128 ; INC LR2 1 ; DEC LR4 1 ;;
+    INC LR9 128 ; DEC LR4 1 ;;
     SET LR14 CR1 ; SET LR7 CR1 ;;
     INC LR14 8 ;;
     BGE.S LR7 LR12 batch_lut ;;
@@ -94,10 +95,9 @@ tail:
     BEQ LR15 CR0 exit ;;
     {# Rewind to this batch's first column row, then skip its physical rows.
        The number of output tiles need not be the input row stride. #}
-    SUB LR8 LR8 LR11 ; SET LR5 LR12 ;;
+    SUB LR8 LR8 LR11 ;;
     INC LR8 1 ;;
-batch_step:
-    ADD LR8 LR8 LR10 ; DEC LR5 1 ; BGT.S LR5 CR0 batch_step ;;
+    ADD LR8 LR8 LR1 ;;
     BEQ CR0 CR0 batch ;;
 exit:
     HALT ;;
