@@ -1,4 +1,4 @@
-{# Both neighbours use the same row order and lane axis. #}
+{# The input and output have the same padded row order. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     DEC LR2 1 ; SET LR3 CR0 ;;
 rows:
