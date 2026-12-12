@@ -67,48 +67,21 @@ max = 65536
 default = 64
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
 partial_tail = "ds((in0_d2 - 1) % 128 + 1)"
-full_chunks_last = "in0_d2 // 128 - 1"
-planes_last = "in0_d0 * in0_d1 * in0_d3 - 1"
-channels = "in0_d0 * in0_d1 - 1"
-group_tail = "ds((9 * in0_d3 - 1) % 128 + 1)"
-final_tail = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128 + 1)"
-empty = "ds(0)"
-seq0 = "50462976"
-seq1 = "117835012"
-width_rows = "ceil(in0_d3 / 128)"
-channel_step = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
-batch_step = "in0_d1 * channel_step"
 channels_last = "in0_d1 - 1"
-width_last = "in0_d3"
-batch_last = "in0_d0 - 1"
-chunks_last = "in0_d2 // 128 - 1"
-gather_last = "125"
-tail_last = "(in0_d2 - 1) % 128 - 2"
-one = "ds(1)"
-tail_one = "halves(tail, one)"
-groups_last = "in0_d2 // 4 - 1"
-input_step = "in0_d1 * ceil(in0_d2 / 128)"
-plane_step = "ceil(in0_d2 / 128)"
-batch_stride = "in0_d3 * in0_d1 * ceil(in0_d2 / 128)"
-height = "in0_d2"
-channels_count = "in0_d1 - 1"
-batch_count = "in0_d0 - 1"
-width_full = "(in0_d3 - 1) // 128 - 1"
+columns_last = "in0_d0 * in0_d3 - 1"
+chunk_count = "ceil(in0_d2 / 128)"
+full_rows = "in0_d1 * chunk_count"
+full_chunks_last = "(in0_d2 - 1) // 128 - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d3 * full_rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["in0_d0 * in0_d3 * chunk_count", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -117,14 +90,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-tail = "CR14"
-one = "CR8"
-input_step = "CR9"
-plane_step = "CR10"
-batch_stride = "CR11"
-height = "CR12"
-channels_count = "CR13"
-batch_count = "LR15"
-width_full = "LR10"
+partial_tail = "CR14"
+columns_last = "CR8"
+channels_last = "CR9"
+full_rows = "CR10"
+full_chunks_last = "CR11"
+chunk_count = "CR12"
 
 [cases.default]
