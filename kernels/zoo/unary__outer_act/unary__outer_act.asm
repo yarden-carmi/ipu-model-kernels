@@ -3,10 +3,10 @@
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-{% if in0_d2 % 128 == 0 or in0_d2 <= 128 %}
+{% if in0_d1 % 128 == 0 or in0_d1 <= 128 %}
     SET LR3 CR0 ;;
 rows:
-    {{ row(cr.height_tail if in0_d2 <= 128 else cr.full, 'LR3', cr.total_last, 'rows') }}
+    {{ row(cr.height_tail if in0_d1 <= 128 else cr.full, 'LR3', cr.total_last, 'rows') }}
 {% else %}
     SET LR3 CR0 ;;
 columns:
