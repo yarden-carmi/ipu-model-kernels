@@ -7,7 +7,7 @@
 {% set packed = false %}
 {% set outer = n == in0_d1 and n != in0_d3 %}
 {% set candidate = 128 // in0_d3 if in0_d3 <= 128 else 1 %}
-{% set ipack = [in0_d2, 64 // in0_d3] | min if outer and in0_d3 <= 64 else 1 %}
+{% set ipack = 1 %}
 {% macro num(reg, value) %}
     SET {{ reg }} CR0 ;;
 {% for shift in [28,21,14,7,0] %}
@@ -34,16 +34,20 @@
 {% endmacro %}
 {% if outer %}
 {# Outer reduction reads packed rows directly. #}
-{% elif not outer %}
+{% elif false %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
-{{ num('LR9', in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128) - 1) }}
+{{ num('LR9', in0_d0 * in0_d1) }}
+copy_input_plane:
+{{ num('LR8', in0_d2 * ((in0_d3 + 127) // 128)) }}
 copy_input_rows:
-    ADD LR4 LR15 LR2 ;;
-    LD.MULT R0 LR4 CR0 ;;
+    ADD LR4 LR15 LR2 ; LD.MULT R0 LR4 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.staged }} LR3 ;;
-    INC LR2 1 ; INC LR3 1 ; BLT.S LR2 LR9 copy_input_rows ;;
-{% elif in0_d3 <= 64 and in0_d2 % ([in0_d2, 64 // in0_d3] | min) == 0 %}
-{% set p = [in0_d2, 64 // in0_d3] | min %}
+    INC LR2 1 ; INC LR3 1 ; DEC LR8 1 ; BNE LR8 CR1 copy_input_rows ;;
+{% set skip = 0 %}
+{% if skip > 0 %}{{ num('LR4', skip) }}    ADD LR2 LR2 LR4 ;;{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 copy_input_plane ;;
+{% elif false %}
+{% set p = 4 %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
 {{ num('LR9', in0_d0 * in0_d1 * in0_d2 // p) }}
 unpack_input_rows:
@@ -56,7 +60,7 @@ unpack_input_rows:
 {% endfor %}
     INC LR2 1 ;;
     BLT.S LR2 LR9 unpack_input_rows ;;
-{% else %}
+{% elif false %}
     SET LR14 CR0 ; SET LR3 CR0 ;;
     SET LR13 CR0 ;;
 {{ num('LR0', 0x03020100) }}
@@ -211,7 +215,7 @@ dispatch_single:
 {% endfor %}
 {% endmacro %}
 transpose_start:
-    B output_transpose ;;
+{% if not outer %}    B direct_output_begin ;;{% else %}    B output_transpose ;;{% endif %}
 output_transpose:
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
