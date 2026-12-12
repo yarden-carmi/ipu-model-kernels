@@ -11,6 +11,8 @@ kind = "heads"
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
+[view.in1]
+kind = "whole"
 [layout.in2]
 lanes = 3
 rows = [0, 1, 2]
