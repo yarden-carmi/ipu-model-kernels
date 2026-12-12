@@ -6,9 +6,8 @@
     {% for h in range(out0_d1) %}
     {% set offset = base + h * 64 %}
     MULT.RC.VV {% if offset % 128 == 0 %}LR0{% else %}LR4{% endif %} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
+    INC LR3 1 {% if h + 1 < out0_d1 and (offset + 64) % 128 == 0 %}; INC LR2 1{% endif %} ;;
     {% if h + 1 < out0_d1 and (offset + 64) % 128 == 0 %}
-    INC LR2 1 ;;
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% endif %}
     {% endfor %}
