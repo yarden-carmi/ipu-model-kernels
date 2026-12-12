@@ -1,4 +1,4 @@
-chain = ["eq_ordered_pair_dec12"]
+chain = ["ordered_eq_vector_dec12"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 

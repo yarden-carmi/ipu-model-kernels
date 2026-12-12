@@ -61,7 +61,7 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0, x1):
-    return x0 == x1
+    return torch.eq(x0, x1)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)

@@ -1,7 +1,7 @@
 [kernel]
-op = "eq_ordered_pair_dec12"
+op = "ordered_eq_vector_dec12"
 formats = ["e3"]
-[params.numel]
+[params.elements]
 type = "int"
 min = 1
 default = 50176
