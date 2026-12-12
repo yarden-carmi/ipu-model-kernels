@@ -15,7 +15,6 @@ rows = [0]
 kind = "whole"
 [view.in1]
 kind = "whole"
-
 [format.in0]
 format = "e4"
 [format.in1]
