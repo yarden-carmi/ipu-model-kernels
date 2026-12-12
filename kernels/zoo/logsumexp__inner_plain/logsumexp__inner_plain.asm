@@ -5,8 +5,9 @@
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 
 {% macro tile(tag, ds) %}
-    {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
-    SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
+    {# Each lane retains its column throughout the strided reduction. #}
+    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
+    SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {{ tag }}_max:
@@ -27,7 +28,7 @@
     INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR2 ; SET LR5 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 67 ;;
 {{ tag }}_exp:
@@ -35,22 +36,25 @@
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
+    INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 67 ;;
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
 {{ tag }}_sum:
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;
-    INC LR6 3 ; INC LR4 3 ;;
+    INC LR6 67 ; INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
     LD.MULT R1 LR1 {{ cr.work }} ;;
     {# Make an unsigned row of ones for the ramp thresholds. #}
@@ -67,12 +71,12 @@
     {{ mul('LR0',cr.six,ds,u) }} ; ACC.ADD ;;
 {% endfor %}
 {% for j in range(7) %}
-    {{ mul('LR9',cr.six,ds,u) }} ; ACC.SUB {% if j >= 3 %}; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ u }} {{ cr.work }} LR4 ; INC LR4 1{% endif %} ;;
+    {{ mul('LR9',cr.six,ds,u) }} ; ACC.SUB {% if j >= 3 %}; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ u }} {{ cr.work }} LR4 ;; INC LR4 1{% endif %} ;;
 {% endfor %}
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ; BLT.S LR4 LR5 {{ tag }}_octave ;;
 
     SET LR4 CR0 ; LD.MULT R0 LR0 {{ cr.work }} ;;
-    INC LR4 3 ;;
+    INC LR4 2 ; DEC LR5 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ;;
 {{ tag }}_log:
 {% for j in range(4) %}
@@ -91,13 +95,13 @@
     LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
 {% endfor %}
 batch:
-    SET LR2 LR8 ; SET LR7 CR0 ; BEQ LR12 CR0 tail ;;
+    SET LR13 CR0 ; BEQ LR12 CR0 tail ;;
 full:
 {{ tile('full', cr.lanes ~ '.L') }}
-    INC LR2 1 ; INC LR3 1 ; INC LR7 1 ;;
-    BLT.S LR7 LR12 full ;;
+    INC LR8 1 ; INC LR3 1 ; INC LR13 1 ;;
+    BLT.S LR13 LR12 full ;;
 tail:
 {{ tile('tail', cr.lanes ~ '.H') }}
-    ADD LR8 LR8 LR13 ; INC LR3 1 ; DEC LR15 1 ;;
+    ADD LR8 LR8 LR14 ; INC LR3 1 ; DEC LR15 1 ;;
     BGT.S LR15 CR0 batch ;;
     HALT ;;
