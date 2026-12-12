@@ -49,36 +49,22 @@ max = 65535
 default = 56
 
 [derived]
-input_stride = "ceil(9 * in0_d3 / 1024) * 8"
+input_stride = "ceil(9 * in0_d3 / 128)"
 plane_stride = "ceil(in0_d2 / 9) * input_stride"
-input_skip = "input_stride - (9 * in0_d3 // 128)"
-groups = "in0_d2 // 4"
-width_bound = "in0_d3 - 1"
-plane_bound = "in0_d0 * in0_d1 - 1"
-height_bound = "in0_d2 - 1"
-chunk_count = "in0_d2 // 128"
-out_tail = "ds((in0_d2 - 1) % 128 + 1)"
-planes = "in0_d0 * in0_d1"
-width = "in0_d3"
-blocks = "in0_d2 * in0_d3 // 128"
-indices0 = "50462976"
-indices1 = "117835012"
+batch_stride = "in0_d1 * plane_stride"
 full_ds = "ds(128)"
 one = "ds(1)"
-tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
-group_ds = "ds((4 * in0_d3 - 1) % 128 + 1)"
-remainder_ds = "ds((max(1, in0_d2 % 4) * in0_d3 - 1) % 128 + 1)"
-row_count = "in0_d0 * in0_d1 * ceil(in0_d2 / (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))) * ceil((1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))) * in0_d3 / 128)"
-row_ds = "ds(min(128, (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))) * in0_d3))"
-last_ds = "ds((in0_d3 - 1) % 128 + 1)"
-packed_tail_ds = "ds(max(1, in0_d2 % 9) * 14)"
-row_groups = "in0_d2 // (1 + 8 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3)))"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+tail_count = "max(0, (in0_d1 - 1) % 128 - 1)"
+width = "in0_d3"
+height = "in0_d2"
+batches = "in0_d0"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 9)", "ceil(9 * in0_d3 / 1024) * 1024"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 9)", "ceil(9 * in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -87,12 +73,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 one = "CR6"
 full_ds = "CR7"
-group_ds = "CR8"
-input_skip = "CR9"
+tail = "CR8"
+input_stride = "CR9"
 plane_stride = "CR10"
-width = "CR11"
-planes = "CR12"
-groups = "CR13"
-remainder_ds = "CR14"
+batch_stride = "CR11"
+tail_count = "CR12"
+width = "CR13"
+height = "CR14"
+batches = "CR15"
 
 [cases.default]
