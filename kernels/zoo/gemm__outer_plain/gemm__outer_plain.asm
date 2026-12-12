@@ -24,22 +24,19 @@ tile:
 {% if blocks %}
 {% if blocks <= 3 and rem == 0 %}
 {% for b in range(blocks) %}
-    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
+    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 {{cr.minusone}} ;;
 {% for i in range(32) %}{% for j in range(4) %}{{product(not bias and b == 0 and i == 0 and j == 0)}}{% endfor %}{% endfor %}
 {% endfor %}
 {% else %}
 {% if not bias %}
-    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
+    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 {{cr.minusone}} ;;
 {% for i in range(32) %}{% for j in range(4) %}{{product(i == 0 and j == 0)}}{% endfor %}{% endfor %}
 {% endif %}
 {% if bias or blocks > 1 %}
     SET LR9 LR15 ;;
 {% if not bias %}    DEC LR9 1 ;;{% endif %}
 block:
-    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
+    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 {{cr.minusone}} ;;
 {% for i in range(32) %}
     {{product()}}{{product()}}{{product()}}{{product()}}
 {% endfor %}
@@ -48,8 +45,7 @@ block:
 {% endif %}
 {% endif %}
 {% if rem %}
-    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
+    LD.MULT R0 LR4 {{cr.w}} ; INC LR4 1 ; SET LR3 {{cr.minusone}} ;;
 {% for i in range(32) %}
 {% for j in range(4) %}{% if i * 4 + j < rem %}{{product(not bias and blocks == 0 and i == 0 and j == 0)}}{% endif %}{% endfor %}
 {% endfor %}

@@ -64,6 +64,7 @@ batchstep = "in0_d2 * pitch"
 blocks = "(k - k % 128) / 128"
 tlast = "pitch - 1"
 reverse = "(k - 1) * pitch"
+minusone = "-1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * pitch", 128]
@@ -83,7 +84,7 @@ reverse = "CR7"
 body = "CR8"
 tail = "CR9"
 n = "CR10"
-samples = "CR11"
+minusone = "CR11"
 batches = "CR12"
 last_lane = "CR13"
  tlast = "CR14"
