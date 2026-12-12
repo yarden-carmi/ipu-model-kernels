@@ -1,6 +1,6 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_row__stable_lse_rows"
-formats = ["e1"]
+op = "fill_bitclear_lane__binary_add_row__guarded_row_lse_v27"
+formats = ["e1", "e2"]
 
 [params.in0_d0]
 type = "int"

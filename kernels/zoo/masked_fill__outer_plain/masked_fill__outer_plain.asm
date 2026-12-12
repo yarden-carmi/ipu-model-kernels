@@ -1,6 +1,7 @@
 {% set d = cr.shape_ds ~ '.L' %}
 {% set q = cr.qf_coeff ~ '.L' %}
 {% set iq = cr.qf_in2 ~ '.L' %}
+{# Output conversion is independent of the bias and workspace formats. #}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% macro vec(off, base, scalar, acc, fmt=q, extra='') %}
     LD.MULT R0 {{ off }} {{ base }} ;;

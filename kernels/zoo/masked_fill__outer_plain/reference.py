@@ -159,7 +159,7 @@ def fold(module, **params):
     """
     rows = params['s2_rows'] - 1
     width = params['s2_width'] - 1
-    chunks = (rows + 128) // 128
+    chunks = (params['s2_rows'] + 127) // 128
     coeff = torch.zeros(chunks + width + 97, 128, dtype=module.op2_const0.dtype)
     coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
     coeff[:chunks].view(-1)[rows] = module.op2_const0.flatten()[width]

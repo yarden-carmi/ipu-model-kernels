@@ -1,4 +1,4 @@
-chain = ["fill_bitclear_lane", "binary", "stable_lse_rows"]
+chain = ["fill_bitclear_lane", "binary", "guarded_row_lse_v27"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
