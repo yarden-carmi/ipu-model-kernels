@@ -1,16 +1,16 @@
 // Transpose by gathering each output row from spatial input rows.
 // kept isa:scratch-roundtrip: comparison results must pass through memory to
-// re-enter MULT, and scalar rows preserve tiny values across the transpose.
+// re-enter MULT, and clamping before the transpose preserves small values.
 {% macro chunk(n, tag, ds) %}
     SET LR8 LR7 ; SET LR9 CR0 ; SET LR10 CR0 ;;
     DEC LR9 1 {% if n > 1 %}; INC LR10 {{ n - 2 }}{% else %}; DEC LR10 1{% endif %} ;;
-stage_{{ tag }}:
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
+stage_{{ tag }}:
     MULT.EE LR3 {{ cr.scale_up }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
     MULT.EE LR13 {{ cr.neg_hi }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR14 ;;
     LD.MULT R0 LR14 {{ cr.work }} ;;
-    MULT.VE LR14 CR1 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
-    MULT.EE LR13 {{ cr.lower }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work2 }} LR9 ; INC LR8 {{ (in0_d1 + 127) // 128 }} ; INC LR9 1 ; BLT.S LR9 LR10 stage_{{ tag }} ;;
+    MULT.VE LR14 CR1 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; INC LR8 {{ (in0_d1 + 127) // 128 }} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    MULT.EE LR13 {{ cr.lower }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work2 }} LR9 ; INC LR9 1 ; BLT.S LR9 LR10 stage_{{ tag }} ;;
     SET LR7 LR8 ; SET LR8 CR0 ; SET LR9 CR0 ;;
     SET LR10 CR0 ; DEC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.work2 }} ; INC LR8 1 ;;
