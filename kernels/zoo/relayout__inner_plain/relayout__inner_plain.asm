@@ -1,4 +1,3 @@
-{# Both neighbours use the same rows and lane axis. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{cr.in0}} ;;
     DEC LR2 1 ;;
 row:
