@@ -97,7 +97,7 @@ shape = ["tiles * s0_n", 128]
 [scratch.s0lo]
 shape = ["2 * tiles * s0_n", 128]
 [scratch.tmp]
-shape = ["max(70, 32 + 3 * s1_channels)", 128]
+shape = ["max(70, 33 + 3 * s1_channels)", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 

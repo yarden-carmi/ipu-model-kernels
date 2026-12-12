@@ -263,20 +263,21 @@ affine:
     INC LR9 9 ;;
 affine_same_group:
     BLT.S LR6 LR8 affine ;;
+    SET LR10 LR8 ; SET LR3 LR2 ;;
+    DEC LR10 1 ; DEC LR3 1 ;;
     SET LR15 LR2 ; SET LR11 CR0 ;;
     BNE LR13 CR1 gather_token ;;
     {{number('LR15',(s0_m-1)%128+1)}}
 gather_token:
     {{number('LR6',32)}}
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
 gather_chunk:
     SET LR1 CR0 ;;
 gather_channel:
-    LD.MULT R0 LR6 {{cr.tmp}} ;;
     {% for i in range(3) %}
-    MULT.EE LR11 CR1 0 LR0 {{f}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR1 {{cr.work_qf}}.H ; INC LR6 1{% if not loop.last %} ; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR0 {{f}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR1 {{cr.work_qf}}.H ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}}{% if loop.last %} ; BEQ LR6 LR10 gather_last{% endif %} ;;
     {% endfor %}
-    INC LR1 1 ; BEQ LR6 LR8 gather_last ;;
-    BLT.S LR1 LR2 gather_channel ;;
+    INC LR1 1 ; BLT.S LR1 LR3 gather_channel ;;
     ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{f}} {{cr.qf_out0}}.L {{cr.out0}} LR4 ;;
     INC LR4 1 ; B gather_chunk ;;
 gather_last:

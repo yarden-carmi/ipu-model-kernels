@@ -61,7 +61,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack channel-major K panels and residual digits for affine constants."""
+    """Pack K panels and residual digits for the affine constants."""
     def digits(x, mantissa=3, depth=14, count=3):
         parts = []
         for _ in range(count):
@@ -77,18 +77,18 @@ def fold(module, **params):
     def broadcast(x):
         return x.reshape(-1, 1).expand(-1, 128)
 
-    n, k, c = (params[key] for key in ("s0_n", "s0_k", "s1_channels"))
+    n, k, c = (params[key] for key in ('s0_n', 's0_k', 's1_channels'))
     w = module.op0_weight.double().reshape(n, k)
     w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = module.op0_bias.double() if params["s0_bias"] else w.new_zeros(n)
+    b = module.op0_bias.double() if params['s0_bias'] else w.new_zeros(n)
 
     def pack(x):
         return digits(torch.nn.functional.pad(x, (0, (-n) % 128)).reshape(-1, 128))
 
-    scalar = broadcast(w.new_tensor([-3.75, params["s1_eps"], 2.0]))
+    scalar = broadcast(w.new_tensor([-3.75, params['s1_eps'], 2.0]))
     reciprocal = digits(broadcast(w.new_tensor([1 / c]))).reshape(3, 128)
     offsets = broadcast(torch.arange(32, dtype=w.dtype) / 1024 - 31 / 2048)
     factors = broadcast(w.new_tensor([1 / 32, 1 / 1024]))
     affine = torch.cat((pack(b), pack(module.op2_weight.double()), pack(module.op2_bias.double())), dim=1)
-    return {"w": digits(w, 4, 6, 2).reshape(-1, 128),
-            "aux": torch.cat((scalar, reciprocal, offsets, factors, affine.reshape(-1, 128)))}
+    return {'w': digits(w, 4, 6, 2).reshape(-1, 128),
+            'aux': torch.cat((scalar, reciprocal, offsets, factors, affine.reshape(-1, 128)))}
