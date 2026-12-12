@@ -67,27 +67,21 @@ max = 16384
 default = 64
 
 [derived]
-ones = "ds(1)"
-full = "ds(128)"
-tail = "ds(out0_d2 % 128)"
+ones = "halves(ds(1), 126)"
+full = "halves(ds(128), 128 - out0_d1 % 128)"
+tail = "halves(ds(1 + (out0_d2 - 1) % 128), (out0_d2 - 1) % 128 - 1)"
+batch0 = "ceil(in0_d1 * in0_d2 / 128)"
 step0 = "halves(out0_d1 // 128, out0_d1 % 128)"
-step1 = "ceil(in1_d1 / 128)"
-rows = "out0_d1 - 1"
-batches = "out0_d0 - 1"
-full_blocks = "max(0, out0_d2 // 128 - 1)"
-blocks_carry = "halves(full_blocks, 128 - out0_d1 % 128)"
-pack0 = "16 + 112 * min(1, in0_d2 % 8)"
-skip0 = "ceil(in0_d1 / pack0) * pack0 * in0_d2 - out0_d1"
-skip1 = "(in1_d2 - 1) * step1 + 1"
-step1_skip = "halves(128, skip0 % 128)"
-skip0_rows = "skip0 // 128"
-row_batch = "halves(rows, batches)"
+stride1 = "ceil(in1_d0 / 128)"
+step1 = "in1_d1 * stride1"
+row_batch = "halves(out0_d1 - 1, out0_d0 - 1)"
+blocks = "halves(ceil(out0_d2 / 128) - 1, 128)"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1 / pack0)", "in0_d2 * pack0 / 128", 128]
+shape = ["in0_d0", "batch0", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "step1", 128]
+shape = ["in1_d2", "in1_d1", "stride1", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
@@ -103,10 +97,10 @@ ones = "CR8"
 full = "CR9"
 tail = "CR10"
 step0 = "CR11"
-step1_skip = "CR12"
+step1 = "CR12"
 row_batch = "CR13"
-skip1 = "CR14"
-blocks_carry = "CR15"
-skip0_rows = "LR9"
+batch0 = "CR14"
+blocks = "CR15"
+stride1 = "LR15"
 
 [cases.default]
