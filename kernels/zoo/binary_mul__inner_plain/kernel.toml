@@ -69,23 +69,33 @@ default = 256
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+[scratch.scalar]
+shape = [1, 128]
 
 
 [derived]
 chunks = "ceil(in0_d3 / 128)"
+ic = "ceil(in0_d3 / 128)"
+oc = "ceil(in0_d2 / 128)"
+last = "(in0_d2 - 1) % 128 + 1"
+tile_size = "128"
+width = "in0_d3"
+batch_rows = "in0_d1 * in0_d2 * ic"
 penultimate = "in0_d0 * in0_d1 * in0_d2 * chunks - 3"
 plane = "in0_d2 * chunks"
 channels = "in0_d1"
 batches = "in0_d0"
 height = "in0_d2"
 out_step = "in0_d0 * plane"
-ds_pair = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+ds_pair = "ds(last) + ds(128) * 65536"
 fp_lo = "0x43010080"
-fp_neg = "0xc3010000"
-fp_hi = "fp_lo + 10923"
-nx_scale = "0x00017c00 + 48 * min(1, max(out0_d2 - 197, 197 - out0_d2))"
+fp_neg = "0x43010000"
+fp_hi = "0x43012000"
+nx_scale = "0x00017c00"
 one = "ds(1)"
 
 [abi]
@@ -93,16 +103,15 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-chunks = "CR6"
+ic = "CR6"
 plane = "CR7"
 channels = "CR8"
-batches = "CR12"
-height = "CR13"
-out_step = "LR8"
-penultimate = "LR9"
+lut_exp2 = "CR12"
+width = "CR13"
 ds_pair = "CR14"
 fp_neg = "CR9"
 fp_hi = "CR10"
 nx_scale = "CR11"
+scalar = "CR15"
 
 [cases.default]
