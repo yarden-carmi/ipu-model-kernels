@@ -1,5 +1,5 @@
     SET LR3 {{ cr.minus_one }} ;;
-{% for h in range(4) %}
+{% for h in range(out0_d1) %}
     SET LR1 CR{{ h // 2 }} ; SET LR2 CR0 ; SET LR0 CR0 ;;
     LD.MULT R0 LR1 {{ cr.in2 }} ;;
 copy_{{ h }}:
