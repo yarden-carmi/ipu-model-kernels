@@ -1,0 +1,89 @@
+[kernel]
+op = "eq_ordered_pair_dec12"
+formats = ["e3"]
+[params.numel]
+type = "int"
+min = 1
+default = 50176
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 65
+[params.in0_d2]
+type = "int"
+min = 1
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+default = 28
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 224
+[params.in1_d2]
+type = "int"
+min = 1
+default = 224
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+default = 224
+[derived]
+span = "in0_d2 * in0_d3"
+src_rows = "in0_d0 * in0_d1 * ceil(span / 128)"
+y_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 128)"
+chunks = "ceil(out0_d2 / 128)"
+rows = "(numel // out0_d2) * chunks"
+tail_width = "out0_d2 - 128 * (chunks - 1)"
+full = "halves(ds(128), 128)"
+tail = "halves(ds(tail_width), tail_width)"
+gain = "constant(0, 223, 1, 1)"
+neg_gain = "constant(128, 223, 1, 1)"
+boost = "constant(0, 191, 1, 1)"
+sixth = "constant(22, 124, 1, 1)"
+inf_mask = "halves(ds(128, 1, 1, 1), qf(1, 6, 8))"
+[inputs.in0]
+shape = ["src_rows", 128]
+range = [-1, 1]
+[inputs.in1]
+shape = ["y_rows", 128]
+range = [-1, 1]
+[scratch.gate]
+shape = [3, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * chunks", 128]
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+gain = "CR9"
+sixth = "CR13"
+neg_gain = "CR11"
+gate = "CR12"
+inf_mask = "CR15"
+tail = "CR10"
+span = "LR13"
+rows = "LR14"
+boost = "CR14"
+[cases.default]
