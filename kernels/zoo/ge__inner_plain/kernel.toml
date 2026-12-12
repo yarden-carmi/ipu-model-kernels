@@ -1,5 +1,5 @@
 [kernel]
-op = "ordered_ge_zero_tile__lane_arith_bitmux"
+op = "ordered_ge_zero_2026_primitive__rotate_mask_gate"
 formats = ["e1"]
 
 [params.in0_d0]
@@ -34,7 +34,7 @@ default = 242
 type = "int"
 min = 1
 default = 322
-[params.s0_elements]
+[params.s0_numel]
 type = "int"
 min = 1
 max = 2457600
