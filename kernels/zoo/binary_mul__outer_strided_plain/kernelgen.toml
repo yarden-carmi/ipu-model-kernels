@@ -8,8 +8,4 @@ rows = [0, 2]
 kind = "heads"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = 2
-[prefer.in0]
-lanes = 2
-rows = [0, 1]
+rows = [1, 0, 2]
