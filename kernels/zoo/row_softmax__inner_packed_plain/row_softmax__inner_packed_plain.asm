@@ -110,7 +110,7 @@ dispatch_single:
 {% endmacro %}
 {% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
 {% macro store(ds, slot, extra='', fmt=root) %}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {% if n < 128 %}{{ cr.exps }}{% else %}{{ cr.out0 }}{% endif %} LR4 ; INC LR4 1 {{ extra }} ;;
 {% endmacro %}
 {% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root, with_lut=true) %}
 {% if with_lut %}{{ lut(cr.lut_reciprocal, open=true) }}{% endif %}
@@ -485,6 +485,7 @@ pair_cube_coeff:
 {% endif %}
 single_start:
     SET LR1 CR1 ; SET LR9 {{ cr.M }} ;;
+{% if n < 128 %}    INC LR4 12 ;;{% endif %}
     DEC LR4 1 ; DEC LR9 1 ; SET LR5 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR9 CR0 single_last ;;
 {% macro single_max(extra='') %}
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
@@ -523,7 +524,10 @@ single_last:
     LD.MULT R0 LR0 {{ cr.exps }} ;;
 {{ store(tail, 'LR10') }}
 single_done:
+{% if n < 128 %}    B pack_start ;;
+{% else %}
     HALT ;;
+{% endif %}
 
 {% if n < 128 %}
 {% macro number(reg, value) %}
@@ -557,7 +561,7 @@ pack_start:
     INC LR8 12 ;;
     DEC LR9 1 ;;
 pack_channel:
-{% if 128 % n != 0 %}
+{% if false %}
 {% macro general_pack(count) %}
 {% for block in range((count*n + 127)//128) %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
@@ -597,19 +601,18 @@ general_group:
 {% endif %}
 {% if out0_d2 % 9 %}{{ general_pack(out0_d2 % 9) }}{% endif %}
 {% else %}
-{% set p = 128 // n %}
-{% if out0_d2 // 9 %}
-{{ number('LR10',out0_d2 // 9) }}
+{% set p = [2, 128 // n] | min %}
+{% if out0_d2 // p %}
+{% if out0_d2 // p <= 8 %}
+{% for i in range(out0_d2 // p) %}{{ pack_items(p) }}{% endfor %}
+{% else %}
+{{ number('LR10',out0_d2 // p) }}
 pack_group:
-{% for j in range(9 // p) %}{{ pack_items(p) }}{% endfor %}
-{% if 9 % p %}{{ pack_items(9 % p) }}{% endif %}
-    INC LR9 {{ ((9 * n + 1023) // 1024) * 8 - (9 + p - 1) // p }} ;;
+{{ pack_items(p) }}
     DEC LR10 1 ; BNE LR10 CR1 pack_group ;;
 {% endif %}
-{% set rem = out0_d2 % 9 %}
-{% for j in range(rem // p) %}{{ pack_items(p) }}{% endfor %}
-{% if rem % p %}{{ pack_items(rem % p) }}{% endif %}
-{% if rem %}    INC LR9 {{ ((9 * n + 1023) // 1024) * 8 - (rem + p - 1) // p }} ;;{% endif %}
+{% endif %}
+{% if out0_d2 % p %}{{ pack_items(out0_d2 % p) }}{% endif %}
 {% endif %}
     DEC LR11 1 ; BNE LR11 CR1 pack_channel ;;
     HALT ;;

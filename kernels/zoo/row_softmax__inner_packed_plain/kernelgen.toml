@@ -11,6 +11,7 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "max(1, min(2, 128 // d3))"
 
 [format.in0]
 format = "e3"
