@@ -1,16 +1,16 @@
 [kernel]
-op = "axis1_guarded_lse_dec"
+op = "axis1_stream_lse_guard"
 formats = ["e1"]
 
-[params.reduction]
-type = "int"
-min = 1
-multiple_of = 1
-default = 513
 [params.columns]
 type = "int"
 min = 1
 max = 65536
+multiple_of = 1
+default = 513
+[params.reduction]
+type = "int"
+min = 1
 multiple_of = 1
 default = 513
 [params.in0_d0]
@@ -32,9 +32,11 @@ default = 513
 [derived]
 stride = "(in0_d2 + 127) // 128"
 chunks = "(columns + 127) // 128"
-batch_skip = "in0_d1 * stride - chunks"
+full_tiles = "reduction"
+batch_skip = "in0_d1 * stride"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(columns - 128 * (chunks - 1)))"
+one = "ds(1)"
 log2e = "constant(57, 127, 1, 0)"
 six = "constant(32, 129, 1, 1)"
 w0 = "constant(20, 122, 1, 0)"
@@ -49,7 +51,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["reduction + 136", 128]
+shape = ["chunks + reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
@@ -61,14 +63,14 @@ lut_exp2 = "CR7"
 work_qf = "CR8"
 lanes = "CR9"
 log2e = "CR10"
-six = "CR11"
+one = "CR11"
 w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
 chunks = "LR11"
-reduction = "LR12"
+full_tiles = "LR12"
 batch_skip = "LR14"
 in0_d0 = "LR15"
 
