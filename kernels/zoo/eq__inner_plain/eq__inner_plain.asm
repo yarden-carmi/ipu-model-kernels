@@ -1,3 +1,4 @@
+    # Traverse the shared last-dimension lane layout, masking each logical row's tail.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     SET LR5 CR1 ; SET LR8 CR1 ;;
     INC LR5 1 ;;
