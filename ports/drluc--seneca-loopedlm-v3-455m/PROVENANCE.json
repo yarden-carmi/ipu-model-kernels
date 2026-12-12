@@ -1,0 +1,27 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 2.288818359375e-05,
+  "parameters": 452265220,
+  "perplexity": 53.84999604196031,
+  "perplexity_bound": 443.40500673763256,
+  "tokens": 1016,
+  "vocab": 49152
+ },
+ "license": "apache-2.0",
+ "manifest_sha256": "aadc014f7abcec1f643ed5f7d571d735c9ff186f4df35699f889a90d8f28ae04",
+ "port_sha256": "40b7c64e9897de7b410e3d1ad0e907028de2abec894f3fa2ea4181db62414802",
+ "ported_at": 1797118475.795215,
+ "repo": "DrLuc/seneca-loopedlm-v3-455m",
+ "revision": "f9717e4efcf3132cc9c3013643296ef5342597f7",
+ "rules": "ports-1",
+ "source_files": {
+  "chat.py": "c44140c933b2172ae75a2856acc0db4365dd8628bcce4b60c9b7d3e805baa05d",
+  "configuration_loopedlm_v3.py": "003db800a81a733d70d7ae0dc70116f03a49e7e8efe3a03e1677c5e826c30749",
+  "modeling_loopedlm_v3.py": "43616bf7591777020d368e83319957eee31fd8ad1d7a60ef088382f2c20e3423"
+ },
+ "weights": {
+  "model.safetensors": "9714be50cda73737d46759980b291147c4c3751e34bd854e8253fa67a3672e68"
+ }
+}
