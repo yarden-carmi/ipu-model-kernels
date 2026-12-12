@@ -173,6 +173,23 @@ SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
 {% if not tiled %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
+{% if rows % 16 %}
+MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
+{% set extra = ((rows + 15) // 16 * 16 - rows) * k %}
+{% if extra <= 32 %}
+DEC LR2 1 ;;
+{% for i in range(extra) %}
+ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% endfor %}
+{% else %}
+{% for i in range(extra // 255) %}INC LR8 255 ;;{% endfor %}
+{% if extra % 255 %}INC LR8 {{ extra % 255 }} ;;{% endif %}
+clear_padding:
+ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+INC LR2 1 ; DEC LR8 1 ;;
+BNE LR8 CR0 clear_padding ;;
+{% endif %}
+{% endif %}
 {% if true %}
 {% if false %}
 DEC {{ lr.output_rows }} 1 ;;
