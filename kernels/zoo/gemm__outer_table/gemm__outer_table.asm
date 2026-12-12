@@ -4,18 +4,16 @@
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.{{op}} {{extra}} ;;
 {% endmacro %}
 {% macro gate_swish(ds) %}
-    {% set oq = iq %}
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmp}} LR0 ; SET LR11 CR0 ;;
+    SET LR11 CR0 ; LD.MULT R0 LR0 {{cr.neg}} ;;
+    {{v('MAX', ds, '; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR0')}}
     INC LR11 9 ; LD.MULT R0 LR11 {{cr.neg}} ;;
-    {{v('ADD', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ oq ~ ' ' ~ cr.tmp ~ ' LR11')}}
+    {{v('ADD', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR11')}}
     LD.MULT R0 LR11 {{cr.neg}} ;;
-    {{v('ADD.FIRST', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ oq ~ ' ' ~ cr.tmp ~ ' LR11')}}
-    LD.MULT.CYCLIC LR11 {{cr.tmp}} LR0 ;;
-    DEC LR11 1 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmp}} LR11 ;;
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR0 ;;
     LD.MULT.CYCLIC LR0 {{cr.tmp}} LR0 ;;
     LD.MULT R0 LR11 {{cr.tmp}} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
 {% endmacro %}
 {% macro swish(label, ds) %}
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR7 CR0 ;;
@@ -160,7 +158,7 @@ chunk_{{label}}_{{digit}}:
     {{v('SUB', ds)}}
 {% elif act_out0 == 'hardswish' %}
     {% if wide %}
-    {{gate_swish(ds)}}
+    {{swish(label, ds)}}
     {% else %}
     {{swish(label,ds)}}
     {% endif %}
@@ -205,58 +203,73 @@ pixel_{{label}}:
     {% if i %}INC {{r}} {{i}} ;;{% endif %}
 {% endmacro %}
 {% macro digits(at, num, ds, q) %}
-    {{pos('LR6', at)}}
+    SET LR6 CR0 ;;
+    {% if at %}INC LR6 {{at}} ; {% endif %}ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR6 ;;
     {% for i in range(num) %}
-    ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR6 ;;
     {% if not loop.last %}
     LD.MULT R0 LR6 {{cr.tmp}} ;;
-    {{v('SUB', ds, '; INC LR6 1', q)}}
+    {{v('SUB', ds, '; INC LR6 1 ; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ q ~ ' ' ~ cr.tmp ~ ' LR6', q)}}
     {% endif %}
     {% endfor %}
 {% endmacro %}
 {% macro read_digits(at, num, op, ds, q) %}
-    {{pos('LR6', at)}}
-    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    SET LR6 CR0 {% if not at %}; LD.MULT R0 LR6 {{cr.tmp}}{% endif %} ;;
+    {% if at %}INC LR6 {{at}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;{% endif %}
     {% for i in range(num) %}
     {{v(op, ds, '; INC LR6 1 ; LD.MULT R0 LR6 ' ~ cr.tmp if not loop.last else '', q)}}
     {% endfor %}
 {% endmacro %}
 {% macro control(i, op, ds) %}
-    {{pos('LR6', i)}}
-    LD.MULT R0 LR6 {{cr.neg}} ;;
+    SET LR6 CR0 ;;
+    INC LR6 {{i}} ; LD.MULT R0 LR6 {{cr.neg}} ;;
     {{v(op, ds)}}
+{% endmacro %}
+{% macro bounded_swish(ds) %}
+    {# relu(x-3) + (t-3)*t/6, with t = clamp(x+3,0,6). #}
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 9 ; LD.MULT R0 LR6 {{cr.neg}} ;;
+    {{v('SUB', ds, '; ACTIVATE.QUANTIZE relu ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR7 ; INC LR6 2 ; LD.MULT R0 LR6 ' ~ cr.neg)}}
+    {{v('ADD', ds, '; INC LR7 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR7')}}
+    LD.MULT R0 LR7 {{cr.tmp}} ;;
+    {{v('ADD.FIRST', ds, '; DEC LR6 2 ; LD.MULT R0 LR6 ' ~ cr.neg)}}
+    {{v('SUB', ds, '; INC LR7 1 ; ACTIVATE.QUANTIZE identity ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR7 ; INC LR6 1 ; LD.MULT R0 LR6 ' ~ cr.neg)}}
+    LD.MULT.CYCLIC LR7 {{cr.tmp}} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR7 ;;
+    LD.MULT.CYCLIC LR7 {{cr.tmp}} LR0 ;;
+    DEC LR7 1 ; LD.MULT R0 LR7 {{cr.tmp}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; DEC LR7 1 ; LD.MULT R0 LR7 {{cr.tmp}} ;;
+    {{v('ADD', ds)}}
 {% endmacro %}
 {% macro precise_swish(ds) %}
     {% set q = cr.digitq ~ '.H' %}
     {# t = max(x + 3, 0), r = max(6 - t, 0). #}
     {{control(9, 'ADD', ds)}}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
-    {{digits(0, 3, ds, q)}}
+    {{digits(0, 2, ds, q)}}
     {{control(11, 'ADD.FIRST', ds)}}
-    {{read_digits(0, 3, 'SUB', ds, q)}}
+    {{read_digits(0, 2, 'SUB', ds, q)}}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
-    {{digits(3, 3, ds, q)}}
+    {{digits(3, 2, ds, q)}}
     {{control(9, 'ADD.FIRST', ds)}}
-    {{read_digits(3, 3, 'SUB', ds, q)}}
+    {{read_digits(3, 2, 'SUB', ds, q)}}
     {{digits(6, 2, ds, q)}}
     {{control(11, 'ADD.FIRST', ds)}}
-    {{read_digits(3, 3, 'SUB', ds, q)}}
+    {{read_digits(3, 2, 'SUB', ds, q)}}
     {{digits(8, 2, ds, q)}}
     {% for i in range(2) %}
-    {{pos('LR6', 8+i)}}
-    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    SET LR6 CR0 ;;
+    INC LR6 {{8+i}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     MULT.VE LR0 {{cr.sixth}} 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ;;
     {% endfor %}
     {{digits(8, 2, ds, q)}}
     {# Start with the positive linear tail, then add (3-r)*(6-r)/6. #}
     {{control(12, 'ADD.FIRST', ds)}}
-    {{read_digits(0, 3, 'ADD', ds, q)}}
+    {{read_digits(0, 2, 'ADD', ds, q)}}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
     {% for i in range(2) %}
-    {{pos('LR6', 8+i)}}
-    LD.MULT.CYCLIC LR6 {{cr.tmp}} LR0 ;;
-    {{pos('LR6', 6)}}
-    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    SET LR6 CR0 ;;
+    INC LR6 {{8+i}} ; LD.MULT.CYCLIC LR6 {{cr.tmp}} LR0 ;;
+    DEC LR6 {{2+i}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
     {% endfor %}
@@ -342,16 +355,25 @@ group_{{label}}:
 {{label}}:
     DEC LR4 1 ;;
     LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
+{% set resident = act_out0 == 'hardswish' and k < 128 %}
+{% if resident %}LD.MULT R0 LR2 {{cr.in0}} ;;{% endif %}
 {% for digit in range(3 if act_out0 == 'hardswish' else 1) %}
+{% if resident %}
+    SET LR8 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; DEC LR8 1 ;;
+resident_{{label}}_{{digit}}:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 {% if k > 1 %}; BLT.S LR8 LR14 resident_{{label}}_{{digit}}{% endif %} ;;
+{% else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; SET LR6 CR0 ; SET LR1 LR2 ;;
 {% if k // 128 %}
 outer_chunk_{{label}}_{{digit}}:
     {{taps(128, 'outer_full_'~label~digit, ds)}}
     INC LR6 1 ;;
-    BLT.S LR6 {{cr.chunks}} outer_chunk_{{label}}_{{digit}} ;;
+    BLT.S LR6 {{cr.chunks}}.L outer_chunk_{{label}}_{{digit}} ;;
 {% endif %}
 {% if k % 128 %}
     {{taps(k % 128, 'outer_tail_'~label~digit, ds)}}
+{% endif %}
 {% endif %}
 {% endfor %}
 {% if act_out0 == 'hardsigmoid' %}
@@ -362,10 +384,17 @@ outer_chunk_{{label}}_{{digit}}:
     {{v('ADD.FIRST', ds, '; LD.MULT R0 LR0 ' ~ cr.neg)}}
     {{v('SUB', ds)}}
 {% elif act_out0 == 'hardswish' %}
+    {% if resident %}
+    BNE {{oq}} {{cr.chunks}}.H precise_{{label}} ;;
+    {{swish('fast_'~label,ds)}}
+    B store_{{label}} ;;
+precise_{{label}}:
+    {% endif %}
     {{precise_swish(ds)}}
 {% else %}
     {{activation(label, ds)}}
 {% endif %}
+store_{{label}}:
     ACTIVATE.QUANTIZE {{'generic' if act_out0 == 'hardsigmoid' else 'identity'}} {{ds}} {{oq}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR5 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
@@ -373,6 +402,10 @@ outer_chunk_{{label}}_{{digit}}:
 {% for i in range(5) %}
     {% if i %}INC LR11 1 ; {% endif %}LD.LUT {{i}} {{cr.lut}} LR11 ;;
 {% endfor %}
+{% if act_out0 == 'hardswish' and k < 128 %}
+    SET LR14 CR0 ;;
+    {% if k > 2 %}INC LR14 {{k-2}} ;;{% elif k == 1 %}DEC LR14 1 ;;{% endif %}
+{% endif %}
 pixel:
     SET LR4 CR0 ; SET LR5 CR0 ;;
 {% if n // 128 %}
