@@ -64,6 +64,26 @@ type = "int"
 min = 1
 max = 4
 default = 1
+[params.in2_d0]
+type = "int"
+min = 1
+max = 4
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 16384
+default = 2
+[params.in2_d2]
+type = "int"
+min = 1
+max = 16384
+default = 1023
+[params.in2_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
 [params.out0_d1]
 type = "int"
 min = 1
@@ -80,6 +100,9 @@ min = 1
 max = 16384
 default = 128
 [derived]
+copy_end = "in2_d2 - 1"
+plane_stride = "out0_d2"
+channel_end = "in0_d1"
 row_limit = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128) - 1"
 penultimate = "out0_d0 * out0_d1 * out0_d2 - 2"
 planes = "out0_d0 * out0_d1 * out0_d2 - 1"
@@ -95,6 +118,9 @@ range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
 range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
+range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
@@ -104,12 +130,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-zero = "CR8"
-full = "CR13"
-minus_one = "CR15"
-row_limit = "CR9"
 tail = "CR11"
-blocks = "CR12"
-planes = "CR14"
-penultimate = "CR10"
+in2 = "CR8"
+qf_in2 = "CR9"
+copy_end = "CR10"
+plane_stride = "CR12"
+channel_end = "CR13"
 [cases.default]
