@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,11 +62,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 512, 256], [262144, 256, 1], 0), _v(ins[0], [1, 256, 512], [262144, 1, 256], 131072))
+    r0 = aten.matmul.default(_v(ins[0], [1, 4, 128, 64], [32768, 64, 256, 1], 0), _v(ins[1], [1, 4, 64, 128], [32768, 8192, 1, 64], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 512])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.mul.Tensor(_v(op0, [1, 4, 128, 128], [65536, 16384, 128, 1], 0), 0.125)
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 4, 128, 128], [65536, 16384, 128, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    op2 = r_(op2, "s2")  # stored
+    r0 = aten.softmax.int(_fl(_v(op2, [1, 4, 128, 128], [65536, 16384, 128, 1], 0)), -1)
+    op3 = _pick(r0, 0)  # step 3
+    return {"out0": _out(op3, [1, 4, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    return {"bias": module.op2_const0.contiguous().reshape(-1, 128),
+            "scale": torch.full((1, 128), 0.125),
+            "log2e": torch.full((1, 128), 0.7213475204444817)}
