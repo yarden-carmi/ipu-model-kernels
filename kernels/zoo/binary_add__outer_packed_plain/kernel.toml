@@ -1,96 +1,97 @@
 [kernel]
-op = "binary_add"
+op = "binary_add_row"
 formats = ["e3"]
+
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
+choices = ["row"]
+default = "row"
 [params.const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
+[params.inner]
+type = "int"
+min = 1
+max = 2147483647
+default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 2457600
+max = 2147483647
+default = 32768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 32
+max = 65536
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 240
+max = 65536
+default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-max = 16384
-default = 320
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
-default = 32
+max = 65536
+default = 8
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 240
+max = 65536
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 16384
-default = 320
+max = 65536
+default = 64
+
 [derived]
-pack = "128 // out0_d1"
-rows = "out0_d0 * out0_d3 * ceil(out0_d2 / pack)"
-full = "ds(pack * out0_d1)"
-tail = "ds(((out0_d2 - 1) % pack + 1) * out0_d1)"
-limit = "rows - 1"
-q = "qf(0, 2, 8)"
-three = "constant(32, 128, 1, 1)"
+chunks = "ceil(in0_d2 * 4 / 128)"
+rows = "in0_d0 * in0_d1 * ceil(in0_d3 / 4) * chunks"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+tail = "ds(128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * ceil(in0_d2 / (128 // in0_d1))", 128]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.operand]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
-[scratch.work]
-shape = [1, 128]
-[inputs.lut_exp2]
-shape = [5, 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(out0_d2 * 4 / 128)", 128]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-work = "CR4"
-lut_exp2 = "CR5"
-qf_in0 = "CR6"
+operand = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_operand = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-limit = "CR10"
-q = "CR11"
-three = "CR12"
+rows = "CR8"
+last_row = "CR9"
+penultimate_row = "CR11"
+tail = "CR10"
+
 [cases.default]
