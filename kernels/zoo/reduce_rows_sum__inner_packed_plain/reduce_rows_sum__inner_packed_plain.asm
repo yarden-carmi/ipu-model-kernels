@@ -6,12 +6,23 @@
     BEQ {{ cr.pair_misalignment }} CR0 pair8_start ;;
 {% macro pair_loop(label, step) %}
 {{ label }}_start:
+{% if step == 8 %}
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR6 ;;
+{% endif %}
     BEQ LR2 {{ cr.final_block_start }} {{ label }}_tail_limit ;;
 {{ label }}_row:
     # All input and output boundaries are aligned to the batch size.
 {% for i in range(step) %}
+{% if step == 8 and i < 2 %}
+{% if i == 0 %}
+    MULT.RC.VE LR1 CR1 0 LR6 {{ cr.scalar }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.H ; ADD LR11 LR1 LR9 ; INC LR2 {{ step }} ;;
+{% else %}
+    MULT.RC.VE LR11 CR1 0 LR6 {{ cr.scalar }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.H ; INC LR1 4 ; INC LR4 1 ;;
+{% endif %}
+{% else %}
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1{% if i == 0 %} ; INC LR2 {{ step }}{% else %} ; INC LR4 1{% endif %}{% if i == step - 1 %} ; INC LR7 {{ step }}{% endif %} ;;
     MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2{% if i == step - 1 %} ; INC LR12 {{ step }} ; INC LR14 {{ step }} ; BEQ LR7 LR8 {{ label }}_group{% endif %} ;;
+{% endif %}
 {% endfor %}
     BEQ LR14 LR15 {{ label }}_packed ;;
 {{ label }}_continue:
@@ -28,14 +39,14 @@
     BEQ LR7 CR0 {{ label }}_output ;;
     SET LR14 CR0 ;;
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 {{ label }}_output ;;
+    {% if step == 8 %}LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR6 ; {% endif %}BEQ CR0 CR0 {{ label }}_output ;;
 {{ label }}_packed:
     SET LR14 CR0 ;;
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 {{ label }}_continue ;;
+    {% if step == 8 %}LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR6 ; {% endif %}BEQ CR0 CR0 {{ label }}_continue ;;
 {{ label }}_group:
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 {{ label }}_continue ;;
+    {% if step == 8 %}LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR6 ; {% endif %}BEQ CR0 CR0 {{ label }}_continue ;;
 {{ label }}_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR4 CR0 ;;
     INC LR5 1 ; BNE LR2 {{ cr.final_block_start }} {{ label }}_row ;;
