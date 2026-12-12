@@ -1,4 +1,4 @@
-    BEQ {{ cr.chunks }}.H CR1 special_start ;;
+    BEQ {{ cr.quad }}.L CR0 quad_init ;;
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
 head:
@@ -63,24 +63,36 @@ fast_full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; SET LR8 LR13 ;;
     INC LR4 1 ; INC LR8 1 ; B tile ;;
 
-special_start:
+{# Four full output tiles per block. The first MAC of each tile stores
+   the previous tile, while the last MAC preloads the next RHS row. #}
+{% macro qt(i, lane, nextlane) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST {{ lane }} {{ cr.widths }}.H ; LD.MULT R0 LR7 {{ cr.in1 }} ; INC LR7 1 {% if i > 0 %}; INC LR4 1 {% endif %};;
+quad_loop_{{ i }}:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST {{ lane }} {{ cr.widths }}.H ; LD.MULT R0 LR7 {{ cr.in1 }} ; INC LR7 1 ; INC {{ lane }} 1 ; BLT.S {{ lane }} LR9 quad_loop_{{ i }} ;;
+{% if i < 3 %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST {{ lane }} {{ cr.widths }}.H ; LD.MULT R0 LR7 {{ cr.in1 }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR7 1 ; INC {{ lane }} 1 ; SET {{ nextlane }} CR0 ;;
+{% else %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST {{ lane }} {{ cr.widths }}.H ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC {{ lane }} 1 ; INC LR10 1 ; BLT.S LR10 {{ cr.quad }}.H quad_next_block ;;
+{% endif %}
+{% endmacro %}
+quad_init:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 {{ cr.n }} ;;
-    DEC LR4 1 ; DEC LR5 128 ;;
-special_head:
-    SET LR6 LR1 ; SET LR7 CR0 ;;
-special_row:
-    SET LR8 LR2 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-    DEC LR8 1 ;;
-special_tile:
-    SET LR10 CR0 ; SET LR11 CR0 ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR8 1 ;;
-    DEC LR10 1 ; INC LR11 125 ;;
-special_col:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR8 1 ; INC LR10 1 ; BLT.S LR10 LR11 special_col ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; INC LR10 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR9 128 ; BLT.S LR9 LR5 special_tile ;;
-    ADD LR6 LR6 {{ cr.astep }} ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.m }} special_row ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR9 CR0 ;;
+    INC LR9 125 ; DEC LR4 1 ;;
+quad_head:
+    SET LR5 CR0 ; SET LR6 LR1 ;;
+quad_row:
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; SET LR7 LR2 ; SET LR10 CR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR7 {{ cr.in1 }} ; SET LR8 CR0 ;;
+quad_block:
+    {{ qt(0, 'LR8', 'LR11') }}
+    {{ qt(1, 'LR11', 'LR8') }}
+    {{ qt(2, 'LR8', 'LR11') }}
+    {{ qt(3, 'LR11', 'LR8') }}
+    ADD LR6 LR6 {{ cr.astep }} ; INC LR5 1 ; BLT.S LR5 {{ cr.chunks }}.H quad_row ;;
     INC LR1 1 ; ADD LR2 LR2 {{ cr.bstep }} ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.b }} special_head ;;
+    BLT.S LR3 {{ cr.b }} quad_head ;;
     HALT ;;
+quad_next_block:
+    LD.MULT R0 LR7 {{ cr.in1 }} ; SET LR8 CR0 ; INC LR4 1 ; INC LR7 1 ;;
+    B quad_block ;;

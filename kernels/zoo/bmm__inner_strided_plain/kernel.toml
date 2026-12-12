@@ -27,12 +27,12 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [derived]
-special = "(1-min(1,max(0,k-128)))*(1-min(1,n%128))"
-chunks = "ceil(k/128) + special*65536"
+chunks = "ceil(k/128) + (m-1)*65536"
 astep = "in0_d1*ceil(in0_d3/128)"
 bstep = "in1_d2*ceil(in1_d3/128)"
 widths = "ds((k-1)%128+1) + ds(min(k,128))*65536"
 outds = "ds(128) + ds((n-1)%128+1)*65536"
+quad = "(n%512) + min(1,ceil(k/128)-1) + max(0,n//512-1)*65536"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -41,7 +41,7 @@ b = "CR5"
 m = "CR7"
 n = "CR8"
 chunks = "CR9"
-qf_in1 = "CR10"
+quad = "CR10"
 widths = "CR11"
 qf_in0 = "CR12"
 outds = "CR13"
