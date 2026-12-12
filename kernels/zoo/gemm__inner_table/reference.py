@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [1, 512, 560], [286720, 560, 1], 0))
+    r0 = aten.sigmoid.default(_v(op0, [1, 100, 4], [400, 4, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 560])}
+    return {"out0": _out(op1, [1, 100, 4])}
 # ---- end of the frozen reference ----
 
 
@@ -66,7 +66,11 @@ def fold(module, **params):
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
     if params['act_out0'] == 'sigmoid':
         weight, bias = weight * 0.5, bias * 0.5
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    if n <= 8 and k <= 512:
+        # One contiguous K tile per weight row, consumed by AGG.SUM.
+        w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    else:
+        w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     if params['act_out0'] == 'sigmoid':
         values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
