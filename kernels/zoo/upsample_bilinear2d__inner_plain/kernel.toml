@@ -29,7 +29,7 @@ gx = "constant(min(127,(256*px+dx)//(2*dx)-128),143-kx,1,0)"
 gy = "constant(min(127,(256*py+dy)//(2*dy)-128),111-ky,1,0)"
 full = "halves(ds(128),ds(1))"
 tail = "halves(ds((out0_d3-1)%128+1),128)"
-pitch = "halves(ceil(in0_d3/128),ceil(out0_d3/128))"
+pitch = "halves(in0_d1*ceil(in0_d3/128),ceil(out0_d3/128))"
 steps = "halves(in0_d3-1,in0_d2-1)"
 denoms = "halves(dx,dy)"
 

@@ -33,7 +33,7 @@
     INC LR1 1 ; BLT.S LR1 LR2 {{label}} ;;
 {% endmacro %}
 
-{% macro split(label,ds) %}
+{% macro split(ds) %}
     ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.work}} LR5 ;;
     LD.MULT.CYCLIC LR5 {{cr.work}} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ds}} {{qi}} {{cr.work}} LR12 ; INC LR5 1 ;;
@@ -51,6 +51,16 @@
 {{ bank('weights_y',dy,cr.gy) }}
     SET LR1 CR0 ; SET LR13 CR0 ;;
 channel:
+    {# The input is height-major, then channel, then width chunk. #}
+    {{ init('LR13',in0_d1) }}
+    SUB LR13 LR13 LR15 ;;
+{% set chunks = (in0_d3+127)//128 %}
+{% if chunks > 1 %}
+    SET LR2 LR13 ;;
+{% for i in range(chunks-1) %}
+    ADD LR13 LR13 LR2 ;;
+{% endfor %}
+{% endif %}
     SET LR5 CR0 ;;
     {{ init('LR12',in0_d2 * ((out0_d3+127)//128)) }}
     {{ init('LR4',in0_d2) }}
@@ -71,7 +81,7 @@ right_same:
 pixel_done:
     DEC LR10 1 ; INC LR9 1 ; ADD LR6 LR6 {{sx}} ; BEQ LR10 CR1 end_horizontal ;;
     BNE LR9 {{cr.tail}}.H x_carry ;;
-    {{ split('full',full) }}
+    {{ split(full) }}
     SET LR9 CR0 ;;
 x_carry:
     BLT.S LR6 {{dx}} x ;;
@@ -79,7 +89,7 @@ x_carry:
     BNE LR7 CR0 x_carry ;;
     INC LR8 1 ; LD.MULT R0 LR8 {{cr.in0}} ; B x_carry ;;
 end_horizontal:
-    {{ split('tail',tail) }}
+    {{ split(tail) }}
     ADD LR13 LR13 {{pi}} ; DEC LR4 1 ; BNE LR4 CR1 horizontal ;;
 
     SET LR2 CR0 ; SET LR3 CR0 ;;
