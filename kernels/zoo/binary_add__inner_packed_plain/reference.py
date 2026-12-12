@@ -58,9 +58,9 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
     operand = module.op0_const0.expand(n, c, h, w)
-    groups = (h + 3) // 4
-    rows = (4 * w + 127) // 128
+    groups = (h + 1) // 2
+    rows = (2 * w + 127) // 128
     packed = operand.new_zeros((n, c, groups, rows * 128))
     for y in range(h):
-        packed[:, :, y // 4, (y % 4) * w:(y % 4 + 1) * w] = operand[:, :, y, :]
+        packed[:, :, y // 2, (y % 2) * w:(y % 2 + 1) * w] = operand[:, :, y, :]
     return {"operand": packed.reshape(-1, 128)}

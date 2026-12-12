@@ -1,4 +1,32 @@
-{% if in0_d3 in [32, 64] and in0_d2 <= 64 %}
+{% if in0_d3 <= 64 and in0_d2 <= 128 and in0_d2 % 2 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+batch_new:
+    SET LR13 CR0 ; SET LR3 LR15 ;;
+channel_new:
+    SET LR5 CR0 ; SET LR2 CR0 ; SET LR11 LR3 ;;
+column_new:
+    SET LR6 LR1 ; SET LR7 CR0 ; SET LR10 CR0 ;;
+    SET LR9 LR2 ;;
+    INC LR9 {{ in0_d3 }} ;;
+pair_new:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR8 LR2 ;;
+    MULT.EE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.masks }}.L ; LD.MULT R1 LR6 {{ cr.operand }} ; INC LR8 128 ;;
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; AGG.SUM LR7 {{ cr.masks }}.L ;;
+    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.masks }}.L ; INC LR7 1 ; SET LR8 LR9 ;;
+    INC LR8 128 ;;
+    MULT.EE LR8 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; AGG.SUM LR7 {{ cr.masks }}.L ; INC LR6 1 ; INC LR10 1 ;;
+    INC LR7 1 ;;
+    BLT.S LR10 {{ cr.pairs }} pair_new ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.height_mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR2 1 ; INC LR5 1 ;;
+    ADD LR11 LR11 {{ cr.channel_count }} ;;
+    BLT.S LR5 {{ cr.width }} column_new ;;
+    ADD LR1 LR1 {{ cr.plane_rows }} ; INC LR3 1 ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.channel_count }} channel_new ;;
+    ADD LR15 LR15 LR4 ; INC LR14 1 ;;
+    BLT.S LR14 LR12 batch_new ;;
+    HALT ;;
+{% elif in0_d3 in [32, 64] and in0_d2 <= 64 %}
 {% macro segment(y, dest, tag='') %}
     SET LR7 LR1 ; SET LR2 CR0 ; SET LR4 CR0 ;;
     INC LR7 {{ (y // 4) * ((4 * in0_d3 + 127) // 128) + ((y % 4) * in0_d3) // 128 }} ; INC LR2 {{ ((y % 4) * in0_d3) % 128 }} ; INC LR4 {{ dest * in0_d3 }} ;;
