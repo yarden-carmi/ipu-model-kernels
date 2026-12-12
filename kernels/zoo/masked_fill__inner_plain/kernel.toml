@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__lse_columns_guard_v30"
+op = "fill_bitclear_lane__binary_add_col__column_lse_tile"
 formats = ["e1"]
 
 [params.in0_d0]
