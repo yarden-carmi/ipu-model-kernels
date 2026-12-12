@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,30 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
     op1 = r_(op1, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 48, 14, 14], [9408, 196, 14, 1], 0), _v(ins[1], [1, 48, 14, 14], [9408, 196, 14, 1], 0))
+    r0 = aten.add.Tensor(_v(op1, [1, 40, 14, 14], [7840, 196, 14, 1], 0), _v(ins[1], [1, 40, 14, 14], [7840, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 48, 14, 14])}
+    return {"out0": _out(op2, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold inference batch norm and stream blocks of scalar weights by channel."""
+    """Fold inference batch normalization and place coefficients by pixel slot."""
     n, k = params["s0_n"], params["s0_k"]
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    weight = source.detach().double().reshape(n, k)
-    source_bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-    bias = weight.new_zeros(n)
-    if params["s0_bias"] and source_bias is not None:
-        bias = source_bias.detach().double().reshape(n)
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = weight * scale[:, None]
-        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    taps = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
-    taps = torch.nn.functional.pad(taps, (0, 96))
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), taps), dim=1).reshape(-1, 128).float()}
+    scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
+    weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    pack = 128 // n
+    rows = weight.new_zeros(1 + pack * k, 128)
+    rows[0, :pack * n] = bias.repeat(pack)
+    for slot in range(pack):
+        rows[1 + slot * k:1 + (slot + 1) * k, slot * n:(slot + 1) * n] = weight.T
+    _, exp = torch.frexp(rows.abs().amax(dim=1, keepdim=True))
+    step = torch.exp2(exp.double() - 5)
+    hi = (rows / step).round() * step
+    return {"w": torch.stack((hi, rows - hi), dim=1).reshape(-1, 128).float()}
