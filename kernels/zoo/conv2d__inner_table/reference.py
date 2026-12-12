@@ -193,6 +193,8 @@ def fold(module, **params):
         parts.append(part)
         residual -= part
     tap_digits = 5 if vector and ow * stride <= 32 and cin == groups == cout and width <= 256 else 6
+    if tap_digits == 5 and stride == 1 and ow >= 8:
+        tap_digits = 4
     values = np.concatenate((np.stack(parts[:3], axis=2)[:, :1].reshape(cout, 3, 128),
                              np.stack(parts[:tap_digits], axis=2)[:, 1:].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)

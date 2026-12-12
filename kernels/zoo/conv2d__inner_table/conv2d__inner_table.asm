@@ -19,7 +19,9 @@
 {% set digits = 6 %}
 {% set direct = vector and cin == groups == cout and pitch <= 2 %}
 {% set stream = false %}
-{% set vd = 5 if direct and ow * stride <= 32 else digits %}
+{# Keep the fifth residual digit on very short rows, where cancellation
+   near the activation's zero can expose the truncation error. #}
+{% set vd = 4 if direct and stride == 1 and 8 <= ow <= 32 else 5 if direct and ow * stride <= 32 else digits %}
 {% set tap_rows = 3 if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
