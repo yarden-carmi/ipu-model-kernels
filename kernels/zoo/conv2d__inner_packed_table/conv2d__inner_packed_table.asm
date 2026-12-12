@@ -1,4 +1,4 @@
-{% set ip = 1 if in0_d3 < 14 else [1, 128 // in0_d3]|max %}
+{% set ip = 1 if in0_d3 < 14 else 2 if in0_d3 == 14 else [1, 128 // in0_d3]|max %}
 {% set op = 1 if out0_d3 < 14 else [1, 128 // out0_d3]|max %}
 {% set ix = (in0_d3 * ip + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
@@ -11,7 +11,8 @@
 {% set sample_ds = cr.tail_ds ~ '.L' if packed_weights else ds %}
 {% set block = 128 // (kh * kw) %}
 {% set digits = 5 %}
-{% set center = stride == 1 and ip > 1 and cin == groups == cout and in0_d3 == out0_d3 and in0_d2 == out0_d2 and padding < kh and kw - padding <= 4 %}
+{% set center = stride == 1 and ip == op and ip > 1 and cin == groups == cout and in0_d3 == out0_d3 and in0_d2 == out0_d2 and padding < kh and kw - padding <= 4 %}
+{% set horizontal_dot = stride == 1 and in0_d3 == out0_d3 == 14 and cin == groups == cout %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{r}} {{[255, n|abs - 255*i]|min}} ;;
@@ -25,6 +26,32 @@
     {% if (n // 2**b) % 2 %}INC {{r}} 1 ;;{% endif %}
 {% endif %}
 {% endfor %}
+{% endmacro %}
+
+{% macro horizontal_tap() %}
+    {# One horizontal dot per pixel, with coefficients placed at the
+       source slot's lane positions. #}
+    SET LR11 LR9 ; SET LR12 LR8 ; SET LR14 LR10 ;;
+    SET LR15 CR0 ;;
+    INC LR15 2 ;;
+dot_row_div:
+    BLT.S LR12 LR15 dot_row_load ;;
+    DEC LR12 2 ; INC LR11 1 ; B dot_row_div ;;
+dot_row_load:
+    LD.MULT R0 LR11 {{cr.in0}} ; BZ LR12 dot_aligned ;;
+    INC LR14 {{4 * out0_d3}} ;;
+dot_aligned:
+    SET LR13 LR7 ; SET LR12 LR14 ; SET LR15 LR7 ;;
+    INC LR15 {{out0_d3 - 1}} ; LD.MULT.CYCLIC LR12 {{cr.weights}} LR0 ;;
+dot_pixel:
+{% for d in range(4) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; AGG.SUM LR13 {{cr.full_ds}}.L
+    {% if not loop.last %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.weights}} LR0{% endif %}
+    {% if loop.last %}; BLT.S LR13 LR15 dot_next{% endif %} ;;
+{% endfor %}
+    B ky_next ;;
+dot_next:
+    INC LR13 1 ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.weights}} LR0 ; B dot_pixel ;;
 {% endmacro %}
 
 {% macro vector_tap() %}
@@ -210,7 +237,9 @@ ky:
 {% endif %}
     BLT.S LR8 CR0 ky_next ;;
     BGE.S LR8 {{cr.input_dims}}.L ky_next ;;
-{% if vector %}
+{% if horizontal_dot %}
+    {{horizontal_tap()}}
+{% elif vector %}
     {{vector_tap()}}
 {% else %}
     SET LR15 CR0 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR15 ;;
@@ -221,7 +250,9 @@ ky:
 {% for x in range(kw) %}{{tap(x)}}{% endfor %}
 {% endif %}
 ky_next:
-{% if packed_weights %}
+{% if horizontal_dot %}
+    INC LR10 {{8 * out0_d3}} ;;
+{% elif packed_weights %}
     INC LR7 {{kw}} ;;
 {% elif vector %}
     INC LR10 {{8 * kw}} ;;
@@ -296,7 +327,7 @@ tail:
 row_next:
     INC LR1 1 {% if op == 1 %}; INC LR5 {{stride}}{% endif %} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    {{number('LR15', 8 + (4 * kw if center else 0) + (digits * ((cin // groups + block - 1) // block) if packed_weights else 8 * kh * (cin // groups) * (kw if vector else 1)))}}
+    {{number('LR15', 8 + (4 * kw if center else 0) + (8 * kh * out0_d3 if horizontal_dot else digits * ((cin // groups + block - 1) // block) if packed_weights else 8 * kh * (cin // groups) * (kw if vector else 1)))}}
     ADD LR2 LR2 LR15 ; INC LR4 1 ;;
     BLT.S LR4 {{cr.counts}}.L channel ;;
     SET LR4 CR0 ; ADD LR3 LR3 {{cr.groupstep}} ;;

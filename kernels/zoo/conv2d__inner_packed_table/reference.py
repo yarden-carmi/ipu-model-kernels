@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 120)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -278,13 +278,13 @@ def fold(module, **params):
 
     iw, ow = params['in0_d3'], params['out0_d3']
     stride, padding = params['stride'], params['padding']
-    ip = 1 if iw < 14 else max(1, 128 // iw)
+    ip = 1 if iw < 14 else 2 if iw == 14 else max(1, 128 // iw)
     op = 1 if ow < 14 else max(1, 128 // ow)
     pitch = (ip * iw + 127) // 128
     vector = op == 1 and kw - padding <= 4 and (
         (stride == 2 and pitch == 2 and ow <= 128)
         or (stride == 1 and ip == 1 and pitch == 1))
-    center = (stride == 1 and ip > 1 and params['cin'] == params['groups'] == cout
+    center = (stride == 1 and ip == op and ip > 1 and params['cin'] == params['groups'] == cout
               and iw == ow and params['in0_d2'] == params['out0_d2']
               and padding < kh and kw - padding <= 4)
     rows = np.zeros((cout, 1 + ci * kh * (kw if vector else 1), 128))
@@ -332,6 +332,16 @@ def fold(module, **params):
         return {'weights': np.concatenate((controls, np.zeros((3, 128)),
                                            np.concatenate((bias_rows, taps), axis=1).reshape(-1, 128)))}
     values = np.stack(digits, axis=2).reshape(cout, -1, 128)
+    if stride == 1 and iw == ow == 14 and params['cin'] == params['groups'] == cout:
+        dots = np.zeros((cout, kh, 2, ow, 4, 128))
+        tap_digits = values[:, 8:].reshape(cout, kh, 8, 128)
+        for ox in range(ow):
+            for kx, lane in enumerate([0, 1, 2, 3, 13][:kw]):
+                sx = ox + kx - padding
+                if 0 <= sx < iw:
+                    for slot in range(2):
+                        dots[:, :, slot, ox, :, slot * iw + sx] = tap_digits[:, :, :4, lane]
+        values = np.concatenate((values[:, :8], dots.reshape(cout, -1, 128)), axis=1)
     if center:
         middle = np.zeros((cout, kw, 4, 128))
         for x, lane in enumerate([0, 1, 2, 3, 13][:kw]):
