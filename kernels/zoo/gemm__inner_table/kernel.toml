@@ -1,106 +1,111 @@
 [kernel]
-op = "gemm_table"
-formats = ["e1", "e2"]
-[params.act_out0]
-type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
-default = "hardsigmoid"
-[params.bias]
+op = "gemm_table__row_norm_layernorm"
+formats = ["e3"]
+
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
 type = "int"
 min = 1
 max = 4096
-default = 32
-[params.m]
+default = 768
+[params.s0_m]
 type = "int"
 min = 1
-max = 65535
-default = 1
-[params.n]
+default = 256
+[params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 120
+default = 768
+[params.s1_channels]
+type = "int"
+min = 1
+max = 4096
+default = 768
+[params.s1_rows]
+type = "int"
+min = 1
+default = 256
+[params.s1_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-12
+[params.s1_kind]
+type = "str"
+choices = ["layernorm"]
+default = "layernorm"
+[params.act_s0]
+type = "str"
+choices = ["gelu"]
+default = "gelu"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 32
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 120
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
+default = 768
+
 [derived]
-in0_d3 = "1"
-out0_d3 = "1"
-tiles = "ceil(n / 128)"
-chunk_count = "ceil(in0_d3 / 128)"
-dot_chunks = "ceil(k / 128)"
-pitch = "in0_d1"
-input_rows = "in0_d0 * in0_d1 * pitch"
-plane_stride = "pitch"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-full = "ds(128)"
-samples = "512"
+ki = "ceil(in0_d2 / 128)"
+no = "ceil(out0_d2 / 128)"
+full_tail = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
+scalar = "halves(ds(1), qf(1, 2, 8))"
+output_formats = "halves(qf_out0, qf(1, 1, 8))"
+samples = "min(min(s0_m, s1_rows), out0_d0 * out0_d1)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * ki", 128]
 [inputs.w]
-shape = ["n * ceil(k / 128)", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["n", 128]
-range = [-1, 1]
+shape = ["no * (s0_k + 3)", 128]
+[inputs.affine]
+shape = ["6 * no", 128]
+[inputs.controls]
+shape = [9, 128]
 [inputs.lut]
 shape = [5, 128]
-range = [0, 0]
-[inputs.neg]
-shape = [23, 128]
-range = [-3, 3]
-[outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [scratch.tmp]
-shape = [524, 128]
+shape = ["48 + 4 * no", 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * no", 128]
+
 [abi]
 in0 = "CR2"
 w = "CR3"
-out0 = "CR4"
-b = "CR5"
+affine = "CR4"
+controls = "CR5"
 lut = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-dot_chunks = "CR14"
-pitch = "CR10"
-in0_d0 = "LR2"
-samples = "LR10"
-chunk_count = "LR13"
-tail = "CR12"
-full = "CR13"
-n = "CR15"
-input_rows = "LR14"
-neg = "CR9"
-tmp = "CR11"
+lut_rsqrt = "CR7"
+tmp = "CR8"
+out0 = "CR9"
+qf_in0 = "CR10"
+output_formats = "CR11"
+full_tail = "CR12"
+scalar = "CR13"
+ki = "CR14"
+no = "CR15"
+samples = "LR15"
+
 [cases.default]
