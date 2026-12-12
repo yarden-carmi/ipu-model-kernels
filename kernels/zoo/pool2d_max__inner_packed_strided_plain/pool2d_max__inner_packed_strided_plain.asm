@@ -5,6 +5,17 @@
 {% set slab_rows = (in0_d2 * in0_d3 + 127) // 128 %}
 {% set width_rows = w // 128 %}
 {% set width_lanes = w % 128 %}
+{% set slab_tail = (-in0_d2 * in0_d3) % 128 %}
+{% set aligned = w % 16 == 0 and slab_tail % 16 == 0 and k <= 16 %}
+
+{% macro horizontal_tap(first, last, target) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} LR0 {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
+{% endmacro %}
+
+{% macro save_horizontal(wrap) %}
+    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ; BGE.S LR11 {{ cr.height }}.H horizontal_finish ;;
+    BGE.S LR13 {{ cr.slab }} {{ wrap }} ; INC LR11 1 ;;
+{% endmacro %}
 
 {# The merge-view cursor skips the physical tail of each stored slab. #}
 {% macro step(row, lane, pos, tag) %}
@@ -55,7 +66,37 @@ locate_row:
     DEC LR5 128 ; INC LR4 1 ; B locate_row ;;
 {% endif %}
 horizontal_begin:
+{% if aligned %}
+    {# Both kinds of boundary lie at residue zero modulo 16.  A full
+       window within that group stays contiguous for every logical Y. #}
+    SET LR6 CR0 ; SET LR9 CR0 ; BNE LR8 {{ cr.lanes }}.H horizontal_row ;;
+    INC.MODP2 LR6 LR5 4 ; INC LR9 {{ 17 - k }} ;;
+    BGE.S LR6 LR9 horizontal_row ;;
+    B aligned_row ;;
+aligned_row:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 LR5 ;;
+{% for tap in range(k) %}
+    {{ horizontal_tap(loop.first, loop.last, '') }}
+{% endfor %}
+    {{ save_horizontal('aligned_wrap') }}
+{% if width_lanes %}
+    BLT.S LR5 {{ cr.lanes }}.L aligned_row ;;
+    DEC LR5 128 ; INC LR4 1 ; B aligned_row ;;
+{% else %}
+    B aligned_row ;;
+{% endif %}
+aligned_wrap:
+    SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
+    BGE.S LR13 {{ cr.slab }} aligned_wrap ;;
+    BGE.S LR5 {{ cr.lanes }}.L aligned_wrap_carry ;;
+    B aligned_row ;;
+aligned_wrap_carry:
+    DEC LR5 128 ; INC LR4 1 ;;
+    BGE.S LR5 {{ cr.lanes }}.L aligned_wrap_carry ;;
+    B aligned_row ;;
+{% else %}
     B horizontal_row ;;
+{% endif %}
 {# Move the physical cursor with the logical row, relocating only at slab tails. #}
 horizontal_carry:
     DEC LR5 128 ; INC LR4 1 ;;
@@ -65,7 +106,7 @@ horizontal_row:
     BGE.S LR3 {{ cr.lanes }}.L horizontal_clipped ; SET LR3 LR5 ;;
     BGE.S LR6 {{ cr.slab }} horizontal_clipped ;;
 {% for tap in range(k) %}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ one }}{% if not loop.first %} ; INC LR3 1{% endif %}{% if loop.last %} ; B horizontal_store{% endif %} ;;
+    {{ horizontal_tap(loop.first, loop.last, 'horizontal_store') }}
 {% endfor %}
 horizontal_clipped:
     SET LR3 LR5 ; SET LR6 LR13 ; SET LR9 LR4 ;;
@@ -76,10 +117,7 @@ horizontal_clipped:
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ one }} ; INC LR10 1 ;;
 {% endfor %}
 horizontal_store:
-    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }} ;;
-    INC LR11 1 ;;
-    BGE.S LR11 {{ cr.height }} horizontal_finish{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
-    BGE.S LR13 {{ cr.slab }} wrap_horizontal ;;
+    {{ save_horizontal('wrap_horizontal') }}
 {% if width_lanes %}
     BGE.S LR5 {{ cr.lanes }}.L horizontal_carry ;;
 {% endif %}
@@ -98,7 +136,7 @@ save_plane:
 {# Keep independent scales for horizontal maxima, then reduce directly into
    the consumer's Y lanes. The same column scratch is reused for every X. #}
 vertical_setup:
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }} ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }}.L ;;
     DEC LR12 {{ k - 1 }} ;;
 {% if padding %}    DEC LR5 {{ padding }} ;;{% endif %}
 vertical_y:
@@ -114,8 +152,8 @@ vertical_y:
 vertical_edge:
     SET LR9 LR5 ; SET LR8 LR5 ;;
     INC LR8 {{ k }} ;;
-    BLT.S LR8 {{ cr.height }} vertical_clip_top ;;
-    SET LR8 {{ cr.height }} ;;
+    BLT.S LR8 {{ cr.height }}.L vertical_clip_top ;;
+    SET LR8 {{ cr.height }}.L ;;
 vertical_clip_top:
     BGE.S LR9 CR0 vertical_first_load ;;
     SET LR9 CR0 ;;
