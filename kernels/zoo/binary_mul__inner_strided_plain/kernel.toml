@@ -60,7 +60,7 @@ min = 1
 max = 65536
 default = 36
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "input_chunks", 128]
 range = [-2.0, 2.0]
 [scratch.scalar]
 shape = [1, 128]
@@ -69,16 +69,20 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [derived]
 ds_full = "ds(128)"
-ds_tail = "ds((out0_d1 - 1) % 128 + 1)"
-tokenstride = "ceil(in0_d2 / 128)"
-batchstride = "in0_d1 * tokenstride"
-lastrow = "out0_d0 * batchstride - tokenstride"
-lane_limit = "128"
-headstep = "out0_d3 // 128"
-width_last = "out0_d3 - 1"
+ds_tail = "ds((out0_d3 - 1) % 128 + 1)"
+input_chunks = "ceil(in0_d2 / 128)"
+batch_rows = "in0_d1 * input_chunks"
+batch_end = "batch_rows * out0_d0"
+output_full = "(out0_d3 - 1) // 128"
+full_last = "127 * 16843009"
+lanes_lo = "0x03020100"
+lanes_hi = "0x07060504"
+output_tail = "((out0_d3 - 1) % 128) * 16843009"
+head_gap = "(out0_d2 - 1) * (output_full + 1)"
+batch_gap = "(out0_d1 - 1) * out0_d2 * (output_full + 1)"
 scale_last = "out0_d3 - 1"
 [abi]
 in0 = "CR2"
@@ -90,12 +94,18 @@ qf_in0 = "CR7"
 qf_out0 = "CR8"
 ds_full = "CR9"
 ds_tail = "CR10"
-lastrow = "CR11"
-tokenstride = "CR12"
-lane_limit = "CR13"
-headstep = "CR14"
-width_last = "CR15"
-scale_last = "LR7"
+full_last = "CR11"
+batch_end = "CR12"
+input_chunks = "CR13"
+out0_d2 = "CR14"
+out0_d1 = "CR15"
+scale_last = "LR12"
+output_full = "LR6"
+output_tail = "LR5"
+head_gap = "LR7"
+batch_gap = "LR10"
+lanes_lo = "LR2"
+lanes_hi = "LR3"
 [cases.default]
 [cases.unaligned]
 in0_d0 = 1
