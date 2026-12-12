@@ -8,8 +8,8 @@
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d1 % 128 == 0 or out0_d1 < 128 %}
-{% if out0_d0 * out0_d2 * ((out0_d1 + 127) // 128) > 1 %}
+{% if out0_d2 % 128 == 0 or out0_d2 < 128 %}
+{% if out0_d0 * out0_d3 * out0_d1 * ((out0_d2 + 127) // 128) > 1 %}
 row:
     {{ begin_row(cr.tail ~ '.L') }}
     {{ finish_row(cr.tail ~ '.L', true, '; BLT.S LR1 ' ~ cr.penultimate ~ ' row') }}
@@ -17,8 +17,8 @@ row:
     {{ begin_row(cr.tail ~ '.L') }}
 {% else %}
 column:
-{% if (out0_d1 - 1) // 128 <= 32 %}
-{% for chunk in range((out0_d1 - 1) // 128) %}
+{% if (out0_d2 - 1) // 128 <= 32 %}
+{% for chunk in range((out0_d2 - 1) // 128) %}
     {{ begin_row('CR15.L') }}
     {{ finish_row('CR15.L', true) }}
 {% endfor %}
