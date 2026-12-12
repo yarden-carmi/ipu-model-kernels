@@ -49,35 +49,40 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 1, 1], [32, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 120, 1, 1], [120, 1, 1, 1], 0))
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(ins[1], [1, 120, 14, 14], [23520, 196, 14, 1], 0), _v(op1, [1, 120, 1, 1], [120, 1, 1, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op1, [1, 96, 1, 1])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    weight = module.weight.reshape(n, k).double()
-    bias = module.bias.reshape(n).double() if params['s0_bias'] else weight.new_zeros(n)
-
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-
-    def split(rows):
-        parts = []
-        for _ in range(3):
-            _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(rows), exp - 6)
-            digit = torch.round(rows / step) * step
-            parts.append(digit)
-            rows = rows - digit
-        return torch.stack(parts, dim=-2).reshape(n, -1, 128)
-
-    b = torch.nn.functional.pad(bias[:, None], (0, 127))[:, None, :]
-    # Keep the shift separate from the bias so that cancellation occurs in FP32.
-    constants = weight.new_tensor([3., 0.166015625])[:, None].expand(2, 128)
-    return {'coeff': torch.cat((constants, torch.cat((split(padded), split(b)), dim=1).flatten(0, 1)))}
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    pad = (-2 * n) % 128
+    zero = torch.zeros_like(weight)
+    w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
+    w = torch.nn.functional.pad(w, (0, 0, 0, pad))
+    w = w.reshape(2, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias.repeat(2), (0, pad)).reshape(-1, 128)
+    def split(x):
+        digits = []
+        # Round each coarse digit before encoding its residual. The binary
+        # grid fits the narrow mantissa and bounds the residual to half a step.
+        for _ in range(4):
+            _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(x), e - 5)
+            digit = (x / step).round() * step
+            digits.append(digit)
+            x = x - digit
+        return torch.stack(digits, dim=1).reshape(-1, 128)
+    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
+    guard = torch.tensor([-3.96875, 3., -127/8192, 1/4096, 1/128])
+    return {"w": rows, "b": split(b), "guard": guard[:, None].expand(-1, 128)}
