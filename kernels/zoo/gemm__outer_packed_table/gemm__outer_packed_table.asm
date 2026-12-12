@@ -133,13 +133,18 @@ tile:
     MULT.RC.VE LR0 LR6 0 LR0 {{full}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
 {% endfor %}
     MULT.RC.VE LR0 LR6 0 LR0 {{full}} {{iq}} ; ACC.ADD {% if digits < 3 %}; INC LR4 {{3 - digits}} {% endif %}
-    {% if next_input %}; LD.MULT R0 LR1 {{cr.in0}} ; ADD LR1 LR1 {{cr.instep}} ; INC LR14 1 {{branch}}{% endif %} ;;
+    {% if next_input %}; LD.MULT R0 LR1 {{cr.in0}} ; ADD LR1 LR1 {{cr.instep}} ; INC LR14 1{% endif %} {{branch}} ;;
 {% endmacro %}
 {% if act_out0 == 'hardswish' %}
     BEQ {{cr.qf_out0}}.L {{cr.body}}.H precise_tap ;;
-    {# A narrow third (or later) tile can use the leading weight digit. #}
+    {# For a three-tile block with a narrow tail, refine only the first tile.
+       Other narrow tails use the leading digit on the last tile only. #}
     {% if n > 256 and 0 < n % 128 <= 64 and in0_d3 > 128 // in0_d2 %}
+    {% if (n + 127) // 128 == 3 %}
+    BLT.S LR10 {{cr.tiles}} tap ;;
+    {% else %}
     BEQ LR10 CR1 tap ;;
+    {% endif %}
     {% endif %}
     BEQ {{cr.qf_in0}}.L {{cr.body}}.L residual_tap ;;
 {% endif %}
@@ -147,15 +152,13 @@ tile:
 tap:
     {{tap(1, true, '; BLT.S LR14 CR0 tap')}}
 {% endif %}
-    {{tap(1, false)}}
+    {{tap(1, false, '; B finish_tile' if act_out0 == 'hardswish' else '')}}
 {% if act_out0 == 'hardswish' %}
-    B finish_tile ;;
 residual_tap:
 {% if k > 1 %}
     {{tap(2, true, '; BLT.S LR14 CR0 residual_tap')}}
 {% endif %}
-    {{tap(2, false)}}
-    B finish_tile ;;
+    {{tap(2, false, '; B finish_tile')}}
 precise_tap:
 {% if k > 1 %}
     {{tap(3, true, '; BLT.S LR14 CR0 precise_tap')}}
