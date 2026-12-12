@@ -9,6 +9,9 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+[prefer.in0]
+lanes = 2
+rows = [0, 1]
 [format.weight]
 format = "e3"
 [format.scale]

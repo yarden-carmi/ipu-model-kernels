@@ -84,7 +84,7 @@ final_scale = "CR11"
 tail = "CR12"
 qf_weight = "CR13"
 half = "LR12"
-transpose_ds = "CR14"
 input_scale = "CR15"
 lut_rsqrt = "LR6"
+transpose_ds = "CR14"
 [cases.default]

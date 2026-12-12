@@ -64,8 +64,8 @@ INC LR5 7 ;;
 {{ tile_extract() }} ; ADDBI LRD0 8 ; ADDBI LRD2 8{% if not loop.last or i + 1 < k %} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.tmp }}{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5{% endif %} ;;
 {% endfor %}
 {% endfor %}
-SET LR0 CR0 ; SET LR1 CR0 ;;
-SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
+SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 LR9 ;;
+SET LR3 CR0 ;; INC LR3 128 ;;
 {% elif in0_d1 == 1 %}
 SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
 {% for i in range(k) %}
@@ -158,6 +158,32 @@ no_row_carry:
 {% if not tiled %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
 HALT ;;
 
+{% if false %}
+transpose_start:
+SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
+transpose_batch_new:
+SET LR12 CR0 ;;
+transpose_channel_new:
+SET LR4 LR12 ; SET LR6 LR10 ; SET LR0 CR0 ;; SET LR13 CR0 ;;
+{% if channels > 128 %}
+{# LR4 is the lane, LR6 starts at the corresponding channel chunk. #}
+{% for chunk in range(1, k) %}
+SET LR7 CR0 ;; INC LR7 {{ chunk * 128 }} ;;
+BLT.S LR12 LR7 transpose_chunk_done_{{ chunk }} ;;
+DEC LR4 128 ; INC LR6 1 ;;
+transpose_chunk_done_{{ chunk }}:
+SET LR13 CR0 ;;
+{% endfor %}
+{% endif %}
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR11 {{ (out0_d1 + 127) // 128 }} ; INC LR12 1 ;;
+SET LR7 CR0 ;; {% for chunk in range(channels // 128) %}INC LR7 128 ;;{% endfor %}{% if channels % 128 %} INC LR7 {{ channels % 128 }} ;;{% endif %}
+BLT.S LR12 LR7 transpose_channel_new ;;
+{% for chunk in range(k) %}INC LR10 128 ;;{% endfor %} INC LR14 1 ;;
+SET LR7 CR0 ;; INC LR7 {{ (rows + 127) // 128 }} ;;
+BLT.S LR14 LR7 transpose_batch_new ;;
+HALT ;;
+{% endif %}
+
 {# Transpose the completed rows into the required row-axis lane layout. #}
 {% if false %}
 {% macro add_const(reg, value) %}
@@ -204,12 +230,6 @@ MULT.EE LR4 {{ cr.final_scale }} 0 LR14 {{ full }} {{ cr.scratch_qf }}.L ; AGG.S
 {% else %}
 SET LR0 CR0 ; SET LR5 LR6 ; SET LR12 CR0 ;;
 SET LR13 CR0 ;; INC LR13 {{ n }} ;;
-{{ name }}_gather:
-LD.MULT R0 LR5 {{ cr.tmp }} ;;
-MULT.EE LR4 {{ cr.final_scale }} 0 LR14 {{ full }} {{ cr.scratch_qf }}.L ; AGG.SUM.FIRST LR0 {{ cr.transpose_ds }}.L ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.tmp }} ;;
-MULT.EE LR4 {{ cr.final_scale }} 0 LR14 {{ full }} {{ cr.scratch_qf }}.L ; AGG.SUM LR0 {{ cr.transpose_ds }}.L ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.tmp }} ;;
-MULT.EE LR4 {{ cr.final_scale }} 0 LR14 {{ full }} {{ cr.scratch_qf }}.L ; AGG.SUM LR0 {{ cr.transpose_ds }}.L ; INC LR0 1 ; INC LR12 1 ;;
-INC LR5 {{ 3 * k - 2 }} ; BLT.S LR12 LR13 {{ name }}_gather ;;
 {% endif %}
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full if n == 128 else cr.transpose_ds ~ '.H' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
 INC LR8 1 ; INC LR4 1 ; INC LR7 {{ (out0_d1 + 63) // 64 }} ;;
