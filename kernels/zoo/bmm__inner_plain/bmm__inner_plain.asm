@@ -86,8 +86,9 @@ pair_done:
 {%- endmacro %}
 
 {# For two 64-lane queries per output row, reuse each RHS load.
-   Issue four columns per loop and peel the final four so no load
-   crosses the head boundary. #}
+   Issue sixteen columns per loop and peel the final sixteen so no
+   load crosses the head boundary. #}
+{% set pair_block = 16 %}
 {% macro pipelined_pair(half, first, backedge='') %}
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ;;
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.bstride }} ; {% if backedge %}BLT.S LR7 LR15 {{ backedge }} ;{% endif %} ;;
@@ -96,32 +97,30 @@ pair_done:
 {{ tag }}:
     SET LR7 CR0 ; SET LR8 {{ cr.n }} ; SET LR9 LR6 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
     DEC LR7 1 ; DEC LR8 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR10 ;;
-    LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
+    LD.MULT R0 LR9 {{ cr.rhs_start }} ; {% if half == 'L' %}DEC LR11 1 ;{% endif %} ;;
 {{ tag }}_loop:
-    {% for col in range(4) %}
-    {{ pipelined_pair(half, first, tag ~ '_loop' if col == 3 else '') }}
+    {% for col in range(pair_block) %}
+    {{ pipelined_pair(half, first, tag ~ '_loop' if col == pair_block - 1 else '') }}
     {% endfor %}
-    {% for col in range(3) %}
+    {% for col in range(pair_block - 1) %}
     {{ pipelined_pair(half, first) }}
     {% endfor %}
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ; INC LR5 1 ; INC LR6 1 ;;
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; INC LR13 1 ;
-    {% if half == 'L' %} DEC LR11 1 ; B aligned_more {% else %} B aligned_store {% endif %} ;;
+    {% if half == 'L' and first %} BEQ LR11 CR1 aligned_more_tail {% elif half == 'L' %} BNE LR11 CR1 aligned_more_full {% else %} B aligned_store {% endif %} ;;
 {% endmacro %}
 
 aligned_pairs:
     SET LR15 {{ cr.n }} ; SET LR12 CR0 ;;
-    DEC LR15 5 ;;
+    DEC LR15 {{ pair_block + 1 }} ;;
 aligned_group:
     SET LR2 LR1 ; SET LR3 {{ cr.mh2 }}.H ;;
 aligned_head:
     SET LR4 {{ cr.mh2 }}.L ;;
 aligned_pair:
-    SET LR6 LR2 ; ADD LR13 LR5 {{ cr.astride }} ; SET LR11 LR14 ; BEQ LR14 CR1 aligned_first_tail ;;
-    {{ pair_columns('aligned_first_full', 'L', true) }}
+    SET LR6 LR2 ; ADD LR13 LR5 {{ cr.astride }} ; SET LR11 LR14 ; BNE LR14 CR1 aligned_first_full ;;
     {{ pair_columns('aligned_first_tail', 'H', true) }}
-aligned_more:
-    BEQ LR11 CR1 aligned_more_tail ;;
+    {{ pair_columns('aligned_first_full', 'L', true) }}
     {{ pair_columns('aligned_more_full', 'L', false) }}
     {{ pair_columns('aligned_more_tail', 'H', false) }}
 aligned_store:
