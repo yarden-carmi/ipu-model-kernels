@@ -10,6 +10,11 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
+{# Keep both packed spatial vectors resident, and reduce only the pieces
+   of each stencil that intersect the input.  The x schedule is static;
+   y and channel still loop at runtime. #}
+{% set ix = (in0_d3+ip-1)//ip %}
+{% set resident = cin == cout == groups and iz == 1 and ix <= 2 and nb <= 2 and out0_d3 <= 24 %}
 {% macro number(r,n) %}
     SET {{r}} CR0 ;;
 {% if n <= 255 %}
@@ -68,6 +73,13 @@ block_end_{{b}}:
     NOP ;;
 {% endmacro %}
 
+{% macro resident_dot(slot) %}
+    LD.MULT R0 LR10 {{cr.weights}} ;;
+{% for d in range(4) %}
+    MULT.RC.VV {{slot}} R0 0 LR0 {{ds}} {{q}} ; AGG.SUM LR7 {{ds}} {% if not loop.last %}; INC LR10 1 ; LD.MULT R0 LR10 {{cr.weights}}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR15 CR0 ;;
     INC LR2 8 ; DEC LR15 1 ;;
@@ -78,6 +90,37 @@ channel:
     SET LR5 CR0 ;;
 new_row:
     SET LR7 CR0 ;;
+{% if resident %}
+    LD.MULT.CYCLIC LR3 {{cr.in0}} LR0 ;;
+    {% if ix == 2 %}
+    {{number('LR13',128)}}
+    SET LR12 LR3 ;;
+    INC LR12 1 ;;
+    LD.MULT.CYCLIC LR12 {{cr.in0}} LR13 ;;
+    {% endif %}
+    SET LR10 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% for d in range(4) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR10 1 {% if not loop.last %}; LD.MULT R0 LR10 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+resident_y:
+    {% for x in range(out0_d3) %}
+        {% set left = x*stride-padding %}
+        {% for b in range(nb) %}
+            {% set row = left//ip+b %}
+            {% if 0 <= row < ix and [left,row*ip,0]|max < [left+kw,(row+1)*ip,in0_d3]|min %}
+    SET LR10 LR2 ;;
+    INC LR10 {{4+(x%phases)*wp+4*b}} ;;
+    {{resident_dot('LR0' if row == 0 else 'LR13')}}
+            {% endif %}
+        {% endfor %}
+    INC LR7 1 ;;
+    {% endfor %}
+    {{step('LR2',wy,'LR15')}}
+    INC LR5 1 ;;
+    BGE.S LR5 {{cr.output_dims}}.L activation ;;
+    {{number('LR15',op*out0_d3)}}
+    BLT.S LR7 LR15 resident_y ;;
+{% else %}
 new_y:
     SET LR6 CR0 ; SET LR8 CR0 ; SET LR14 CR0 ;;
     SET LR9 LR2 ; SET LR13 CR0 ;;
@@ -141,6 +184,7 @@ next_y:
     BGE.S LR5 {{cr.output_dims}}.L activation ;;
     {{number('LR15', [128,op*out0_d3]|min)}}
     BLT.S LR7 LR15 new_y ;;
+{% endif %}
 activation:
     {# Sub-bin averaging is the seed kernel's generic LUT store path. #}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR15 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
