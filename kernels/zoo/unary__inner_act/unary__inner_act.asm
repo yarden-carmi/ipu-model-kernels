@@ -1,40 +1,41 @@
-{% macro input_row(tag) %}
-    SET LR3 CR0 ; SET LR5 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{{ tag }}_pixel:
-    MULT.EE LR3 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; INC LR5 1 ;;
-    INC LR3 1 ; BLT.S LR4 {{ cr.last_lane }} {{ tag }}_not_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; SET LR4 LR14 ;;
-{{ tag }}_not_full:
-    BLT.S LR5 {{ cr.width }} {{ tag }}_more ;;
-    INC LR1 1 ; BEQ CR0 CR0 {{ tag }}_done ;;
-{{ tag }}_more:
-    BLT.S LR3 {{ cr.lane_count }} {{ tag }}_pixel ;;
-    SET LR3 CR0 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_pixel ;;
-{{ tag }}_done:
+{# Re-encode the reciprocal in the numerator's format for the shared MULT QF. #}
+{# Clamp positive overflow before Nx8 storage: an all-infinite row has no finite scale. #}
+{% macro product(ds, next_row, control='', first=false) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST{% if first %} ; LD.MULT R1 LR0 {{ cr.limit }}{% endif %} ;;
+    MULT.EE LR6 {{ cr.negative_cap_factor }} 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.clamped }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.clamped }} LR6 ;;
+    MULT.RC.VE LR6 {{ cr.minus_two }} 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% if next_row %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %}{{ control }} ;;
 {% endmacro %}
-{% macro group(n, tag) %}
-{% for i in range(n) %}{{ input_row(tag ~ '_' ~ i) }}{% endfor %}
-{% if (n * in0_d3) % 128 %}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.group_tail if n == 4 else cr.odd_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; SET LR4 LR14 ;;
-{% endif %}
-{% set zeros = (4 * in0_d3 + 127) // 128 - (n * in0_d3 + 127) // 128 %}
-{% if zeros %}
-    SET LR10 CR0 ;;
-{{ tag }}_zero:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.zero }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR10 1 ; BLT.S LR10 LR13 {{ tag }}_zero ;;
+{% macro full_chunks(tag, chunks) %}
+{% if chunks > 1 %}
+    SET LR4 CR0 ;;
+{{ tag }}:
+    {{ product(cr.full ~ '.L', true, ' ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 ' ~ (chunks - 1) ~ ' ' ~ tag) }}
 {% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; SET LR7 CR0 ; DEC LR2 1 ;;
-    DEC LR4 1 ;;
-    SET LR14 LR4 ;;
-plane:
-{% if in0_d2 // 4 %}
-    SET LR6 CR0 ;;
-group:
-    {{ group(4, 'full') }}
-    INC LR6 1 ; BLT.S LR6 LR11 group ;;
+    LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR2 1 ;;
+{# Double the divisor before reciprocal to keep the smallest decoded scalar normal. #}
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3 ; INC LR3 1{% if i == 4 %} ; MULT.EE LR0 {{ cr.two }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{# Subtract identical signed zeros to get +0, then form the cap seed from its reciprocal. #}
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.limit }} LR0 ; LD.MULT R0 LR0 {{ cr.recip }} ;;
+{% set chunks = (out0_d1 + 127) // 128 %}
+{% set total = out0_d0 * chunks %}
+{% if total <= 32 %}
+{% for i in range(total) %}
+    {{ product(cr.full ~ ('.H' if (i + 1) % chunks == 0 else '.L'), not loop.last, ' ; INC LR2 1', loop.first) }}
+{% endfor %}
+{% else %}
+    LD.MULT R1 LR0 {{ cr.limit }} ;;
+{% if out0_d0 > 1 %}
+rows:
+    {{ full_chunks('row_chunks', chunks) }}
+    {{ product(cr.full ~ '.H', true, ' ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 ' ~ (out0_d0 - 1) ~ ' rows') }}
 {% endif %}
-{% if in0_d2 % 4 %}{{ group(in0_d2 % 4, 'odd') }}{% endif %}
-    INC LR7 1 ; BLT.S LR7 LR12 plane ;;
+    {{ full_chunks('final_chunks', chunks) }}
+    {{ product(cr.full ~ '.H', false, ' ; INC LR2 1') }}
+{% endif %}
     HALT ;;
