@@ -7,15 +7,16 @@
 pair_row:
     # Form the odd index alongside the even contribution. The second word
     # can advance the even index without changing its own MULT operand.
+    # Check the physical row boundary here, using LR7 from the first word.
+    # The 392-pair pack ends on a partial physical row, so these checks
+    # cannot both fire. Both rollover paths still check the plane boundary.
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1 ; INC LR7 1 ; INC LR2 1 ;;
-    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; INC LR12 1 ; INC LR14 1 ;;
+    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; INC LR12 1 ; INC LR14 1 ; BEQ LR7 LR8 pair_group ;;
     BEQ LR14 LR15 pair_packed ;;
-    BEQ LR7 LR8 pair_group ;;
 pair_continue:
     BEQ LR12 LR13 pair_plane ;;
 pair_output:
-    # Compare the current lane before incrementing. The block limit also
-    # handles a short final store, so no per-result rows check is needed.
+    # Branch on the old lane while advancing it; only check rows at stores.
     INC LR4 1 ; BLT.S LR4 LR3 pair_row ;;
     BNE LR2 {{ cr.rows }} pair_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
