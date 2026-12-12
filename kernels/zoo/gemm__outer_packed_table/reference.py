@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 1, 1], [64, 1, 1, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 240, 1, 1], [240, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 240, 1, 1])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -66,27 +72,18 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    pack = min(2, params["in0_d3"])
-    pad = (-pack * n) % 128
-    if pack == 1:
-        w = weight.unsqueeze(0)
-    else:
-        zero = torch.zeros_like(weight)
-        w = torch.stack((torch.cat((weight, zero)), torch.cat((zero, weight))))
-    w = torch.nn.functional.pad(w, (0, 0, 0, pad))
-    w = w.reshape(pack, -1, 128, k).permute(1, 0, 3, 2).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias.repeat(pack), (0, pad)).reshape(-1, 128)
-    def split(x):
-        digits = []
-        # Round each coarse digit before encoding its residual. The binary
-        # grid fits the narrow mantissa and bounds the residual to half a step.
-        for _ in range(4):
-            _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(x), e - 5)
-            digit = (x / step).round() * step
-            digits.append(digit)
-            x = x - digit
-        return torch.stack(digits, dim=1).reshape(-1, 128)
-    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
-    guard = torch.tensor([-3.96875, 3., -127/8192, 1/4096, 1/128])
-    return {"w": rows, "b": split(b), "guard": guard[:, None].expand(-1, 128)}
+    chunks = (k + 126) // 127
+    rows = torch.nn.functional.pad(weight, (0, chunks * 127 - k)).reshape(n, chunks, 127)
+    heads = weight.new_zeros(n, chunks, 1)
+    heads[:, 0, 0] = bias
+    rem = torch.cat((heads, rows), dim=-1)
+    digits = []
+    for _ in range(4):
+        _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
+        hi = (rem / step).round() * step
+        digits.append(hi)
+        rem = rem - hi
+    packed = torch.stack(digits, dim=2).reshape(-1, 128)
+    guards = weight.new_tensor([3, -3, -3.5, -1/64, 1/32768, 1/16384])[:, None].expand(-1, 128)
+    return {"w": torch.cat((guards, packed))}
