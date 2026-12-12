@@ -2,9 +2,10 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
+{% set ramp_end = 3 + 4 * 17 %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 {% macro tile(tag, ds) %}
-    {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
+    {# Scratch: max, ones, half, running sum, 68 ramps, then exp rows. #}
     SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -17,30 +18,25 @@
 {{ tag }}_max_store:
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
-    SET LR6 CR1 ;;
-    INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ;;
     {{ mul('LR0','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.work }} ; SET LR6 CR1 ;;
     INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
-    LD.MULT R1 LR0 {{ cr.work }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.work }} LR9 ;;
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR2 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
-    INC LR6 67 ;;
+    INC LR6 {{ ramp_end }} ;;
     {# Use the same column maximum for every reduction row. Take one log
        only after all the shifted exponentials have been summed. #}
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
-    INC LR6 67 ;;
+    INC LR6 {{ ramp_end }} ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
@@ -53,14 +49,13 @@
     SET LR6 CR0 ; SET LR4 CR0 ;;
     INC LR6 3 ; INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
-    LD.MULT R1 LR1 {{ cr.work }} ;;
     {# Make an unsigned row of ones for the ramp thresholds. #}
-    {{ mul('LR9','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR1 ;;
+    {{ mul('LR0','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR1 ;;
     LD.MULT R1 LR1 {{ cr.work }} ; SET LR5 CR1 ;;
     INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     SET LR5 CR0 ;;
-    INC LR5 67 ;;
+    INC LR5 {{ ramp_end }} ;;
 {{ tag }}_octave:
     LD.MULT R0 LR6 {{ cr.work }} ;;
     {{ mul('LR0',cr.six,ds,u) }} ; ACC.ADD.FIRST ;;
@@ -80,7 +75,7 @@
     LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
     {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
-    MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
