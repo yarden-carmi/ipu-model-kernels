@@ -1,7 +1,6 @@
 {% if out0_d3 == 64 and out0_d2 == 1 and out0_d1 <= 32 %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR2 {{ cr.start_row }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    SET LR4 CR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR3 1 ;;
-    INC LR4 64 ;;
+    SET LR4 {{ cr.half_row }} ; LD.MULT R0 LR0 {{ cr.in1 }} ; DEC LR3 1 ;;
     {% set base = [0, in0_d2 - 2 * numel] | max %}
     {% for h in range(out0_d1) %}
     {% set offset = base + h * 64 %}
