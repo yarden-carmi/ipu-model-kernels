@@ -1,25 +1,25 @@
 [kernel]
-op = "gemm__binary_add_none__row_norm_rmsnorm"
+op = "gemm__binary_add_none__binary_add_none"
 formats = ["e2"]
 
-[params.s0_bias]
-type = "bool"
-default = false
-[params.s0_k]
-type = "int"
-min = 1
-max = 65536
-default = 2048
 [params.s0_m]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 1829
 [params.s0_n]
 type = "int"
 min = 1
-max = 65536
-default = 512
+max = 16384
+default = 384
+[params.s0_k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.s0_bias]
+type = "bool"
+default = true
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -32,105 +32,73 @@ default = 0
 [params.s1_numel]
 type = "int"
 min = 1
-default = 131072
+max = 1073741824
+default = 702336
 [params.s1_op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.s2_channels]
-type = "int"
-min = 1
-max = 65536
-default = 512
-[params.s2_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 1e-6
-[params.s2_kind]
+[params.s2_broadcast]
 type = "str"
-choices = ["rmsnorm"]
-default = "rmsnorm"
-[params.s2_rows]
+choices = ["none"]
+default = "none"
+[params.s2_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s2_numel]
 type = "int"
 min = 1
-max = 65536
-default = 256
-[params.in0_d0]
+max = 1073741824
+default = 702336
+[params.s2_const]
 type = "int"
 min = 1
+max = 1
 default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-default = 256
-[params.in0_d2]
-type = "int"
-min = 1
-default = 2048
-[params.in1_d0]
-type = "int"
-min = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-default = 256
-[params.in1_d2]
-type = "int"
-min = 1
-default = 512
-[params.out0_d0]
-type = "int"
-min = 1
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
-default = 512
+[params.s2_op]
+type = "str"
+choices = ["add"]
+default = "add"
 
 [derived]
-tiles = "ceil(out0_d2 / 128)"
-sizes = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
-calcq = "qf(1, 2, 8)"
-packed_k = "128 * ceil(s0_k / 128)"
-minusone = "-1"
+chunks = "ceil(s0_k / 128)"
+packed = "ceil(s0_n / 2) * ceil(2 * s0_m / 128)"
+pad_end = "packed - 2"
+sizes = "halves(ds(128), ds((s0_k - 1) % 128 + 1))"
+tails = "halves(ds((2 * s0_m - 1) % 128 + 1), ds((s0_n % 2 * s0_m - 1) % 128 + 1))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["s0_m * chunks", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["packed", 128]
 [inputs.weight]
-shape = ["tiles * packed_k + 1", 128]
-[inputs.norm]
-shape = ["2 * tiles + 2", 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["2 * tiles + 1", 128]
+shape = ["s0_n * chunks", 128]
+[inputs.bias]
+shape = ["packed", 128]
+[inputs.addend]
+shape = ["packed", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["packed", 128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 weight = "CR4"
-norm = "CR5"
-out0 = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-sizes = "CR10"
-calcq = "CR11"
-tmp = "CR12"
-packed_k = "CR13"
-minusone = "CR15"
-tiles = "LR13"
-s2_rows = "LR14"
-lut_rsqrt = "LR15"
+bias = "CR5"
+addend = "CR6"
+out0 = "CR7"
+qf_in0 = "CR8"
+qf_in1 = "CR9"
+qf_bias = "CR10"
+qf_addend = "CR11"
+qf_out0 = "CR12"
+sizes = "CR13"
+tails = "CR14"
+chunks = "CR15"
+s0_m = "LR13"
+s0_n = "LR9"
+pad_end = "LR14"
 
 [cases.default]

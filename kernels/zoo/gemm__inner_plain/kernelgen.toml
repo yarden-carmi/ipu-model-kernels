@@ -1,4 +1,4 @@
-chain = ["gemm", "binary", "row_norm"]
+chain = ["gemm", "binary", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -8,12 +8,12 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.in1]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
+pack = 2
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
-[format.norm]
-format = "e2"
+lanes = 1
+rows = [0, 2]
+pack = 2
