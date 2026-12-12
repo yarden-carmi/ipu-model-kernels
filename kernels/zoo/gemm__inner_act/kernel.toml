@@ -1,87 +1,125 @@
 [kernel]
 op = "gemm_builtin"
 formats = ["e1", "e2"]
+
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-default = false
+default = true
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 512
+default = 16
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 2048
+default = 72
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 2147483647
+default = 3136
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65536
+choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 512
-[params.out0_d0]
+default = 56
+[params.in0_d3]
 type = "int"
 min = 1
 max = 65536
+default = 56
+[params.out0_d0]
+type = "int"
+choices = [1]
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 256
+max = 4096
+default = 72
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 2048
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 56
+
 [derived]
-full = "ds(128)"
-full_lane_limit = "125"
-tail_lane_limit = "(k % 128) - 3"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+row_width = "ceil(in0_d3 / 128)"
+last_x = "ceil(in0_d3 / 128) - 1"
+last_row = "in0_d2 * ceil(in0_d3 / 128) - 1"
+spatial_tail = "ds((in0_d3 - 1) % 128 + 1)"
+capacity = "8"
+pack = "8"
+single = "1 - min(1, m - 1)"
+pitch = "single * ds(4) + (1 - single) * ds((4 * in0_d3 - 1) % 128 + 1)"
+group = "single * ds((n - 1) % 4 + 1) + (1 - single) * ds((max(1, n % 4) * in0_d3 - 1) % 128 + 1)"
+width = "in0_d3 * ceil(k / 128)"
+height = "ds(0)"
+coeff_step = "2 * ceil(k / 128) + 2"
+bias_offset = "2 * ceil(k / 128) - 1"
+pixel_last = "in0_d3"
+channel_last = "n - 1"
+out_pack = "1 + (min(out0_d2, max(1, 128 // out0_d3)) - 1) * (1 - min(1, out0_d2 % min(out0_d2, max(1, 128 // out0_d3)))) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, k - 96)))"
+group_pixels = "out_pack * out0_d3"
+group_last = "group_pixels - 1"
+out_ds = "ds((group_pixels - 1) % 128 + 1)"
+missing_rows = "ceil(2 * n / 128) - ceil(n / 128)"
+packed_tail = "ds((2 * n - 1) % 128 + 1)"
+single_tail = "ds((n - 1) % 128 + 1)"
+k_last = "in0_d2 - 1"
+lanes = "128"
+one = "ds(1)"
 tail = "ds((n - 1) % 128 + 1)"
-chunks = "ceil(k / 128)"
-blocks = "ceil(n / 128) - 1"
-rows = "in0_d0 * in0_d1 - 1"
-full_chunk_limit = "max(0, k // 128 - 1)"
+full = "ds(128)"
+coeff_rows = "n * (2 * ceil(k / 128) + 2)"
+pixel_end = "m - 1"
+input_chunks = "ceil(k / 128)"
+chunks = "max(0, n // 4 - 1)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["ceil(n / 128) * (k + 1)", 128]
+shape = ["coeff_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
-full = "CR5"
-tail = "CR6"
+one = "CR5"
+qf_out0 = "CR6"
+coeff_step = "CR8"
+channel_last = "CR12"
+bias_offset = "CR14"
+full = "CR15"
+plane = "CR9"
+last_x = "CR10"
+last_row = "CR11"
+spatial_tail = "CR13"
 qf_in0 = "CR7"
-qf_out0 = "CR8"
-full_chunk_limit = "CR9"
-chunks = "CR10"
-blocks = "CR11"
-rows = "CR12"
-full_lane_limit = "CR13"
-tail_lane_limit = "CR14"
+
 [cases.default]

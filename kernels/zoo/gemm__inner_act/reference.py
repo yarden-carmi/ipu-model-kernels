@@ -49,37 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 518, 686], [11371136, 355348, 686, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 2048], [131072, 2048, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 1, 518, 686], [355348, 355348, 686, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 2048])}
+    return {"out0": _out(op1, [1, 1, 518, 686])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack one row of output-channel coefficients per input scalar."""
-    n, k = int(params["n"]), int(params["k"])
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = getattr(module, "bias", None)
-    values = torch.cat((bias.double().reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
-    packed = torch.zeros(((n + 127) // 128, k + 1, 128), dtype=torch.float64)
-    for channel in range(n):
-        packed[channel // 128, :, channel % 128] = values[channel]
-    _, exponent = torch.frexp(packed.abs().amax(dim=-1, keepdim=True))
-    scale = torch.ldexp(torch.ones_like(exponent, dtype=torch.float64), exponent - 1)
-    # Round on the row's E2 grid without pushing its maximum into a new scale.
-    units = packed / scale
-    step = torch.where(units.abs() >= 1, 1 / 32, torch.where(units.abs() >= 0.5, 1 / 64, 1 / 128))
-    rounded = (torch.round(units / step) * step).clamp(-63 / 32, 63 / 32) * scale
-    return {"coeff": rounded.reshape(-1, 128).numpy()}
-
-def _old_fold(module, **params):
+    """Fold normalization and split each coefficient into two representable parts."""
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
@@ -91,23 +70,23 @@ def _old_fold(module, **params):
 
     if True:
         chunks = (k + 127) // 128
-        rows = torch.zeros((n, 3 * chunks + 3, 128), dtype=torch.float64)
+        rows = torch.zeros((n, 2 * chunks + 2, 128), dtype=torch.float64)
         for channel in range(n):
             for chunk in range(chunks):
                 values = weight[channel, chunk * 128:(chunk + 1) * 128]
-                for part in range(3):
+                for part in range(2):
                     _, exponent = torch.frexp(values.abs().max())
                     step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
                     coarse = torch.round(values / step) * step
-                    rows[channel, 3 * chunk + part, :len(values)] = coarse
+                    rows[channel, 2 * chunk + part, :len(values)] = coarse
                     values = values - coarse
             if params.get("bias") and bias is not None:
                 value = bias[channel].double()
-                for part in range(3):
+                for part in range(2):
                     _, exponent = torch.frexp(value.abs())
                     step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
                     coarse = torch.round(value / step) * step
-                    rows[channel, 3 * chunks + part, 0] = coarse
+                    rows[channel, 2 * chunks + part, 0] = coarse
                     value = value - coarse
         return {"coeff": rows.reshape(-1, 128).numpy()}
 

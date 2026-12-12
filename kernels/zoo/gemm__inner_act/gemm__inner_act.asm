@@ -1,42 +1,38 @@
-{# Gather input scalars in place, processing a row of output channels. #}
-{% macro mac(scalar, first=false, prefetch=true, control='') %}
-    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% if prefetch %} ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% endif %}{{ control }} ;;
-{% endmacro %}
-{% macro chunk(label, count, limit, next_chunk='') %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR6 CR0 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% if count > 1 %} ; DEC LR6 1{% endif %} ;;
-{% if count > 1 %}
-{{ label }}:
-    {{ mac('LR6', control=' ; INC LR6 1 ; BLT.S LR6 ' ~ limit ~ ' ' ~ label) }}
-{% endif %}
-    {# MULT sees the incremented lane index; the branch sees its old value. #}
-    {{ mac('LR6', prefetch=false, control=(' ; INC LR6 1' if count > 1 else '') ~ next_chunk) }}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    SET LR10 CR0 ;;
-    DEC LR10 1 ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
+    SET LR8 CR0 ; DEC LR5 1 ;;
+channel:
+    SET LR2 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
 row:
-    SET LR11 CR0 ; SET LR4 CR0 ;;
-    DEC LR4 1 ;;
-block:
-    SET LR2 LR8 ; SET LR3 CR0 ;;
-    DEC LR2 1 ;;
-{% if bias %}
+    ADD LR4 LR15 {{ cr.bias_offset }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1 ;;
-    {{ mac('CR1', first=true, prefetch=false) }}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR4 LR15 ; SET LR3 LR2 ;;
+    DEC LR4 1 ; SUB LR3 LR3 {{ cr.plane }} ;;
+{% for chunk in range((k + 127) // 128) %}
+    LD.MULT R0 LR4 {{ cr.coeff }} ; INC LR4 1 ;;
+    LD.MULT R1 LR4 {{ cr.coeff }} ; INC LR4 1 ;;
+    SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.plane }} ;;
+{% set count = [128, k - chunk * 128] | min %}
+{% if count > 1 %}
+    DEC LR6 1 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    INC LR11 127 ; INC LR12 {{ count - 2 }} ;;
+lane_{{ chunk }}:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR11 1 ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.plane }} ; BLT.S LR6 LR12 lane_{{ chunk }} ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR11 1 ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% else %}
-    {{ mac('CR0', first=true, prefetch=false, control=' ; INC LR4 1') }}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    INC LR6 128 ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% endif %}
-{% if k >= 128 %}
-full_chunk:
-    {{ chunk('full_lane', 128, cr.full_lane_limit, ' ; INC LR3 1 ; BLT.S LR3 ' ~ cr.full_chunk_limit ~ ' full_chunk') }}
-{% endif %}
-{% if k % 128 %}
-    {{ chunk('tail_lane', k % 128, cr.tail_lane_limit) }}
-{% endif %}
-    INC LR11 1 ; BLT.S LR11 {{ cr.blocks }} full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ;;
-    ADD LR8 LR8 {{ cr.chunks }} ; INC LR9 1 ; BLT.S LR9 {{ cr.rows }} row ;;
+{% endfor %}
+    BEQ LR9 {{ cr.last_x }} tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR9 1 ; B next ;;
+tail:
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.spatial_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR9 CR0 ;;
+next:
+    INC LR2 1 ; BLT.S LR2 {{ cr.last_row }} row ;;
+    ADD LR15 LR15 {{ cr.coeff_step }} ; INC LR8 1 ; BLT.S LR8 {{ cr.channel_last }} channel ;;
     HALT ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; B block ;;
