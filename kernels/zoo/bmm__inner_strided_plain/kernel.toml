@@ -23,16 +23,20 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d3", "(ceil(in1_d2/128)+1-ceil(in1_d2/128)%2)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
 [derived]
-query_step = "k%128 + 65536*(k//128)"
+query_step = "ceil(in0_d2/128)"
 tiles = "ceil(n/128)"
-widths = "ds(128)+65536*ds((n-1)%128+1)"
+widths = "ds(min(k,128))+65536*ds((n-1)%128+1)"
 rhs_step = "ceil(in1_d2/128)+1-ceil(in1_d2/128)%2"
+tile_end = "min(n,128)"
+steps = "(min(n,128)-2)%65536+65536*ceil(in0_d2/128)"
+tile_step = "128"
+full = "128"
 head_rows = "(ceil(in1_d2/128)+1-ceil(in1_d2/128)%2)*in1_d3"
 
 [abi]
@@ -43,12 +47,12 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 widths = "CR8"
-tiles = "CR9"
 b = "CR10"
 k = "CR11"
 m = "CR12"
-query_step = "CR13"
-head_rows = "CR14"
-rhs_step = "CR15"
+steps = "CR9"
+tile_step = "CR14"
+full = "CR15"
+n = "CR13"
 
 [cases.default]
