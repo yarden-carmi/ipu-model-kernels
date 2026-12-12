@@ -93,7 +93,12 @@ def fold(module, **params):
     padded[:co] = weight
     reuse = False
     order = (0, 3, 2, 4, 1) if reuse else (0, 3, 4, 2, 1)
-    raw[:, 1:] = padded.reshape(blocks, 128, ci, kh, kw).permute(order).reshape(blocks, -1, 128)
+    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(order)
+    chunks = (cin + 127) // 128
+    plane = params['h'] * params['w']
+    if params['padding'] and chunks == 3 and cin % 4 == plane % 4 == 0 and plane // 4 * chunks <= 255:
+        taps = taps.reshape(blocks, kh, kw, 4, ci // 4, 128).transpose(3, 4)
+    raw[:, 1:] = taps.reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (raw / step).round().clamp(-63, 63) * step
