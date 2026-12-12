@@ -24,10 +24,12 @@ MULT.EE LR0 {{scalar}} 0 LR0 {{f}} {{q}} ; ACC.{{op}}
 MULT.RC.VE {{slot}} {{scalar}} 0 LR0 {{f}} {{q}} ; ACC.{{op}}
 {%- endmacro %}
 {% macro dot(tag,count) %}
-    SET LR7 CR0 ; SET LR8 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+    SET LR7 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
     INC LR1 1 ;;
 {% if count > 8 %}
-    INC LR8 {{count-1}} ;;
+{% if count != 128 %}
+    SET LR8 CR0 ;; INC LR8 {{count-1}} ;;
+{% endif %}
 dot_{{tag}}:
     {{tap(' ; INC LR7 1 ; BLT.S LR7 LR8 dot_' ~ tag)}}
 {% else %}
@@ -94,8 +96,8 @@ row:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;; SET LR9 CR0 ;;
     INC LR3 16 ; INC LR9 {{tiles}} ;;
 tile:
-    SET LR1 LR13 ; LD.MULT R0 LR2 {{cr.w}} ;;
-    {{vec('ADD.FIRST',iq)}} ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ;;
+    SET LR1 LR13 ; LD.MULT R0 LR2 {{cr.w}} ; SET LR8 CR0 ;;
+    {{vec('ADD.FIRST',iq)}} ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ; INC LR8 127 ;;
 {% for i in range(2) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{f}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ;;
 {% endfor %}
