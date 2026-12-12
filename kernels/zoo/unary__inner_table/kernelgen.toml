@@ -3,8 +3,8 @@ chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 0
-rows = []
+lanes = 1
+rows = [0]
 
 [view.in0]
 kind = "whole"
@@ -14,5 +14,7 @@ lanes = 1
 rows = [0]
 
 [lut.out0]
-range_mode = 2
-range_exp = 2
+range_mode = 0
+# The sqrt path supplies x * rsqrt(16*x) * 4. Keep its nonzero
+# results on the generic store's out-of-range identity path.
+range_exp = -65

@@ -40,9 +40,11 @@
 {%- endif %}
 {%- endmacro %}
 
-{% set single_row = numel <= 128 %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR5 CR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ; SET LR13 CR0 ;;
+{% set single_row = in0_d0 == 1 and in0_d1 <= 128 %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+{% if not single_row %}
+    SET LR5 CR0 ;;
+{% endif %}
 {% if act_out0 == 'log' %}
     SET LR3 CR0 ;;
     INC LR3 128{% if single_row %} ; LD.MULT R0 LR0 {{ cr.log_floor }}{% endif %} ;;
