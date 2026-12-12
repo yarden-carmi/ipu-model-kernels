@@ -36,7 +36,7 @@
 {%- endif %}
 {%- endmacro %}
 
-{% set single_row = numel == in0_d0 and in0_d0 <= 128 %}
+{% set single_row = in0_d0 == 1 and in0_d1 <= 128 %}
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
 {% if act_out0 == 'log' %}
     LD.MULT R0 LR0 {{ cr.log_floor }} ; INC LR3 128 ;;
