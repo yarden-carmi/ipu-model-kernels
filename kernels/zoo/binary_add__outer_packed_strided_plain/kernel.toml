@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
+formats = ["e2", "e3"]
 
 [params.broadcast]
 type = "str"
@@ -29,70 +29,61 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 32
-[params.in0_d3]
-type = "int"
-min = 2
-max = 16384
-multiple_of = 2
-default = 32
-[params.in1_d0]
-type = "int"
-min = 2
-max = 1024
-multiple_of = 2
-default = 4
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 256
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 144
+default = 512
 [params.out0_d0]
 type = "int"
-min = 2
+min = 1
 max = 1024
-multiple_of = 2
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 256
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 144
+default = 512
+
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
 
 [derived]
-full_chunks = "(out0_d2 - 1) // 128"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-group_rows = "ceil(2 * in0_d1 / 128)"
-block_rows = "out0_d1 * (full_chunks + 1)"
-group_step = "out0_d0 // 2 * group_rows"
-pair_last = "group_step - group_rows"
-odd_base = "in0_d1 // 128"
-ramp_lo = "50462976"
-ramp_hi = "117835012"
+source_stride = "(in0_d1 * in0_d0 + 127) // 128"
+source_depth = "in0_d2 - 1"
+source_width = "in0_d1 - 1"
+last_row = "out0_d2 * ((out0_d1 * out0_d0 + 127) // 128) - 1"
+full_rows = "out0_d0 * out0_d1 // 128"
+one = "ds(1)"
+tail = "ds((out0_d0 * out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3 // 2", "group_rows", 128]
+shape = ["in0_d2", "((in0_d1 * in0_d0 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
+shape = ["in1_d2", "((in1_d1 * in1_d0 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "full_chunks + 1", 128]
+shape = ["out0_d2", "((out0_d1 * out0_d0 + 127) // 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -101,14 +92,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-full_chunks = "CR8"
-group_rows = "CR9"
-block_rows = "CR10"
-group_step = "CR11"
-pair_last = "CR12"
-tail = "CR13"
-odd_base = "CR14"
-ramp_lo = "LR14"
-ramp_hi = "LR15"
+source_stride = "CR8"
+source_depth = "CR9"
+source_width = "CR10"
+last_row = "CR11"
+full_rows = "CR12"
+one = "CR13"
+tail = "CR14"
 
 [cases.default]
