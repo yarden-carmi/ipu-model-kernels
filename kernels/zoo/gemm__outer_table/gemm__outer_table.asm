@@ -93,10 +93,27 @@ sum_{{label}}:
 {{label}}:
     MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 {% if count > 1 %}; BLT.S LR8 LR7 {{label}}{% endif %} ;;
 {% endmacro %}
+{% set reuse_pixel = act_out0 == 'hardswish' and k < 128 %}
+{% macro resident_taps(label, ds) %}
+    # The bias word resets the lane cursor. Peel lane zero so the loop
+    # can advance the cursor in the same word as each remaining MAC.
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
+{% if k > 1 %}
+{{label}}:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 {% if k > 2 %}; BLT.S LR8 LR14 {{label}}{% endif %} ;;
+{% endif %}
+{% endmacro %}
 {% macro group(label, ds) %}
 {{label}}:
     # One accumulator lane per output channel, starting from the folded bias.
+{% if reuse_pixel %}
+    LD.MULT R0 LR2 {{cr.in0}} ;;
+{% endif %}
 {% for digit in range(3 if act_out0 == 'hardswish' else 1) %}
+{% if reuse_pixel %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; SET LR8 CR0 ;;
+    {{resident_taps('resident_'~label~digit, ds)}}
+{% else %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; SET LR6 CR0 ; SET LR1 LR2 ;;
 {% if k//128 %}
 chunk_{{label}}_{{digit}}:
@@ -106,6 +123,7 @@ chunk_{{label}}_{{digit}}:
 {% endif %}
 {% if k%128 %}
     {{taps(k%128, 'rem_'~label~digit, ds)}}
+{% endif %}
 {% endif %}
 {% endfor %}
 {% if act_out0 == 'hardsigmoid' %}
@@ -129,6 +147,9 @@ chunk_{{label}}_{{digit}}:
     LD.LUT {{i}} {{cr.lut}} LR9 {% if not loop.first %}; INC LR9 1{% endif %} ;;
 {% endfor %}
     SET LR10 CR0 ;;
+{% if reuse_pixel and k > 2 %}
+    SET LR14 CR0 ;; INC LR14 {{k-2}} ;;
+{% endif %}
 pixel:
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR1 LR2 ;;
     DEC LR4 1 ;;

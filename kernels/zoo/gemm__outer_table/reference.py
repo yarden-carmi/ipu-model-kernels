@@ -99,5 +99,5 @@ def fold(module, **params):
     elif params['act_out0'] == 'hardswish':
         controls = controls.clone()
         controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                        1/32, 2**20, 43/256, 1, 1/2])[:, None]
+                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
     return {"w": packed_weights, "neg": controls}
