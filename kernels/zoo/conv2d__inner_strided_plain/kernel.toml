@@ -1,55 +1,7 @@
 [kernel]
-op = "conv2d"
-formats = ["e1", "e2"]
+op = "conv2d_binary_add"
+formats = ["e2"]
 
-[params.bias]
-type = "bool"
-default = true
-[params.cin]
-type = "int"
-min = 1
-max = 2048
-default = 64
-[params.cout]
-type = "int"
-min = 1
-max = 2048
-default = 64
-[params.groups]
-type = "int"
-min = 1
-max = 2048
-default = 1
-[params.h]
-type = "int"
-min = 1
-max = 1024
-default = 16
-[params.w]
-type = "int"
-min = 1
-max = 1024
-default = 16
-[params.kh]
-type = "int"
-min = 1
-max = 32
-default = 3
-[params.kw]
-type = "int"
-min = 1
-max = 32
-default = 3
-[params.padding]
-type = "int"
-min = 0
-max = 16
-default = 1
-[params.stride]
-type = "int"
-min = 1
-max = 32
-default = 1
 [params.in0_d0]
 type = "int"
 min = 1
@@ -58,13 +10,19 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1048576
-default = 256
+max = 1
+default = 1
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2048
-default = 16
+min = 128
+max = 128
+default = 128
+[params.in0_d3]
+type = "int"
+min = 128
+max = 8192
+multiple_of = 128
+default = 1024
 [params.out0_d0]
 type = "int"
 min = 1
@@ -72,62 +30,121 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 2048
-default = 64
+min = 3
+max = 1048578
+default = 1214
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1056
-default = 16
-[params.out0_d3]
+max = 4096
+default = 768
+[params.s0_bias]
+type = "bool"
+default = true
+[params.s0_cin]
 type = "int"
 min = 1
-max = 1056
+max = 1
+default = 1
+[params.s0_cout]
+type = "int"
+min = 1
+max = 4096
+default = 768
+[params.s0_groups]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_h]
+type = "int"
+min = 128
+max = 128
+default = 128
+[params.s0_w]
+type = "int"
+min = 128
+max = 8192
+multiple_of = 128
+default = 1024
+[params.s0_kh]
+type = "int"
+min = 1
+max = 32
 default = 16
+[params.s0_kw]
+type = "int"
+min = 1
+max = 128
+default = 16
+[params.s0_padding]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s0_stride]
+type = "int"
+min = 1
+max = 128
+default = 10
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 3
+max = 4294975488
+default = 932352
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 
 [derived]
-ob = "ceil(cout / 128)"
-dense = "min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
-tap = "2 + 2 * (cin - 1) * dense"
-channels = "halves(cin, tap)"
-limits = "halves(stride * out0_d3, stride * out0_d2)"
-bounds = "halves(w, h)"
-taps = "halves(kw, kh)"
-pixel_rows = "1 + (ceil(cin / 128) - 1) * (1 - min(1, padding) * dense)"
-row_steps = "halves(w * pixel_rows, stride * pixel_rows)"
-planar = "min(1, padding) * dense"
-wrap = "(1 - planar) * stride * (w - out0_d3) * pixel_rows + planar * ((h * w) // cin) * ceil(cin / 128)"
-weights_end = "ob * (2 + kh * kw * tap)"
-tail = "ds(1 + (cout - 1) % 128)"
-full = "halves(ds(128), 128)"
+tiles = "ceil(out0_d2 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+xstop = "s0_w - s0_kw + 1"
+ystop = "s0_h - s0_kh + 1"
+prefix_rows = "2 * tiles"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * in0_d2 * (in0_d3 / 128)", 128]
+range = [-1, 1]
 [inputs.weights]
-shape = ["1 + weights_end", 128]
+shape = ["2 * tiles * s0_kw * s0_kh + 1", 128]
+range = [-1, 1]
+[inputs.addends]
+shape = ["2 * out0_d0 * out0_d1 * tiles", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
+shape = ["out0_d0 * out0_d1 * tiles", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-bounds = "CR7"
-taps = "CR10"
-row_steps = "CR9"
-limits = "CR11"
-wrap = "CR12"
-channels = "CR13"
-weights_end = "CR8"
-tail = "CR14"
-full = "CR15"
-
-[golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+addends = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_addends = "CR7"
+qf_out0 = "CR8"
+full = "CR9"
+tail = "CR10"
+tiles = "CR11"
+xstop = "CR12"
+ystop = "CR13"
+prefix_rows = "CR14"
+s0_kw = "CR15"
 
 [cases.default]
