@@ -4,7 +4,6 @@
 {% set u = cr.work_qf ~ '.H' %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 
-{# The reduction advances by the physical column-tile stride, not by one row. #}
 {% macro tile(tag, ds) %}
     {# Each lane retains its column throughout the strided reduction. #}
     {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
