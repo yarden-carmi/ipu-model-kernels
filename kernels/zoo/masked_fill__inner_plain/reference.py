@@ -136,5 +136,4 @@ def fold(module, **params):
     right = pad(module.bin_score.reshape(-1, 1), (lane, 127 - lane))
     bottom = module.op2_const0.flatten()
     bottom = pad(bottom, (0, -bottom.numel() % 128)).reshape(-1, 128)
-    negative_one = -torch.ones_like(right[:1])
-    return {"border": torch.cat((negative_one, right, bottom))}
+    return {"border": torch.cat((-torch.ones_like(right[:1]), right, bottom))}
