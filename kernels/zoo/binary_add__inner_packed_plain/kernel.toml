@@ -68,24 +68,23 @@ max = 16384
 default = 512
 
 [derived]
-fast_limit = "out0_d0 * ((out0_d1 + 255) // 256) * 2 * out0_d2 - 2"
-one = "ds(128)"
+penultimate = "out0_d0 * ((out0_d1 + 255) // 256) * out0_d2 * 2 - 2"
+tail = "ds(128)"
+partial = "ds(((out0_d1 % 256) * out0_d2 - 1) % 128 + 1)"
 zero = "ds(0)"
-tail = "ds((out0_d1 % 256 * out0_d2) % 128)"
-full_limit = "2 * out0_d2 - 2"
-valid_limit = "(out0_d1 % 256 * out0_d2) // 128 - 2"
-pad_limit = "2 * out0_d2 - (out0_d1 % 256 * out0_d2 + 127) // 128 - 1"
-groups_limit = "out0_d1 // 256 - 1"
-batch_limit = "out0_d0 - 1"
+valid_rows = "((out0_d1 % 256) * out0_d2 + 127) // 128"
+group_size = "out0_d2 * 2"
+full_groups = "out0_d1 // 256"
+batches = "out0_d0"
 
 [inputs.in0]
-shape = ["in0_d0", "(in0_d1 + 255) // 256", "256 * in0_d2"]
+shape = ["in0_d0", "(in0_d1 + 255) // 256", "in0_d2 * 256"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "(in1_d1 + 255) // 256", "256 * in1_d2"]
+shape = ["in1_d0", "(in1_d1 + 255) // 256", "in1_d2 * 256"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "(out0_d1 + 255) // 256", "256 * out0_d2"]
+shape = ["out0_d0", "(out0_d1 + 255) // 256", "out0_d2 * 256"]
 
 [abi]
 in0 = "CR2"
@@ -94,14 +93,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-fast_limit = "CR11"
-one = "CR14"
-zero = "CR15"
-tail = "CR13"
-full_limit = "CR8"
-valid_limit = "CR9"
-pad_limit = "CR10"
-groups_limit = "CR12"
-batch_limit = "LR15"
+penultimate = "CR8"
+tail = "CR15"
+partial = "CR9"
+zero = "CR10"
+valid_rows = "CR11"
+group_size = "CR12"
+full_groups = "CR13"
+batches = "CR14"
 
 [cases.default]
