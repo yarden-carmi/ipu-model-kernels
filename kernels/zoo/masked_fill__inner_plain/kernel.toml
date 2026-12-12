@@ -1,6 +1,6 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_row__guarded_lse_last"
-formats = ["e1"]
+op = "fill_bitclear_lane__binary_add_col__axis1_guarded_lse_dec"
+formats = ["e1", "e2"]
 
 [params.in0_d0]
 type = "int"
@@ -10,7 +10,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4095
+max = 65535
 default = 512
 [params.in0_d2]
 type = "int"
@@ -25,7 +25,7 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 4095
+max = 65535
 default = 512
 [params.in1_d2]
 type = "int"
@@ -40,7 +40,7 @@ default = 1
 [params.in2_d1]
 type = "int"
 min = 2
-max = 4096
+max = 65536
 default = 513
 [params.out0_d0]
 type = "int"
@@ -70,27 +70,26 @@ choices = ["add"]
 default = "add"
 [params.s1_broadcast]
 type = "str"
-choices = ["row", "col"]
-default = "row"
-[params.s2_width]
+choices = ["col"]
+default = "col"
+[params.s2_columns]
 type = "int"
 min = 2
 max = 65536
 default = 513
-[params.s2_rows]
+[params.s2_reduction]
 type = "int"
 min = 2
-max = 4096
+max = 65536
 default = 513
 [derived]
 stride = "ceil(in0_d2 / 128)"
-ki = "ceil(s2_width / 128)"
-ko = "ceil(s2_rows / 128)"
-r = "s2_rows - 1"
-shape_ds = "halves(ds(128), ds(s2_width - (ki - 1)*128))"
-temp = "2*ki"
-log2e = "ds(1)*65536 + 127*256 + 57"
-mask_gain = "constant(0, 167, 1, 1)"
+ko = "ceil(s2_columns / 128)"
+ki = "ceil(in2_d1 / 128)"
+r = "s2_reduction - 1"
+shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
+exp_row = "max(65, 2*r + 2)"
+log2e = "constant(57, 127, 1, 0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "stride", 128]
@@ -99,13 +98,13 @@ shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
 [inputs.in2]
 shape = ["in2_d0", "ki", 128]
 [inputs.coeff]
-shape = ["ki + r + 80", 128]
+shape = ["ko + r + 194", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ko", 128]
 [scratch.work]
-shape = ["temp + 286", 128]
+shape = ["exp_row + 2", 128]
 
 [abi]
 in0 = "CR2"
@@ -117,13 +116,14 @@ work = "CR7"
 qf_in0 = "CR8"
 qf_in1 = "CR9"
 qf_out0 = "CR10"
-mask_gain = "CR11"
+qf_coeff = "CR11"
 shape_ds = "CR12"
 in2 = "CR13"
 log2e = "CR14"
 qf_in2 = "CR15"
+stride = "LR10"
 r = "LR11"
-ki = "LR12"
-temp = "LR5"
+ko = "LR12"
+exp_row = "LR5"
 
 [cases.default]

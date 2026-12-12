@@ -1,8 +1,9 @@
-chain = ["fill_bitclear_lane", "binary", "guarded_lse_last"]
+chain = ["fill_bitclear_lane", "binary", "axis1_guarded_lse_dec"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
 [layout.in0]
+# Keep independent reduction accumulators in the output's column lanes.
 lanes = 2
 rows = [0, 1]
 [layout.in1]
