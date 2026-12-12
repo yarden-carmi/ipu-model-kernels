@@ -23,7 +23,8 @@
 {% macro cy(p,slot='LR0',b=cr.tmp) %}LD.MULT.CYCLIC {{p}} {{b}} {{slot}}{% endmacro %}
 {% macro store(p,act='identity',ds=full,q=nq,b=cr.tmp) %}ACTIVATE.QUANTIZE {{act}} {{ds}} {{q}} {{b}} {{p}}{% endmacro %}
 {% macro taps(label) %}
-    SET LR8 CR0 ;; DEC LR8 1 ;;
+    {{ld('LR5',cr.in0)}} ; SET LR8 CR0 ;;
+    DEC LR8 1 ; INC LR5 1 ;;
 {{label}}:
 {% for digit in range(2) %}
     MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{iq}} ; ACC.ADD ; {{cy('LR4','LR0',cr.w)}} ; INC LR4 1{% if loop.first %} ; INC LR8 1{% endif %}{% if loop.last %} ; BLT.S LR8 LR7 {{label}}{% endif %} ;;
@@ -42,12 +43,10 @@ gemm_group:
 {% if s0_k // 128 %}
     SET LR7 CR0 ;; INC LR7 127 ;;
 {% for chunk in range(s0_k // 128) %}
-    {{ld('LR5',cr.in0)}} ;; INC LR5 1 ;;
     {{taps('k_tap_' ~ chunk)}}
 {% endfor %}
 {% endif %}
 {% if s0_k % 128 %}
-    {{ld('LR5',cr.in0)}} ;; INC LR5 1 ;;
     SET LR7 CR0 ;; INC LR7 {{ s0_k % 128 - 1 }} ;;
     {{taps('k_tail')}}
 {% endif %}
