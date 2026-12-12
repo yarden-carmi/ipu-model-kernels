@@ -463,8 +463,12 @@ variance_loop:
   {% if not narrow %}SET LR9 LR7 ; SET LR5 CR0 ;;{% endif %}
   {% if k > 1 %}
   {{variance(true)}} ; INC LR5 1 ;;
-  {% if k > 2 %}
-  variance_chunks:
+  {% if k > 2 and k <= 8 %}
+  {% for i in range(k-1) %}
+   {{variance()}} ; INC LR5 1 ;;
+  {% endfor %}
+  {% elif k > 8 %}
+   variance_chunks:
    {{variance()}} ; INC LR5 1 ;;
    BLT.S LR5 LR13 variance_chunks ;;
   {% else %}
@@ -512,8 +516,18 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-    {% if k > 8 %}BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
-{% macro packed(tag,n,ds) %}
+     {% if k > 8 %}BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
+ SET LR8 CR0 ; SET LR11 CR0 ;;
+ {{number('LR11',stage)}}
+ output_rows:
+ ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+ {{scalar('ADD.FIRST',fmt=rq)}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+ {{scalar('ADD',fmt=rq)}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; INC LR11 1 ;;
+ INC LR8 1 ;;
+ BLT.S LR8 {{cr.M}} output_rows ;;
+ HALT ;;
+ {% if false %}
+ {% macro packed(tag,n,ds) %}
  SET LR5 CR0 ; SET LR7 CR0 ; SET LR15 LR11 ;;
  {{number('LR10',n)}}
  {% if out0_d0 == 1 %}
@@ -857,4 +871,5 @@ affine_tail:
      HALT ;;
     {% endif %}
     {% endif %}
+ {% endif %}
  {% endif %}
