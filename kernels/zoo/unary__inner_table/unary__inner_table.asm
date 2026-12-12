@@ -45,9 +45,8 @@
 {% if not single_row %}
     SET LR5 CR0 ;;
 {% endif %}
-{% if act_out0 == 'log' %}
-    SET LR3 CR0 ;;
-    INC LR3 128{% if single_row %} ; LD.MULT R0 LR0 {{ cr.log_floor }}{% endif %} ;;
+{% if act_out0 == 'log' and single_row %}
+    LD.MULT R0 LR0 {{ cr.log_floor }} ;;
 {% endif %}
 {% if act_out0 == 'sqrt' %}
 {% if single_row %}
