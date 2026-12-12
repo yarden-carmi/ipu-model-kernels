@@ -72,5 +72,5 @@ def fold(module, **params):
     lo = weight - hi
     return {'weight': torch.cat((hi, lo)),
             'scale': torch.full((1, 128), (256.0 / channels) / 1024),
-            'epsilon': torch.full((1, 128), 0.25 * params['eps']),
+            'epsilon': torch.full((1, 128), 256 * params['eps']),
             'half': torch.full((1, 128), 0.5)}
