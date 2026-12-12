@@ -1,6 +1,6 @@
 [kernel]
 op = "row_norm"
-formats = ["e2", "e3"]
+formats = ["e1", "e2", "e3"]
 
 [params.kind]
 type = "str"
@@ -52,30 +52,28 @@ min = 1
 max = 4096
 default = 192
 [derived]
-K = "(channels + 127) // 128"
-M = "rows * K"
-tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-step = "K"
+chunks = "ceil(channels / 128)"
+group = "ceil(in0_d1 / 128)"
+span = "in0_d0 * in0_d2 * in0_d3 * group"
+full = "halves(ds(128), ds(1))"
+spatial_ds = "halves(ds(1 + (channels - 1) % 128), ds(1 + (out0_d1 - 1) % 128))"
 half = "1277440"
-# NX8 scalar 2^-log2(channels), used only for single-chunk powers of two.
-mean_scale = "1245184 + 256 * (127 - min(1, channels - 1) - min(1, max(0, channels - 3)) - min(1, max(0, channels - 7)) - min(1, max(0, channels - 15)) - min(1, max(0, channels - 31)) - min(1, max(0, channels - 63)) - min(1, max(0, channels - 127)))"
+end = "rows * chunks"
 
 [inputs.in0]
-shape = ["rows * K", 128]
+shape = ["span", 128]
 [inputs.gamma]
-shape = ["3 * K", 128]
+shape = ["3 * chunks", 128]
 [inputs.beta]
-shape = ["3 * K", 128]
+shape = ["3 * chunks", 128]
 [inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [3, 128]
+shape = [4, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["32 + 2 * K", 128]
+shape = ["32 + 4 * chunks + 2 * rows * chunks", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -86,13 +84,12 @@ qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-M = "CR11"
-epsilon = "CR12"
-mean_scale = "CR13"
-tail = "CR14"
+end = "CR11"
+spatial_ds = "CR12"
+chunks = "CR13"
+full = "CR14"
 qf_gamma = "CR15"
 half = "CR10"
-step = "LR13"
 lut_rsqrt = "LR6"
 
 [golden]

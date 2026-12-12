@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,9 +39,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 784, 128], [100352, 1, 784], 0), [128], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 49, 64], [3136, 1, 49], 0), [64], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 784, 128])}
+    return {"out0": _out(op0, [1, 49, 64])}
 # ---- end of the frozen reference ----
 
 
@@ -65,10 +55,9 @@ def fold(module, **params):
         return torch.cat((hi, values - hi))
     def affine(values):
         values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        chunks = (channels + 127) // 128
         parts = split(values)
-        k = (channels + 127) // 128
-        return torch.cat((parts[:k], split(parts[k:])))
+        return torch.cat((parts[:chunks], split(parts[chunks:])))
     crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": torch.cat((crow[:1], split(crow[1:]))),
-            "epsilon": torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128).contiguous()}
+            "crow": torch.cat((crow[:1], split(crow[1:]), torch.full((1, 128), params["eps"])))}
