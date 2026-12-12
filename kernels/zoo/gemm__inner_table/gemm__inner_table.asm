@@ -35,9 +35,6 @@
 {%- endmacro %}
 {% macro gemm_chunk(label,count) %}
     LD.MULT R0 LR9 {{cr.in0}} ; SET LR8 CR0 ;;
-    {% if count > 1 %}
-        {{number('LR7',count-2)}}
-    {% endif %}
 {{label}}:
     {% for i in range(2) %}
         {{tap('LR5' if loop.last and count > 1 else 'LR8')}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0
@@ -197,13 +194,18 @@ tile:
     LD.MULT R0 LR12 {{cr.coeff}} ; SET LR9 LR13 ;;
     {{vec('ADD.FIRST',iq)}} ; LD.MULT R0 LR12 {{cr.coeff}} ; INC LR12 1 ;;
     {{vec('ADD',iq)}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0 ;;
-    {% if chunks > 1 %}
-        {{number('LR10',chunks-1)}}
+    {% set full_chunks = s0_k//128 %}
+    {% if full_chunks > 0 %}
+        {{number('LR7',126)}}
+        {{number('LR10',full_chunks)}}
 gemm_chunks:
         {{gemm_chunk('full_tap',128)}}
         DEC LR10 1 ; BNE LR10 CR1 gemm_chunks ;;
     {% endif %}
-    {{gemm_chunk('tail_tap',tail_k)}}
+    {% if s0_k % 128 %}
+        {% if tail_k > 1 %}{{number('LR7',tail_k-2)}}{% endif %}
+        {{gemm_chunk('tail_tap',tail_k)}}
+    {% endif %}
     INC LR12 1 ;;
     {% if tiles > 1 %}
         BEQ LR11 LR6 gemm_tail ;;
