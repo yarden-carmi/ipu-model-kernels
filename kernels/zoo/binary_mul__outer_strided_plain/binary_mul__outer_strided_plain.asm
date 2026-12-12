@@ -1,10 +1,7 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.ds_full ~ '.L' %}
-{% macro product(slot='LR0') -%}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ full }} {{ qi }}
-{%- endmacro %}
-{% macro store(ds) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3
+{% macro store(ds, act=act_out0 | default('identity')) -%}
+    ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1
 {%- endmacro %}
 {% macro lut(table) %}
     DEC LR0 1 ;;
@@ -13,82 +10,96 @@
     {% endfor %}
     SET LR0 CR0 ;;
 {% endmacro %}
+{% macro count(reg, value) %}
+    SET {{ reg }} CR0 ;;
+    {% if value <= 255 %}
+    INC {{ reg }} {{ value }} ;;
+    {% else %}
+    INC {{ reg }} {{ value // 512 }} ;;
+    {% for i in range(9) %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+    {% endfor %}
+    INC {{ reg }} {{ value % 512 // 2 }} ;;
+    INC {{ reg }} {{ value % 512 - value % 512 // 2 }} ;;
+    {% endif %}
+{% endmacro %}
+{% macro gather() -%}
+    MULT.RC.VE LR0 LR5 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR9 {{ cr.ds_full }}.H
+    ; INC LR9 1
+{%- endmacro %}
 
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR1 CR0 ;;
-    {# Seed's 1/sqrt(head width) coefficient, broadcast in R0. #}
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    {# Seed's broadcast coefficient, derived from the head width. #}
     {{ lut(cr.lut_exp2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR4 CR1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR8 CR1 ;;
     {% if out0_d3 > 1 %}
 scale_loop:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD
-    ; INC LR4 1 ; BLT.S LR4 LR7 scale_loop ;;
+    ; INC LR8 1 ; BLT.S LR8 LR7 scale_loop ;;
     {% endif %}
     {{ lut(cr.lut_rsqrt) }}
     ACTIVATE.QUANTIZE rsqrt {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ; DEC LR3 1 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ; DEC LR3 1 ; SET LR14 CR0 ;;
+    INC LR14 128 ;;
+    {{ count('LR7', out0_d0) }}
 
-{# One feature row supplies the selected token lane. Scatter the real
-   product straight into its output column; load the next feature ahead. #}
-{% set cached = out0_d3 <= 128 %}
-{% set first_slot = 'LR7' if cached else 'LR0' %}
-{% macro gather(tag, n, ds) %}
-    SET LR4 {{ 'LR2' if cached else 'LR10' }} ; SET LR13 CR0 ; SET LR15 CR0 ;;
-    {% if not cached %}LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;{% endif %} ADDB LRD12 LR9 ; INC LR3 1 ;;
-    {% if n > 1 %}
-    {{ product(first_slot) }} ; ACC.RESHAPE LRD12 LRD14 7 ; ADD LR4 LR4 {{ cr.feature_stride }} ; SET LR11 CR0
-    ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
-    {% if n > 2 %}
-    INC LR11 {{ n - 2 }} ;;
-{{ tag }}_column:
-    {{ product() }} ; ACC.RESHAPE LRD12 LRD14 7 ; ADDBI LRD14 1 ; ADD LR4 LR4 {{ cr.feature_stride }}
-    ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; DEC LR11 1 ; BLT.S CR1 LR11 {{ tag }}_column ;;
-    {% endif %}
-    {% endif %}
-    {{ product('LR0' if n > 1 else first_slot) }} ; ACC.RESHAPE LRD12 LRD14 7 {% if n > 1 %}; ADDBI LRD14 1{% endif %}
-    ; {{ store(ds) }} ;;
-{% endmacro %}
-
-{% if cached %}
-    SET LR7 CR0 ;;
-    INC LR7 128 ;;
-{% endif %}
-head:
-    SET LR2 LR1 ; SET LR5 LR6 ;;
 batch:
-    SET LR8 CR0 ; SET LR9 CR0 ;;
-{% if cached %}
-token_chunk:
-    {# Keep the first feature row resident while traversing its token lanes. #}
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR7 ;;
-{% endif %}
+    SET LR1 LR4 ;;
+    {{ count('LR6', out0_d1) }}
+head:
+    SET LR12 LR1 ; SET LR5 CR0 ; SET LR13 {{ cr.out0_d2 }} ;;
+group:
+    {{ count('LR11', group_rows) }}
+    ADD LR11 LR11 LR3 ; SET LR10 CR0 ; SET LR9 CR0 ;;
+    INC LR10 9 ; DEC LR9 1 ;;
 token:
-    {# LR2 holds the first feature at the token chunk; LR9 is its lane. #}
-    {% if not cached %}SET LR10 LR2 ;;{% endif %}
-{% set chunks = (out0_d3 - 1) // 128 %}
-{% if chunks %}
-    SET LR7 CR0 ;;
-    {% for i in range((chunks + 127) // 128) %}
-    INC LR7 {{ min(128, chunks - i * 128) }} ;;
-    {% endfor %}
-wide:
-    {{ gather('wide', 128, cr.ds_full) }}
-    ADD LR10 LR4 {{ cr.feature_stride }} ; DEC LR7 1 ; BLT.S CR1 LR7 wide ;;
-{% endif %}
-    {{ gather('tail', (out0_d3 - 1) % 128 + 1, cr.ds_tail) }}
-    INC LR8 1 ; INC.MODP2 LR9 CR1 7 ;;
-    BNE LR9 CR0 next_token ;;
-    INC LR2 1 {% if cached %}; BLT.S LR8 {{ cr.tokens }} token_chunk {% endif %} ;;
-    {% if cached %}B batch_end ;;{% endif %}
-next_token:
-    BLT.S LR8 {{ cr.tokens }} token ;;
-{% if cached %}
-batch_end:
-{% endif %}
-    {# Undo the token-chunk advance while stepping to the next batch. #}
-    ADD LR2 LR2 {{ cr.batch_step }} ; DEC LR5 1 ; BLT.S CR1 LR5 batch ;;
-    ADD LR1 LR1 {{ cr.head_step }} ;;
-    BLT.S LR1 {{ cr.head_end }} head ;;
+    SET LR2 LR12 ; SET LR8 {{ cr.out0_d3 }} ;;
+segment:
+    {# Limit the prefetched run to the current output row and token. #}
+    SUB LR15 LR14 LR9 ;;
+    DEC LR15 1 ;;
+    BLE.S LR15 LR8 segment_count ;;
+    SET LR15 LR8 ;;
+segment_count:
+    SUB LR8 LR8 LR15 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    BEQ LR15 CR1 feature_last ; DEC LR15 1 ;;
+feature:
+    {{ gather() }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.chunks_padding }}.L
+    ; DEC LR15 1 ; BGT.S LR15 CR1 feature ;;
+feature_last:
+    {{ gather() }} ; ADD LR2 LR2 {{ cr.chunks_padding }}.L ;;
+    INC LR9 1 ;;
+    BEQ LR9 LR14 row_full ; DEC LR9 1 ;;
+    B token_done ;;
+row_full:
+    {{ store(full) }} ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    BNE LR8 CR0 segment ;;
+token_done:
+    INC LR5 1 ; DEC LR13 1 ; DEC LR10 1 ;;
+    BNE LR5 LR14 token_in_chunk ;;
+    SET LR5 CR0 ; INC LR12 1 ;;
+token_in_chunk:
+    BEQ LR13 CR0 final_group ;;
+    BNE LR10 CR0 token ;;
+    BLT.S LR9 CR0 pad_group ;;
+    {{ store(cr.group_ds ~ '.L') }} ; B pad_group ;;
+final_group:
+    BLT.S LR9 CR0 pad_group ;;
+    {{ store(cr.group_ds ~ '.H') }} ;;
+pad_group:
+    BEQ LR3 LR11 group_done ;;
+pad_row:
+    {{ store(cr.chunks_padding ~ '.H', 'identity') }} ;;
+    BLT.S LR3 LR11 pad_row ;;
+group_done:
+    BNE LR13 CR0 group ;;
+    ADD LR1 LR1 {{ cr.head_rows }} ; DEC LR6 1 ;;
+    BNE LR6 CR0 head ;;
+    ADD LR4 LR4 {{ cr.batch_rows }} ; DEC LR7 1 ;;
+    BNE LR7 CR0 batch ;;
     HALT ;;
