@@ -1,6 +1,8 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set aligned = s0_k % in0_d3 == 0 %}
+{% set chunks = s0_k // in0_d3 %}
+{% set unroll_chunks = aligned and chunks <= 32 %}
 {% macro mac(prefetch=true, extra='') %}
     MULT.RC.VE LR0 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if prefetch %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endif %}{{ extra }} ;;
 {% endmacro %}
@@ -14,9 +16,23 @@ position:
 tile:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR5 LR2 ; SET LR7 {{ cr.s0_k }} ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-{% if aligned %}
-chunk:
+{% macro load_chunk() %}
     LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ; SUB LR6 LR0 CR1 ;;
+{% endmacro %}
+{% if unroll_chunks %}
+{% for i in range(chunks) %}
+    {{ load_chunk() }}
+{% if in0_d3 > 1 %}
+lane_{{ i }}:
+    {{ mac(true, ' ; INC LR6 1 ; BLT.S LR6 ' ~ cr.last_lane ~ ' lane_' ~ i) }}
+{% endif %}
+{% if i < chunks - 1 %}
+    {{ mac(true, ' ; INC LR6 1') }}
+{% endif %}
+{% endfor %}
+{% elif aligned %}
+chunk:
+    {{ load_chunk() }}
     {% if in0_d3 > 1 %}
 lane:
     {{ mac(true, ' ; INC LR6 1 ; BLT.S LR6 ' ~ cr.last_lane ~ ' lane') }}
@@ -32,7 +48,9 @@ lane:
     {{ mac(true, ' ; INC LR6 1 ; BLT.S LR6 ' ~ cr.last_lane ~ ' lane') }}
     SUB LR6 LR0 CR1 ; B load_input ;;
 {% endif %}
+{% if not unroll_chunks %}
 final_mac:
+{% endif %}
     {{ mac(false, ' ; INC LR6 1 ; LD.MULT R0 LR1 ' ~ cr.in1) }}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD ;;
 {% if s0_n % 128 %}
