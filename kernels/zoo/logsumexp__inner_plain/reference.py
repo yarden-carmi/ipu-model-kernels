@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
