@@ -67,13 +67,16 @@ initial_done:
  channel:
  LD.MULT R0 LR3 {{cr.in0}} ;;
  MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; ADD LR3 LR3 {{cr.plane_rows}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; {% if h * w % cin %}INC LR7 {{h * w % cin}} ; {% endif %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- BEQ LR14 CR0 next_tap ;;
  {% if h * w % cin %}
+ MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; INC LR7 {{h * w % cin}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ BEQ LR14 CR0 next_tap ;;
  BLT.S LR7 {{cr.channels}}.L channel ;;
  SUB LR7 LR7 {{cr.channels}}.L ; INC LR3 1 ; B channel ;;
  {% else %}
- B channel ;;
+ {# Aligned channel planes keep the lane fixed: one loop test suffices. #}
+ MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ BLT.S CR0 LR14 channel ;;
+ B next_tap ;;
  {% endif %}
  {% else %}
  channel:
