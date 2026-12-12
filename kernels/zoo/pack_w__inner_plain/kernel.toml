@@ -71,8 +71,8 @@ wide = "min(1, max(0, denom - 255))"
 unit_num = "32768 * (1 + wide)"
 unit = "constant((unit_num + denom // 2) // denom - 128, 119 - wide, 1, 0)"
 full_one = "halves(ds(128), ds(1))"
-tail_block = "halves(ds(max(1, 2 * (out0_d2 % 64))), ds(32))"
-channel_end = "in0_d1"
+tail_block = "halves(ds(max(1, 2 * (out0_d2 % 392 % 64))), ds(16))"
+input_end = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
 row_pairs = "halves(64, 128)"
 
 [inputs.in0]
@@ -81,7 +81,7 @@ range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 64)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 392) * 7", 128]
 [scratch.weights]
 shape = ["2 * wout + 1", 128]
 
@@ -99,6 +99,6 @@ step = "CR11"
 denom = "CR12"
 row_pairs = "CR13"
 in0_d2 = "CR14"
-channel_end = "CR15"
+input_end = "CR15"
 
 [cases.default]

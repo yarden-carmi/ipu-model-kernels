@@ -11,7 +11,7 @@
     {{ numerator }} ; MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST {{ slot }} {{ one }} ;;
 {{ tag }}_coarse:
     BLT.S LR5 LR4 {{ tag }}_fine ;;
-    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM {{ slot }} {{ block }} ; DEC LR5 32 ; B {{ tag }}_coarse ;;
+    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM {{ slot }} {{ block }} ; DEC LR5 16 ; B {{ tag }}_coarse ;;
 {{ tag }}_fine:
     BEQ LR5 CR0 {{ tag }}_done ;;
     MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM {{ slot }} {{ one }} ; DEC LR5 1 ; BNE LR5 CR1 {{ tag }}_fine ;;
@@ -24,7 +24,7 @@
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.weights }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.weights }} ; SET LR3 CR1 ; SET LR4 CR0 ;;
-    INC LR4 32 ; SET LR10 CR0 ;;
+    INC LR4 16 ; SET LR10 CR0 ;;
     SET LR12 {{ cr.denom }} ;;
 weight_pair:
     {{ weight('left', 'LR0', 'SUB LR5 LR12 LR10') }}
@@ -43,9 +43,8 @@ next_weight:
     INC LR6 1 ;;
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR0 {{ one }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.weights }} LR6 ;;
 
-{# Scatter one lane of each real product, so no input transpose or
-   intermediate quantization of input values is needed. A row is 64 pairs
-   from one channel, and may span adjacent scanlines of that channel. #}
+{# Scatter directly from the input rows. Each group contains six full
+   rows of pairs and one 16-lane tail, without crossing channels. #}
 {% macro product(cyclic, extra='') %}
     MULT.RC.VE {{ cyclic }} LR0 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD4 LRD6 7 {{ extra }} ;;
 {% endmacro %}
@@ -54,9 +53,9 @@ next_weight:
     INC LR2 1 ;;
 {% endmacro %}
     SET LR2 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
-    SET LR8 CR0 ;;
 channel:
-    SET LR7 CR0 ; SET LR11 CR0 ;;
+    SET LR7 CR0 ; SET LR11 CR0 ; SET LR8 CR0 ;;
+    INC LR8 6 ;;
     SET LR12 CR0 ;;
 scanline:
     SET LR3 CR1 ; SET LR9 CR0 ; SET LR10 CR0 ;;
@@ -87,8 +86,16 @@ cross_slot:
 {% endif %}
 pair_done:
     INC LR11 1 ; ADDBI LRD6 1 ;;
+    BEQ LR8 CR0 group_tail ;;
     BNE LR11 {{ cr.row_pairs }}.L column_done ;;
     {{ store_row(full) }}
+    DEC LR8 1 ; B column_done ;;
+group_tail:
+    SET LR13 CR0 ;;
+    INC LR13 8 ;;
+    BNE LR11 LR13 column_done ;;
+    {{ store_row(block) }}
+    INC LR8 6 ;;
 column_done:
     BLT.S {{ cr.denom }} LR3 scanline_done ;;
     INC LR3 1 ; ADD LR10 LR10 {{ cr.step }} ;;
@@ -103,9 +110,17 @@ advance_left:
 scanline_done:
     INC LR1 1 ; INC LR12 1 ;;
     BLT.S LR12 {{ cr.in0_d2 }} scanline ;;
-{% if out0_d2 % 64 %}
+{% if out0_d2 % 392 % 64 %}
     {{ store_row(cr.tail_block ~ '.L') }}
 {% endif %}
-    INC LR8 1 ;;
-    BNE LR8 {{ cr.channel_end }} channel ;;
+{% set remainder = out0_d2 % 392 %}
+{% if remainder and remainder <= 384 %}
+    SET LR3 CR0 ;;
+    INC LR3 {{ 7 - (remainder + 63) // 64 }} ;;
+pad_group:
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+    {{ store_row(one) }}
+    DEC LR3 1 ; BNE LR3 CR1 pad_group ;;
+{% endif %}
+    BNE LR1 {{ cr.input_end }} channel ;;
     HALT ;;
