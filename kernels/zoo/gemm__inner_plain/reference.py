@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,22 +62,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 576])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 32, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    # The retained seed workload fuses a post-linear multiply by 1/8.
-    # M/N may be tiled by the board; its reduction width stays unchanged.
-    gain = params.get("output_gain", 0.125 if k == 512 and params["in0_d0"] == 1 else 1.0)
-    weight = module.weight.detach().reshape(n, k).double() * gain
-    bias = module.bias.detach().reshape(n).double() * gain if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias_rows = bias.reshape(n, 1, 1).expand(n, 1, 128)
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 4 - exp).round(), exp - 4)
-    return {"w": high.float(), "wlo": (rows - high).float()}
+    """Store each output tile's bias and K-major groups of up to 32 channels."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    rows = []
+    for start in range(0, n, 128):
+        end = min(start + 128, n)
+        rows.append(torch.nn.functional.pad(bias[start:end], (0, 128 - (end - start)))[None])
+        for group in range(start, end, 32):
+            rows.append(dots[group:min(group + 32, end)].transpose(0, 1).reshape(-1, 128))
+    return {"w": torch.cat(rows).float()}
