@@ -49,13 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), [384], module.weight, module.bias, 1e-06)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Split the affine parameters and reciprocal into NX8 residual pieces.
+
+    Constants follow logical channel order independently of tensor packing.
+    Only the last channel chunk is padded.
+    """
     channels = params["channels"]
     def split(values):
         values = values.reshape(-1, 128)
