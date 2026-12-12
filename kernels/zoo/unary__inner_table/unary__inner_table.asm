@@ -17,15 +17,13 @@
     SET LR13 CR0 ;;
     {{ load_lut(cr.lut_rsqrt) }}
 {% endif %}
-    # Scale the rsqrt argument away from its subnormal epsilon, then form
-    # sqrt(x) as two copies of x * rsqrt(4*x).
+    # Shift the rsqrt operand away from the epsilon floor; compensate in ACC.
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE rsqrt {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR0 ; SET LR13 CR0 ;;
     LD.MULT R0 LR0 {{ cr.correction }} ;;
-{% for i in range(2) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i == 0 %}.FIRST{% endif %} ; {{ lut_row(cr.lut, i) }} ;;
+{% for i in range(8) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if i == 0 %}.FIRST{% endif %}{% if i < 5 %} ; {{ lut_row(cr.lut, i) }}{% elif i == 7 %} ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{% endif %}{% if not loop.last %} ;;
+{% endif %}
 {% endfor %}
-    {{ load_lut(cr.lut, 2) }}
-    ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- elif act_out0 == 'log' %}
     # Route values near zero through the positive LUT's negative identity path.
 {% if not prepared %}
@@ -40,7 +38,7 @@
 {%- endif %}
 {%- endmacro %}
 
-{% set single_row = numel <= 128 %}
+{% set single_row = in0_d0 == 1 and in0_d1 <= 128 %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
 {% if not single_row %}
     SET LR5 CR0 ;;

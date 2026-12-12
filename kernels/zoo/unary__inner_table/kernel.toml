@@ -5,7 +5,7 @@ formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
 choices = ["log", "exp", "sqrt"]
-default = "log"
+default = "sqrt"
 
 [params.operand]
 type = "str"
@@ -30,6 +30,12 @@ min = 1
 max = 2147483647
 default = 1
 
+[params.in0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+
 [params.out0_d1]
 type = "int"
 min = 1
@@ -40,12 +46,12 @@ default = 1
 
 [derived]
 full = "ds(128)"
-width = "in0_d0"
+width = "in0_d1"
 tail = "ds(1 + (width - 1) % 128)"
 chunks = "ceil(width / 128)"
-rows = "ceil(numel / width)"
+rows = "in0_d0"
 gate_scale = "constant(0, 136, 1, 1)"
-scale_up = "constant(0, 129, 1, 1)"
+scale_up = "constant(0, 133, 1, 1)"
 guard_lane = "128"
 
 [inputs.in0]
@@ -59,7 +65,6 @@ range = [0, 0]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 range = [0, 0]
-
 
 [outputs.out0]
 shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
