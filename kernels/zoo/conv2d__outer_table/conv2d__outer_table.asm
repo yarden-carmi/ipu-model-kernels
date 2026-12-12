@@ -6,12 +6,37 @@
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds, one = cr.data_sizes ~ '.L', cr.data_sizes ~ '.H' %}
 {% set samples = 16 %}
+{% set unroll_x = blocks == 1 %}
 {% macro scale(dst, src, factor) %}
     SET {{dst}} CR0 ; SET LR14 {{src}} ;;
 {% for b in range(16) if factor >= 2**b %}
     {% if (factor // 2**b) % 2 %}ADD {{dst}} {{dst}} LR14 ;;{% endif %}
     {% if factor >= 2**(b+1) %}ADD LR14 LR14 LR14 ;;{% endif %}
 {% endfor %}
+{% endmacro %}
+
+{% macro tap(y, x) %}
+{% if not unroll_x %}tap_x{{y}}:{% endif %}
+    BLT.S LR11 CR0 skip_x{{y}}_{{x}} ;;
+    {# The weight address is valid even if this tap is outside the image. #}
+    BGE.S LR11 {{cr.input_dims}}.H skip_x{{y}}_{{x}}
+        {% if unroll_x %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
+{% for b in range(blocks) %}
+    LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
+    {% if not unroll_x %}LD.MULT R0 LR9 {{cr.weights}} ;;{% endif %}
+{% for d in range(4) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR7 {{ds}} ; INC LR9 1
+        {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
+{% endfor %}
+    {% if not loop.last %}INC LR15 1 ;;{% endif %}
+{% endfor %}
+    B next_x{{y}}_{{x}} ;;
+skip_x{{y}}_{{x}}:
+    INC LR9 {{4 * blocks}} ;;
+    {% if blocks > 1 %}INC LR15 {{blocks - 1}} ;;{% endif %}
+next_x{{y}}_{{x}}:
+    INC LR11 1 ; INC LR15 {{ib - blocks + 1}} ;;
+    {% if not unroll_x %}BLT.S LR11 LR13 tap_x{{y}} ;;{% endif %}
 {% endmacro %}
 
 {# Retain the seed's centered sub-bin LUT sweep. #}
@@ -57,31 +82,15 @@ pixel:
     {{scale('LR13', 'LR11', ib)}}
     ADD LR12 LR15 LR13 ;;
 {% if dw %}ADD LR12 LR12 LR3 ;;{% endif %}
-    SET LR13 LR11 ; SET LR14 LR11 ;;
-    INC LR13 {{kw}} ;;
+    SET LR14 LR11 ;;
+{% if not unroll_x %}SET LR13 LR11 ;; INC LR13 {{kw}} ;;{% endif %}
 {% for y in range(kh) %}
     BLT.S LR10 CR0 skip_y{{y}} ;;
     BGE.S LR10 {{cr.input_dims}}.L skip_y{{y}} ;;
     SET LR15 LR12 ; SET LR11 LR14 ;;
-tap_x{{y}}:
-    BLT.S LR11 CR0 skip_x{{y}} ;;
-    BGE.S LR11 {{cr.input_dims}}.H skip_x{{y}} ;;
-{% for b in range(blocks) %}
-    LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
-    LD.MULT R0 LR9 {{cr.weights}} ;;
-{% for d in range(4) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR7 {{ds}} ; INC LR9 1
-        {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
+{% for x in range(kw if unroll_x else 1) %}
+    {{tap(y, x)}}
 {% endfor %}
-    {% if not loop.last %}INC LR15 1 ;;{% endif %}
-{% endfor %}
-    B next_x{{y}} ;;
-skip_x{{y}}:
-    INC LR9 {{4 * blocks}} ;;
-    {% if blocks > 1 %}INC LR15 {{blocks - 1}} ;;{% endif %}
-next_x{{y}}:
-    INC LR11 1 ; INC LR15 {{ib - blocks + 1}} ;;
-    BLT.S LR11 LR13 tap_x{{y}} ;;
     B next_y{{y}} ;;
 skip_y{{y}}:
     INC LR9 {{4 * blocks * kw}} ;;
