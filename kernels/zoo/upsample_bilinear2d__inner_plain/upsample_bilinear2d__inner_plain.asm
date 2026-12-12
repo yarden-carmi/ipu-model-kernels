@@ -54,13 +54,17 @@ channel:
     {# The input is height-major, then channel, then width chunk. #}
     {{ init('LR13',in0_d1) }}
     SUB LR13 LR13 LR15 ;;
-{% set chunks = (in0_d3+127)//128 %}
+    SET LR1 LR13 ;;
+{% macro chunk_base(reg,chunks) %}
 {% if chunks > 1 %}
-    SET LR2 LR13 ;;
+    SET LR2 {{reg}} ;;
 {% for i in range(chunks-1) %}
-    ADD LR13 LR13 LR2 ;;
+    ADD {{reg}} {{reg}} LR2 ;;
 {% endfor %}
 {% endif %}
+{% endmacro %}
+    {{ chunk_base('LR13',(in0_d3+127)//128) }}
+    {{ chunk_base('LR1',(out0_d3+127)//128) }}
     SET LR5 CR0 ;;
     {{ init('LR12',in0_d2 * ((out0_d3+127)//128)) }}
     {{ init('LR4',in0_d2) }}
@@ -94,6 +98,7 @@ end_horizontal:
 
     SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR12 LR5 ;;
+    {{ init('LR13',(in0_d1-1)*((out0_d3+127)//128)+1) }}
     {{ init('LR4',out0_d2) }}
 y:
     ADD LR5 LR0 {{dx}} ; SET LR8 LR2 ; SET LR9 {{po}} ;;
@@ -113,7 +118,7 @@ vertical_edge:
     INC LR1 1 ; INC LR8 1 ; B vertical ;;
 last_chunk:
     ACTIVATE.QUANTIZE {{act}} {{tail}} {{qo}} {{cr.out0}} LR1 ;;
-    INC LR1 1 ; DEC LR4 1 ; ADD LR3 LR3 {{sy}} ; BEQ LR4 CR1 end_channel ;;
+    ADD LR1 LR1 LR13 ; DEC LR4 1 ; ADD LR3 LR3 {{sy}} ; BEQ LR4 CR1 end_channel ;;
 y_carry:
     BLT.S LR3 {{dy}} y ;;
     SUB LR3 LR3 {{dy}} ; ADD LR2 LR2 {{po}} ; B y_carry ;;
