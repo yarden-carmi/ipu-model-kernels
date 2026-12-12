@@ -1,0 +1,115 @@
+[kernel]
+op = "pool2d"
+formats = ["e3"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.h]
+type = "int"
+min = 9
+max = 4096
+default = 224
+[params.w]
+type = "int"
+min = 9
+max = 256
+default = 224
+[params.k]
+type = "int"
+min = 2
+max = 9
+default = 2
+[params.kind]
+type = "str"
+choices = ["max"]
+default = "max"
+[params.padding]
+type = "int"
+min = 0
+max = 4
+default = 0
+[params.stride]
+type = "int"
+min = 1
+max = 2
+default = 1
+[params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 65
+[params.in0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 28
+[params.in0_d3]
+type = "int"
+min = 16
+max = 256
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 224
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 * in0_d3 / 128)", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
+[scratch.pooled]
+shape = ["out0_d0 * h", "ceil(out0_d2 / 128)", 128]
+
+[derived]
+mask = "halves(ds(128), ds(1))"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+slab = "in0_d2 * in0_d3"
+width = "w"
+xend = "(out0_d2 - 1) * stride - padding"
+input_rows = "out0_d0 * h - 1"
+height = "h"
+yend = "(out0_d1 - 1) * stride - padding"
+planes = "out0_d0 - 1"
+segments = "ceil(out0_d2 / 128)"
+slab_fast_end = "slab - k"
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+pooled = "CR4"
+mask = "CR5"
+tail = "CR6"
+slab = "CR7"
+width = "CR8"
+xend = "CR9"
+input_rows = "CR10"
+height = "CR11"
+yend = "CR12"
+planes = "CR13"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+segments = "LR14"
+slab_fast_end = "LR15"
+
+[cases.default]
+k = 9
+padding = 4
