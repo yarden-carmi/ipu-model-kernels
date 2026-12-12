@@ -61,7 +61,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Tile weights by output channel; split constants into precision digits."""
+    """Tile weights by output channel and split affine constants into digits."""
     n, k, c = (params[key] for key in ("s0_n", "s0_k", "s1_channels"))
     pad = torch.nn.functional.pad
     weight = module.op0_weight.detach().reshape(n, k)

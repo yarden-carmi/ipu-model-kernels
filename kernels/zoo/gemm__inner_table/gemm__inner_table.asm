@@ -23,6 +23,7 @@
 SET LR0 CR0 ;;
 {{ lut(cr.lut,'LR0') }}
 SET LR0 CR0 ; SET LR14 CR0 ; SET LR10 CR0 ;; {{ imm('LR9',s0_m) }}
+{{ imm('LR8', [128,s0_k] | min - 3) if s0_k >= 3 else '' }}
 batch:
 SET LR7 CR0 ; SET LR11 CR0 ;; {{ imm('LR15',tiles) }}
 channel:
@@ -35,15 +36,18 @@ DEC LR5 1 ;;
 {% for chunk in range(chunks) %}
 {% set width = [128, s0_k - chunk * 128] | min %}
 LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR6 CR0 ;;
-LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
+LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; DEC LR6 1 ;;
 {% if width > 1 %}
-DEC LR6 1 ; SET LR8 CR0 ;;
+{% if width != [128,s0_k] | min or s0_k == 2 %}
+SET LR8 CR0 ;;
 {% if width > 3 %}INC LR8 {{ width - 3 }} ;;{% elif width == 2 %}DEC LR8 1 ;;{% endif %}
+{% endif %}
 dot_{{ chunk }}:
 MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ; INC LR6 1 ; BLT.S LR6 LR8 dot_{{ chunk }} ;;
-{% else %}DEC LR6 1 ;;{% endif %}
+{% endif %}
 MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 {% if not loop.last %}; INC LR4 1{% endif %} ;;
 {% endfor %}
+{% if s0_k > 128 and 1 < s0_k % 128 %}{{ imm('LR8',125) }}{% endif %}
 INC LR5 1 ;;
 SET LR11 LR5 ;;
 {# GELU(x) = relu(x) + GELU(-abs(x)). Keep the linear term off the table. #}
