@@ -50,15 +50,26 @@ default = 64
 
 [derived]
 full = "ds(128)"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-rows = "in0_d0 * in0_d1 * in0_d2 - 1"
-fullchunks = "in0_d3 // 128 - 1"
+one = "ds(1)"
+zero = "ds(0)"
+full_tail = "ds((in0_d3 * 9 - 1) % 128 + 1)"
+rem_tail = "ds((in0_d3 * (in0_d2 % 9) - 1) % 128 + 1)"
+lanes = "128"
+last_lane = "127"
+idx_lo = "50462976"
+idx_hi = "117835012"
+zero_bound = "max(0, ceil(in0_d3 * 9 / 128) - ceil(in0_d3 * (in0_d2 % 9) / 128) - 1)"
+width = "in0_d3"
+nine_bound = "8"
+rem_bound = "max(0, in0_d2 % 9 - 1)"
+groups_bound = "max(0, in0_d2 // 9 - 1)"
+planes_bound = "in0_d0 * in0_d1 - 1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -66,8 +77,18 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-tail = "CR7"
-rows = "CR10"
-fullchunks = "CR12"
+one = "CR7"
+zero = "CR8"
+full_tail = "CR9"
+rem_tail = "CR10"
+idx_lo = "CR11"
+idx_hi = "CR12"
+nine_bound = "CR13"
+rem_bound = "CR14"
+groups_bound = "CR15"
+planes_bound = "LR15"
+last_lane = "LR14"
+width = "LR12"
+zero_bound = "LR13"
 
 [cases.default]
