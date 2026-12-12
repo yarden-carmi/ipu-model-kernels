@@ -6,7 +6,10 @@
 
 {% macro tile(tag, ds) %}
     {# Each lane retains its column throughout the strided reduction. #}
-    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
+    {# Use a maximum shared by all blocks. In exact arithmetic, summing the
+       shifted block masses before taking one log is equivalent to merging
+       the block LSEs, without quantizing each block's logarithm. #}
+    {# Scratch: max, ones, half, 64 ramps, then shifted exponentials. #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -44,11 +47,15 @@
     INC LR6 66 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
-    BEQ LR5 LR11 {{ tag }}_sum_store ;;
+    SET LR2 LR7 ; BEQ LR5 LR11 {{ tag }}_sum_store ;;
+    BEQ LR5 LR2 {{ tag }}_next_block ;;
 {{ tag }}_sum:
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_sum ;;
+    BEQ LR5 LR11 {{ tag }}_sum_store ;;
+    BLT.S LR5 LR2 {{ tag }}_sum ;;
+{{ tag }}_next_block:
+    ADD LR2 LR2 LR7 ; BEQ CR0 CR0 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;

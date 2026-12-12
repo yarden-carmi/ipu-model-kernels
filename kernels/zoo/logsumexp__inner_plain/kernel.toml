@@ -1,6 +1,12 @@
 [kernel]
-op = "axis1_lse_guarded_new27"
+op = "blocked_column_lse"
 formats = ["e1"]
+
+[params.block]
+type = "int"
+min = 1
+multiple_of = 1
+default = 64
 
 [params.columns]
 type = "int"
@@ -67,6 +73,7 @@ w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
+block = "LR7"
 stride = "LR10"
 chunks = "LR11"
 full_tiles = "LR12"
