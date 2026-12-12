@@ -1,5 +1,5 @@
 [kernel]
-op = "fill_bitclear_lane__binary_add_col__column_lse_stable"
+op = "fill_bitclear_lane__binary_add_col__axis1_stable_lse"
 formats = ["e1", "e2"]
 
 [params.in0_d0]
@@ -91,6 +91,9 @@ shape_ds = "halves(ds(128), ds(s2_columns - (ko - 1)*128))"
 exp_row = "max(65, 2*r + 2)"
 log2e = "constant(57, 127, 1, 0)"
 bias_last_row = "ceil(s2_reduction / 128) - 1"
+# Four ramps per octave. Use an upper bound on the shifted sum, with
+# headroom for quantization; the last bucket covers the full domain.
+spline_rows = "16 + 16 * min(1, r // 8) + 16 * min(1, r // 128) + 16 * min(1, r // 2048)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "stride", 128]
@@ -127,5 +130,6 @@ r = "LR11"
 ko = "LR12"
 exp_row = "LR5"
 bias_last_row = "LR6"
+spline_rows = "LR15"
 
 [cases.default]

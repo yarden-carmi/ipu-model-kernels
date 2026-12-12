@@ -157,6 +157,7 @@ def fold(module, **params):
     rows = params['s2_reduction'] - 1
     width = params['s2_columns'] - 1
     chunks = (params['s2_columns'] + 127) // 128
+    spline_rows = 16 * (1 + sum(rows >= bound for bound in (8, 128, 2048)))
     # The gate gain must stay finite even when the appended scores are FP16.
     coeff = torch.zeros(chunks + rows + 194, 128, dtype=torch.float32)
     coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
@@ -165,7 +166,7 @@ def fold(module, **params):
     coeff[start] = -1
     coeff[-1] = 2.0 ** 80
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    for i in range(64):
+    for i in range(spline_rows):
         a, b = 2 ** (i / 4), 2 ** ((i + 1) / 4)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)

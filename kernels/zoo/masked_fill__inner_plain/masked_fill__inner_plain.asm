@@ -25,6 +25,7 @@
     BLT.S LR3 LR4 {{ tag }}_loop ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
+    SET LR13 LR15 ;;
     INC LR14 128 ;;
     ADD LR15 LR14 LR14 ;;
     SET LR9 CR0 ;;
@@ -42,7 +43,7 @@ tile:
     SET LR9 CR0 ; SET LR7 CR0 ;;
     SET LR3 CR0 ; SET LR2 LR1 ; SET LR8 LR12 ;;
     ADD LR4 LR11 CR1 ;;
-    ADD LR13 LR1 CR1 ;;
+    SET LR14 LR13 ; ADD LR13 LR1 CR1 ;;
 prepare:
     # One vector spans 128 output columns at a single reduction index.
     BGE.S LR1 LR10 all_bin ;;
@@ -88,7 +89,8 @@ next_row:
     SET LR4 LR11 ;;
 {{ reduce('max','ACC.MAX') }}
     # Keep the maximum above the log ramp workspace even for short reductions.
-    SUB LR4 LR5 CR1 ; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR4 ; SET LR3 CR0 ; SET LR14 CR0 ;;
+    SUB LR4 LR5 CR1 ; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR4 ; SET LR3 CR0 ; SET LR7 LR14 ;;
+    SET LR14 CR0 ;;
     INC LR14 128 ;;
     LD.MULT.CYCLIC LR4 {{ cr.work }} LR14 ; ADD LR13 LR11 CR1 ;;
 exp_loop:
@@ -104,7 +106,7 @@ exp_loop:
     SET LR4 LR11 ;;
 {{ reduce('sum','ACC.ADD') }}
     ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR5 ; ADD LR9 LR12 LR11 ; SET LR3 CR0 ; SET LR6 CR0 ;;
-    INC LR9 1 ; INC LR6 64 ;;
+    INC LR9 1 ; SET LR6 LR7 ;;
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
 spline:
     MULT.RC.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR9 {{ cr.coeff }} ;;
@@ -121,7 +123,7 @@ spline:
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
     SET LR4 LR6 ;;
 {{ reduce('log_sum','ACC.SUB') }}
-    ADD LR6 LR1 CR1 ;;
+    SET LR13 LR6 ; ADD LR6 LR1 CR1 ;;
     BGE.S LR6 LR12 tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ d }} {{ oq }} {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; SET LR6 LR2 ; B tile ;;

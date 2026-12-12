@@ -1,9 +1,10 @@
-chain = ["fill_bitclear_lane", "binary", "column_lse_stable"]
+chain = ["fill_bitclear_lane", "binary", "axis1_stable_lse"]
 chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
 [layout.in0]
-# Keep independent reductions in the output's column lanes, avoiding a transpose.
+# Keep the output columns in the input lanes as well: each vector load
+# feeds 128 independent reductions without gathering across memory rows.
 lanes = 2
 rows = [0, 1]
 [layout.in1]
