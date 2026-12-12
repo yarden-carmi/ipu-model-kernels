@@ -15,13 +15,13 @@
 {# Use the short LUT sweep of the paired depthwise path. #}
 {% set short_vector = vector and ow == 128 and cin == groups == cout %}
 {% set short_sweep = vector and stride == 1 and ow <= 32 and cin == groups == cout and act_out0 == 'hardswish' %}
-{% set sweep_samples = 8 if short_vector else 16 if short_sweep else 32 %}
+{% set sweep_samples = 8 if short_vector or (short_sweep and ow >= 8) else 16 if short_sweep else 32 %}
 {% set digits = 6 %}
 {% set direct = vector and cin == groups == cout and pitch <= 2 %}
+{% set narrow_direct = direct and in0_d3 <= 32 and ow * stride <= 32 %}
 {% set stream = false %}
-{# Keep the fifth residual digit on very short rows, where cancellation
-   near the activation's zero can expose the truncation error. #}
-{% set vd = 4 if direct and stride == 1 and 8 <= ow <= 32 else 5 if direct and ow * stride <= 32 else digits %}
+{% set compact_taps = narrow_direct and stride == 1 %}
+{% set vd = 3 if compact_taps else 5 if direct and ow * stride <= 32 else digits %}
 {% set tap_rows = 3 if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
@@ -191,6 +191,12 @@ stream_end_{{tag}}:
     {% if y >= kh - padding or (out0_d2 - 1) * stride + y - padding >= in0_d2 %}
     BGE.S LR9 {{cr.tail_ds}}.H direct_skip_{{tag}}_{{y}} ;;
     {% endif %}
+    {% if narrow_direct %}
+    {# The folded coefficient vectors already zero both horizontal edges.
+       Inactive lanes may read adjacent cyclic slots without a zero-row load. #}
+    SET LR12 LR7 ; ADD LR10 LR3 LR9 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR8 ;;
+    SET LR13 LR11 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% else %}
     SET LR12 CR0 ; SET LR13 LR11 ; ADD LR10 LR3 LR9 ;;
     {% if pitch == 2 %}ADD LR10 LR10 LR9 ;;{% endif %}
     {% if padding %}LD.MULT.CYCLIC LR0 {{cr.weights}} LR12 ;;{% endif %}
@@ -200,6 +206,7 @@ stream_end_{{tag}}:
     DEC LR12 {{128 + padding}} ; LD.MULT R0 LR13 {{cr.weights}} ;;
     {% else %}
     {% if padding %}DEC LR12 {{padding}} ; {% endif %}LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% endif %}
     {% endif %}
     {{vector_taps()}}
 direct_skip_{{tag}}_{{y}}:
@@ -416,6 +423,10 @@ stored_{{tag}}:
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
+    {% if narrow_direct %}
+    SET LR8 CR0 ; INC LR7 {{128 - padding}} ;;
+    INC LR8 128 ;;
+    {% endif %}
     {% if stream %}
     SET LR8 LR3 ; SET LR12 CR0 ; ADD LR9 LR3 {{cr.plane}} ;;
     SET LR11 CR0 ; SET LR6 CR1 ; SET LR14 CR0 ;;

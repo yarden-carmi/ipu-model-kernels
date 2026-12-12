@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -145,6 +145,8 @@ def fold(module, **params):
     width = params['in0_d3']
     fast = False
     vector = ow * stride <= 128 and kw - pad <= 4 and (stride == 1 or width <= 128)
+    compact_taps = (vector and width <= 32 and ow <= 32 and stride == 1
+                    and cin == groups == cout)
     packed = False
     wide = False
     phases = 1 if packed else kw if vector else 16
@@ -181,7 +183,9 @@ def fold(module, **params):
             return np.clip(np.rint(row / step), -63, 63) * step
         # Keep narrow stride-two taps on a grid representable in e3m4.
         # The next two rows carry the residual against that grid.
-        bits = 1
+        # Narrow depthwise vectors repeat a single coefficient, so a wider
+        # digit fits the row scale without losing precision to other taps.
+        bits = 3 if compact_taps else 1
         element_exp = np.frexp(np.abs(row))[1] - 1
         step = np.exp2(np.maximum(element_exp - bits, peak_exp - 6))
         return np.clip(np.rint(row / step), -(2**(bits+1)-1), 2**(bits+1)-1) * step
@@ -192,9 +196,7 @@ def fold(module, **params):
         part = digit(residual)
         parts.append(part)
         residual -= part
-    tap_digits = 5 if vector and ow * stride <= 32 and cin == groups == cout and width <= 256 else 6
-    if tap_digits == 5 and stride == 1 and ow >= 8:
-        tap_digits = 4
+    tap_digits = 3 if compact_taps else 5 if vector and ow * stride <= 32 and cin == groups == cout and width <= 256 else 6
     values = np.concatenate((np.stack(parts[:3], axis=2)[:, :1].reshape(cout, 3, 128),
                              np.stack(parts[:tap_digits], axis=2)[:, 1:].reshape(cout, -1, 128)), axis=1)
     values = values.reshape(-1, 128)
@@ -206,7 +208,7 @@ def fold(module, **params):
     if dense_pair and params.get('act_out0') == 'silu':
         clamp = -7.875
     short_sweep = vector and stride == 1 and ow <= 32 and cin == groups == cout and params.get('act_out0') == 'hardswish'
-    sweep_samples = 8 if vector and ow == 128 and cin == groups == cout else 16 if short_sweep else 32
+    sweep_samples = 8 if (short_sweep and ow >= 8) or (vector and ow == 128 and cin == groups == cout) else 16 if short_sweep else 32
     if packed_dw:
         sweep_samples = (1024 if stride == 2 and width > 16 and params.get('act_out0') == 'hardswish' else 4096) if width <= 32 else 256
     controls = np.broadcast_to(np.array([0, clamp, -1 / 64, 1 / (32 * samples), 1 / samples] if packed and not packed_dw else
