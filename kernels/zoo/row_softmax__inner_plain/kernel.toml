@@ -46,9 +46,9 @@ exps = "base(expbuf) * (1 - packed) + 117835012 * packed"
 small = "1 - min(1, out0_d3 // 128)"
 packing = "1 + 8 * small"
 full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (chunks - 1) * 128) + ds(0) * 65536"
+tail = "ds(n - (chunks - 1) * 128) + 72 * 65536"
 # Unsigned e2 scratch format.
-scratch_qf = "40 + (56 * min(1, n // 128) + ds(min(128, n * 2)) * (1 - min(1, n // 128))) * 65536"
+scratch_qf = "40 + 16 * (1 - min(1, n // 128)) + ds((out0_d1 - 1) % 128 + 1) * 65536"
 # Low half: signed e1 dispatch tag. High half: one active lane.
 # Unsigned e1 constant: (185/128) * 2^-1.
 log2e = "98104"
@@ -61,11 +61,11 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / max(1, min(2, 128 // out0_d3)))", "ceil(out0_d3 * max(1, min(2, 128 // out0_d3)) / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
-shape = ["max(chunks, 64)", 128]
+shape = ["64 + rows * chunks", 128]
 [scratch.expbuf]
 shape = ["max(chunks, 2) + rows + 12", 128]
 
