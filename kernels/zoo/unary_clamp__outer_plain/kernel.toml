@@ -80,7 +80,7 @@ height_step = "in0_d3 * ceil(in0_d1 / 128)"
 batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
 width_tail = "ds((out0_d3 - 1) % 128 + 1)"
 channel_limit = "in0_d1"
-height_limit = "in0_d2"
+height_limit = "rows - 1"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -92,7 +92,7 @@ shape = [1, 128]
 [scratch.work2]
 shape = [128, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -105,7 +105,7 @@ lower = "CR8"
 scale_up = "CR9"
 work = "CR10"
 lut_exp2 = "CR11"
-width_tail = "CR12"
+floor_scalar = "CR12"
 scale_down = "CR13"
 batch_step = "CR14"
 work2 = "CR15"
