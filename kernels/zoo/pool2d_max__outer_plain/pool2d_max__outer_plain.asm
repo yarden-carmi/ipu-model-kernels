@@ -79,8 +79,14 @@ lane_limits:
     DEC LR3 1 ;;
     SET LR4 CR0 ; SET LR12 LR14 ; SET LR10 CR0 ;;
     SET LR5 CR0 ;;
-{% if padding %}
-    DEC LR4 {{ padding }} ;;
+    # Store boundaries are fixed for the row; only the lane cursor runs per pixel.
+    SET LR8 CR0 ;;
+{% if out0_d2 > 128 %}
+    INC LR8 127 ; INC LR4 {{ (out0_d2 - 1) // 128 }} ;;
+{% else %}
+{% if out0_d2 > 1 %}
+    INC LR8 {{ out0_d2 - 1 }} ;;
+{% endif %}
 {% endif %}
 pixel:
     LD.MULT R0 LR12 {{ cr.horizontal }} ; SET LR6 LR7 ;;
@@ -100,12 +106,17 @@ second_segment:
     INC LR11 1 ;;
 {% endif %}
 pixel_done:
-    BEQ LR4 {{ cr.xend }} row_tail ; INC.MODP2 LR10 CR1 7 ;;
-    BNZ LR10 advance_x ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ;;
-    INC LR0 1 ;;
-advance_x:
-    INC LR4 {{ stride }} ; ADD LR12 LR12 {{ cr.segments }} ; B pixel ;;
+    BNE LR10 LR8 pixel ; INC.MODP2 LR10 CR1 7 ; ADD LR12 LR12 {{ cr.segments }} ;;
+{% if out0_d2 > 128 %}
+    BZ LR4 row_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ; DEC LR4 1 ;;
+{% if out0_d2 % 128 %}
+    INC LR0 1 ; BNZ LR4 pixel ;;
+    DEC LR8 {{ 127 - (out0_d2 - 1) % 128 }} ; B pixel ;;
+{% else %}
+    INC LR0 1 ; B pixel ;;
+{% endif %}
+{% endif %}
 row_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR0 ;;
     INC LR0 1 ; BEQ LR2 {{ cr.yend }} plane_done ;;
