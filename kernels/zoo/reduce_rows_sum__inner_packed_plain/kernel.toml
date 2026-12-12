@@ -43,8 +43,8 @@ max = 2147483647
 default = 928256
 
 [derived]
-n_minus_one = "n - 1"
-rows_minus_one = "rows - 1"
+final_block_start = "128 * (ceil(rows / 128) - 1)"
+tail_last_lane = "rows - final_block_start - 1"
 last_lane = "127"
 before_last = "ceil(n / 128) - 1"
 before_penultimate = "before_last - 1"
@@ -76,8 +76,8 @@ tail = "CR9"
 scalar = "CR10"
 n = "CR6"
 rows = "CR7"
-n_minus_one = "CR11"
-rows_minus_one = "CR12"
+tail_last_lane = "CR11"
+final_block_start = "CR12"
 last_lane = "CR13"
 group = "CR14"
 lanes = "CR15"
