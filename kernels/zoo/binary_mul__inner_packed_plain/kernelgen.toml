@@ -5,7 +5,7 @@ notes = "Multiply in the producer's packed spatial layout, keeping every output 
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
+pack = "max(1, 128 // d3)"
 [view.in0]
 kind = "whole"
 [layout.in1]
@@ -16,4 +16,4 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 4
+pack = "max(1, 128 // d3)"
