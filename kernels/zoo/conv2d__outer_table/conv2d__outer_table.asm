@@ -61,8 +61,10 @@ chunk_{{tag}}:
     SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
-{% set short = short_dw and not s %}
-{% set pipelined = s == '_medium' and (out0_d3 - 1) * stride < in0_d3 %}
+{# Pipeline every depthwise digit width when the center column is in bounds.
+   Keep the guarded fallback for geometries with a padded center column. #}
+{% set pipelined = dw and (out0_d3 - 1) * stride < in0_d3 %}
+{% set short = short_dw and not s and not pipelined %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
 row{{s}}:
     SET LR3 CR0 ;;
@@ -80,7 +82,7 @@ block{{s}}:
     {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
     {% if padding %}DEC LR9 {{padding}}{% if pipelined %} ; DEC LR8 {{ib}}{% endif %} ;;
     {% elif pipelined %}DEC LR8 {{ib}} ;;{% endif %}
-    {% if short %}
+    {% if short or (pipelined and not s) %}
     SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% endif %}
@@ -124,7 +126,7 @@ skip_ky{{s}}:
     {% endif %}
     {% endif %}
 next_ky{{s}}:
-    {% if short or s %}
+    {% if short or s or pipelined %}
     INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
     {% else %}
     SET LR15 LR2 ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
