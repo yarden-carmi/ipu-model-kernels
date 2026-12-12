@@ -143,30 +143,31 @@ def reference(module, *ins, _round=None, **params):
     r0 = aten.cat.default([_v(op1, [1, 512, 513], [262656, 513, 1], 0), module.op2_const0], 1)
     op2 = _pick(r0, 0)  # step 0
     op2 = r_(op2, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 513, 1], [513, 1, 1], 0))
+    r0 = aten.add.Tensor(_v(op2, [1, 513, 513], [263169, 513, 1], 0), _v(ins[2], [1, 1, 513], [513, 513, 1], 0))
     op3 = _pick(r0, 0)  # step 1
     op3 = r_(op3, "s1")  # stored
-    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [1])
+    r0 = aten.logsumexp.default(_v(op3, [1, 513, 513], [263169, 513, 1], 0), [2])
     op4 = _pick(r0, 0)  # step 2
     return {"out0": _out(op4, [1, 513])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack the appended row by column tile, then the bin scores by reduction row.
+    """Pack the bin column by output tile, then the appended row by column.
 
     The final coefficient rows contain the mask unit and the bounded log ramps.
     """
-    rows = params['s2_reduction'] - 1
-    width = params['s2_columns'] - 1
-    chunks = (width + 128) // 128
-    coeff = torch.zeros(chunks + rows + 73, 128, dtype=module.op2_const0.dtype)
-    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
-    coeff[chunks:chunks + rows, width % 128] = module.bin_score.flatten()
-    start = chunks + rows
+    rows = params['s2_rows'] - 1
+    width = params['s2_width'] - 1
+    chunks = (rows + 128) // 128
+    coeff = torch.zeros(chunks + width + 97, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
+    coeff[:chunks].view(-1)[rows] = module.op2_const0.flatten()[width]
+    coeff[chunks:chunks + width, rows % 128] = module.op2_const0.flatten()[:width]
+    start = chunks + width
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    for i in range(24):
+    for i in range(32):
         a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)
