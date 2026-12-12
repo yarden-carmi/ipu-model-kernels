@@ -3,7 +3,6 @@
 {% set pack = p if out0_d2 % p == 0 else 1 %}
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set vertical = out0_d2 <= 64 and out0_d3 % 2 == 0 %}
 {% macro digit(acc, extra='') %}
  MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; {{acc}} ; {{extra}} ;;
 {% endmacro %}
@@ -11,6 +10,10 @@
  ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; B {{target}} ;;
 {% endmacro %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ;;
+ {% if chunks == 1 and kh * kw <= 32 and padding == 0 and out0_d3 > 128 %}
+ SET LR7 {{cr.row_lanes}}.L ;;
+ DEC LR7 1 ;;
+ {% endif %}
 channel:
  SET LR3 CR0 ; SET LR5 {{cr.origin}} ;;
  DEC LR3 {{padding}} ;;
@@ -18,19 +21,11 @@ output_y:
  SET LR4 CR0 ; SET LR6 LR5 ;;
  DEC LR4 {{padding}} ;;
 output_row:
- {% if vertical %}
- SET LR3 CR0 ; SET LR6 LR5 ;;
- DEC LR3 {{padding}} ;;
- {% endif %}
- {% if chunks == 1 and kh * kw <= 32 and padding == 0 and out0_d3 > 128 %}
- SET LR7 {{cr.row_lanes}}.L ;;
- DEC LR7 1 ;;
- {% endif %}
  SET LR14 CR0 ; SET LR1 LR13 ; LD.MULT.CYCLIC LR13 {{cr.weights}} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
  MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ;;
 output_x:
- {% if chunks == 1 and kh * kw <= 32 and padding == 0 and not vertical %}
+ {% if chunks == 1 and kh * kw <= 32 and padding == 0 %}
  SET LR1 LR13 ; SET LR9 LR6 ; LD.MULT R0 LR6 {{cr.in0}} ;;
  INC LR1 2 ; SET LR10 LR6 ; ADD LR9 LR9 {{cr.pitch}} ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
  {% for y in range(kh) %}
@@ -102,31 +97,10 @@ next_y:
  INC LR12 {{kh}} ;;
  BLT.S LR7 LR12 tap_y ;;
  {% endif %}
- {% if vertical %}
- INC LR14 1 ; INC LR3 {{stride}} ; ADD LR6 LR6 {{cr.row_step}} ;;
- BLT.S LR3 {{cr.limits}}.L output_x ;;
- SET LR7 CR0 ;;
- INC LR7 {{2 * out0_d2}} ;;
- BGE.S LR14 LR7 vertical_store ;;
- SET LR3 CR0 ; SET LR6 LR5 ;;
- DEC LR3 {{padding}} ;;
- INC LR4 {{stride}} ; INC LR6 {{stride * chunks}} ; B output_x ;;
- vertical_store:
- ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
- {% for n in range(3) %}
- INC LR2 1 ;;
- ACTIVATE.QUANTIZE {{act_out0}} {{cr.row_lanes}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
- {% endfor %}
- INC LR2 1 ;;
- INC LR4 {{stride}} ; INC LR5 {{2 * stride * chunks}} ;;
- BLT.S LR4 {{cr.limits}}.H output_row ;;
- ADD LR13 LR13 {{cr.coeff_step}} ; BLT.S LR2 {{cr.output_rows}} channel ;;
- HALT ;;
- {% elif not (chunks == 1 and kh * kw <= 32 and padding == 0) %}
+ {% if not (chunks == 1 and kh * kw <= 32 and padding == 0) %}
  INC LR14 1 ; INC LR4 {{stride}} ; INC LR6 {{stride * chunks}} ;;
  BGE.S LR4 {{cr.limits}}.H finish_y ;;
  {% endif %}
- {% if not vertical %}
  {% if out0_d3 > 128 %}
  {% if chunks == 1 and kh * kw <= 32 and padding == 0 %}
  INC LR14 1 ; BLT.S LR14 LR7 output_x ;;
@@ -157,11 +131,10 @@ finish_row:
  {% endif %}
  {{ store(cr.full ~ '.H', 'next_output_y') }}
 next_output_y:
- INC LR2 4 ; INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
+ INC LR2 1 ; INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
  BLT.S LR3 {{cr.limits}}.L output_y ;;
  ADD LR13 LR13 {{cr.coeff_step}} ; BLT.S LR2 {{cr.output_rows}} channel ;;
  HALT ;;
- {% endif %}
 {% if padding and not (chunks == 1 and kh * kw <= 32) %}
 skip_x:
  SET LR12 LR4 ; INC LR1 {{2 * chunks}} {% if chunks > 1 %}; INC LR10 {{chunks - 1}}{% endif %} ; B next_x ;;
