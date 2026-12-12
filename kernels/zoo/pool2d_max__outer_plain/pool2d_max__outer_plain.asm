@@ -79,13 +79,47 @@ lane_limits:
     DEC LR3 1 ;;
     SET LR4 CR0 ; SET LR12 LR14 ; SET LR10 CR0 ;;
     SET LR5 CR0 ;;
-    # Store boundaries are fixed for the row; only the lane cursor runs per pixel.
+{% if padding %}
+    DEC LR4 {{ padding }} ;;
+{% endif %}
+{% if k >= 3 %}
+    # Most rows have a complete window within one input segment. Dispatch
+    # once per row so their hot loop needs neither clipping nor tap branches.
+    SUB LR9 LR3 LR7 ; SET LR8 CR0 ;;
+    INC LR8 {{ k - 2 }} ;;
+    BNE LR9 LR8 pixel ;;
+    SET LR15 CR0 ; SET LR10 CR0 ;;
+{% if out0_d2 > 128 %}
+    INC LR15 {{ (out0_d2 - 1) // 128 }} ;;
+{% endif %}
+    DEC LR10 1 ;;
+fast_chunk:
     SET LR8 CR0 ;;
 {% if out0_d2 > 128 %}
-    INC LR8 127 ; INC LR4 {{ (out0_d2 - 1) // 128 }} ;;
-{% else %}
-{% if out0_d2 > 1 %}
+    INC LR8 127 ;;
+{% if out0_d2 % 128 %}
+    BNZ LR15 fast_load ;;
+    DEC LR8 {{ 128 - out0_d2 % 128 }} ;;
+{% endif %}
+{% elif out0_d2 > 1 %}
     INC LR8 {{ out0_d2 - 1 }} ;;
+{% endif %}
+fast_load:
+    LD.MULT R0 LR12 {{ cr.horizontal }} ;;
+fast_pixel:
+    {{ tap('.FIRST') }} ; SET LR6 LR7 ; INC.MODP2 LR10 CR1 7 ;;
+{% for _ in range(k - 2) %}
+    {{ tap('') }} ; INC LR6 1 {% if loop.last %}; BEQ LR10 LR8 fast_last{% endif %} ;;
+{% endfor %}
+    {{ tap('') }} ; INC LR6 1 ; ADD LR12 LR12 {{ cr.segments }} ; LD.MULT R0 LR12 {{ cr.horizontal }} ; B fast_pixel ;;
+fast_last:
+    {{ tap('') }} ; INC LR6 1 ; ADD LR12 LR12 {{ cr.segments }} ;;
+{% if out0_d2 > 128 %}
+    BZ LR15 row_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ; DEC LR15 1 ;;
+    INC LR0 1 ; B fast_chunk ;;
+{% else %}
+    B row_tail ;;
 {% endif %}
 {% endif %}
 pixel:
@@ -106,17 +140,12 @@ second_segment:
     INC LR11 1 ;;
 {% endif %}
 pixel_done:
-    BNE LR10 LR8 pixel ; INC.MODP2 LR10 CR1 7 ; ADD LR12 LR12 {{ cr.segments }} ;;
-{% if out0_d2 > 128 %}
-    BZ LR4 row_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ; DEC LR4 1 ;;
-{% if out0_d2 % 128 %}
-    INC LR0 1 ; BNZ LR4 pixel ;;
-    DEC LR8 {{ 127 - (out0_d2 - 1) % 128 }} ; B pixel ;;
-{% else %}
-    INC LR0 1 ; B pixel ;;
-{% endif %}
-{% endif %}
+    BEQ LR4 {{ cr.xend }} row_tail ; INC.MODP2 LR10 CR1 7 ;;
+    BNZ LR10 advance_x ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ;;
+advance_x:
+    INC LR4 {{ stride }} ; ADD LR12 LR12 {{ cr.segments }} ; B pixel ;;
 row_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR0 ;;
     INC LR0 1 ; BEQ LR2 {{ cr.yend }} plane_done ;;
