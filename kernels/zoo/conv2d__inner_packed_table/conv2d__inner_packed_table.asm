@@ -6,12 +6,13 @@
 {% set ds = cr.full_ds ~ '.L' %}
 {% set wide = stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
 {% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
-{% set samples = 8 if wide else 256 if vector else 64 %}
+{% set samples = 8 if wide else 16 if vector else 64 %}
 {% set packed_weights = vector and not wide and in0_d3 >= 16 %}
 {% set sample_ds = cr.tail_ds ~ '.L' if packed_weights else ds %}
 {% set block = 128 // (kh * kw) %}
 {% set digits = 5 %}
 {% set center = stride == 1 and ip > 1 and cin == groups == cout and in0_d3 == out0_d3 and in0_d2 == out0_d2 and padding < kh and kw - padding <= 4 %}
+{% set spatial = cin == cout == groups and kh == kw == 3 and padding == 1 and in0_d3 == 128 and in0_d2 == stride*out0_d2 and out0_d3*stride == 128 and out0_d2 % op == 0 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
     {{ 'INC' if n > 0 else 'DEC' }} {{r}} {{[255, n|abs - 255*i]|min}} ;;
@@ -147,6 +148,96 @@ tap_end_{{x}}:
 {% endif %}
 {% endmacro %}
 
+{% if spatial %}
+{% set n = 3 if stride == 2 else 2 %}
+{% set s = 16 if stride == 2 else 8 %}
+{% set sq = oq %}
+{# LR4..6: shifted windows in slot one. LR7..8: edge masks. #}
+{% macro spatial_row(label, ys, last_slot) %}
+{{label}}:
+    SET LR12 LR2 ; SET LR14 LR9 ; SET LR13 CR0 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% for d in range(n) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+      ; INC LR12 {{1 if not loop.last else 1+ys[0]*3*n}} ; LD.MULT R0 LR12 {{cr.weights}}
+      {% if loop.last %}; INC LR14 {{ys[0]+1}} ;{% endif %} ;;
+    {% endfor %}
+    LD.MULT.CYCLIC LR14 {{cr.in0}} LR5 ;;
+    {% for y in ys %}
+    {% set final_y = loop.last %}
+    {% for x in range(3) %}
+    {% for d in range(n) %}
+    {% set row_end = loop.last and x == 2 %}
+    MULT.RC.VV LR{{4+x}} R0 0 {{['LR7','LR0','LR8'][x]}} {{ds}} {{q}} ; ACC.ADD
+    {% if not row_end %}
+      ; INC LR12 1 ; LD.MULT R0 LR12 {{cr.weights}}
+    {% elif not final_y %}
+      ; INC LR14 1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR5
+    {% else %}
+      ; LD.MULT R0 LR0 {{cr.weights}} {% if stride == 1 %}; SET LR14 CR0{% endif %}
+    {% endif %} ;;
+    {% endfor %}
+    {% if x == 2 and not final_y %}INC LR12 1 ; LD.MULT R0 LR12 {{cr.weights}} ;;{% endif %}
+    {% endfor %}
+    {% endfor %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR7 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR3 {{cr.weights}}
+      ; ACTIVATE.QUANTIZE generic {{ds}} {{sq}} {{cr.samples}} LR0 ;;
+    {% for i in range(1,s) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1
+      ; ACTIVATE.QUANTIZE generic {{ds}} {{sq}} {{cr.samples}} LR13
+      {% if stride == 1 %}
+        {% if loop.first %}; LD.MULT R1 LR11 {{cr.weights}}{% elif loop.last %}; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0{% endif %}
+      {% elif loop.last %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    {% if stride == 2 %}
+    SET LR13 CR0 ; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ;;
+    {% endif %}
+    {% set sample_ptr = 'LR14' if stride == 1 else 'LR13' %}
+    {% for i in range(s) %}
+    MULT.RC.VE LR0 {{'LR5' if stride == 1 else 'LR0'}} 0 LR0 {{ds}} {{sq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+      {% if not loop.last %}; INC {{sample_ptr}} 1 ; LD.MULT.CYCLIC {{sample_ptr}} {{cr.samples}} LR0
+      {% elif stride == 1 %}; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; INC LR9 1 ; INC LR10 1 {% if label == 'spatial_middle' %}; BLT.S LR10 LR15 spatial_middle{% endif %}
+      {% else %}; ACTIVATE.QUANTIZE identity {{ds}} {{sq}} {{cr.samples}} {{'LR13' if last_slot else 'LR15'}} ; INC LR9 2 {% if last_slot %}; INC LR13 1{% else %}; SET LR13 CR0{% endif %}
+      {% endif %} ;;
+    {% endfor %}
+    {% if stride == 2 and last_slot %}
+    LD.MULT.CYCLIC LR13 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{sq}} ; ACC.STRIDE 64 on off LR11 ; LD.MULT.CYCLIC LR15 {{cr.samples}} LR0 ; SET LR13 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{sq}} ; ACC.STRIDE 64 on off LR0 ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ;;
+    {% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    SET LR13 CR0 ; SET LR15 CR0 ;;
+    INC LR3 3 ; INC LR4 127 ; INC LR5 128 ;;
+    INC LR6 129 ; INC LR7 1 ; DEC LR8 1 ;;
+    DEC LR9 2 ; INC LR2 8 ; INC LR11 2 ;;
+    INC LR15 {{s+1}} ; DEC LR1 1 ; DEC LR13 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{i}} {{cr.lut}} LR13 ; INC LR13 1 ;;
+{% endfor %}
+    SET LR13 CR0 ;;
+spatial_channel:
+    SET LR10 CR0 ;;
+    {{spatial_row('spatial_top',[1,2],false)}}
+{% if stride == 2 %}
+    {{spatial_row('spatial_second',[0,1,2],true)}}
+    INC LR10 2 ;;
+    BGE.S LR10 {{cr.output_dims}}.H spatial_next ;;
+    {{spatial_row('spatial_first',[0,1,2],false)}}
+    B spatial_second ;;
+{% else %}
+    {{number('LR15',out0_d2-2)}}
+    {{spatial_row('spatial_middle',[0,1,2],false)}}
+    {{spatial_row('spatial_bottom',[0,1],false)}}
+{% endif %}
+spatial_next:
+    INC LR2 {{n*10}} ;;
+    BLT.S LR2 {{cr.plane}} spatial_channel ;;
+    HALT ;;
+{% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR15 CR0 ;;
     INC LR2 8 ; DEC LR15 1 ;;
@@ -302,3 +393,4 @@ row_next:
     {{number('LR15', ix * ((in0_d2 + ip - 1) // ip) * cin)}}
     BLT.S LR3 LR15 channel ;;
     HALT ;;
+{% endif %}
