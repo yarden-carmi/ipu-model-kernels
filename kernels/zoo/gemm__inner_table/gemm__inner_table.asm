@@ -3,7 +3,6 @@
 {% set cq = cr.gemm_qf ~ '.H' %}
 {% set q = cr.work_qf ~ '.L' %}
 {% set chunks = (s0_k + 127) // 128 %}
-{% set tiles = (s0_m + 127) // 128 %}
 {% macro number(r, x) %}
     SET {{r}} CR0 ;;
     {% if x <= 128 %}
@@ -40,11 +39,11 @@
     {% endfor %}
 {% endmacro %}
 
-{# Accumulate each dot directly into its token lane; K padding is zero in w. #}
+{# Reduce each K dot straight into the output token lane. #}
     {{lut(cr.lut)}}
     SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     {{number('LR12',s0_n)}}
-    {{number('LR13',tiles)}}
+    SET LR13 {{cr.out_qf}}.H ;;
     {{number('LR2',128)}}
     ADD LR11 LR2 LR2 ;;
     ADD LR15 LR11 LR2 ;;
@@ -53,7 +52,7 @@ gemm_tile:
     {{number('LR3',40)}}
     SET LR8 LR2 ;;
     BNE LR13 CR1 gemm_channel ;;
-    {{number('LR8',(s0_m-1)%128+1)}}
+    {{number('LR8',(in0_d1-1)%128+1)}}
 gemm_channel:
     SET LR9 LR4 ; SET LR1 LR3 ;;
     {% for i in range(3) %}
@@ -79,8 +78,7 @@ gemm_pixel:
     {% endfor %}
     SET LR6 LR1 ; INC LR8 1 ;;
 
-{# Split off the positive linear tail. Average nearby table samples to reduce
-   table-output quantization error before computing normalization statistics. #}
+{# Keep the positive linear tail; average nearby table samples for GELU's residual. #}
     {{number('LR1',64)}} {{save('LR1',3)}}
     {{restore(64)}}
     {{vector('MAX','CR0')}} ;;
@@ -125,7 +123,8 @@ gelu_same_group:
     BLT.S LR7 LR12 gemm_channel ;;
     {{number('LR1',chunks*128)}}
     ADD LR4 LR4 LR1 ;;
-    DEC LR13 1 ; BNE LR13 CR1 gemm_tile ;;
+    DEC LR13 1 ;;
+    BNE LR13 CR0 gemm_tile ;;
 
 {% macro average() %}
     SET LR1 CR0 ;;
@@ -179,9 +178,9 @@ gelu_same_group:
 
     {{lut(cr.lut_rsqrt)}}
     SET LR4 CR0 ; SET LR5 CR0 ;;
-    ADD LR3 LR2 LR2 ;;
-    {{number('LR13',tiles)}}
+    SET LR13 {{cr.out_qf}}.H ;;
 norm_tile:
+    ADD LR3 LR2 LR2 ;;
     SET LR6 LR5 ; ADD LR7 LR5 LR12 ;;
     {{vector('ADD.FIRST','CR0')}} ;;
 mean_loop:
@@ -235,7 +234,6 @@ refine_seed:
     LD.MULT.CYCLIC LR1 {{cr.tmp}} LR2 ; INC LR1 1 ;;
     {{number('LR6',32)}} {{number('LR9',43)}}
     SET LR11 CR0 ; ADD LR14 LR3 LR2 ;;
-
 affine:
     {% for i in range(3) %}
     LD.MULT R0 LR6 {{cr.tmp}} ;;
@@ -262,26 +260,29 @@ affine:
     INC LR9 9 ;;
 affine_same_group:
     BLT.S LR6 LR8 affine ;;
-    SET LR10 LR8 ; SET LR3 LR2 ;;
-    DEC LR10 1 ; DEC LR3 1 ;;
-    SET LR15 LR2 ; SET LR11 CR0 ;;
+    SET LR10 LR8 ;;
+    DEC LR10 1 ; SET LR11 CR0 ;;
+    SET LR3 LR2 ;; DEC LR3 1 ;;
+    SET LR15 LR2 ;;
     BNE LR13 CR1 gather_token ;;
-    {{number('LR15',(s0_m-1)%128+1)}}
+    {{number('LR15',(in0_d1-1)%128+1)}}
 gather_token:
+    {# Gather after the affine step so the output scale is shared only within a token. #}
     {{number('LR6',32)}}
     LD.MULT R0 LR6 {{cr.tmp}} ;;
 gather_chunk:
     SET LR1 CR0 ;;
 gather_channel:
     {% for i in range(3) %}
-    MULT.EE LR11 CR1 0 LR0 {{f}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR1 {{cr.work_qf}}.H ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}}{% if loop.last %} ; BEQ LR6 LR10 gather_last{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR0 {{f}} {{q}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR1 {{cr.work_qf}}.H ; INC LR6 1{% if loop.last %} ; BEQ LR6 LR10 gather_last{% endif %} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
     {% endfor %}
     INC LR1 1 ; BLT.S LR1 LR3 gather_channel ;;
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{f}} {{cr.qf_out0}}.L {{cr.out0}} LR4 ;;
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{f}} {{cr.out_qf}}.L {{cr.out0}} LR4 ;;
     INC LR4 1 ; B gather_chunk ;;
 gather_last:
-    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.ds_pair}}.H {{cr.qf_out0}}.L {{cr.out0}} LR4 ;;
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.ds_pair}}.H {{cr.out_qf}}.L {{cr.out0}} LR4 ;;
     INC LR4 1 ; INC LR11 1 ;;
     BLT.S LR11 LR15 gather_token ;;
-    SET LR5 LR7 ; DEC LR13 1 ; BNE LR13 CR1 norm_tile ;;
+    SET LR5 LR7 ; DEC LR13 1 ;;
+    BNE LR13 CR0 norm_tile ;;
     HALT ;;
