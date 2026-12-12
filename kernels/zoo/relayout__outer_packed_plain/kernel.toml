@@ -1,109 +1,68 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 932352
 [params.in0_d0]
 type = "int"
-min = 1
-max = 65535
-default = 1
+choices = [2, 4]
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 16
+max = 64
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 160
+default = 576
 [params.out0_d0]
 type = "int"
-min = 1
-max = 65535
-default = 1
+choices = [2, 4]
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 16
+max = 64
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 56
+default = 576
 
 [derived]
-channels = "in0_d1"
-v128 = "128"
-batch_words = "in0_d2 * ceil(in0_d3 / 2) * ceil(2 * in0_d1 / 128) * 128"
-pack_pad = "ceil(2 * in0_d1 / 128) * 128 - 2 * in0_d1"
-two = "2"
-height_end = "in0_d2 - 1"
-channel_end = "in0_d1"
-chunks_end = "max(0, in0_d3 // 128 - 1)"
-group_limit = "ceil(in0_d2 / 4) - 1"
-full_group_limit = "max(0, in0_d2 // 4 - 1)"
-plane_limit = "in0_d0 * in0_d1 - 1"
-group_step = "ceil(4 * in0_d3 / 128)"
-out_tail = "ds((in0_d3 - 1) % 128 + 1)"
-stride = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
-batchstride = "in0_d1 * stride"
-groupstride = "ceil(4 * in0_d3 / 128)"
-batchlimit = "in0_d0 - 1"
-heightlimit = "in0_d2 - 1"
-widthlimit = "in0_d3 - 1"
-full_ds = "ds(128)"
-one = "ds(1)"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-chlimit = "in0_d1 - 1"
-pixel_step = "ceil(in0_d1 / 128)"
-batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-batch_end = "in0_d0 - 1"
-blocks_end = "max(0, in0_d1 // 128 - 1)"
-pairs_end = "max(0, in0_d2 // 2 - 1)"
-pixel_end = "125"
-full_channel_end = "127"
-tail_channel_end = "max(0, in0_d1 % 128 - 1)"
-pair_tail = "ds((2 * in0_d3 - 1) % 128 + 1)"
-odd_tail = "ds((in0_d3 - 1) % 128 + 1)"
+active = "ds(128)"
+out_ds = "ds(out0_d1)"
+rows_per_x = "ceil(in0_d0 * 64 / 128)"
+loop_limit = "in0_d2"
+pipeline_limit = "in0_d2 - 2"
+src_lo = "in0_d0 * (256 + 2 * 65536 + 3 * 16777216)"
+src_hi = "in0_d0 * (4 + 5 * 256 + 6 * 65536 + 7 * 16777216)"
+dst_lo = "256 + 2 * 65536 + 3 * 16777216"
+dst_hi = "4 + 5 * 256 + 6 * 65536 + 7 * 16777216"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d3 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
+shape = ["ceil(in0_d2 * in0_d0 * 64 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
-
+shape = ["out0_d0", "out0_d2", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full_ds = "CR13"
-one = "CR6"
-channels = "CR7"
-batch_words = "CR8"
-batch_end = "CR9"
-channel_end = "CR10"
-height_end = "CR11"
-v128 = "CR12"
-tail = "CR14"
-two = "CR15"
-pack_pad = "LR1"
-
+active = "CR6"
+out_ds = "CR7"
+loop_limit = "CR8"
+src_lo = "CR9"
+src_hi = "CR10"
+dst_lo = "CR11"
+dst_hi = "CR12"
+pipeline_limit = "CR13"
 [cases.default]
