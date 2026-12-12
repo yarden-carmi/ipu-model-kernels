@@ -1,73 +1,44 @@
-{% macro group(n, tag, tailds, zero_rows) %}
-    SET LR3 CR0 ; SUB LR6 LR0 CR1 ;;
-{{tag}}_slot:
-    SUB LR5 LR0 CR1 ; SET LR7 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-{{tag}}_element:
-    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR6 {{cr.one}}.L ; INC LR5 1 ; INC LR6 1 ; INC LR7 1 ;;
-    BNE LR6 LR14 {{tag}}_not_full ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; SUB LR6 LR0 CR1 ;;
-{{tag}}_not_full:
-    BEQ LR7 LR12 {{tag}}_row_done ;;
-    BNE LR5 LR14 {{tag}}_element ;;
-    SUB LR5 LR0 CR1 ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ; B {{tag}}_element ;;
-{{tag}}_row_done:
-    INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{n}} {{tag}}_slot ;;
-{% if tailds %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{tailds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{# Gather one packed group in output lane order; neighbour layouts require the transpose. #}
+{% macro group(n, bound, ds, tag) %}
+{% if in0_d0 == 1 %}
+    SUB LR8 LR0 CR1 ; SET LR6 LR3 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+{% if n > 0 %}
+{{tag}}_fast:
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; ADD LR6 LR6 {{cr.stride}} ; LD.MULT R0 LR6 {{cr.in0}} ; BLT.S LR8 {{bound}} {{tag}}_fast ;;
 {% endif %}
-{% if zero_rows %}
-    SET LR10 CR0 ;;
-{{tag}}_zero:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-    INC LR10 1 ; BLT.S LR10 LR13 {{tag}}_zero ;;
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; INC LR7 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ;;
+{% else %}
+    SET LR4 CR0 ; SUB LR8 LR0 CR1 ; SET LR6 LR3 ;;
+{{tag}}_row:
+    SET LR9 LR6 ; SET LR10 CR0 ;;
+{{tag}}_batch:
+    LD.MULT R0 LR9 {{cr.in0}} ;;
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; ADD LR9 LR9 {{cr.plane}} ;;
+    BNE LR8 LR14 {{tag}}_notfull ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ; INC LR7 1 ; SUB LR8 LR0 CR1 ;;
+{{tag}}_notfull:
+    INC LR10 1 ; BLT.S LR10 {{cr.batches}} {{tag}}_batch ;;
+    ADD LR6 LR6 {{cr.stride}} ; INC LR4 1 ; BLT.S LR4 {{bound}} {{tag}}_row ;;
+{% if (n + 1) * in0_d0 % 128 %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ; INC LR7 1 ;;
+{% endif %}
 {% endif %}
 {% endmacro %}
-{% macro fast_group(n, tag, tailds, zero_rows) %}
-{% for slot in range(n) %}
-    INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; SET LR4 {{cr.idx_lo}} ; SET LR5 {{cr.idx_hi}} ;;
-    SET LR6 {{cr.idx_lo}} ; SET LR7 {{cr.idx_hi}} ;;
-{% if (slot * in0_d3) % 128 %}
-    ADDBI LRD6 {{(slot * in0_d3) % 128}} ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ; SET LR7 CR0 ;;
+    INC LR14 127 ; DEC LR7 1 ;;
+pixel:
+    SET LR3 LR12 ; SET LR11 CR0 ;;
+{% if in0_d1 >= 64 %}
+group:
+    {{group(63, lr.fastbound if in0_d0 == 1 else lr.fullbound, cr.tail, 'full')}}
+    ADD LR3 LR3 {{cr.groupstep}} ; INC LR11 1 ; BLT.S LR11 {{cr.groups}} group ;;
 {% endif %}
-{% for block in range(in0_d3 // 8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD6 0 ; {% if block %}ADDBI LRD4 8 ; ADDBI LRD6 8 ;{% endif %} ;;
-{% if ((slot * in0_d3 + (block + 1) * 8) % 128) == 0 %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% if in0_d1 % 64 %}
+    {{group(in0_d1 % 64 - 1, lr.shortbound if in0_d0 == 1 else cr.rowbound, cr.last, 'partial')}}
 {% endif %}
-{% endfor %}
-{% endfor %}
-{% if tailds %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{tailds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-{% endif %}
-{% if zero_rows %}
-    SET LR10 CR0 ;;
-{{tag}}_zero:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-    INC LR10 1 ; BLT.S LR10 LR13 {{tag}}_zero ;;
-{% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR9 CR0 ; DEC LR2 1 ;;
-{% if in0_d3 <= 64 and in0_d3 % 8 == 0 and 128 % in0_d3 == 0 %}
-    DEC LR1 1 ;;
-{% endif %}
-plane:
-{% if in0_d2 // 9 %}
-    SET LR8 CR0 ;;
-group_loop:
-{% if in0_d3 <= 64 and in0_d3 % 8 == 0 and 128 % in0_d3 == 0 %}
-    {{fast_group(9, 'full_group', cr.full_tail if (in0_d3 * 9) % 128 else '', 0)}}
-{% else %}
-    {{group(cr.nine_bound, 'full_group', cr.full_tail if (in0_d3 * 9) % 128 else '', 0)}}
-{% endif %}
-    INC LR8 1 ; BLT.S LR8 {{cr.groups_bound}} group_loop ;;
-{% endif %}
-{% if in0_d2 % 9 %}
-{% if in0_d3 <= 64 and in0_d3 % 8 == 0 and 128 % in0_d3 == 0 %}
-    {{fast_group(in0_d2 % 9, 'last_group', cr.rem_tail if (in0_d3 * (in0_d2 % 9)) % 128 else '', ((in0_d3 * 9 + 127) // 128) - ((in0_d3 * (in0_d2 % 9) + 127) // 128))}}
-{% else %}
-    {{group(cr.rem_bound, 'last_group', cr.rem_tail if (in0_d3 * (in0_d2 % 9)) % 128 else '', ((in0_d3 * 9 + 127) // 128) - ((in0_d3 * (in0_d2 % 9) + 127) // 128))}}
-{% endif %}
-{% endif %}
-    INC LR9 1 ; BLT.S LR9 LR15 plane ;;
+    INC.MODP2 LR5 CR1 7 ; INC LR13 1 ; BLT.S LR13 {{cr.width}} more ;;
     HALT ;;
+more:
+    BNE LR5 CR0 pixel ;;
+    INC LR12 1 ; B pixel ;;
