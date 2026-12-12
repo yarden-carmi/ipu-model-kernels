@@ -767,23 +767,26 @@ affine_tail:
  packed_general_pair:
   SET LR5 CR0 ;; DEC LR5 1 ;; {{number('LR9',127)}}
  {% for channel in range(2) %}
-   SET LR15 LR1 ; ADD LR7 LR0 LR13 ;;
-  {{number('LR10',out0_d1)}}
+   SET LR15 LR1 ; ADD LR7 LR0 LR13 ; SET LR10 CR0 ;;
+  {% for bit in range(out0_d1.bit_length()-1,-1,-1) %}
+  {% if not loop.first %}ADD LR10 LR10 LR10 ;;{% endif %}
+  {% if (out0_d1 // 2**bit) % 2 %}INC LR10 1 ;;{% endif %}
+  {% endfor %}
    LD.MULT R0 LR15 {{cr.tmp}} ; ADD LR6 LR15 {{cr.M}} ;;
    LD.MULT R1 LR6 {{cr.tmp}} ;;
    packed_general_token_{{channel}}:
     MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; INC LR15 {{k}} ; LD.MULT R0 LR15 {{cr.tmp}} ; DEC LR10 1 ;;
     MULT.EE LR7 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR5 {{cr.half}}.H ; ADD LR6 LR15 {{cr.M}} ; LD.MULT R1 LR6 {{cr.tmp}} ; BLT.S LR5 LR9 packed_general_noflush_{{channel}} ;;
    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;; INC LR8 1 ; DEC LR5 1 ;;
- packed_general_noflush_{{channel}}:
-  BNE LR10 CR0 packed_general_token_{{channel}} ;;
- INC LR0 1 ;; BLT.S LR0 LR13 packed_general_lane_{{channel}} ;;
+  packed_general_noflush_{{channel}}:
+   BNE LR10 CR0 packed_general_token_{{channel}} ;;
+  {% if out0_d1 % 128 %}
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;; INC LR8 1 ; DEC LR5 1 ;;
+  {% endif %}
+  INC LR0 1 ;; BLT.S LR0 LR13 packed_general_lane_{{channel}} ;;
  SET LR0 CR0 ; INC LR1 1 ;;
  packed_general_lane_{{channel}}:
  {% endfor %}
- {% if (2*out0_d1)%128 %}
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
- {% endif %}
  DEC LR14 1 ;; BNE LR14 CR0 packed_general_pair ;;
  HALT ;;
  {% else %}
