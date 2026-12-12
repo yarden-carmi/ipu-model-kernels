@@ -4,7 +4,7 @@
 {% if in0_d3 % k == 0 and 128 % k == 0 %}{% set g.value = k %}{% endif %}
 {% endfor %}
 {% set period = in0_d3 // g.value %}
-{% if in0_d3 % 8 == 0 and period <= 8 %}
+{% if in0_d3 % 8 == 0 and period <= 8 and 128 % in0_d3 == 0 %}
 {% set block_count = in0_d2 * in0_d3 // 128 %}
 {% set group_count = block_count // period %}
 {% set remainder = block_count % period %}
@@ -28,7 +28,7 @@
 {% if srcrow != state.prev %}
     SET LR11 LR10 ; SET LR4 {{cr.indices0}} ; SET LR5 {{cr.indices1}} ;;
 {% for i in range(srcrow // 255) %}    INC LR11 255 ;; {% endfor %}
-    INC LR11 {{srcrow % 255}} ; SET LR6 {{cr.indices0}} ; SET LR7 {{cr.indices1}} ;;
+    {% if srcrow % 255 %}INC LR11 {{srcrow % 255}} ; {% endif %}SET LR6 {{cr.indices0}} ; SET LR7 {{cr.indices1}} ;;
     LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ; ADDBI LRD4 {{src}} ; ADDBI LRD6 {{j * 8}} ;;
 {% else %}
     ADDBI LRD4 8 ; ADDBI LRD6 8 ;;
@@ -83,6 +83,22 @@ check_{{tag}}:
     INC LR15 128 ;;
 plane:
     SET LR3 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+{% if in0_d3 < 128 and 128 % in0_d3 != 0 %}
+{% set pack = 128 // in0_d3 %}
+{% set groups = in0_d2 // pack %}
+{% set rem = in0_d2 % pack %}
+{% if groups %}
+    SET LR12 CR0 ; SET LR13 CR0 ;;
+{% for i in range(groups // 255) %}    INC LR13 255 ;; {% endfor %}
+    INC LR13 {{groups % 255}} ;;
+group_slow:
+    {{gather(pack * in0_d3, 'group', cr.group_ds)}}
+    INC LR12 1 ;; BLT.S LR12 LR13 group_slow ;;
+{% endif %}
+{% if rem %}
+    {{gather(rem * in0_d3, 'remainder', cr.remainder_ds)}}
+{% endif %}
+{% else %}
 {% if in0_d2 * in0_d3 // 128 %}
 full:
     {{gather(128, 'full', cr.full_ds)}}
@@ -90,6 +106,7 @@ full:
 {% endif %}
 {% if (in0_d2 * in0_d3) % 128 %}
     {{gather((in0_d2 * in0_d3) % 128, 'tail', cr.tail)}}
+{% endif %}
 {% endif %}
     INC LR7 1 ;; BLT.S LR7 {{cr.planes}} plane ;;
     HALT ;;
