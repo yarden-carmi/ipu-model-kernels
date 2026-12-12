@@ -49,36 +49,46 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [1, 128, 560], [71680, 560, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 560])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["n"], params["k"]
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    chunks = (k + 127) // 128
-    rem = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
-    b = weight.new_zeros((n, 1, 128))
-    b[:, 0, 0] = bias
-    def split(rem):
-        digits = []
+    """Pack K panels and broadcast affine constants as residual sums."""
+    def digits(x, mantissa=3, depth=14):
+        parts = []
         for _ in range(3):
-            _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 5)
-            hi = (rem / step).round().clamp(-31, 31) * step
-            digits.append(hi)
-            rem = rem - hi
-        return torch.stack(digits, dim=2).reshape(n, -1, 128)
-    guard = weight.new_full((1, 128), -7.9375)
-    controls = torch.tensor([-15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512, 1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6, 1, 1 / 2])[:, None].expand(-1, 128)
-    return {'w': torch.cat((torch.cat((split(b), split(rem)), dim=1).reshape(-1, 128), guard), dim=0), 'neg': controls}
+            scale = torch.floor(torch.log2(x.abs().amax(-1, keepdim=True).clamp_min(1e-38)))
+            exponent = torch.maximum(torch.floor(torch.log2(x.abs())), scale - depth)
+            step = torch.exp2(exponent - mantissa)
+            hi = (x / step).round() * step
+            hi = torch.minimum(hi.abs(), (2 - 2**-mantissa) * torch.exp2(scale)).copysign(hi)
+            parts.append(hi)
+            x = x - hi
+        return torch.stack(parts, dim=-2)
+
+    def broadcast(x):
+        return x.reshape(-1, 1).expand(-1, 128)
+
+    n, k, c = (params[key] for key in ("s0_n", "s0_k", "s1_channels"))
+    w = module.op0_weight.double().reshape(n, k)
+    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    b = module.op0_bias.double() if params["s0_bias"] else w.new_zeros(n)
+    def pack(x):
+        return digits(torch.nn.functional.pad(x, (0, (-n) % 128)).reshape(-1, 128))
+    scalar = broadcast(w.new_tensor([-3.75, params["s1_eps"], 2.0]))
+    reciprocal = digits(broadcast(w.new_tensor([1 / c]))).reshape(3, 128)
+    gamma = pack(module.op2_weight.double())
+    beta = pack(module.op2_bias.double())
+    offsets = broadcast(torch.arange(32, dtype=w.dtype) / 1024 - 31 / 2048)
+    factors = broadcast(w.new_tensor([1 / 32, 1 / 1024]))
+    return {"w": digits(w, 4, 6)[:, :, :2].reshape(-1, 128),
+            "aux": torch.cat((scalar, reciprocal, offsets, factors,
+                              torch.cat((pack(b), gamma, beta), dim=1).reshape(-1, 128)))}
