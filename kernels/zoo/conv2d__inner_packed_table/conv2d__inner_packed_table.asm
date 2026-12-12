@@ -1,11 +1,11 @@
-{% set ip = 4 if in0_d3 == 14 else 1 %}
+{% set ip = 9 if in0_d3 == 14 else 1 %}
 {% set op = 9 if out0_d3 == 14 else 1 %}
 {% set ix = (in0_d3 + 127) // 128 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% set wide = stride == 2 and ix == 2 and kw - padding <= 4 and out0_d3 <= 128 and op == 1 %}
-{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
+{% set vector = wide or (ip == 1 and op == 1 and ix == 1 and out0_d3 <= 128 and stride == 1 and kw - padding <= 4) %}
 {% set samples = 256 if vector and not wide else 32 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
@@ -50,9 +50,9 @@ window_ready:
     SET LR13 LR10 ; SET LR14 {{cr.counts}}.H ; LD.MULT R0 LR10 {{cr.weights}} ;;
     {{shift('LR14', -padding)}}
 {% for x in range(kw) %}
-{% for digit in range(8) %}
+{% for digit in range(4) %}
     MULT.RC.VV LR14 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-    {% if not (x == kw - 1 and loop.last) %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
+    {% if not (x == kw - 1 and loop.last) %}; INC LR13 {{5 if loop.last else 1}} ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
     {% if loop.first and x > 0 %}; INC LR14 1{% endif %} ;;
 {% endfor %}
 {% endfor %}
@@ -68,23 +68,8 @@ window_ready:
     SET LR13 LR7 ; SET LR15 CR0 ; SET LR14 LR0 ;;
     {{shift('LR15', [0,1,2,3,13][x])}}
 {% if ip > 1 %}
-    {# The source slot base was recovered from the packed y coordinate. #}
-    SET LR12 LR8 ; SET LR11 LR9 ;;
-    SET LR14 CR0 ; SET LR15 CR0 ;;
-    INC LR15 {{ip}} ;;
-packed_div_{{x}}:
-    BLT.S LR12 LR15 packed_load_{{x}} ;;
-    DEC LR12 {{ip}} ; INC LR11 1 ; B packed_div_{{x}} ;;
-packed_load_{{x}}:
-    LD.MULT R0 LR11 {{cr.in0}} ; SET LR15 CR0 ;;
-    BZ LR12 packed_offset_{{x}} ;;
-packed_rem_{{x}}:
-    INC LR14 {{in0_d3}} ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem_{{x}} ;;
-packed_offset_{{x}}:
-    {{shift('LR15', [0,1,2,3,13][x])}}
-{% if op == 1 and out0_d3 > 128 %}
-    BNZ LR6 tap_end_{{x}} ;;
-{% endif %}
+    {# All horizontal taps reuse the packed source row and slot. #}
+    SET LR14 LR6 ; SET LR12 CR0 ;;
     {{shift('LR14', start * stride + dx)}}
     {{shift('LR13', start)}}
     {{shift('LR12', stop - start - 1)}}
@@ -179,6 +164,18 @@ ky:
     INC LR15 128 ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.weights}} LR15 ;;
 {% endfor %}
     DEC LR10 3 ;;
+{% if ip > 1 %}
+    SET LR12 LR8 ; SET LR11 LR9 ; SET LR15 CR0 ;;
+    INC LR15 {{ip}} ; SET LR6 CR0 ;;
+packed_div:
+    BLT.S LR12 LR15 packed_load ;;
+    DEC LR12 {{ip}} ; INC LR11 1 ; B packed_div ;;
+packed_load:
+    LD.MULT R0 LR11 {{cr.in0}} ; BZ LR12 packed_ready ;;
+packed_rem:
+    INC LR6 {{in0_d3}} ; DEC LR12 1 ; BLT.S CR1 LR12 packed_rem ;;
+packed_ready:
+{% endif %}
 {% for x in range(kw) %}{{tap(x)}}{% endfor %}
 {% endif %}
 ky_next:
@@ -201,6 +198,8 @@ ky_next:
     SET LR15 CR0 ;;
     INC LR15 {{op*out0_d3}} ;;
     BLT.S LR7 LR15 slot ;;
+{% elif ip > 1 %}
+    SET LR6 {{cr.counts}}.H ;;
 {% elif not wide %}
     INC LR6 128 ;;
 {% endif %}
