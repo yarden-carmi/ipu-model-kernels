@@ -53,7 +53,7 @@ sum_done:
     MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.work_qf }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
     LD.MULT R0 LR1 {{ cr.norm }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.work_qf }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE rsqrt {{ cr.full }}.L {{ cr.work_qf }}.L {{ cr.tmp }} LR14 ;;
-    LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR3 ; SUB LR5 LR5 {{ lr.tiles }} ; SET LR6 {{ lr.tiles }} ; SET LR7 CR0 ;;
+    SUB LR5 LR5 {{ lr.tiles }} ; SET LR6 {{ lr.tiles }} ; SET LR7 CR0 ;;
 output:
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR3 ;;
     LD.MULT R0 LR5 {{ cr.tmp }} ;;
