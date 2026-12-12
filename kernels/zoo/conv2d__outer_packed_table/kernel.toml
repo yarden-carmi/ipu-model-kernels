@@ -22,51 +22,51 @@ out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ip = "1 + 7 * max(0, 1 - max(in0_d2 - 16, 16 - in0_d2)) + 3 * max(0, 1 - max(in0_d2 - 32, 32 - in0_d2)) + max(0, 1 - max(in0_d2 - 64, 64 - in0_d2))"
-iy = "ceil(in0_d2 / 128)"
-ix = "ceil(in0_d3 / ip)"
-plane = "ix * iy"
-ci = "cin // groups"
-op = "max(1, 128 // out0_d2)"
-ox = "ceil(out0_d3 / op)"
-oy = "ceil(out0_d2 / 128)"
-weight_rows = "5 + cout * (1 + ceil(ci / 16) * 3 * kw)"
-sizes = "halves(ds(min(128, out0_d2 * stride)), ds(1, ip))"
-bounds = "halves(in0_d3, iy - 1)"
-channels = "halves(ci, cout // groups)"
-geometry = "halves(ceil(out0_d2 / (128 // stride)), out0_d3)"
-tails = "halves(ds(((out0_d2 - 1) % 128 + 1) * ((out0_d3 - 1) % op + 1)), ds(min(128, op * out0_d2)))"
+ib = "ceil(in0_d1 / 128)"
+ip = "1 + (1 - min(1, in0_d1 % 16)) * (1 - min(1, max(cin - groups, cout - groups)))"
+ig = "ceil(in0_d1 * ip / 128)"
+iw = "ceil(in0_d3 / ip)"
+ob = "ceil(out0_d1 / 128)"
+dense = "min(1, max(cin - groups, cout - groups))"
+tapstep = "3 * (1 + dense * (cin - 1))"
+medium_offset = "4 + ob * (3 + kh * kw * tapstep)"
+wide_offset = "medium_offset + (1 - dense) * ob * (2 + kh * kw * 2)"
+weight_end = "wide_offset + (1 - dense) * ob * (7 + kh * kw * 7)"
+tap_config = "halves(tapstep, min(32767, medium_offset))"
+input_formats = "halves(qf_in0, qf(1, 3, 8))"
+output_formats = "halves(qf_out0, qf(1, 2, 8))"
+ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
+idims = "halves(in0_d2, in0_d3)"
+odims = "halves(out0_d2 * stride, out0_d3 * stride)"
+rowsteps = "halves((in0_d3 - kw) * ib * (2 - ip) + iw * ig * (ip - 1), (stride * iw - (out0_d3 * stride - (out0_d3 * stride) % ip) / ip) * ig * (ip - 1) + stride * (in0_d3 - out0_d3) * ib * (2 - ip))"
+origin = "halves(padding * (iw * ig + ib) * (2 - ip) + (padding * iw + ceil(padding / 2)) * ig * (ip - 1), min(32767, wide_offset))"
+blocks_formats = "halves(ob, qf(1, 5, 8))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ix", "iy", 128]
+shape = ["in0_d0", "in0_d2", "iw", "ig", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["weight_end", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.masks]
-shape = [4, 128]
-range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ox", "oy", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
 [scratch.samples]
-shape = [64, 128]
-[scratch.tiles]
-shape = ["max(op, stride)", 128]
+shape = [32, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-qf_in0 = "CR7"
+input_formats = "CR7"
 samples = "CR6"
-qf_out0 = "CR8"
-tiles = "CR9"
-sizes = "CR10"
-bounds = "CR11"
-masks = "CR12"
-plane = "CR13"
-geometry = "CR14"
-tails = "CR15"
+output_formats = "CR8"
+ds_pair = "CR9"
+idims = "CR10"
+odims = "CR11"
+rowsteps = "CR12"
+tap_config = "CR13"
+blocks_formats = "CR14"
+origin = "CR15"
 [cases.default]
