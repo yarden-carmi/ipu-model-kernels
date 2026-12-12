@@ -11,7 +11,7 @@ lanes = 1
 rows = [0, 2]
 pack = 2
 [format.out0]
-format = "e5"
+format = "e6"
 [format.scale]
 format = "e3"
 [format.epsilon]
