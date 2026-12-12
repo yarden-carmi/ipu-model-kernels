@@ -1,4 +1,4 @@
-chain = ["bmm", "binary", "row_softmax"]
+chain = ["bmm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -7,11 +7,19 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "heads"
+
 [layout.in1]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
+pack = 16
 [view.in1]
 kind = "heads"
+
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "1+min(1,max(0,65-d3))"
+
+[prefer.in1]
+lanes = 1
+rows = [0, 2]

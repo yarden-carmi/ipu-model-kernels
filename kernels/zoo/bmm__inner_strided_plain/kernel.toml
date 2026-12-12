@@ -1,69 +1,76 @@
 [kernel]
-op = "bmm__binary_mul_scalar__row_softmax"
+op = "bmm"
 formats = ["e2"]
 
 [params]
-s0_b = {type="int", min=1, default=6}
-s0_k = {type="int", min=32, max=64, multiple_of=32, default=64}
-s0_m = {type="int", min=1, max=32767, default=1500}
-s0_n = {type="int", min=1, max=32767, default=1500}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=0, default=0}
-s1_numel = {type="int", min=1, default=13500000}
-s1_op = {type="str", choices=["mul"], default="mul"}
-s2_n = {type="int", min=1, default=1500}
-s2_rows = {type="int", min=1, default=9000}
-in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, default=1500}
-in0_d2 = {type="int", min=1, max=65535, default=384}
-in1_d0 = {type="int", min=1, max=1, default=1}
-in1_d1 = {type="int", min=1, default=1500}
-in1_d2 = {type="int", min=1, default=384}
-out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, default=6}
-out0_d2 = {type="int", min=1, default=1500}
-out0_d3 = {type="int", min=1, default=1500}
-
-[derived]
-tiles = "ceil(s0_n / 128)"
-strides = "halves(ds(s0_k), ds(1))"
-margin = "constant(0,120,1,0)"
-width = "halves(ds(128), ds((s0_n-1)%128+1))"
-scratch_fmt = "halves(qf(1,1,8), qf(0,1,8))"
-floor = "constant(128,135,1,1)"
-log_scale = "constant(57,124,1,0)"
+b = {type="int", min=1, max=2147483647, default=12}
+k = {type="int", min=1, max=2147483647, default=32}
+m = {type="int", min=1, max=32767, default=256}
+n = {type="int", min=1, max=4194176, default=256}
+in0_d0 = {type="int", min=1, max=2147483647, default=1}
+in0_d1 = {type="int", min=1, max=2147483647, default=256}
+in0_d2 = {type="int", min=1, max=4194176, default=384}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=4194176, default=256}
+in1_d2 = {type="int", min=1, max=2147483647, default=384}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=12}
+out0_d2 = {type="int", min=1, max=2147483647, default=256}
+out0_d3 = {type="int", min=1, max=4194176, default=256}
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
+shape = ["in0_d0", "in0_d1", "arows*128"]
 range = [-1, 1]
+
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+shape = ["in1_d0", "ceil(in1_d1/16)", "ceil(16*in1_d2/128)*128"]
 range = [-1, 1]
-[inputs.lut_exp2]
-shape = [5,128]
-[inputs.lut_reciprocal]
-shape = [5,128]
+
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "tiles*128"]
-[scratch.work]
-shape = ["3*tiles + 3",128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/outpack)", "ceil(outpack*out0_d3/128)*128"]
+
+[scratch.keys]
+shape = ["n*ceil((k+127)/128)", 128]
+
+[derived]
+outpack = "1+min(1,max(0,65-out0_d3))"
+dsfull = "halves(ds(128-(outpack-1)*(128-2*n)), ds((n-1)%128+1))"
+flat = "min(1,max(0,max(m,n)-128))*(1-min(1,max(k-64,64-k)))*(1-min(1,in0_d2%128+in1_d2%128))"
+query_ds = "halves(ceil(in0_d2/128), ds(128-64*flat))"
+arows = "ceil(in0_d2/128)"
+group_step = "ceil(16*in1_d2/128)-15*in1_d2//128"
+key_step_or_lanes = "min(1,in1_d2%128)*(in1_d2//128) + (1-min(1,in1_d2%128))*50462976"
+key_lanes = "in1_d2%128 + 65536*128"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "LR15"
-qf_out0 = "CR6"
-strides = "CR7"
-margin = "CR8"
-width = "CR9"
-scratch_fmt = "CR10"
-log_scale = "CR11"
-floor = "CR12"
-work = "CR13"
-lut_exp2 = "CR14"
-lut_reciprocal = "CR15"
+b = "LR6"
+k = "CR6"
+n = "CR7"
+keys = "CR8"
+query_ds = "CR9"
+dsfull = "CR10"
+qf_in0 = "CR11"
+qf_in1 = "CR12"
+qf_out0 = "CR13"
+key_step_or_lanes = "CR14"
+key_lanes = "CR15"
+group_step = "CR5"
 
 [cases.default]
+b = 12
+k = 32
+m = 256
+n = 256
+in0_d0 = 1
+in0_d1 = 256
+in0_d2 = 384
+in1_d0 = 1
+in1_d1 = 256
+in1_d2 = 384
+out0_d0 = 1
+out0_d1 = 12
+out0_d2 = 256
+out0_d3 = 256
