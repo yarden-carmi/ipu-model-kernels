@@ -1,10 +1,9 @@
-{# Gather spatial positions from channel-lane input into packed spatial rows. #}
+{# Gather spatial positions from channel-lane input into plain spatial rows. #}
 {% macro row(n, tag, ds) %}
-    SET LR8 CR0 ;; DEC LR8 1 ;;
+    SET LR8 CR0 ;; DEC LR8 1 ; LD.MULT R0 LR7 {{cr.in0}} ;;
 {% if n > 1 and n < 128 %}
     SET LR11 CR0 ;; {% if n == 2 %}DEC LR11 1{% else %}INC LR11 {{n - 3}}{% endif %} ;;
 {% endif %}
-    LD.MULT R0 LR7 {{cr.in0}} ;;
 {% if n > 1 %}
 pixel_{{tag}}:
     MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L ; INC LR8 1 ; ADD LR7 LR7 {{cr.pixel_step}} ; LD.MULT R0 LR7 {{cr.in0}} ; BLT.S LR8 {{cr.pixel_end if n == 128 else 'LR11'}} pixel_{{tag}} ;;
@@ -29,13 +28,10 @@ chunk_{{tag}}:
     SET LR15 CR0 ;; {% if count > 1 %}INC LR15 {{count - 1}} ;;{% endif %}
 channel_{{tag}}:
     SET LR7 LR10 ; SET LR6 CR0 ;;
-{% if in0_d2 // 2 %}
+{% if in0_d2 %}
 pair_{{tag}}:
-    {{gather(2 * in0_d3, tag ~ 'p', cr.pair_tail)}}
-    INC LR6 1 {% if in0_d2 // 2 > 1 %}; BLT.S LR6 {{cr.pairs_end}} pair_{{tag}}{% endif %} ;;
-{% endif %}
-{% if in0_d2 % 2 %}
-    {{gather(in0_d3, tag ~ 't', cr.odd_tail)}}
+    {{gather(in0_d3, tag ~ 'p', cr.odd_tail)}}
+    INC LR6 1 {% if in0_d2 > 1 %}; BLT.S LR6 {{cr.pairs_end}} pair_{{tag}}{% endif %} ;;
 {% endif %}
     INC LR3 1 ; INC LR5 1 {% if count > 1 %}; BLT.S LR5 LR15 channel_{{tag}}{% endif %} ;;
 {% endmacro %}
