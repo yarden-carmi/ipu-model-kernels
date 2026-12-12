@@ -1,72 +1,85 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e1", "e2"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
+
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-outrows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
-full = "ds(128)"
-one = "ds(1)"
-src_stride = "ceil(in0_d2 / 128)"
-dst_stride = "ceil(out0_d1 / 128)"
-src_batch = "in0_d1 * ceil(in0_d2 / 128)"
-dst_batch = "out0_d2 * ceil(out0_d1 / 128)"
-src_tile = "128 * ceil(in0_d2 / 128)"
-batch_limit = "in0_d0 - 1"
-channel_tiles = "in0_d1 // 128"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
+groups = "in0_d0 - 1"
+groupstride = "in0_d1 * ceil(in0_d3 / 128)"
+full_ds = "ds(128)"
+one = "in0_d2 - 1"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+channels = "in0_d1 - 1"
+batchstride = "in0_d2 * in0_d1 * ceil(in0_d3 / 128)"
+chunkstride = "ceil(in0_d3 / 128)"
+heightlimit = "in0_d2 - 2"
+chunklimit = "ceil(in0_d3 / 128) - 2"
+
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d2", "in0_d1", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-one = "CR7"
-src_stride = "CR8"
-dst_stride = "CR9"
-tail = "CR10"
-src_batch = "CR11"
-dst_batch = "CR12"
-src_tile = "CR13"
-batch_limit = "CR14"
-channel_tiles = "CR15"
+groupstride = "CR8"
+full_ds = "CR13"
+one = "CR14"
+tail = "CR15"
+groups = "CR9"
+channels = "CR10"
+batchstride = "CR11"
+chunkstride = "CR6"
+heightlimit = "CR7"
+chunklimit = "CR12"
+
 [cases.default]
