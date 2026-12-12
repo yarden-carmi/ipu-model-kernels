@@ -1,96 +1,133 @@
 [kernel]
-op = "gemm"
-formats = ["e1", "e2", "e3"]
+op = "gemm_binary_add"
+formats = ["e2"]
 
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
+type = "int"
+min = 1
+max = 8192
+default = 512
+[params.s0_m]
+type = "int"
+min = 1
+max = 2080800
+default = 1500
+[params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 64
-[params.m]
+default = 512
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
-[params.n]
-type = "int"
-min = 1
-max = 4096
-default = 64
+max = 8522956800
+default = 768000
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 8160
+default = 8
 [params.in0_d2]
 type = "int"
 min = 1
-default = 16
+max = 8160
+default = 1500
+[params.in0_d3]
+type = "int"
+min = 8
+max = 128
+multiple_of = 8
+default = 64
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 8160
+default = 1500
+[params.in1_d2]
+type = "int"
+min = 1
+max = 4096
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 8160
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
-default = 16
-[params.out0_d3]
-type = "int"
-min = 1
-default = 16
+max = 4096
+default = 512
+
 [derived]
-pitch = "ceil(in0_d2 / 128)"
-batch_rows = "in0_d1 * pitch"
-width = "out0_d3"
-pixels = "out0_d2 * width"
-height_last = "out0_d2 - 1"
-aligned = "1 - min(1, in0_d2 % 128)"
-tap_step = "aligned * (pixels // 128) + (1 - aligned) * (pixels // in0_d2) * pitch"
-out_rows = "out0_d0 * out0_d1 * width * ceil(out0_d2 / 128)"
-weight_end = "(2 * ceil(n / 128) - aligned * min(1, n % 128) * (1 - min(1, max(0, n % 128 - 64)))) * (k + 1)"
-sizes = "halves(ds(128), ds(1))"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-counts = "halves(k, 128)"
+tiles = "ceil(s0_n / 128)"
+ds = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
+lanes = "halves(128, (s0_n - 1) % 128 + 1)"
+res_step = "halves(in1_d1 // 128, in1_d1 % 128)"
+segments = "s0_k // in0_d3"
+lane_limit = "halves(in0_d3 - 2, 128 - in1_d1 % 128)"
+batch_size = "in1_d1 * in1_d2"
+batch_rows = "ceil(batch_size / 128)"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+out_last = "out_rows - 1"
 
 [inputs.in0]
-shape = ["in0_d0 * batch_rows", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * batch_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["weight_end", 128]
+shape = ["tiles * (s0_k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out_rows", 128]
-[scratch.hi]
-shape = ["out0_d2", 128]
-[scratch.lo]
-shape = ["out0_d2", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-hi = "CR7"
-sizes = "CR8"
-lo = "CR9"
-tail = "CR10"
-counts = "CR11"
-tap_step = "CR12"
-height_last = "CR13"
-width = "CR14"
-batch_rows = "CR15"
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+ds = "CR9"
+lanes = "CR10"
+res_step = "CR11"
+segments = "CR12"
+lane_limit = "CR13"
+tiles = "CR14"
+out_last = "CR15"
 
 [cases.default]
