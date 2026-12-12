@@ -1,11 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-default = 64
 
 [params.columns]
 type = "int"
@@ -35,7 +30,6 @@ default = 513
 [derived]
 stride = "ceil(in0_d2 / 128)"
 chunks = "reduction"
-tile_rows = "min(block, reduction)"
 full_tiles = "(columns - 1) // 128"
 batch_skip = "(in0_d1 - 1) * stride + 1"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
@@ -71,7 +65,6 @@ w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
-tile_rows = "LR2"
 stride = "LR10"
 chunks = "LR11"
 full_tiles = "LR12"

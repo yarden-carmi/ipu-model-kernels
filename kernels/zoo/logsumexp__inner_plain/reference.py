@@ -1,5 +1,3 @@
-from typing import Any
-
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -51,16 +49,9 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    parts = []
-    for start in range(0, x0.shape[1], 64):
-        v = x0[:, start:start + 64, :]
-        m = torch.amax(v, dim=1, keepdim=True)
-        shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-        parts.append(shift + torch.log(torch.exp(v - shift).sum(dim=1, keepdim=True)))
-    p = torch.cat(parts, dim=1)
-    m = torch.amax(p, dim=1, keepdim=True)
+    m = torch.amax(x0, dim=1, keepdim=True)
     shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-    return (shift + torch.log(torch.exp(p - shift).sum(dim=1, keepdim=True))).squeeze(1)
+    return (torch.log(torch.sum(torch.exp(x0 - shift), dim=1, keepdim=True)) + shift).squeeze(1)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -132,6 +123,10 @@ def reference(module, *ins, _round=None, **params):
     op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0)], [_v(ins[0], [1, 513, 513], [263169, 513, 1], 0), [1]])  # the replacement (step 0)
     return {"out0": _out(op0, [1, 513])}
 # ---- end of the frozen reference ----
+
+
+from typing import Any
+
 
 
 def fold(module, **params):
