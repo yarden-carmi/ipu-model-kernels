@@ -3,42 +3,47 @@
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR12 CR0 ;;
     SET LR14 CR0 ; BNE {{ cr.n }} LR9 row ;;
     BNE LR10 LR9 row ;;
-    BEQ LR2 {{ cr.final_block_start }} pair_tail_limit ;;
-pair_row:
-    # Form the odd index alongside the even contribution. The second word
-    # can advance the even index without changing its own MULT operand.
-    # Check the physical row boundary here, using LR7 from the first word.
-    # The 392-pair pack ends on a partial physical row, so these checks
-    # cannot both fire. Both rollover paths still check the plane boundary.
-    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1 ; INC LR7 1 ; INC LR2 1 ;;
-    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; INC LR12 1 ; INC LR14 1 ; BEQ LR7 LR8 pair_group ;;
-    BEQ LR14 LR15 pair_packed ;;
-pair_continue:
-    BEQ LR12 LR13 pair_plane ;;
-pair_output:
-    # Branch on the old lane while advancing it; only check rows at stores.
-    INC LR4 1 ; BLT.S LR4 LR3 pair_row ;;
-    BNE LR2 {{ cr.rows }} pair_store ;;
+    BEQ {{ cr.pair_misalignment }} CR0 pair4_start ;;
+{% macro pair_loop(label, step) %}
+{{ label }}_start:
+    BEQ LR2 {{ cr.final_block_start }} {{ label }}_tail_limit ;;
+{{ label }}_row:
+    # All input and output boundaries are aligned to the batch size.
+{% for i in range(step) %}
+    MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1{% if i == 0 %} ; INC LR2 {{ step }}{% else %} ; INC LR4 1{% endif %}{% if i == step - 1 %} ; INC LR7 {{ step }}{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2{% if i == step - 1 %} ; INC LR12 {{ step }} ; INC LR14 {{ step }} ; BEQ LR7 LR8 {{ label }}_group{% endif %} ;;
+{% endfor %}
+    BEQ LR14 LR15 {{ label }}_packed ;;
+{{ label }}_continue:
+    BEQ LR12 LR13 {{ label }}_plane ;;
+{{ label }}_output:
+    # Compare the current lane before incrementing. The block limit also
+    # handles a short final store, so no per-result rows check is needed.
+    INC LR4 1 ; BLT.S LR4 LR3 {{ label }}_row ;;
+    BNE LR2 {{ cr.rows }} {{ label }}_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     HALT ;;
-pair_plane:
+{{ label }}_plane:
     SET LR12 CR0 ;;
-    BEQ LR7 CR0 pair_output ;;
+    BEQ LR7 CR0 {{ label }}_output ;;
     SET LR14 CR0 ;;
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 pair_output ;;
-pair_packed:
+    BEQ CR0 CR0 {{ label }}_output ;;
+{{ label }}_packed:
     SET LR14 CR0 ;;
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 pair_continue ;;
-pair_group:
+    BEQ CR0 CR0 {{ label }}_continue ;;
+{{ label }}_group:
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    BEQ CR0 CR0 pair_continue ;;
-pair_store:
+    BEQ CR0 CR0 {{ label }}_continue ;;
+{{ label }}_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR4 CR0 ;;
-    INC LR5 1 ; BNE LR2 {{ cr.final_block_start }} pair_row ;;
-pair_tail_limit:
-    SET LR3 {{ cr.tail_last_lane }} ; BEQ CR0 CR0 pair_row ;;
+    INC LR5 1 ; BNE LR2 {{ cr.final_block_start }} {{ label }}_row ;;
+{{ label }}_tail_limit:
+    SET LR3 {{ cr.tail_last_lane }} ; BEQ CR0 CR0 {{ label }}_row ;;
+{% endmacro %}
+{{ pair_loop('pair', 1) }}
+{{ pair_loop('pair4', 4) }}
 row:
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; SET LR3 CR1 ; INC LR7 1 ; BEQ LR7 {{ cr.group }} first_group ;;
     BEQ LR1 {{ cr.last_lane }} first_wrap ;;
