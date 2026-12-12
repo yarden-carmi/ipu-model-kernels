@@ -34,24 +34,22 @@ out0_d3 = {type="int", min=64, max=64, default=64}
 [derived]
 full = "ds(128)"
 tail = "ds(64)"
+one = "ds(1)"
 neg = "constant(128, 127, 1, 1)"
 lo = "50462976"
 hi = "117835012"
-limit = "in3_d2"
-stride = "out0_d2"
-source = "in3_d2 - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = [4, 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
-[inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
-[inputs.in3]
-shape = ["in3_d0 * in3_d1 * in3_d2 * ceil(in3_d3 / 128)", 128]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-[scratch.tmp]
 shape = [1, 128]
+[inputs.in2]
+shape = [2, 128]
+[inputs.in3]
+shape = [1022, 128]
+[outputs.out0]
+shape = [1024, 128]
+[scratch.tmp]
+shape = [3, 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -60,7 +58,7 @@ in3 = "CR5"
 out0 = "CR6"
 tmp = "CR7"
 qf_in0 = "CR8"
-qf_in1 = "CR9"
+one = "CR9"
 qf_in2 = "CR10"
 qf_in3 = "CR11"
 qf_out0 = "CR12"
@@ -69,7 +67,4 @@ tail = "CR14"
 neg = "CR15"
 lo = "LR12"
 hi = "LR13"
-limit = "LR10"
-stride = "LR11"
-source = "LR14"
 [cases.default]
