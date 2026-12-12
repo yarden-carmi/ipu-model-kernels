@@ -5,12 +5,13 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+pack = "1 + (min(d2, max(1, 128 // d3)) - 1) * (1 - min(1, max(n - d1, d1 - n) + (1 - min(1, max(n - d3, d3 - n)))))"
 [prefer.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 1
+rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "1 + (d2 - 1) * (1 - min(1, max(n - d1, d1 - n) + (1 - min(1, max(n - d3, d3 - n)))))"
