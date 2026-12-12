@@ -67,29 +67,20 @@ max = 65536
 default = 64
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d3 * in0_d1 * chunks"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-chunk_end = "chunks - 1"
-ic = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * ic"
-batch = "in0_d1 * plane"
-one = "ds(1) + ds(128) * 65536"
-xend = "in0_d3 - 1"
-cend = "in0_d1 - 1"
-nend = "in0_d0 - 1"
-hend = "in0_d2 - 1"
+tail = "ds(min(in0_d3, 128))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ic", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
 shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -98,14 +89,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-chunks = "CR8"
-ic = "CR9"
-plane = "CR10"
-batch = "CR11"
-one = "CR12"
-tail = "CR13"
-xend = "CR14"
-cend = "CR15"
-nend = "LR15"
+last_row = "CR9"
+penultimate_row = "CR11"
+tail = "CR10"
 
 [cases.default]
