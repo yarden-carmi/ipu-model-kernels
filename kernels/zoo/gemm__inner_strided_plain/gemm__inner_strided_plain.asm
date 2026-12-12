@@ -1,58 +1,57 @@
-{# One accumulator row per channel/tile. Keep each weight block resident
-   while traversing the tile in physical output lane order (token, batch). #}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR4 LR9 ; DEC LR5 1 ; BNE LR5 CR1 tile ;;
+{% set full = cr.full ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set aligned = s0_k % in0_d3 == 0 %}
+{% macro mac(prefetch=true, extra='') %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if prefetch %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endif %}{{ extra }} ;;
 {% endmacro %}
-{% macro dot() -%}
-MULT.RC.VV LR0 R0 0 LR0 {{ cr.dot_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.dot_ds }}.L ; INC LR11 1
-{%- endmacro %}
-{% macro prefetch(step) -%}
-ADD LR13 LR13 {{ step }} ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0
-{%- endmacro %}
-{% macro token_dots(ahead) %}
-{% set step = 'ADD' if (out0_d0 - 1) * out0_d1 < 1 else 'SUB' %}
-{% for b in range(out0_d0) %}
-{% if not loop.last %}
-    {{ dot() }} ; {{ prefetch('LR14') }} ;;
-{% elif ahead %}
-    {{ dot() }} ; {{ step }} LR13 LR13 {{ cr.token_rewind }} ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR0 ; DEC LR10 1 ; BNE LR10 CR1 token ;;
-{% else %}
-    {{ dot() }} ; {{ step }} LR9 LR13 {{ cr.token_rewind }} ;;
-{% endif %}
-{% endfor %}
+{% macro finish(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    DEC LR1 1 ; SET LR2 {{ cr.n }} ;;
-channel:
-    SET LR4 CR0 ; SET LR5 {{ cr.tiles }} ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ; SET LR3 CR0 ; SET LR10 {{ cr.positions }} ;;
+position:
+    SUB LR4 LR0 CR1 ; SET LR8 {{ cr.tiles }} ;;
 tile:
-    LD.MULT.CYCLIC LR3 {{ cr.w }} LR0 ; SET LR7 LR3 ; SET LR6 LR4 ; SET LR8 {{ cr.blocks }} ;;
-    MULT.RC.VE LR0 {% if bias %}CR1{% else %}CR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-block:
-    INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ; SET LR9 LR6 ; SET LR11 CR0 ;;
-    SET LR10 {{ cr.tokens }} ; DEC LR11 1 ; BNE LR5 CR1 token_setup ;;
-    SET LR10 LR15 ;;
-token_setup:
-{% if out0_d0 <= 32 %}
-    SET LR13 LR9 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR10 1 ; BEQ LR10 CR1 last_token ;;
-token:
-    {{ token_dots(true) }}
-last_token:
-    {{ token_dots(false) }}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR5 LR2 ; SET LR7 {{ cr.s0_k }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+{% if aligned %}
+chunk:
+    LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ; SUB LR6 LR0 CR1 ;;
+    {% if in0_d3 > 1 %}
+lane:
+    {{ mac(true, ' ; INC LR6 1 ; BLT.S LR6 ' ~ cr.last_lane ~ ' lane') }}
+    {% endif %}
+    SUB LR7 LR7 {{ cr.in0_d3 }} ; BEQ LR7 {{ cr.in0_d3 }} final_mac ;;
+    {{ mac(true, ' ; INC LR6 1 ; B chunk') }}
 {% else %}
-token:
-    SET LR13 LR9 ; SET LR12 CR0 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    INC LR12 {{ out0_d0 - 1 }} ;;
-batch:
-    {{ dot() }} ; {{ prefetch('LR14') }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
-    {{ dot() }} ;;
-    ADD LR9 LR9 {{ cr.blocks }} ; DEC LR10 1 ; BNE LR10 CR1 token ;;
+    SUB LR6 LR3 CR1 ;;
+load_input:
+    LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
+lane:
+    DEC LR7 1 ; BEQ LR7 CR1 final_mac ;;
+    {{ mac(true, ' ; INC LR6 1 ; BLT.S LR6 ' ~ cr.last_lane ~ ' lane') }}
+    SUB LR6 LR0 CR1 ; B load_input ;;
 {% endif %}
-    INC LR6 1 ; DEC LR8 1 ; BNE LR8 CR1 block ;;
-    SUB LR9 LR9 {{ cr.blocks }} ; BEQ LR5 CR1 tail ;;
-    INC LR9 1 ;;
-    {{ store(cr.full) }}
+final_mac:
+    {{ mac(false, ' ; INC LR6 1 ; LD.MULT R0 LR1 ' ~ cr.in1) }}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+{% if s0_n % 128 %}
+    BEQ LR8 CR1 tail ;;
+    {{ finish(cr.full) }}
+    B advance ;;
 tail:
-    {{ store(cr.tail) }}
-    ADD LR3 LR7 CR1 ; DEC LR2 1 ; BNE LR2 CR1 channel ;;
+    {{ finish(cr.tail) }}
+advance:
+{% else %}
+    {{ finish(cr.full) }}
+{% endif %}
+    INC LR1 1 ; DEC LR8 1 ; BNE LR8 CR1 tile ;;
+{% if aligned %}
+    SET LR2 LR5 ; DEC LR10 1 ; BNE LR10 CR1 position ;;
+{% else %}
+    SUB LR2 LR5 CR1 ; ADD LR3 LR6 CR1 ; DEC LR10 1 ; BEQ LR10 CR1 done ;;
+    BLT.S LR3 {{ cr.in0_d3 }} position ;;
+    SET LR3 CR0 ; INC LR2 1 ; B position ;;
+done:
+{% endif %}
     HALT ;;
