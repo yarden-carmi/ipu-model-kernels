@@ -36,9 +36,7 @@
 {% endmacro %}
 {# Reduce the handed K-lane rows into consecutive token lanes. #}
     {{lut(cr.lut)}}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    INC LR2 128 ; INC LR3 128 ;;
-    INC LR3 128 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     {{number('LR12', n)}}
     {{number('LR13', tiles)}}
     {{number('LR2',128)}}
@@ -56,6 +54,24 @@ gemm_channel:
     MULT.EE LR14 CR1 0 LR0 {{f}} {{q}} ; ACC.{{'ADD.FIRST' if loop.first else 'ADD'}} ; INC LR1 1 ;;
     {% endfor %}
     SET LR10 CR0 ;;
+{% if chunks <= 12 %}
+    {# Keep both digits of the first K panel resident across all tokens. #}
+    ADD LR11 LR2 LR2 ; SET LR1 LR6 ; LD.MULT.CYCLIC LR6 {{cr.w}} LR0 ;;
+    INC LR1 1 ;;
+    LD.MULT.CYCLIC LR1 {{cr.w}} LR2 ;;
+gemm_pixel:
+    LD.MULT R0 LR9 {{cr.in0}} ; SET LR1 LR6 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{f}} {{iq}} ; AGG.SUM LR10 {{f}} ; INC LR1 2 ; INC LR9 1 ;;
+    MULT.RC.VV LR2 R0 0 LR0 {{f}} {{iq}} ; AGG.SUM LR10 {{f}}{% if chunks > 1 %} ; LD.MULT R0 LR9 {{cr.in0}}{% endif %} ;;
+    {% for j in range(1,chunks) %}
+    LD.MULT.CYCLIC LR1 {{cr.w}} LR11 ; INC LR9 1 ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{f}} {{iq}} ; AGG.SUM LR10 {{f}} ; LD.MULT.CYCLIC LR1 {{cr.w}} LR11 ; INC LR1 1 ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{f}} {{iq}} ; AGG.SUM LR10 {{f}} ; INC LR1 1{% if not loop.last %} ; LD.MULT R0 LR9 {{cr.in0}}{% endif %} ;;
+    {% endfor %}
+    INC LR10 1 ;;
+    BLT.S LR10 LR8 gemm_pixel ;;
+    SET LR6 LR1 ;;
+{% else %}
 gemm_pixel:
     SET LR11 LR6 ; SET LR1 CR0 ; LD.MULT R0 LR9 {{cr.in0}} ;;
 gemm_chunk:
@@ -66,7 +82,8 @@ gemm_last_chunk:
     MULT.RC.VV LR0 R0 0 LR0 {{f}} {{iq}} ; AGG.SUM LR10 {{f}} ; INC LR11 1 ;;
     INC LR10 1 ;;
     BLT.S LR10 LR8 gemm_pixel ;;
-    SET LR6 LR11 ; SET LR1 LR8 ;;
+    SET LR6 LR11 ;;
+{% endif %}
     {{at('LR1',64)}} {{save('LR1',3)}}
     {% macro restore(start, op='ADD.FIRST', next='ADD') %}
         {{at('LR1',start)}}
@@ -117,7 +134,8 @@ gelu_next:
     INC LR3 9 ;;
 gelu_same_group:
     BLT.S LR7 LR12 gemm_channel ;;
-    {% for i in range(chunks) %}ADD LR4 LR4 LR2 ;;{% endfor %}
+    {{number('LR1', chunks * 128)}}
+    ADD LR4 LR4 LR1 ;;
     DEC LR13 1 ; BNE LR13 CR1 gemm_tile ;;
 
 {# Fixed scratch rows: sum 0:3, mean 18:21, variance 5:7, seed 7:9,

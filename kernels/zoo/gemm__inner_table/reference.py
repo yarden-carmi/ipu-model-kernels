@@ -61,7 +61,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack K panels and broadcast affine constants as residual sums."""
+    """Pack K panels and affine constants as residual sums."""
     def digits(x, mantissa=3, depth=14):
         parts = []
         for _ in range(3):
@@ -81,14 +81,14 @@ def fold(module, **params):
     w = module.op0_weight.double().reshape(n, k)
     w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
     b = module.op0_bias.double() if params["s0_bias"] else w.new_zeros(n)
+
     def pack(x):
         return digits(torch.nn.functional.pad(x, (0, (-n) % 128)).reshape(-1, 128))
+
     scalar = broadcast(w.new_tensor([-3.75, params["s1_eps"], 2.0]))
     reciprocal = digits(broadcast(w.new_tensor([1 / c]))).reshape(3, 128)
-    gamma = pack(module.op2_weight.double())
-    beta = pack(module.op2_bias.double())
     offsets = broadcast(torch.arange(32, dtype=w.dtype) / 1024 - 31 / 2048)
     factors = broadcast(w.new_tensor([1 / 32, 1 / 1024]))
+    affine = torch.cat((pack(b), pack(module.op2_weight.double()), pack(module.op2_bias.double())), dim=1)
     return {"w": digits(w, 4, 6)[:, :, :2].reshape(-1, 128),
-            "aux": torch.cat((scalar, reciprocal, offsets, factors,
-                              torch.cat((pack(b), gamma, beta), dim=1).reshape(-1, 128)))}
+            "aux": torch.cat((scalar, reciprocal, offsets, factors, affine.reshape(-1, 128)))}
