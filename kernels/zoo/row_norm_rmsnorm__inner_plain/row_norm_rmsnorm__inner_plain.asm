@@ -20,6 +20,14 @@ MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 
 {% for i in range(5) %}
 {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
 {% endfor %}
+SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+LD.MULT R0 LR0 {{ cr.scale }} ;;
+{% set output_rows = out0_d0 * ((out0_d1 + 15) // 16) * out0_d2 * 16 // 128 %}
+{% for i in range(output_rows // 255) %}INC LR7 255 ;;{% endfor %}
+{% if output_rows % 255 %}INC LR7 {{ output_rows % 255 }} ;;{% endif %}
+clear_output:
+MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+INC LR6 1 ;; BLT.S LR6 LR7 clear_output ;;
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
@@ -96,15 +104,9 @@ INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }
 {% endfor %}
 SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
 {% endif %}
-SET LR5 LR2 ; SET LR7 CR0 ;; INC LR7 8 ;;
+SET LR5 LR2 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
 {% for i in range(k) %}
-LD.MULT R0 LR5 {{ cr.input_view }} ;;
-MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR7{% if loop.last %} ; SET LR5 CR0{% endif %} ;;
-{% if not loop.last %}INC LR5 1 ; INC LR7 1 ;;{% endif %}
-{% endfor %}
-INC LR5 8 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
-{% for i in range(k) %}
-LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR3 ;;
+LD.MULT.CYCLIC LR5 {{ cr.input_view }} LR3 ;;
 MULT.RC.VS LR3 0 LR0 {{ tail if loop.last else full }} {{ gq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ tail if loop.last else full }}{% if not loop.last %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
 ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.scale }} LR0 ;;
@@ -129,7 +131,7 @@ LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
 LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9 ; SET LR5 LR2 ; SET LR7 CR0 ;;
 {% for i in range(k) %}
-INC LR8 {{ 3 if loop.first else 9 - k }}{% if not loop.first %} ; INC LR5 1{% endif %} ; LD.MULT R0 LR8 {{ cr.tmp }} ;;
+{% if not loop.first %}INC LR5 1 ;{% endif %} LD.MULT R0 LR5 {{ cr.input_view }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ gq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
 LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ;;
@@ -147,7 +149,7 @@ LD.MULT R0 LR7 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; SET LR8 LR7 ;;
 INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR13 LR5 ;;
-INC LR13 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ q }} {{ cr.tmp }} LR13 ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
 {% endfor %}
 INC LR5 1 ;; SET LR2 LR5{% if in0_d1 > 1 %} ; SET LR8 CR0{% endif %} ;;
 {% if tiled %}
@@ -167,6 +169,8 @@ SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
 {% if not tiled %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
+HALT ;;
+{% if false %}
 {# Transpose the staged channel-major rows to rows along the output lane axis. #}
 {% if out0_d1 == 1 and out0_d0 == 1 and k <= 32 %}
 SET LR7 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
@@ -184,10 +188,9 @@ HALT ;;
 {% macro group(n, label) %}
 SET LR8 CR0 ; SET LR12 LR6 ; SET LR13 CR0 ;;
 INC LR13 {{ n }} ;;
-{{ label }}:
 LD.MULT R0 LR12 {{ cr.tmp }} ;;
 MULT.EE LR4 CR1 0 LR14 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR12 {{ k }} ;;
-INC LR8 1 ;; BLT.S LR8 LR13 {{ label }} ;;
+INC LR8 1 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full if n == 128 else cr.transpose_ds ~ '.H' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
 INC LR7 1 ;;
 {% endmacro %}
@@ -206,6 +209,7 @@ INC LR9 1 ; SET LR13 CR0 ;;
 {% if (out0_d1 // 128) % 255 %}INC LR13 {{ (out0_d1 // 128) % 255 }} ;;{% endif %}
 BLT.S LR9 LR13 transpose_group ;;
 {% for i in range(k * (out0_d1 // 128)) %}DEC LR6 128 ;;{% endfor %}
+{% endif %}
 {% endif %}
 {% if out0_d1 % 128 %}
 {% for i in range(k * (out0_d1 // 128)) %}INC LR6 128 ;;{% endfor %}
