@@ -5,7 +5,57 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
 {% set reuse = stride == 1 and cin == groups == cout and ip == op and ip > 1 and in0_d2 == out0_d2 and out0_d2 % op == 0 %}
+{% set fused = reuse and ip >= 4 and in0_d3 == out0_d3 %}
 
+{% if fused %}
+{# Keep the current pack and its two halos resident. Interleave halo
+   coefficients with the main digits so each scanline uses one loop. #}
+{% set dots = (2 * ip + 2) * out0_d3 %}
+{% macro fused_line(j) %}
+    {% set halo = 'LR0' if j == 0 else ('LR14' if j == ip - 1 else '') %}
+    SET LR12 CR0 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{ cr.weights }} ;;
+    {% if j %}INC LR12 {{ j * out0_d3 - 1 }}{% else %}DEC LR12 1{% endif %} ; INC LR7 {{ (j + 1) * out0_d3 - 1 }} ;;
+dot_{{ j }}:
+    MULT.RC.VV LR6 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; LD.MULT R1 LR11 {{ cr.weights }} ; INC LR11 1 ; INC LR12 1 ;;
+    {% if halo %}
+    MULT.RC.VV LR6 R1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; LD.MULT R1 LR11 {{ cr.weights }} ; INC LR11 1 ;;
+    MULT.RC.VV {{ halo }} R1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR11 1 ; BLT.S LR12 LR7 dot_{{ j }} ;;
+    {% else %}
+    MULT.RC.VV LR6 R1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR11 1 ; BLT.S LR12 LR7 dot_{{ j }} ;;
+    {% endif %}
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
+    INC LR6 128 ; INC LR14 255 ;;
+    INC LR14 1 ;;
+fused_channel:
+    SET LR13 LR3 ; SET LR4 LR3 ; SET LR15 LR2 ;;
+    INC LR4 {{ in0_d2 // ip - 1 }} ; INC LR15 {{ (dots + 2) // 2 }} ;;
+    INC LR15 {{ (dots + 2) // 2 }} ;;
+fused_pack:
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR6 ; BGE.S LR13 LR3 fused_top ;;
+    SET LR9 LR3 ;;
+    DEC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; B fused_after_top ;;
+fused_top:
+    LD.MULT.CYCLIC LR15 {{ cr.weights }} LR0 ;;
+fused_after_top:
+    SET LR9 LR3 ; BGE.S LR3 LR4 fused_bottom ;;
+    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR14 ; B fused_after_bottom ;;
+fused_bottom:
+    LD.MULT.CYCLIC LR15 {{ cr.weights }} LR14 ;;
+fused_after_bottom:
+    LD.MULT R0 LR2 {{ cr.weights }} ; SET LR11 LR2 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R1 LR11 {{ cr.weights }} ;;
+    MULT.VE LR6 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR11 1 ;;
+    {% for j in range(ip) %}
+    {{ fused_line(j) }}
+    {% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    BLT.S LR3 LR4 fused_pack ; INC LR3 1 ;;
+    ADD LR2 LR2 {{ cr.wrstep }} ; BLT.S LR3 {{ cr.total }} fused_channel ;;
+    HALT ;;
+{% else %}
 {# Each coefficient row is a horizontal stencil on one packed source row.
    Aggregate it straight into its final output pixel, without quantizing partials. #}
 {% macro source(tag, s, slot='LR0', single=false) %}
@@ -129,3 +179,4 @@ packed:
     ADD LR3 LR3 {{ cr.groupstep }} ; SET LR15 CR0 ; B channel ;;
 done:
     HALT ;;
+{% endif %}

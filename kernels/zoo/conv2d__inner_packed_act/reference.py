@@ -103,6 +103,24 @@ def fold(module, **params):
     reuse = (params['stride'] == 1 and params['cin'] == params['groups'] == cout
              and ip == op and ip > 1 and params['in0_d2'] == params['out0_d2']
              and params['out0_d2'] % op == 0)
+    if reuse and ip >= 4 and iw == ow:
+        offset = 2
+        for j in range(ip):
+            digits = 3 if j in (0, ip - 1) else 2
+            dots = rows[:, offset:offset + digits * ow].view(cout, ow, digits, 128)
+            for ky in range(kh):
+                pack, line = divmod(j + ky - 1, ip)
+                for kx in range(kw):
+                    x = cols + kx - 1
+                    good = (0 <= x) & (x < iw)
+                    lane = line * iw + x[good]
+                    dots[:, cols[good], 2 if pack else 0, lane] = weight[:, 0, ky, kx, None]
+            values = dots[..., 0, :].clone()
+            high = high_digit(values, values.abs().amax(dim=-1, keepdim=True))
+            dots[..., 0, :] = high
+            dots[..., 1, :] = values - high
+            offset += digits * ow
+        return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
     for p in range(ip):
         if (p + 1) % gcd(ip, params['stride']):
             continue
