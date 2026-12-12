@@ -48,10 +48,7 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
-    import torch
-    u = x0.contiguous().view(torch.int32).to(torch.int64) & 0xffffffff
-    a = u & 0x7fffffff
-    return (a <= 0x7f800000) & (((u & 0x80000000) == 0) | (a == 0))
+    return x0 >= 0.0
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -133,8 +130,8 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     a = torch.nn.functional.pad(module.op1_const0, (1, 1, 1, 1), value=1.0)
     b = torch.nn.functional.pad(module.op1_const1, (1, 1, 1, 1), value=1.0)
-    a = a.permute(1, 0, 3, 2)
-    b = b.permute(1, 0, 3, 2)
+    a = a.permute(0, 2, 3, 1)
+    b = b.permute(0, 2, 3, 1)
     a = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128)).reshape(-1, 128)
     b = torch.nn.functional.pad(b, (0, (-b.shape[-1]) % 128)).reshape(-1, 128)
-    return {"a": a, "step": b}
+    return {"a": a, "step": b, "ones": torch.ones(1, 128)}

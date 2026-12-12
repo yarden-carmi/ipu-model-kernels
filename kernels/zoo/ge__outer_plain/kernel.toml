@@ -50,14 +50,18 @@ plane_rows = "ceil(in0_d1 / 128)"
 border_rows = "2 * ceil(out0_d3 / 128)"
 planes = "in0_d0 * in0_d1"
 height = "in0_d2"
-out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+out_rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
 full = "ds(128)"
 full_one = "halves(ds(128), ds(1))"
 pitch = "in0_d3 * ceil(in0_d1 / 128)"
 width = "in0_d3"
 out_blocks = "ceil(out0_d2 / 128)"
-gain = "constant(128, 254, 1, 1)"
+gain = "constant(0, 254, 1, 1)"
+out_width_rows = "out0_d3 * ceil(out0_d1 / 128)"
+batch = "in0_d0"
 sixth = "constant(21, 124, 1, 1)"
+quarter = "constant(0, 125, 1, 1)"
+negone = "constant(128, 127, 1, 1)"
 
 [inputs.in0]
 shape = ["in_rows", 128]
@@ -68,6 +72,9 @@ range = [0, 1]
 [inputs.step]
 shape = ["out_rows", 128]
 range = [-1, 1]
+[inputs.ones]
+shape = [1, 128]
+range = [1, 1]
 [scratch.gate]
 shape = [1, 128]
 [outputs.out0]
@@ -84,12 +91,13 @@ full_one = "CR8"
 a = "CR9"
 step = "CR10"
 gate = "CR11"
-sixth = "CR12"
-out_blocks = "CR13"
+negone = "CR12"
+ones = "CR15"
+quarter = "CR13"
 height = "CR14"
-pitch = "LR12"
+out_width_rows = "LR12"
 width = "LR13"
 plane_rows = "LR14"
-planes = "LR15"
+batch = "LR15"
 
 [cases.default]
