@@ -104,21 +104,25 @@ def fold(module, **params):
              and ip == op and ip > 1 and params['in0_d2'] == params['out0_d2']
              and params['out0_d2'] % op == 0)
     if reuse and ip >= 4 and iw == ow:
-        offset = 2
+        offset = 8
+        for kx in range(kw):
+            values = weight[:, 0, 1, kx]
+            high = high_digit(values, values.abs())
+            x = cols + kx - 1
+            good = (0 <= x) & (x < iw)
+            lanes = (torch.arange(ip)[:, None] * iw + cols[good]).flatten()
+            rows[:, 2 + 2 * kx, lanes] = high[:, None]
+            rows[:, 3 + 2 * kx, lanes] = (values - high)[:, None]
         for j in range(ip):
-            digits = 3 if j in (0, ip - 1) else 2
+            digits = 2 if j in (0, ip - 1) else 1
             dots = rows[:, offset:offset + digits * ow].view(cout, ow, digits, 128)
-            for ky in range(kh):
+            for ky in (0, 2):
                 pack, line = divmod(j + ky - 1, ip)
                 for kx in range(kw):
                     x = cols + kx - 1
                     good = (0 <= x) & (x < iw)
                     lane = line * iw + x[good]
-                    dots[:, cols[good], 2 if pack else 0, lane] = weight[:, 0, ky, kx, None]
-            values = dots[..., 0, :].clone()
-            high = high_digit(values, values.abs().amax(dim=-1, keepdim=True))
-            dots[..., 0, :] = high
-            dots[..., 1, :] = values - high
+                    dots[:, cols[good], 1 if pack else 0, lane] = weight[:, 0, ky, kx, None]
             offset += digits * ow
         return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
     for p in range(ip):
