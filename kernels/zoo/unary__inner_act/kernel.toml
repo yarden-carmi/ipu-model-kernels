@@ -1,15 +1,39 @@
 [kernel]
-op = "unary_builtin"
-formats = ["e1"]
-[params.act_out0]
+op = "unary_builtin__binary_mul_scalar"
+formats = ["e3"]
+
+[params.act_s0]
 type = "str"
-choices = ["relu", "relu6"]
-default = "relu"
-[params.numel]
+choices = ["reciprocal"]
+default = "reciprocal"
+[params.s0_numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 30400
+max = 1
+default = 1
+[params.s0_operand]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 16777216
+default = 512
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
@@ -19,17 +43,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
-[params.in0_d2]
+default = 512
+[params.in1_d0]
 type = "int"
 min = 1
-max = 65536
-default = 19
-[params.in0_d3]
+max = 1
+default = 1
+[params.in1_d1]
 type = "int"
 min = 1
-max = 65536
-default = 25
+max = 1
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -39,121 +63,51 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65536
-default = 19
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 25
+default = 512
+
 [derived]
-pack = "max(1, 128 // in0_d1)"
-in_rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d3 / 2) * ceil(2 * out0_d2 / 128)"
-plane_size = "in0_d2 * ceil(in0_d3 / 128)"
-input_channel_step = "in0_d0 * plane_size"
-output_batch_step = "in0_d1 * plane_size"
-plane_limit = "plane_size - 1"
-total_last = "in_rows - 1"
-height_full = "in0_d2 // 128"
-height_full_last = "in0_d2 // 128 - 1"
-height_tail = "ds((in0_d2 - 1) % 128 + 1)"
-column_last = "in0_d0 * in0_d1 * in0_d3 - 1"
-batch_limit = "in0_d0 - 1"
-channel_limit = "in0_d1 - 1"
-width_blocks = "ceil(in0_d3 / 128) - 1"
-width_tail = "ds((in0_d3 - 1) % 128 + 1)"
-planes = "out0_d0 * out0_d2"
-pairs = "out0_d3 // 2"
-src0 = "50462976"
-src1 = "117835012"
-dst0 = "50462976"
-dst1 = "117835012"
-dst64a = "1128415552"
-dst64b = "1195787588"
-packed_full = "ds(min(128, out0_d1 * 2))"
-full = "ds(128)"
 one = "ds(1)"
-zero = "ds(0)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-group_end = "ceil(in0_d1 / 128) - 2"
-plane_end = "in0_d1 - 1"
-chunk_end = "in0_d3 // 128 - 1"
-channel_end = "in0_d1"
-pixel_end = "in0_d0 * in0_d2 * in0_d3 - 1"
-slot_end = "pack - 1"
-remainder_end = "(in0_d3 % 128) // pack - 1"
-row_end = "in_rows - 1"
-pixel_rows_end = "in0_d0 * in0_d2 * in0_d3 - 1"
-groups_end = "ceil(in0_d1 / 4)"
-rows_end = "in0_d0 * in0_d2 - 1"
-all_groups_end = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) - 1"
-blocks_end = "ceil(out0_d3 / 128) - 2"
-out_full = "ds(128)"
-out_tail = "ds((4 * out0_d3 - 1) % 128 + 1)"
-odd_tail = "ds((out0_d2 - 1) % 128 + 1)"
-groups_per_channel = "ceil(out0_d2 / 4) - 1"
-odd_full_blocks = "out0_d3 // 128"
-odd_zero_blocks = "ceil(2 * out0_d3 / 128) - ceil(out0_d3 / 128)"
-stride = "ceil(in0_d3 / 128)"
-plane_stride = "in0_d2 * ceil(in0_d3 / 128)"
-batch_step = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-height_blocks_end = "max(0, out0_d2 // 128 - 1)"
-tail_end = "(out0_d2 - 1) % 128 - 2"
-full_end = "125"
-batch_stride = "in0_d2 * ceil(in0_d3 / pack) * ceil(in0_d1 * pack / 128)"
-channels = "in0_d1"
-channels_end = "in0_d1 - 1"
-width = "in0_d3"
-height = "in0_d2"
-channel_tail = "ds((in0_d1 - 1) % 128 + 1)"
-batch_count = "in0_d0"
-batch_end = "in0_d0 - 1"
-pixel_stride = "ceil(in0_d1 * pack / 128)"
-rep128 = "128 * 16843009"
-lane_count = "128"
-last_lane = "127"
-plane_rows = "ceil(out0_d2 * out0_d3 / 128)"
-group_tail = "ds((2 * in0_d2 - 1) % 128 + 1)"
-group_limit = "(in0_d2 - 1) * ceil(in0_d3 / 128)"
-plane_limit2 = "in0_d0 * in0_d1 - 1"
-zero_limit = "ceil(4 * in0_d3 / 128) - ceil((in0_d2 % 4) * in0_d3 / 128) - 1"
-plane_pixels = "out0_d2 * out0_d3"
-pack_count = "pack"
-plane_last = "out0_d2 * out0_d3 - 1"
-width_last = "in0_d3 - 1"
-slot_last = "pack - 1"
-width_end = "in0_d3"
-gather_tail_end = "(in0_d3 - 1) % 128 + 1"
-gather_full_end = "128"
-gather_tail_loop = "(in0_d3 - 1) % 128"
-gather_full_loop = "127"
-pack_last = "pack - 1"
+full = "ds(128)"
+ds_pair = "halves(full, one)"
+tail = "ds(1 + (out0_d1 - 1) % 128)"
+tail_qf = "halves(tail, qf(1, 6, 8))"
+full_end = "ceil(out0_d1 / 128) - 2"
+outer_end = "out0_d0 - 2"
+down = "constant(0, 96, 1, 0)"
+up = "constant(16, 158, 1, 0)"
+neg_cap = "constant(128, 127, 1, 1)"
+cap_down = "constant(32, 96, 1, 1)"
+
 [inputs.in0]
-shape = ["in_rows", 128]
-range = [-2.0, 2.0]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
+range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
+range = [0.5, 2]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+range = [0, 0]
+[scratch.recip]
+shape = [2, 128]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-full = "CR6"
-last_lane = "CR7"
-height_tail = "CR9"
-zero = "CR10"
-one = "CR11"
-lane_count = "CR12"
-width = "CR13"
-stride = "CR8"
-group_tail = "CR14"
-odd_tail = "CR15"
-group_limit = "LR11"
-plane_limit2 = "LR12"
-zero_limit = "LR13"
+in1 = "CR3"
+out0 = { register = "CR4", offset = -1 }
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+lut_reciprocal = { register = "CR8", offset = -1 }
+recip = "CR9"
+ds_pair = "CR11"
+tail_qf = "CR12"
+full_end = "LR14"
+outer_end = "LR15"
+neg_cap = "CR13"
+cap_down = "CR10"
+down = "CR14"
+up = "CR15"
+
 [cases.default]
