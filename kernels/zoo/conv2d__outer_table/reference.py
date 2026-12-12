@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 288)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 288, 7, 7], [14112, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 288, 7, 7], [14112, 49, 7, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 288, 7, 7])}
 # ---- end of the frozen reference ----
 
 
@@ -372,12 +372,14 @@ def fold(module, **params):
     cin, groups = params['cin'], params['groups']
     _, ni, kh, kw = w.shape
     depthwise = cin == groups == cout
-    blocks = 1 if depthwise else (cin + 127) // 128
-    residual = np.zeros((cout, 1 + kh * kw * blocks, 128))
-    residual[:, 0, 0] = bias.numpy()
+    channels = 1 if depthwise else cin
+    blocks = (cout + 127) // 128
+    residual = np.zeros((blocks, 1 + kh * kw * channels, 128))
     for c in range(cout):
-        start = c % 128 if depthwise else c // (cout // groups) * ni
-        taps = residual[c, 1:].reshape(kh, kw, blocks * 128)
+        block, lane = divmod(c, 128)
+        residual[block, 0, lane] = bias[c].item()
+        start = 0 if depthwise else c // (cout // groups) * ni
+        taps = residual[block, 1:, lane].reshape(kh, kw, channels)
         taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
     parts = []
     for _ in range(4):
@@ -391,6 +393,6 @@ def fold(module, **params):
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples]
     rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (4, 128)),
-                           np.stack(parts, axis=2).reshape(-1, 128)))
+                           np.stack(parts, axis=2).reshape(-1, 128), np.zeros((1, 128))))
 
     return {'weights': rows}
