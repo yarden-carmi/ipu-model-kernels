@@ -1,59 +1,40 @@
-{# Stream A's rows over K, broadcasting the selected packed RHS column. #}
+{# Accumulate one output row, with independent batches in lanes. #}
 {% macro mac(first=false) %}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {% endmacro %}
-{% macro next_a() %}
-    ADD LR9 LR9 {{ cr.tiles }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;
-{% endmacro %}
-{% macro next_b() %}
-    ADD LR7 LR7 {{ cr.bstride }} ; LD.MULT R0 LR7 {{ cr.in1 }} ;
-{% endmacro %}
-{% macro store(half) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR8 CR0 ; SET LR12 CR0 ;;
-    SET LR13 CR0 ; DEC LR4 1 ;;
-head:
-    SET LR1 LR2 ; SET LR11 LR13 ; SET LR5 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 {{ cr.groups }} ;;
+group:
+    SET LR6 {{ cr.m }} ;;
+row:
+    SET LR7 {{ cr.n }} ; SET LR8 LR2 ;;
 column:
-    SET LR6 CR0 ;;
-tile:
-    ADD LR9 LR8 LR6 ; SET LR7 LR1 ; SET LR10 {{ cr.k }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR7 {{ cr.in1 }} ; DEC LR10 2 ;;
-    BLT.S LR10 CR0 single ;;
-    {{ mac(true) }} {{ next_b() }} ;;
-    {{ next_a() }} BEQ LR10 CR0 last ;;
+    SET LR9 CR0 ;;
+chunk:
+    ADD LR10 LR1 LR9 ; ADD LR11 LR8 LR9 ; SET LR12 {{ cr.k }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    DEC LR12 1 ;;
+    BEQ LR12 CR0 single ;;
+    {{ mac(true) }} LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; ADD LR10 LR10 {{ cr.tiles }} ;;
 reduce:
-    {{ mac() }} {{ next_b() }} DEC LR10 1 ;;
-    {{ next_a() }} BLT.S CR0 LR10 reduce ;;
+    LD.MULT R0 LR11 {{ cr.in1 }} ; ADD LR11 LR11 {{ cr.bstride }} ; DEC LR12 1 ; BEQ LR12 CR1 last ;;
+    {{ mac() }} LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; ADD LR10 LR10 {{ cr.tiles }} ; B reduce ;;
 last:
-    {{ mac() }} INC LR6 1 ; B tile_done ;;
+    {{ mac() }} B store ;;
 single:
-    {{ mac(true) }} INC LR6 1 ;;
-tile_done:
-    BEQ LR6 {{ cr.tiles }} tail_store ;;
-    {{ store('L') }} B tile ;;
-tail_store:
-    {{ store('H') }} INC LR5 1 ; INC LR11 1 ;;
-    BEQ LR5 {{ cr.n }} next_head ;;
-    BLT.S LR11 LR15 column ;;
-    SET LR11 CR0 ; INC LR1 1 ; B column ;;
-next_head:
-    INC LR3 1 ; INC LR12 1 ; ADD LR2 LR2 {{ cr.head_config }}.L ;;
-    ADD LR13 LR13 {{ cr.head_config }}.H ; INC LR9 1 ; BEQ LR3 {{ cr.b }} done ;;
-    SET LR8 LR9 ; BLT.S LR13 LR15 head_plane ;;
-    DEC LR13 128 ; INC LR2 1 ;;
-head_plane:
-    SET LR1 LR12 ;;
-    INC.MODP2 LR1 CR0 2 ;;
-    BNE LR1 CR0 plane_check ;;
-    BEQ LR13 CR0 plane_check ;;
-    SET LR13 CR0 ; INC LR2 1 ;;
-plane_check:
-    BLT.S LR12 {{ cr.heads }} head ;;
-    SET LR12 CR0 ; SET LR13 CR0 ; ADD LR2 LR2 LR14 ;;
-    B head ;;
-done:
+    {{ mac(true) }} ;;
+store:
+    INC LR9 1 ;;
+    BEQ LR9 {{ cr.tiles }} tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; B chunk ;;
+tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; ADD LR8 LR8 {{ cr.tiles }} ; DEC LR7 1 ;;
+    BNE LR7 CR0 column ;;
+    ADD LR1 LR1 {{ cr.astep }} ; DEC LR6 1 ;;
+    BNE LR6 CR0 row ;;
+    ADD LR2 LR2 LR14 ; DEC LR5 1 ;;
+    BNE LR5 CR0 group ;;
     HALT ;;
