@@ -14,7 +14,8 @@
     BEQ LR5 LR11 {{ tag }}_max_store ;;
     ADD LR4 LR4 LR10 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_max ;;
 {{ tag }}_single:
-    {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
+    {# A one-row reduction is the row itself; avoid intermediate rounding. #}
+    {{ mul('LR0','CR1',ds,qi) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ; BEQ CR0 CR0 {{ tag }}_done ;;
 {{ tag }}_max_store:
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
@@ -27,22 +28,24 @@
     SET LR6 CR0 ;;
     INC LR6 {{ ramp_end }} ;;
     {# Use the same column maximum for every reduction row. Take one log
-       only after all the shifted exponentials have been summed. #}
+       only after all the shifted exponentials have been summed. Store
+       exponentials in unsigned e3 so a dominant lane doesn't flush
+       smaller contributions in other columns to zero. #}
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 {{ ramp_end }} ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
+    {{ mul('LR0','CR1',ds,u) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
 {{ tag }}_sum:
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
+    {{ mul('LR0','CR1',ds,u) }} ; ACC.ADD ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
@@ -76,6 +79,7 @@
     {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+{{ tag }}_done:
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
