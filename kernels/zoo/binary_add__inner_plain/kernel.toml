@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -19,7 +18,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 32768
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,12 +28,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [params.in1_d0]
 type = "int"
 min = 1
@@ -44,12 +48,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 64
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 64
+default = 16
+[params.in1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -64,30 +73,29 @@ default = 64
 type = "int"
 min = 1
 max = 16384
-default = 512
-
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 16384
+default = 16
 [derived]
-ones = "ds(1)"
-full = "ds(128)"
-tail = "ds(out0_d1 % 128)"
-full_limit = "126"
-tail_limit = "max(0, out0_d1 % 128 - 2)"
-lane_limit = "127"
-minus_one = "-1"
-channels = "out0_d2"
-batches = "out0_d0 - 1"
-full_blocks = "max(0, out0_d1 // 128 - 1)"
-batch_stride = "out0_d1 * ceil(out0_d2 / 128)"
-
+chunks = "ceil(out0_d3 / 128)"
+hstep = "out0_d1 * ceil(out0_d3 / 128)"
+nstep = "out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+tail = "ds(out0_d3 - (ceil(out0_d3 / 128) - 1) * 128)"
+last_h = "out0_d2 - 1"
+last_c = "out0_d1 - 1"
+last_n = "out0_d0 - 1"
+last_chunk = "ceil(out0_d3 / 128) - 1"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * in1_d2 * in1_d1 * ceil(in1_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -95,16 +103,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-ones = "CR8"
-full = "CR9"
-tail = "CR10"
-full_limit = "CR11"
-tail_limit = "CR12"
-lane_limit = "LR13"
-minus_one = "LR14"
-channels = "CR13"
-batches = "CR14"
-full_blocks = "LR12"
-batch_stride = "CR15"
-
+chunks = "CR8"
+hstep = "CR9"
+nstep = "CR10"
+last_n = "CR11"
+last_c = "CR12"
+last_h = "CR13"
+tail = "CR14"
+last_chunk = "LR10"
 [cases.default]
