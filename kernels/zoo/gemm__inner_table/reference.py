@@ -86,7 +86,7 @@ def fold(module, **params):
     w = w.reshape(-1, 128, k).transpose(1, 2)
     b = split(padded(bias), 3, 2)
     guard = torch.full_like(b[:, :1], -3.875)
-    coeff = torch.cat((b, split(w, 3, 2).flatten(1, 2), guard), 1)
+    coeff = torch.cat((b, w, guard), 1)
     affine = torch.cat((split(padded(module.op2_weight.double()), 2, 3),
                         split(padded(module.op2_bias.double()), 2, 3)), 1)
     inv = torch.full((1, 128), 1 / params["s1_channels"], dtype=torch.float64)

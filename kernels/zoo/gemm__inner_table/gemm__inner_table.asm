@@ -36,14 +36,10 @@
 {% macro gemm_chunk(label,count) %}
     LD.MULT R0 LR9 {{cr.in0}} ; SET LR8 CR0 ;;
 {{label}}:
-    {% for i in range(2) %}
-        {{tap('LR5' if loop.last and count > 1 else 'LR8')}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0
-        {% if loop.last and count > 1 %} ; SET LR5 LR8 ; INC LR8 1 ; BLT.S LR8 LR7 {{label}}{% endif %} ;;
-    {% endfor %}
+    {{tap('LR5' if count > 1 else 'LR8')}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0
+    {% if count > 1 %} ; SET LR5 LR8 ; INC LR8 1 ; BLT.S LR8 LR7 {{label}}{% endif %} ;;
     {% if count > 1 %}
-        {% for i in range(2) %}
-            {{tap('LR8')}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0 ;;
-        {% endfor %}
+        {{tap('LR8')}} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{cr.coeff}} LR0 ;;
     {% endif %}
     INC LR9 1 ;;
 {% endmacro %}

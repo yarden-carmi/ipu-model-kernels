@@ -8,6 +8,7 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
+# Store one token's channels per row, with no lane transpose after LayerNorm.
 lanes = 2
 rows = [0, 1]
 

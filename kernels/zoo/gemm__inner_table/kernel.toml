@@ -29,7 +29,7 @@ half = "constant(0, 126, 2, 1)"
 [inputs.in0]
 shape = ["rows * ceil(in0_d2 / 128)", 128]
 [inputs.coeff]
-shape = ["tiles * (2 * s0_k + 3)", 128]
+shape = ["tiles * (s0_k + 3)", 128]
 [inputs.affine]
 shape = ["tiles * 6", 128]
 [inputs.scalars]
