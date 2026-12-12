@@ -62,23 +62,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(ins[1], [1, 512, 560], [286720, 560, 1], 0), _v(op0, [1, 512, 560], [286720, 560, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 512, 560])}
+    return {"out0": _out(op1, [1, 32, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params['s0_k'], params['s0_n']
-    weight = module.weight.detach().reshape(n, k)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = []
-    for c in range(0, n, 128):
-        rows.append(weight.new_full((1, 128), 2.0 ** -126))
-        tile = dots[c:c + 128]
-        for j in range(0, tile.shape[1], 4):
-            rows.append(tile[:, j:j + 4].reshape(-1, 128))
-    return {'w': torch.cat(rows).float().contiguous()}
+    """For each output tile, store a bias row and one row per K coordinate."""
+    weight = module.weight.detach()
+    n, _ = weight.shape
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias[None], weight.T), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(rows.shape[0], -1, 128).transpose(0, 1).reshape(-1, 128).float()}
