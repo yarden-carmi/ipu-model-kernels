@@ -61,10 +61,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack K panels and affine constants as residual sums."""
-    def digits(x, mantissa=3, depth=14):
+    """Pack channel-major K panels and residual digits for affine constants."""
+    def digits(x, mantissa=3, depth=14, count=3):
         parts = []
-        for _ in range(3):
+        for _ in range(count):
             scale = torch.floor(torch.log2(x.abs().amax(-1, keepdim=True).clamp_min(1e-38)))
             exponent = torch.maximum(torch.floor(torch.log2(x.abs())), scale - depth)
             step = torch.exp2(exponent - mantissa)
@@ -90,5 +90,5 @@ def fold(module, **params):
     offsets = broadcast(torch.arange(32, dtype=w.dtype) / 1024 - 31 / 2048)
     factors = broadcast(w.new_tensor([1 / 32, 1 / 1024]))
     affine = torch.cat((pack(b), pack(module.op2_weight.double()), pack(module.op2_bias.double())), dim=1)
-    return {"w": digits(w, 4, 6)[:, :, :2].reshape(-1, 128),
+    return {"w": digits(w, 4, 6, 2).reshape(-1, 128),
             "aux": torch.cat((scalar, reciprocal, offsets, factors, affine.reshape(-1, 128)))}
