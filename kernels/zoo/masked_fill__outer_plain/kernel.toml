@@ -126,5 +126,6 @@ stride = "LR10"
 r = "LR11"
 ko = "LR12"
 exp_row = "LR5"
+last_bias = "LR7"
 
 [cases.default]

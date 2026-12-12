@@ -39,10 +39,9 @@
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR15 ;;
 tile:
     # The appended column is always eligible for the maximum.
-    SET LR4 CR0 ; SET LR6 CR0 ;;
-    INC LR6 {{ last_bias }} ;;
+    SET LR4 CR0 ;;
     INC.MODP2 LR4 LR11 7 ;;
-    {{ bias_load('LR6','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
+    {{ bias_load('LR7','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
     MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR11') }} ; SET LR3 CR0 ; SET LR2 LR1 ;;
     SET LR8 CR0 ; SET LR9 CR0 ; ADD LR4 LR11 CR1 ;;
     ADD LR13 LR1 CR1 ;;
