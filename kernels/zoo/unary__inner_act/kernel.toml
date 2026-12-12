@@ -54,13 +54,13 @@ qf_out0 = "CR7"
 lut_reciprocal = { register = "CR8", offset = -1 }
 recip = "CR9"
 ds_pair = "CR11"
+tail = "CR12"
+full_end = "LR14"
+outer_end = "LR15"
 zero_guard = "CR10"
 neg_limit = "CR13"
 neg = "CR15"
 unit = "CR14"
-tail = "CR12"
-full_end = "LR14"
-outer_end = "LR15"
 aux_lane = "LR6"
 
 [cases.default]

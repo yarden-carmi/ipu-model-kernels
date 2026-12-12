@@ -9,7 +9,7 @@
 {% macro lut(i) %}LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3 ; INC LR3 1{% endmacro %}
 
     LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    # Fill the LUT load slots while setting up the zero-denominator guard.
+    # Form a zero at the scalar's format, then encode the guard in output format.
     {{ lut(0) }} ; MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L {{ cr.recip }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.recip }} ;;
