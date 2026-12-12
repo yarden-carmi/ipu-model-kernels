@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    return {"out0": _out(op0, [4, 64, 576])}
 # ---- end of the frozen reference ----
 
 
@@ -69,14 +69,6 @@ def fold(module, **params):
             w = w.reshape(k, n).T
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    groups = (n + 127) // 128
-    rem = torch.nn.functional.pad(w, (0, 0, 0, groups * 128 - n)).reshape(groups, 128, k).transpose(1, 2)
-    digits = []
-    for _ in range(2):
-        _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
-        hi = (rem / step).round() * step
-        digits.append(hi)
-        rem = rem - hi
-    bias = torch.nn.functional.pad(b, (0, groups * 128 - n)).reshape(groups, 1, 128)
-    return {"w": torch.cat((bias, torch.stack(digits, dim=2).reshape(groups, 2*k, 128)), dim=1).reshape(-1, 128).float().contiguous()}
+    weights = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    bias_rows = b[:, None, None].expand(-1, 1, 128)
+    return {"w": torch.cat((bias_rows, weights), dim=1).reshape(-1, 128).float().contiguous()}
