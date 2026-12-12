@@ -1,8 +1,8 @@
 {% set span = in0_d2 * in0_d3 %}
 {% set gr = (span + 127) // 128 %}
 {% set hc = (in1_d1 + 127) // 128 %}
-{% set wc = (out0_d2 + 127) // 128 %}
-{% set wt = (out0_d2 - 1) % 128 + 1 %}
+{% set wc = (16 * out0_d2 + 127) // 128 %}
+{% set wt = (16 * out0_d2 - 1) % 128 + 1 %}
 {% set full = cr.full ~ '.L' %}
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qy = cr.qf_in1 ~ '.L' %}
@@ -56,38 +56,43 @@
 {% endif %}
 {% endfor %}
     ADD LR6 LR6 LR8 ; LD.MULT R0 LR5 {{cr.in0}} ;;
-    MULT.EE LR10 {{cr.gain}} 0 LR0 {{full}} {{qx}} ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{cr.in1}} ;;
-    MULT.EE LR7 {{cr.gain}} 0 LR0 {{full}} {{qy}} ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{full}} {{wide}} {{cr.gate}} LR0 ;;
+    SET LR9 LR6 ;;
+    MULT.EE LR10 {{cr.pregain}} 0 LR0 {{full}} {{qx}} ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{cr.in1}} ;;
+    MULT.EE LR7 {{cr.pregain}} 0 LR0 {{full}} {{qy}} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{full}} {{wide}} {{cr.gate}} LR0 ;;
     LD.MULT R0 LR0 {{cr.gate}} ;;
-    MULT.VE LR0 {{cr.gain}} 0 LR0 {{full}} {{wide}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{full}} {{qx}} {{cr.gate}} LR0 ; LD.MULT R0 LR5 {{cr.in0}} ;;
-    MULT.EE LR10 {{cr.gain}} 0 LR0 {{full}} {{qx}} ; ACC.SUB.FIRST ; LD.MULT R0 LR6 {{cr.in1}} ;;
-    MULT.EE LR7 {{cr.gain}} 0 LR0 {{full}} {{qy}} ; ACC.ADD ; SET LR8 CR1 ; ACTIVATE.QUANTIZE relu6 {{full}} {{wide}} {{cr.gate}} LR8 ;;
+    MULT.VE LR0 {{cr.gain}} 0 LR0 {{full}} {{wide}} ; ACC.ADD.FIRST ; SET LR6 CR1 ;;
+    INC LR6 2 ; LD.MULT R0 LR6 {{cr.gate}} ;;
+    MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{full}} {{qx}} {{cr.gate}} LR0 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+    MULT.EE LR10 {{cr.pregain}} 0 LR0 {{full}} {{qx}} ; ACC.SUB.FIRST ; LD.MULT R0 LR9 {{cr.in1}} ;;
+    MULT.EE LR7 {{cr.pregain}} 0 LR0 {{full}} {{qy}} ; ACC.ADD ; SET LR8 CR1 ; ACTIVATE.QUANTIZE identity {{full}} {{wide}} {{cr.gate}} LR8 ;;
     LD.MULT R0 LR8 {{cr.gate}} ;;
-    MULT.VE LR0 {{cr.gain}} 0 LR0 {{full}} {{wide}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{full}} {{qx}} {{cr.gate}} LR8 ;;
+    MULT.VE LR0 {{cr.gain}} 0 LR0 {{full}} {{wide}} ; ACC.ADD.FIRST ; SET LR6 CR1 ;;
+    INC LR6 2 ; LD.MULT R0 LR6 {{cr.gate}} ;;
+    MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{full}} {{qx}} {{cr.gate}} LR8 ;;
     SET LR5 CR1 ; LD.MULT.CYCLIC LR0 {{cr.gate}} LR0 ;;
     INC LR5 1 ;;
-    MULT.RC.VE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; ACC.SUB.FIRST ; LD.MULT.CYCLIC LR8 {{cr.gate}} LR0 ;;
-    MULT.RC.VE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; ACC.SUB ; LD.MULT R0 LR5 {{cr.gate}} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.SUB.FIRST ; LD.MULT.CYCLIC LR8 {{cr.gate}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.SUB ; LD.MULT R0 LR5 {{cr.gate}} ;;
     ADD LR5 LR14 CR1 ;;
-    INC LR5 1 ; MULT.EE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; ACC.ADD ; SET LR6 CR1 ;;
-    INC LR6 2 ; LD.MULT R0 LR6 {{cr.gate}} ;;
-    MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{full}} {{qo}} {{cr.yrow}} LR5 ;;
+    INC LR5 1 ; MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.ADD ; SET LR6 CR0 ;;
+    INC LR6 127 ; MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; AGG.SUM LR6 {{cr.tail}}.H ; ACTIVATE.QUANTIZE relu {{full}} {{qx}} {{cr.yrow}} LR5 ;;
     INC LR11 1 ; INC LR12 1 ; INC LR14 1 ;;
+    {{num('LR8', out0_d2)}}
+    BLT.S LR12 LR8 {{tag}}_column_ok ;;
+    SET LR12 CR0 ; INC LR3 1 ;;
+{{tag}}_column_ok:
     {{num('LR8', width)}}
     BLT.S LR14 LR8 {{tag}}_element ;;
+    SET LR4 LR12 ;;
     SET LR14 CR0 ;;
 {{tag}}_collect:
     ADD LR5 LR14 CR1 ;;
     INC LR5 1 ; LD.MULT R0 LR5 {{cr.yrow}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{qo}} ; AGG.SUM.FIRST LR14 {{cr.tail}}.H ;;
+    MULT.VE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; AGG.SUM.FIRST LR14 {{cr.tail}}.H ;;
     INC LR14 1 ;;
     {{num('LR8', width)}}
     BLT.S LR14 LR8 {{tag}}_collect ;;
-    ACTIVATE.QUANTIZE identity {{ds}} {{qo}} {{cr.yrow}} LR0 ;;
-    LD.MULT R0 LR0 {{cr.yrow}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{qo}} ; ACC.ADD.FIRST ; SET LR5 CR1 ;;
-    INC LR5 2 ; LD.MULT R0 LR5 {{cr.gate}} ;;
-    MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.SUB ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{qo}} {{cr.out0}} LR1 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{qo}} {{cr.out0}} LR1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{cr.in0}} ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR1 ;;
@@ -114,14 +119,6 @@ short:
 next:
     INC LR1 1 ; DEC LR13 1 ;;
     BEQ LR13 CR0 done ;;
-    INC LR4 127 ;;
-    INC LR4 1 ;;
-    {{num('LR12', out0_d2)}}
-    BLT.S LR4 LR12 next_chunk ;;
-    SET LR4 CR0 ; INC LR3 1 ;;
-    {{num('LR12', wt)}}
-    ADD LR2 LR2 LR12 ; B row ;;
-next_chunk:
     INC LR2 127 ;;
     INC LR2 1 ; B row ;;
 done:
