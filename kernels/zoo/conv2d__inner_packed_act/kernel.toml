@@ -90,7 +90,8 @@ max = 128
 default = 28
 
 [derived]
-ip = "128 // in0_d3"
+ip = "max(2, 128 // in0_d3)"
+chunks = "ceil(ip * in0_d3 / 128)"
 stepc = "ceil(in0_d2 / ip)"
 op0 = "min(out0_d2, 128 // out0_d3)"
 op = "1 + (op0 - 1) * (1 - min(1, out0_d2 % op0)) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))"
@@ -98,10 +99,11 @@ orows = "ceil(out0_d2 / op)"
 total = "out0_d1 * orows"
 ci = "cin // groups"
 co = "cout // groups"
-groupstep = "stepc * ci"
+inputstep = "stepc * chunks"
+groupstep = "inputstep * ci"
 span = "1 + ceil(2 / ip)"
 tapstep = "2 * out0_d3"
-phase = "ci * span * tapstep"
+phase = "ci * span * chunks * tapstep"
 wrstep = "2 + ip * phase"
 wr = "cout * wrstep + 1"
 full = "ds(128)"
@@ -109,7 +111,7 @@ tail = "ds(op * out0_d3)"
 last = "ds(((out0_d2 - 1) % op + 1) * out0_d3)"
 
 [inputs.in0]
-shape = ["in0_d1", "stepc", 128]
+shape = ["in0_d1", "inputstep", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]

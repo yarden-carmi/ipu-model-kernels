@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 88, 28, 28])}
+    return {"out0": _out(op2, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -79,10 +79,11 @@ def fold(module, **params):
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
     iw, ow = params['in0_d3'], params['out0_d3']
-    ip = 128 // iw
+    ip = max(2, 128 // iw)
+    chunks = (ip * iw + 127) // 128
     span = 1 + (ip + 1) // ip
     weight, bias = weight.float(), bias.float()
-    phase_rows = cin * span * ow * 2
+    phase_rows = cin * span * chunks * ow * 2
     rows = weight.new_zeros((cout, 2 + ip * phase_rows, 128))
 
     def high_digit(values, peak):
@@ -93,14 +94,14 @@ def fold(module, **params):
     hi = high_digit(bias, bias.abs())
     rows[:, 0, :] = hi[:, None]
     rows[:, 1, :] = (bias - hi)[:, None]
-    taps = rows[:, 2:].view(cout, ip, cin, span, ow, 2, 128)
+    taps = rows[:, 2:].view(cout, ip, cin, span * chunks, ow, 2, 128)
     # Select only actual stencil lanes. Top and bottom packed rows are
     # guarded in the program, and horizontal padding has no coefficient.
     cols = torch.arange(ow)
     cap = min(params['out0_d2'], 128 // ow)
     op = (cap if params['out0_d2'] % cap == 0 else 1) - (
         ow == 32 and params['out0_d2'] % 4 == 0 and params['out0_d1'] <= 96)
-    reuse = (params['stride'] == 1 and params['cin'] == params['groups'] == cout
+    reuse = (chunks == 1 and params['stride'] == 1 and params['cin'] == params['groups'] == cout
              and ip == op and ip > 1 and params['in0_d2'] == params['out0_d2']
              and params['out0_d2'] % op == 0)
     if reuse and ip >= 4 and iw == ow:
@@ -127,7 +128,10 @@ def fold(module, **params):
             for kx in range(kw):
                 x = cols * params['stride'] + kx - 1
                 good = (0 <= x) & (x < iw)
-                taps[:, p, :, src, cols[good], 0, sub * iw + x[good]] = weight[:, :, ky, kx].unsqueeze(-1)
+                lane = sub * iw + x
+                for chunk in range(chunks):
+                    valid = good & (lane // 128 == chunk)
+                    taps[:, p, :, src * chunks + chunk, cols[valid], 0, lane[valid] % 128] = weight[:, :, ky, kx].unsqueeze(-1)
         values = taps[:, p, :, :, :, 0, :].clone()
         hi = high_digit(values, values.abs().amax(dim=-1, keepdim=True))
         taps[:, p, :, :, :, 0, :] = hi

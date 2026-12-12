@@ -1,10 +1,11 @@
-{% set ip = 128 // in0_d3 %}
+{% set ip = [2, 128 // in0_d3] | max %}
+{% set chunks = (ip * in0_d3 + 127) // 128 %}
 {% set cap = [out0_d2, 128 // out0_d3] | min %}
 {% set op = (cap if out0_d2 % cap == 0 else 1) - (1 if out0_d3 == 32 and out0_d2 % 4 == 0 and out0_d1 <= 96 else 0) %}
 {% set span = 1 + (ip + 1) // ip %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
-{% set reuse = stride == 1 and cin == groups == cout and ip == op and ip > 1 and in0_d2 == out0_d2 and out0_d2 % op == 0 %}
+{% set reuse = chunks == 1 and stride == 1 and cin == groups == cout and ip == op and ip > 1 and in0_d2 == out0_d2 and out0_d2 % op == 0 %}
 {% set fused = reuse and ip >= 4 and in0_d3 == out0_d3 %}
 
 {% if fused %}
@@ -46,12 +47,16 @@ fused_after_bottom:
 {% else %}
 {# Each coefficient row is a horizontal stencil on one packed source row.
    Aggregate it straight into its final output pixel, without quantizing partials. #}
-{% macro source(tag, s, slot='LR0', single=false) %}
+{% macro source(tag, s, slot='LR0', single=false, chunk=0) %}
     BLT.S LR9 CR0 skip_{{ tag }}_{{ s }} ;;
     {% if reuse %}
     BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
     {% else %}
-    ADD LR12 LR10 LR9 ; BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
+    {% if chunks == 2 %}ADD LR12 LR9 LR9 ; BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
+    ADD LR12 LR10 LR12 ;;
+    {% if chunk %}INC LR12 1 ;;{% endif %}
+    {% else %}ADD LR12 LR10 LR9 ; BGE.S LR9 {{ cr.stepc }} skip_{{ tag }}_{{ s }} ;;
+    {% endif %}
     LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
     {% endif %}
     LD.MULT R0 LR11 {{ cr.weights }} ; SET LR12 LR7 ;;
@@ -64,11 +69,11 @@ x_{{ tag }}_{{ s }}:
     MULT.RC.VV {{ slot }} R1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR12 {{ full }} ; BLT.S LR12 LR8 x_{{ tag }}_{{ s }} ; LD.MULT R0 LR11 {{ cr.weights }} ; INC LR11 1 ;;
     {% endif %}
     {% if single %}INC LR8 1 ;;{% endif %}
-    {% if s + 1 < span %}INC LR9 1 ; B after_{{ tag }}_{{ s }} ;;{% else %}
+    {% if s % chunks == chunks - 1 and s + 1 < span * chunks %}INC LR9 1 ; B after_{{ tag }}_{{ s }} ;;{% else %}
     B after_{{ tag }}_{{ s }} ;;
     {% endif %}
 skip_{{ tag }}_{{ s }}:
-    INC LR11 {{ out0_d3 }} {% if s + 1 < span %}; INC LR9 1{% endif %} ;;
+    INC LR11 {{ out0_d3 }} {% if s % chunks == chunks - 1 and s + 1 < span * chunks %}; INC LR9 1{% endif %} ;;
     INC LR11 {{ out0_d3 }} ;;
 after_{{ tag }}_{{ s }}:
 {% endmacro %}
@@ -93,9 +98,12 @@ ci_{{ tag }}:
     {% endfor %}
     {% else %}
     SET LR9 LR4 ;;
-    {% for s in range(span) %}{{ source(tag, s) }}{% endfor %}
+    {% for s in range(span * chunks) %}
+    {{ source(tag, s, chunk=s % chunks) }}
+    {% endfor %}
     {% if cin > groups %}
     ADD LR10 LR10 {{ cr.stepc }} ;;
+    {% if chunks == 2 %}ADD LR10 LR10 {{ cr.stepc }} ;;{% endif %}
     BLT.S LR10 LR14 ci_{{ tag }} ;;
     {% endif %}
     {% if stride // ip %}INC LR4 {{ stride // ip }} ;;{% endif %}
