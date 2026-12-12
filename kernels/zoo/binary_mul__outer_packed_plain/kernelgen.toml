@@ -5,13 +5,12 @@ notes = "Matching channel-lane layouts avoids transposes and processes 128 chann
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
-pack = 4
+pack = 2
 [view.in0]
 kind = "whole"
 [layout.in1]
 lanes = 1
 rows = [0, 2, 3]
-pack = 4
 [view.in1]
 kind = "whole"
 [layout.out0]
