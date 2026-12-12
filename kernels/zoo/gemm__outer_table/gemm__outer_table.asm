@@ -1,7 +1,134 @@
+{% if true %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR0 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
+{% endfor %}
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+row:
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+tile:
+    LD.MULT R0 LR6 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR8 LR2 ; SET LR9 CR1 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ; INC LR7 1 ; ADD LR8 LR8 {{ cr.pitch }} ;;
+{% if k > 1 %}
+tap:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR9 1 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.w }} LR0 ; INC LR7 1 ; ADD LR8 LR8 {{ cr.pitch }} ; BLT.S LR9 {{ cr.dot_chunks }} tap ;;
+{% endif %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    INC LR6 1 ;;
+    SET LR4 CR0 ;;
+    INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% if act_out0 == 'gelu' %}
+    INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ; SET LR10 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR10 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+{% for i in range(7) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR10 ;;
+{% endfor %}
+    SET LR10 CR0 ; LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
+{% for i in range(6) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
+{% endfor %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD ;;
+{% endif %}
+    BEQ LR6 {{ cr.tiles }} last_tile ;;
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'gelu' else 'generic' }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ 'identity' if act_out0 == 'gelu' else 'generic' }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    INC LR3 1 ; INC LR1 1 ;;
+    INC.MODP2 LR3 CR0 7 ;;
+    BNE LR3 CR0 no_wrap ;;
+    INC LR2 1 ;;
+no_wrap:
+    BLT.S LR1 LR14 row ;;
+    HALT ;;
+{% elif false %}
+{% set c = (k + 127) // 128 %}
+{% set slots = ['LR0', 'LR12', 'LR13', 'LR14'] %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    DEC LR1 1 ; DEC LR5 1 ; SET LR10 CR0 ;;
+    DEC LR10 1 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    INC LR12 128 ; INC LR13 128 ; SET LR14 CR0 ;;
+    INC LR13 128 ; INC LR14 128 ;;
+    INC LR14 255 ;;
+    INC LR14 1 ;;
+    SET LR11 CR0 ;;
+    INC LR11 127 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut }} LR1 ; INC LR1 1 ;;
+{% endfor %}
+    SET LR9 CR0 ;;
+batch_new:
+    SET LR15 CR0 ; SET LR8 {{ cr.n }} ; SET LR9 CR0 ;;
+    DEC LR15 1 ;;
+    DEC LR9 1 ;;
+feature_new:
+    SET LR3 LR10 ; SET LR7 {{ cr.pitch }} ;;
+{% if c <= 4 %}
+{% for slot in slots[:c] %}
+    LD.MULT.CYCLIC LR15 {{ cr.w }} {{ slot }} ; INC LR15 1 ;;
+{% endfor %}
+{% endif %}
+tile_new:
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR6 CR0 ;;
+    DEC LR6 1 ;;
+position_new:
+{% if c <= 4 %}
+    LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ;;
+{% for slot in slots[:c] %}
+    MULT.RC.VV {{ slot }} R{{ loop.index0 % 2 }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L{% if loop.first %} ; INC LR6 1{% endif %}{% if loop.last %} ; DEC LR7 1{% else %} ; LD.MULT R{{ (loop.index0 + 1) % 2 }} LR3 {{ cr.in0 }} ; INC LR3 1{% endif %} ;;
+{% endfor %}
+{% else %}
+    SET LR4 LR15 ; SET LR1 CR0 ; INC LR6 1 ;;
+chunk_new:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L{% if c > 4 %} ; INC LR1 1{% endif %} ;;
+    BLT.S LR1 {{ cr.dot_chunks }} chunk_new ;;
+    DEC LR7 1 ;;
+{% endif %}
+    BEQ LR7 CR0 store_new ;;
+    BLT.S LR6 LR11 position_new ;;
+store_new:
+{% if c > 4 %}
+    BNE LR7 CR0 keep_weight_base ;;
+    SET LR15 LR4 ;;
+keep_weight_base:
+{% endif %}
+{% if bias %}
+    LD.MULT R0 LR9 {{ cr.b }} ; INC LR9 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    DEC LR9 1 ;;
+{% endif %}
+    SET LR4 CR0 ;;
+    INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+{% if out0_d1 > 128 and out0_d1 % 128 %}
+    BEQ LR7 CR0 store_tail_new ;;
+    ACTIVATE.QUANTIZE generic {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B stored_new ;;
+store_tail_new:
+{% endif %}
+    ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% if out0_d1 > 128 and out0_d1 % 128 %}stored_new:{% endif %}
+    BNE LR7 CR0 tile_new ;;
+    DEC LR8 1 ; INC LR9 1 ;;
+    BNE LR8 CR0 feature_new ;;
+    SET LR10 LR3 ;;
+{% if in0_d0 > 1 %}
+    DEC {{ cr.in0_d0 }} 1 ; BNE {{ cr.in0_d0 }} CR1 batch_new ;;
+{% endif %}
+    HALT ;;
+{% else %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set spatial_dot = m > 1 and k <= 128 and not paired | default(false) %}
-{% set ds = (cr.full if spatial_dot else (cr.tail if out0_d3 <= 128 else cr.full)) ~ '.L' %}
+{% set ds = (cr.tail if out0_d3 <= 128 else cr.full) ~ '.L' %}
 {% set paired = act_out0 == 'silu' and in0_d0 == 1 and out0_d3 in [64, 128] and k % 2 == 0 and k <= 64 %}
 {% set samples = 4 if paired else 32 %}
 {# Paired weights wrap every 64 output channels; the bias rows still hold 128. #}
@@ -68,26 +195,6 @@ tile:
     LD.MULT R0 LR5 {{ cr.b }} ; ADD LR4 LR2 LR15 ; SET LR7 {{ cr.k }} ;;
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ; DEC LR7 1 ;;
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.b }} ;;
-{% if k <= 128 %}
-    MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ;;
-{% if spatial_dot %}
-    SET LR7 CR0 ;;
-    {{ offset('LR4', ([out0_d2, [1, 128 // out0_d3] | max] | min) * out0_d3) }}
-pixel_dot:
-    SET LR6 LR12 ;;
-{% endif %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ iq }} ; AGG.SUM {{ 'LR7' if spatial_dot else 'LR0' }} {{ cr.full }}.L ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ iq }} ; AGG.SUM {{ 'LR7' if spatial_dot else 'LR0' }} {{ cr.full }}.L ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ iq }} ; AGG.SUM {{ 'LR7' if spatial_dot else 'LR0' }} {{ cr.full }}.L ; INC LR2 1 ;;
-{% if spatial_dot %}
-    INC LR7 1 ;;
-    BEQ LR2 {{ cr.pitch }} pixel_done ;;
-    BLT.S LR7 LR4 pixel_dot ;;
-pixel_done:
-{% endif %}
-{% else %}
     MULT.EE LR8 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
 {% macro ld_weight() -%}
     LD.MULT R0 LR6 {{ cr.w }}
@@ -95,7 +202,7 @@ pixel_done:
     {{ ld_weight() }} ; INC LR6 1 ;;
 {% if k > 1 %}
 tap:
-    {{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1' ~ (' ; ADD LR4 LR4 ' ~ cr.pitch if in0_d1 > 128 else '')) }}
+    {{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1 ; ADD LR4 LR4 ' ~ cr.pitch) }}
     {% if parts == 3 %}{{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1') }}{% endif %}
     {{ mac('ACC.ADD', '; DEC LR7 1 ; ' ~ ld_weight() ~ ' ; INC LR6 1') }}
     LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; BLT.S CR0 LR7 tap ;;
@@ -104,7 +211,6 @@ tap:
     {% if parts == 3 %}{{ mac('ACC.ADD', '; ' ~ ld_weight() ~ ' ; INC LR6 1') }}{% endif %}
     {{ mac('ACC.ADD') }}
     INC LR2 1 ;;
-{% endif %}
 {% endif %}
 {% if in0_d0 > 1 %}
     {# At the end of a plane, the final tap points to the end of this batch. #}
@@ -245,13 +351,6 @@ tail_chunk:
     {{ store(fn, cr.tail ~ '.L') }}
     SET LR11 LR13 ;;
 advance:
-{% elif spatial_dot %}
-    BEQ LR2 {{ cr.pitch }} store_last ;;
-    {{ store(fn, cr.tail ~ '.L') }}
-    B store_done ;;
-store_last:
-    {{ store(fn, cr.tail ~ '.H') }}
-store_done:
 {% elif not paired %}
     {{ store(fn, ds) }}
 {% endif %}
@@ -284,7 +383,8 @@ batch_end:
     BNE LR8 CR0 same_weights ;;
     INC LR5 1 ; B channel ;;
 same_weights:
-    {% if paired %}B channel{% elif k <= 128 %}DEC LR5 2 ; B channel{% else %}DEC LR5 2 ; SET LR6 LR12 ; B channel{% endif %} ;;
+    {% if paired %}B channel{% else %}DEC LR5 2 ; SET LR6 LR12 ; B channel{% endif %} ;;
 {% endif %}
 done:
     HALT ;;
+{% endif %}

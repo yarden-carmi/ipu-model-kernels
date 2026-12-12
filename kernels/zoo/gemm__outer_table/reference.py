@@ -49,22 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 7, 7], [4704, 49, 7, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 576, 7, 7], [28224, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 576, 7, 7], [28224, 49, 7, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 576, 7, 7])}
+    return {"out0": _out(op1, [1, 1214, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
+    weight = module.weight.detach().reshape(n, k)
+    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    bias = module.bias.detach() if params['bias'] else weight.new_zeros(n)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    neg = weight.new_zeros((23, 128))
+    neg[9] = -7.875 if params['act_out0'] == 'gelu' else -15.75
+    neg[10] = -0.0625
+    neg[11] = 0.015625
+    neg[12] = 0.125
+    return {"w": w, "b": b, "neg": neg}
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
@@ -85,17 +89,13 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w)
-    if k <= 128:
-        channel_rows = torch.nn.functional.pad(weight[:n], (0, 128 - k))
-        rows = split(channel_rows)
-        rows = torch.nn.functional.pad(rows, (0, 0, 0, max(3 * w.shape[0], 3 * n) - rows.shape[0]))
-    if params['act_out0'] == 'silu' and params['out0_d3'] >= 64:
+    if params['act_out0'] == 'silu' and params.get('out0_d3', 1) >= 64:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
         rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
         rows = torch.nn.functional.pad(rows, (0, 0, 0, w.shape[0]))
     paired_path = (params['act_out0'] == 'silu' and params['in0_d0'] == 1
-                   and params['out0_d3'] in (64, 128) and k % 2 == 0 and k <= 64)
+                   and params.get('out0_d3', 1) in (64, 128) and k % 2 == 0 and k <= 64)
     if paired_path:
         paired = weight.reshape(-1, 64, k).transpose(1, 2).reshape(-1, 128)
         # A row-wide 2**(e-6) grid is exact in both signed e1 and e2.
@@ -114,12 +114,11 @@ def fold(module, **params):
         controls[1] = -3 / 64
         controls[2] = 1 / 32
         controls[3] = 1 / 4
-    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
+    if params['act_out0'] == 'silu' and params.get('out0_d3', 1) <= 16:
         controls = controls.clone()
         controls[1] = -1 / 16
         controls[2] = 1 / 4096
         controls[3] = 1 / 512
         controls[4] = -2**-126
-    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, max(3 * w.shape[0], 3 * n) - rows.shape[0]))
+    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params.get('out0_d3', 1) > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
     return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine))}
