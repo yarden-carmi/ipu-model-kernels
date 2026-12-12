@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,19 +39,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 768], [768, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 49, 64], [3136, 64, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512])}
+    return {"out0": _out(op0, [1, 49, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().reshape(n, k)
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    b = torch.nn.functional.pad(b[:, None], (0, 127))[:, None, :]
-    return {"w": torch.cat((b, w), dim=1).reshape(-1, 128).contiguous()}
     """Fold the channel scale into both affine terms, then pack high and residual planes."""
     k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
@@ -75,19 +59,7 @@ def fold(module, **params):
             w = w.reshape(k, n).T
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if 2 <= n < 128 and k <= 512:
-        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
-        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
-    if not params["bias"] and int(params["m"]) > 1 and k <= 768:
-        # Keep the same buffer size for both bias modes, but put all unused
-        # zero rows at the end so the panel loop can skip them entirely.
-        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
-    if not (k == 1536 and int(params["m"]) == 257):
-        return {"w": rows.reshape(-1, 128).float().contiguous()}
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    return {"w": torch.stack((high, rows - high), dim=2).reshape(-1, 128).float()}
+    weights = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    biases = w.new_zeros((n, 1, 128))
+    biases[:, 0, 0] = b
+    return {"w": torch.cat((biases, weights), dim=1).float().contiguous()}
