@@ -1,6 +1,12 @@
 [kernel]
-op = "axis1_lse_guarded_new27"
+op = "blocked_column_lse"
 formats = ["e1"]
+
+[params.block]
+type = "int"
+min = 1
+multiple_of = 1
+default = 64
 
 [params.reduction]
 type = "int"
@@ -31,7 +37,6 @@ default = 513
 
 [derived]
 stride = "(in0_d2 + 127) // 128"
-batch_rows = "in0_d1 * stride"
 chunks = "(columns + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(columns - 128 * (chunks - 1)))"
@@ -66,7 +71,6 @@ w0 = "CR12"
 w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
-batch_rows = "LR1"
 stride = "LR10"
 chunks = "LR11"
 reduction = "LR12"
