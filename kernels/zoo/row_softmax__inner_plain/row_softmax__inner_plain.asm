@@ -27,16 +27,18 @@
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ unit }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
+{% if n < 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for bit in range(30, -1, -1) %}
     ADD LR1 LR1 LR1 ;;
-{% if ((out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 1023) // 1024) * 8) // (2 ** bit)) % 2 %}
+{% if ((out0_d0 * out0_d1 * (((out0_d2 + 8) // 9) * ((9 * out0_d3 + 1023) // 1024) * 8 if n < 128 else out0_d2 * ((out0_d3 + 127) // 128))) // (2 ** bit)) % 2 %}
     INC LR1 1 ;;
 {% endif %}
 {% endfor %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; DEC LR2 1 ; DEC LR1 2 ;;
 zero_output:
     ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR2 ; INC LR2 1 ; BLT.S LR2 LR1 zero_output ;;
+{% endif %}
     SET LR0 CR0 ; SET LR6 CR0 ; SET LR14 CR0 ;;
     INC LR6 5 ; INC LR14 6 ; SET LR2 CR0 ;;
 {{ lut(cr.lut_exp2) }}
@@ -123,10 +125,9 @@ batch_partial_batch:
     MULT.RC.VE LR10 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.exps }} LR0 ;;
     MULT.RC.VE LR11 LR13 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ root }} {{ cr.exps }} LR1 ; LD.MULT R0 LR0 {{ cr.exps }} ;;
     MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; LD.MULT R0 LR1 {{ cr.exps }} ;;
-    MULT.RC.VV LR11 R0 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {% if next_row %}; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1 ; BLT.S LR3 LR5 batch_partial_norm_loop{% endif %} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {% if next_row %}; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR10 ; INC LR3 1{% endif %} ;;
 {% endmacro %}
-batch_partial_norm_loop:
-{{ batch_partial_norm(true) }}
+{% for i in range(14) %}{{ batch_partial_norm(true) }}{% endfor %}
 {{ batch_partial_norm(false) }}
     BLT.S LR2 LR9 batch_partial_batch ;;
     BEQ LR2 {{ cr.M }} batch_partial_done ; SET LR2 {{ cr.M }} ; SET LR4 {{ cr.M }} ;;
@@ -167,8 +168,7 @@ four_sum_row:
     MULT.RC.VE LR0 LR13 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ root }} {{ cr.exps }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.exps }} ;;
 {{ store(full, 'LR0', '; ADD LR2 LR2 ' ~ cr.K if loop.last else '') }}
-{% if loop.last %}{% if out0_d2 == 1 %}    INC LR4 {{ ((9 * n + 1023) // 1024) * 8 - 4 }} ;;
-{% endif %}    BLT.S LR2 {{ cr.M }} four_sum_row ;;
+{% if loop.last %}    BLT.S LR2 {{ cr.M }} four_sum_row ;;
 {% endif %}
 {% endfor %}
     HALT ;;
