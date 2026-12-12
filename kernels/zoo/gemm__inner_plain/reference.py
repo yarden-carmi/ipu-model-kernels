@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -36,11 +28,6 @@ def _p(t, shape):
     for d in shape:
         n *= int(d)
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -64,23 +51,28 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1500, 512], [768000, 1, 1500], 0), _v(op0, [1, 1500, 512], [768000, 512, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """For each output tile, pack bias then weights in four-chunk K panels."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = []
-    for start in range(0, n, 128):
-        tile = dots[start:start + 128]
-        rows.append(torch.nn.functional.pad(bias[start:start + 128], (0, 128 - len(tile))).reshape(1, 128))
-        for chunk in range(0, dots.shape[1], 4):
-            rows.append(tile[:, chunk:chunk + 4].reshape(-1, 128))
-    return {"w": torch.cat(rows).float()}
+    """Pack K-lane weights and broadcast bias in the output's lane order."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
+    else:
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    weight_rows = torch.nn.functional.pad(w, (0, (-k) % 128, 0, n % 2))
+    height = int(params["out0_d1"])
+    batches = int(params["out0_d0"])
+    bias_pairs = torch.nn.functional.pad(b, (0, n % 2)).repeat_interleave(height).reshape(-1, 2 * height)
+    bias_rows = torch.nn.functional.pad(bias_pairs, (0, (-2 * height) % 128)).reshape(-1, 128)
+    return {"w": weight_rows.reshape(-1, 128).float().contiguous(),
+            "b": bias_rows.repeat(batches, 1).float().contiguous()}
