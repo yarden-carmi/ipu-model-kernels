@@ -1,63 +1,75 @@
-{# Query features are streamed in blocks of 64, which never straddle
-   a physical query row. Each key row supplies a whole output tile. #}
-{% macro mac(first=false) -%}
-    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %} ;
-{%- endmacro %}
-{% macro key() -%}
-    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; ADD LR10 LR10 {{ cr.tiles }} ;
-{%- endmacro %}
-{% macro emit(half) %}
-    ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.dot }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.dot }} ;;
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 {{ cr.heads }}.H ;;
-batch:
-    SET LR6 {{ cr.heads }}.L ; SET LR7 LR1 ;;
-head:
-    SET LR8 LR7 ; SET LR9 {{ cr.counts }}.L ;;
-row:
+{% set n = cr.dsizes ~ '.L' %}
+{% set one = cr.dsizes ~ '.H' %}
+{% set logq = cr.scratch_qf ~ '.L' %}
+{% set expq = cr.scratch_qf ~ '.H' %}
+{% set bq = cr.qf_bias ~ '.L' %}
+{% macro lut(table) %}
     SET LR12 CR0 ;;
-tile:
-    ADD LR10 LR3 LR12 ; SET LR11 LR2 ; SET LR13 {{ cr.counts }}.H ;;
-    SET LR15 LR8 ; SET LR14 LR11 ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
-    LD.MULT R0 LR15 {{ cr.in0 }} ; INC LR14 61 ; DEC LR11 1 ;;
-    {{ mac(true) }} {{ key() }} INC LR11 1 ; B stream ;;
-more:
-    {{ key() }} INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 load_query ;;
-    INC LR15 1 ;;
-load_query:
-    LD.MULT R0 LR15 {{ cr.in0 }} ; SET LR14 LR11 ;;
-    INC LR14 61 ; DEC LR11 1 ;;
-stream:
-    {{ mac() }} {{ key() }} INC LR11 1 ; BLT.S LR11 LR14 stream ;;
-    DEC LR13 64 ;;
-    BEQ LR13 CR0 final_mac ;;
-    {{ mac() }} INC LR11 1 ; B more ;;
-final_mac:
-    {{ mac() }} INC LR11 1 ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.tiles }} full ;;
-    {{ emit('H') }}
-    INC LR4 1 ; ADD LR8 LR8 {{ cr.arows }} ; DEC LR9 1 ; BNE LR9 CR1 row ;;
-    SUB LR3 LR10 LR12 ;;
-    ADD LR3 LR3 {{ cr.tiles }} ;;
-    INC LR3 1 ;;
-    ADD LR2 LR2 {{ cr.counts }}.H ;;
-    SET LR13 CR0 ;;
+    DEC LR12 1 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ table }} LR12 ; INC LR12 1 ;;
+{% endfor %}
+{% endmacro %}
+{# Keep logits in ACC. Export only the two statistics through spare lanes. #}
+{% macro stats() %}
+    ACTIVATE.QUANTIZE identity {{ n }} {{ logq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ n }} {{ logq }} ; AGG.MAX.FIRST LR1 {{ n }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ n }} {{ logq }} ; AGG.MAX.FIRST LR10 {{ n }} ;;
+    MULT.VE LR0 {{ cr.minus_one }} 0 LR0 {{ n }} {{ logq }} ; AGG.MAX LR10 {{ n }} ; ACTIVATE.QUANTIZE identity {{ cr.extra_ds }}.L {{ logq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    MULT.EE LR8 CR1 0 LR0 {{ n }} {{ logq }} ; ACC.SUB ; LD.MULT.CYCLIC LR5 {{ cr.bias }} LR0 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR6 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR13 CR0 ;;
     INC LR13 128 ;;
-normalize:
-    BLT.S LR2 LR13 next_head ;;
-    SUB LR2 LR2 LR13 ; INC LR7 1 ; B normalize ;;
-next_head:
-    DEC LR6 1 ; BNE LR6 CR1 head ;;
-    DEC LR5 1 ; BEQ LR5 CR1 done ;;
-    ADD LR1 LR1 {{ cr.astep }} ; SET LR2 CR0 ;;
-    B batch ;;
-full:
-    {{ emit('L') }}
-    INC LR4 1 ; B tile ;;
-done:
+    SET LR5 CR1 ; DEC LR4 1 ;;
+    ADD LR8 LR13 LR1 ; ADD LR10 LR1 CR1 ;;
+head:
+    SET LR7 CR0 ;;
+query:
+    SET LR11 LR2 ; SET LR9 LR3 ; SET LR12 LR3 ;;
+    INC LR12 61 ; DEC LR11 1 ; DEC LR9 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR0 ; INC LR11 1 ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ n }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR0 ; INC LR11 1 ; INC LR9 1 ;;
+feature:
+    MULT.RC.VE LR0 LR9 0 LR0 {{ n }} {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR0 ; INC LR11 1 ; INC LR9 1 ; BLT.S LR9 LR12 feature ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ n }} {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR9 1 ;;
+    SET LR11 LR7 ; SET LR9 CR0 ;;
+    LD.MULT R0 LR11 {{ cr.bias }} ; INC LR11 3 ; INC LR9 13 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ n }} {{ bq }} ; ACC.ADD ; ADD LR11 LR8 CR1 ;;
+center:
+    {# Shift by a lower bound on the maximum before clipping the tail. The
+       next pass sees a smaller dynamic range without clipping the winner. #}
+    {{ stats() }}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ n }} {{ logq }} ; ACC.ADD ; LD.MULT R0 LR0 {{ cr.bias }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ n }} {{ bq }} ; ACC.MAX ; DEC LR9 1 ; BGT.S LR9 CR1 center ;;
+    {{ stats() }}
+    {# The upper bound makes exp2's argument nonpositive. Retain a residual
+       row so the exponent input does not inherit the coarse logits grid. #}
+    MULT.RC.VE LR0 LR11 0 LR0 {{ n }} {{ logq }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ n }} {{ logq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ n }} {{ logq }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ n }} {{ logq }} {{ cr.tmp }} LR5 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.bias }} LR0 ; INC LR5 1 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    {{ lut(cr.lut_exp2) }}
+    LD.MULT R0 LR5 {{ cr.tmp }} ; DEC LR5 1 ;;
+    MULT.RC.VV LR0 R1 0 LR0 {{ n }} {{ logq }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ n }} {{ logq }} ; ACC.ADD ; ACTIVATE.QUANTIZE exp2 {{ n }} {{ expq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
+    {{ lut(cr.lut_reciprocal) }}
+    MULT.RC.VS LR0 0 LR0 {{ n }} {{ expq }} ; AGG.SUM.FIRST LR0 {{ n }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ expq }} {{ cr.tmp }} LR5 ;;
+    LD.MULT R1 LR5 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ n }} {{ expq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ n }} {{ expq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ n }} {{ expq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ n }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR7 1 ;;
+    BEQ LR3 CR0 query_upper ;;
+    SET LR3 CR0 ; INC LR6 1 ; B query_next ;;
+query_upper:
+    INC LR3 64 ;;
+query_next:
+    BLT.S LR7 LR14 query ;;
+    INC LR2 64 ; DEC LR15 1 ; BEQ LR15 CR1 end ;;
+    B head ;;
+end:
     HALT ;;

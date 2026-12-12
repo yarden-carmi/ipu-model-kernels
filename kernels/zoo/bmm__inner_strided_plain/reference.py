@@ -62,14 +62,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 12, 1214, 64], [932352, 64, 768, 1], 0), _v(ins[1], [1, 12, 64, 1214], [932352, 64, 1, 768], 0))
+    r0 = aten.matmul.default(_v(ins[0], [1, 8, 32, 64], [16384, 2048, 64, 1], 0), _v(ins[1], [1, 8, 64, 32], [16384, 2048, 1, 64], 0))
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(op0, [1, 12, 1214, 1214], [17685552, 1473796, 1214, 1], 0), 0.125)
+    r0 = aten.mul.Tensor(_v(op0, [1, 8, 32, 32], [8192, 1024, 32, 1], 0), 1.0)
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 12, 1214, 1214])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 8, 32, 32], [8192, 1024, 32, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    op2 = r_(op2, "s2")  # stored
+    r0 = aten.softmax.int(_fl(_v(op2, [1, 8, 32, 32], [8192, 1024, 32, 1], 0)), -1)
+    op3 = _pick(r0, 0)  # step 3
+    return {"out0": _out(op3, [1, 8, 32, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    m, n = params["s0_m"], params["s0_n"]
+    bias = module.op2_const0.reshape(m, n)
+    constants = bias.new_tensor([-16, 1 / 64, 23 / 32])[:, None].expand(3, 128)
+    return {"bias": torch.cat((constants, torch.nn.functional.pad(bias, (0, 128 - n))))}
