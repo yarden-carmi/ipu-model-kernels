@@ -1,3 +1,44 @@
+{% if in0_d0 in [1, 2, 4, 8, 16, 32] and in0_d1 <= 256 and in0_d0 * in0_d1 <= 4096 %}
+{# The packed row begins with interleaved batch elements, then padding. #}
+{% macro pixels(count, tag) %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR3 CR0 ;;
+{% if count > 1 %}
+    INC LR5 {{count - 1}} ;;
+{% endif %}
+pixel_{{tag}}:
+    SET LR6 LR11 ;;
+{% for row in range((in0_d0 * in0_d1 + 127) // 128) %}
+{% set n = [128, in0_d0 * in0_d1 - 128 * row] | min %}
+    SET LR7 LR6 ; SET LR8 CR0 ; SET LR14 CR0 ;;
+    DEC LR8 1 ;;
+    SET LR15 CR0 ;;
+{% if n // in0_d0 > 1 %}
+    INC LR15 {{n // in0_d0 - 1}} ;;
+{% endif %}
+    LD.MULT R0 LR7 {{cr.in0}} ;;
+gather_{{tag}}_{{row}}:
+{% for b in range(in0_d0) %}
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L ; INC LR8 1 {% if loop.last %}; SUB LR7 LR7 {{cr.block_step}} ; INC LR14 1{% else %}; ADD LR7 LR7 {{cr.batch_step}}{% endif %} ; LD.MULT R0 LR7 {{cr.in0}} {% if loop.last and n // in0_d0 > 1 %}; BLT.S LR14 LR15 gather_{{tag}}_{{row}}{% endif %} ;;
+{% endfor %}
+    SET LR6 LR7 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full_ds if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endfor %}
+{% for r in range(2 * in0_d0 - ((in0_d0 * in0_d1 + 127) // 128)) %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.out_step}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endfor %}
+    INC LR3 1 ; INC LR4 1 {% if count > 1 %}; BLT.S LR4 LR5 pixel_{{tag}}{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR11 CR0 ;;
+    SET LR12 CR0 ; DEC LR2 1 ;;
+{% if in0_d2 // 128 %}
+chunk:
+    {{pixels(128, 'full')}}
+    INC LR11 1 ; INC LR12 1 {% if in0_d2 // 128 > 1 %}; BLT.S LR12 {{cr.batch_end}} chunk{% endif %} ;;
+{% endif %}
+{% if in0_d2 % 128 %}
+    {{pixels(in0_d2 % 128, 'tail')}}
+{% endif %}
+    HALT ;;
+{% else %}
 {# Gather each transposed output row directly from the input rows. #}
 {% macro gather(n, tag, ds) %}
     SET LR7 LR10 ; SET LR8 CR0 ;;
@@ -58,3 +99,4 @@ blocks:
 {% endif %}
     ADD LR12 LR12 {{cr.batch_step}} ; ADD LR9 LR9 {{cr.out_batch}} ; INC LR15 1 {% if in0_d0 > 1 %}; BLT.S LR15 {{cr.batch_end}} batch{% endif %} ;;
     HALT ;;
+{% endif %}
