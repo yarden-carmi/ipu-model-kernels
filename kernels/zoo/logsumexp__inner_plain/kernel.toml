@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stable_lse"
+op = "axis1_lse_scan_2026"
 formats = ["e1"]
 
 [params.reduction]
@@ -31,6 +31,7 @@ default = 513
 
 [derived]
 stride = "(in0_d2 + 127) // 128"
+batch_stride = "in0_d1 * ((in0_d2 + 127) // 128)"
 chunks = "(columns + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(columns - 128 * (chunks - 1)))"
@@ -66,6 +67,7 @@ w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
+batch_stride = "LR1"
 chunks = "LR11"
 reduction = "LR12"
 in0_d0 = "LR15"
