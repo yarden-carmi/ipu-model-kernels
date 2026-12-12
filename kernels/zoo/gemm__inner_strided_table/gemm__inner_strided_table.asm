@@ -148,6 +148,24 @@ end_y_{{ id }}:
 end_{{ id }}:
 {% endmacro %}
 transpose:
-    {{ transpose('copy', cr.in1, cr.qf_in1 ~ '.L', in1_d1, 'identity') }}
+    SET LR2 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    {{ imm('LR14', in1_d1) }}
+    {{ imm('LR15', in1_d0 * in1_d2) }}
+copy_y:
+    SET LR4 LR2 ; SET LR1 CR0 ;;
+    INC LR1 1 ;;
+copy_channel:
+    SET LR6 LR4 ;;
+{% for chunk in range((in1_d3 + 127) // 128) %}
+    LD.MULT R0 LR6 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ cr.tail ~ '.L' if loop.last else ds }} {{ oq }} {{ cr.out0 }} LR10 ;;
+    INC LR10 1 ;;
+{% endfor %}
+    {{ imm('LR5', in1_d2 * ((in1_d3 + 127) // 128)) }}
+    ADD LR4 LR4 LR5 ; INC LR1 1 ; BLT.S LR1 LR14 copy_channel ;;
+    {{ imm('LR5', (out0_d1 - in1_d1) * xchunks) }}
+    ADD LR10 LR10 LR5 ; INC LR9 1 ;;
+    {{ imm('LR5', (in1_d3 + 127) // 128) }}
+    ADD LR2 LR2 LR5 ; BLT.S LR9 LR15 copy_y ;;
     {{ transpose('gemm', cr.sums, oq, n, 'generic') }}
     HALT ;;
