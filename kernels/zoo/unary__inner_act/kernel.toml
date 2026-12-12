@@ -1,92 +1,40 @@
 [kernel]
-op = "unary_builtin__binary_mul_none"
+op = "unary_builtin__binary_mul_scalar"
 formats = ["e3"]
 
-[params.act_s0]
-type = "str"
-choices = ["reciprocal"]
-default = "reciprocal"
-[params.s0_numel]
-type = "int"
-min = 1
-default = 131072
-[params.s0_operand]
-type = "int"
-choices = [1]
-default = 1
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-default = 131072
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.in0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-default = 256
-[params.in0_d2]
-type = "int"
-choices = [1]
-default = 1
-[params.in0_d3]
-type = "int"
-min = 1
-default = 512
-[params.in1_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.in1_d1]
-type = "int"
-choices = [1]
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-default = 512
-[params.out0_d0]
-type = "int"
-choices = [1]
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
-default = 512
+[params]
+act_s0 = {type = "str", choices = ["reciprocal"], default = "reciprocal"}
+s0_numel = {type = "int", choices = [1], default = 1}
+s0_operand = {type = "int", choices = [1], default = 1}
+s1_broadcast = {type = "str", choices = ["scalar"], default = "scalar"}
+s1_inner = {type = "int", default = 0}
+s1_numel = {type = "int", min = 1, default = 512}
+s1_op = {type = "str", choices = ["mul"], default = "mul"}
+in0_d0 = {type = "int", min = 1, default = 1}
+in0_d1 = {type = "int", min = 1, default = 512}
+in1_d0 = {type = "int", choices = [1], default = 1}
+in1_d1 = {type = "int", choices = [1], default = 1}
+out0_d0 = {type = "int", min = 1, default = 1}
+out0_d1 = {type = "int", min = 1, default = 512}
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-full_chunks = "chunks - 2"
-rows_before_last = "in0_d1 - 2"
-vector = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
-two = "constant(0, 128, 1, 1)"
+ds = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+single = "halves(ds(1), ds(128))"
+full_chunks = "ceil(out0_d1 / 128) - 1"
+prescale = "constant(0, 159, 1, 1)"
+bound_scale = "constant(176, 95, 1, 1)"
+wide = "qf(1, 5, 8)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * chunks", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [scratch.recip]
-shape = [1, 128]
+shape = [3, 128]
 
 [abi]
 in0 = "CR2"
@@ -97,10 +45,12 @@ recip = "CR6"
 qf_in0 = "CR7"
 qf_in1 = "CR8"
 qf_out0 = "CR9"
-vector = "CR10"
-chunks = "CR11"
+ds = "CR10"
+single = "CR11"
 full_chunks = "CR12"
-rows_before_last = "CR13"
-two = "CR14"
+prescale = "CR13"
+bound_scale = "CR14"
+out0_d0 = "LR10"
+wide = "CR15"
 
 [cases.default]
