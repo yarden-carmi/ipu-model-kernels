@@ -1,20 +1,25 @@
-chain = ["gemm", "binary"]
+chain = ["gemm", "binary", "row_norm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 2
+pack = "1 + (max(1,128//d3)-1)*max(1-min(1,d3%16),(1-min(1,max(43-d3,0)))*(1-min(1,max(min(d3%16,16-d3%16)-3,0))))"
 [view.in0]
 kind = "merge"
-
 [layout.in1]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
 [view.in1]
 kind = "whole"
-
 [layout.out0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
+[format.weight]
+format = "e3"
+[format.scale]
+format = "e3"
+[format.epsilon]
+format = "e2"
+[format.half]
+format = "e3"
