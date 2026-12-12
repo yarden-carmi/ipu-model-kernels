@@ -1,75 +1,71 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e6", "e2"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 49152
+default = 100352
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 784
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 784
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 192
+default = 128
 
 [derived]
-step = "ceil(in0_d2 / 128)"
-batch_step = "in0_d1 * ceil(in0_d2 / 128)"
-block_step = "128 * ceil(in0_d2 / 128)"
+group_step = "in0_d1 * ceil(in0_d2 / 128)"
+plane_step = "ceil(in0_d2 / 128)"
+pixels = "in0_d2"
+batches = "in0_d0"
+blocks = "in0_d1 // 128"
 full_ds = "ds(128)"
-tail = "ds((in0_d1 * in0_d0 - 1) % 128 + 1)"
 one = "ds(1)"
-batch_end = "in0_d0 - 1"
-blocks_end = "in0_d1 // 128 - 1"
-out_step = "2 * in0_d0 * ceil(in0_d1 / 256)"
-out_batch = "ds(0)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 256)", "out0_d0 * 256"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-step = "CR6"
+one = "CR6"
 full_ds = "CR7"
 tail = "CR8"
-one = "CR9"
-batch_step = "CR10"
-block_step = "CR11"
-batch_end = "CR12"
-blocks_end = "CR13"
-out_step = "CR14"
-out_batch = "CR15"
+plane_step = "CR9"
+batches = "CR11"
+pixels = "CR12"
+blocks = "CR14"
+group_step = "LR15"
 
 [cases.default]
