@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -72,19 +72,23 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    taps = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), taps), dim=1)
-    if params['act_out0'] in ('hardswish', 'hardsigmoid'):
+    rows = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    def split(bits):
+        residual = rows
         digits = []
         for _ in range(3):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
-            digit = (rows / grid).round() * grid
+            _, e = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+            grid = torch.ldexp(torch.ones_like(residual[..., :1]), e - bits)
+            digit = (residual / grid).round() * grid
             digits.append(digit)
-            rows = rows - digit
-        rows = torch.stack(digits, dim=1)
-    rows = rows.reshape(-1, 128)
-    packed_weights = torch.nn.functional.pad(rows, (0, 0, 0, 3 * n * ((k + 127) // 128 + 1) - len(rows)))
+            residual = residual - digit
+        return torch.stack(digits, dim=2).reshape(-1, 128)
+
+    # Keep the finer first digit for e1, and the original residual split
+    # for e2 operands or the higher-precision e4 activation path.
+    packed_weights = torch.cat((split(7), split(6)))
 
     # Clamp, sample offsets and averaging factor, then near-zero refinement.
     controls = torch.tensor([
