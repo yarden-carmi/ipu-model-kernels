@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
-default = "hardsigmoid"
+choices = ["hardsigmoid", "hardswish", "silu", "gelu"]
+default = "gelu"
 [params.bias]
 type = "bool"
 default = true
@@ -38,11 +38,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -58,53 +53,43 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
 [derived]
-tiles = "ceil(n / 128)"
-pitch = "ceil(in0_d1 / 128)"
-input_rows = "in0_d0 * in0_d2 * in0_d3 * pitch"
+plane = "ceil(in0_d1 / 128)"
+input_rows = "in0_d0 * k * plane"
 tail = "ds((n - 1) % 128 + 1)"
+body = "ds(128)"
 full = "ds(128)"
-average = "constant(0, 119, 1, 1)"
-samples = "256"
+last_group = "plane - 1"
+batch_rows = "k * plane"
+average = "constant(0, 117, 1, 1)"
+weight_chunks = "ceil(k / 127)"
 [inputs.in0]
 shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 4 + 1", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["ceil(n / 128) * (2 + 2 * k)", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.neg]
-shape = [24, 128]
-range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
-shape = [258, 128]
+shape = [1024, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-b = "CR5"
+plane = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-pitch = "LR13"
-average = "CR10"
-samples = "LR10"
-tail = "CR12"
-full = "CR13"
-tiles = "CR15"
-input_rows = "LR14"
-neg = "CR9"
+body = "CR9"
+average = "CR13"
+last_group = "CR10"
 tmp = "CR11"
+tail = "CR12"
+n = "CR14"
+in0_d0 = "CR15"
+batch_rows = "LR14"
 [cases.default]
