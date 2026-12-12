@@ -49,40 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1500, 512], [768000, 512, 1], 0), 0.125)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1500, 512])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 40, 14, 14], [7840, 196, 14, 1], 0), _v(ins[1], [1, 40, 14, 14], [7840, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the channel scale into both affine terms, then pack high and residual planes."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    if hasattr(module, "weight") and int(params["k"]) == 512 and int(params["n"]) == 512:
-        w = w * 0.125
-        b = b * 0.125
-    data = torch.cat((b[:, None], w), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rem = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    digits = []
-    for _ in range(3):
-        _, exp = torch.frexp(rem.abs())
-        exp = torch.maximum(exp, exp.amax(dim=-1, keepdim=True) - 2)
-        step = torch.ldexp(torch.ones_like(rem), exp - 6)
-        hi = torch.floor(rem.abs() / step + 0.5) * step * rem.sign()
-        digits.append(hi)
-        rem = rem - hi
-    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float().contiguous()}
+    """Fold inference BN and split each tap block into coarse and fine rows."""
+    n, k = params['s0_n'], params['s0_k']
+    source = getattr(module, 'op0_weight', getattr(module, 'weight', None))
+    weight = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'op0_bias', getattr(module, 'bias', None))
+    bias = weight.new_zeros(n) if source_bias is None or not params['s0_bias'] else source_bias.double()
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    taps = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
+    exponent = torch.frexp(taps.abs().amax(-1, keepdim=True))[1]
+    grid = torch.ldexp(torch.ones_like(taps[..., :1]), exponent - 4)
+    high = torch.round(taps / grid) * grid
+    split = torch.arange(32) < 20
+    high = torch.where(split, high, taps)
+    digits = torch.stack((high, taps - high), dim=2).reshape(n, -1, 32)
+    digits = torch.nn.functional.pad(digits, (0, 96))
+    return {'w': torch.cat((bias[:, None, None].expand(n, 1, 128), digits), 1).reshape(-1, 128).float()}

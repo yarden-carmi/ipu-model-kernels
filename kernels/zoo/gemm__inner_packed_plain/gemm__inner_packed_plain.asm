@@ -1,59 +1,49 @@
-    SET LR10 CR0 ; SET LR11 CR0 ;;
-    DEC LR10 1 ;;
-    SET LR8 CR0 ; SET LR15 {{ cr.batches }} ;;
+{% set pack = 128 // in0_d3 %}
+{% set pitch = (in0_d2 + pack - 1) // pack %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set full = cr.full ~ '.L' %}
+{% set tail = cr.tail ~ '.L' %}
+{% macro block(count, final=false) %}
+    LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    LD.MULT R1 LR7 {{ cr.w }} ; INC LR7 1 ; INC LR2 127 ; DEC LR1 1 ;;
+{% for j in range(count) %}
+{% set next = not final or not loop.last %}
+{% if j < 20 %}
+    MULT.RC.VE LR0 LR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR1 1 ;;
+{% endif %}
+    MULT.RC.VE LR0 LR{{2 if j < 20 else 1}} 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR{{2 if j < 20 else 1}} 1 {% if next %}; ADD LR6 LR6 {{ cr.pitch }} ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %}{% if not final and loop.last %} ; DEC LR14 1 ; BNE LR14 CR1 taps {% endif %} ;;
+{% endfor %}
+{% endmacro %}
+{% macro store(mask) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR10 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR12 {{ cr.out0_d0 }} ; DEC LR5 1 ;;
 batch:
-    SET LR9 CR0 ; SET LR12 CR0 ;;
-pixel:
-    SET LR4 CR0 ; SET LR6 CR0 ;;
-    DEC LR4 1 ;;
-panel:
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR2 LR11 ; SET LR3 LR8 ; SET LR7 CR0 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-dot:
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR7 1 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR3 1 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ;;
-    BEQ LR7 {{ cr.msize }} dot_done ;;
-    BLT.S LR3 {{ cr.width }} lane_ok ;;
-    SET LR3 CR0 ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-lane_ok:
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; B dot ;;
-dot_done:
-    INC LR6 1 ;;
-{% if n % 128 %}
-    BEQ LR6 {{ cr.tiles }} tail ;;
+    SET LR9 CR0 ; SET LR8 {{ cr.s0_n }} ;;
+feature:
+    SET LR10 LR4 ; SET LR13 {{ cr.pitch }} ;;
+spatial:
+    SET LR6 LR10 ; SET LR7 LR9 ; SET LR14 {{ cr.blocks }} ; LD.MULT R0 LR9 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+{% if s0_k > 32 %}
+taps:
+    {{ block(32) }}
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ; BLT.S LR6 {{ cr.tiles }} panel ;;
-{% if n %}
-    B next_pixel ;;
+    {{ block((s0_k - 1) % 32 + 1, true) }}
+    INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR13 1 ;;
+{% if pitch > 1 and in0_d2 % pack %}
+    BEQ LR13 CR0 last_row ;;
+    {{ store(full) }}
+    B spatial ;;
+last_row:
+    {{ store(tail) }}
+{% else %}
+    {{ store(tail if pitch == 1 else full) }}
+{% if pitch > 1 %}
+    BNE LR13 CR0 spatial ;;
 {% endif %}
-{% if n % 128 %}
-tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ; INC LR10 1 ;;
 {% endif %}
-next_pixel:
-    SET LR11 LR2 ; SET LR8 LR3 ; INC LR9 1 ;;
-    INC LR12 1 ;;
-    BLT.S LR8 {{ cr.width }} pixel_lane_ok ;;
-    SET LR8 CR0 ; INC LR11 1 ;;
-pixel_lane_ok:
-{% if (k * 16) % 128 %}
-    BLT.S LR12 {{ cr.pack }} pack_ok ;;
-    SET LR12 CR0 ;;
-    BEQ LR8 CR0 pack_ok ;;
-    SET LR8 CR0 ; INC LR11 1 ;;
-pack_ok:
-{% endif %}
-    BLT.S LR9 {{ cr.rows }} pixel ;;
-    DEC LR15 1 ;;
-    BEQ LR8 CR0 batch_aligned ;;
-    SET LR8 CR0 ; INC LR11 1 ;;
-batch_aligned:
-    BNE LR15 CR0 batch ;;
+    ADD LR9 LR9 {{ cr.w_rows }} ; DEC LR8 1 ; BNE LR8 CR1 feature ;;
+    ADD LR4 LR4 LR15 ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
     HALT ;;
