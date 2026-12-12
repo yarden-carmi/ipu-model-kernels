@@ -65,30 +65,25 @@ max = 2
 default = 2
 
 [derived]
-lines = "in0_d0 * in0_d1 * in0_d2"
-groups = "ceil(in0_d3 / 32)"
-pitch = "ceil(in0_d3 / 128)"
-denom = "2 * in0_d3 - 1"
-wide = "pitch - 1"
+denom = "wout - 1"
+step = "in0_d3 - 1"
+wide = "min(1, max(0, denom - 255))"
 unit_num = "32768 * (1 + wide)"
 unit = "constant((unit_num + denom // 2) // denom - 128, 119 - wide, 1, 0)"
 full_one = "halves(ds(128), ds(1))"
-tail_block = "halves(ds(4 * (in0_d3 - 32 * (groups - 1))), ds(32))"
-src_lo = "50462976"
-src_hi = "117835012"
-dst_lo = "201851904"
-dst_hi = "471340048"
-slot = "128"
+tail_block = "halves(ds(max(1, 2 * (out0_d2 % 64))), ds(32))"
+channel_end = "in0_d1"
+row_pairs = "halves(64, 128)"
 
 [inputs.in0]
-shape = ["lines * pitch", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / wout) * ceil(wout * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 64)", 128]
 [scratch.weights]
-shape = ["16 * groups + 1", 128]
+shape = ["2 * wout + 1", 128]
 
 [abi]
 in0 = "CR2"
@@ -100,13 +95,10 @@ qf_out0 = "CR7"
 full_one = "CR8"
 tail_block = "CR9"
 unit = "CR10"
-src_lo = "CR11"
-src_hi = "CR12"
-dst_lo = "CR13"
-dst_hi = "CR14"
-slot = "CR15"
-lines = "LR12"
-groups = "LR13"
-in0_d3 = "LR14"
+step = "CR11"
+denom = "CR12"
+row_pairs = "CR13"
+in0_d2 = "CR14"
+channel_end = "CR15"
 
 [cases.default]

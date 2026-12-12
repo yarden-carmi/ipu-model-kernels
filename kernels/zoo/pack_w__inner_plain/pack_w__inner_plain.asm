@@ -1,37 +1,21 @@
-{# For j=2k and 2k+1, the four numerators over D=2*W-1 are
-   k, D-k, W+k, W-1-k.  The first pair is fixed up at x[0]. #}
+{# Keep the seed's AGG-based weight generation, now using the exact integer
+   align-corners remainder for each column. Give each weight its own scale
+   so that small fractions near a sample boundary retain full precision. #}
 {% set full = cr.full_one ~ '.L' %}
 {% set one = cr.full_one ~ '.H' %}
 {% set block = cr.tail_block ~ '.H' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set activation = act_out0 | default('identity') %}
-{% macro make_weights(tag, start, decreasing, offset=0) %}
-    {{ start }} ; SET LR6 CR{{ offset }} ; SET LR8 LR2 ;;
-    SET LR4 CR0 ;;
-{{ tag }}_subgroup:
-    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR4 8 ;;
-    {% if offset %}ADD LR10 LR4 CR1 ;;{% endif %}
-    BGE.S LR8 LR14 {{ tag }}_skip ;;
-{{ tag }}_lane:
-    SET LR7 LR5 ; MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ one }} ;;
+{% macro weight(tag, slot, numerator) %}
+    {{ numerator }} ; MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST {{ slot }} {{ one }} ;;
 {{ tag }}_coarse:
-    BLT.S LR7 LR9 {{ tag }}_fine ;;
-    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ block }} ; DEC LR7 32 ; B {{ tag }}_coarse ;;
+    BLT.S LR5 LR4 {{ tag }}_fine ;;
+    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM {{ slot }} {{ block }} ; DEC LR5 32 ; B {{ tag }}_coarse ;;
 {{ tag }}_fine:
-    BEQ LR7 CR0 {{ tag }}_next ;;
-{{ tag }}_add:
-    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR6 {{ one }} ; DEC LR7 1 ; BNE LR7 CR1 {{ tag }}_add ;;
-{{ tag }}_next:
-    {% if decreasing %}DEC{% else %}INC{% endif %} LR5 1 ; INC LR6 1 ; INC LR8 1 ;;
-    BEQ LR8 LR14 {{ tag }}_save ;;
-    BLT.S LR6 LR{{ 10 if offset else 4 }} {{ tag }}_lane ;;
-    B {{ tag }}_save ;;
-{{ tag }}_skip:
-    SET LR6 LR4 ;;
-{{ tag }}_save:
-    INC LR3 1 ; ACTIVATE.QUANTIZE identity {{ full if offset else block }} {{ qi }} {{ cr.weights }} LR3 ;;
-    BLT.S LR4 LR9 {{ tag }}_subgroup ;;
+    BEQ LR5 CR0 {{ tag }}_done ;;
+    MULT.EE LR0 {{ cr.unit }} 0 LR0 {{ full }} {{ qi }} ; AGG.SUM {{ slot }} {{ one }} ; DEC LR5 1 ; BNE LR5 CR1 {{ tag }}_fine ;;
+{{ tag }}_done:
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ;;
 {% for i in range(5) %}
@@ -39,57 +23,89 @@
     {% if i != 4 %}INC LR1 1 ;;{% endif %}
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.weights }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.weights }} ; SET LR2 CR0 ; SET LR3 CR0 ; SET LR9 CR0 ;;
-    INC LR9 32 ; ADD LR11 LR14 LR14 ;;
-    DEC LR11 1 ;;
-weight_group:
-    {{ make_weights('even_left', 'SET LR5 LR2', false) }}
-    {{ make_weights('even_right', 'SUB LR5 LR11 LR2', true) }}
-    {{ make_weights('odd_left', 'ADD LR5 LR14 LR2', false) }}
-    SUB LR10 LR14 LR2 ;;
-    DEC LR10 1 ;;
-    {{ make_weights('odd_right', 'SET LR5 LR10', true, 1) }}
-    INC LR2 32 ;;
-    BLT.S LR2 LR14 weight_group ;;
+    LD.MULT R0 LR0 {{ cr.weights }} ; SET LR3 CR1 ; SET LR4 CR0 ;;
+    INC LR4 32 ; SET LR10 CR0 ;;
+    SET LR12 {{ cr.denom }} ;;
+weight_pair:
+    {{ weight('left', 'LR0', 'SUB LR5 LR12 LR10') }}
+    ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.weights }} LR3 ; ADD LR6 LR3 LR12 ;;
+    INC LR6 1 ;;
+    {{ weight('right', 'LR0', 'SET LR5 LR10') }}
+    ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.weights }} LR6 ; ADD LR10 LR10 {{ cr.step }} ;;
+reduce_weight:
+    BLT.S LR10 {{ cr.denom }} next_weight ;;
+    SUB LR10 LR10 {{ cr.denom }} ; B reduce_weight ;;
+next_weight:
+    INC LR3 1 ; BLT.S LR3 {{ cr.denom }} weight_pair ;;
+    {# The last column lands exactly on the rightmost sample. #}
+    {{ weight('last_left', 'LR0', 'SET LR5 ' ~ cr.denom) }}
+    ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.weights }} LR3 ; ADD LR6 LR3 LR12 ;;
+    INC LR6 1 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR0 {{ one }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ qi }} {{ cr.weights }} LR6 ;;
 
-{# One output row holds the four streams for 32 successive k.  The scatter
-   is attached to the actual weighted product, with no staging of input data. #}
-{% macro gather(stream, shift, edge) %}
-    SET LR6 {{ cr.src_lo }} ; SET LR7 {{ cr.src_hi }} ; SET LR8 {{ cr.dst_lo }} ;;
-    SET LR9 {{ cr.dst_hi }} ; SET LR4 LR10 ; SET LR5 CR0 ;;
-    {% if stream or shift %}
-    {% if stream %}ADDBI LRD8 {{ stream }} ; {% endif %}{% if shift < 0 %}DEC LR4 1 ; {% elif shift > 0 %}ADDBI LRD6 1 ; {% endif %}{% if edge > 0 %}INC LR5 1 ; {% endif %};;
-    {% endif %}
-    {% for i in range(4) %}
-    MULT.RC.VV LR4 R0 0 LR5 {{ full }} {{ qi }} ; ACC.RESHAPE LRD6 LRD8 0
-    {% if i != 3 or stream != 3 %}; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.weights }}{% endif %}
-    {% if i != 0 %}; ADDBI LRD6 8 ; ADDBI LRD8 32{% endif %} ;;
-    {% endfor %}
+{# Scatter one lane of each real product, so no input transpose or
+   intermediate quantization of input values is needed. A row is 64 pairs
+   from one channel, and may span adjacent scanlines of that channel. #}
+{% macro product(cyclic, extra='') %}
+    MULT.RC.VE {{ cyclic }} LR0 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD4 LRD6 7 {{ extra }} ;;
 {% endmacro %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR11 CR0 ;;
-    SET LR15 {{ cr.slot }} ;;
-input_line:
-    {% if in0_d3 > 128 %}
-    ADD LR4 LR1 CR1 ;;
-    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR15 ;;
-    {% endif %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR3 CR1 ; SET LR10 CR0 ; SET LR14 CR0 ;;
-    LD.MULT R0 LR3 {{ cr.weights }} ;;
-output_group:
-    {{ gather(0, -1, 0) }}
-    {{ gather(1, 0, 0) }}
-    {{ gather(2, 0, 0) }}
-    {{ gather(3, 1, 0) }}
-    BNE LR14 CR0 store_group ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR0 {{ one }} ;;
-    SET LR6 CR1 ; MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ one }} ;;
-store_group:
-    INC LR14 1 ;;
-    BEQ LR14 LR13 store_tail ;;
-    ACTIVATE.QUANTIZE {{ activation }} {{ full }} {{ qo }} {{ cr.out0 }} LR2 ; INC LR3 1 ; INC LR10 32 ; LD.MULT R0 LR3 {{ cr.weights }} ;;
-    INC LR2 1 ; B output_group ;;
-store_tail:
-    ACTIVATE.QUANTIZE {{ activation }} {{ cr.tail_block }}.L {{ qo }} {{ cr.out0 }} LR2 ; INC LR1 {{ (in0_d3 + 127) // 128 }} ; INC LR11 1 ;;
-    INC LR2 1 ; BLT.S LR11 LR12 input_line ;;
+{% macro store_row(mask) %}
+    ACTIVATE.QUANTIZE {{ activation }} {{ mask }} {{ qo }} {{ cr.out0 }} LR2 ; SET LR6 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
+    INC LR2 1 ;;
+{% endmacro %}
+    SET LR2 CR0 ; SET LR1 CR0 ; SET LR6 CR0 ;;
+    SET LR8 CR0 ;;
+channel:
+    SET LR7 CR0 ; SET LR11 CR0 ;;
+    SET LR12 CR0 ;;
+scanline:
+    SET LR3 CR1 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+{% if in0_d3 > 128 %}
+    INC LR1 1 ; SET LR15 {{ cr.row_pairs }}.H ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR15 ;;
+{% endif %}
+    SET LR15 CR0 ;;
+column:
+    LD.MULT R0 LR3 {{ cr.weights }} ; ADD LR14 LR3 {{ cr.denom }} ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    ADDB LRD4 LR9 ; ADD LR13 LR9 CR1 ; INC LR14 1 ;;
+    {{ product('LR15', '; LD.MULT R0 LR14 ' ~ cr.weights) }}
+    ADDBI LRD6 1 ; BNE LR10 CR0 right_neighbor ;;
+    {# An exact coordinate has zero right weight, including the endpoint. #}
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.RESHAPE LRD4 LRD6 7 ; B pair_done ;;
+right_neighbor:
+{% if in0_d3 > 128 %}
+    BEQ LR13 {{ cr.row_pairs }}.H cross_slot ;;
+{% endif %}
+    ADDBI LRD4 1 ;;
+    {{ product('LR15') }}
+{% if in0_d3 > 128 %}
+    B pair_done ;;
+cross_slot:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR13 {{ cr.row_pairs }}.H ;;
+    {{ product('LR13') }}
+{% endif %}
+pair_done:
+    INC LR11 1 ; ADDBI LRD6 1 ;;
+    BNE LR11 {{ cr.row_pairs }}.L column_done ;;
+    {{ store_row(full) }}
+column_done:
+    BLT.S {{ cr.denom }} LR3 scanline_done ;;
+    INC LR3 1 ; ADD LR10 LR10 {{ cr.step }} ;;
+advance_left:
+    BLT.S LR10 {{ cr.denom }} column ;;
+    SUB LR10 LR10 {{ cr.denom }} ; INC LR9 1 ;;
+{% if in0_d3 > 128 %}
+    BLT.S LR9 {{ cr.row_pairs }}.H advance_left ;;
+    SET LR9 CR0 ; SET LR15 {{ cr.row_pairs }}.H ;;
+{% endif %}
+    B advance_left ;;
+scanline_done:
+    INC LR1 1 ; INC LR12 1 ;;
+    BLT.S LR12 {{ cr.in0_d2 }} scanline ;;
+{% if out0_d2 % 64 %}
+    {{ store_row(cr.tail_block ~ '.L') }}
+{% endif %}
+    INC LR8 1 ;;
+    BNE LR8 {{ cr.channel_end }} channel ;;
     HALT ;;
