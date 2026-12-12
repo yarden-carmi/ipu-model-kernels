@@ -1,101 +1,134 @@
 [kernel]
-op = "gemm"
+op = "gemm__binary_add_none__row_norm_rmsnorm"
 formats = ["e2", "e3"]
-
-[params.bias]
+[params.s0_bias]
 type = "bool"
-default = true
-[params.m]
+default = false
+[params.s0_k]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.k]
+max = 4096
+default = 560
+[params.s0_m]
 type = "int"
 min = 1
-max = 16384
-default = 1536
-[params.n]
+max = 4096
+default = 1
+[params.s0_n]
 type = "int"
 min = 1
-max = 16384
-default = 384
+max = 4096
+default = 256
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 4096
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 16777216
+default = 256
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s2_channels]
+type = "int"
+min = 1
+max = 4096
+default = 256
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 0.00001
+[params.s2_kind]
+type = "str"
+choices = ["rmsnorm"]
+default = "rmsnorm"
+[params.s2_rows]
+type = "int"
+min = 1
+max = 4096
+default = 1
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
+default = 560
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 1
+[params.in1_d2]
+type = "int"
+min = 1
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 384
-
+default = 256
 [derived]
-chunks = "ceil(k / 128)"
-batchstep = "in0_d1 * chunks"
-panel = "2 * chunks + 1"
 full = "ds(128)"
-tail = "ds((((out0_d1 - 1) % 32 + 1) * out0_d0 - 1) % 128 + 1)"
-out_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
-group_tail = "ds((32 * out0_d0 - 1) % 128 + 1)"
-tails = "halves(tail, group_tail)"
-pack = "32"
-width = "128"
-last_lane = "127"
-pixels = "out0_d1"
-batches = "out0_d0"
-channels = "out0_d2"
-
+const_offset = "ceil(s0_n / 128) * (s0_k + 1)"
+batch_rows = "out0_d0 * out0_d1"
+scratch_qf = "qf(1, 3, 8)"
+tail = "ds(s2_channels - ((s2_channels + 127) // 128 - 1) * 128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.w]
-shape = ["out0_d2 * panel", 128]
+shape = ["ceil(s0_n / 128) * (s0_k + 1) + 2", 128]
+[inputs.weight]
+shape = ["ceil(s2_channels / 128)", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[scratch.tmp]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[scratch.work]
+shape = [4, 128]
 [abi]
 in0 = "CR2"
-w = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
-chunks = "CR7"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
 full = "CR8"
-out_tail = "CR9"
-last_lane = "CR10"
-pixels = "CR11"
-width = "CR12"
-channels = "CR13"
-batchstep = "CR14"
-batches = "CR15"
-
+const_offset = "CR9"
+w = "CR10"
+weight = "CR11"
+tmp = "CR12"
+batch_rows = "LR14"
+scratch_qf = "CR14"
+tail = "CR15"
+work = "CR13"
+lut_rsqrt = "LR15"
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
