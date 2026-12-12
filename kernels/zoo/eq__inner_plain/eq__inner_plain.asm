@@ -23,13 +23,13 @@ row:
     {{ num('LR13', chunks) }}
 chunk:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.gate }} ;;
     MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR0 ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 {{ cr.neg_gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    SET LR8 CR1 ; MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR8 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    SET LR8 CR1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR8 ;;
     LD.MULT R0 LR8 {{ cr.gate }} ;;
     MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR8 ;;
     SET LR5 CR1 ; LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;

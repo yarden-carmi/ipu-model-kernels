@@ -48,7 +48,6 @@ full = "ds(128)"
 tail = "ds(in0_d2 - 128 * (ceil(in0_d2 / 128) - 1))"
 chunks = "ceil(in0_d2 / 128)"
 gain = "constant(0, 223, 1, 1)"
-neg_gain = "constant(128, 223, 1, 1)"
 sixth = "constant(22, 124, 1, 1)"
 inf_mask = "halves(ds(128, 1, 1, 1), qf(1, 6, 8))"
 [inputs.in0]
@@ -58,7 +57,7 @@ range = [-1, 1]
 shape = ["in0_rows", 128]
 range = [-1, 1]
 [scratch.gate]
-shape = [4, 128]
+shape = [3, 128]
 [outputs.out0]
 shape = ["rows", 128]
 [abi]
@@ -70,7 +69,6 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 full = "CR8"
 gain = "CR9"
-neg_gain = "CR11"
 sixth = "CR13"
 gate = "CR12"
 inf_mask = "CR15"
