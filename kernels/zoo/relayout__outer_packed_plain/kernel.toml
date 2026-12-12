@@ -1,71 +1,75 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e1", "e2"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 144
+default = 56
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 56
+
 [derived]
-rows = "in0_d2 * ceil(in0_d1 / 256) * in0_d0 * 2"
-outrows = "out0_d2 * ceil(out0_d1 / 256) * out0_d0 * 2"
-full = "ds(128)"
+groups = "in0_d0 * in0_d2 - 1"
+groupstride = "ceil(2 * in0_d1 / 128)"
+full_ds = "ds(128)"
 one = "ds(1)"
-limit = "rows - 1"
-full_groups = "in0_d1 // 256 - 1"
-outer_limit = "in0_d2 - 1"
-valid_rows = "in0_d0 * (in0_d1 % 256) // 128 - 1"
-zero_rows = "in0_d0 * 2 - ceil(in0_d0 * (in0_d1 % 256) / 128) - 1"
-tail = "ds((in0_d0 * (in0_d1 % 256)) % 128)"
-group_rows = "in0_d0 * 2 - 1"
-empty = "ds(0)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d3 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-limit = "CR7"
-full_groups = "CR8"
-outer_limit = "CR9"
-valid_rows = "CR10"
-zero_rows = "CR11"
-tail = "CR12"
-group_rows = "CR13"
-empty = "CR14"
+groupstride = "CR8"
+full_ds = "CR13"
+one = "CR14"
+tail = "CR15"
+groups = "CR9"
+
 [cases.default]
