@@ -40,11 +40,6 @@ type = "int"
 min = 1
 max = 2147483647
 default = 256
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -60,44 +55,25 @@ type = "int"
 min = 1
 max = 2147483647
 default = 256
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 256
 
 [inputs.in0]
-shape = ["planes * plane_rows", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
-[inputs.lut_exp2]
-shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * h * oc", 128]
-
-[scratch.scalar]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-chunks = "ceil(in0_d3 / 128)"
+groups = "in0_d0 * in0_d1"
+chunks = "ceil(in0_d2 / 128)"
 rows = "groups * chunks"
 last_row = "rows - 1"
 penultimate = "rows - 2"
-planes = "in0_d0 * in0_d1"
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d2 / 128)"
-h = "out0_d3"
-plane_rows = "in0_d2 * ic"
-transpose_last = "(out0_d2 - 1) % 128 + 1"
-transpose_ds = "ds(transpose_last) + ds(128) * 65536"
-fp_lo = "0x43010080"
-fp_hi = "fp_lo + 8192"
-last = "(out0_d2 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+last = "(in0_d2 - 1) % 128 + 1"
+full_lanes = "0"
 ds_pair = "ds(last) + ds(128) * 65536"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
+# The two coefficients produce the fixed reciprocal scalar in both arithmetic paths.
+fp_base = "0x42815b00"
+fp_top = "constant(27, 122, 1, 1)"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
 nx_scale = "0x00017c00"
 
@@ -106,17 +82,15 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-scalar = "CR12"
-fp_hi = "CR13"
-fp_lo = "CR14"
-nx_scale = "CR15"
-lut_exp2 = "CR7"
-ic = "CR6"
-oc = "CR8"
-ds_pair = "CR9"
-plane_rows = "CR10"
-planes = "CR11"
-h = "LR5"
-last = "LR15"
+groups = "CR6"
+chunks = "CR7"
+ds_pair = "CR8"
+fp_base = "CR9"
+fp_top = "CR10"
+nx_scale = "CR11"
+last = "CR12"
+full_lanes = "CR13"
+last_row = "CR14"
+penultimate = "CR15"
 
 [cases.default]
