@@ -9,9 +9,9 @@
     ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ oq }} {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 {% endmacro %}
-{% macro border(row, ds) %}
+{% macro border(row, ds, acc='ACC.ADD.FIRST') %}
     LD.MULT R0 {{ row }} {{ cr.border }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ bq }} ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ bq }} ; {{ acc }} ;;
     {{ store(ds) }}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -22,24 +22,23 @@ row:
     SET LR6 CR0 ;;
 chunk:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    # Bias away the tiny decoded zero before clamping nonzero masks to six.
+    # Absolute mask magnitude, biased to reject the tiny decoded zero.
     MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ full }} {{ mq }} ; ACC.SUB.FIRST ;;
     MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ full }} {{ mq }} ; ACC.MAX ; LD.MULT R0 LR0 {{ cr.border }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ bq }} ; ACC.ADD ;;
     ACTIVATE.QUANTIZE relu6 {{ full }} {{ iq }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.border }} ;;
-    # Encode the choice as -1 (keep) or -2 (fill).
+    # The selector is -1 for keep and -2 for fill.
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ bq }} ; ACC.MAX ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ bq }} ; ACC.ADD ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    # Form x's multiplier as gate + 2. Form the sentinel contribution
-    # separately, before adding x, so cancellation never rounds away x.
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ bq }} ; ACC.SUB ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ bq }} ; ACC.SUB ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.work }} LR0 ;;
+    # Finish the sentinel cancellation before adding the input product.
     MULT.VE LR0 {{ cr.sentinel }} 0 LR0 {{ full }} {{ bq }} ; ACC.ADD.FIRST ;;
     MULT.VE LR0 {{ cr.sentinel }} 0 LR0 {{ full }} {{ bq }} ; ACC.ADD ;;
     MULT.RC.VE LR0 {{ cr.sentinel }} 0 LR0 {{ full }} {{ iq }} ; ACC.SUB ;;
@@ -56,9 +55,7 @@ chunk:
 {% else %}
     B row_end ;;
 append_lane:
-    LD.MULT R0 LR3 {{ cr.border }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ bq }} ; ACC.ADD ;;
-    {{ store(tail) }}
+    {{ border('LR3', tail, 'ACC.ADD') }}
 row_end:
 {% endif %}
     INC LR3 1 ; INC LR5 1 ;;
