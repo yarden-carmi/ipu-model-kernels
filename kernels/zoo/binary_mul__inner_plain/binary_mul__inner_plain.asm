@@ -8,12 +8,17 @@ channel:
 height:
     SET LR11 CR0 ; SET LR14 CR0 ;;
 chunk:
-    SET LR12 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
+    SET LR12 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ; LD.MULT R0 LR0 {{cr.in0}} ;;
 gather:
-    LD.MULT R0 LR0 {{cr.in0}} ;;
+    {% if out0_d2 == 256 %}
+    MULT.EE LR4 {{cr.fp_hi}} 0 LR14 {{cr.ds_pair}}.H {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR12 {{cr.one}}.L ;;
+    MULT.EE LR4 {{cr.fp_neg}} 0 LR14 {{cr.ds_pair}}.H {{cr.qf_in0}}.L ; AGG.SUM LR12 {{cr.one}}.L ;;
+    MULT.EE LR4 {{cr.nx_scale}} 0 LR14 {{cr.ds_pair}}.H {{cr.qf_in0}}.L ; AGG.SUM LR12 {{cr.one}}.L ; INC LR11 1 ; INC.MODP2 LR15 CR1 7 ; ADD LR0 LR0 {{cr.ic}} ;;
+    {% else %}
     MULT.VE LR14 CR1 0 LR14 {{cr.ds_pair}}.H {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD12 7 ; INC LR11 1 ; INC.MODP2 LR15 CR1 7 ; ADD LR0 LR0 {{cr.ic}} ;;
+    {% endif %}
     BEQ LR11 LR10 store_tail ;;
-    ADDBI LRD12 1 ; BNE LR15 CR0 gather ;;
+    ADDBI LRD12 1 ; LD.MULT R0 LR0 {{cr.in0}} ; BNE LR15 CR0 gather ;;
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.ds_pair}}.H {{cr.qf_out0}}.L {{cr.out0}} LR6 ;;
     INC LR6 1 ; B chunk ;;
 store_tail:
@@ -21,7 +26,7 @@ store_tail:
     INC LR6 1 ;;
     SUB LR6 LR6 {{cr.oc}} ;;
     ADD LR6 LR6 {{cr.out_step}} ; INC LR7 1 ;;
-    BLT.S LR7 {{cr.height}} height ;;
+    BLT.S LR7 CR1 height ;;
     ADD LR2 LR2 {{cr.oc}} ; INC LR3 1 ; ADDBI LRD4 1 ;;
     BLT.S LR3 LR8 next_channel ;;
     B batch_end ;;
