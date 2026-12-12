@@ -17,5 +17,8 @@ pack = 28
 [view.in1]
 kind = "merge"
 [layout.out1]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
+[prefer.in0]
+lanes = 1
+rows = [0, 2]
