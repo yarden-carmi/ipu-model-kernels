@@ -1,0 +1,73 @@
+[kernel]
+op = "bool_not_elementwise"
+formats = ["e3"]
+
+[params.in0_d0]
+type = "int"
+default = 1
+min = 1
+[params.in0_d1]
+type = "int"
+default = 224
+min = 1
+[params.in0_d2]
+type = "int"
+default = 224
+min = 1
+[params.out0_d0]
+type = "int"
+default = 1
+min = 1
+[params.out0_d1]
+type = "int"
+default = 224
+min = 1
+[params.out0_d2]
+type = "int"
+default = 224
+min = 1
+[params.numel]
+type = "int"
+default = 50176
+min = 1
+
+[derived]
+rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+groups = "out0_d0 * out0_d1"
+last = "ceil(out0_d2 / 128) - 1"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+full = "ds(128)"
+gain = "constant(0, 254, 1, 1)"
+sixth = "constant(22, 124, 1, 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+range = [-1, 1]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.pos]
+shape = [1, 128]
+[scratch.neg]
+shape = [1, 128]
+[scratch.ones]
+shape = [1, 128]
+[outputs.out0]
+shape = ["rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+gain = "CR6"
+sixth = "CR7"
+full = "CR8"
+groups = "CR9"
+pos = "CR10"
+neg = "CR11"
+last = "CR12"
+tail = "CR13"
+ones = "CR14"
+lut_exp2 = "CR15"
+
+[cases.default]
