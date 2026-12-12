@@ -70,23 +70,21 @@ default = 512
 [derived]
 source_stride = "(in0_d1 * in0_d0 // in0_d2) * ((in0_d2 + 127) // 128)"
 source_depth = "in0_d2"
-source_width = "out0_d1"
+plane_limits = "halves(out0_d2, out0_d1)"
 outer_count = "out0_d0"
-packed_stride = "((in1_d1 + 63) // 64) * in1_d0 * 64"
-fast = "(1 - packed_stride % 128 // 64) * min(1, max(0, in0_d2 - 127))"
-row_limits = "halves(128, 127 - fast)"
-full_count = "out0_d2 // 128"
-one = "ds(1)"
-tail = "halves(ds((out0_d2 - 1) % 128 + 1), ((out0_d2 - 1) % 128 - fast) % 65536)"
+source_rem = "(in0_d1 * in0_d0) % in0_d2"
+source_step = "in0_d0"
+limits = "halves(127, 255)"
+one = "halves(ds(1), ds((out0_d1 * out0_d2 - 1) % 128 + 1))"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "((in0_d2 + 127) // 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["((in1_d2 * packed_stride + 127) // 128)", 128]
+shape = ["in1_d0", "in1_d1", "((in1_d2 + 127) // 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "((out0_d2 + 127) // 128) * 128"]
+shape = ["out0_d0", "(out0_d1 * out0_d2 + 127) // 128", 128]
 
 [abi]
 in0 = "CR2"
@@ -97,11 +95,11 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 source_stride = "CR8"
 source_depth = "CR9"
-source_width = "CR10"
+plane_limits = "CR10"
 outer_count = "CR11"
-row_limits = "CR12"
+limits = "CR12"
 one = "CR13"
-tail = "CR14"
-full_count = "LR10"
+source_step = "CR14"
+source_rem = "LR11"
 
 [cases.default]
