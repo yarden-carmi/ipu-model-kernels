@@ -1,29 +1,33 @@
-    # Transpose by collecting one scalar from each input row in the
-    # corresponding output lane.  The operand has the same input layout.
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    INC LR5 128 ;;
-width_loop:
-    SET LR6 CR0 ; SET LR7 LR3 ;;
-channel_loop:
-    SET LR8 CR0 ;;
-height_block:
-    SET LR9 CR0 ;;
-    DEC LR9 1 ;;
-    LD.MULT R0 LR7 {{ cr.in0 }} ;;
-element_loop:
-    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; LD.MULT R1 LR7 {{ cr.operand }} ; INC LR9 1 ;;
-    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; AGG.SUM LR9 {{ cr.one }}.L ; ADD LR7 LR7 LR13 ; INC LR8 1 ; LD.MULT R0 LR7 {{ cr.in0 }} ; BLT.S LR9 LR14 element_loop ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.height_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; BLT.S LR8 LR10 height_block ;;
-    INC LR6 1 ; BLT.S LR6 LR11 channel_loop ;;
-    INC LR1 1 ; INC LR4 1 ; INC LR5 1 ;;
-    {% if in0_d3 > 128 %}
-    BGE.S LR1 LR12 done ;;
-    BLT.S LR4 LR15 width_loop ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; INC LR3 1 ;;
-    INC LR5 128 ;;
-    {% endif %}
-    BLT.S LR1 LR12 width_loop ;;
-done:
+{# Both inputs are channel-contiguous; each output row spans spatial positions. #}
+{% set step = (out0_d2 + 127) // 128 %}
+{% macro point(next, label='', limit='', store='') %}
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR3 {{ cr.ones }}.L ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR3 1 ;;
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR3 {{ cr.ones }}.L ; INC LR1 {{ step }} {% if next %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if label %} ; BLT.S LR3 {{ limit }} {{ label }}{% endif %}{% if store %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ store }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1{% endif %} ;;
+{% endmacro %}
+{% macro transpose_row(count, label, limit, mask) %}
+    SET LR3 LR14 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if count > 1 %}
+{{ label }}:
+    {{ point(true, label, limit) }}
+{% endif %}
+    {{ point(false, store=mask) }}
+{% endmacro %}
+    SET LR4 LR14 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+batch:
+    SET LR7 CR0 ; SET LR2 CR0 ; SET LR5 LR9 ;;
+channel:
+    SET LR1 LR5 ; SET LR6 CR0 ;;
+{% if out0_d1 // 128 > 0 %}
+block:
+    {{ transpose_row(128, 'full_row', cr.full_limit, cr.full) }}
+    INC LR6 1 ; BLT.S LR6 LR12 block ;;
+{% endif %}
+{% if out0_d1 % 128 %}
+    {{ transpose_row(out0_d1 % 128, 'tail_row', cr.tail_limit, cr.tail) }}
+{% endif %}
+    INC LR7 1 ; INC LR2 1 ; BLT.S LR2 LR13 next_channel ;;
+    SET LR2 CR0 ; INC LR5 1 ;;
+next_channel:
+    BLT.S LR7 {{ cr.channels }} channel ;;
+    ADD LR9 LR9 {{ cr.batch_stride }} ; INC LR8 1 ; BLT.S LR8 {{ cr.batches }} batch ;;
     HALT ;;
