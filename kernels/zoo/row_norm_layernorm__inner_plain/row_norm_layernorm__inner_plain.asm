@@ -7,7 +7,7 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {% set direct_output = false %}
-{% set unroll = 3 %}
+{% set unroll = 6 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -610,8 +610,8 @@ affine_tail:
  {% endmacro %}
   SET LR8 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
   {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d2)}}
-  {% set tiles = (out0_d1 - 1) // 128 %}
-  {% set last = (out0_d1 - 1) % 128 + 1 %}
+  {% set tiles = (out0_d1 - 1) // 64 %}
+  {% set last = (out0_d1 - 1) % 64 + 1 %}
   {% if not tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
  transpose_batch:
  SET LR0 CR0 ; SET LR12 CR0 ;;
@@ -619,9 +619,9 @@ affine_tail:
  SET LR11 LR4 ;;
  ADD LR9 LR0 LR13 ;;
  {% if tiles %}
- {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
+  {{number('LR14',tiles)}} {{number('LR10',62)}}
  transpose_tile_loop:
- {{transpose_tile('full',128,full)}}
+  {{transpose_tile('full',64,cr.outtail ~ '.H')}}
  DEC LR14 1 ;; BNE LR14 CR0 transpose_tile_loop ;;
  {% endif %}
   {% if tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
@@ -835,7 +835,7 @@ affine_tail:
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
  INC LR8 1 ; BNE LR12 CR0 packed_pair ;;
  HALT ;;
- {% elif out0_d0 == 1 and channels % 2 == 0 %}
+  {% elif false %}
  {{number('LR14',channels//2)}}
  packed_general_pair:
   SET LR5 CR0 ;; DEC LR5 1 ;; {{number('LR9',127)}}
