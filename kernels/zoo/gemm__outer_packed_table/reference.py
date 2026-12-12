@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op1, [1, 1214, 3072])}
 # ---- end of the frozen reference ----
 
 
@@ -72,18 +66,32 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    if params['m'] == 1:
+        groups = (n + 127) // 128
+        w = torch.nn.functional.pad(weight, (0, 0, 0, groups * 128 - n)).reshape(groups, 128, k).transpose(1, 2)
+        b = torch.nn.functional.pad(bias, (0, groups * 128 - n)).reshape(groups, 1, 128)
+        rem = w
+        digits = []
+        for _ in range(2):
+            _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
+            hi = (rem / step).round() * step
+            digits.append(hi)
+            rem = rem - hi
+        guard = weight.new_full((groups, 1, 128), -3.96875)
+        return {'w': torch.cat((b, torch.stack(digits, dim=2).reshape(groups, 2*k, 128), guard), dim=1).reshape(-1, 128)}
     chunks = (k + 126) // 127
     rows = torch.nn.functional.pad(weight, (0, chunks * 127 - k)).reshape(n, chunks, 127)
     heads = weight.new_zeros(n, chunks, 1)
     heads[:, 0, 0] = bias
     rem = torch.cat((heads, rows), dim=-1)
     digits = []
-    for _ in range(4):
+    for _ in range(2):
         _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
         step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
         hi = (rem / step).round() * step
         digits.append(hi)
         rem = rem - hi
     packed = torch.stack(digits, dim=2).reshape(-1, 128)
-    guards = weight.new_tensor([3, -3, -3.5, -1/64, 1/32768, 1/16384])[:, None].expand(-1, 128)
+    guards = weight.new_tensor([3, -3, -3.5, -1/64, 1/65536, 1/32768])[:, None].expand(-1, 128)
     return {"w": torch.cat((guards, packed))}
