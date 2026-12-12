@@ -39,34 +39,37 @@ max = 65535
 default = 512
 
 [derived]
-valid_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
-chunks = "ceil(in0_d2 / 128) - 1"
 full = "ds(128)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-in_step = "in0_d0 * ceil(in0_d2 / 128)"
-outer_count = "in0_d0 - 1"
-inner_count = "in0_d1 - 1"
-chunk_count = "ceil(in0_d2 / 128) - 2"
-outer_step = "ceil(in0_d2 / 128)"
-jump = "(in0_d0 - 1) * ceil(in0_d2 / 128) + 1"
+one = "ds(1)"
+tail = "ds((numel - 1) % 128 + 1)"
+width = "in0_d2 - 1"
+total = "numel - 1"
+limit = "127"
+items = "in0_d1 - 1"
+skip = "ceil(in0_d1 / 256) * 2 * in0_d2 - ceil(in0_d1 * in0_d2 / 128)"
+zero = "ds(0)"
+skip_limit = "ceil(in0_d1 / 256) * 2 * in0_d2 - ceil(in0_d1 * in0_d2 / 128) - 1"
+seq_lo = "50462976"
+seq_hi = "117835012"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["out0_d0 * ceil(out0_d1 / 256) * 2 * out0_d2", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-valid_rows = "CR8"
-chunks = "CR9"
 full = "CR10"
 tail = "CR11"
-in_step = "CR12"
-outer_count = "CR13"
-inner_count = "CR14"
-chunk_count = "CR15"
-outer_step = "CR6"
-jump = "CR7"
+one = "CR12"
+width = "CR13"
+total = "CR14"
+limit = "CR15"
+items = "CR6"
+skip_limit = "CR7"
+zero = "CR8"
+seq_lo = "LR14"
+seq_hi = "LR15"
 [cases.default]
