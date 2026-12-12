@@ -352,7 +352,18 @@ activation:
     {# Average sub-bin samples, preserving the original LUT store path. #}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
     INC LR14 {{samples - 2}} ;;
+{% if act_out0 in ['sigmoid', 'tanh'] %}
+    SET LR15 CR0 ;;
+    INC LR15 64 ; ACTIVATE.QUANTIZE relu6 {{ds}} {{q}} {{cr.samples}} LR15 ;;
+    LD.MULT R0 LR15 {{cr.samples}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST {% if act_out0 == 'tanh' %}; LD.MULT R0 LR0 {{cr.weights}}{% endif %} ;;
+{% if act_out0 == 'sigmoid' %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR0 {{cr.weights}} ;;
+{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
+{% else %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
+{% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}
         ; ACTIVATE.QUANTIZE generic {{sample_ds}} {{oq}} {{cr.samples}} LR10 ;;
