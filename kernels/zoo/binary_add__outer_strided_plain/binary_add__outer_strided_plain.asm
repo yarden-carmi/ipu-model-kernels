@@ -1,45 +1,53 @@
-{# Scalar gather into the packed output layout. #}
-{% set chunks = (in0_d1 + 127) // 128 %}
-{% set pixels = out0_d1 %}
-{% macro advance(reg, n) %}
-{% for i in range(n // 255) %}    INC {{ reg }} 255 ;;
-{% endfor %}
-{% if n % 255 %}    INC {{ reg }} {{ n % 255 }} ;;
-{% endif %}
+{# The view advances by H logical storage elements from one output column to the next. #}
+{% macro gather(dst='LR6') %}
+    MULT.EE LR5 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM {{ dst }} {{ cr.one }}.L
 {% endmacro %}
-{% macro sample(b) %}
-    LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR4 1 ;;
-    MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; LD.MULT R0 LR6 {{ cr.in1 }} ; INC LR5 {{ chunks }} ;;
-    MULT.EE LR2 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.one }}.L {% if b < 3 %}; ADD LR6 LR6 {{ cr.source_depth }}{% endif %} ;;
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
 {% endmacro %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-channel:
-{% for group in range((pixels + 31) // 32) %}
-    SET LR4 CR0 ; SET LR5 LR3 ; SET LR9 LR3 ;;
-    DEC LR4 1 ;;
-{% if group %}
-    {{ advance('LR5', group * 32 * 4 * chunks) }}
-    {{ advance('LR9', group * 32 * chunks) }}
-{% endif %}
+    INC LR2 128 ; INC LR14 127 ;;
+batch:
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+row:
+    SET LR3 LR8 ; SET LR4 LR9 ; SET LR5 LR10 ;;
     SET LR7 CR0 ;;
-spatial_{{ group }}:
-    SET LR6 LR9 ;;
-    INC LR9 {{ chunks }} ;;
-{% for b in range(4) %}
-    {{ sample(b) }}
-{% endfor %}
-    INC LR7 1 ; BLT.S LR7 {{ cr.source_width }} spatial_{{ group }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+chunk:
+    LD.MULT R1 LR1 {{ cr.in1 }} ; SET LR6 CR0 ; ADD LR13 LR3 LR4 ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.in0 }} ; INC LR7 1 ;;
+lane:
+    BEQ LR7 {{ cr.out0_d2 }} tail ;;
+    BEQ LR6 LR14 full ;;
+    {{ gather('LR13') }} ; SET LR13 LR6 ; INC LR6 1 ; B advance ;;
+full:
+    {{ gather('LR14') }} ; {{ store('CR15.L') }} ; SET LR6 LR2 ;;
     INC LR1 1 ;;
-{% endfor %}
-{% if ((pixels + 31) // 32) % 2 %}
-    MULT.EE LR0 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.SUB.FIRST ;;
-    MULT.EE LR0 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+advance:
+{% set quotient = out0_d1 // in0_d2 %}
+{% if quotient // 128 %}
+    INC LR3 {{ quotient // 128 }} ;;
 {% endif %}
-    INC LR8 1 ; INC LR2 1 ; BEQ LR8 {{ cr.last_row }} finish ;;
-    BLT.S LR2 {{ cr.source_stride }} channel ;;
-    SET LR2 CR0 ; INC LR3 1 ; B channel ;;
-finish:
+    ADD LR4 LR4 {{ cr.col_step }} {% if quotient %}; INC LR5 {{ quotient % 128 }}{% endif %} ;;
+    BLT.S LR4 {{ cr.plane }} carry_lane ;;
+    SUB LR4 LR4 {{ cr.plane }} ; INC LR5 1 ;;
+carry_lane:
+    BLT.S LR5 LR2 load_lane ;;
+    SUB LR5 LR5 LR2 ; INC LR3 1 ;;
+load_lane:
+    BEQ LR6 LR2 chunk ; ADD LR13 LR3 LR4 ;;
+    LD.MULT R0 LR13 {{ cr.in0 }} ; INC LR7 1 ; B lane ;;
+tail:
+    {{ gather() }} ; {{ store(cr.tail ~ '.L') }} ;;
+    INC LR1 1 ; INC LR11 1 ; ADD LR9 LR9 {{ cr.stride }} ;;
+    BEQ LR11 {{ cr.out0_d1 }} next_batch ;;
+    BLT.S LR9 {{ cr.plane }} row ;;
+    SET LR9 CR0 ; INC LR10 1 ;;
+    BLT.S LR10 LR2 row ;;
+    SET LR10 CR0 ; INC LR8 1 ; B row ;;
+next_batch:
+    {# Restore the batch base if the row seed has crossed a lane block. #}
+{% if (out0_d1 - 1) // in0_d2 // 128 %}
+    DEC LR8 {{ (out0_d1 - 1) // in0_d2 // 128 }} ;;
+{% endif %}
+    ADD LR8 LR8 {{ cr.plane }} ; DEC LR15 1 ;;
+    BLT.S CR0 LR15 batch ;;
     HALT ;;
