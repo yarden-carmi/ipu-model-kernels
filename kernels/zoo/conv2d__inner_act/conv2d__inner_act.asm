@@ -16,15 +16,15 @@
 {# Keep both coefficient digits resident across the channel. Accumulate at
    input-column spacing, then pack the even columns of the two result rows. #}
 {% macro vector_row(tag, slot) %}
-    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ADD LR8 LR5 LR2 ; SET LR9 CR1 ;;
-    MULT.EE LR4 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; SET LR6 CR1 ; SET LR7 LR4 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ADD LR8 LR5 LR2 ; SET LR9 CR1{% if slot == 1 %} ; SET LR14 LR4{% endif %} ;;
+    MULT.EE LR4 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; SET LR6 CR1 ; SET LR7 LR4{% if slot == 1 %} ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4{% endif %} ;;
     {% if slot == 0 %}
     BEQ LR2 CR0 top_{{tag}} ; DEC LR8 1 ;;
-    {% else %}
-    INC LR8 1 ;;
     {% endif %}
     {% for y in range(3) %}
+     {% if y != 0 or slot == 0 %}
      LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4 ; SET LR14 LR4 ;;
+     {% endif %}
      {% for tap in range(3) %}
      MULT.RC.VE LR14 LR6 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD ; {{ 'DEC LR14 1' if tap == 0 else 'INC LR14 1' }} ; INC LR7 1{% if tap == 0 %} ; INC LR8 1{% endif %} ;;
      MULT.RC.VE LR14 LR7 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD ; INC LR6 1 ;;
@@ -46,12 +46,26 @@ vector_pairs:
     {{ vector_row('second', 1) }}
     ADD LR15 LR4 LR4 ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR15 ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.work }} LR9 ;;
+    {% if ow >= 32 and ow < 64 %}
+    INC LR14 {{ 2 * (64 - ow) - 1 }} ; SET LR8 CR1 ;;
+    {% else %}
     NOP ;;
+    {% endif %}
     MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR9 {{ cr.work }} LR4 ;;
+    {% if ow >= 32 and ow < 64 %}
+    {# The first stride writes lanes 0..63. Place the aligned suffix of
+       the second row at 64, then patch its prefix over the first row's tail. #}
+    MULT.RC.VE LR14 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 on off LR8 ; INC LR8 1 ;;
+    {% for block in range((64 - ow) // 8) %}
+    MULT.RC.VE LR4 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD10 LRD12 0{% if not loop.first %} ; ADDBI LRD10 16 ; ADDBI LRD12 8{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 4{% endif %} ;;
+    {% endfor %}
+    {% if ow < 56 %}ADDBI LRD10 {{ 256 - (56 - ow) * 2 }} ; ADDBI LRD12 {{ 256 - (56 - ow) }} ;;{% endif %}
+    {% else %}
     {% for block in range(ow // 8) %}
     MULT.RC.VE LR4 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD10 LRD12 0{% if not loop.first %} ; ADDBI LRD10 16 ; ADDBI LRD12 8{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR2 4{% endif %} ;;
     {% endfor %}
     {% if ow > 8 %}ADDBI LRD10 {{ 256 - (ow // 8 - 1) * 16 }} ; ADDBI LRD12 {{ 256 - (ow - 8) }} ;;{% endif %}
+    {% endif %}
     INC LR3 1 ; BLT.S LR2 {{ cr.width }} vector_pairs ;;
     ADD LR1 LR1 {{ cr.weight_step }} ; ADD LR5 LR5 {{ cr.plane }} ;;
     BLT.S LR1 {{ cr.weights_end }} vector_channels ;;
