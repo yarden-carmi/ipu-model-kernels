@@ -7,8 +7,10 @@ rows = [0, 2, 3]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
+pad = "(-d3 * 9) % 512"
 [lut.out0]
 range_mode = 2
 range_exp = "3 + (stride - 1) + min(1, max(0, in0_d2 - 64))"
