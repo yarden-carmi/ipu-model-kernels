@@ -9,11 +9,11 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.in1]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1]
 [view.in1]
 kind = "other"
 
 [layout.out0]
-lanes = 2
-rows = [0, 3, 1]
+lanes = 3
+rows = [0, 1, 2]
