@@ -62,25 +62,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 512])}
+    return {"out0": _out(op0, [1, 64, 32128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each output tile's bias and K-major groups of up to 32 channels."""
     weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = []
-    for start in range(0, n, 128):
-        end = min(start + 128, n)
-        rows.append(torch.nn.functional.pad(bias[start:end], (0, 128 - (end - start)))[None])
-        for group in range(start, end, 32):
-            rows.append(dots[group:min(group + 32, end)].transpose(0, 1).reshape(-1, 128))
-    return {"w": torch.cat(rows).float()}
+    def planes(rows):
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    if 2 <= padded.shape[1] // 128 <= 4:
+        result = {"w": padded.reshape(-1, 128).float()}
+        if params["bias"]:
+            if params['out0_d1'] == 64:
+                b = torch.nn.functional.pad(module.bias.detach(), (0, n % 2))
+                packed = b.reshape(-1, 2, 1).expand(-1, -1, 64).reshape(-1, 128)
+                result["b"] = packed.contiguous()
+            else:
+                result["b"] = module.bias.detach()[:, None].expand(-1, 128).contiguous()
+        return result
+    result = {"w": planes(padded.reshape(n, -1, 128))}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
+    return result
