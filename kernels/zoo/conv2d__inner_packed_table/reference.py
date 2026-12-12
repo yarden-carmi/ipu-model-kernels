@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 120)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -281,14 +281,13 @@ def fold(module, **params):
     ih, oh = params['in0_d2'], params['out0_d2']
     stride, pad = params['stride'], params['padding']
     ip = 9 if iw == 14 else 1
-    op = 14 if ow == 14 else 1
+    op = 4 if ow == 14 else 1
     pitch = (ip * iw + 127) // 128
     spatial = (params['cin'] == params['groups'] == cout and kh == kw == 3 and pad == 1
                and iw == ow * stride == 128 and ih == stride * oh and oh % op == 0)
     wide = stride == 2 and pitch == 2 and ow <= 128 and op == 1 and kw - pad <= 4
     vector = wide or (stride == ip == op == pitch == 1 and kw - pad <= 4)
-    center = (stride == 1 and iw == ow == 14 and ih == oh <= op
-              and params['cin'] == params['groups'] == cout and pad < kh and kw - pad <= 4)
+    center = False
     samples = (4 if stride == 2 else 8) if spatial else 8 if wide else 16 if vector and params['act_out0'] != 'hardswish' else 256
     clamp = -7.875 if params['act_out0'] == 'silu' else -3.75
     controls = ([clamp*stride, -(samples-1)*stride/(32*samples), 1/samples, stride/(16*samples)]

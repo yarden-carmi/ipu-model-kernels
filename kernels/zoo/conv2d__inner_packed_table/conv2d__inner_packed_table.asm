@@ -1,6 +1,6 @@
 {% set ip = 9 if in0_d3 == 14 else 1 %}
-{% set split = out0_d3 == 14 %}
-{% set op = 14 if split else 1 %}
+{% set split = false %}
+{% set op = 4 if out0_d3 == 14 else 1 %}
 {% set ix = (in0_d3 * ip + 127) // 128 %}
 {% set q = cr.input_formats ~ '.L' %}
 {% set oq = cr.output_formats ~ '.L' %}
@@ -15,6 +15,8 @@
 {% set block = 128 // (kh * kw) %}
 {% set digits = 5 %}
 {% set center = split and stride == 1 and ip > 1 and cin == groups == cout and in0_d2 == out0_d2 and out0_d2 <= op and padding < kh and kw - padding <= 4 %}
+{# Four residual digits suffice for the short packed unit-stride dot product. #}
+{% set short_dot = ip > 1 and op > 1 and stride == 1 and cin == groups == cout %}
 {% set spatial = cin == cout == groups and kh == kw == 3 and padding == 1 and in0_d3 == 128 and in0_d2 == stride*out0_d2 and out0_d3*stride == 128 and out0_d2 % op == 0 %}
 {% macro shift(r, n) %}
 {% for i in range((n|abs + 254) // 255) %}
@@ -350,7 +352,7 @@ ky_next:
     INC LR7 {{kw}} ;;
 {% elif vector %}
     INC LR10 {{8 * kw}} ;;
-{% elif ip > 1 and center %}
+{% elif short_dot or (ip > 1 and center) %}
     INC LR10 8 ;;
 {% else %}
     INC LR10 4 ;;
@@ -441,7 +443,7 @@ second_store:
     BGE.S LR6 {{cr.output_dims}}.H tail ;;
 {% endif %}
 {% if not split %}
-    ACTIVATE.QUANTIZE identity {{ds if op == 1 else cr.tail_ds ~ '.H'}} {{oq}} {{cr.out0}} LR1 ;;
+    ACTIVATE.QUANTIZE identity {{ds if op == 1 else cr.input_formats ~ '.H'}} {{oq}} {{cr.out0}} LR1 ;;
     INC LR1 1 ; B {{'row' if op > 1 else 'chunk'}} ;;
 {% endif %}
 tail:
