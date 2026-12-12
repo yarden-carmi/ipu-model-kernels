@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu"]
-default = "hardsigmoid"
+choices = ["silu", "hardswish", "hardsigmoid"]
+default = "silu"
 [params.bias]
 type = "bool"
 default = true
@@ -41,7 +41,7 @@ default = 1
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [params.out0_d0]
 type = "int"
@@ -61,47 +61,43 @@ default = 1
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [derived]
-pack = "max(1, 128 // in0_d3)"
-chunks = "ceil(in0_d3 / 128)"
-plane = "ceil(in0_d2 / pack) * chunks"
-input_rows = "in0_d0 * k * plane"
-tail = "ds(((in0_d2 - 1) % pack + 1) * ((in0_d3 - 1) % 128 + 1))"
-body = "ds(min(128, in0_d3 * pack))"
+blocks = "n // 128"
+plane = "ceil(in0_d2 / (128 // in0_d3))"
+packed_lanes = "in0_d3 * (128 // in0_d3)"
+tail = "ds(max(1, n % 128))"
 full = "ds(128)"
-last_group = "plane - 1"
-batch_rows = "k * plane"
-average = "constant(0, 117, 1, 1)"
-weight_chunks = "ceil(k / 127)"
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d0 * in0_d1 * plane", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * weight_chunks * 4 + 6", 128]
+shape = ["3 * ceil(n / 128) * (k + 1) + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
+[inputs.neg]
+shape = [14, 128]
+range = [-16, 128]
 [outputs.out0]
-shape = ["out0_d0 * n * plane", 128]
+shape = ["m * ceil(n / 128)", 128]
 [scratch.tmp]
-shape = [1024, 128]
+shape = [40, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-plane = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-body = "CR9"
-average = "CR13"
-last_group = "CR10"
-tmp = "CR11"
+packed_lanes = "CR14"
+plane = "CR10"
+blocks = "CR11"
 tail = "CR12"
-n = "CR14"
-in0_d0 = "CR15"
-batch_rows = "LR14"
+full = "CR13"
+in0_d2 = "CR15"
+neg = "CR9"
+tmp = "CR5"
 [cases.default]
