@@ -7,6 +7,9 @@
 {% macro tile(tag, ds) %}
     {# Each lane retains its column throughout the strided reduction. #}
     {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
+    {# With a common column maximum, the outer sum of block exponent sums
+       is just their combined sum. Keep that sum in the accumulator rather
+       than quantizing intermediate block logsumexp values. #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -31,14 +34,19 @@
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 67 ;;
+{{ tag }}_block:
+    SET LR7 LR2 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
-    INC LR6 1 ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_exp ;;
+    INC LR6 1 ; INC LR5 1 ; DEC LR7 1 ;;
+    BEQ LR5 LR11 {{ tag }}_exp_done ;;
+    BGT.S LR7 CR0 {{ tag }}_exp ;;
+    BEQ CR0 CR0 {{ tag }}_block ;;
+{{ tag }}_exp_done:
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 66 ;;
