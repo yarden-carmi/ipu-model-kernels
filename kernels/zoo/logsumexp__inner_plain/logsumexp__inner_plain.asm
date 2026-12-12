@@ -6,7 +6,10 @@
 
 {% macro tile(tag, ds) %}
     {# Each lane retains its column throughout the strided reduction. #}
-    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
+    {# Fuse the two LSE levels: exp(LSE(block)) is the block's sum of exponentials.
+       A single column-wide max stabilizes the merged sum for any block size,
+       without storing or rounding intermediate block logarithms. #}
+    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for the sum). #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
