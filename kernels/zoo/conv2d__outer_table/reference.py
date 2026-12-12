@@ -244,7 +244,7 @@ def fold(module, **params):
         # bit. Subtract that digit, rather than a finer grid the codec rounds.
         residual = original.copy()
         wide = []
-        for _ in range(10):
+        for _ in range(7):
             exp = np.frexp(np.abs(residual))[1] - 1
             peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
             step = np.exp2(np.maximum(exp - 1, peak - 15).astype(float))
