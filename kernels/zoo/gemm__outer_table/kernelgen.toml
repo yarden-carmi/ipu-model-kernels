@@ -12,5 +12,3 @@ rows = [0, 2, 3]
 [lut.out0]
 range_mode = 2
 range_exp = 2
-[format.out0]
-format = "e1"
