@@ -1,0 +1,27 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 0.00021266937255859375,
+  "parameters": 2946245,
+  "perplexity": 33.938942657182295,
+  "perplexity_bound": 90.50966799187809,
+  "tokens": 1016,
+  "vocab": 2048
+ },
+ "license": "apache-2.0",
+ "manifest_sha256": "aadc014f7abcec1f643ed5f7d571d735c9ff186f4df35699f889a90d8f28ae04",
+ "port_sha256": "737126dab159cd4a4faa5f41c3949ae40303e6cbfec71d667373cd0475e1f40c",
+ "ported_at": 1797117604.7120578,
+ "repo": "Gary-69/Elena-1.6",
+ "revision": "9c8dfb680ad3d22af9183b02b00bdba6e88dee31",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_elena.py": "78dd3932f4c297784c7a88ca1599e44dc18749a201b350a9a42960fa57b6ade5",
+  "modeling_elena.py": "b1356e35d909d0186973d9ac4125d94eb738fdba944a73ae04f1386e15d10450",
+  "tokenization_elena.py": "f48719c66becc4febb857d3d1738dfde1bcb704b023b765a37dd8df670744382"
+ },
+ "weights": {
+  "model.safetensors": "bc31a8e4c2ba84879ca88530bacde654d9732472f927dc35d4bfc4ea37694add"
+ }
+}
