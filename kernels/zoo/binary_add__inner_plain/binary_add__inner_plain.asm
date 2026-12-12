@@ -13,8 +13,7 @@ loop:
 {% else %}
 {% if out0_d2 // 128 <= 32 %}
 {% if out0_d0 * out0_d1 > 1 %}
-    SET LR5 {{ cr.rows }} ;;
-    DEC LR5 1 ;;
+    SET LR5 {{ cr.row_remaining }} ;;
 row:
 {% for i in range(out0_d2 // 128) %}
     {{ add(cr.full, true) }}
@@ -26,8 +25,7 @@ row:
 {% endfor %}
     {{ add(cr.tail) }}
 {% else %}
-    SET LR5 {{ cr.rows }} ;;
-    DEC LR5 1 ;;
+    SET LR5 {{ cr.row_remaining }} ;;
 row:
     SET LR3 {{ cr.blocks }} ;;
     DEC LR3 1 ;;

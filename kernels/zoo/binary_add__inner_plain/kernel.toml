@@ -69,6 +69,7 @@ default = 512
 
 [derived]
 rows = "out0_d0 * out0_d1"
+row_remaining = "out0_d0 * out0_d1 - 1"
 blocks = "(out0_d2 + 127) // 128"
 penultimate = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) - 2"
 full = "ds(128)"
@@ -91,6 +92,7 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
+row_remaining = "CR13"
 blocks = "CR9"
 penultimate = "CR10"
 full = "CR11"
