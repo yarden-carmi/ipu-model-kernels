@@ -36,7 +36,6 @@ next_channel:
     BNE LR14 CR0 channel ;;
     SET LR4 CR0 ; SET LR5 CR0 ; INC LR1 1 ; B channel ;;
 batch_end:
-    SUB LR2 LR2 LR7 ;;
     ADD LR1 LR1 {{cr.in_plane}} ; DEC LR9 1 ;;
     BNE LR9 CR0 batch ;;
     HALT ;;
