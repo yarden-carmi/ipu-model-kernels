@@ -40,15 +40,23 @@
     INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
+    {# With one shared column max, tile sums can be merged in ACC before ln. #}
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 66 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
-{{ tag }}_sum:
+    SET LR7 LR2 ;;
+    DEC LR7 1 ;;
+    BGT.S LR7 CR0 {{ tag }}_sum_row ;;
+{{ tag }}_sum_block:
+    SET LR7 LR2 ;;
+{{ tag }}_sum_row:
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_sum ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ; DEC LR7 1 ;;
+    BEQ LR5 LR11 {{ tag }}_sum_store ;;
+    BGT.S LR7 CR0 {{ tag }}_sum_row ;;
+    BEQ CR0 CR0 {{ tag }}_sum_block ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;
