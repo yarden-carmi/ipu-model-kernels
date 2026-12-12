@@ -134,8 +134,7 @@ variance_ready:
  INC LR7 3 ;; {{digits('LR7',s,2)}} DEC LR7 5 ;; {{cy('LR7')}} INC LR7 3 ;;
  {% for p in range(2) %}{{ld('LR7')}} {{vv('ADD.FIRST' if p == 0 else 'ADD','LR0',s)}} INC LR7 1 ;;{% endfor %}
  INC LR7 1 ;; {{digits('LR7',s,2)}}
- SET LR3 CR0 ;; INC LR3 2 ;;
-refine:
+ {# One Newton step after the LUT seed; scalar work uses only one lane. #}
  SET LR7 CR0 ;; INC LR7 10 ;; {{cy('LR7')}} INC LR7 1 ;; {{cy('LR7','LR2')}}
  SET LR7 CR0 ;; INC LR7 5 ;; {{ld('LR7',cr.scalars)}}
  {{vv('ADD.FIRST','LR0',s)}} {{vv('ADD','LR2',s)}} INC LR7 7 ;; {{digits('LR7',s,2)}}
@@ -150,7 +149,6 @@ refine:
  INC LR7 1 ;; {{cy('LR7','LR2')}} DEC LR7 6 ;;
  {% for p in range(2) %}{{ld('LR7')}} {{vv('ADD.FIRST' if p == 0 else 'ADD','LR0',s)}} {{vv('ADD','LR2',s)}} INC LR7 1 ;;{% endfor %}
  INC LR7 1 ;; {{digits('LR7',s,2)}}
- DEC LR3 1 ;; BNE LR3 CR0 refine ;;
 
  SET LR6 CR0 ; SET LR8 CR0 ;; INC LR6 {{48 + s0_n//64}} ;;
  {{imm('LR3',s0_n//128)}}
