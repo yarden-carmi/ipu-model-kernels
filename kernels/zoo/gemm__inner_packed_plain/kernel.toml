@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm_binary_add"
-formats = ["e1"]
+formats = ["e1", "e2"]
 
 [params.s0_bias]
 type = "bool"
@@ -9,17 +9,17 @@ default = true
 type = "int"
 min = 1
 max = 4096
-default = 88
+default = 240
 [params.s0_m]
 type = "int"
 min = 1
 max = 2080800
-default = 784
+default = 196
 [params.s0_n]
 type = "int"
 min = 1
-max = 4096
-default = 24
+max = 128
+default = 40
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -33,7 +33,7 @@ default = 0
 type = "int"
 min = 1
 max = 8522956800
-default = 18816
+default = 7840
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -46,18 +46,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 8160
-default = 88
+max = 4096
+default = 240
 [params.in0_d2]
 type = "int"
 min = 1
 max = 512
-default = 28
+default = 14
 [params.in0_d3]
 type = "int"
 min = 1
 max = 128
-default = 28
+default = 14
 [params.in1_d0]
 type = "int"
 min = 1
@@ -66,18 +66,18 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 8160
-default = 24
+max = 128
+default = 40
 [params.in1_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 14
 [params.in1_d3]
 type = "int"
 min = 1
 max = 128
-default = 28
+default = 14
 [params.out0_d0]
 type = "int"
 min = 1
@@ -86,44 +86,38 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 8160
-default = 24
+max = 128
+default = 40
 [params.out0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
+default = 14
 [params.out0_d3]
 type = "int"
 min = 1
 max = 128
-default = 28
+default = 14
 
 [derived]
-chunks = "ceil(s0_k / 128)"
-cap = "min(out0_d2, 128 // out0_d3)"
-pack = "1 + (cap - 1) * (1 - min(1, out0_d2 % cap))"
-tiles = "out0_d2 // pack"
-live = "out0_d3 * pack"
-dsout = "ds(live)"
-rpack = "256 // in1_d3"
-group = "rpack * in1_d3"
-rowlen = "128"
-step = "max(1, 8 * (1 - min(1, in1_d3 % 8)), 4 * (1 - min(1, in1_d3 % 4)), 2 * (1 - min(1, in1_d3 % 2)))"
-indexlo = "50462976 * (step // 8)"
-indexhi = "117835012 * (step // 8) + 50462976 * (step // 4 - 2 * (step // 8)) + 16777216 * (step // 2 - 2 * (step // 4))"
+groups = "ceil(in0_d2 / (128 // in0_d3))"
+res_groups = "ceil(in1_d2 / (128 // in1_d3))"
+last_group = "groups - 1"
+last_pixel = "out0_d0 * out0_d2 * out0_d3 - 1"
+active = "ds(s0_n)"
+one = "ds(1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * tiles", 128]
+shape = ["in0_d0 * in0_d1 * groups", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / rpack) * 2", 128]
+shape = ["in1_d0 * in1_d1 * res_groups", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["s0_n * (chunks + 1)", 128]
+shape = ["2 * (s0_k + 1)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
+shape = ["last_pixel + 1", 128]
 
 [abi]
 in0 = "CR2"
@@ -133,12 +127,12 @@ out0 = "CR5"
 qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
-dsout = "CR9"
-live = "CR10"
-tiles = "CR11"
-indexlo = "CR12"
-indexhi = "CR13"
-group = "CR14"
-rowlen = "CR15"
+active = "CR9"
+one = "CR10"
+groups = "CR11"
+last_group = "CR12"
+s0_n = "CR13"
+s0_k = "CR14"
+last_pixel = "CR15"
 
 [cases.default]

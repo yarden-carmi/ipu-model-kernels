@@ -49,22 +49,36 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
     op1 = r_(op1, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 24, 28, 28], [18816, 784, 28, 1], 0), _v(ins[1], [1, 24, 28, 28], [18816, 784, 28, 1], 0))
+    r0 = aten.add.Tensor(_v(op1, [1, 40, 14, 14], [7840, 196, 14, 1], 0), _v(ins[1], [1, 40, 14, 14], [7840, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 24, 28, 28])}
+    return {"out0": _out(op2, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold inference batch norm into the 1x1 convolution."""
-    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-    weight = module.op0_weight.detach().double().flatten(1) * scale[:, None]
-    n, k = weight.shape
-    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
+    """Fold inference batch normalization and vectorize across output channels."""
+    if hasattr(module, "op0_weight"):
+        weight = module.op0_weight.detach().double().flatten(1)
+        scale = module.op1_weight.detach().double() * torch.rsqrt(
+            module.op1_running_var.detach().double() + 1e-5
+        )
+        bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+        weight = weight * scale[:, None]
+    else:
+        weight = module.weight.detach().double().flatten(1)
+        bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(weight.shape[0])
+    rows = torch.cat((bias[None], weight.T))
+    rem = torch.nn.functional.pad(rows, (0, 128 - rows.shape[1]))
+    digits = []
+    for _ in range(2):
+        _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 5)
+        digit = (rem / step).round().clamp(-31, 31) * step
+        digits.append(digit)
+        rem = rem - digit
+    return {"w": torch.stack(digits, dim=1).reshape(-1, 128).float()}
