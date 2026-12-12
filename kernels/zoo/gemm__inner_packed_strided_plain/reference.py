@@ -62,21 +62,44 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1500, 512], [768000, 1, 1500], 0), _v(op0, [1, 1500, 512], [768000, 512, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 256], [256, 256, 1], 0), _v(op0, [1, 1, 256], [256, 256, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1500, 512])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 1, 256], [256, 256, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 1, 256], [256, 256, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 1, 256], [256, 256, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 1, 256], [256, 256, 1], 0), _l(r4, 0, [1, 1, 1], [1, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 1, 256], [256, 256, 1], 0))
+    r7 = aten.to.dtype(_l(r6, 0, [1, 1, 256], [256, 256, 1], 0), torch.float32)
+    op2 = _pick(r7, 0)  # step 2
+    return {"out0": _out(op2, [1, 1, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store bias vectors first, then one contiguous K sweep per channel."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    bias_rows = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    # The pipelined final channel issues one final, in-bounds prefetch.
-    return {"w": torch.cat((bias_rows, dots.reshape(-1, 128), bias_rows[:1])).float()}
+    """Pack GEMM weights by output tile and split the norm scale."""
+    k, n = int(params['s0_k']), int(params['s0_n'])
+    channels = int(params['s2_channels'])
+    w = module.op0_weight.detach().reshape(n, k)
+    w = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128))
+    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous()
+    weight = torch.nn.functional.pad(
+        0.5 * module.op2_weight.reshape(-1), (0, (-channels) % 128)
+    ).reshape(-1, 128)
+    peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+    step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
+    hi = torch.trunc(weight / step) * step
+    lo = weight - hi
+    lo = torch.where(lo == 0, torch.copysign(peak * (2.0 ** -8), weight), lo)
+    return {
+        'w': w,
+        'weight': torch.cat((hi, lo)),
+        'scale': torch.full((1, 128), 256.0 / channels),
+        'epsilon': torch.full((1, 128), 256 * params['s2_eps']),
+        'half': torch.full((1, 128), 0.5),
+    }

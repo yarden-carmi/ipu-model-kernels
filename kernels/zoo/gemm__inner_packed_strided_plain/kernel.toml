@@ -1,121 +1,58 @@
 [kernel]
-op = "gemm_binary_add"
-formats = ["e2"]
+op = "gemm__binary_add_none__row_norm_rmsnorm"
+formats = ["e2", "e3"]
 
-[params.s0_bias]
-type = "bool"
-default = true
-[params.s0_k]
-type = "int"
-min = 1
-max = 512
-multiple_of = 128
-default = 512
-[params.s0_m]
-type = "int"
-min = 1
-max = 8160
-default = 64
-[params.s0_n]
-type = "int"
-min = 1
-max = 4096
-default = 192
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 8522956800
-default = 12288
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.in0_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 8160
-default = 8
-[params.in0_d2]
-type = "int"
-min = 1
-max = 8160
-multiple_of = 2
-default = 64
-[params.in0_d3]
-type = "int"
-min = 64
-max = 512
-multiple_of = 64
-default = 64
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 8160
-default = 64
-[params.in1_d2]
-type = "int"
-min = 1
-max = 4096
-default = 192
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 8160
-default = 64
-[params.out0_d2]
-type = "int"
-min = 1
-max = 4096
-default = 192
+[params]
+s0_bias = {type="bool", choices=[false], default=false}
+s0_k = {type="int", min=1, max=4096, default=256}
+s0_m = {type="int", min=1, max=65536, default=1}
+s0_n = {type="int", min=1, max=4096, default=256}
+s1_broadcast = {type="str", choices=["none"], default="none"}
+s1_inner = {type="int", min=0, max=4096, default=0}
+s1_numel = {type="int", min=1, max=16777216, default=256}
+s1_op = {type="str", choices=["add"], default="add"}
+s2_channels = {type="int", min=1, max=4096, default=256}
+s2_eps = {type="float", min=0.0, max=1.0, default=0.00001}
+s2_kind = {type="str", choices=["rmsnorm"], default="rmsnorm"}
+s2_rows = {type="int", min=1, max=65536, default=1}
+in0_d0 = {type="int", min=1, max=65536, default=1}
+in0_d1 = {type="int", min=1, max=65536, default=4}
+in0_d2 = {type="int", min=1, max=4096, default=1}
+in0_d3 = {type="int", min=1, max=4096, default=64}
+in1_d0 = {type="int", min=1, max=65536, default=1}
+in1_d1 = {type="int", min=1, max=65536, default=1}
+in1_d2 = {type="int", min=1, max=4096, default=256}
+out0_d0 = {type="int", min=1, max=65536, default=1}
+out0_d1 = {type="int", min=1, max=65536, default=1}
+out0_d2 = {type="int", min=1, max=4096, default=256}
 
 [derived]
-chunks = "ceil(s0_k / 128)"
-blocks = "ceil(s0_n / 128)"
-full = "ds(128)"
-tail = "ds((s0_n - 1) % 128 + 1)"
-one = "ds(1)"
-batch_size = "in1_d1 * in1_d2"
-batch_rows = "ceil(batch_size / 128)"
-qstep = "halves(in1_d1 // 128, in1_d1 // 128 + 1)"
-rstep = "in1_d1 % 128"
-carry = "128 - rstep"
-input_rows = "s0_m * chunks"
+full = "ds(128) + 65536 * ds((s0_n - 1) % 128 + 1)"
+tiles = "ceil(s0_n / 128)"
+scratch_qf = "halves(qf(1, 4, 8), qf(1, 3, 8))"
+input_scale = "constant(0, 132, 1, 1)"
+rows = "s0_m"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / min(2, max(1, 128 // in0_d3))) * ceil(in0_d3 * min(2, max(1, 128 // in0_d3)) / 128)", 128]
 [inputs.in1]
-shape = ["in1_d0 * batch_rows", 128]
-range = [-2, 2]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.w]
-shape = ["blocks + s0_n * chunks + 1", 128]
-range = [-1, 1]
+shape = ["tiles * s0_k", 128]
+[inputs.weight]
+shape = ["2 * ceil(s2_channels / 128)", 128]
+[inputs.scale]
+shape = [1, 128]
+[inputs.epsilon]
+shape = [1, 128]
+[inputs.half]
+shape = [1, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["16 + 2 * tiles", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -126,11 +63,14 @@ qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
-tail = "CR10"
-one = "CR11"
-qstep = "CR12"
-rstep = "CR13"
-carry = "CR14"
-input_rows = "CR15"
+scratch_qf = "CR10"
+input_scale = "CR11"
+rows = "CR12"
+weight = "LR11"
+scale = "CR14"
+epsilon = "CR15"
+half = "LR12"
+lut_rsqrt = "LR13"
+tmp = "CR13"
 
 [cases.default]
