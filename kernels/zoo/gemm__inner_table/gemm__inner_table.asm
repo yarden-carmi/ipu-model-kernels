@@ -45,15 +45,15 @@ row:
  {{imm('LR9',s0_n//128)}}
 gemm_tile:
  SET LR2 LR14 ;;
- {{imm('LR3',s0_k//128)}}
  LD.MULT R0 LR5 {{cr.w}} ;;
  MULT.VE LR0 CR1 0 LR0 {{f}} {{iq}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{cr.w}} LR0 ; INC LR5 1 ;;
-gemm_chunk:
+ {% for chunk in range(s0_k//128) %}
  LD.MULT R0 LR2 {{cr.in0}} ; SET LR1 CR0 ;;
  DEC LR1 1 ;;
-gemm_lane:
- MULT.RC.VE LR0 LR1 0 LR0 {{f}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{cr.w}} LR0 ; INC LR5 1 ; INC LR1 1 ; BLT.S LR1 LR11 gemm_lane ;;
- INC LR2 1 ; DEC LR3 1 ;; BNE LR3 CR0 gemm_chunk ;;
+gemm_lane_{{chunk}}:
+ MULT.RC.VE LR0 LR1 0 LR0 {{f}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{cr.w}} LR0 ; INC LR5 1 ; INC LR1 1 ; BLT.S LR1 LR11 gemm_lane_{{chunk}} ;;
+ INC LR2 1 ;;
+ {% endfor %}
  {# GELU(x) = relu(x) + GELU(-abs(x)); store only the small correction through the LUT. #}
  SET LR6 CR0 ;; {{digits('LR6',f,3)}}
  SET LR6 CR0 ;;

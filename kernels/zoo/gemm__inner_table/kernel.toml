@@ -12,7 +12,7 @@ default = true
 [params.s0_k]
 type = "int"
 min = 128
-max = 4096
+max = 768
 multiple_of = 128
 default = 768
 [params.s0_m]
@@ -57,7 +57,7 @@ default = 256
 [params.in0_d2]
 type = "int"
 min = 128
-max = 4096
+max = 768
 multiple_of = 128
 default = 768
 [params.out0_d0]
