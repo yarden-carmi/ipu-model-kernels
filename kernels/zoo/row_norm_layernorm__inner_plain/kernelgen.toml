@@ -6,11 +6,10 @@ chain_out = ["out0"]
 lanes = 2
 rows = [0, 1]
 [view.in0]
-kind = "whole"
+dim = 1
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-pack = 16
 [format.gamma]
 format = "e2"
 [format.beta]
