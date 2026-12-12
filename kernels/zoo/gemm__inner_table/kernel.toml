@@ -87,7 +87,7 @@ shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["48 + 4 * no", 128]
+shape = ["32 + 4 * no", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * no", 128]
 

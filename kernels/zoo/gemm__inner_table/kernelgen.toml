@@ -8,6 +8,7 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
+# Keep normalized channels of one token together for row scaling.
 lanes = 2
 rows = [0, 1]
 

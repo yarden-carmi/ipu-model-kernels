@@ -98,7 +98,8 @@ SET LR11 LR10 ;;
 {{imm('LR1',6)}} {{ld('LR1',cr.controls)}}
 {{v('ADD')}} {{store('LR10',ds,'generic',aq)}}
 INC LR1 1 ;; {{ld('LR1',cr.controls)}}
-ADD LR12 LR10 CR1 ;; INC LR12 29 ;;
+{# Sixteen evenly spaced LUT samples stagger quantization over the same interval. #}
+ADD LR12 LR10 CR1 ;; INC LR12 13 ;;
 {{label}}_sample:
 MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{aq}} {{cr.tmp}} LR10 ; BLT.S LR10 LR12 {{label}}_sample ;;
 {{imm('LR1',14)}} {{cy('LR1')}}

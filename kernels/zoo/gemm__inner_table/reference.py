@@ -83,6 +83,6 @@ def fold(module, **params):
                              for x in (module.op2_weight * c**0.5, module.op2_bias)), dim=1)
     recip = split(torch.full((1, 128), 1 / c), 6, 2).reshape(2, 128)
     constants = torch.tensor([params['s1_eps'] * c, 1.5, -3.9375, -0.5,
-                              -31 / 2048, 1 / 1024, 1 / 32])[:, None].expand(-1, 128)
+                              -15 / 1024, 1 / 512, 1 / 16])[:, None].expand(-1, 128)
     return {'w': weights.reshape(-1, 128), 'affine': affine.reshape(-1, 128),
             'controls': torch.cat((recip, constants))}
