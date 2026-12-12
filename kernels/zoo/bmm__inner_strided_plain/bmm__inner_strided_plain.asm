@@ -1,74 +1,58 @@
-{% set full = cr.widths ~ '.L' %}
-{% set tail = cr.widths ~ '.H' %}
-{% set qs = cr.scratch_fmt ~ '.L' %}
-{% set qe = cr.scratch_fmt ~ '.H' %}
-{% set tiles = (s0_n+127)//128 %}
+{% set kds = cr.width ~ '.L' %}
+{% set nds = cr.width ~ '.H' %}
+{% set one = cr.scalar ~ '.L' %}
+{% set eq = cr.scalar ~ '.H' %}
+{% set oq = cr.qf_out0 ~ '.L' %}
+{% set cq = cr.center_qf ~ '.L' %}
 {% macro lut(base) %}
-    SET LR4 CR0 ;;
-    DEC LR4 1 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ base }} LR4 ; INC LR4 1 ;;
+    SET LR10 CR0 ; LD.LUT 0 {{ base }} LR10 ;;
+{% for i in range(1,5) %}
+    INC LR10 1 ; LD.LUT {{ i }} {{ base }} LR10 ;;
 {% endfor %}
 {% endmacro %}
-{% macro mac(first) -%}
-    MULT.RC.VE LR0 LR5 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
+{% macro dot() %}
+    MULT.RC.VV LR2 R0 0 LR0 {{ kds }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ kds }}
 {%- endmacro %}
-{% macro dot_tile(i, ds) %}
-    SUB LR5 LR7 CR1 ; LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ;;
-    {{ mac(true) }} ; LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ; ADD LR3 LR3 LR14 ; INC LR5 1 ;;
-dot_{{ i }}:
-    {{ mac(false) }} ; LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ; ADD LR3 LR3 LR14 ; INC LR5 1 ; BLT.S LR5 LR13 dot_{{ i }} ;;
-    {{ mac(false) }} ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qs }} {{ cr.work }} LR12 ;;
-{% endmacro %}
-
-    SET LR0 CR0 ; SET LR7 CR0 ; SET LR9 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ; SET LR14 {{ cr.tile_info }}.L ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR15 CR0 ;;
+    INC LR15 128 ; DEC LR13 1 ;;
 head:
-    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR12 CR0 ; SET LR13 LR7 ;;
-    INC LR13 {{ s0_k-3 }} ; SET LR3 LR10 ;;
-{% for i in range(tiles) %}
-{% if not loop.first %}
-    INC LR12 1 ;;
-    ADD LR3 LR10 LR12 ;;
-{% endif %}
-    {{ dot_tile(i, tail if loop.last else full) }}
-{% endfor %}
+    SET LR6 CR0 ;;
+row:
+    LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ; SET LR7 LR3 ; SET LR9 CR0 ; SUB LR8 LR14 CR1 ;;
+    LD.MULT R0 LR7 {{ cr.in1 }} ; DEC LR9 1 ; BEQ LR8 CR0 last_dot ;;
+dot_loop:
+    {{ dot() }} ; INC LR9 1 ; INC LR7 1 ; DEC LR8 1 ; LD.MULT R0 LR7 {{ cr.in1 }} ; BNE LR8 CR1 dot_loop ;;
+last_dot:
+    {{ dot() }} ; INC LR9 1 ; LD.MULT R1 LR6 {{ cr.bias }} ;;
+    MULT.VE LR15 CR1 0 LR0 {{ nds }} {{ cr.qf_bias }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ nds }} {{ oq }} {{ cr.tmp }} LR0 ;;
 
-    # Compute the global row max, keeping only the active lanes of the tail.
-    SET LR4 CR0 ;;
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-{% for i in range(tiles) %}
-{% set ds = tail if loop.last else full %}
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ qs }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if loop.last %}; ACTIVATE.QUANTIZE identity {{ cr.tile_info }}.H {{ qs }} {{ cr.work }} LR14{% else %}; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }}{% endif %} ;;
-{% endfor %}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ nds }} {{ oq }} ; ACC.SUB ; SET LR10 CR1 ; ACTIVATE.QUANTIZE identity {{ nds }} {{ oq }} {{ cr.tmp }} LR10 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ nds }} {{ oq }} ; AGG.MAX.FIRST LR0 {{ nds }} ; INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ one }} {{ oq }} {{ cr.tmp }} LR10 ;;
+    LD.MULT R1 LR10 {{ cr.tmp }} ;;
+    {# Snapshot the coarse max in MULT while fetching the logit residual. #}
+    MULT.EE LR15 CR1 0 LR0 {{ nds }} {{ oq }} ; ACC.SUB.FIRST ; DEC LR10 1 ; LD.MULT R1 LR10 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ nds }} {{ oq }} ; ACC.ADD ;;
+    MULT.VE LR15 CR1 0 LR0 {{ nds }} {{ oq }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ nds }} {{ cq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ nds }} {{ cq }} ; AGG.MAX.FIRST LR0 {{ nds }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ cq }} {{ cr.tmp }} LR10 ;;
     {{ lut(cr.lut_exp2) }}
-    LD.MULT R1 LR14 {{ cr.work }} ; SET LR4 CR0 ;;
-{% for i in range(tiles) %}
-{% set ds = tail if loop.last else full %}
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ ds }} {{ qs }} ; ACC.ADD.FIRST ;;
-    MULT.EE LR15 {{ cr.gain }} 0 LR0 {{ ds }} {{ qs }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ qe }} {{ cr.work }} LR4 ;;
-    INC LR4 1 ;;
-{% endfor %}
-
+    SET LR10 CR1 ; LD.MULT R1 LR10 {{ cr.tmp }} ;;
+    MULT.EE LR15 {{ cr.log2e }} 0 LR0 {{ nds }} {{ cq }} ; ACC.SUB.FIRST ;;
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ nds }} {{ cq }} ; ACC.ADD ; INC LR10 1 ; ACTIVATE.QUANTIZE exp2 {{ nds }} {{ eq }} {{ cr.tmp }} LR10 ;;
     {{ lut(cr.lut_reciprocal) }}
-    SET LR4 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-{% for i in range(tiles) %}
-{% set ds = tail if loop.last else full %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ qe }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if loop.last %}; ACTIVATE.QUANTIZE reciprocal {{ cr.tile_info }}.H {{ qe }} {{ cr.work }} LR14{% else %}; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.work }} LR0{% endif %} ;;
-{% endfor %}
-    LD.MULT R1 LR14 {{ cr.work }} ; SET LR4 CR0 ;;
-{% for i in range(tiles) %}
-{% set ds = tail if loop.last else full %}
-    LD.MULT.CYCLIC LR4 {{ cr.work }} LR0 ;;
-    MULT.RC.VE LR0 LR15 0 LR0 {{ ds }} {{ qe }} ; ACC.ADD.FIRST ;;
-    # Remove the minimum-scale residue of an all-underflowed exponential tile.
-    MULT.EE LR15 {{ cr.floor_fix }} 0 LR0 {{ ds }} {{ qe }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ;;
-    INC LR11 1 ; INC LR4 1 ;;
-{% endfor %}
-    ADD LR10 LR10 {{ cr.rhs_head }} ; INC LR7 {{ s0_k }} ; DEC LR8 1 ; BEQ LR8 CR1 done ;;
-    BLT.S LR7 LR15 head ;;
-    SET LR7 CR0 ; INC LR9 1 ; B head ;;
+    DEC LR10 2 ; LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ nds }} {{ eq }} ; AGG.SUM.FIRST LR0 {{ nds }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ eq }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ nds }} {{ eq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ nds }} {{ oq }} {{ cr.out0 }} LR4 ;;
+
+    INC LR2 {{ s0_k }} ; INC LR4 1 ;;
+    BLT.S LR2 LR15 next_row ;;
+    SET LR2 CR0 ; INC LR5 1 ;;
+next_row:
+    INC LR6 1 ; BLT.S LR6 LR13 row ;;
+    DEC LR12 1 ; BEQ LR12 CR1 done ;;
+    ADD LR3 LR3 LR14 ; B head ;;
 done:
     HALT ;;
