@@ -62,20 +62,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1, 768], [768, 768, 1], 0), _v(ins[1], [1, 1, 768], [768, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 512])}
+    return {"out0": _out(op1, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store one bias row and K weight rows per output-channel tile."""
-    weight = module.weight.detach().float()
-    n, k = weight.shape
-    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1)
-    tiles = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k + 1)
-    return {"w": torch.nn.functional.pad(tiles.transpose(1, 2).reshape(-1, 128), (0, 0, 0, 1))}
+    """Pack addmm's K-by-N weights into output tiles, each headed by bias."""
+    k, n = params["s0_k"], params["s0_n"]
+    weight = module.weight.detach().reshape(k, n)
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    data = torch.cat((bias.reshape(1, n), weight), dim=0)
+    data = torch.nn.functional.pad(data, (0, (-n) % 128))
+    rows = data.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128)
+    # A valid landing row for the final pipelined prefetch.
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1)).float()}
