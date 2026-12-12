@@ -1,3 +1,4 @@
+ {# Process the stored rows in place, using each port's own format. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.in0_d0 }} ;;
 outer:
  SET LR3 {{ cr.width }} ;;
