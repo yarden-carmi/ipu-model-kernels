@@ -35,9 +35,8 @@ DEC LR2 1 ;;
 INC LR3 128 ; SET LR0 CR0 ; SET LR4 CR1 ;;
 norm_row:
 SET LR5 LR2 ;;
-INC LR5 9 ;;
 {% for i in range((s2_channels + 127) // 128) %}
-LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR3 ;;
+LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR3{% if loop.first %} ; INC LR5 9{% endif %} ;;
 MULT.RC.VS LR3 0 LR0 {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_weight }}.L ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ cr.tail if loop.last else cr.full }}.L{% if not loop.last %} ; INC LR5 1{% endif %} ;;
 {% endfor %}
 ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_weight }}.L {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR13 CR0 LR0 ;;
@@ -61,11 +60,9 @@ LD.MULT R0 LR12 CR0 ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_weight }}.L {{ cr.tmp }} LR8 ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_weight }}.L {{ cr.tmp }} LR8 ;;
-LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9 ;;
-SET LR5 LR2 ;;
-INC LR5 9 ; SET LR7 CR0 ;;
+LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9 ; SET LR5 LR2 ; SET LR7 CR0 ;;
 {% for i in range((s2_channels + 127) // 128) %}
-LD.MULT R0 LR5 {{ cr.tmp }} ;;
+LD.MULT R0 LR5 {{ cr.tmp }}{% if loop.first %} ; INC LR5 9{% endif %} ;;
 MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_weight }}.L {{ cr.tmp }} LR4 ;;
 LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_weight }}.L {{ cr.tmp }} LR4 ;;
@@ -80,5 +77,7 @@ MULT.RC.VV LR3 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; S
 INC LR6 {{ (s2_channels + 127) // 128 }} ; LD.MULT R0 LR6 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_weight }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if loop.last else cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR5 1 ; INC LR7 1 ;;
 {% endfor %}
+{% if s2_rows > 1 %}
 DEC LR15 1 ; BNE LR15 CR1 norm_row ;;
+{% endif %}
 HALT ;;
