@@ -16,6 +16,18 @@ tile:
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ;;
 {% if n == 64 %}
+{% if k % 2 == 0 %}
+    SET LR12 CR0 ;;
+    INC LR12 64 ;;
+    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ;;
+packed_pair:
+    MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ; BEQ LR8 CR1 store ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ;;
+    BNE LR10 LR0 packed_lower ;;
+    INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
+packed_lower:
+    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ; B packed_pair ;;
+{% else %}
     SET LR12 CR0 ;;
     MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC.MODP2 LR10 CR1 7 ;;
     INC LR12 64 ;;
@@ -30,6 +42,7 @@ packed_upper:
 packed_check:
     BNE LR10 LR0 packed_next ;;
     INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ; B packed_next ;;
+{% endif %}
 {% else %}
 {% if k <= 128 %}
 {% if k > 1 %}
