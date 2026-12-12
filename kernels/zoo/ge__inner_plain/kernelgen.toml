@@ -1,4 +1,4 @@
-chain = ["ordered_ge_zero_dec11", "packed_shift_select"]
+chain = ["f32_ge_zero_bits_dec", "rotate_mux"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 

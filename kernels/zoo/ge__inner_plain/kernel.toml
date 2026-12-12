@@ -1,6 +1,6 @@
 [kernel]
-op = "ordered_ge_zero_dec11__packed_shift_select"
-formats = ["e1"]
+op = "f32_ge_zero_bits_dec__rotate_mux"
+formats = ["e1", "e2"]
 
 [params.in0_d0]
 type = "int"

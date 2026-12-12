@@ -1,3 +1,4 @@
+{# The upstream width-lane layout requires gathering height; prefer.in0 requests height lanes. #}
 {% macro border(tag) %}
     SET LR9 CR0 ;;
 {{ tag }}:
