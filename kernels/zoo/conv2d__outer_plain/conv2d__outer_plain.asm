@@ -55,30 +55,14 @@ next_y:
 no_full:
  BLT.S LR3 {{cr.output_dims}}.H pixel ;;
  ADD LR5 LR5 {{cr.row_step}} ; INC LR2 {{stride}} ; INC LR15 1 ;;
- SET LR10 CR0 ;;
- INC.MODP2 LR10 LR15 2 ;;
- BEQ LR10 CR0 flush ;;
- BLT.S LR15 {{cr.output_dims}}.L row ;;
 flush:
  BEQ LR4 CR0 flushed ;;
- {% if out0_d2 % 4 %}
- BLT.S LR15 {{cr.output_dims}}.L full_tail ;;
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.tail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR0 ;;
- INC LR0 1 ; B reset ;;
-full_tail:
- {% endif %}
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR0 ;;
  INC LR0 1 ;;
 reset:
  SET LR4 CR0 ; {{bias_init()}}
 flushed:
  BLT.S LR15 {{cr.output_dims}}.L row ;;
- {% if out0_d2 % 4 %}
- {% for i in range((4 * out0_d3 + 127) // 128 - ((out0_d2 % 4) * out0_d3 + 127) // 128) %}
- ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR0 ;;
- INC LR0 1 ;;
- {% endfor %}
- {% endif %}
  ADD LR1 LR1 {{cr.weightstep}}.L ;;
  BLT.S LR1 {{cr.weightstep}}.H channel ;;
  HALT ;;

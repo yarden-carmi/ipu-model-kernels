@@ -93,7 +93,7 @@ default = 16
 panel_count = "ceil(cin / 128)"
 coeff_step = "2 + 18 * panel_count"
 full = "halves(ds(128), 128)"
-tail = "halves(ds(1 + (4 * out0_d3 - 1) % 128), ds(1 + ((1 + (out0_d2 - 1) % 4) * out0_d3 - 1) % 128))"
+tail = "halves(ds(1 + (out0_d3 - 1) % 128), ds(0))"
 input_dims = "halves(in0_d2, in0_d3)"
 output_dims = "halves(out0_d2, out0_d3 * stride)"
 chunks = "halves(panel_count - 1, 2 * panel_count)"
@@ -101,7 +101,7 @@ offsets = "halves(padding * (in0_d3 + 1) * panel_count, (in0_d3 - 3) * panel_cou
 row_step = "(stride * in0_d3 - stride * out0_d3) * panel_count"
 weightstep = "halves(coeff_step, cout * coeff_step)"
 zero = "ds(0)"
-output_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 4) * ceil(4 * out0_d3 / 128)"
+output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
