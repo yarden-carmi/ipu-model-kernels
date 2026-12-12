@@ -37,50 +37,56 @@ type = "int"
 default = 50
 
 [derived]
-K = "ceil(in0_d2 / 128)"
-M = "in0_d0 * in0_d1 * n * K"
-full = "halves(ds(128), ds(min(128, in0_d2 - (K - 1) * 128)))"
-scratch_qf = "56"
-step = "K"
-last_chunk = "K - 1"
-last_item = "n - 1"
-gap = "(n - 1) * step"
-correction = "65536 + 127 * 256 + 1"
-gap_out = "(n - 1) * K"
-log2e = "65536 + 126 * 256 + 56"
+chunks = "ceil(n / 128)"
+packed = "0"
+M = "rows * chunks + 12 * (1 - min(1, n // 128)) * (1 - min(1, max(n - out0_d1, out0_d1 - n))) * min(1, max(n - out0_d3, out0_d3 - n))"
+group_rows = "ceil(in0_d3 / 4)"
+K = "chunks * (1 - packed) + 50462976 * packed + 344 * 65536"
+exps = "base(expbuf) * (1 - packed) + 117835012 * packed"
+small = "1 - min(1, out0_d3 // 128)"
+packing = "1 + 8 * small"
+full = "ds(128) + ds(1) * 65536"
+is_outer = "(1 - min(1, max(n - out0_d1, out0_d1 - n))) * min(1, max(n - out0_d3, out0_d3 - n))"
+tail = "ds(n - (chunks - 1) * 128) + 88 * 65536"
+# Unsigned e2 scratch format.
+scratch_qf = "72 - 16 * min(1, (1 - min(1, n // 128)) + out0_d2 - 1) + ds((out0_d1 - 1) % 128 + 1) * 65536"
+# Low half: signed e1 dispatch tag. High half: one active lane.
+# Unsigned e1 constant: (185/128) * 2^-1.
+log2e = "98104"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128) * in0_d2 * in0_d3", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = [2, 128]
+shape = [12, 128]
+[scratch.staged]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 [scratch.roots]
-shape = ["n", 128]
+shape = ["64 + 2 * M", 128]
+[scratch.expbuf]
+shape = ["max(chunks, 2) + rows + 12", 128]
 
 [abi]
-in0 = "CR2"
+in0 = "LR15"
+staged = "CR2"
 out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
-step = "CR8"
-correction = "CR9"
+M = "CR8"
+exps = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_exp2 = "CR12"
 lut_reciprocal = "CR13"
-log2e = "CR14"
+tail = "CR14"
 full = "CR15"
-M = "LR15"
-last_chunk = "LR10"
-last_item = "LR11"
-gap = "LR12"
 
 [cases.default]
