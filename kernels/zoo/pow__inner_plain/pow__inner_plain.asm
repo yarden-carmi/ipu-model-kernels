@@ -1,4 +1,5 @@
- {# Square each stored row in place, using the input and output port formats independently. #}
+ {# Walk the input layout row by row; the final chunk of each logical row uses the output tail mask.
+    Both multiply operands use the input format, independently of the output store format. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.in0_d0 }} ;;
 outer:
  SET LR3 {{ cr.width }} ;;
