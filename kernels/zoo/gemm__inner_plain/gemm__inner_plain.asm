@@ -8,26 +8,26 @@
 {% set chunks = (s0_k + 127) // 128 %}
 {% macro load_w() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
 {% macro mac(first=false) %}MULT.RC.VE LR0 LR3 0 LR0 {{ f }} {{ qi }} ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
-{% macro load_residual() %}LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR6 1{% endmacro %}
+{% macro load_residual() %}LD.MULT R0 LR5 {{ cr.in1 }}{% endmacro %}
 {% for i in range(5) %}
     {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
 {% endfor %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
 row:
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR12 CR0 ;;
-    INC LR6 {{ tiles }} ; INC LR12 8 ; DEC LR4 1 ;;
-tile:
+    SET LR4 CR0 ; SET LR12 CR0 ;;
+    INC LR12 8 ; DEC LR4 1 ;;
+    {% for tile in range(tiles) %}
     SET LR2 LR8 ; {{ load_w() }} ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 CR0 ; SET LR9 CR0 ;;
     {% if chunks > 1 %}INC LR9 {{ chunks - 1 }} ;;{% endif %}
     {{ mac(true) }} ; {{ load_w() if s0_k > 1 else load_residual() }} ;;
     {% if chunks > 1 %}
     SET LR7 CR0 ;; INC LR7 125 ;;
-full_lane:
-    {{ mac() }} ; {{ load_w() }} ; INC LR3 1 ; BLT.S LR3 LR7 full_lane ;;
+full_lane_{{ tile }}:
+    {{ mac() }} ; {{ load_w() }} ; INC LR3 1 ; BLT.S LR3 LR7 full_lane_{{ tile }} ;;
     {# Prefetch the next activation with the last MAC of this chunk. #}
     {{ mac() }} ; INC LR3 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
-    DEC LR3 128 ; {{ load_w() }} ; BNE LR9 CR0 full_lane ;;
+    DEC LR3 128 ; {{ load_w() }} ; BNE LR9 CR0 full_lane_{{ tile }} ;;
     {% endif %}
     {% set last = (s0_k - 1) % 128 + 1 %}
     {% if chunks == 1 and last <= 32 %}
@@ -38,8 +38,8 @@ full_lane:
     {% if last > 2 %}
     SET LR7 CR0 ;;
     {% if last > 3 %}INC LR7 {{ last - 3 }} ;;{% endif %}
-tail_lane:
-    {{ mac() }} ; {{ load_w() }} ; INC LR3 1 ; BLT.S LR3 LR7 tail_lane ;;
+tail_lane_{{ tile }}:
+    {{ mac() }} ; {{ load_w() }} ; INC LR3 1 ; BLT.S LR3 LR7 tail_lane_{{ tile }} ;;
     {% elif chunks > 1 %}
     {{ mac() }} ; {{ load_w() }} ; INC LR3 1 ;;
     {% endif %}
@@ -48,7 +48,8 @@ tail_lane:
     {{ mac() }} ; INC LR3 1 ; {{ load_residual() }} ;;
     {% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ f }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ f }} {{ qx }} {{ cr.tmp }} LR12 ;;
-    INC LR5 1 ; INC LR12 1 ; BNE LR6 CR0 tile ;;
+    INC LR5 1 ; INC LR12 1 ;;
+    {% endfor %}
 
     {# Row-local residual tiles stay live through the RMS reduction. #}
     SET LR3 CR0 ; SET LR7 CR0 ;; INC LR3 128 ; INC LR7 8 ;;
