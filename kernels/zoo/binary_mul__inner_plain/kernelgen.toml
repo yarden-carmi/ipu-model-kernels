@@ -1,16 +1,11 @@
-chain = ["binary"]
-chain_in = ["in0", "in1"]
+chain = ["binary", "binary"]
+chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Spatial input rows avoid an expensive channel-to-spatial transpose and match the required output layout."
+
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
 [view.in0]
-kind = "whole"
-[layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-[view.in1]
 kind = "whole"
 [layout.out0]
 lanes = 3
