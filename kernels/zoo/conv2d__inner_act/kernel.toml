@@ -93,47 +93,46 @@ max = 1030
 default = 14
 
 [derived]
-ipitch = "ceil(in0_d3 / 128)"
-opitch = "ceil(out0_d3 / 128)"
-pitch = "ipitch + 65536 * stride * opitch"
-plane_rows = "in0_d2 * ipitch"
-input_bounds = "in0_d2 + 65536 * in0_d3"
-output_limits = "((out0_d2 * stride - padding) % 65536) + 65536 * ((out0_d3 * stride - padding) % 65536)"
-vector = "1 - min(1, max(0, kw - padding - 4) + (stride - 1) * max(0, out0_d3 - 64))"
-digits = "2 + (stride - 1) * vector"
-channels = "cin // groups + 65536 * digits * (cin // groups)"
-cweights = "2 + digits * kh * (cin // groups)"
-channel_steps = "cweights + 65536 * (cout // groups)"
-store_ds = "ds(128 - (stride - 1) * max(0, 129 - 2 * out0_d3)) + 65536 * ds((out0_d3 - 1) % 128 + 1)"
-scan_or_scalar = "vector * base(scan) + (1 - vector) * ds(1)"
+ip = "ceil(in0_d3 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
+ci = "cin * (1 - dw) + dw"
+opack = "max(1, 128 // out0_d3)"
+tap_rows = "2 * ci"
+coeff_step = "halves(2 + kh * tap_rows, tap_rows)"
+wr = "1 + cout * (2 + kh * tap_rows)"
+full = "halves(ds(128), ds((out0_d3 - 1) % 128 + 1 + min(1, opack - 1) * ((out0_d2 - 1) % opack) * out0_d3))"
+pitch = "halves(ip * cin, ds(min(128, opack * out0_d3)))"
+plane = "halves(ip, 128)"
+rewind = "out0_d2 * stride * ip * cin - dw * ip"
+input_hw = "in0_d2 + 65536 * in0_d3"
+limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+output_rows = "out0_d1 * ceil(out0_d2 / opack) * ceil(out0_d3 / 128)"
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d2", "ipitch", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["1 + cout * cweights", 128]
+shape = ["wr", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = [1, 128]
+shape = [131, 128]
 range = [0, 1]
 [outputs.out0]
-shape = ["out0_d1", "out0_d2", "opitch", 128]
-[scratch.scan]
-shape = [2, 128]
+shape = ["output_rows", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-input_bounds = "CR7"
-pitch = "CR8"
-plane_rows = "CR9"
-channels = "CR10"
-store_ds = "CR11"
-channel_steps = "CR12"
-output_limits = "CR13"
-masks = "CR14"
-scan_or_scalar = "CR15"
+pitch = "CR7"
+rewind = "CR15"
+input_hw = "CR9"
+limits = "CR11"
+masks = "CR8"
+coeff_step = "CR10"
+output_rows = "CR13"
+plane = "CR14"
+full = "CR12"
 
 [cases.default]
