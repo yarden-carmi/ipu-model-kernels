@@ -51,53 +51,47 @@ wide_end:
 {# Ping-pong the upper and lower horizontal partials. Each pack's
    partial is formed once and supplies both its own output and a halo.
    Keep both weight digits, but store each summed partial only once. #}
-{% macro taps(ky, start, first, dest=none, preload=false) %}
-    INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} ;;
+{% macro taps(ky, start, first, dest=none, preload=false, next=false) %}
+    {% if not preload %}INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} {% if next %}; INC LR14 4 {% endif %} ;;{% endif %}
     {% for t in range(6) %}
-    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% if ky == 0 %}; LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 {% endif %}{% elif preload %}; INC LR10 7 ; LD.MULT R0 LR10 {{ cr.weights }} ; BEQ LR3 LR1 no_prev_add {% endif %} ;;
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% if ky == 0 %}; BEQ LR3 LR4 load_bias ; ADD LR7 LR3 CR1 ; SUB LR12 LR15 LR11 {% elif next %}; LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ; B bias_ready {% endif %}{% elif preload %}; INC LR10 7 ; LD.MULT R0 LR10 {{ cr.weights }} ; BEQ LR3 LR1 no_prev_add {% endif %} ;;
     {% endfor %}
-{% endmacro %}
-{% macro partial(ky, src, dest) %}
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 {{ dest }} ;;
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 {{ 'LR0' if ky == 0 else 'LR8' }} ;;
-    {{ taps(ky, 1 if ky == 0 else -3, true, 'LR5') }}
-{% endmacro %}
-{% macro add_partial(n, delta, src, next=true) %}
-    {# Only the current pack's upper partial needs both slots on live lanes. #}
-    {% set slot = 'LR8' if n == 3 else 'LR0' %}
-    {% if n == 1 %}ADD LR10 LR2 LR6 ; LD.MULT R0 LR10 {{ cr.weights }} ; SET LR9 CR0 ;;{% endif %}
-    {{ 'INC' if delta > 0 else 'DEC' }} LR9 {{ delta | abs }} ; LD.MULT.CYCLIC {{ src }} {{ cr.last }} {{ slot }} ;;
-    {% if n == 1 %}LD.MULT.CYCLIC {{ src }} {{ cr.last }} LR8 ;;{% endif %}
-    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD {% if next %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% endif %}{% if n == 2 %}; BEQ LR3 LR4 no_next_add {% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
      SET LR8 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
-     INC LR6 21 ;;
     INC LR8 128 ; SET LR15 CR1 ;;
-    INC LR15 1 ;;
+    INC LR15 1 ; ADD LR5 LR8 LR8 ;;
+    ADD LR6 LR5 LR8 ;;
 shift_channel:
     SET LR1 LR3 ; INC LR4 {{ in0_d2 // 4 - 1 }} ; SET LR11 CR0 ;;
     SET LR13 CR0 ;;
-    INC LR13 4 ;;
-    {{ partial(2, 'LR3', 'LR13') }}
+     INC LR13 4 ; SET LR9 LR5 ; SET LR10 LR2 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR5 ;;
+     {{ taps(2, -3, true, 'LR13') }}
 shift_pack:
-    SUB LR12 LR15 LR11 ; ADD LR7 LR3 CR1 ; BEQ LR3 LR4 no_next_partial ;;
-    SET LR14 LR12 ;;
-    INC LR14 4 ;;
-    {{ partial(2, 'LR7', 'LR14') }}
-no_next_partial:
-    {{ partial(0, 'LR3', 'LR11') }}
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR10 {{ cr.weights }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; SET LR10 LR2 ; SET LR9 LR8 ;;
+     LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR6 ; SET LR10 LR2 ; SET LR9 LR5 ;;
+     {{ taps(0, 1, true, 'LR11') }}
+     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR5 ; SET LR9 LR5 ; SET LR14 LR12 ; SET LR10 LR2 ;;
+     {{ taps(2, -3, true, 'LR14', next=true) }}
+load_bias:
+     LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ;;
+bias_ready:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR10 {{ cr.weights }} ; ADD LR9 LR5 LR8 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 7 ; DEC LR9 1 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
     {{ taps(1, -1, false, preload=true) }}
-    {{ add_partial(0, -47, 'LR12', false) }}
+    LD.MULT.CYCLIC LR12 {{ cr.last }} LR0 ; SET LR9 CR0 ;;
+    INC LR9 82 ;;
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
 no_prev_add:
-    {{ add_partial(1, 98, 'LR11') }}
-    {{ add_partial(2, -68, 'LR13') }}
-    {{ add_partial(3, 16, 'LR14', false) }}
+    SET LR10 LR2 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR11 {{ cr.last }} LR0 ;;
+    INC LR10 21 ; INC LR9 98 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.last }} LR8 ;;
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1 ; LD.MULT R1 LR10 {{ cr.weights }} ;;
+    LD.MULT.CYCLIC LR13 {{ cr.last }} LR0 ; SET LR7 LR3 ; DEC LR9 68 ;;
+    MULT.RC.VV LR9 R1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} ; BEQ LR3 LR4 no_next_add ;;
+    LD.MULT.CYCLIC LR14 {{ cr.last }} LR8 ; INC LR9 16 ;;
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; B shift_pack ; INC LR3 1 ; SET LR11 LR12 ; SET LR13 LR14 ;;
 no_next_add:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    BLT.S LR3 LR4 shift_pack ; INC LR3 1 ; SET LR11 LR12 ; SET LR13 LR14 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR3 1 ;;
     SET LR4 LR3 ; ADD LR2 LR2 {{ cr.v15 }} ; BLT.S LR3 {{ cr.total }} shift_channel ;;
     HALT ;;
 {% elif fused %}
