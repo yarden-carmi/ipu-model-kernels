@@ -3,7 +3,8 @@
 {% set tail = cr.full ~ '.H' %}
 {% set ip = (in0_d3 + 127) // 128 %}
 {% set pitch = (out0_d3 + 127) // 128 %}
-{% set vector = stride == 1 and out0_d3 <= in0_d3 and kw - 1 - padding <= 3 %}
+{% set pack = [1, 128 // out0_d3] | max %}
+{% set vector = pack == 1 and stride == 1 and out0_d3 <= in0_d3 and kw - 1 - padding <= 3 %}
 {% set pipeline = vector and kw == 3 and (padding == 0 or (padding == 1 and pitch > 1)) %}
 
 {% macro bias_init() %}
@@ -96,7 +97,8 @@ vnext_{{tag}}:
 {% endmacro %}
 
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
- DEC LR1 1 ; SET LR4 {{cr.pitch}}.H ;;
+ DEC LR1 1 ; SET LR4 CR0 ;;
+ {% for p in range(padding) %}SUB LR4 LR4 {{cr.pitch}}.L ;;{% endfor %}
 {% if vector %}
  SET LR12 CR0 ; SET LR13 CR0 ;;
  INC LR12 128 ; INC LR13 192 ;;
@@ -105,6 +107,7 @@ vnext_{{tag}}:
 channel:
  SET LR3 CR0 ;;
  DEC LR3 {{padding}} ;;
+ {% if pack > 1 %}SET LR14 CR0 ; {{bias_init()}}{% endif %}
 output_y:
 {% if vector %}
  SET LR5 CR0 ;;
@@ -120,9 +123,11 @@ middle:
 {% else %}
  SET LR5 CR0 ;;
  DEC LR5 {{padding}} ;;
+ {% if pack == 1 %}
 output_row:
  SET LR14 CR0 ;;
  {{bias_init()}}
+ {% endif %}
 output_x:
  SET LR6 LR2 ; SET LR7 LR3 ; SET LR8 LR4 ;;
  INC LR6 2 ;;
@@ -132,7 +137,13 @@ tap_y:
 input_channel:
  LD.MULT R0 LR6 {{cr.weights}} ; SET LR13 LR5 ;;
  INC LR6 1 ; LD.MULT R1 LR6 {{cr.weights}} ;;
+ {% if ip == 1 %}LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ;;{% endif %}
  {% for x in range(kw) %}
+ {% if ip == 1 %}
+ BLT.S LR13 CR0 skip_x_{{x}} ; SET LR15 CR0 ;;
+ BGE.S LR13 {{cr.input_hw}}.H skip_x_{{x}} {% if x %}; INC LR15 {{x}}{% endif %} ;;
+ LD.MASK LR13 {{cr.masks}} ;;
+ {% else %}
  BLT.S LR13 CR0 skip_x_{{x}} ; SET LR11 LR9 ;;
  BGE.S LR13 {{cr.input_hw}}.H skip_x_{{x}} ; SET LR12 LR13 ;;
 locate_{{x}}:
@@ -142,6 +153,7 @@ load_{{x}}:
  LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ; SET LR15 CR0 ;;
  LD.MASK LR12 {{cr.masks}} ;;
  {% if x %}INC LR15 {{x}} ;;{% endif %}
+ {% endif %}
  MULT.RC.VE LR0 LR15 0 LR0 {{full}} {{qi}} ; AGG.SUM LR14 {{full}} ;;
  INC LR15 128 ; MULT.RC.VE LR0 LR15 0 LR0 {{full}} {{qi}} ; AGG.SUM LR14 {{full}} ;;
 skip_x_{{x}}:
@@ -157,12 +169,27 @@ next_y:
  INC LR11 {{kh}} ;;
  BLT.S LR7 LR11 tap_y ;;
  INC LR14 1 ; INC LR5 {{stride}} ;;
+ {% if pack > 1 %}
+ BLT.S LR5 {{cr.limits}}.H output_x ; SET LR12 CR0 ;;
+ INC LR12 {{pack * out0_d3}} ;;
+ BEQ LR14 LR12 finish_pack ; SET LR12 LR3 ;;
+ INC LR12 {{stride}} ;;
+ BLT.S LR12 {{cr.limits}}.L advance_y ;;
+ {{store(tail)}}
+ B advance_y ;;
+ finish_pack:
+ {{store(cr.pitch ~ '.H')}}
+ SET LR14 CR0 ;;
+ {{bias_init()}}
+ advance_y:
+ {% else %}
  BGE.S LR5 {{cr.limits}}.H finish_y ;;
  BLT.S LR14 {{cr.plane}}.H output_x ;;
  {{store(full)}}
  B output_row ;;
 finish_y:
  {{store(tail)}}
+ {% endif %}
 {% endif %}
  INC LR3 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
