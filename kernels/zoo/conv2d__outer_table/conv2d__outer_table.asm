@@ -62,7 +62,7 @@ chunk_{{tag}}:
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
 {% set short = short_dw and not s %}
-{% set pipelined = s and (out0_d3 - 1) * stride < in0_d3 %}
+{% set pipelined = dw and not short and (out0_d3 - 1) * stride < in0_d3 %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
 row{{s}}:
     SET LR3 CR0 ;;
@@ -80,7 +80,7 @@ block{{s}}:
     {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
     {% if padding %}DEC LR9 {{padding}}{% if pipelined %} ; DEC LR8 {{ib}}{% endif %} ;;
     {% elif pipelined %}DEC LR8 {{ib}} ;;{% endif %}
-    {% if short %}
+    {% if short or (pipelined and not s) %}
     SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% endif %}
@@ -116,7 +116,7 @@ skip_{{x}}{{s}}:
     {% if not pipelined %}
     B next_ky{{s}} ;;
 skip_ky{{s}}:
-    {% if short or s %}
+    {% if short or s or pipelined %}
     INC LR7 {{pitch * kw}} ; INC LR8 {{ib * kw}} ;;
     {% else %}
     {% for x in range(kw) %}ADD LR7 LR7 {{cr.tap_config}}.L{% if not loop.first %} ; INC LR8 {{ib}}{% endif %} ;;{% endfor %}
@@ -172,7 +172,5 @@ skip_ky{{s}}:
 select_wide:
     BGE.S {{q}} {{cr.blocks_formats}}.H row_wide ;;
 {{stencil('_medium', 4, 7)}}
-{# Skip the two lowest residual digits on the wide-format path, while
-   retaining the seven-row pitch shared with the medium-format path. #}
 {{stencil('_wide', 5, 7)}}
 {% endif %}
