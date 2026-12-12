@@ -64,49 +64,44 @@ min = 1
 max = 65535
 default = 1
 [derived]
-tiles = "ceil(n / 128)"
-chunk_count = "ceil(in0_d3 / 128)"
-pitch = "in0_d2 * chunk_count"
-input_rows = "in0_d0 * in0_d1 * pitch"
-plane_stride = "pitch"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
+pack = "max(1, 128 // in0_d3)"
+chunks = "ceil(in0_d3 / 128)"
+plane = "ceil(in0_d2 / pack) * chunks"
+input_rows = "in0_d0 * k * plane"
+tail = "ds(((in0_d2 - 1) % pack + 1) * ((in0_d3 - 1) % 128 + 1))"
+body = "ds(min(128, in0_d3 * pack))"
 full = "ds(128)"
-samples = "512"
+last_group = "plane - 1"
+batch_rows = "k * plane"
+average = "constant(0, 117, 1, 1)"
+weight_chunks = "ceil(k / 127)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 3", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["n * weight_chunks * 4 + 6", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.neg]
-shape = [23, 128]
-range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * n * plane", 128]
 [scratch.tmp]
-shape = [524, 128]
+shape = [1024, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-b = "CR5"
+plane = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-k = "CR14"
-pitch = "CR10"
-samples = "LR10"
-chunk_count = "LR13"
-tail = "CR12"
-full = "CR13"
-n = "CR15"
-input_rows = "LR14"
-neg = "CR9"
+body = "CR9"
+average = "CR13"
+last_group = "CR10"
 tmp = "CR11"
+tail = "CR12"
+n = "CR14"
+in0_d0 = "CR15"
+batch_rows = "LR14"
 [cases.default]

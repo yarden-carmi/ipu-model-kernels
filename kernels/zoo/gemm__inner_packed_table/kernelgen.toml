@@ -4,13 +4,13 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-# Pair height items only when each starts on a row boundary.
-pack = "2 - ceil((d3 % 128) / 128)"
+pack = "max(1, 128 // d3)"
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 1, 2]
+pack = "max(1, 128 // d3)"
 [lut.out0]
 range_mode = 2
-range_exp = 4
+range_exp = 2
