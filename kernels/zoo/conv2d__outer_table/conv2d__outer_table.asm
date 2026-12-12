@@ -58,19 +58,17 @@ chunk_{{tag}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR4 CR0 ; SET LR15 CR0 ;;
-    SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
+    SUB LR4 LR4 {{cr.origin}}.L ; DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H select_wide{% endif %} ;;{% endfor %}
 {% macro stencil(s, digits, pitch=digits) %}
-{# Pipeline every depthwise digit width when the center column is in bounds.
-   Keep the guarded fallback for geometries with a padded center column. #}
-{% set pipelined = dw and (out0_d3 - 1) * stride < in0_d3 %}
-{% set short = short_dw and not s and not pipelined %}
+{% set short = short_dw and not s %}
+{% set pipelined = s == '_medium' and (out0_d3 - 1) * stride < in0_d3 %}
 {% set sq = cr.output_formats ~ '.H' if s else q %}
 row{{s}}:
     SET LR3 CR0 ;;
 pixel{{s}}:
     SET LR5 CR0 ; SET LR6 CR0 ;;
-    {% if s %}SET LR6 {{cr.tap_config}}.H ; SET LR15 LR2 ;;
+    {% if s %}SET LR6 {{cr.origin if s == '_wide' else cr.tap_config}}.H ; SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% else %}INC LR6 4 ;;{% endif %}
 block{{s}}:
@@ -82,7 +80,7 @@ block{{s}}:
     {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
     {% if padding %}DEC LR9 {{padding}}{% if pipelined %} ; DEC LR8 {{ib}}{% endif %} ;;
     {% elif pipelined %}DEC LR8 {{ib}} ;;{% endif %}
-    {% if short or (pipelined and not s) %}
+    {% if short %}
     SET LR15 LR2 ;;
     {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
     {% endif %}
@@ -126,7 +124,7 @@ skip_ky{{s}}:
     {% endif %}
     {% endif %}
 next_ky{{s}}:
-    {% if short or s or pipelined %}
+    {% if short or s %}
     INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
     {% else %}
     SET LR15 LR2 ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
@@ -173,6 +171,6 @@ skip_ky{{s}}:
 {% if dw %}
 select_wide:
     BGE.S {{q}} {{cr.blocks_formats}}.H row_wide ;;
-{{stencil('_medium', 4, 7)}}
+{{stencil('_medium', 2)}}
 {{stencil('_wide', 7)}}
 {% endif %}
