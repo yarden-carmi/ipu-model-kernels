@@ -1,36 +1,42 @@
-{% set chunks = (out0_d1 + 127) // 128 %}
-{% macro fetch() %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
-{% set next_row = ' ; INC LR2 1 ; ' ~ fetch() %}
-{% macro row(ds, control='') %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST {% if next_row in control %}{{ next_row }}{% endif %} ;;
-    MULT.EE LR6 {{ cr.neg_limit }} 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.neg }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.neg }} LR6 ;;
-    MULT.RC.VE LR6 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {{ control | replace(next_row, '') }} ;;
-{% endmacro %}
-
-    MULT.EE LR6 {{ cr.zero_guard }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.zero }} LR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3 ; INC LR3 1 {% if loop.first %}; MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST{% elif i == 1 %}; MULT.EE LR6 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.SUB{% endif %} ;;
-{% endfor %}
-    {{ fetch() }} ;;
-    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.zero }} ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-
-{% macro full_chunks(label) %}
-{% if chunks - 1 > 32 %}
-    SET LR5 CR0 ;;
-{{ label }}:
-    {{ row(cr.ds_pair ~ '.L', next_row ~ ' ; INC LR5 1 ; BLT.S LR5 ' ~ cr.full_end ~ ' ' ~ label) }}
-{% else %}
-{% for i in range(chunks - 1) %}
-    {{ row(cr.ds_pair ~ '.L', next_row) }}
-{% endfor %}
+{% macro gather(count, mask, tag) %}
+    SET LR2 LR11 ; SET LR5 CR0 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    DEC LR5 1 ;;
+{% if count > 1 %}
+gather_{{tag}}:
+    MULT.EE LR4 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; ADD LR2 LR2 {{cr.plane_stride}} ; LD.MULT R0 LR2 {{cr.in0}} ; INC LR5 1 ; BLT.S LR5 {{cr.gather_limit if count == 128 else cr.tail_limit}} gather_{{tag}} ;;
 {% endif %}
+    MULT.EE LR4 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; ACTIVATE.QUANTIZE {{act_out0}} {{mask}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; INC LR5 1 ; INC LR3 1 ;;
 {% endmacro %}
-{% if out0_d0 > 1 %}
-outer:
-    {{ full_chunks('inner') }}
-    {{ row(cr.tail ~ '.L', next_row ~ ' ; INC LR4 1 ; BLT.S LR4 ' ~ cr.outer_end ~ ' outer') }}
+{% macro pixels(count, tag) %}
+    SET LR4 CR0 ; SET LR7 CR0 ;;
+pixels_{{tag}}:
+    SET LR11 LR1 ;;
+{% if in0_d1 // 128 > 0 %}
+    SET LR6 CR0 ;;
+groups_{{tag}}:
+    {{ gather(128, cr.full, tag ~ '_full') }}
+    ADD LR11 LR11 {{cr.group_stride}} ; INC LR6 1 ; BLT.S LR6 {{cr.groups_limit}} groups_{{tag}} ;;
 {% endif %}
-    {{ full_chunks('inner_last') }}
-    {{ row(cr.tail ~ '.L', '; HALT') }}
+{% if in0_d1 % 128 %}
+    {{ gather(in0_d1 % 128, cr.channel_tail, tag ~ '_tail') }}
+{% endif %}
+    INC LR4 1 ; INC LR7 1 ; BLT.S LR7 {{lr.pixel_full_limit if count == 128 else lr.pixel_tail_limit}} pixels_{{tag}} ;;
+    INC LR1 1 ;;
+{% endmacro %}
+    SET LR1 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
+    SET LR0 CR0 ; DEC LR3 1 ;;
+batch:
+    SET LR9 CR0 ;;
+height:
+{% if in0_d3 // 128 > 0 %}
+    SET LR10 CR0 ;;
+blocks:
+    {{ pixels(128, 'full') }}
+    INC LR10 1 ; BLT.S LR10 {{lr.blocks_limit}} blocks ;;
+{% endif %}
+{% if in0_d3 % 128 %}
+    {{ pixels(in0_d3 % 128, 'tail') }}
+{% endif %}
+    INC LR9 1 ; BLT.S LR9 {{lr.height_limit}} height ;;
+    ADD LR1 LR1 {{cr.batch_skip}} ; INC LR8 1 ; BLT.S LR8 {{cr.batch_limit}} batch ;;
+    HALT ;;
