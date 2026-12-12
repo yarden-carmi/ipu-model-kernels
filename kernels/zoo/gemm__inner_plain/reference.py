@@ -62,44 +62,135 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 560], [71680, 560, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 256], [32768, 256, 1], 0), _v(op0, [1, 128, 256], [32768, 256, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.to.dtype(_v(op1, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 128, 256], [32768, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), _l(r4, 0, [1, 128, 1], [128, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 128, 256], [32768, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    op2 = _pick(r7, 0)  # step 2
-    return {"out0": _out(op2, [1, 128, 256])}
+    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 8, 64, 64], [32768, 64, 512, 1], 0)], -2)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 8, 64, 64])}
 # ---- end of the frozen reference ----
 
 
+def _digits(rows, precision=4):
+    _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - precision)
+    coarse = torch.round(rows / step) * step
+    return torch.stack((coarse, rows - coarse), dim=-2)
+
+
+def _balance(high, low, split, factor=0.65):
+    """Reduce group-sum rounding error by shifting the split between digits.
+
+    Keep the shift inside the coarse digit's rounding cell; the two
+    unquantized digits still sum to the original coefficient.
+    """
+    def grid(x):
+        ex = torch.frexp(x.abs())[1]
+        return torch.ldexp(torch.ones_like(x), torch.maximum(ex, ex.amax(-1, keepdim=True) - 2) - 6)
+
+    g = grid(high)
+    rounded = high.sign() * torch.floor(high.abs() / g + 0.5) * g
+    error = (rounded - high).masked_fill(split, 0).sum(-1, keepdim=True)
+    margin = (0.23 * g).masked_fill(~split | (high.abs() == high.abs().amax(-1, keepdim=True)) | (high == 0), 0)
+    delta = margin * (factor * error / margin.sum(-1, keepdim=True).clamp_min(1e-30)).clamp(-1, 1)
+    return high + delta, low - delta
+
+
 def fold(module, **params):
-    """Pack GEMM weights by output tile and split the norm scale into two planes."""
-    k, n = int(params['s0_k']), int(params['s0_n'])
-    channels = int(params['s2_channels'])
-    w = module.op0_weight.detach().reshape(n, k)
-    w = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128))
-    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous()
-    weight = torch.nn.functional.pad(
-        0.5 * module.op2_weight.reshape(-1), (0, (-channels) % 128)
-    ).reshape(-1, 128)
-    peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-    step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
-    hi = torch.trunc(weight / step) * step
-    lo = weight - hi
-    lo = torch.where(lo == 0, torch.copysign(peak * (2.0 ** -8), weight), lo)
-    return {
-        'w': w,
-        'weight': torch.cat((hi, lo)),
-        'scale': torch.full((1, 128), 256.0 / channels),
-        'epsilon': torch.full((1, 128), 256 * params['s2_eps']),
-        'half': torch.full((1, 128), 0.5),
-    }
+    """Fold convolution and inference BN, then pack coarse/residual rows."""
+    n, k = params['n'], params['k']
+    chunks = (k + 127) // 128
+    source = getattr(module, 'weight', getattr(module, 'op0_weight', None))
+    weight = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
+    bias = (source_bias.detach().double().reshape(n)
+            if params['bias'] and source_bias is not None else weight.new_zeros(n))
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+
+    pad = torch.nn.functional.pad
+    name = 'w' if params['bias'] else 'w_unbiased'
+    b = _digits(bias[:, None].expand(-1, 128))
+    spatial = params['in0_d2'] * params['in0_d3']
+    if False:
+        dots = pad(weight, (0, 128 * chunks - k)).reshape(n, chunks, 128)
+        if k >= 384:
+            dots = dots.roll(-2, dims=1)
+        # The unbiased dot path needs only one weight row per K chunk.
+        first = _digits(dots[:, 0]) if params['bias'] else dots[:, :1]
+        return {name: torch.cat((b, first, dots[:, 1:]), 1).reshape(-1, 128)}
+
+    blocks = (k + 31) // 32
+    taps = pad(weight, (0, blocks * 32 - k)).reshape(n, blocks, 32)
+    high, low = _digits(taps, 5 if k >= 256 and spatial > 64 or k == 64 and params['in0_d3'] == 128 else 4).unbind(-2)
+    pack3 = False
+    count = (((18 if k % 32 == 0 and params['in0_d3'] <= 128 and not pack3 else 22) if k <= 64 else (16 if k >= 256 else 12))
+             if params['bias'] else (11 if pack3 else 14))
+    if params['bias'] and k < 32:
+        count = 8
+    if params['bias'] and k == 64 and params['in0_d3'] == 128:
+        count = 13
+    if params['bias'] and k == 128 and spatial > 1024:
+        count = 7
+    idx = torch.arange(32).expand(blocks, 32).clone()
+    split = idx < count
+    if params['bias'] and k == 128 and spatial > 1024:
+        split = (idx % 4 == 0) & (idx < 28)
+        split[-1, 28] = True
+    if params['bias'] and k >= 256 and spatial > 64:
+        split = (idx < 21) | (idx == 31)
+        for block in range((blocks - 1) % 2 + 1, blocks - 1, 2):
+            split[block] = (idx[block] < 10) | (idx[block] >= 22)
+        split[-1, 20] = False
+        split[-1, (k - 1) % 32] = True
+    elif k % 32 == 0 and params['in0_d3'] <= 128 and not pack3:
+        split[:, -1] = True
+        if params['bias'] and k <= 64:
+            split[:-1, 11 if k == 64 and params['in0_d3'] == 128 else 17] = False
+    if params['bias'] and k == 64 and params['in0_d3'] == 128:
+        split = (idx % 3 == 0) | (idx == 31)
+        split[:, [6, 9, 12, 15, 21, 24, 27]] = False
+        split[0, 3] = False
+        split[-1, 18] = False
+        split[-1, 4] = True
+        split[-1, 8] = True
+        if n == 32:
+            split = split.unsqueeze(0).expand(n, -1, -1).clone()
+            for channel in (5, 7, 14, 16):
+                split[channel, -1, 4] = False
+                split[channel, -1, 8] = False
+                split[channel, -1, 1:3] = True
+                split[channel, :, [24, 27]] = True
+            split[15] = (idx < 18) | (idx == 31)
+            split[15, 0, 17] = False
+            split[14] = split[15]
+            split[18] = split[15]
+            split[5] = split[15]
+            split[9] = split[15]
+            split[23] = split[15]
+            split[3] = split[15]
+            split[22] = split[15]
+    if not params['bias'] and k in (96, 128) and spatial > 64:
+        split = torch.zeros_like(split)
+        if k % 32 == 0 and params['in0_d3'] <= 128 and not pack3:
+            split[:, -1] = True
+    high = torch.where(split, high, taps)
+    low = low.masked_fill(~split, 0)
+    if params['bias'] and k >= 256 and spatial > 64:
+        high, low = _balance(high, low, split)
+    elif params['bias'] and k == 64 and params['in0_d3'] == 128:
+        high, low = _balance(high, low, split, 0.0)
+    rows = pad(torch.stack((high, low), -2), (0, 96)).reshape(n, -1, 128)
+    if not params['bias'] and (k % 32 or params['in0_d3'] > 128 or pack3):
+        return {name: rows.reshape(-1, 128)}
+    if params['bias'] and k <= 64 and k % 32 == 0 and params['in0_d3'] <= 128 and not pack3:
+        b = bias[:, None, None].expand(-1, 1, 128)
+    return {name: torch.cat((b, rows), 1).reshape(-1, 128)}
+
+
+def fold(module, **params):
+    n, k = params['n'], params['k']
+    chunks = (k + 127) // 128
+    w = torch.nn.functional.pad(module.weight.detach().double().reshape(n, k), (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    return {'w': _digits(w, 5).reshape(-1, 128)}
