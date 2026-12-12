@@ -46,6 +46,9 @@ phys = "ceil(in1_d2/128)+1-min(1,max(0,in1_d1-128))"
 start = "in1_d2-in0_d1*n"
 n_tail = "(n-1)%128+1"
 rhs_rows = "in1_d0*in0_d1*head_b"
+mask_lanes_lo = "50462976"
+mask_lanes_hi = "117835012"
+first_rhs = "ceil((start-127)/128)"
 
 [abi]
 in0 = "CR2"
@@ -64,5 +67,9 @@ mask_byte = "CR14"
 in1 = "CR15"
 phys = "LR1"
 rhs_rows = "LR3"
+mask_lanes_lo = "LR7"
+mask_lanes_hi = "LR8"
+first_rhs = "LR10"
+in0_d0 = "LR4"
 
 [cases.default]

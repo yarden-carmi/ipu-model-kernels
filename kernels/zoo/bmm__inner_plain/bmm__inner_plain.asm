@@ -35,6 +35,110 @@
 {{tag}}_store:
 {% endmacro %}
 
+{% if direct and k >= 4 %}
+{# Build the two complementary half-row masks, then stream RHS rows
+   one word ahead. The first RHS row stays resident for the short-K path. #}
+    SET LR14 LR3 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    MULT.RC.VE LR12 CR0 0 LR12 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{cr.ds}}.L {{cr.qf_in0}}.L {{cr.rhs}} LR14 ;;
+    LD.MULT R0 LR14 {{cr.rhs}} ;;
+    MULT.EE LR12 {{cr.unit}} 0 LR12 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+    SET LR2 LR7 ; SET LR3 LR8 ;;
+    MULT.EE LR12 {{cr.mask_byte}} 0 LR12 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD12 LRD2 0 ;;
+    MULT.EE LR12 {{cr.mask_byte}} 0 LR12 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD12 LRD2 0 ; ADDBI LRD2 24 ;;
+    ACTIVATE.QUANTIZE identity {{cr.ds}}.L {{cr.tile_ctl}}.H {{cr.rhs}} LR14 ;;
+    LD.MASK LR14 {{cr.rhs}} ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR2 LR10 ; SET LR13 LR4 ; {% if chunks == 1 %}DEC LR6 1 ;{% endif %} ;;
+fast_group:
+    SET LR3 {{cr.in0_d1}} ; SET LR11 CR0 ;;
+    {% if start%128 %}INC LR11 {{start%128}} ;;{% endif %}
+fast_head:
+    SET LR12 LR11 ; SET LR4 {{cr.m}} ; SET LR15 CR0 ;;
+
+{% macro fast_mac(upper, first=false, cached=false) -%}
+    MULT.RC.VE {{ ('LR15' if upper else 'LR7') if cached else ('LR12' if upper else 'LR11') }} LR9 {{1 if upper else 0}} LR0 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.ADD{{'.FIRST' if first else ''}} ;
+{%- endmacro %}
+{% macro fast_store(half) -%}
+    ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.ds}}.{{half}} {{cr.qf_out0}}.L {{cr.out0}} LR6 ;
+{%- endmacro %}
+
+{% if chunks == 1 %}
+    ADD LR14 LR2 LR1 ; INC LR15 128 ; DEC LR12 64 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+    ADD LR7 LR11 LR15 ; LD.MULT.CYCLIC LR2 {{cr.in1}} LR15 ;;
+    SET LR15 LR7 ; SET LR10 {{cr.k}} ;;
+    DEC LR15 64 ; DEC LR10 4 ; SET LR8 LR14 ;;
+    {% if m%2 and m>1 %}BEQ LR4 CR1 short_tail ;;{% endif %}
+    {% if m>1 %}DEC LR4 {{2 if m%2 else 1}} ;;{% endif %}
+{% macro short_row(tag, upper, tail=false) %}
+{{tag}}:
+    {{fast_mac(upper, not upper, true)}} SET LR9 CR0 ; INC LR5 1 ; {% if not upper %}INC LR6 1 ;{% endif %} LD.MULT.CYCLIC LR14 {{cr.in1}} LR0 ;;
+{{tag}}_loop:
+    {{fast_mac(upper)}} INC LR9 1 ; ADD LR8 LR8 LR1 ; LD.MULT.CYCLIC LR8 {{cr.in1}} LR0 ; BLT.S LR9 LR10 {{tag}}_loop ;;
+    {{fast_mac(upper)}} INC LR9 1 ; ADD LR8 LR8 LR1 ; LD.MULT.CYCLIC LR8 {{cr.in1}} LR0 ; {% if upper %}BEQ LR4 CR1 short_final ;{% endif %} ;;
+    {% if tail %}
+    {{fast_mac(false)}} INC LR9 1 ; {{fast_store('H')}} ;;
+    {% elif upper %}
+    {{fast_mac(true)}} INC LR9 1 ; {{fast_store('L')}} DEC LR4 2 ; SET LR8 LR14 ; LD.MULT R0 LR5 {{cr.in0}} ; B short_left ;;
+    {% else %}
+    {{fast_mac(false)}} INC LR9 1 ; SET LR8 LR14 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+    {% endif %}
+{% endmacro %}
+    {% if m>1 %}
+    {{short_row('short_left',false)}}
+    {{short_row('short_right',true)}}
+    {% endif %}
+    {% if m>1 %}
+short_final:
+    {{fast_mac(true)}} INC LR9 1 ; {{fast_store('L')}} {% if m%2 %}SET LR8 LR14 ; LD.MULT R0 LR5 {{cr.in0}} ;{% endif %} ;;
+    {% endif %}
+    {% if m%2 %}
+    {{short_row('short_tail',false,true)}}
+    {% endif %}
+{% else %}
+    DEC LR12 64 ;;
+    {{num('LR15',chunks,'LR7')}}
+{% macro long_row(tag, upper, half='') %}
+{{tag}}:
+    SET LR8 LR2 ; SET LR14 CR0 ;;
+    {% if not upper %}MULT.RC.VE LR0 CR0 0 LR0 {{cr.ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;{% endif %}
+{{tag}}_chunk:
+    LD.MULT R0 LR5 {{cr.in0}} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    INC LR10 125 ; INC LR14 1 ; INC LR5 1 ; LD.MULT.CYCLIC LR8 {{cr.in1}} LR0 ;;
+    BLT.S LR14 LR15 {{tag}}_ready ;;
+    SET LR10 CR0 ;;
+    {% if (k-1)%128-2 < 0 %}DEC LR10 {{2-(k-1)%128}} ;;{% else %}INC LR10 {{(k-1)%128-2}} ;;{% endif %}
+{{tag}}_ready:
+    DEC LR9 1 ;;
+    {% if k%128 == 1 %}BEQ LR14 LR15 {{tag}}_last ;;{% endif %}
+{{tag}}_loop:
+    {{fast_mac(upper)}} INC LR9 1 ; ADD LR8 LR8 LR1 ; LD.MULT.CYCLIC LR8 {{cr.in1}} LR0 ; BLT.S LR9 LR10 {{tag}}_loop ;;
+{{tag}}_last:
+    {{fast_mac(upper)}} INC LR9 1 ; ADD LR8 LR8 LR1 ; BLT.S LR14 LR15 {{tag}}_chunk ;;
+    {% if half %}{{fast_store(half)}} ;; INC LR6 1 ;;{% endif %}
+{% endmacro %}
+long_pair:
+    {% if m%2 %}BEQ LR4 CR1 long_tail ;;{% else %}NOP ;;{% endif %}
+    {% if m>1 %}
+    {{long_row('long_left',false)}}
+    {{long_row('long_right',true,'L')}}
+    DEC LR4 2 ;;
+    BNE LR4 CR0 long_pair ;;
+    {% if m%2 %}B fast_finish ;;{% endif %}
+    {% endif %}
+    {% if m%2 %}{{long_row('long_tail',false,'H')}}{% endif %}
+{% endif %}
+fast_finish:
+    INC LR11 64 ; BEQ LR11 CR0 fast_normal ;;
+    SET LR11 CR0 ; INC LR2 1 ;;
+fast_normal:
+    DEC LR3 1 ; BNE LR3 CR1 fast_head ;;
+    BEQ LR13 CR1 fast_halt ;;
+    {{num('LR8',in1_d1*pitch+start//128-in1_d2//128,'LR7')}}
+    ADD LR2 LR2 LR8 ; DEC LR13 1 ; B fast_group ;;
+fast_halt:
+    HALT ;;
+{% else %}
 {% if not direct %}
     {{num('LR2',start//128)}}
     SET LR0 CR0 ;;
@@ -194,3 +298,4 @@ direct_next:
     {% endif %}
     DEC LR15 1 ; BNE LR15 CR1 group ;;
     HALT ;;
+{% endif %}
