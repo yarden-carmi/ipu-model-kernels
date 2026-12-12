@@ -1,30 +1,52 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
-
-[params.broadcast]
+op = "binary_mul_scalar__binary_add_row"
+formats = ["e2"]
+[params.s0_broadcast]
 type = "str"
 choices = ["scalar"]
 default = "scalar"
-[params.const]
+[params.s0_const]
 type = "int"
 min = 1
 max = 1
 default = 1
-[params.inner]
+[params.s0_inner]
 type = "int"
 min = 0
-max = 1
+max = 2147483647
 default = 0
-[params.op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.numel]
+[params.s0_numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 65536
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["row"]
+default = "row"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 2147483647
+default = 16384
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 65536
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +56,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,57 +76,48 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-
+default = 128
+[derived]
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
+nx_scale = "0x00017c00"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
-range = [-2.0, 2.0]
+range = [-2, 2]
+[inputs.operand]
+shape = ["rows", 128]
+range = [-2, 2]
+[inputs.scale]
+shape = [1, 128]
+range = [0.125, 0.125]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
-
-[derived]
-ic = "ceil(in0_d1 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128) - 2"
-chunks = "ceil(out0_d3 / 128)"
-view_offset = "0"
-oc = "ceil(out0_d3 / 128)"
-height = "out0_d2"
-channels = "out0_d1"
-batches = "out0_d0"
-width = "out0_d3"
-out_step = "out0_d1 * oc"
-in_plane = "in0_d2 * in0_d3 * ic - (ic - 1)"
-ds_pair = "ds((out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-fp_lo = "0x43010080"
-fp_hi = "fp_lo + 10923"
-nx_scale = "0x00017c2b"
-
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-oc = "CR7"
-height = "CR8"
-view_offset = "LR10"
-out_step = "CR12"
-in_plane = "CR13"
-ds_pair = "CR14"
-fp_lo = "CR9"
-fp_hi = "CR10"
-nx_scale = "CR11"
-rows = "LR8"
-chunks = "LR9"
-
+operand = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_operand = "CR6"
+qf_out0 = "CR7"
+rows = "CR8"
+tail = "CR9"
+fp_base = "CR10"
+nx_scale = "CR12"
+last_row = "CR13"
+scale = "CR14"
+penultimate = "CR11"
 [cases.default]
