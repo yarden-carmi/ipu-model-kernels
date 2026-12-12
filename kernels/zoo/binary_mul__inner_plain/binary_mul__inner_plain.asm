@@ -46,7 +46,7 @@
     INC LR0 1 ; LD.LUT 4 {{ cr.lut_exp2 }} LR0 ;;
     {{ product('CR0', 'ADD.FIRST') }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
-    {% if in0_d2 == 120 or in0_d2 == 240 %}
+    {% if in0_d3 >= 80 %}
     LD.MULT R0 LR14 {{ cr.scalar }} ;;
     {{ product(cr.scale_hi, 'ADD.FIRST') }}
     {{ product(cr.fp_neg, 'SUB') }}
