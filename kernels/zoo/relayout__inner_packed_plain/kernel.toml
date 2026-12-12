@@ -49,8 +49,8 @@ max = 65535
 default = 56
 
 [derived]
-pack = "min(max(1, 128 // in0_d3), 2 + 126 * min(1, 7 // in0_d3))"
-groups = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 128)"
+pack = "9"
+groups = "ceil(in0_d2 / pack) * ceil(pack * in0_d3 / 1024) * 8"
 batch_stride = "in0_d1 * groups"
 chunk_stride = "128 * groups"
 full_ds = "ds(128)"
@@ -59,23 +59,27 @@ before_lane_zero = "4278190080"
 width = "in0_d3"
 full_groups = "in0_d2 // pack - 1"
 total = "in0_d0 * in0_d1 * groups - 1"
-planes = "in0_d0 * in0_d1"
+planes = "in0_d0 * in0_d1 - 1"
 group_rows = "ceil(pack * in0_d3 / 128) - 2"
 group_tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
 last_tail = "ds((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
 one = "ds(1)"
 limit128 = "128"
 pack_limit = "pack"
-column_limit = "in0_d3"
+column_limit = "in0_d3 - 1"
 chunk_limit = "in0_d2 // 128 - 1"
 last_count = "(in0_d2 - 1) % 128 + 1"
 out_tail = "ds((in0_d2 - 1) % 128 + 1)"
+source_rows = "ceil(9 * in0_d3 / 1024) * 8"
+row_count = "in0_d2"
+width_tail = "ds((in0_d3 - 1) % 128 + 1)"
+width_rows = "ceil(in0_d3 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 1024) * 1024"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -84,13 +88,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full_ds = "CR6"
 limit128 = "CR7"
-pack_limit = "CR8"
 column_limit = "CR9"
-out_tail = "CR10"
-chunk_limit = "CR11"
 one = "CR12"
-last_count = "CR13"
+pack_limit = "CR13"
 planes = "CR14"
-groups = "CR15"
+source_rows = "CR15"
+row_count = "CR8"
+width_tail = "CR10"
+width_rows = "CR11"
 
 [cases.default]
