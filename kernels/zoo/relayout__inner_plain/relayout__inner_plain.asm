@@ -8,13 +8,11 @@
     MULT.EE LR5 CR1 0 LR0 {{cr.ds_pair}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.ds_pair}}.H ; INC LR8 1 ; INC LR7 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR7 ; {{end}} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR7 CR0 ;;
-    DEC LR7 1 ;;
+    SUB LR7 LR0 CR1 ;;
 plane:
     SET LR5 CR0 ; SET LR4 CR0 ;;
 feature:
-    SET LR6 LR3 ; SET LR9 CR0 ;;
-    DEC LR6 1 ;;
+    SUB LR6 LR3 CR1 ; SET LR9 CR0 ;;
 {% if 1 <= in0_d2 // 128 <= 32 %}
 {% for i in range(in0_d2 // 128) %}
     {{gather(128, cr.full_bound, cr.ds_pair ~ '.L', 'gather_full_' ~ i)}}
