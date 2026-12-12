@@ -57,16 +57,19 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(values):
-        values = values.reshape(-1, 128)
-        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
-        hi = torch.round(values / step) * step
-        return torch.cat((hi, values - hi))
-    def affine(values):
-        values = values.reshape(-1, 1).expand(-1, 128)
-        parts = split(values)
-        return torch.cat((parts[:channels], split(parts[channels:])))
-    crow = split(torch.full((128,), 1 / channels))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": torch.cat((crow[:1], split(crow[1:]), torch.full((1, 128), params["eps"])))}
+    def split(tensor, rounds=2):
+        residual = tensor.reshape(-1, 128)
+        parts = []
+        for _ in range(rounds):
+            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
+            part = torch.round(residual / step) * step
+            parts.append(part)
+            residual = residual - part
+        return torch.cat([*parts, residual])
+    def affine(tensor):
+        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
+    scale = channels if channels == 384 else 1
+    return {"gamma": affine(module.weight * scale**0.5), "beta": affine(module.bias),
+            "crow": split(torch.full((128,), 1 / channels)),
+            "epsilon": torch.stack((torch.full((128,), params["eps"] * scale), torch.ones(128)))}
