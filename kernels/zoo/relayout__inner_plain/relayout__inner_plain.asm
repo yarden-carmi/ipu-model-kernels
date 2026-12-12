@@ -1,22 +1,67 @@
-{% set chunks = (in0_d3 + 127) // 128 %}
-{% macro row(ds, extra='') %}
-    MULT.VE LR0 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; {{extra}} ;;
+{# A singleton feature row needs only one load per input chunk. #}
+{% if in0_d1 == 1 %}
+{% macro single_chunk(n, label) %}
+    SET LR3 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR6 {{cr.in0}} ;;
+    DEC LR3 1 {% if n > 2 %}; INC LR14 {{n - 2}}{% endif %} ;;
+{{label}}:
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR0 {{cr.one}}.L ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.one}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR3 1 ; INC LR2 1 {% if n > 1 %}; BLT.S LR3 LR14 {{label}}{% endif %} ;;
+    INC LR6 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-    SET LR4 CR0 ; DEC LR2 1 ;;
-{% if chunks == 1 %}
-linear:
-    {{ row(cr.out_tail, 'INC LR4 1 ; BLT.S LR4 ' ~ cr.linear_bound ~ ' linear') }}
-{% else %}
-plane:
-    SET LR5 CR0 ;;
-column:
-{% if chunks > 1 %}
-    SET LR6 CR0 ;;
-chunk:
-    {{ row(cr.full_ds, 'INC LR6 1 ; BLT.S LR6 ' ~ cr.chunk_count ~ ' chunk') }}
-{% endif %}
-    {{ row(cr.out_tail, 'INC LR5 1 ; BLT.S LR5 ' ~ cr.width ~ ' column') }}
-    INC LR4 1 ; BLT.S LR4 {{cr.plane_total}} plane ;;
-{% endif %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
+    SET LR11 CR0 ; DEC LR2 1 ;;
+single_outer:
+    {% if in0_d2 // 128 %}
+    SET LR12 CR0 ;;
+single_full:
+    {{single_chunk(128, 'single_lane')}}
+    INC LR12 1 ; BLT.S LR12 {{cr.chunks_last}} single_full ;;
+    {% endif %}
+    {% if in0_d2 % 128 %}
+    {{single_chunk(in0_d2 % 128, 'single_tail')}}
+    {% endif %}
+    INC LR11 1 ; BLT.S LR11 {{cr.outer_last}} single_outer ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.one}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
     HALT ;;
+{% else %}
+{# Transpose the lane axis: one input scalar from each feature row per output lane. #}
+{% macro group(n, label, ds) %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR13 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+    {% if n > 1 %}INC LR13 {{n - 1}} ;;{% endif %}
+    DEC LR4 1 ;;
+{{label}}:
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; ADD LR1 LR1 {{cr.input_pitch}} ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR13 {{label}} ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endmacro %}
+{% macro chunk(n, label) %}
+    SET LR3 CR0 ; SET LR9 CR0 ; SET LR14 CR0 ;;
+    {% if n > 1 %}INC LR14 {{n - 1}} ;;{% endif %}
+{{label}}_lane:
+    SET LR1 LR6 ;;
+    {% if in0_d1 // 128 %}
+    SET LR10 CR0 ;;
+{{label}}_group:
+    {{group(128, label ~ '_full', cr.full_ds)}}
+    INC LR10 1 ; BLT.S LR10 {{cr.group_last}} {{label}}_group ;;
+    {% endif %}
+    {% if in0_d1 % 128 %}
+    {{group(in0_d1 % 128, label ~ '_tail', cr.tail_ds)}}
+    {% endif %}
+    INC LR3 1 ; INC LR9 1 ; BLT.S LR9 LR14 {{label}}_lane ;;
+    INC LR6 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
+    DEC LR2 1 ; SET LR11 CR0 ;;
+outer:
+    SET LR6 LR8 ;;
+    {% if in0_d2 // 128 %}
+    SET LR12 CR0 ;;
+full_chunk:
+    {{chunk(128, 'full')}}
+    INC LR12 1 ; BLT.S LR12 {{cr.chunks_last}} full_chunk ;;
+    {% endif %}
+    {% if in0_d2 % 128 %}
+    {{chunk(in0_d2 % 128, 'tail')}}
+    {% endif %}
+    ADD LR8 LR8 {{cr.plane_pitch}} ; INC LR11 1 ; BLT.S LR11 {{cr.outer_last}} outer ;;
+    HALT ;;
+{% endif %}
