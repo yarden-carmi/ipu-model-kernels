@@ -3,56 +3,70 @@ op = "bmm"
 formats = ["e2"]
 
 [params]
-b = {type="int", min=1, max=65535, default=6}
-k = {type="int", min=1, max=65535, default=257}
-m = {type="int", min=1, max=65535, default=257}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=6}
-in0_d2 = {type="int", min=1, max=65535, default=257}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=257}
-in1_d2 = {type="int", min=1, max=8388480, default=384}
-in1_d3 = {type="int", min=1, max=65535, default=64}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=257}
-out0_d3 = {type="int", min=1, max=65535, default=64}
+s0_b = {type="int", min=1, max=65535, default=12}
+s0_k = {type="int", min=32, max=64, multiple_of=32, default=64}
+s0_m = {type="int", min=1, max=1, default=1}
+s0_n = {type="int", min=1, max=2048, default=512}
+s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
+s1_const = {type="int", min=1, max=1, default=1}
+s1_inner = {type="int", min=0, default=0}
+s1_numel = {type="int", min=1, default=6144}
+s1_op = {type="str", choices=["mul"], default="mul"}
+s2_n = {type="int", min=1, max=2048, default=512}
+s2_rows = {type="int", min=1, default=12}
+in0_d0 = {type="int", min=1, max=1, default=1}
+in0_d1 = {type="int", min=1, max=1, default=1}
+in0_d2 = {type="int", min=1, default=2304}
+in1_d0 = {type="int", min=1, max=1, default=1}
+in1_d1 = {type="int", min=1, default=12}
+in1_d2 = {type="int", min=1, max=2048, default=512}
+in1_d3 = {type="int", min=32, max=64, multiple_of=32, default=64}
+out0_d0 = {type="int", min=1, max=1, default=1}
+out0_d1 = {type="int", min=1, default=12}
+out0_d2 = {type="int", min=1, max=1, default=1}
+out0_d3 = {type="int", min=1, max=2048, default=512}
+
+[derived]
+chunks = "ceil(s0_n/128)"
+widths = "ds(128) + 65536*ds((s0_n-1)%128+1)"
+scratch_fmt = "qf(1,2,8) + 65536*qf(0,2,8)"
+tile_info = "chunks + 65536*ds(1)"
+# (185/128)*2^-3, i.e. log2(e) times the attention scale to 0.19%.
+gain = "constant(57,124,1,0)"
+rhs_head = "s0_k*chunks"
+floor_fix = "constant(0,2,1,0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
-range = [0, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
+range = [-1, 1]
+[inputs.lut_exp2]
+shape = [5,128]
+[inputs.lut_reciprocal]
+shape = [5,128]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-
-[derived]
-query_step = "ceil(in0_d2/128)"
-tiles = "ceil(n/128)"
-widths = "ds(min(k,128))+65536*ds((n-1)%128+1)"
-rhs_step = "ceil(in1_d2/128)+1-ceil(in1_d2/128)%2"
-tile_end = "min(n,128)"
-steps = "(min(n,128)-2)%65536+65536*ceil(in0_d2/128)"
-tile_step = "128"
-full = "128"
-head_rows = "(ceil(in1_d2/128)+1-ceil(in1_d2/128)%2)*in1_d3"
+[scratch.work]
+shape = ["chunks+1",128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-widths = "CR8"
-b = "CR10"
-k = "CR11"
-m = "CR12"
-steps = "CR9"
-tile_step = "CR14"
-full = "CR15"
-n = "CR13"
+qf_in1 = "LR1"
+qf_out0 = "CR6"
+widths = "CR7"
+scratch_fmt = "CR8"
+floor_fix = "CR9"
+gain = "CR10"
+work = "CR11"
+lut_exp2 = "CR12"
+lut_reciprocal = "CR13"
+tile_info = "CR14"
+rhs_head = "CR15"
+s0_b = "LR8"
 
 [cases.default]
