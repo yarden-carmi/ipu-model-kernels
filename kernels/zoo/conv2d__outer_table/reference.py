@@ -240,6 +240,19 @@ def fold(module, **params):
     samples = 8 if cin == groups == cout and params['in0_d3'] > 7 else 16
     controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
     if cin == groups == cout:
+        # Use the medium format's three mantissa bits for each residual digit.
+        residual = original.copy()
+        medium = []
+        for _ in range(2):
+            exp = np.frexp(np.abs(residual))[1] - 1
+            peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
+            step = np.exp2(np.maximum(exp - 3, peak - 17).astype(float))
+            digit = np.rint(residual / step) * step
+            peak = np.frexp(np.max(np.abs(digit), axis=-1, keepdims=True))[1] - 1
+            substep = np.exp2(peak.astype(float) - 17)
+            digit = np.rint(digit / substep) * substep
+            medium.append(digit)
+            residual -= digit
         # Each wide-format digit is exactly representable with one mantissa
         # bit. Subtract that digit, rather than a finer grid the codec rounds.
         residual = original.copy()
@@ -256,5 +269,6 @@ def fold(module, **params):
             digit = np.rint(digit / substep) * substep
             wide.append(digit)
             residual -= digit
-        values = np.concatenate((values, np.stack(wide, axis=2).reshape(-1, 128)))
+        values = np.concatenate((values, np.stack(medium, axis=2).reshape(-1, 128),
+                                 np.stack(wide, axis=2).reshape(-1, 128)))
     return {'weights': np.concatenate((controls, values))}
