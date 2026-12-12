@@ -1,7 +1,7 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set chunks = (cin + 127) // 128 %}
-{% set depthwise = cin == cout == groups %}
+{% set depthwise = false %}
 {% set planar = not depthwise %}
 {% set packed = false %}
 {% set paired = packed and h*w % 128 == 64 and cin % 2 == 0 %}

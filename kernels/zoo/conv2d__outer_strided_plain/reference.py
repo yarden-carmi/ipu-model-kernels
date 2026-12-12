@@ -80,7 +80,7 @@ def fold(module, **params):
 
     co, ci, kh, kw = weight.shape
     depthwise = cin == cout == groups
-    if groups != 1 and not depthwise:
+    if groups != 1:
         expanded = weight.new_zeros((co, cin, kh, kw))
         outputs = co // groups
         for group in range(groups):

@@ -88,7 +88,7 @@ default = 16
 
 [derived]
 ob = "ceil(cout / 128)"
-dense = "min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
+dense = "1"
 tap = "2 + 2 * (cin - 1) * dense"
 channels = "halves(cin, tap)"
 limits = "halves(stride * out0_d3, stride * out0_d2)"
