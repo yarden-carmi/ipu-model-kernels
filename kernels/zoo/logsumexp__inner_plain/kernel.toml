@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_lse_guarded_new27"
+op = "axis1_column_lse"
 formats = ["e1"]
 
 [params.columns]
@@ -9,6 +9,7 @@ default = 513
 [params.reduction]
 type = "int"
 min = 1
+max = 65536
 default = 513
 [params.in0_d0]
 type = "int"
@@ -25,29 +26,28 @@ default = 1
 [params.out0_d1]
 type = "int"
 default = 513
+
 [derived]
-step = "ceil(in0_d2 / 128)"
-full_tiles = "columns // 128"
-batch_rows = "in0_d1 * step"
-out_rows = "out0_d0 * ceil(out0_d1 / 128)"
-ds_pair = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+stride = "ceil(in0_d2 / 128)"
+batchstep = "stride * in0_d1"
+full_tiles = "(columns - 1) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-neg_log2e = "constant(156, 127, 1, 1)"
-neg12 = "constant(160, 130, 1, 1)"
-neg18 = "constant(136, 131, 1, 1)"
-coef_a = "constant(5, 123, 1, 1)"
-coef_b = "constant(34, 122, 1, 1)"
-half = "constant(0, 126, 1, 1)"
+lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
+log2e = "constant(57, 127, 1, 0)"
+six = "constant(32, 129, 1, 1)"
+w0 = "constant(24, 122, 1, 0)"
+w1 = "constant(121, 121, 1, 0)"
+w2 = "constant(82, 121, 1, 0)"
+w3 = "constant(54, 121, 1, 0)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "step", 128]
-range = [-2, 2]
+shape = ["in0_d0", "in0_d1", "stride", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["reduction + 6", 128]
+shape = ["reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
@@ -56,18 +56,18 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 work = "CR6"
 lut_exp2 = "CR7"
-ds_pair = "CR8"
-work_qf = "CR9"
-neg_log2e = "CR10"
-neg12 = "CR11"
-neg18 = "CR12"
-coef_a = "CR13"
-coef_b = "CR14"
-half = "CR15"
-step = "LR10"
-batch_rows = "LR11"
-out_rows = "LR12"
-reduction = "LR13"
-full_tiles = "LR14"
+work_qf = "CR8"
+lanes = "CR9"
+log2e = "CR10"
+six = "CR11"
+w0 = "CR12"
+w1 = "CR13"
+w2 = "CR14"
+w3 = "CR15"
+stride = "LR10"
+reduction = "LR11"
+full_tiles = "LR12"
+batchstep = "LR13"
+in0_d0 = "LR14"
 
 [cases.default]
