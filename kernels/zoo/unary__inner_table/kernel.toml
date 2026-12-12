@@ -5,7 +5,7 @@ formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
 choices = ["log", "exp", "sqrt"]
-default = "sqrt"
+default = "log"
 
 [params.operand]
 type = "str"
@@ -27,16 +27,10 @@ default = 1
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 
 [params.in0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 1
-
-[params.out0_d1]
 type = "int"
 min = 1
 max = 65536
@@ -67,7 +61,7 @@ range = [0, 0]
 
 
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
+shape = ["ceil(out0_d0 / 128)", 128]
 
 [inputs.log_floor]
 shape = [1, 128]
