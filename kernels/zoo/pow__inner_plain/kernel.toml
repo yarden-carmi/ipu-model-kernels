@@ -12,21 +12,25 @@ default = 512
 type = "int"
 min = 1
 max = 65536
+multiple_of = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 1048576
+multiple_of = 1
 default = 512
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65536
+multiple_of = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 1048576
+multiple_of = 1
 default = 512
 
 [derived]
