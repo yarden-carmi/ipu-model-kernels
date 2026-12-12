@@ -144,9 +144,8 @@ chunk_{{label}}_{{digit}}:
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR9 CR0 ; DEC LR3 1 ;;
 {% for i in range(5) %}
-    LD.LUT {{i}} {{cr.lut}} LR9 {% if not loop.first %}; INC LR9 1{% endif %} ;;
+    LD.LUT {{i}} {{cr.lut}} LR9 {% if not loop.first %}; INC LR9 1{% endif %}{% if loop.last %} ; SET LR10 CR0{% endif %} ;;
 {% endfor %}
-    SET LR10 CR0 ;;
 {% if reuse_pixel and k > 2 %}
     SET LR14 CR0 ;; INC LR14 {{k-2}} ;;
 {% endif %}
