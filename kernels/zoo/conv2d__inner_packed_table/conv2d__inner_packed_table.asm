@@ -1,7 +1,7 @@
 {% set pitch = (in0_d3 + 127) // 128 %}
 {% set ow = out0_d3 %}
 {% set paired_wide = 64 < ow <= 128 %}
-{% set ip = [1, 128 // in0_d3] | max %}
+{% set ip = 1 if in0_d3 == 64 else [1, 128 // in0_d3] | max %}
 {% set pack = [2, [1, 128 // ow] | max] | min %}
 {% set packed_dw = ip > 1 and cin == groups == cout %}
 {% set dense_pair = not packed_dw and in0_d3 in [16, 32] and ow == in0_d3 and kh == 3 and kw == 3 and stride == 1 and padding == 1 and in0_d2 % ip == 0 %}
@@ -11,9 +11,10 @@
 {% set bias_digits = 9 if packed_dw else 3 %}
 {% set correct_curve = packed_dw and stride == 2 and not hs_dw %}
 {% set fast = stride == 2 and ow == 64 and cin == groups == cout and 127 <= in0_d3 <= 130 and kw <= 3 and padding <= 1 and out0_d2 % 2 == 0 %}
+{% set paired_tile = fast and kh == 3 and kw == 3 and in0_d3 == 130 - 2 * padding and in0_d2 == 2 * out0_d2 + 1 - padding %}
 {% set vector = ip == 1 and stride == 1 and ow <= 128 and ow % 64 == 0 and kw - padding <= 4 %}
 {# Full-width and even-column depthwise rows use eight LUT samples. #}
-{% set sweep_samples = 8 if fast or (vector and cin == groups == cout and ow == 128) else 32 %}
+{% set sweep_samples = 4 if paired_tile else 8 if fast or (vector and cin == groups == cout and ow == 128) else 32 %}
 {% set wide = stride == 2 and 64 < ow <= 128 and pitch == 2 and kw <= 4 and kw - padding <= 4 %}
 {% set direct_pack = wide and ow < 128 and ow % 16 == 0 %}
 {# Short horizontal dots use two coefficient rows on the wide stride-two
@@ -22,9 +23,8 @@
 {% set short_vector = vector and ow == 128 and cin == groups == cout %}
 {% set direct = short_vector and pitch <= 2 and padding <= 1 and kw <= 3 %}
 {% set stream = direct and pitch == 1 and padding == 1 and kh == 3 and kw == 3 %}
-{% set padded_stream = direct and pitch == 2 and padding == 0 and kh == 3 and kw == 3 and out0_d2 + 2 == in0_d2 %}
 {% set vd = 2 if short_vector else 3 %}
-{% set tap_rows = ip * ow * tap_digits if horizontal_dot else (9 if hs_dw else 3) if ip > 1 else 3 * kw if fast else vd * kw * pack if vector else 16 * digits %}
+{% set tap_rows = ip * ow * tap_digits if horizontal_dot else (9 if hs_dw else 3) if ip > 1 else 2 * kw if fast else vd * kw * pack if vector else 16 * digits %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.full_ds ~ '.L' %}
 {% macro load_chunk(tag, delta, slot) %}
@@ -66,11 +66,11 @@ zero_{{tag}}:
     {% if padding %}DEC LR12 1 ; SET LR15 CR1 ;;{% endif %}
     LD.MULT R0 LR13 {{cr.weights}} ;;
     {% for x in range(kw) %}
-    {% for d in range(3) %}
-    {% set more = x + 1 < kw or d + 1 < 3 %}
+    {% for d in range(2) %}
+    {% set more = x + 1 < kw or d + 1 < 2 %}
     MULT.RC.VV LR12 R0 0 {{'LR15' if x < padding else 'LR0'}} {{ds}} {{q}} ; ACC.ADD
       {% if more %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
-      {% if d == 2 and more %} ; INC LR12 1{% endif %} ;;
+      {% if d == 1 and more %} ; INC LR12 1{% endif %} ;;
     {% endfor %}
     {% endfor %}
     {% elif ip > 1 %}
@@ -241,22 +241,6 @@ stream_top_{{tag}}:
     INC LR13 {{tap_rows}} ; INC LR10 1 ; LD.MULT R0 LR13 {{cr.weights}} ; B stream_middle_{{tag}} ;;
 stream_end_{{tag}}:
     INC LR8 1 ; INC LR5 1 ;;
-    {% elif padded_stream %}
-    LD.MULT.CYCLIC LR10 {{cr.in0}} LR7 ;;
-    {% for y in range(3) %}
-    INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR11 ; SET LR12 LR7 ;;
-    {% for x in range(3) %}
-    {% for d in range(2) %}
-    {% set boundary = x == 2 and d == 1 %}
-    MULT.RC.VV LR12 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-      {% if x and d == 0 %}; INC LR12 1{% endif %}
-      {% if not boundary %}; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %}
-      {% if boundary and y < 2 %}; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR7{% endif %}
-      {% if boundary and y == 2 %}; INC LR8 2 ; INC LR5 1{% endif %} ;;
-    {% if boundary and y < 2 %}INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;{% endif %}
-    {% endfor %}
-    {% endfor %}
-    {% endfor %}
     {% elif direct %}
     {# Unroll vertical taps and load only the chunks the shifts can reach. #}
     SET LR11 LR2 ; SET LR9 LR5 ; SET LR6 CR0 ;;
@@ -323,9 +307,33 @@ skip_{{tag}}:
 {% endmacro %}
 
 {% macro bias() %}
-    SET LR13 LR2 ; {% if stream or padded_stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    SET LR13 LR2 ; {% if stream %}SET LR10 LR8{% else %}SET LR6 CR0{% endif %} ;;
+    LD.MULT R0 LR13 {{cr.weights}} ;;
     {% for d in range(bias_digits) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream or padded_stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last or stream %} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+
+{% macro paired_stencil() %}
+    SET LR13 LR2 ; ADD LR9 LR3 LR5 ; LD.MULT R0 LR2 {{cr.weights}} ;;
+    {% if padding %}DEC LR9 1 ;;{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST ; INC LR13 1 {% if pitch == 2 %}; ADD LR9 LR9 LR5{% endif %} ; LD.MULT R0 LR13 {{cr.weights}} ;;
+    {% for y in range(5) %}
+    {% set start = -1 if y >= 2 else 0 %}
+    {% set count = 4 if y == 2 else 3 %}
+    {% if y == 0 and padding %}BEQ LR5 CR0 pair_top_skip ;;{% endif %}
+    LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; SET LR12 {{ {0:'CR0', -1:'LR8', -2:'LR6'}[start-padding] }} ;;
+    {% if pitch == 2 %}INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR14 ;;{% endif %}
+    {% for x in range(count) %}
+    MULT.RC.VV LR12 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}}{% if x != 0 %}; INC LR12 1{% else %}; INC LR9 1{% endif %} ;;
+    MULT.RC.VV LR12 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 {% if y != 4 or x != count-1 %}; LD.MULT R0 LR13 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    {% if y == 0 and padding %}
+    B pair_top_ready ;;
+pair_top_skip:
+    INC LR9 1 ; INC LR13 6 ; LD.MULT R0 LR13 {{cr.weights}} ;;
+pair_top_ready:
+    {% endif %}
     {% endfor %}
 {% endmacro %}
 
@@ -405,17 +413,10 @@ wide_last:
 {% macro activate() %}
     {% set ds = cr.full_ds ~ '.H' if dense_pair else cr.full_ds ~ '.L' %}
     {% set oq = cr.qf_out0 ~ '.L' %}
-    {% if short_vector %}
-    SET LR13 CR0 ; SET LR10 CR0 ;;
-    INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
-    {% else %}
     SET LR15 CR0 ; SET LR13 CR1 ; SET LR10 CR0 ;;
     INC LR15 128 ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     MULT.EE LR15 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; INC LR13 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR13 {{cr.weights}} ; ACTIVATE.QUANTIZE generic {{ds}} {{oq}} {{cr.samples}} LR10 ;;
-    {% endif %}
     {% if hs_dw or (packed_dw and stride == 2) %}
     {% set samples = 128 if horizontal_dot else 256 if hs_dw else 2048 if in0_d3 <= 32 else 256 %}
     SET LR14 CR0 ;;
@@ -503,7 +504,7 @@ pair_taps:
     {% else %}
 slot_{{tag}}:
     {{pixel_row(tag,n)}}
-    {% if ow <= 128 and not stream and not padded_stream %}INC LR5 {{stride}} ;;{% endif %}
+    {% if ow <= 128 and not stream %}INC LR5 {{stride}} ;;{% endif %}
     {% if partial %}BGE.S LR5 {{cr.limits}}.L finish_{{tag}} ;;{% endif %}
     {% if count > 1 %}
     SET LR15 CR0 ;; INC LR15 {{n * count}} ;;
@@ -533,6 +534,10 @@ stored_{{tag}}:
     DEC LR15 1 ;;
     {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
     SET LR15 CR1 ; LD.MULT R1 LR15 {{cr.weights}} ; SET LR4 CR0 ;;
+    {% if paired_tile %}
+    SET LR14 CR0 ; SET LR8 CR0 ; SET LR6 CR0 ;;
+    INC LR14 128 ; DEC LR8 1 ; DEC LR6 2 ;;
+    {% endif %}
 group:
     SET LR7 CR0 ; SET LR5 CR0 ;;
     {% if stream %}
@@ -540,13 +545,16 @@ group:
     SET LR11 CR0 ; SET LR6 CR1 ; SET LR14 CR0 ;;
     INC LR12 127 ; INC LR7 128 ; INC LR11 129 ;;
     DEC LR8 1 ; DEC LR14 1 ;;
-    {% elif padded_stream %}
-    SET LR8 LR3 ; SET LR11 CR0 ;;
-    INC LR7 128 ; INC LR11 255 ;;
-    INC LR11 1 ;;
     {% endif %}
 row:
-    {% if fast %}
+    {% if paired_tile %}
+    {{paired_stencil()}}
+    {{activate()}}
+    ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.samples}} LR10 ;;
+    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; SET LR12 CR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on off LR12 ; INC LR1 1 ; INC LR5 4 ; SET LR11 LR2 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.qf_out0}}.L ; ACC.STRIDE 64 on_inv off LR12 ; INC LR12 2 ; INC LR11 33 ; ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
+    {% elif fast %}
      SET LR7 CR0 ;; INC LR7 {{sweep_samples - 1}} ;;
 spatial_row:
     {{packed('spatial',ow,1,ds)}}
@@ -596,7 +604,7 @@ chunk:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
     {% endif %}
-    {% if stream or padded_stream %}INC LR2 {{3 + kh * tap_rows}} ;;
+    {% if stream %}INC LR2 {{3 + kh * tap_rows}} ;;
     BGE.S LR2 {{cr.weight_end}} done ;;
     {% else %}SET LR2 LR11 ; BGE.S LR11 {{cr.weight_end}} done ;;{% endif %}
     {# The output channel counter is separate from the bias/clamp index. #}
