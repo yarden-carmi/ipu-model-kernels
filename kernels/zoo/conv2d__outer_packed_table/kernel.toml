@@ -1,0 +1,62 @@
+[kernel]
+op = "conv2d_table"
+formats = ["e1", "e2", "e3"]
+[params]
+act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="hardswish"}
+bias = {type="bool", default=true}
+cin = {type="int", min=1, max=640, default=120}
+cout = {type="int", min=1, max=640, default=120}
+groups = {type="int", min=1, max=640, default=120}
+h = {type="int", min=1, max=4096, default=14}
+w = {type="int", min=1, max=4096, default=14}
+kh = {type="int", min=1, max=5, default=5}
+kw = {type="int", min=1, max=5, default=5}
+padding = {type="int", min=0, max=2, default=2}
+stride = {type="int", min=1, max=2, default=1}
+in0_d0 = {type="int", choices=[1], default=1}
+in0_d1 = {type="int", min=1, max=640, default=120}
+in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
+out0_d0 = {type="int", choices=[1], default=1}
+out0_d1 = {type="int", min=1, max=640, default=120}
+out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
+[derived]
+dense = "min(1, cin - groups + cout - groups)"
+ip = "1 + max(dense, 1 - min(1, cin % 16)) * max(0, 128 // cin - 1) + (1 - dense) * (1 - min(1, cin % 128))"
+ix = "ceil(in0_d3 / ip)"
+ic = "ceil(cin * ip / 128)"
+oc = "ceil(cout / 128)"
+digits = "3 + 3 * (stride - 1) * (1 - dense)"
+tap_rows = "digits * (1 + dense * (cin - 1))"
+weight_rows = "2 + oc * (digits + kh * kw * tap_rows) + dense"
+full_ds = "halves(ds(128), ds((cout - 1) % 128 + 1))"
+input_dims = "halves(in0_d3, in0_d2)"
+limits = "halves(out0_d3 * stride - padding, out0_d2 * stride - padding)"
+block_bounds = "halves(oc, oc - 1)"
+input_channels = "cin"
+[inputs.in0]
+shape = ["in0_d0", "in0_d2", "ix", "ic", 128]
+range = [-2, 2]
+[inputs.weights]
+shape = ["weight_rows", 128]
+range = [-1, 1]
+[inputs.lut]
+shape = [5, 128]
+range = [0, 0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d2", "out0_d3", "oc", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+weights = "CR4"
+lut = "CR5"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+full_ds = "CR9"
+input_dims = "CR10"
+limits = "CR11"
+tap_rows = "CR12"
+block_bounds = "CR13"
+input_channels = "CR14"
+[cases.default]
