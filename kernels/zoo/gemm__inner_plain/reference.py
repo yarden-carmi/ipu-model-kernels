@@ -49,30 +49,27 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1829, 384])}
+    r0 = aten.reshape.default(_v(op0, [1, 2, 2, 128, 64], [65536, 64, 0, 512, 1], 384), [1, 4, 128, 64])
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 512]), "out1": _out(op1, [1, 4, 128, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = module.weight.shape
-    m = params['s0_m']
-    pad = torch.nn.functional.pad
-
-    def pack(x):
-        pairs = pad(x.reshape(n, m), (0, 0, 0, n % 2)).reshape(-1, 2 * m)
-        return pad(pairs, (0, (-2 * m) % 128)).reshape(-1, 128)
-
-    bias = module.bias if params['s0_bias'] else module.weight.new_zeros(n)
-    return {
-        'weight': pad(module.weight, (0, (-k) % 128)).reshape(-1, 128),
-        'bias': pack(bias[:, None].expand(-1, m)),
-        'addend': pack(module.op2_const0.reshape(m, n).T),
-    }
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).double()
+    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
+    weight = weight.reshape(-1, 128, k).permute(0, 2, 1)
+    rows = torch.cat((bias.reshape(-1, 1, 128), weight), dim=1)
+    digits = []
+    for _ in range(3):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        digit = (rows / grid).round() * grid
+        digits.append(digit)
+        rows = rows - digit
+    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
