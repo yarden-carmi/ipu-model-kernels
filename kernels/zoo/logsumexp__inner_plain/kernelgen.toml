@@ -1,4 +1,4 @@
-chain = ["axis1_guarded_lse_dec"]
+chain = ["axis1_guarded_tile26_primitive"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
