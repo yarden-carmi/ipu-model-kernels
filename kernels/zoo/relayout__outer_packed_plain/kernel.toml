@@ -40,21 +40,21 @@ default = 192
 
 [derived]
 full_ds = "halves(ds(128), ds(1))"
-tail_ds = "ds((in0_d2 - 1) % 128 + 1)"
-group_rows = "ceil(2 * in0_d1 / 128)"
-batch_rows = "ceil(in0_d2 / 2) * ceil(2 * in0_d1 / 128)"
-odd_row = "in0_d1 // 128"
-odd_lane = "in0_d1 % 128"
-row_bound = "in0_d1 - 1"
-batch_bound = "in0_d0 - 1"
-chunk_bound = "in0_d2 // 128 - 1"
-chunk_stride = "64 * ceil(2 * in0_d1 / 128)"
+tail_ds = "halves(ds((16 * in0_d2 - 1) % 128 + 1), ds(((in0_d1 % 16) * in0_d2 - 1) % 128 + 1))"
+channel_stride = "ceil(in0_d1 / 64) * ceil(64 * in0_d0 / 128)"
+packed_rows = "ceil(64 * in0_d0 / 128)"
+lane_step = "in0_d0 % 128"
+last_lane = "127"
+sixtyfour = "64"
+channel_bound = "in0_d2 - 1"
+groups = "halves(max(0, in0_d1 // 16 - 1), ds(0))"
+batches = "in0_d0"
 
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d2 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
+shape = ["in0_d2", "ceil(in0_d1 / 64)", "ceil(64 * in0_d0 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -63,13 +63,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full_ds = "CR6"
 tail_ds = "CR7"
-group_rows = "CR8"
-batch_rows = "CR9"
-odd_row = "CR10"
-odd_lane = "CR11"
-row_bound = "CR12"
-batch_bound = "CR13"
-chunk_bound = "CR14"
-chunk_stride = "CR15"
+channel_stride = "CR8"
+packed_rows = "CR9"
+lane_step = "CR10"
+last_lane = "CR11"
+sixtyfour = "CR12"
+channel_bound = "CR13"
+groups = "CR14"
+batches = "CR15"
 
 [cases.default]
