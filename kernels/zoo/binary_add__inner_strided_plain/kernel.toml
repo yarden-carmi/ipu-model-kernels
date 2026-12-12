@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
+
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -18,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 768
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,12 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 1214
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -43,22 +44,68 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 768
+default = 32
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
 [derived]
-offset = "ceil(in0_d2 / 128)"
-penultimate = "ceil(numel / 128) - 2"
-tail = "ds((numel - 1) % 128 + 1)"
+one = "ds(1)"
+tail = "ds((out0_d0 * (out0_d1 % 256) - 1) % 128 + 1)"
+tail_end = "out0_d0 * out0_d1 // 128 - 1"
+column_rows = "ceil(out0_d1 / 256) * 2 * out0_d0"
+end = "column_rows * out0_d2"
+input_last = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
+column_last = "column_rows - 1"
+lane_max = "127"
+empty = "ds(0)"
+last_lane = "(in0_d2 - 1) % 128"
+last_slot = "(out0_d0 * (out0_d1 % 256) - 1) % 128"
+
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d2", "ceil(in1_d1 / 256)", "256 * in1_d0"]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d2", "ceil(out0_d1 / 256)", "256 * out0_d0"]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-offset = "CR6"
-penultimate = "CR7"
-tail = "CR8"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+one = "CR8"
+tail = "CR9"
+empty = "CR10"
+tail_end = "CR11"
+column_rows = "CR12"
+end = "CR13"
+input_last = "CR14"
+last_lane = "LR13"
+lane_max = "LR12"
+last_slot = "LR14"
+column_last = "LR15"
+
 [cases.default]
