@@ -1,17 +1,43 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    INC LR2 128 ; SET LR5 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    BEQ {{ cr.last_row }} CR0 final ;;
-loop:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
-{% if in0_d2 > 128 and in0_d2 % 128 != 0 %}
-    BEQ LR5 {{ cr.last_chunk }} partial ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR5 1 ; BLT.S LR1 {{ cr.penultimate_row }} loop ;;
-    B final ;;
-partial:
-    SET LR5 CR0 ;;
+{# Pack the unpacked first operand directly into the accumulator, then add
+   the already packed second operand. #}
+{% set pack = 128 // out0_d1 %}
+{% set width = (out0_d3 + pack - 1) // pack %}
+{% set tail_count = out0_d3 - (width - 1) * pack %}
+{% macro row(count, mask, label, limit) %}
+{% if count > 2 and out0_d1 <= 8 %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
+    SET LR14 LR10 ; SET LR15 LR11 ; SET LR7 CR1 ;;
+    ADDBI LRD2 {{ -(8 - out0_d1) }} ; ADDBI LRD14 {{ -(8 - out0_d1) }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 1 ;;
+{{ label }}:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; ADDBI LRD14 {{ out0_d1 }} ; INC LR7 1 ; INC LR5 1 ; BLT.S LR7 {{ limit }} {{ label }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - out0_d1 }} ; ADDBI LRD14 {{ out0_d1 }} ; INC LR5 1 ;;
+{% else %}
+{% for slot in range(count) %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR10 ; SET LR3 LR11 ;;
+    INC LR5 1 ; SET LR14 LR10 ; SET LR15 LR11 ;;
+    {% if slot %}ADDBI LRD14 {{ slot * out0_d1 }} ;;{% endif %}
+    {% for chunk in range((out0_d1 + 7) // 8) %}
+    {% if loop.last and out0_d1 % 8 %}ADDBI LRD2 {{ -(8 - out0_d1 % 8) }} ; ADDBI LRD14 {{ -(8 - out0_d1 % 8) }} ;;{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD14 {{ 8 - ([8, out0_d1 - chunk * 8] | min) }} {% if chunk > 0 %}; ADDBI LRD2 8 ; ADDBI LRD14 8{% endif %} ;;
+    {% endfor %}
+{% endfor %}
 {% endif %}
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; BLT.S LR1 {{ cr.penultimate_row }} loop ;;
-final:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    LD.MULT R0 LR6 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR6 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR9 LR12 ;;
+groups:
+{% if width > 1 %}
+    SET LR8 {{ cr.width }} ;;
+full_rows:
+    {{ row(pack, cr.full ~ '.L', 'pack_loop', cr.pack_limit) }}
+    DEC LR8 1 ;;
+    BLT.S CR0 LR8 full_rows ;;
+{% endif %}
+    {{ row(tail_count, cr.tail ~ '.L', 'tail_loop', cr.tail_limit) }}
+    DEC LR9 1 ;;
+    BLT.S CR0 LR9 groups ;;
     HALT ;;
