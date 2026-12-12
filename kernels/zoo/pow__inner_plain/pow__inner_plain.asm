@@ -1,4 +1,4 @@
- {# Walk the input layout row by row; the final chunk of each logical row uses the output tail mask.
+ {# Walk the handed lane-major layout row by row; the final chunk uses the output tail mask.
     Both multiply operands use the input format, independently of the output store format. #}
  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 {{ cr.in0_d0 }} ;;
 outer:
