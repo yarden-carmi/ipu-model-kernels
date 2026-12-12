@@ -1,114 +1,104 @@
 [kernel]
-op = "gemm_table__row_norm_layernorm"
-formats = ["e3"]
-
-[params.act_s0]
+op = "gemm_table"
+formats = ["e1", "e2"]
+[params.act_out0]
 type = "str"
-choices = ["gelu"]
-default = "gelu"
-[params.s0_bias]
+choices = ["silu", "hardswish", "hardsigmoid"]
+default = "silu"
+[params.bias]
 type = "bool"
 default = true
-[params.s0_k]
+[params.k]
 type = "int"
 min = 1
 max = 4096
-default = 768
-[params.s0_m]
+default = 32
+[params.m]
 type = "int"
 min = 1
-max = 65536
-default = 256
-[params.s0_n]
-type = "int"
-min = 1
-max = 4096
-default = 768
-[params.s1_channels]
+max = 65535
+default = 1
+[params.n]
 type = "int"
 min = 1
 max = 4096
-default = 768
-[params.s1_rows]
-type = "int"
-min = 1
-max = 65536
-default = 256
-[params.s1_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 1e-12
-[params.s1_kind]
-type = "str"
-choices = ["layernorm"]
-default = "layernorm"
+default = 120
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 256
+max = 4096
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 768
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 256
+max = 4096
+default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 768
-
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 1
 [derived]
-tiles = "ceil(s0_n / 128)"
-chunks = "ceil(s0_k / 128)"
-full = "halves(ds(128), ds(1))"
-tail = "ds((s0_n - 1) % 128 + 1)"
-work = "halves(qf(1, 2, 8), qf(1, 2, 8))"
-sample_scale = "constant(0, 124, 2, 1)"
-half = "constant(0, 126, 2, 1)"
-
+blocks = "n // 128"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+packed_lanes = "in0_d3 * (128 // in0_d3)"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+full = "ds(128)"
+one = "ds(1)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (3 * (1 + s0_k) + 1)", 128]
-[inputs.norm]
-shape = ["8 + 6 * tiles", 128]
+shape = ["3 * n * (k + 1) + 1", 128]
+range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["16 + 4 * tiles", 128]
+range = [0, 0]
+[inputs.neg]
+shape = [15, 128]
+range = [-16, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+[scratch.tmp]
+shape = [40, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
-norm = "CR4"
-lut = "CR5"
-lut_rsqrt = "CR6"
-tmp = "CR7"
-out0 = "CR8"
-qf_in0 = "CR9"
-qf_out0 = "CR10"
-full = "CR11"
+out0 = "CR4"
+lut = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+packed_lanes = "CR14"
+plane = "CR10"
+blocks = "CR11"
 tail = "CR12"
-work = "CR13"
-sample_scale = "CR14"
-half = "CR15"
-s0_m = "LR12"
-
+full = "CR13"
+one = "CR15"
+neg = "CR9"
+tmp = "CR5"
 [cases.default]
