@@ -49,27 +49,28 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1500, 512], [768000, 512, 1], 0), 0.125)
+    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1500, 512])}
+    return {"out0": _out(op1, [1, 48, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double() * 0.125
-    bias = module.bias.detach().reshape(n).double() * 0.125 if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    peak = bias.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** ((exponent * 3) // 4)
-    bias_rows = weight.new_zeros(n, 1, 128)
-    bias_rows[:, 0, 0] = bias / scale
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 4 - exp).round(), exp - 4)
-    def wrap(data):
-        return torch.cat((weight.new_full((1, 128), scale), data, weight.new_zeros(1, 128))).float()
-    return {"w": wrap(high), "wlo": wrap(rows - high)}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_running_var"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.detach().reshape(n, k)
+        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    rows = torch.nn.functional.pad(weight.double(), (0, (-k) % 128)).reshape(n, -1, 128)
+    exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+    step = torch.ldexp(torch.ones_like(exponent, dtype=rows.dtype), exponent - 4)
+    coarse = torch.round(rows / step) * step
+    planes = torch.stack((coarse, rows - coarse), dim=2).reshape(n, -1, 128)
+    planes = torch.cat((planes, bias.double().reshape(n, 1, 1).expand(n, 1, 128)), dim=1)
+    return {"w": planes.reshape(-1, 128).float()}

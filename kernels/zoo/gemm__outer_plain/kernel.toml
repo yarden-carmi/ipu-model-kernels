@@ -1,24 +1,25 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
 min = 1
-max = 16384
-default = 512
+max = 65536
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 65536
-default = 1500
+default = 257
 [params.n]
 type = "int"
 min = 1
-max = 16384
-default = 512
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,12 +29,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1500
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 512
+max = 65536
+default = 257
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -43,50 +49,54 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1500
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 512
+max = 65536
+default = 384
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [derived]
-pitch = "ceil(in0_d1 / 128)"
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-tlast = "pitch - 1"
-nm1 = "n - 1"
-d0m1 = "in0_d0 - 1"
-Cm1 = "ceil(k / 128) - 1"
-wrows = "ceil(k / 128) + 1"
-kend = "(k - 1) % 128 - 2"
-batch = "in0_d2 * pitch"
+full = "halves(ds(128), ds(min(128, out0_d2 * max(1, min(out0_d3, 128 // out0_d2)))))"
+partial = "halves(ds(max(1, out0_d2 * (out0_d3 % max(1, min(out0_d3, 128 // out0_d2))))), ds((out0_d2 - 1) % 128 + 1))"
+chunks = "ceil(in0_d1 / 128)"
+rowstep = "out0_d3 * chunks"
+batchstep = "in0_d2 * in0_d3 * chunks"
+weightstep = "2 * chunks + 1"
+groupcount = "out0_d3 // max(1, min(out0_d3, 128 // out0_d2))"
+groupstep = "max(1, min(out0_d3, 128 // out0_d2)) * chunks"
+blockstep = "128 * out0_d3 * chunks"
+blockback = "((out0_d2 - 1) // 128) * 128 * out0_d3 * chunks"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
 [inputs.w]
-shape = ["2 + n * wrows", 128]
-range = [-1, 1]
-[inputs.wlo]
-shape = ["2 + n * wrows", 128]
-range = [-1, 1]
+shape = ["n * (2 * chunks + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / max(1, min(out0_d3, 128 // out0_d2))) * ceil(out0_d2 * max(1, min(out0_d3, 128 // out0_d2)) / 128)", 128]
+
+
 [abi]
 in0 = "CR2"
 w = "CR3"
-wlo = "CR13"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
 full = "CR8"
-tail = "CR9"
-tlast = "CR10"
-nm1 = "CR11"
-Cm1 = "CR12"
-batch = "LR14"
-kend = "CR14"
-d0m1 = "CR15"
+partial = "CR7"
+n = "CR9"
+rowstep = "CR10"
+batchstep = "CR11"
+weightstep = "CR12"
+groupcount = "CR13"
+groupstep = "CR14"
+blockback = "CR15"
+
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
