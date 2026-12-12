@@ -1,5 +1,5 @@
 [kernel]
-op = "column_lse_guarded_v29"
+op = "axis1_column_lse"
 formats = ["e1"]
 
 [params.columns]
@@ -48,7 +48,8 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["reduction + 68", 128]
+# Three fixed rows and up to 17 octaves of four ramps each.
+shape = ["reduction + 71", 128]
 
 [abi]
 in0 = "CR2"

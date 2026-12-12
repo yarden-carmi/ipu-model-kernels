@@ -2,6 +2,15 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
+{# One octave for sum=1, then enough doublings for the runtime row count. #}
+{% set log = namespace(octaves=1, limit=1) %}
+{% for bit in range(16) %}
+{% if reduction > log.limit %}
+{% set log.octaves = log.octaves + 1 %}
+{% set log.limit = log.limit * 2 %}
+{% endif %}
+{% endfor %}
+{% set exp_base = 3 + 4 * log.octaves %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 
 {% macro tile(tag, ds) %}
@@ -9,7 +18,7 @@
     {# Fuse the two LSE levels: exp(LSE(block)) is the block's sum of exponentials.
        A single column-wide max stabilizes the merged sum for any block size,
        without storing or rounding intermediate block logarithms. #}
-    {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for the sum). #}
+    {# Scratch: max, ones, half, four ramps per octave, then exp rows. #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -33,7 +42,7 @@
     LD.MULT R1 LR0 {{ cr.work }} ;;
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
-    INC LR6 67 ;;
+    INC LR6 {{ exp_base }} ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
@@ -44,7 +53,7 @@
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
-    INC LR6 66 ;;
+    INC LR6 {{ exp_base - 1 }} ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
@@ -55,7 +64,7 @@
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;
-    INC LR6 67 ; INC LR4 3 ;;
+    INC LR6 {{ exp_base }} ; INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
     LD.MULT R1 LR1 {{ cr.work }} ;;
     {# Make an unsigned row of ones for the ramp thresholds. #}
@@ -64,7 +73,7 @@
     INC LR5 1 ;;
     LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     SET LR5 CR0 ;;
-    INC LR5 67 ;;
+    INC LR5 {{ exp_base }} ;;
 {{ tag }}_octave:
     LD.MULT R0 LR6 {{ cr.work }} ;;
     {{ mul('LR0',cr.six,ds,u) }} ; ACC.ADD.FIRST ;;
