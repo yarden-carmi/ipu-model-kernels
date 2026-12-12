@@ -8,20 +8,20 @@
 {% endif %}
 {% for h in range(out0_d1) %}
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    INC LR1 {{ (h * 64) // 128 }} ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    INC LR1 {{ (256 + (h // 2) * 64) // 128 }} ; SET LR10 CR0 ; SET LR11 CR0 ;;
     {% for j in range(h) %}ADD LR3 LR3 {{ cr.limit }} ;; INC LR3 1 ;;{% endfor %}
-    DEC LR3 1 ; INC LR11 {{ h }} ;;
+    DEC LR3 1 ; INC LR11 {{ h // 2 }} ;;
     {% if out0_d2 != 1 %}LD.MULT R1 LR2 {{ cr.in1 }} ;;{% endif %}
     {% if out0_d2 != 1 or h % 2 == 0 %}LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR9 ;{% endif %} SET LR4 LR12 ; SET LR5 LR13 ;;
 loop_{{h}}:
-    MULT.RC.VE LR9 {{ cr.neg }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; LD.MULT R0 LR11 {{ cr.in2 }} ; SET LR6 LR12 ; SET LR7 LR13 ; ADDBI LRD4 {{ (h * 64) % 128 + 32 }} ;;
+    MULT.RC.VE LR9 {{ cr.neg }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; LD.MULT R0 LR11 {{ cr.in2 }} ; SET LR6 LR12 ; SET LR7 LR13 ; ADDBI LRD4 {{ ((h // 2) * 64) % 128 + 32 }} ;;
     {% for i in range(3) %}{{ move(cr.neg) }}{% endfor %}
     {{ move('CR1', -56) }}
     {% for i in range(3) %}{{ move('CR1') }}{% endfor %}
     ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ; INC LR2 1 ; ADD LR1 LR1 {{ cr.step }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {% if out0_d2 != 1 %}LD.MULT R1 LR2 {{ cr.in1 }} ;{% endif %} SET LR4 LR12 ; SET LR5 LR13 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in2 }}.L ; ACC.ADD ; INC LR11 4 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in2 }}.L ; ACC.ADD ; INC LR11 2 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; {% if out0_d2 != 1 %}LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR9 ;{% endif %} INC LR10 1 ; BLT.S LR10 {{ cr.limit }} loop_{{h}} ;;
 {% endfor %}
     HALT ;;
