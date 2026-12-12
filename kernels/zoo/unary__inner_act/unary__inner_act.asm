@@ -1,8 +1,13 @@
 {% set chunks = (out0_d1 + 127) // 128 %}
-{% macro emit(ds, fetch, branch='') %}
+{% macro bound(ds) %}
+    MULT.EE LR6 {{ cr.down }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST
+{% endmacro %}
+{% macro emit(ds, fetch, branch='', seeded=false) %}
     # Clamp the scaled product before restoring its exponent. The wide scratch
     # format preserves the first bound even when the other sign is much larger.
-    MULT.EE LR6 {{ cr.down }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+{% if not seeded %}
+    {{ bound(ds) }} ;;
+{% endif %}
     MULT.RC.VE LR0 LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.tail_qf }}.H {{ cr.recip }} LR7{% if fetch %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
     LD.MULT.CYCLIC LR7 {{ cr.recip }} LR6 ;;
     MULT.EE LR6 {{ cr.cap_down }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
@@ -20,7 +25,8 @@
     MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR7 {{ cr.recip }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
     MULT.VE LR0 {{ cr.down }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0{% if out0_d0 == 1 %} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0{% else %} ; DEC LR2 1{% endif %} ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
+{% set seed = out0_d0 == 1 and chunks - 1 <= 32 %}
+    LD.MULT R0 LR0 {{ cr.recip }}{% if seed %} ; {{ bound(cr.ds_pair if chunks > 1 else cr.tail_qf) }}{% endif %} ;;
 {% if out0_d0 > 1 %}
 row:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
@@ -31,13 +37,13 @@ chunk:
     {{ emit(cr.ds_pair, true, ' ; INC LR5 1 ; BLT.S LR5 ' ~ cr.full_end ~ ' chunk') }}
 {% else %}
 {% for i in range(chunks - 1) %}
-    {{ emit(cr.ds_pair, true) }}
+    {{ emit(cr.ds_pair, true, seeded=seed and loop.first) }}
 {% endfor %}
 {% endif %}
 {% if out0_d0 > 1 %}
     {{ emit(cr.tail_qf, false, ' ; INC LR4 1 ; BLT.S LR4 ' ~ cr.outer_end ~ ' row') }}
 {% else %}
-    {{ emit(cr.tail_qf, false, ' ; HALT') }}
+    {{ emit(cr.tail_qf, false, ' ; HALT', seeded=seed and chunks == 1) }}
 {% endif %}
 {% if out0_d0 > 1 %}
     HALT ;;
