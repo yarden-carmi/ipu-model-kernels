@@ -1,26 +1,27 @@
 [kernel]
 op = "pool2d"
 formats = ["e3"]
+
 [params.channels]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 1
 [params.h]
 type = "int"
-min = 1
+min = 9
 max = 4096
 default = 224
 [params.w]
 type = "int"
-min = 1
-max = 4096
+min = 9
+max = 256
 default = 224
 [params.k]
 type = "int"
-min = 1
+min = 2
 max = 9
-default = 9
+default = 2
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -29,7 +30,7 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 4
+default = 0
 [params.stride]
 type = "int"
 min = 1
@@ -38,22 +39,27 @@ default = 1
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 65
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 224
+default = 28
+[params.in0_d3]
+type = "int"
+min = 16
+max = 256
+default = 28
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4096
+max = 128
 default = 1
 [params.out0_d1]
 type = "int"
@@ -65,36 +71,86 @@ type = "int"
 min = 1
 max = 4096
 default = 224
+[params.out0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128)", 128]
-[scratch.horizontal]
-shape = ["2 * out0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+
 [derived]
 mask = "halves(ds(128, 1, 1, 2), ds(1))"
-tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(min(128, max(1, in0_d1 - 128 - padding))))"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+segments = "ceil(in0_d1 / 128)"
+rowstep = "w * ceil(in0_d1 / 128)"
+ystep = "stride * w * ceil(in0_d1 / 128)"
+xstep = "stride * ceil(in0_d1 / 128)"
+origin = "padding * (w + 1) * ceil(in0_d1 / 128)"
+xend = "(out0_d3 - 1) * stride - padding"
+yend = "(out0_d2 - 1) * stride - padding"
 height = "h"
 width = "w"
-yend = "(out0_d1 - 1) * stride - padding"
-xend = "(out0_d2 - 1) * stride - padding"
-planes = "out0_d0 - 1"
-segments = "ceil(in0_d1 / 128)"
-plane_rows = "in0_d2 * ceil(in0_d1 / 128)"
+outheight = "out0_d2"
+outwidth = "out0_d3"
+channels_total = "out0_d0 * out0_d1"
+batchstep = "h * w * ceil(in0_d1 / 128)"
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 mask = "CR4"
 tail = "CR5"
-height = "CR6"
-width = "CR7"
-yend = "CR8"
-xend = "CR9"
-planes = "CR10"
-qf_in0 = "CR11"
-qf_out0 = "CR12"
-segments = "CR13"
-plane_rows = "CR14"
-horizontal = "CR15"
+segments = "CR6"
+rowstep = "CR7"
+ystep = "CR8"
+xstep = "CR9"
+xend = "CR10"
+height = "CR11"
+width = "CR12"
+yend = "CR13"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+outwidth = "LR13"
+channels_total = "LR14"
+batchstep = "LR15"
+
 [cases.default]
+k = 2
+padding = 0
+stride = 2
+
+[cases.generic]
+channels = 1
+h = 9
+w = 16
+k = 3
+padding = 1
+stride = 1
+in0_d0 = 1
+in0_d1 = 1
+in0_d2 = 9
+in0_d3 = 16
+out0_d0 = 1
+out0_d1 = 1
+out0_d2 = 9
+out0_d3 = 16
+
+[cases.batch]
+channels = 1
+h = 9
+w = 16
+k = 3
+padding = 1
+stride = 1
+in0_d0 = 2
+in0_d1 = 1
+in0_d2 = 9
+in0_d3 = 16
+out0_d0 = 2
+out0_d1 = 1
+out0_d2 = 9
+out0_d3 = 16
