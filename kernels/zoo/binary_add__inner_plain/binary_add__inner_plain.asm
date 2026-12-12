@@ -10,7 +10,8 @@
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR14 ; INC LR4 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR8 CR0 ;;
+    SET LR8 CR0 ;  # Batch index.
+    ;;
 batch:
     SET LR11 LR5 ; SET LR2 CR0 ; SET LR6 CR0 ;;
 row:
