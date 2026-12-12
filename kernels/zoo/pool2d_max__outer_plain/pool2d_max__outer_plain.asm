@@ -2,6 +2,56 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
+{% macro taps() %}
+    INC LR5 1 ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX.FIRST ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ; ADD LR5 LR3 {{ cr.segments }} ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    INC LR5 1 ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ;;
+{% endmacro %}
+{% if in0_d1 == 128 and k == 2 and stride == 2 and padding == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR6 {{ out0_d2 }} ; INC LR7 {{ out0_d3 - 1 }} ; SET LR15 CR0 ;;
+outer_x:
+    SET LR3 LR2 ; SET LR4 CR0 ;;
+outer_y:
+    LD.MULT R0 LR3 {{ cr.in0 }} ; SET LR5 LR3 ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX.FIRST ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ; ADD LR5 LR3 {{ cr.segments }} ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.MAX ; ADD LR3 LR3 {{ cr.segments }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ; INC LR4 1 ; ADD LR3 LR3 {{ cr.segments }} ;;
+    INC LR0 1 ; BLT.S LR4 LR6 outer_y ;;
+    INC LR1 1 ; INC LR2 2 ; BLT.S LR1 LR7 outer_x ;;
+    HALT ;;
+{% elif in0_d1 == 64 and k == 2 and stride == 2 and padding == 0 and out0_d2 % 2 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR7 CR0 ; SET LR9 CR0 ; SET LR15 CR0 ;;
+    INC LR7 {{ out0_d2 // 2 }} ; INC LR9 {{ out0_d3 - 1 }} ;;
+packed_x:
+    SET LR3 LR2 ; SET LR4 CR0 ;;
+packed_y:
+{% for i in range(2) %}
+    SET LR5 LR3 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    {{ taps() }}
+    SET LR6 CR0 ;;
+{% if i %}    INC LR6 1 ;; {% endif %}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.horizontal }} LR6 ; ADD LR3 LR3 {{ cr.segments }} ;;
+    ADD LR3 LR3 {{ cr.segments }} ;;
+{% endfor %}
+    SET LR6 CR0 ; LD.MULT R0 LR6 {{ cr.horizontal }} ;;
+    SET LR8 CR1 ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.STRIDE 64 off on LR6 ; LD.MULT R0 LR8 {{ cr.horizontal }} ;;
+    INC LR6 2 ;;
+    MULT.VE LR15 CR1 0 LR15 {{ full }} {{ q }} ; ACC.STRIDE 64 off on LR6 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR0 ; INC LR4 1 ;;
+    INC LR0 1 ; BLT.S LR4 LR7 packed_y ;;
+    INC LR1 1 ; INC LR2 2 ; BLT.S LR1 LR9 packed_x ;;
+    HALT ;;
+{% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
 plane:
     SET LR2 CR0 ;;
@@ -46,7 +96,6 @@ pixel:
 {% for tap in range(k) %}
 xclip_{{ tap }}:
     SET LR6 LR5 ; SET LR7 CR0 ;;
-segment_{{ tap }}:
 {% if (in0_d1 + 127) // 128 <= 32 %}
 {% if in0_d1 > 128 %}
     SET LR15 CR0 ;;
@@ -57,6 +106,7 @@ segment_{{ tap }}:
 {% endfor %}
 {% endif %}
 {% else %}
+segment_{{ tap }}:
     SET LR15 CR0 ;;
     INC LR15 128 ;;
     BLT.S LR6 LR15 loaded_{{ tap }} ;;
@@ -90,3 +140,4 @@ planeend:
     INC LR1 1 ; ADD LR12 LR12 {{ cr.plane_rows }} ; B plane ;;
 done:
     HALT ;;
+{% endif %}
