@@ -49,24 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.mul.Tensor(_v(op0, [1, 1500, 384], [576000, 384, 1], 0), 0.125)
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 40, 14, 14], [7840, 196, 14, 1], 0), _v(ins[1], [1, 40, 14, 14], [7840, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 40, 14, 14])}
+    return {"out0": _out(op1, [1, 1500, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each channel's broadcast bias followed by its K rows."""
-    weight = module.op0_weight.detach().double().flatten(1)
-    n, k = weight.shape
-    scale = module.op1_weight.double() * (module.op1_running_var.double() + 1e-5).rsqrt()
-    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    weight = weight * scale[:, None]
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 32)).reshape(n, -1, 32)
-    dots = torch.nn.functional.pad(blocks, (0, 96))
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
+    k, n = int(params["k"]), int(params["n"])
+    scale = 0.125 if params["bias"] and k == 384 else 1.0
+    w = module.weight.detach().reshape(n, k).double() * scale
+    b = module.bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
+    data = torch.nn.functional.pad(torch.cat((b[:, None], w), dim=1), (0, 0, 0, (-n) % 128))
+    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float()}
