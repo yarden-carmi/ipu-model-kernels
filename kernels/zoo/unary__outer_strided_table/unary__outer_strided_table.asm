@@ -26,6 +26,24 @@
     LD.MULT R1 LR0 {{ cr.correction }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR3 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {%- elif act_out0 == 'gelu' %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.correction }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR3 ;;
+    MULT.VE LR0 {{ cr.gate_scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR4 ;;
+    LD.MULT R0 LR0 {{ cr.correction }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR0 ;;
+    LD.MULT R1 LR4 {{ cr.correction }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ;;
+    LD.MULT.CYCLIC LR3 {{ cr.correction }} LR7 ;;
+    MULT.RC.VV LR7 R1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; LD.MULT R0 LR0 {{ cr.correction }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 {% if piped %}; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR1 1 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 LR10 flat{% endif %}
+{%- elif false %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.correction }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; SET LR4 CR1 ; LD.MULT R0 LR8 {{ cr.neg }} ;;
@@ -57,8 +75,10 @@
 {% elif act_out0 == 'gelu' %}
     SET LR7 CR0 ;;
     INC LR7 128 ;;
-    SET LR8 CR0 ;;
-    INC LR8 3 ;;
+    SET LR8 CR0 ; SET LR4 CR1 ; SET LR3 CR1 ;;
+    INC LR3 1 ;;
+    INC LR8 3 ; SET LR9 CR0 ;;
+    INC LR9 4 ;;
     LD.MULT R0 LR0 {{ cr.neg }} ;;
 {% endif %}
 {% if single_row %}

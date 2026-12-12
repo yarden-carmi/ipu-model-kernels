@@ -65,7 +65,7 @@ rows = "out0_d0 * out0_d1"
 all_groups_end = "out0_d0 * out0_d1 - 1"
 blocks_end = "ceil(out0_d2 / 128) - 2"
 flat_end = "out0_d0 * out0_d1 * ceil(out0_d2 / 128) - 1"
-gate_scale = "constant(0, 128, 1, 1)"
+gate_scale = "constant(0, 134, 1, 1)"
 scale_up = "constant(0, 129, 1, 1)"
 
 [inputs.in0]
@@ -89,10 +89,10 @@ shape = [1, 128]
 range = [13.8629436, 13.8629436]
 
 [scratch.correction]
-shape = [2, 128]
+shape = [3, 128]
 
 [inputs.neg]
-shape = [4, 128]
+shape = [5, 128]
 range = [-3.9375, -3.9375]
 
 [abi]

@@ -62,13 +62,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.gelu.default(_v(ins[0], [1, 196, 1280], [250880, 1, 196], 0))
+    r0 = aten.gelu.default(_v(ins[0], [1, 49, 2048], [100352, 1, 49], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 196, 1280])}
+    return {"out0": _out(op0, [1, 49, 2048])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     import math
 
-    return {"log_floor": torch.full((1, 128), 20 * math.log(2)), "neg": torch.stack((torch.full((128,), -3.96875), torch.full((128,), 0.5), torch.full((128,), 0.5), torch.full((128,), -7.875)))}
+    return {"log_floor": torch.full((1, 128), 20 * math.log(2)), "neg": torch.stack((torch.full((128,), -1.984375), torch.full((128,), 0.5), torch.full((128,), 0.5), torch.full((128,), -3.9375), torch.full((128,), 3 * 2**-129)))}

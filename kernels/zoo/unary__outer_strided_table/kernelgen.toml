@@ -15,4 +15,4 @@ rows = [0, 1]
 
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = 1
