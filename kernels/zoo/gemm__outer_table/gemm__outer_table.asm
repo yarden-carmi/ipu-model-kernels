@@ -22,13 +22,11 @@
 group_single:
     SET LR1 CR0 ; SET LR7 CR0 ;;
     LD.MULT R0 LR2 {{cr.w}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ;;
 tap_single:
     LD.MULT R0 LR1 {{cr.in0}} ;;
-    LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ADD LR1 LR1 {{cr.plane}} ; INC LR7 1 ; BLT.S LR7 LR8 tap_single ;;
-    INC LR2 1 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR2 {{cr.w}} LR0 ; INC LR2 1 ; ADD LR1 LR1 {{cr.plane}} ; INC LR7 1 ; BLT.S LR7 LR8 tap_single ;;
     LD.MULT R0 LR2 {{cr.w}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
     ACTIVATE.QUANTIZE {{fn}} {{cr.tail}}.L {{oq}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR4 1 ; INC LR2 1 ;;
