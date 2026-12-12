@@ -7,9 +7,9 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
-{% set direct_output = true %}
+{% set direct_output = false %}
 {% set aligned_output = channels % 128 == 0 and out0_d0 == 1 %}
-{% set unroll = 4 %}
+{% set unroll = 8 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -753,7 +753,7 @@
  BLT.S LR12 LR9 input_pixel ;;
  {% endif %}
  SET LR2 CR0 ;;
-  {{number('LR14',0 if aligned_output else stage)}}
+  {{number('LR14',0 if direct_output and aligned_output else stage)}}
 row_loop:
   SET LR5 CR0 ; SET LR0 CR0 ;;
   {% for i in range(k) %}ADD LR5 LR5 LR2 ;;{% endfor %}

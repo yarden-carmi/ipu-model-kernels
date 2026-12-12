@@ -73,9 +73,9 @@ shape = [7, 128]
 shape = [5, 128]
 [scratch.tmp]
 # Scalar/chunk residuals and a single gathered logical row.
-shape = ["32 + 5 * K + M", 128]
+shape = ["32 + 5 * K + 2 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * ((out0_d1 + 255) // 256) * ((256 * out0_d2 + 127) // 128)", 128]
+shape = ["out0_d2 * ((out0_d1 + 63) // 64) * ((64 * out0_d0 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -86,9 +86,9 @@ qf_out0 = "CR6"
 rows = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-view_step = "CR11"
+M = "CR11"
 epsilon = "CR12"
-view_limits = "CR13"
+outtail = "CR13"
 tail = "CR14"
 residual_formats = "CR15"
 half = "CR10"

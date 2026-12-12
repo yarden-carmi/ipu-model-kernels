@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 784, 128], [100352, 128, 1], 0), [128], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 784, 128])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
@@ -62,7 +62,7 @@ def fold(module, **params):
     order of the direct output stores. Only the last chunk is padded.
     """
     channels = params["channels"]
-    def split(values, bits=5):
+    def split(values, bits=4):
         values = values.reshape(-1, 128)
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
@@ -77,8 +77,8 @@ def fold(module, **params):
         parts = split(values)
         k = (channels + 127) // 128
         return torch.cat((parts[:k], split(parts[k:])))
-    crow = split(torch.full((128,), 1 / channels), 5)
-    middle = split(crow[1:], 5)
+    crow = split(torch.full((128,), 1 / channels))
+    middle = split(crow[1:])
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
-                                   crow[:1], middle[:1], split(middle[1:], 5)))}
+                                   crow[:1], middle[:1], split(middle[1:])))}
