@@ -12,3 +12,5 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+# The planned expression reduces to 1 throughout this kernel's wout > 128 domain.
+pack = 1

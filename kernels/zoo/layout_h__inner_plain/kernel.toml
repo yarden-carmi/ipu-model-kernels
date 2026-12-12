@@ -17,15 +17,15 @@ default = 148
 
 [params.wout]
 type = "int"
-min = 1
+min = 129
 max = 65535
-default = 2
+default = 196
 
 [params.in0_d0]
 type = "int"
 min = 1
 max = 274844352000000
-default = 296
+default = 29008
 
 [params.out0_d0]
 type = "int"
@@ -48,36 +48,45 @@ default = 148
 
 [params.out0_d3]
 type = "int"
-min = 1
+min = 129
 max = 65535
-default = 2
+default = 196
 
 [derived]
-group_rows = "ceil(out0_d3 / 128)"
-last_slots = "1"
-full_single = "halves(ds(128), ds(1))"
-tails = "halves(ds(1 + (wout - 1) % 128), ds(1 + (last_slots * wout - 1) % 128))"
-src_rows = "hout // 128"
-src_lanes = "hout % 128"
+pitch = "ceil(out0_d3 / 128)"
+ds_rows = "halves(ds(128), ds(1 + (wout - 1) % 128))"
+stride = "halves(hout // 128, hout % 128)"
+tile = "8 - 4 * min(1, hout % 8)"
+tile_info = "halves(tile, 65408 + hout % 128)"
+grid = "halves(hout // tile, pitch)"
+width_grid = "halves(wout, tile * pitch - 1)"
+consecutive = "50462976"
+spaced = "403703808"
+carry_at = "min(2147483647, consecutive + (128 - hout % 128) * 16843009)"
 
 [inputs.in0]
 shape = ["ceil(in0_d0 / 128)", 128]
 
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * group_rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * pitch", 128]
+
+[scratch.microtile]
+shape = [16, 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full_single = "CR6"
-src_rows = "CR7"
-src_lanes = "CR8"
-wout = "CR9"
-hout = "CR10"
-group_rows = "CR11"
-tails = "CR12"
-channels = "CR13"
+ds_rows = "CR6"
+stride = "CR7"
+width_grid = "CR8"
+grid = "CR9"
+microtile = "CR10"
+spaced = "CR11"
+consecutive = "CR12"
+tile_info = "CR13"
+channels = "CR14"
+carry_at = "CR15"
 
 [cases.default]
