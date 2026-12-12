@@ -1,0 +1,26 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 3.24249267578125e-05,
+  "parameters": 143142145,
+  "perplexity": 66.28245566827962,
+  "perplexity_bound": 362.03867196751236,
+  "tokens": 1016,
+  "vocab": 32768
+ },
+ "license": "mit",
+ "manifest_sha256": "aadc014f7abcec1f643ed5f7d571d735c9ff186f4df35699f889a90d8f28ae04",
+ "port_sha256": "52792c4fdcc8bbe8e5cd4495125c9bbd69bc9f1107818a502f55f22a24aaf64c",
+ "ported_at": 1797115365.2851777,
+ "repo": "BellXP/sgl-140m-aligned-flatloop",
+ "revision": "e1aaa7f9dcbdcbddacb556d0284216a09c3595f3",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_sgl.py": "8519cd07dcdcfcd7235c8ef9453ed23d65ac114d646498e3652bea550c1db32d",
+  "modeling_sgl.py": "ea18a84ba67e94598fd43ad54d7098dc717bf7473676dad068a2a3a0e66adb65"
+ },
+ "weights": {
+  "model.safetensors": "63575040a812c1e7a83652a57713dc17eba9de482764c7a24dd791bada593858"
+ }
+}
