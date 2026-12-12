@@ -40,7 +40,8 @@
     INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
-    {# With one shared column max, tile sums can be merged in ACC before ln. #}
+    {# The bundled increment advances LR6 before the load, so start at 66
+       to read the first exponential at scratch row 67. #}
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 66 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
