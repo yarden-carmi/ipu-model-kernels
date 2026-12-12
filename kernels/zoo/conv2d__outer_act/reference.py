@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -36,11 +28,6 @@ def _p(t, shape):
     for d in shape:
         n *= int(d)
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -66,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 88)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 256, 28, 28], [200704, 784, 28, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 28, 28])}
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -99,6 +88,48 @@ def fold(module, **params):
         step = torch.exp2(exp.double() - 6)
         return (values / step).round().clamp(-63, 63) * step
 
+    if groups == 1 and total_cin <= 128 and cout <= 128 and kh == kw == 3:
+        rows = weight.new_zeros((1 + cout * 9, 128))
+        rows[0, :cout] = bias
+        rows[1:, :cin] = weight.permute(0, 2, 3, 1).reshape(-1, cin)
+        high = digit(rows)
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        count = 3 + ((cout + 127) // 128) * (2 + 2 * kh * kw * max(total_cin, cout))
+        return {'weights': torch.cat((result, result.new_zeros((count - len(result), 128))))}
+
+    if total_cin == groups == cout <= 128 and kh == kw == 3:
+        rows = weight.new_zeros((10, 128))
+        rows[0, :cout] = bias
+        rows[1:, :cout] = weight[:, 0].reshape(cout, 9).T
+        high = digit(rows)
+        result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+        count = 3 + ((cout + 127) // 128) * (2 + 2 * kh * kw * max(total_cin, cout))
+        return {'weights': torch.cat((result, result.new_zeros((count - len(result), 128))))}
+
+    if (total_cin == groups == cout <= 128 and 65 <= params['in0_d2'] <= 128
+            and params['in0_d2'] % 2 == params['in0_d3'] % 2 == 0
+            and kh == kw == 3 and params['padding'] == 1 and params['stride'] == 2):
+        b = weight.new_zeros((1, 128))
+        b[0, :cout] = bias
+        high = digit(b)
+        windows = weight.new_zeros((cout, 3, 128))
+        for phase in range(3):
+            for tap in range(3):
+                start = 32 * tap + 2 + 6 * phase
+                windows[:, phase, start:start + 3] = weight[:, 0, :, tap]
+        lead = digit(windows)
+        rows = torch.stack((lead, windows - lead), dim=2).reshape(-1, 128)
+        # These constants quantize to the byte patterns consumed by LD.MASK.
+        raw = torch.zeros((8, 16), dtype=torch.int64)
+        raw[0] = 255
+        for tap in range(3):
+            raw[tap + 1, 4 * tap:4 * tap + 4] = 255
+        raw = raw.flatten()
+        masks = [torch.where(raw == 255, -fraction, 1.0)
+                 for fraction in (63 / 64, 31 / 128)]
+        return {'weights': torch.cat((high, b - high, torch.stack(masks).to(b), rows,
+                                      b.new_zeros((12 * cout + 1, 128))))}
+
     if groups != 1:
         expanded = weight.new_zeros((cout, total_cin, kh, kw))
         outputs = cout // groups
@@ -106,10 +137,20 @@ def fold(module, **params):
             expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
         weight = expanded
         cin = total_cin
-    chunks = (cin + 127) // 128
-    padded = weight.new_zeros((cout, kh, kw, chunks * 128))
-    padded[..., :cin] = weight.permute(0, 2, 3, 1)
-    rows = torch.cat((bias.reshape(cout, 1, 1).expand(-1, -1, 128),
-                      padded.reshape(cout, kh * kw * chunks, 128)), dim=1)
+    blocks = (cout + 127) // 128
+    padded = weight.new_zeros((blocks * 128, cin, kh, kw))
+    padded[:cout] = weight
+    b = weight.new_zeros(blocks * 128)
+    b[:cout] = bias
+    rows = []
+    for block in range(blocks):
+        rows.append(b[block * 128:(block + 1) * 128].reshape(1, 128))
+        # Stream [horizontal tap, input channel, vertical tap, output lane].
+        order = (3, 1, 2, 0)
+        rows.append(padded[block * 128:(block + 1) * 128].permute(*order).reshape(-1, 128))
+    rows = torch.cat(rows)
     high = digit(rows)
-    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
+    result = torch.stack((high, rows - high), dim=1).reshape(-1, 128)
+    # The pipelined load may look two rows beyond the final coefficient.
+    result = torch.cat((result, result.new_zeros((3, 128))))
+    return {'weights': result}

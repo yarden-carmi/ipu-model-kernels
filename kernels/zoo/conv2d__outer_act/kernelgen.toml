@@ -10,7 +10,5 @@ rows = [0, 2, 3]
 kind = "whole"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = 9
-pad = "(-d3 * 9) % 1024"
+lanes = 1
+rows = [0, 3, 2]
