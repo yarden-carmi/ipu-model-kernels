@@ -1,29 +1,35 @@
-    {# The neighbouring layouts require a lane transpose. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR9 CR0 ; DEC LR2 1 ;;
-plane:
-    SET LR3 LR1 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-row:
-    SET LR6 LR3 ; SUB LR7 LR0 CR1 ; SET LR8 CR0 ;;
-tile:
-    SET LR10 {{cr.tile_bound}} ; LD.MULT R0 LR6 {{cr.in0}} ;;
-    INC LR8 1 ; BNE LR8 {{cr.oc}} count_ready ;;
-    SET LR10 {{cr.last_bound}} ;;
-count_ready:
-    BEQ LR10 CR0 gathered ;;
-    DEC LR10 1 ;;
-gather:
-    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; ADD LR6 LR6 {{cr.ic}} ; LD.MULT R0 LR6 {{cr.in0}} ; INC LR7 1 ; BLT.S LR7 LR10 gather ;;
-gathered:
-    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 ;;
-    BEQ LR8 {{cr.oc}} last_tile ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; ADD LR6 LR6 {{cr.ic}} ; SUB LR7 LR0 CR1 ; B tile ;;
-last_tile:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR4 1 ; INC.MODP2 LR5 CR1 7 ;;
-    BNE LR5 CR0 same_chunk ;;
-    INC LR3 1 ;;
-same_chunk:
-    BLT.S LR4 {{cr.height}} row ;;
-    ADD LR1 LR1 {{cr.plane_rows}} ; INC LR9 1 ;;
-    BLT.S LR9 {{cr.planes}} plane ;;
+{# Transpose the fixed neighbour layouts, gathering channels for each output row.
+   Four cyclic load slots cannot retain a complete channel row for reuse by
+   the next output pixel; retaining it would require prohibited staging. #}
+{% macro group(n, ds, tag, bound) %}
+    SET LR6 LR3 ; SUB LR8 LR0 CR1 ; LD.MULT R0 LR6 {{cr.in0}} ;;
+{% if n == 2 %}
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; ADD LR6 LR6 {{cr.stride}} ; LD.MULT R0 LR6 {{cr.in0}} ;;
+{% elif n > 2 %}
+{{tag}}:
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; ADD LR6 LR6 {{cr.stride}} ; LD.MULT R0 LR6 {{cr.in0}} ; BLT.S LR8 {{bound}} {{tag}} ;;
+{% endif %}
+    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full}}.H ; INC LR8 1 ; INC LR7 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+batch:
+    SET LR5 CR0 ; SET LR11 CR0 ; SET LR4 LR12 ;;
+pixel:
+    SET LR3 LR4 ;;
+{% if in0_d2 // 128 %}
+    SET LR10 CR0 ;;
+chunk:
+    {{group(128, cr.full, 'full', cr.fullbound)}}
+    ADD LR3 LR6 {{cr.stride}} ; INC LR10 1 ; BLT.S LR10 {{cr.chunks}} chunk ;;
+{% endif %}
+{% if in0_d2 % 128 %}
+    {{group(in0_d2 % 128, cr.tail, 'tail', cr.tailbound)}}
+{% endif %}
+    INC.MODP2 LR5 CR1 7 ; INC LR11 1 ; BLT.S LR11 {{cr.width}} more ;;
+    ADD LR12 LR12 {{cr.plane}} ; INC LR13 1 ; BLT.S LR13 {{cr.batches}} batch ;;
     HALT ;;
+more:
+    BNE LR5 CR0 pixel ;;
+    INC LR4 1 ; B pixel ;;
