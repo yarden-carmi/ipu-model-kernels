@@ -4,37 +4,15 @@
 {% set u = cr.work_qf ~ '.H' %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 
-{# Transpose one output tile, retaining only that tile in scratch. #}
-{% macro transpose(tag, limit, ds) %}
-    SET LR2 LR11 ; SET LR5 CR0 ; SET LR7 CR0 ;;
-    INC LR2 67 ;;
-{{ tag }}_column:
-    SET LR4 LR8 ; SET LR6 CR0 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
-{{ tag }}_gather:
-    MULT.EE LR5 CR1 0 LR0 {{ cr.lanes }}.L {{ qi }} ; AGG.MAX.FIRST LR6 {{ cr.lanes }}.L ; ADD LR4 LR4 LR10 ;;
-    INC LR6 1 ;;
-    BEQ LR6 {{ limit }} {{ tag }}_gather_done ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_gather ;;
-{{ tag }}_gather_done:
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ qi }} {{ cr.work }} LR2 ;;
-    INC LR2 1 ; INC LR7 1 ; INC LR5 1 ;;
-    BEQ LR7 LR11 {{ tag }}_transpose_done ;;
-    BNE LR5 LR9 {{ tag }}_column ;;
-    SET LR5 CR0 ; INC LR8 1 ; BEQ CR0 CR0 {{ tag }}_column ;;
-{{ tag }}_transpose_done:
-    SUB LR8 LR4 LR10 ; SET LR2 LR11 ;;
-    INC LR8 1 ; INC LR2 67 ;;
-{% endmacro %}
-
 {% macro tile(tag, ds) %}
     {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
-    SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.work }} ; BEQ LR11 CR1 {{ tag }}_single ;;
-    INC LR4 1 ;;
-    {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
+    ADD LR4 LR4 LR10 ;;
+    {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {{ tag }}_max:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_max_store ;;
-    INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; BEQ CR0 CR0 {{ tag }}_max ;;
+    ADD LR4 LR4 LR10 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_max ;;
 {{ tag }}_single:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
 {{ tag }}_max_store:
@@ -53,8 +31,8 @@
     SET LR6 CR0 ;;
     INC LR6 67 ;;
 {{ tag }}_exp:
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
@@ -113,15 +91,13 @@
     LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
 {% endfor %}
 batch:
-    SET LR13 CR0 ; BEQ LR12 CR0 tail ;;
+    SET LR13 CR0 ; SET LR2 LR8 ; BEQ LR12 CR0 tail ;;
 full:
-{{ transpose('full_trans', 'LR9', cr.lanes ~ '.L') }}
 {{ tile('full', cr.lanes ~ '.L') }}
-    INC LR3 1 ; INC LR13 1 ;;
+    INC LR2 1 ; INC LR3 1 ; INC LR13 1 ;;
     BLT.S LR13 LR12 full ;;
 tail:
-{{ transpose('tail_trans', 'LR14', cr.lanes ~ '.H') }}
 {{ tile('tail', cr.lanes ~ '.H') }}
-    INC LR3 1 ; DEC LR15 1 ;;
+    ADD LR8 LR8 LR14 ; INC LR3 1 ; DEC LR15 1 ;;
     BGT.S LR15 CR0 batch ;;
     HALT ;;

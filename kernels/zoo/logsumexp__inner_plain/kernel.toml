@@ -1,12 +1,12 @@
 [kernel]
-op = "guarded_row_lse_v27"
+op = "column_lse_twoscan_primitive"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -29,9 +29,9 @@ default = 513
 
 [derived]
 stride = "ceil(in0_d2 / 128)"
-chunks = "width"
-full_tiles = "(rows - 1) // 128"
-tail_count = "out0_d1 - 128 * full_tiles"
+chunks = "reduction"
+full_tiles = "(columns - 1) // 128"
+batchstep = "in0_d1 * ceil(in0_d2 / 128)"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["2 * width + 67", 128]
+shape = ["2 * reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
@@ -68,7 +68,7 @@ w3 = "CR15"
 stride = "LR10"
 chunks = "LR11"
 full_tiles = "LR12"
-tail_count = "LR14"
+batchstep = "LR14"
 in0_d0 = "LR15"
 
 [cases.default]
