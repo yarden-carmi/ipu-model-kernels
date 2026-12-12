@@ -1,184 +1,127 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
+op = "gemm_binary_add"
+formats = ["e2"]
 
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.m]
+[params.s0_k]
 type = "int"
 min = 1
-max = 65536
-default = 257
-[params.k]
-type = "int"
-min = 1
-max = 16384
-default = 1536
-[params.n]
-type = "int"
-min = 1
-max = 16384
+max = 32768
 default = 384
+[params.s0_m]
+type = "int"
+min = 1
+max = 2080800
+default = 256
+[params.s0_n]
+type = "int"
+min = 1
+max = 4096
+default = 192
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 1
+max = 8522956800
+default = 49152
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 255
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 257
+max = 8160
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 1536
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65536
-default = 257
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
+max = 32768
 default = 384
-
 [params.in1_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 255
+default = 4
 [params.in1_d1]
 type = "int"
 min = 1
-max = 65536
-default = 12
+max = 8160
+default = 64
 [params.in1_d2]
 type = "int"
 min = 1
-max = 65536
-default = 511
-[params.in1_d3]
+max = 4096
+default = 192
+[params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 255
+default = 4
+[params.out0_d1]
+type = "int"
+min = 1
+max = 8160
 default = 64
-[params.in2_d0]
+[params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 1
-[params.in2_d1]
-type = "int"
-min = 1
-max = 65536
-default = 12
-[params.in2_d2]
-type = "int"
-min = 1
-max = 65536
-default = 511
-[params.in2_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.out1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 12
-[params.out1_d2]
-type = "int"
-min = 1
-max = 65536
-default = 512
-[params.out1_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
-[params.out2_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out2_d1]
-type = "int"
-min = 1
-max = 65536
-default = 12
-[params.out2_d2]
-type = "int"
-min = 1
-max = 65536
-default = 512
-[params.out2_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 4096
+default = 192
 
 [derived]
-tiles = "ceil(out0_d2 / 128)"
 chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1"
-block = "in0_d1"
-block_rows = "ceil(block / 128)"
-step_rows = "ceil(in0_d2 / 128)"
-step_lane = "0"
-full = "halves(ds(128), ds(1))"
+tiles = "ceil(s0_n / 128)"
+desc = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
+quads = "chunks // 4 - 1"
+groups = "s0_n // 128 - 1"
+last_row = "s0_m - 1"
+res_rows = "ceil(in1_d1 * in1_d2 / 128)"
+res_step = "in1_d1 // 128"
+res_lane = "in1_d1 % 128"
+single = "ds(1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * chunks", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * res_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
-[inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
+shape = ["s0_n * chunks + tiles", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
-[outputs.out1]
-shape = ["out1_d0 * out1_d1 * out1_d3 * (ceil(out1_d2 / 128) + 1)", 128]
-[outputs.out2]
-shape = ["out2_d0 * out2_d1 * ceil(out2_d2 / 2) * ceil(2 * out2_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-full = "CR8"
-in1 = "CR11"
-in2 = "CR7"
-out1 = "CR13"
-out2 = "CR9"
-qf_in1 = "CR14"
-qf_in2 = "CR10"
-qf_out1 = "CR15"
-qf_out2 = "CR12"
+in1 = "CR3"
+w = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_out0 = "CR8"
+desc = "CR9"
+quads = "CR10"
+groups = "CR11"
+last_row = "CR12"
+res_step = "CR13"
+res_lane = "CR14"
+single = "CR15"
 
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
