@@ -50,11 +50,14 @@ wide_end:
 {% elif fused and in0_d3 == 28 %}
 {# Ping-pong the upper and lower horizontal partials. Each pack's
    partial is formed once and supplies both its own output and a halo.
-   Keep both weight digits, but store each summed partial only once. #}
+   The outer taps use only their leading digit: their partials are
+   rounded to the input format before reuse. Retain both digits for
+   the middle taps, which accumulate directly into the final output. #}
 {% macro taps(ky, start, first, dest=none, preload=false, next=false) %}
     {% if not preload %}INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} {% if next %}; INC LR14 4 {% endif %} ;;{% endif %}
-    {% for t in range(6) %}
-    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% if ky == 0 %}; BEQ LR3 LR4 load_bias ; ADD LR7 LR3 CR1 ; SUB LR12 LR15 LR11 {% elif next %}; LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ; B bias_ready {% endif %}{% elif preload %}; INC LR10 7 ; LD.MULT R0 LR10 {{ cr.weights }} ; BEQ LR3 LR1 no_prev_add {% endif %} ;;
+    {% set digits = [0,1,2,3,4,5] if ky == 1 else [0,2,4] %}
+    {% for t in digits %}
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if not loop.last %}; INC LR10 {{ digits[loop.index] - t }} ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% if ky == 0 %}; BEQ LR3 LR4 load_bias ; ADD LR7 LR3 CR1 ; SUB LR12 LR15 LR11 {% elif next %}; LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ; B bias_ready {% endif %}{% elif preload %}; INC LR10 7 ; LD.MULT R0 LR10 {{ cr.weights }} ; BEQ LR3 LR1 no_prev_add {% endif %} ;;
     {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
