@@ -59,9 +59,15 @@ def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
     weight = module.weight.detach().reshape(n, k).double()
     bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    high = torch.ldexp(torch.ldexp(rows, 4 - exp).round(), exp - 4)
-    return {"w": high.float(), "wlo": (rows - high).float()}
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
+    weight = weight.reshape(-1, 128, k).permute(0, 2, 1)
+    rows = torch.cat((bias.reshape(-1, 1, 128), weight), dim=1)
+    digits = []
+    for _ in range(3):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        digit = (rows / grid).round() * grid
+        digits.append(digit)
+        rows = rows - digit
+    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
