@@ -71,8 +71,8 @@ chunks = "ceil(in0_d3 / 128)"
 rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds(min(in0_d3, 128))"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+tail = "halves(ds(min(in0_d2, 128)), ds(1))"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 plane_rows = "ceil(in0_d2 / 2) * chunks"
 plane_gap = "ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 1024) * 8 - plane_rows"
 planes = "in0_d0 * in0_d1"
@@ -85,12 +85,15 @@ channel_count = "in0_d1"
 width = "in0_d3"
 batch_count = "in0_d0"
 batch_out = "out0_d1 * out0_d3"
+height_last = "in0_d2 - 1"
+width_last = "in0_d3 - 1"
+channels_last = "in0_d1 - 1"
 
 [inputs.in0]
 shape = ["in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 / 2)", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["out_rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out_rows", 128]
@@ -105,5 +108,8 @@ qf_out0 = "CR7"
 tail = "CR10"
 last_row = "CR9"
 penultimate_row = "CR11"
+height_last = "CR12"
+width_last = "CR13"
+channels_last = "CR14"
 
 [cases.default]
