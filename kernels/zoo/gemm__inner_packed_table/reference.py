@@ -72,13 +72,12 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    taps = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), taps), dim=1)
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128),
+                      torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)), dim=1)
     digits = []
-    for _ in range(3):
+    digit_count = 2 if params['in0_d3'] > 16 else 3
+    for _ in range(digit_count):
         _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        # A six-bit digit is representable in both e1 and e2. Prevent
-        # a rounding carry from shifting the scale of the whole row.
         grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
         digit = (rows / grid).round().clamp(-63, 63) * grid
         digits.append(digit)
@@ -89,14 +88,14 @@ def fold(module, **params):
     controls = torch.tensor([
         -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
         1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
+        6, 1, 1 / 2,
     ])[:, None].expand(-1, 128)
     if params['act_out0'] == 'hardsigmoid':
         controls = controls.clone()
         controls[0] = 3
     elif params['act_out0'] == 'hardswish':
         controls = controls.clone()
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
+        controls[:9, :] = torch.tensor([-3, -3/256, 1/128, 1/4,
                                        1/32, 2**20, 43/256, 1, 1/2])[:, None]
         controls[9:11, :] = torch.tensor([3, 1/6])[:, None]
         controls[11:13, :] = torch.tensor([6, -6])[:, None]

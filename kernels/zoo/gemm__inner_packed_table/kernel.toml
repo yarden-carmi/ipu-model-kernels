@@ -66,15 +66,16 @@ default = 1
 [derived]
 pack = "min(4, max(1, 2 * (64 // in0_d3)))"
 steps = "ceil(in0_d2 / pack)"
+fullgroups = "in0_d2 // pack"
+batchstep = "k * steps"
+weights = "(3 - min(1, max(0, in0_d3 - 16))) * n * (1 + ceil(k / 128))"
+outrows = "out0_d0 * n * steps"
+lastrow = "outrows - 1"
 chunks = "k // 128"
 digitq = "halves(qf(1, 6, 8), qf(1, 1, 8))"
-inbatch = "k * steps"
-channels = "3 * n * (1 + ceil(k / 128))"
-endout = "out0_d0 * n * steps"
-lastout = "endout - 1"
-fullgroups = "in0_d2 // pack"
+channels = "weights"
 sixth = "constant(21, 124, 1, 1)"
-tail = "halves(ds(in0_d3 * pack), ds(in0_d3 * max(1, in0_d2 % pack)))"
+tail = "halves(ds(pack * in0_d3), ds(max(1, (in0_d2 % pack) * in0_d3)))"
 [inputs.in0]
 shape = ["in0_d0 * k * steps", 128]
 range = [-2, 2]
@@ -88,7 +89,7 @@ range = [0, 0]
 shape = [14, 128]
 range = [-16, 128]
 [outputs.out0]
-shape = ["endout", 128]
+shape = ["outrows", 128]
 [scratch.tmp]
 shape = [40, 128]
 [abi]
@@ -104,9 +105,9 @@ digitq = "CR11"
 tail = "CR12"
 sixth = "CR13"
 fullgroups = "CR15"
-inbatch = "LR14"
-lastout = "LR15"
-channels = "LR9"
+lastrow = "LR15"
+batchstep = "LR14"
+weights = "LR9"
 neg = "CR9"
 tmp = "CR5"
 [cases.default]
