@@ -3,29 +3,29 @@ op = "unary_neg__binary_mul_row__binary_add_none"
 formats = ["e2"]
 [params]
 s0_fn = { type = "str", choices = ["neg"], default = "neg" }
-s0_numel = { type = "int", min = 1, max = 2147483647, default = 128 }
+s0_numel = { type = "int", min = 1, max = 2147483647, default = 32768 }
 s1_broadcast = { type = "str", choices = ["row"], default = "row" }
-s1_inner = { type = "int", min = 1, max = 2147483647, default = 64 }
-s1_numel = { type = "int", min = 1, max = 2147483647, default = 256 }
+s1_inner = { type = "int", min = 1, max = 2147483647, default = 32768 }
+s1_numel = { type = "int", min = 1, max = 2147483647, default = 65536 }
 s1_op = { type = "str", choices = ["mul"], default = "mul" }
 s2_broadcast = { type = "str", choices = ["none"], default = "none" }
 s2_inner = { type = "int", min = 0, max = 2147483647, default = 0 }
-s2_numel = { type = "int", min = 1, max = 2147483647, default = 256 }
+s2_numel = { type = "int", min = 1, max = 2147483647, default = 65536 }
 s2_op = { type = "str", choices = ["add"], default = "add" }
 in0_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 65536, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 65536, default = 512 }
 in0_d2 = { type = "int", min = 128, max = 65536, multiple_of = 128, default = 512 }
 in1_d0 = { type = "int", min = 1, max = 1, default = 1 }
 in1_d1 = { type = "int", min = 1, max = 1, default = 1 }
-in1_d2 = { type = "int", min = 1, max = 65536, default = 1 }
+in1_d2 = { type = "int", min = 1, max = 65536, default = 512 }
 in1_d3 = { type = "int", min = 64, max = 64, default = 64 }
 in2_d0 = { type = "int", min = 1, max = 1, default = 1 }
-in2_d1 = { type = "int", min = 1, max = 32, default = 4 }
-in2_d2 = { type = "int", min = 1, max = 65536, default = 1 }
+in2_d1 = { type = "int", min = 1, max = 32, default = 2 }
+in2_d2 = { type = "int", min = 1, max = 65536, default = 512 }
 in2_d3 = { type = "int", min = 64, max = 64, default = 64 }
 out0_d0 = { type = "int", min = 1, max = 1, default = 1 }
 out0_d1 = { type = "int", min = 2, max = 32, multiple_of = 2, default = 4 }
-out0_d2 = { type = "int", min = 1, max = 65536, default = 1 }
+out0_d2 = { type = "int", min = 1, max = 65536, default = 512 }
 out0_d3 = { type = "int", min = 64, max = 64, default = 64 }
 [derived]
 full = "ds(128)"

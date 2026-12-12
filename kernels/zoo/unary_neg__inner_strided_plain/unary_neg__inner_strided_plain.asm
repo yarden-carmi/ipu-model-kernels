@@ -12,6 +12,8 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 {{ cr.in2 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in2 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
     ADD LR10 LR10 LR14 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
+    ADD LR10 LR10 LR14 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
     SET LR12 LR14 ; SET LR9 CR0 ; SET LR11 CR0 ;;
@@ -19,14 +21,14 @@
     DEC LR12 1 ;;
 pixel:
     SET LR10 LR8 ;;
-    {% for h in range(out0_d1) %}
+    {% for h in range(out0_d1 // 2) %}
     {% if h % 2 == 0 %}
     SET LR2 LR1 ;;
-    {% if h // 2 %}INC LR2 {{ h // 2 }} ;;{% endif %}
+    INC LR2 {{ 2 + h // 2 }} ;;
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR9 ;;
     {% endif %}
     SET LR4 {{ cr.lo }} ; SET LR5 {{ cr.hi }} ; SET LR6 {{ cr.lo }} ;;
     {{ head(h) }}
     {% endfor %}
-    ADD LR1 LR1 LR15 ; INC LR8 1 ; INC LR11 {{ out0_d1 }} ; BLT.S LR8 LR12 pixel ;;
+    ADD LR1 LR1 LR15 ; INC LR8 1 ; INC LR11 2 ; BLT.S LR8 LR12 pixel ;;
     HALT ;;

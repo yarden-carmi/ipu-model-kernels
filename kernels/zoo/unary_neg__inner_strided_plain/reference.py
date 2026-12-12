@@ -62,17 +62,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.neg.default(_v(ins[0], [1, 4, 128, 32], [65536, 64, 512, 1], 32))
+    r0 = aten.neg.default(_v(ins[0], [1, 2, 512, 32], [262144, 64, 512, 1], 288))
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(op0, [1, 4, 128, 32], [16384, 32, 128, 1], 0), _v(ins[0], [1, 4, 128, 32], [65536, 64, 512, 1], 0)], -1)
+    r0 = aten.cat.default([_v(op0, [1, 2, 512, 32], [32768, 32, 64, 1], 0), _v(ins[0], [1, 2, 512, 32], [262144, 64, 512, 1], 256)], -1)
     op1 = _pick(r0, 0)  # step 0
     op1 = r_(op1, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(op1, [1, 4, 128, 64], [32768, 8192, 64, 1], 0), _v(ins[1], [1, 1, 128, 64], [8192, 8192, 64, 1], 0))
+    r0 = aten.mul.Tensor(_v(op1, [1, 2, 512, 64], [65536, 32768, 64, 1], 0), _v(ins[1], [1, 1, 512, 64], [32768, 32768, 64, 1], 0))
     op2 = _pick(r0, 0)  # step 1
     op2 = r_(op2, "s1")  # stored
-    r0 = aten.add.Tensor(_v(ins[2], [1, 4, 128, 64], [32768, 64, 256, 1], 0), _v(op2, [1, 4, 128, 64], [32768, 8192, 64, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[2], [1, 2, 512, 64], [65536, 64, 128, 1], 0), _v(op2, [1, 2, 512, 64], [65536, 32768, 64, 1], 0))
     op3 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op3, [1, 4, 128, 64])}
+    r0 = aten.reshape.default(_v(op3, [1, 2, 2, 512, 64], [65536, 64, 0, 128, 1], 0), [1, 4, 512, 64])
+    op4 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op4, [1, 4, 512, 64])}
 # ---- end of the frozen reference ----
 
 def fold(module, **params):
