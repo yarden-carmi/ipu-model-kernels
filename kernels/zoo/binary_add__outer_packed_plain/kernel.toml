@@ -1,54 +1,96 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2", "e3"]
-[params]
-broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
-const = { type = "int", min = 1, max = 1, default = 1 }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["add"], default = "add" }
-numel = { type = "int", min = 1, max = 16777216, default = 614400 }
-in0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 16384, default = 128 }
-in0_d2 = { type = "int", min = 1, max = 16384, default = 60 }
-in0_d3 = { type = "int", min = 1, max = 16384, default = 80 }
-out0_d0 = { type = "int", min = 1, max = 1024, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 16384, default = 128 }
-out0_d2 = { type = "int", min = 1, max = 16384, default = 60 }
-out0_d3 = { type = "int", min = 1, max = 16384, default = 80 }
+formats = ["e2"]
+
+[params.broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.numel]
+type = "int"
+min = 1
+max = 16777216
+default = 16384
+[params.in0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.out0_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(4 * out0_d2 / 128)"
-row_limit = "rows - 1"
-full_mask = "ds((4 * out0_d2 - 1) % 128 + 1)"
-partial_mask = "ds(((out0_d3 % 4) * out0_d2 - 1) % 128 + 1)"
-full_whole = "4 * out0_d2 // 128"
-partial_whole = "(out0_d3 % 4) * out0_d2 // 128"
-partial_zeros = "ceil(4 * out0_d2 / 128) - ceil((out0_d3 % 4) * out0_d2 / 128)"
-zero_mask = "ds(0)"
-planes = "out0_d0 * out0_d1"
-groups = "out0_d3 // 4"
+blocks = "ceil(out0_d1 * 2 / 128)"
+rows = "out0_d0 * ceil(out0_d2 / 2) * blocks - 1"
+limit = "max(0, rows - 1)"
+tail = "ds(out0_d1 * 2 - (blocks - 1) * 128)"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 128)", 128]
+shape = ["in0_d0", "ceil(in0_d2 / 2)", "ceil(in0_d1 * 2 / 128) * 128"]
 range = [-2, 2]
-[inputs.lut_exp2]
-shape = [5, 128]
-[scratch.scalar]
-shape = [1, 128]
+[inputs.in1]
+shape = ["in1_d0", "ceil(in1_d2 / 2)", "ceil(in1_d1 * 2 / 128) * 128"]
+range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(out0_d1 * 2 / 128) * 128"]
+
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-lut_exp2 = "CR6"
-scalar = "CR7"
-row_limit = "CR8"
-full_mask = "CR9"
-partial_mask = "CR10"
-full_whole = "CR11"
-partial_whole = "CR12"
-partial_zeros = "CR13"
-zero_mask = "CR14"
-planes = "LR8"
-groups = "LR9"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+rows = "CR8"
+blocks = "CR9"
+tail = "CR10"
+limit = "CR11"
+
 [cases.default]
