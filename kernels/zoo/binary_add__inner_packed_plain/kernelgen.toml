@@ -10,9 +10,10 @@ pad = "(-d3 * 2) % 256"
 [view.in0]
 kind = "whole"
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
-pack = "128 // d1"
+lanes = 3
+rows = [0, 1, 2]
+pack = 2
+pad = "(-d3 * 2) % 256"
 [view.in1]
 kind = "whole"
 [layout.out0]
