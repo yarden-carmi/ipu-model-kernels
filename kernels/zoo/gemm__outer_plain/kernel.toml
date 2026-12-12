@@ -1,42 +1,25 @@
 [kernel]
-op = "gemm__binary_mul_none"
-formats = ["e2"]
-[params.s0_bias]
+op = "gemm"
+formats = ["e2", "e3"]
+
+[params.bias]
 type = "bool"
-default = false
-[params.s0_m]
+default = true
+[params.m]
 type = "int"
 min = 1
 max = 65536
-default = 128
-[params.s0_k]
+default = 257
+[params.k]
 type = "int"
 min = 1
 max = 16384
-default = 256
-[params.s0_n]
+default = 1536
+[params.n]
 type = "int"
 min = 1
 max = 16384
-default = 560
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 65536
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 1073741824
-default = 71680
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -46,27 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 257
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 256
-[params.in1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 128
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 560
+default = 1536
 [params.out0_d0]
 type = "int"
 min = 1
@@ -76,43 +44,58 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 560
+default = 384
+
 [derived]
-tiles = "ceil(out0_d2 / 128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+body = "ds(128)"
+chunks = "ceil(k / 128)"
+samples = "in0_d1"
+batches = "in0_d0"
+last_lane = "127"
+one = "ds(1)"
 pitch = "ceil(in0_d1 / 128)"
-batchstep = "s0_k * pitch - pitch + 1"
-full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+batchstep = "in0_d2 * pitch"
+blocks = "(k - k % 128) / 128"
+tlast = "pitch - 1"
+reverse = "(k - 1) * pitch"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * pitch", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * tiles", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (s0_k + 1)", 128]
+shape = ["n * (1 + chunks)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
-[scratch.tmp]
-shape = [2, 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-out0 = "CR5"
-tmp = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-full = "CR10"
-tail = "CR11"
-pitch = "CR12"
-batchstep = "CR13"
-tiles = "CR14"
-s0_k = "CR15"
-in0_d0 = "LR14"
-in0_d1 = "LR15"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+reverse = "CR7"
+body = "CR8"
+tail = "CR9"
+n = "CR10"
+samples = "CR11"
+batches = "CR12"
+last_lane = "CR13"
+ tlast = "CR14"
+pitch = "CR15"
+batchstep = "LR14"
+blocks = "LR15"
+
 [cases.default]
+m = 2
+k = 129
+n = 135
+in0_d1 = 2
+in0_d2 = 129
+out0_d1 = 2
+out0_d2 = 135
