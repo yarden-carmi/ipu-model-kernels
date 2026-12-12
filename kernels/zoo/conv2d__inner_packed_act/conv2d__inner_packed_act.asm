@@ -49,9 +49,10 @@ wide_end:
     HALT ;;
 {% elif fused and in0_d3 == 28 %}
 {# Ping-pong the upper and lower horizontal partials. Each pack's
-   partial is formed once and supplies both its own output and a halo. #}
+   partial is formed once and supplies both its own output and a halo.
+   Keep both weight digits, but store each summed partial only once. #}
 {% macro taps(ky, start, first, dest=none) %}
-    INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} {% if dest %}; ADD LR6 LR5 CR1 {% endif %} ;;
+    INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} ;;
     {% for t in range(6) %}
     MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% endif %} ;;
     {% endfor %}
@@ -60,18 +61,13 @@ wide_end:
     LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 {{ dest }} ;;
     LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 {{ 'LR0' if ky == 0 else 'LR8' }} ;;
     {{ taps(ky, 1 if ky == 0 else -3, true, 'LR5') }}
-    LD.MULT R0 LR5 {{ cr.last }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} LR6 ;;
 {% endmacro %}
 {% macro add_partial(n, shift, src) %}
     {# Only the current pack's upper partial needs both slots on live lanes. #}
     {% set slot = 'LR8' if n == 3 else 'LR0' %}
-    SET LR10 LR2 ; SET LR5 {{ src }} ; SET LR9 CR0 ;;
+    SET LR10 LR2 ; SET LR9 CR0 ; LD.MULT.CYCLIC {{ src }} {{ cr.last }} {{ slot }} ;;
     INC LR10 {{ 20 + n }} ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR9 {{ shift % 128 }} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
-    {% if n == 1 %}LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;{% endif %}
-    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
-    {% if n == 1 %}LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;{% endif %}
+    {% if n == 1 %}LD.MULT.CYCLIC {{ src }} {{ cr.last }} LR8 ;;{% endif %}
     MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
