@@ -35,7 +35,7 @@
 tile:
     # The appended row is always eligible and supplies a safe masked substitute.
     SET LR9 CR0 ; SET LR7 CR0 ;;
-    INC LR9 {{ (s2_reduction - 1) // 128 }} ; INC.MODP2 LR7 LR11 7 ;;
+    SET LR9 LR11 ;;
     {{ bias_load('LR9','LR7','ACC.ADD.FIRST') }}
     {{ vec('LR1',cr.coeff,'CR1','ACC.ADD',q,save('LR11')) }}
     SET LR9 CR0 ; SET LR7 CR0 ;;
@@ -75,9 +75,7 @@ no_bin:
     MULT.RC.VV LR15 R0 0 LR0 {{ d }} {{ q }} ; ACC.SUB ;;
     LD.MULT R0 LR5 {{ cr.work }} ;;
     MULT.RC.VV LR15 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR3') }} ; INC LR8 1 ; ADD LR2 LR2 LR10 ;;
-    INC LR3 1 ; INC LR4 1 ; INC.MODP2 LR7 CR1 7 ;;
-    BNZ LR7 next_row ;;
-    INC LR9 1 ;;
+    INC LR3 1 ; INC LR4 1 ; INC LR9 1 ;;
 next_row:
     BLT.S LR3 LR11 prepare ;;
 

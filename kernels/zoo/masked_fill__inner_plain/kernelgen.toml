@@ -10,8 +10,8 @@ rows = [0, 1]
 lanes = 2
 rows = [0, 1]
 [layout.in2]
-lanes = 1
-rows = [0]
+lanes = 0
+rows = [1]
 [layout.out0]
 lanes = 1
 rows = [0]
