@@ -1,93 +1,94 @@
-{# Each packed RHS row stays in the cyclic register for all its dots.
-   AGG writes one output lane per word, with the next packed load on
-   the last dot and the output store on the final dot of the tile. #}
-{# For an upper-half query, keep the query in the cyclic register instead.
-   Shift it for the lower RHS token; mask off the lower half for the upper
-   token. This avoids requantizing either input. #}
-{% macro dots(count, next_row=false, branch='', store='', odd=false) %}
-{% for slot in range(count) %}
-    {% if odd %}
-    INC LR8 1 ; MULT.RC.VV {{ 'LR3' if slot == 0 else 'LR0' }} R0 {{1 if slot == 0 else 0}} LR0 {{cr.dsout}}.L {{cr.work_qf}}.L ; AGG.SUM.FIRST LR8 {{cr.dotds ~ '.L' if slot == 0 else cr.dsout ~ '.L'}}
-    {% else %}
-    {% if slot == 0 %}SET LR10 CR0 ;{% else %}INC LR10 {{ k }} ;{% endif %}
-    INC LR8 1 ; MULT.RC.VV LR10 R0 {{1 if k == 64 else 0}} LR0 {{cr.dotds}}.L {{cr.work_qf}}.L ; AGG.SUM.FIRST LR8 {{cr.dotds}}.L
-    {% endif %}
-    {% if loop.last %}
-        {% if next_row %}; INC LR6 1 ; {% if odd %}LD.MULT R0 LR6 {{cr.in1}}{% else %}LD.MULT.CYCLIC LR6 {{cr.in1}} LR0{% endif %} {{branch}}{% endif %}
-        {% if store %}; INC LR12 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.dsout}}.{{store}} {{cr.io_qf}}.L {{cr.out0}} LR12 {% endif %}
-    {% endif %} ;;
+{% set chunks = (s2_n + 127) // 128 %}
+{% set full = cr.widths ~ '.L' %}
+{% set tail = cr.widths ~ '.H' %}
+{% set logits = cr.scratch_qf ~ '.L' %}
+{% set exps = cr.scratch_qf ~ '.H' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set stride = cr.steps ~ '.H' %}
+{% macro number(reg, n) %}
+    SET {{ reg }} CR0 ;;
+{% for i in range(30, -1, -1) if n >= 2**i %}
+{% if not loop.first %}    ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endif %}
+{% if (n // 2**i) % 2 %}    INC {{ reg }} 1 ;;{% endif %}
 {% endfor %}
 {% endmacro %}
-
-{% macro tile(count, tag, half, odd) %}
-    SET LR8 CR0 ; SET LR9 CR0 ; {% if odd %}LD.MULT R0 LR6 {{cr.in1}}{% else %}LD.MULT.CYCLIC LR6 {{cr.in1}} LR0{% endif %} ;;
-    DEC LR8 1 {% if count > 2*pack %}; INC LR9 {{(count-1)//pack*pack-2}}{% endif %} ;;
-{% if count > 2*pack %}
-packed_{{tag}}:
-    {{ dots(pack, true, '; BLT.S LR8 LR9 packed_' ~ tag, odd=odd) }}
-{% elif count > pack %}
-    {{ dots(pack, true, odd=odd) }}
-{% endif %}
-    {{ dots((count-1)%pack+1, store=half, odd=odd) }}
+{% macro tile(tag, ds, repeat) %}
+{{ tag }}:
+    SET LR6 LR13 ; SET LR7 LR13 ; SUB LR5 LR4 {{ stride }} ;;
+    INC LR7 {{ s0_k - 3 }} ; DEC LR6 1 ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0 ; ADD LR5 LR5 {{ stride }} ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0 ; ADD LR5 LR5 {{ stride }} ; INC LR6 1 ;;
+{{ tag }}_reduce:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.in1 }} LR0 ; ADD LR5 LR5 {{ stride }} ; INC LR6 1 ; BLT.S LR6 LR7 {{ tag }}_reduce ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ ds }} {{ qi }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ ds }} {{ logits }} {{ cr.rowbuf }} LR8 ; INC LR8 1 ; INC LR6 1 {% if repeat %}; INC LR4 1 ; BLT.S LR4 LR15 {{ tag }}{% endif %} ;;
 {% endmacro %}
-
-{% macro tiles(tag, odd) %}
-{% if n > 128 %}
-tiles_{{tag}}:
-    {{ tile(128, tag, 'L', odd) }}
-    INC LR6 1 ; DEC LR7 1 ; BNE LR7 CR1 tiles_{{tag}} ;;
-{% endif %}
-    {{ tile((n-1)%128+1, tag ~ '_tail', 'H', odd) }}
-{% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
-    SET LR5 CR0 ; DEC LR12 1 ;;
-{% if k == 64 %}
-    {# e2 encodes 1 as 0x00 and -31/128 as 0xff at unit scale. #}
+{% macro lut(base) %}
     SET LR8 CR0 ;;
+    DEC LR8 1 ;;
 {% for i in range(5) %}
-    {% if i %}INC LR8 1 ;{% endif %} LD.LUT {{i}} {{cr.lut_exp2}} LR8 ;;
+    LD.LUT {{ i }} {{ base }} LR8 ; INC LR8 1 ;;
 {% endfor %}
-    MULT.VE LR0 CR0 0 LR0 {{cr.dsout}}.L {{cr.work_qf}}.H ; ACC.ADD.FIRST ;
-    ACTIVATE.QUANTIZE exp2 {{cr.dsout}}.L {{cr.work_qf}}.H {{cr.mask_row}} LR0 ;;
-    LD.MULT R0 LR0 {{cr.mask_row}} ;;
-    MULT.VE LR0 {{cr.mask_byte}} 0 LR0 {{cr.dsout}}.L {{cr.work_qf}}.H ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.dsout}}.L {{cr.work_qf}}.H ; ACC.RESHAPE LRD10 LRD10 0 ;
-    ACTIVATE.QUANTIZE identity {{cr.dsout}}.L {{cr.work_qf}}.H {{cr.mask_row}} LR0 ;;
-    LD.MASK LR0 {{cr.mask_row}} ;;
-{% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR9 CR0 ; SET LR14 CR0 ;;
+    INC LR14 128 ; DEC LR9 1 ;;
+{{ number('LR12', out0_d0) }}
 batch:
-    SET LR2 LR1 ; SET LR3 CR0 ; SET LR13 {{cr.out0_d1}} ;;
+    SET LR10 {{ cr.counts }}.L ; SET LR13 CR0 ;;
 head:
-    SET LR4 LR2 ; SET LR11 LR15 ;;
+    SET LR2 LR1 ; SET LR11 {{ cr.counts }}.H ;;
 row:
-    SET LR6 LR5 ; SET LR7 CR0 ;;
-{% if n > 128 %}
-    INC LR7 {{(n-1)//128}} ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR4 LR3 ; SET LR8 CR0 ;;
+    DEC LR8 1 {% if chunks > 1 %}; ADD LR15 LR3 {{ stride }}{% endif %} ;;
+{% if chunks > 1 %}
+    DEC LR15 2 ;;
+{{ tile('full_tile', full, true) }}
 {% endif %}
-{% if k == 64 %}
-    BEQ LR3 CR0 aligned ;;
-    LD.MULT.CYCLIC LR4 {{cr.in0}} LR0 ;;
-    {{ tiles('odd', true) }}
-    B row_done ;;
-aligned:
+{{ tile('tail_tile', tail, false) }}
+
+    # Reduce the maximum over the quantized logits in this logical row.
+    SET LR8 CR0 ; LD.MULT R0 LR0 {{ cr.rowbuf }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ logits }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if not loop.last %}; LD.MULT R0 LR8 {{ cr.rowbuf }} ; INC LR8 1{% endif %} ;;
+{% endfor %}
+    INC LR8 1 ; ACTIVATE.QUANTIZE relu {{ cr.one_lane }}.L {{ logits }} {{ cr.rowbuf }} LR8 ;;
+    LD.MULT R1 LR8 {{ cr.rowbuf }} ;;
+{{ lut(cr.lut_exp2) }}
+    SET LR8 CR0 ; LD.MULT R0 LR0 {{ cr.rowbuf }} ; SET LR5 CR0 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ ds }} {{ logits }} ; ACC.ADD.FIRST {% if not loop.last %}; LD.MULT R0 LR5 {{ cr.rowbuf }} ; INC LR5 1{% endif %} ;;
+    MULT.EE LR14 {{ cr.gain }} 0 LR0 {{ ds }} {{ logits }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ exps }} {{ cr.rowbuf }} LR8 ;;
+{% if not loop.last %}    INC LR8 1 ;;{% endif %}
+{% endfor %}
+{{ lut(cr.lut_reciprocal) }}
+    SET LR8 CR0 ; LD.MULT R0 LR0 {{ cr.rowbuf }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ exps }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if not loop.last %}; LD.MULT R0 LR8 {{ cr.rowbuf }} ; INC LR8 1{% else %}; INC LR8 1 ; ACTIVATE.QUANTIZE reciprocal {{ cr.one_lane }}.L {{ exps }} {{ cr.rowbuf }} LR8{% endif %} ;;
+{% endfor %}
+    LD.MULT R1 LR8 {{ cr.rowbuf }} ;;
+    SET LR8 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.rowbuf }} LR0 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.RC.VE LR0 LR14 0 LR0 {{ ds }} {{ exps }} ; ACC.ADD.FIRST ; INC LR9 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 {% if not loop.last %}; LD.MULT.CYCLIC LR8 {{ cr.rowbuf }} LR0 ; INC LR8 1{% endif %} ;;
+{% endfor %}
+    ADD LR2 LR2 {{ cr.steps }}.L ; DEC LR11 1 ; BNE LR11 CR1 row ;;
+{{ number('LR5', s0_k * chunks) }}
+    ADD LR3 LR3 LR5 ; INC LR13 {{ s0_k }} ; DEC LR10 1 ; BEQ LR10 CR1 batch_end ;;
+    BLT.S LR13 LR14 head ;;
+    SET LR13 CR0 ; INC LR1 1 ; B head ;;
+batch_end:
+    DEC LR12 1 ; BEQ LR12 CR1 finish ;;
+{% set a_next = (in0_d1 * ((in0_d2+127)//128) if in0_d0 > 1 else 0) - (out0_d1-1)*s0_k//128 %}
+{% set b_next = ((in1_d2 if in1_d0 > 1 else 0) - out0_d1*s0_k)*chunks %}
+{% for reg, delta in [('LR1',a_next), ('LR3',b_next)] %}
+{% if delta %}
+{{ number('LR5', delta|abs) }}
+    {{ 'ADD' if delta > 0 else 'SUB' }} {{ reg }} {{ reg }} LR5 ;;
 {% endif %}
-    LD.MULT R0 LR4 {{cr.in0}} ;;
-    {{ tiles('even', false) }}
-{% if k == 64 %}
-row_done:
-{% endif %}
-    ADD LR4 LR4 {{cr.arows}} ; DEC LR11 1 ; BNE LR11 CR1 row ;;
-    ADD LR5 LR5 {{cr.bstep}} ; DEC LR14 1 ; BEQ LR14 CR1 done ;;
-    DEC LR13 1 ; BEQ LR13 CR1 next_batch ;;
-    {% if k < 128 %}
-    INC LR3 {{k}} ;;
-    BLT.S LR3 {{cr.dotds}}.H head ;;
-    SET LR3 CR0 ; INC LR2 1 ; B head ;;
-    {% else %}
-    INC LR2 1 ; B head ;;
-    {% endif %}
-next_batch:
-    ADD LR1 LR1 {{cr.agap}} ; B batch ;;
-done:
+{% endfor %}
+    B batch ;;
+finish:
     HALT ;;
