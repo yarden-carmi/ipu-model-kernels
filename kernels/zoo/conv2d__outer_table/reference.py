@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight, None, [1, 1], [1, 1], [1, 1], 256)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.silu_.default(_v(op1, [1, 256, 64, 64], [1048576, 4096, 64, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 256, 64, 64])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -369,11 +369,16 @@ def fold(module, **params):
         w = w * scale[:, None, None, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
-    # Visit one input column at a time; the height taps share its load.
-    offsets = [0, 1, 2, 3, 13][:w.shape[2]]
-    residual = np.zeros((cout, 1 + w.shape[1]*w.shape[3], 128))
-    residual[:, 0] = bias.numpy()[:, None]
-    residual[:, 1:, offsets] = w.transpose(2, 3).reshape(cout, -1, w.shape[2]).numpy()
+    cin, groups = params['cin'], params['groups']
+    _, ni, kh, kw = w.shape
+    depthwise = cin == groups == cout
+    blocks = 1 if depthwise else (cin + 127) // 128
+    residual = np.zeros((cout, 1 + kh * kw * blocks, 128))
+    residual[:, 0, 0] = bias.numpy()
+    for c in range(cout):
+        start = c % 128 if depthwise else c // (cout // groups) * ni
+        taps = residual[c, 1:].reshape(kh, kw, blocks * 128)
+        taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
     parts = []
     for _ in range(4):
         grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)
@@ -388,23 +393,4 @@ def fold(module, **params):
     rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (4, 128)),
                            np.stack(parts, axis=2).reshape(-1, 128)))
 
-    # LD.MASK reads the bytes, not the decoded constants. Encode the five
-    # height-tap masks in a fixed e2 row with scale zero.
-    masks = np.zeros((4, 128), dtype=np.uint8)
-    masks[:, 96:112] = 255
-    masks[:, -16:] = 255
-    masks[:, -1] = 0
-    ih, oh = params['in0_d2'], params['out0_d2']
-    for phase in range(min(4, 128 // oh)):
-        for ky in range(params['kh']):
-            lo = max(0, params['padding'] - ky)
-            hi = min(oh, ih + params['padding'] - ky)
-            for lane in range(phase*oh + lo, phase*oh + hi):
-                masks[phase, 16*ky + lane//8] |= 1 << (lane % 8)
-    if params['stride'] == 2 and ih == 256 and oh*2 == ih and params['kh'] == 3 and params['padding'] == 1:
-        masks[:2, :48] = 0x55
-        masks[0, 0] &= 0xfe
-    exponent, mantissa = (masks >> 5) & 3, masks & 31
-    decoded = np.where(exponent < 3, (1 + mantissa/32) * np.exp2(-exponent.astype(float)), mantissa/128)
-    decoded = np.where(masks >= 128, -decoded, decoded)
-    return {'weights': rows, 'masks': decoded}
+    return {'weights': rows}
