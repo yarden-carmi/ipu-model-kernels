@@ -40,21 +40,22 @@ default = 192
 
 [derived]
 full_ds = "ds(128)"
-tail = "ds((((in0_d1 - 1) % 16 + 1) * in0_d2 - 1) % 128 + 1)"
+tail = "ds((((in0_d1 - 1) % 1024 + 1) * in0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
 zero = "ds(0)"
-groups = "in0_d1 // 16"
-skip = "ceil(16 * in0_d2 / 128) - ceil(((in0_d1 - 1) % 16 + 1) * in0_d2 / 128)"
+groups = "in0_d1 // 1024"
+skip = "ceil(1024 * in0_d2 / 128) - ceil(((in0_d1 - 1) % 1024 + 1) * in0_d2 / 128)"
+skip_minus_one = "ceil(1024 * in0_d2 / 128) - ceil(((in0_d1 - 1) % 1024 + 1) * in0_d2 / 128) - 1"
 lanes = "127"
-full_count = "16"
-partial_count = "(in0_d1 - 1) % 16 + 1"
+full_count = "1024"
+partial_count = "(in0_d1 - 1) % 1024 + 1"
 store_threshold = "126"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
+shape = ["out0_d0", "ceil(out0_d1 / 1024)", "ceil(1024 * out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -63,7 +64,7 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 groups = "CR6"
 zero = "CR7"
-skip = "CR8"
+skip_minus_one = "CR8"
 full_count = "CR9"
 partial_count = "CR11"
 store_threshold = "CR12"

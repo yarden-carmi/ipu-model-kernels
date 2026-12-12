@@ -1,4 +1,5 @@
-{# Gather each packed group from the row-aligned input. #}
+{# Gather each packed group from the row-aligned input. The writer's padded
+   rows and reader's packed groups require crossing feature boundaries. #}
 {% macro group(n, label) %}
     SET LR4 CR0 ; SET LR8 CR0 ;;
     DEC LR8 1 ;;
@@ -12,18 +13,16 @@
 {{label}}_no_store:
     BLT.S LR5 LR14 {{label}}_not_end ;;
     INC LR1 1 ; INC LR4 1 ;;
-    BLT.S LR4 {{cr.full_count if n == 16 else cr.partial_count}} {{label}}_feature ;;
+    BLT.S LR4 {{cr.full_count if n == 1024 else cr.partial_count}} {{label}}_feature ;;
 {% if (n * in0_d2) % 128 %}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
     INC LR2 1 ;;
 {% endif %}
-{% if ((16 * in0_d2 + 127) // 128) > ((n * in0_d2 + 127) // 128) %}
-    SET LR9 CR0 ;;
+{% if ((1024 * in0_d2 + 127) // 128) > ((n * in0_d2 + 127) // 128) %}
+    SET LR9 CR0 ; DEC LR2 1 ;;
 {{label}}_zero:
-    MULT.EE LR0 CR0 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-    INC LR2 1 ; INC LR9 1 ;;
-    BLT.S LR9 {{cr.skip}} {{label}}_zero ;;
+    MULT.EE LR0 CR0 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR9 1 ; BLT.S LR9 {{cr.skip_minus_one}} {{label}}_zero ;;
+    INC LR2 1 ;;
 {% endif %}
     BEQ CR0 CR0 {{label}}_done ;;
 {{label}}_not_end:
@@ -36,15 +35,15 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR6 CR0 ;;
 batch:
-{% if in0_d1 // 16 %}
+{% if in0_d1 // 1024 %}
     SET LR7 CR0 ;;
 groups:
-    {{group(16, 'full')}}
+    {{group(1024, 'full')}}
     INC LR7 1 ;;
     BLT.S LR7 {{cr.groups}} groups ;;
 {% endif %}
-{% if in0_d1 % 16 %}
-    {{group(in0_d1 % 16, 'partial')}}
+{% if in0_d1 % 1024 %}
+    {{group(in0_d1 % 1024, 'partial')}}
 {% endif %}
     INC LR6 1 ;;
     BLT.S LR6 LR12 batch ;;
