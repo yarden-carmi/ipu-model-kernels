@@ -3,9 +3,7 @@
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
-
 {% macro tile(tag, ds) %}
-    {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
     SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -16,8 +14,14 @@
 {{ tag }}_single:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
 {{ tag }}_max_store:
+    {# Keep the error of the row-scaled maximum separately. AaQ leaves R_ACC intact. #}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
+    SET LR6 CR1 ;;
+    INC LR6 1 ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ;;
+    {# An extra factor of 1/2 keeps exp2 on its nonpositive domain. The log ramps undo it. #}
     {{ mul('LR0','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
     LD.MULT R0 LR1 {{ cr.work }} ; SET LR6 CR1 ;;
     INC LR6 1 ;;
@@ -29,10 +33,11 @@
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
+    {# Subtract the coarse maximum before the residual to retain the small correction. #}
+    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
-
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 67 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
@@ -43,12 +48,9 @@
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
-    {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;
     INC LR6 3 ; INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
-    LD.MULT R1 LR1 {{ cr.work }} ;;
-    {# Make an unsigned row of ones for the ramp thresholds. #}
     {{ mul('LR9','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR1 ;;
     LD.MULT R1 LR1 {{ cr.work }} ; SET LR5 CR1 ;;
     INC LR5 1 ;;
@@ -65,7 +67,6 @@
     {{ mul('LR9',cr.six,ds,u) }} ; ACC.SUB {% if j >= 3 %}; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ u }} {{ cr.work }} LR4 ; INC LR4 1{% endif %} ;;
 {% endfor %}
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ; BLT.S LR4 LR5 {{ tag }}_octave ;;
-
     SET LR4 CR0 ; LD.MULT R0 LR0 {{ cr.work }} ;;
     INC LR4 3 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ;;
@@ -74,9 +75,8 @@
     LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
     {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
     SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
     INC LR9 128 ;;
