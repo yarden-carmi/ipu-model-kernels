@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stream_lse_guard"
+op = "axis1_lse_guarded_new27"
 formats = ["e1"]
 
 [params.reduction]
@@ -47,7 +47,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["reduction + 72", 128]
+shape = ["reduction + 73", 128]
 
 [abi]
 in0 = "CR2"
