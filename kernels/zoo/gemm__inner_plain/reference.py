@@ -62,21 +62,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 560], [560, 560, 1], 0), module.op0_weight)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 1, 3072], [3072, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 256], [256, 256, 1], 0), _v(op0, [1, 1, 256], [256, 256, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 768], [768, 768, 1], 0), _v(op0, [1, 1, 768], [768, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1, 256], [256, 256, 1], 0), module.op2_weight)
-    op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1, 256])}
+    return {"out0": _out(op1, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    n = params['s0_n']
-    w = module.op0_weight.detach()
-    rows = torch.cat((torch.zeros((1, n)), w.T), dim=0)
-    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
-    bias = torch.nn.functional.pad(module.op2_weight.detach().reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
-    return {'w': rows.reshape(rows.shape[0], -1, 128).transpose(0, 1).reshape(-1, 128).float(), 'bias': bias}
+    """Store one bias row and K weight rows per output-channel tile."""
+    weight = module.weight.detach().double()
+    k, n = weight.shape
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    weights = torch.nn.functional.pad(weight, (0, (-n) % 128, 0, (-k) % 128))
+    tiles = weights.reshape(weights.shape[0], -1, 128).transpose(0, 1)
+    biases = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 1, 128)
+    return {"w": torch.cat((biases, tiles), dim=1).reshape(-1, 128).float()}
