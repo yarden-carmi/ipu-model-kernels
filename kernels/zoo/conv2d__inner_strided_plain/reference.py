@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 320, 14, 14], [62720, 196, 14, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 7, 7])}
+    return {"out0": _out(op0, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -99,12 +86,16 @@ def fold(module, **params):
     raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
-    reuse = False
-    order = (0, 3, 2, 4, 1) if reuse else (0, 3, 4, 2, 1)
-    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(order)
     chunks = (cin + 127) // 128
     plane = params['h'] * params['w']
-    if params['padding'] and chunks == 3 and cin % 4 == plane % 4 == 0 and plane // 4 * chunks <= 255:
+    reuse_row = (groups == 1 and cin % 2 == 0 and chunks == 1 and plane % cin == 0
+                 and params['w'] % 2 == 0 and kh == kw == 3 and params['stride'] == 2
+                 and params['padding'] == 1 and 2 * params['out0_d3'] <= params['w'])
+    order = (0, 3, 2, 4, 1) if reuse_row else (0, 3, 4, 2, 1)
+    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(order)
+    if reuse_row:
+        pass
+    elif params['padding'] and chunks == 3 and cin % 4 == plane % 4 == 0 and plane // 4 * chunks <= 255:
         taps = taps.reshape(blocks, kh, kw, 4, ci // 4, 128).transpose(3, 4)
     elif params['padding'] and chunks == 1 and plane % 16 == cin % 16 == 0 and plane // 16 <= 255:
         taps = taps.reshape(blocks, kh, kw, 16, ci // 16, 128).transpose(3, 4)
@@ -112,9 +103,6 @@ def fold(module, **params):
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (raw / step).round().clamp(-63, 63) * step
-    if params['padding'] == 1 and cin == 320 and plane == 196:
-        rows = torch.cat((torch.stack((high[:, 0], raw[:, 0] - high[:, 0]), dim=1), high[:, 1:]), dim=1)
-        return {'weights': torch.cat((rows.reshape(-1, 128), raw.new_zeros((1, 128))))}
     return {'weights': torch.cat((torch.stack((high, raw - high), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
     if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
         if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:

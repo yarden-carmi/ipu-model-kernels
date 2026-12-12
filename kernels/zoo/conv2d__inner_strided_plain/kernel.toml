@@ -88,14 +88,14 @@ default = 16
 
 [derived]
 ob = "ceil(cout / 128)"
-channels = "halves(cin, (1 + min(1, max(cin - 320, 320 - cin, h * w - 196, 196 - h * w, padding - 1, 1 - padding, 1 - min(1, max(cin - groups, cout - groups))))) * cin)"
+channels = "halves(cin, 2 * cin)"
 plane = "ceil(in0_d1 / 128)"
 origin = "(-padding * w - padding) // 128"
 limits = "halves(stride * out0_d3, stride * out0_d2)"
 bounds = "halves(w, h)"
 taps = "halves(kw, kh)"
 lane_boundary = "halves(256, cin // 4)"
-tap = "(1 + min(1, max(cin - 320, 320 - cin, h * w - 196, 196 - h * w, padding - 1, 1 - padding, 1 - min(1, max(cin - groups, cout - groups))))) * (1 + (cin - 1) * min(1, max(cin - groups, cout - groups)))"
+tap = "2 * (1 + (cin - 1) * min(1, max(cin - groups, cout - groups)))"
 plane_rows = "(h * w) // cin"
 weights_end = "ob * (2 + kh * kw * tap)"
 tail = "ds(1 + (cout - 1) % 128)"
