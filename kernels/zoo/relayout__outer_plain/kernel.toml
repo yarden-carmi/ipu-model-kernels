@@ -1,100 +1,66 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 49152
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 160
+default = 192
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 56
+default = 192
 
 [derived]
-group_limit = "ceil(in0_d2 / 4) - 1"
-full_group_limit = "max(0, in0_d2 // 4 - 1)"
-plane_limit = "in0_d0 * in0_d1 - 1"
-group_step = "ceil(4 * in0_d3 / 128)"
-out_tail = "ds((in0_d3 - 1) % 128 + 1)"
-stride = "ceil(in0_d2 / 4) * ceil(4 * in0_d3 / 128)"
-batchstride = "in0_d1 * stride"
-groupstride = "ceil(4 * in0_d3 / 128)"
-batchlimit = "in0_d0 - 1"
-heightlimit = "in0_d2 - 1"
-widthlimit = "in0_d3 - 1"
+rows = "in0_d0 * in0_d2 * ceil(in0_d1 / 128)"
+loop_end = "max(0, rows - 2)"
 full_ds = "ds(128)"
-one = "ds(1)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
-chlimit = "in0_d1 - 1"
-pixel_step = "ceil(in0_d1 / 128)"
-batch_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-batch_end = "in0_d0 - 1"
-blocks_end = "max(0, in0_d1 // 128 - 1)"
-pairs_end = "max(0, in0_d2 - 1)"
-pixel_end = "125"
-full_channel_end = "127"
-tail_channel_end = "max(0, in0_d1 % 128 - 1)"
-pair_tail = "ds((2 * in0_d3 - 1) % 128 + 1)"
-odd_tail = "ds((in0_d3 - 1) % 128 + 1)"
+bands = "in0_d0 * in0_d2"
+full_rows = "in0_d1 // 128"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
+loop_end = "CR6"
 full_ds = "CR13"
-one = "CR6"
-pixel_step = "CR7"
-batch_step = "CR8"
-batch_end = "CR9"
-blocks_end = "CR10"
-pairs_end = "CR11"
-pixel_end = "CR12"
-pair_tail = "CR14"
-odd_tail = "CR15"
+tail = "CR15"
+bands = "CR7"
+full_rows = "CR8"
 
 [cases.default]
