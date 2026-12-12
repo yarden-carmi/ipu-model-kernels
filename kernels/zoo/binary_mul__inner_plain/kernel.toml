@@ -67,30 +67,27 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
 range = [-2.0, 2.0]
-[inputs.lut_exp2]
-shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
-
-[scratch.scalar]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
 
 [derived]
-ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d2 / 128)"
-height = "out0_d3"
-channels = "out0_d0 * out0_d1"
-batches = "(out0_d2 - 1) % 128 + 1"
-width = "out0_d2"
+ic = "ceil(in0_d1 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128) - 2"
+chunks = "ceil(out0_d3 / 128)"
+view_offset = "0"
+oc = "ceil(out0_d3 / 128)"
+height = "out0_d2"
+channels = "out0_d1"
+batches = "out0_d0"
+width = "out0_d3"
 out_step = "out0_d1 * oc"
-in_plane = "in0_d2 * ic"
-ds_pair = "ds((out0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+in_plane = "in0_d2 * in0_d3 * ic - (ic - 1)"
+ds_pair = "ds((out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
 fp_lo = "0x43010080"
 fp_hi = "fp_lo + 10923"
-nx_scale = "0x00017c35"
-input_end = "in0_d0 * in0_d1 * in_plane"
+nx_scale = "0x00017c2b"
 
 [abi]
 in0 = "CR2"
@@ -100,15 +97,14 @@ qf_out0 = "CR5"
 ic = "CR6"
 oc = "CR7"
 height = "CR8"
-channels = "CR12"
-batches = "LR9"
-width = "LR10"
+view_offset = "LR10"
+out_step = "CR12"
 in_plane = "CR13"
 ds_pair = "CR14"
-scalar = "CR15"
-input_end = "CR9"
+fp_lo = "CR9"
 fp_hi = "CR10"
 nx_scale = "CR11"
-lut_exp2 = "LR15"
+rows = "LR8"
+chunks = "LR9"
 
 [cases.default]
