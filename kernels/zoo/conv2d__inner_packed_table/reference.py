@@ -237,13 +237,13 @@ def fold(module, **params):
         if stride == 2:
             rows[..., 1::2] = 0
         parts = []
-        bits = 5 if stride == 2 else 6
-        for _ in range(1 + stride):
+        bits = 6
+        for _ in range(2):
             step = np.exp2(np.frexp(np.max(abs(rows), axis=-1, keepdims=True))[1] - bits)
             digit = np.clip(np.rint(rows / step), 1-2**bits, 2**bits-1) * step
             parts.append(digit)
             rows -= digit
-        s = 16 if stride == 2 else 8
+        s = 4 if stride == 2 else 8
         controls = np.broadcast_to(np.array([-7.875*stride, -(s-1)*stride/(32*s), 1/s, stride/(16*s), 0, 0, 0, 0])[:, None], (8, 128))
         return {'weights': np.concatenate((controls, np.stack(parts, axis=2).reshape(-1, 128)))}
     wide = stride == 2 and pitch == 2 and ow <= 128 and op == 1 and kw - pad <= 4

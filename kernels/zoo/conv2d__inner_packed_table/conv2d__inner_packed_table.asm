@@ -8,6 +8,7 @@
 {% set vector = wide or (ip == 1 and op == 1 and ix == 1 and stride == 1 and kw - padding <= 4) %}
 {% set samples = 8 if wide else 16 if vector else 64 %}
 {% set packed_weights = vector and not wide and in0_d3 >= 16 %}
+{% set narrow = vector and not wide and not packed_weights %}
 {% set sample_ds = cr.tail_ds ~ '.L' if packed_weights else ds %}
 {% set block = 128 // (kh * kw) %}
 {% set digits = 5 %}
@@ -30,6 +31,11 @@
 
 {% macro vector_tap() %}
     {# Load a shifted window directly from the handed rows. #}
+{% if narrow %}
+    ADD LR11 LR9 LR8 ; SET LR14 {{cr.counts}}.H ; SET LR13 LR10 ; LD.MULT R0 LR10 {{cr.weights}} ;;
+    INC LR14 128 ; LD.MULT.CYCLIC LR11 {{cr.in0}} LR14 ;;
+    {{shift('LR14', -padding)}}
+{% else %}
     ADD LR11 LR9 LR8 ; SET LR14 CR0 ;;
     SET LR12 CR0 ;;
     INC LR12 5 ;;
@@ -56,6 +62,7 @@ window_ready:
 {% if not packed_weights %}
     SET LR13 LR10 ; SET LR14 {{cr.counts}}.H ; LD.MULT R0 LR10 {{cr.weights}} ;;
     {{shift('LR14', -padding)}}
+{% endif %}
 {% endif %}
 {% if packed_weights %}
 {% for digit in range(digits) %}
@@ -149,8 +156,8 @@ tap_end_{{x}}:
 {% endmacro %}
 
 {% if spatial %}
-{% set n = 3 if stride == 2 else 2 %}
-{% set s = 16 if stride == 2 else 8 %}
+{% set n = 2 %}
+{% set s = 4 if stride == 2 else 8 %}
 {% set sq = oq %}
 {# LR4..6: shifted windows in slot one. LR7..8: edge masks. #}
 {% macro spatial_row(label, ys, last_slot) %}
@@ -187,15 +194,12 @@ tap_end_{{x}}:
       ; ACTIVATE.QUANTIZE generic {{ds}} {{sq}} {{cr.samples}} LR13
       {% if stride == 1 %}
         {% if loop.first %}; LD.MULT R1 LR11 {{cr.weights}}{% elif loop.last %}; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0{% endif %}
-      {% elif loop.last %}; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+       {% elif loop.last %}; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0{% elif loop.first %}; LD.MULT R1 LR11 {{cr.weights}}{% endif %} ;;
     {% endfor %}
-    {% if stride == 2 %}
-    SET LR13 CR0 ; LD.MULT.CYCLIC LR0 {{cr.samples}} LR0 ;;
-    {% endif %}
     {% set sample_ptr = 'LR14' if stride == 1 else 'LR13' %}
     {% for i in range(s) %}
-    MULT.RC.VE LR0 {{'LR5' if stride == 1 else 'LR0'}} 0 LR0 {{ds}} {{sq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
-      {% if not loop.last %}; INC {{sample_ptr}} 1 ; LD.MULT.CYCLIC {{sample_ptr}} {{cr.samples}} LR0
+    MULT.RC.VE LR0 LR5 0 LR0 {{ds}} {{sq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+       {% if not loop.last %}; {% if stride == 2 and loop.first %}SET LR13 CR1{% else %}INC {{sample_ptr}} 1{% endif %} ; LD.MULT.CYCLIC {{sample_ptr}} {{cr.samples}} LR0
       {% elif stride == 1 %}; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; INC LR9 1 ; INC LR10 1 {% if label == 'spatial_middle' %}; BLT.S LR10 LR15 spatial_middle{% endif %}
       {% else %}; ACTIVATE.QUANTIZE identity {{ds}} {{sq}} {{cr.samples}} {{'LR13' if last_slot else 'LR15'}} ; INC LR9 2 {% if last_slot %}; INC LR13 1{% else %}; SET LR13 CR0{% endif %}
       {% endif %} ;;
@@ -244,6 +248,9 @@ spatial_next:
 {% for i in range(5) %}
     LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;
 {% endfor %}
+{% if narrow %}
+    SET LR14 {{cr.counts}}.H ; INC LR15 1 ; LD.MULT.CYCLIC LR15 {{cr.weights}} LR14 ;;
+{% endif %}
 channel:
     SET LR5 CR0 ;;
 row:
