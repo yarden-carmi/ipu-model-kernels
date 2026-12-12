@@ -81,12 +81,12 @@ shape = ["out0_d0 * h", "ceil(out0_d2 / 128)", 128]
 
 [derived]
 mask = "halves(ds(128), ds(1))"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), w - k + 1)"
 slab = "in0_d2 * in0_d3"
 width = "halves(w, 129 - k)"
 xend = "(out0_d2 - 1) * stride - padding"
 input_rows = "out0_d0 * h - 1"
-height = "h"
+height = "halves(h, 127)"
 yend = "(out0_d1 - 1) * stride - padding"
 planes = "out0_d0 - 1"
 segments = "ceil(out0_d2 / 128)"

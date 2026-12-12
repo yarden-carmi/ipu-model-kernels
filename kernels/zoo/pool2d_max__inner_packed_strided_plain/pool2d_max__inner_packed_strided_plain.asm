@@ -32,20 +32,30 @@ horizontal_x:
     {{ step('LR1', 'LR2', 'LR3', 'start') }}
     INC LR13 1 ; BEQ CR0 CR0 horizontal_x ;;
 horizontal_begin:
-    SET LR5 LR2 ; SET LR8 LR7 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    INC LR8 {{ k }} ; SET LR9 LR13 ; SET LR6 LR3 ; BLT.S LR7 CR0 horizontal_clip ;;
-    BGE.S LR8 {{ cr.width }}.L horizontal_clip ;;
-    BGE.S LR2 {{ cr.width }}.H horizontal_clip ;;
+    SET LR5 LR2 ; SET LR8 LR7 ; SET LR4 LR1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR7 CR0 horizontal_clip ;;
+    INC LR8 {{ k }} ; SET LR9 LR13 ; SET LR6 LR3 ; BGE.S LR7 {{ cr.tail }}.H horizontal_clip_ready ;;
+    BGE.S LR2 {{ cr.width }}.H horizontal_clip_ready ;;
 {% if partial_slab %}
-    BLT.S LR15 LR3 horizontal_clip ;;
+    BLT.S LR15 LR3 horizontal_clip_ready ;;
 {% endif %}
 {# An interior window with more taps than the stride proves that the
    next start stays in this physical row and slab. Advance it in the taps. #}
 {% for tap in range(k) %}
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR10 {{ one }}{% if not loop.first %} ; INC LR5 1{% endif %}{% if loop.first and k > stride %} ; INC LR2 {{ stride }} ; INC LR13 {{ stride }}{% if partial_slab %} ; INC LR3 {{ stride }}{% endif %}{% endif %}{% if loop.last %} ; BEQ CR0 CR0 horizontal_done{% endif %} ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR10 {{ one }}{% if not loop.first %} ; INC LR5 1{% endif %}{% if loop.first and k > stride %} ; INC LR2 {{ stride }} ; INC LR13 {{ stride }}{% if partial_slab %} ; INC LR3 {{ stride }}{% endif %}{% endif %}{% if loop.last %} ; BEQ LR7 {{ cr.xend }} horizontal_tail{% endif %} ;;
 {% endfor %}
+{% if k > stride %}
+    {# The interior taps already advanced the packed cursor to the next start.
+       Branch on the old output lane while advancing it for that next window. #}
+    INC.MODP2 LR10 CR1 7 ; INC LR7 {{ stride }} ; BNE LR10 {{ cr.height }}.H horizontal_begin ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
+    INC LR11 1 ; BEQ CR0 CR0 horizontal_begin ;;
+{% else %}
+    BEQ CR0 CR0 horizontal_done ;;
+{% endif %}
 horizontal_clip:
-    BLT.S LR8 {{ cr.width }}.L horizontal_first ; SET LR4 LR1 ;;
+    INC LR8 {{ k }} ; SET LR9 LR13 ; SET LR6 LR3 ;;
+horizontal_clip_ready:
+    BLT.S LR8 {{ cr.width }}.L horizontal_first ;;
     SET LR8 {{ cr.width }}.L ;;
 horizontal_first:
     MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR10 {{ one }} ; INC LR9 1 ;;
@@ -80,7 +90,7 @@ vertical_setup:
     SET LR15 CR0 ; SET LR6 CR0 ;;
 vertical_plane_size:
     ADD LR15 LR15 LR14 ; INC LR6 1 ;;
-    BLT.S LR6 {{ cr.height }} vertical_plane_size ;;
+    BLT.S LR6 {{ cr.height }}.L vertical_plane_size ;;
 vertical_plane:
     SET LR7 CR0 ; SET LR2 LR1 ;;
 {% if padding %}
@@ -92,8 +102,8 @@ vertical_y:
 vertical_segment:
     SET LR4 LR3 ; SET LR9 LR7 ; SET LR8 LR7 ;;
     INC LR8 {{ k }} ;;
-    BLT.S LR8 {{ cr.height }} vertical_clip_top ;;
-    SET LR8 {{ cr.height }} ;;
+    BLT.S LR8 {{ cr.height }}.L vertical_clip_top ;;
+    SET LR8 {{ cr.height }}.L ;;
 vertical_clip_top:
     BGE.S LR9 CR0 vertical_first_load ;;
     INC LR9 1 ; ADD LR4 LR4 LR14 ; BEQ CR0 CR0 vertical_clip_top ;;
