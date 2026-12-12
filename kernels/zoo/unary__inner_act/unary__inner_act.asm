@@ -1,8 +1,8 @@
 {% set chunks = (out0_d1 + 127) // 128 %}
 {% set rows = out0_d0 * chunks %}
 {% macro product(ds, next=true, control='') %}
-    # Clamp both signs before the final quantization to prevent wraparound.
     MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    # Clamp the negated product, then reload to negate and clamp the other sign.
     MULT.EE LR9 {{ cr.lower_bound }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
@@ -13,7 +13,7 @@
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1 ; INC LR1 1{% if loop.first %} ; SET LR6 CR1{% endif %} ;;
 {% endfor %}
-    # Prescale the denominator away from the LUT floor, then restore the reciprocal scale.
+    # Scale away from the reciprocal LUT floor, then restore the scalar's scale.
     MULT.VE LR0 {{ cr.prescale }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR10 CR1 ;;
     INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR6 ; LD.MULT R0 LR0 {{ cr.recip }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.recip }} LR0 ;;

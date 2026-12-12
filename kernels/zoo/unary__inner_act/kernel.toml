@@ -25,15 +25,15 @@ type = "int"
 min = 0
 max = 0
 default = 0
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
 [params.s1_numel]
 type = "int"
 min = 1
 max = 2147483647
 default = 512
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
