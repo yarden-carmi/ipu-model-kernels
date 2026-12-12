@@ -24,8 +24,7 @@ chunk:
 {% endif %}
 {% if out0_d0 > 1 %}
     {{ emit(cr.tail, false, ' ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 ' ~ cr.outer_end ~ ' row') }}
-    HALT ;;
 {% else %}
     {{ emit(cr.tail, false) }}
-    HALT ;;
 {% endif %}
+    HALT ;;
