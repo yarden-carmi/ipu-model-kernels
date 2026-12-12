@@ -7,12 +7,12 @@
 {% macro tile(tag, ds) %}
     {# Scratch: max, ones, half, running sum, 64 ramps, then exp rows. #}
     SET LR4 LR2 ; SET LR5 CR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
-    INC LR4 1 ;;
+    ADD LR4 LR4 LR10 ;;
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
 {{ tag }}_max:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_max_store ;;
-    INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_max ;;
+    ADD LR4 LR4 LR10 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ CR0 CR0 {{ tag }}_max ;;
 {{ tag }}_single:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
 {{ tag }}_max_store:
@@ -32,7 +32,7 @@
     INC LR6 67 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
