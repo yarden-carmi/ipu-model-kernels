@@ -1,35 +1,26 @@
-{# The producer's dimension-3 lanes must be gathered into dimension-2 output lanes. #}
-{% macro gather(count, mask, label, n) %}
-    SUB LR6 LR0 CR1 ; SET LR11 {{ count }} ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% if n > 1 %}
-{{ label }}:
-    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.tail }}.H ; INC LR6 1 ; ADD LR5 LR5 {{ cr.input_step }} ; DEC LR11 1 ; LD.MULT R0 LR5 {{ cr.in0 }} ; BGT.S LR11 LR12 {{ label }} ;;
-{% endif %}
-    MULT.EE LR10 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.tail }}.H ; INC LR6 1 ; ADD LR5 LR5 {{ cr.input_step }} ;;
-    LD.MULT R1 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR13 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+{% macro fast(mask, prefetch) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} loop{% endif %} ;;
 {% endmacro %}
-    INC LR13 128 ; INC LR12 2 ;;
-    SET LR14 LR13 ;;
-channel:
-    SET LR3 LR2 ; SET LR7 CR0 ; SET LR10 CR0 ;;
-column:
-    SET LR5 LR3 ;;
-{% if out0_d2 // 128 %}
-    SET LR8 {{ cr.full_chunks }} ;;
-full_chunk:
-    {{ gather('LR14', 'CR15.L', 'gather_full', 128) }}
-    DEC LR8 1 ; BGT.S LR8 CR1 full_chunk ;;
+{% macro add(mask) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+{% endmacro %}
+{% if out0_d2 % 128 == 0 or out0_d2 <= 128 %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d1 * ((out0_d2 + 127) // 128) > 1 %}
+loop:
+    {{ fast(cr.tail ~ '.L', true) }}
 {% endif %}
-{% if out0_d2 % 128 %}
-    {{ gather(cr.tail_count, cr.tail ~ '.L', 'gather_tail', out0_d2 % 128) }}
+    {{ fast(cr.tail ~ '.L', false) }}
+{% else %}
+    SET LR3 {{ cr.blocks }} ;;
+loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; DEC LR3 1 ; BEQ LR3 CR0 tail ;;
+    {{ add('CR15.L') }}
+    INC LR1 1 ; B loop ;;
+tail:
+    {{ add(cr.tail ~ '.L') }}
+    SET LR3 {{ cr.blocks }} ; INC LR1 1 ; BLT.S LR4 {{ cr.rows }} loop ;;
 {% endif %}
-    INC LR7 1 ; INC.MODP2 LR10 CR1 7 ;;
-    BNE LR10 CR0 no_wrap ;;
-    INC LR3 1 ;;
-no_wrap:
-    BLT.S LR7 {{ cr.columns }} column ;;
-    ADD LR2 LR2 {{ cr.channel_step }} ; INC LR9 1 ;;
-    BLT.S LR9 {{ cr.channels }} channel ;;
     HALT ;;
