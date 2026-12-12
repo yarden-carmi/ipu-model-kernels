@@ -1,6 +1,6 @@
-{# The upstream axis-3 lanes must be gathered into axis-2 output lanes. #}
 {% macro chunk(n, label, mask) %}
-    SET LR1 LR12 ; SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    SET LR1 LR12 ; SET LR3 CR0 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
     DEC LR3 1 ;;
 {% if n > 1 %}
 {{ label }}_loop:
@@ -16,7 +16,7 @@ batch:
 row:
     SET LR9 LR11 ; SET LR13 CR0 ;;
 channel:
-    SET LR12 LR9 ; SET LR7 CR0 ;;
+    SET LR12 LR9 {% if (in0_d2 - 1) // 128 > 32 %}; SET LR7 CR0{% endif %} ;;
 {% if in0_d2 > 128 %}
 {% if (in0_d2 - 1) // 128 <= 32 %}
 {% for i in range((in0_d2 - 1) // 128) %}
@@ -35,11 +35,13 @@ full_chunk:
 {% endif %}
     SET LR14 CR0 ;;
     INC LR14 {{ (in0_d2 - 1) % 128 - 2 }} ;;
-    {{ chunk((in0_d2 - 1) % 128 + 1, 'tail', cr.tail ~ '.L') }}
-    ADD LR9 LR9 {{ cr.plane_step }} ; INC LR13 1 ; BLT.S LR13 {{ cr.channels_count }} channel ;;
-    INC LR6 1 ; INC.MODP2 LR2 CR1 7 ;;
-    BNE LR2 CR0 same_chunk ;;
-    INC LR11 1 ;;
+    {{ chunk((in0_d2 - 1) % 128 + 1, 'tail', cr.partial_tail ~ '.L') }}
+    ADD LR9 LR9 {{ cr.plane_step }} ; INC LR13 1 ;;
+    BLT.S LR13 {{ cr.channels_count }} channel ;;
+    INC LR6 1 ; INC LR2 1 ; SET LR7 CR0 ;;
+    INC LR7 128 ;;
+    BNE LR2 LR7 same_chunk ;;
+    INC LR11 1 ; SET LR2 CR0 ;;
 same_chunk:
     BLT.S LR6 {{ cr.height }} row ;;
     ADD LR5 LR5 {{ cr.batch_stride }} ; INC LR8 1 ; BLT.S LR8 LR15 batch ;;
