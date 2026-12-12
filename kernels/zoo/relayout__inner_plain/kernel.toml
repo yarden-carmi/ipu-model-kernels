@@ -49,39 +49,28 @@ max = 65535
 default = 56
 
 [derived]
-stride = "in0_d1 * ceil(in0_d3 / 128)"
-nstride = "in0_d2 * stride"
-wchunks = "ceil(in0_d3 / 128)"
-climit = "in0_d1 - 1"
-nlimit = "in0_d0 - 1"
-wlimit = "in0_d3 - 1"
-hlimit = "max(0, in0_d2 // 128 - 1)"
 full_ds = "ds(128)"
-one = "ds(1)"
-tail = "halves(ds((in0_d2 - 1) % 128 + 1), (in0_d2 - 1) % 128)"
-full_limit = "127"
+tail_ds = "ds((in0_d3 - 1) % 128 + 1)"
+outer_rows = "in0_d0 * in0_d1 * in0_d2"
+pipeline_limit = "max(0, outer_rows * ceil(in0_d3 / 128) - 2)"
+full_chunks = "max(0, in0_d3 // 128 - 1)"
+outer_limit = "outer_rows - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d1", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-stride = "CR6"
-nstride = "CR7"
-wchunks = "CR8"
-climit = "CR9"
-nlimit = "CR10"
-wlimit = "CR11"
-hlimit = "CR12"
-full_ds = "CR13"
-one = "CR14"
-tail = "CR15"
-full_limit = "LR7"
+full_ds = "CR6"
+tail_ds = "CR7"
+pipeline_limit = "CR8"
+outer_limit = "CR9"
+full_chunks = "CR10"
 
 [cases.default]
