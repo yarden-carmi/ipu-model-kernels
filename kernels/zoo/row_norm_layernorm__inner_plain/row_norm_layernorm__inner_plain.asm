@@ -485,28 +485,53 @@ affine_tail:
       SET LR8 CR0 ; SET LR1 CR0 ;;
       pack_batch:
       SET LR9 LR4 ; SET LR0 CR0 ; SET LR5 LR2 ;;
-      SET LR7 CR0 ;;
+      SET LR7 CR0 ; SET LR6 CR0 ;;
       DEC LR7 1 ;;
       pack_channel:
       SET LR11 LR9 ; SET LR13 LR10 ;;
+      pack_segment:
+      {# Stop at the next physical row boundary or the end of this channel,
+         whichever comes first. The last token does not prefetch past it. #}
+      SUB LR14 LR3 LR7 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+      BLT.S LR14 LR13 pack_count_ready ;;
+      SET LR14 LR13 ;;
+      pack_count_ready:
+      SUB LR13 LR13 LR14 ; BEQ LR14 CR1 pack_last_token ;;
+      DEC LR14 1 ;;
       pack_token:
-       LD.MULT R0 LR11 {{cr.tmp}} ;;
-       MULT.EE LR0 CR1 0 LR1 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR11 {{k}} ; DEC LR13 1 ;;
+      MULT.EE LR0 CR1 0 LR1 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR11 {{k}} ; LD.MULT R0 LR11 {{cr.tmp}} ; DEC LR14 1 ; BNE LR14 CR1 pack_token ;;
+      pack_last_token:
+      MULT.EE LR0 CR1 0 LR1 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR11 {{k}} ;;
       BLT.S LR7 LR3 pack_check ;;
       ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR7 CR0 ;;
       DEC LR7 1 ; INC LR8 1 ;;
       pack_check:
-      BNE LR13 CR0 pack_token ;;
+      BNE LR13 CR0 pack_segment ;;
       DEC LR5 1 ; INC LR0 1 ;;
       BLT.S LR0 LR3 pack_lane_ready ;;
       BEQ LR0 LR3 pack_lane_ready ;;
       SET LR0 CR0 ; INC LR9 1 ;;
       pack_lane_ready:
+      BNE LR6 CR0 pack_pair_end ;;
+      SET LR6 CR1 ; BNE LR5 CR0 pack_channel ;;
+      {# An odd final channel occupies only the first slot. #}
       {% if out0_d1 % 128 %}
+      ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+      INC LR8 1 ;;
+      {% endif %}
+      {% if (2*out0_d1+127)//128 > (out0_d1+127)//128 %}
+      {{number('LR13', (2*out0_d1+127)//128 - (out0_d1+127)//128)}}
+      pack_zero:
+      {{scalar('ADD.FIRST','CR0',rq)}} ; ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; INC LR8 1 ; DEC LR13 1 ;;
+      BNE LR13 CR0 pack_zero ;;
+      {% endif %}
+      B pack_next_batch ;;
+      pack_pair_end:
+      {% if (2*out0_d1) % 128 %}
       ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
       INC LR8 1 ;;
       {% endif %}
-      SET LR7 CR0 ;;
+      SET LR7 CR0 ; SET LR6 CR0 ;;
       DEC LR7 1 ; BNE LR5 CR0 pack_channel ;;
       pack_next_batch:
       ADD LR4 LR4 LR15 ; DEC LR12 1 ;;
