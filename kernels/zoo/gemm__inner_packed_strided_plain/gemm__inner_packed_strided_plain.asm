@@ -4,9 +4,9 @@ MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if
 {% for i in range(5) %}
 {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
 {% endfor %}
-SET LR0 CR0 ; SET LR7 CR0 ;;
-SET LR8 {{ cr.rows }} ; SET LR12 CR0 ;;
-DEC LR12 1 ; INC LR7 7 ;;
+SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 {{ cr.rows }} ;;
+SET LR12 CR0 ; INC LR7 7 ;;
+DEC LR12 1 ;;
 SET LR5 LR12 ; SET LR15 LR12 ;;
 row:
 SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
