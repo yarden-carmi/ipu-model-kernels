@@ -15,52 +15,40 @@
 {% endmacro %}
     SET LR14 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
     SET LR3 CR0 ;;
-    LD.LUT 0 {{ cr.lut_exp2 }} LR14 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR14 ; INC LR14 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR14 ; INC LR14 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR14 ; INC LR14 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR14 ; INC LR14 1 ;;
-    SET LR14 CR0 ;;
-    {{ product('CR0', 'ADD.FIRST') }}
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
-    LD.MULT R0 LR14 {{ cr.scalar }} ;;
-    {{ product(cr.fp_top, 'ADD.FIRST') }}
-    {{ product(cr.fp_base, 'SUB') }}
-    {{ product(cr.nx_scale, 'ADD') }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
-    LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
-    SET LR9 CR0 ;;
-    INC LR9 128 ;;
+    BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
 plane:
-    SET LR2 CR0 ; SET LR10 LR1 ; SET LR11 CR0 ;;
+    SET LR2 CR0 ;;
 row:
-    SET LR4 LR10 ; SET LR7 CR0 ;;
+    SET LR7 CR0 ;;
 tile:
-    SET LR12 CR0 ; SET LR13 CR0 ; SET LR6 CR1 ;;
-    SET LR8 LR9 ; INC LR7 1 ;;
-    BNE LR7 {{ cr.oc }} gather ;;
-    SET LR8 LR15 ;;
-gather:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR8 CR1 singleton ;;
-    {{ scatter(prefetch=true) }} ; INC LR6 2 ;;
-    BLT.S LR8 LR6 finish_gather ;;
-gather_next:
-    {{ scatter(advance=true, prefetch=true) }} ; INC LR6 1 ; BLT.S LR6 LR8 gather_next ;;
-finish_gather:
-    {{ scatter(advance=true) }} ; B gathered ;;
-singleton:
-    {{ scatter() }} ;;
-gathered:
-    ADD LR4 LR4 LR5 ; BEQ LR7 {{ cr.oc }} tail_store ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR7 1 ;;
+    BNE {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H partial_product ;;
+    MULT.VE LR14 CR1 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; BEQ LR7 {{ cr.oc }} tail_store ;;
+    B normal_store ;;
+partial_product:
+    MULT.VE LR14 {{ cr.fp_top }} 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+    MULT.VE LR14 {{ cr.fp_base }} 0 LR14 {{ full }} {{ qi }} ; ACC.SUB ; BEQ LR7 {{ cr.oc }} tail_store ;;
+normal_store:
     {{ store(full) }}
     B tile ;;
 tail_store:
     {{ store(tail) }}
-    INC LR2 1 ; INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 same_chunk ;;
-    INC LR10 1 ;;
-same_chunk:
-    BLT.S LR2 {{ cr.h }} row ;;
-    ADD LR1 LR1 {{ cr.plane_rows }} ; INC LR0 1 ;;
+    INC LR2 1 ;;
+    BLT.S LR2 {{ cr.plane_rows }} row ;;
+    INC LR0 1 ;;
     BLT.S LR0 {{ cr.planes }} plane ;;
+    HALT ;;
+dense:
+    LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR3 {{ cr.last_row }} dense_single ;;
+    DEC LR3 1 ;;
+dense_loop:
+    MULT.VE LR14 CR1 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3
+    ; LD.MULT R0 LR0 {{ cr.in0 }} ; INC LR3 1 ; INC LR0 1 ; BLT.S LR0 {{ cr.penultimate }} dense_loop ;;
+    MULT.VE LR14 CR1 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+    HALT ;;
+dense_single:
+    MULT.VE LR14 CR1 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     HALT ;;
