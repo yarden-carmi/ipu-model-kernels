@@ -36,7 +36,7 @@ default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [params.in0_d3]
 type = "int"
@@ -56,7 +56,7 @@ default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [params.out0_d3]
 type = "int"
@@ -65,22 +65,17 @@ max = 128
 default = 1
 [derived]
 pack = "min(4, max(1, 2 * (64 // in0_d3)))"
-steps = "ceil(in0_d2 / pack)"
-fullgroups = "in0_d2 // pack"
-batchstep = "k * steps"
-weights = "(3 - min(1, max(0, in0_d3 - 16))) * n * (1 + ceil(k / 128))"
-outrows = "out0_d0 * n * steps"
-lastrow = "outrows - 1"
-chunks = "k // 128"
-digitq = "halves(qf(1, 6, 8), qf(1, 1, 8))"
-channels = "weights"
-sixth = "constant(21, 124, 1, 1)"
-tail = "halves(ds(pack * in0_d3), ds(max(1, (in0_d2 % pack) * in0_d3)))"
+pitch = "halves((out0_d2 - 1) * ceil(n / 128) + 1, qf(1, 6, 8))"
+instep = "ceil(in0_d2 / pack)"
+tail = "ds((n - 1) % 128 + 1)"
+body = "halves(qf(1, 2, 8), qf(1, 4, 8))"
+tiles = "ceil(n / 128)"
+full = "ds(128)"
 [inputs.in0]
-shape = ["in0_d0 * k * steps", 128]
+shape = ["in0_d0 * k * instep", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["channels", 128]
+shape = ["6 * ceil(n / 128) * (k + 1)", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -89,7 +84,7 @@ range = [0, 0]
 shape = [14, 128]
 range = [-16, 128]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(n / 128)", 128]
 [scratch.tmp]
 shape = [40, 128]
 [abi]
@@ -99,15 +94,12 @@ out0 = "CR4"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-steps = "CR14"
-chunks = "CR10"
-digitq = "CR11"
+instep = "CR14"
+pitch = "CR10"
+body = "CR11"
 tail = "CR12"
-sixth = "CR13"
-fullgroups = "CR15"
-lastrow = "LR15"
-batchstep = "LR14"
-weights = "LR9"
+full = "CR13"
+tiles = "CR15"
 neg = "CR9"
 tmp = "CR5"
 [cases.default]
