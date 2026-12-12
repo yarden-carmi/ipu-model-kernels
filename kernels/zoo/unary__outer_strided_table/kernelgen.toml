@@ -14,5 +14,5 @@ lanes = 2
 rows = [0, 1]
 
 [lut.out0]
-range_mode = 2
-range_exp = 1
+range_mode = 1
+range_exp = 2
