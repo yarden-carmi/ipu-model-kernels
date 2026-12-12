@@ -48,9 +48,9 @@ default = 512
 [derived]
 single = "ds(1)"
 vector = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
-prescale = "constant(0, 128, 1, 1)"
 row_count = "in0_d0 - 1"
 chunk_count = "ceil(in0_d1 / 128) - 1"
+prescale = "constant(0, 128, 1, 1)"
 negative_limit = "constant(188, 254, 1, 1)"
 negative_one = "constant(128, 127, 1, 1)"
 one_lane_r1 = "128"
@@ -63,13 +63,12 @@ shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
 range = [0.5, 2.0]
 [inputs.lut_reciprocal]
 shape = [5, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [scratch.recip]
 shape = [2, 128]
-
-[inputs.lut_exp2]
-shape = [5, 128]
 
 [abi]
 in0 = "CR2"
