@@ -49,73 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), [384], module.weight, module.bias, 1e-06)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 784, 128], [100352, 128, 1], 0), [128], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1814, 384])}
+    return {"out0": _out(op0, [1, 784, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    channels = int(params["channels"])
-    def split(t):
-        residual = t.reshape(-1, 128)
-        peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
-        step = 2.0 ** (torch.floor(torch.log2(peak)) - 5)
-        part = torch.round(residual / step) * step
-        return torch.cat((part, residual - part))
-    def affine(t):
-        return split(torch.nn.functional.pad(t.reshape(-1).float(), (0, (-channels) % 128)))
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": torch.cat((split(torch.full((128,), 1 / channels)), torch.full((1, 128), params["eps"])))}
-    c = params["channels"]
-    def split(x, pieces=2):
-        x = x.reshape(-1, 128)
-        parts = []
-        for _ in range(pieces - 1):
-            peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = torch.exp2(torch.floor(torch.log2(peak)) - 6)
-            hi = torch.round(x / step) * step
-            parts.append(hi)
-            x = x - hi
-        return torch.stack((*parts, x), dim=1).reshape(-1, 128)
-    def padded(x):
-        return torch.nn.functional.pad(x.reshape(-1), (0, (-c) % 128))
-    scalars = torch.tensor([1 / c, params["eps"] * c], dtype=torch.float32)[:, None].repeat(1, 128)
-    return {"gamma": split(padded(module.weight) * (0.5 * c**0.5), 3),
-            "beta": split(padded(module.bias), 3),
-            "scalars": torch.cat((split(scalars), torch.tensor([[3.0], [0.5]]).repeat(1, 128)))}
-    channels = int(params["channels"])
-    padding = (-channels) % 128
-
-    def split(t, pieces=2, mantissa=5):
-        residual = t.reshape(-1, 128)
-        parts = []
-        for _ in range(pieces - 1):
-            peak = residual.abs().amax(1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - mantissa)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-
-    def affine(t):
-        return split(torch.nn.functional.pad(t.reshape(-1).float(), (0, padding)))
-
-    return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.full((128,), params["eps"])}
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
     Constants follow the logical view's channel order, which is also the
     order of the direct output stores. Only the last chunk is padded.
     """
     channels = params["channels"]
-    def split(values, bits=6):
+    def split(values, bits=5):
         values = values.reshape(-1, 128)
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
         scale = torch.floor(torch.log2(peak))
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale)
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
         step = torch.exp2(exponent - bits)
         limit = (2 - 2 ** -bits) * torch.exp2(scale)
         hi = (torch.round(values / step) * step).clamp(-limit, limit)
