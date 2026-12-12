@@ -3,6 +3,7 @@
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
 {% macro mul(scale, ds, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
+{% macro replay(row, scale, ds) %}MULT.RC.VE {{ row }} {{ scale }} 0 LR0 {{ ds }} {{ q }}{% endmacro %}
 
 {% macro tile(tag, ds) %}
     SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -15,13 +16,13 @@
     {# Keep both pieces of the maximum: re-encoding a vector can change its scale. #}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
+    {{ replay('LR0', 'CR1', ds) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ; SET LR6 LR14 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul(cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
-    MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
+    {{ replay('LR0', cr.log2e, ds) }} ; ACC.SUB ;;
+    {{ replay('LR9', cr.log2e, ds) }} ; ACC.SUB ;;
     MULT.EE LR9 CR1 0 LR0 {{ ds }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; BGT.S LR5 CR0 {{ tag }}_exp ;;
 
@@ -54,8 +55,8 @@
 
     SET LR4 CR0 ;;
     INC LR4 4 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
+    {{ replay('LR0', 'CR1', ds) }} ; ACC.ADD.FIRST ;;
+    {{ replay('LR9', 'CR1', ds) }} ; ACC.ADD ;;
 {{ tag }}_log:
 {% for j in range(4) %}
     LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
