@@ -3,6 +3,21 @@
 {% macro prod(c, a) %}
     MULT.VE LR14 {{ c }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ a }} ;;
 {% endmacro %}
+{% if in0_d3 % 128 == 0 and in0_d2 % 2 == 0 %}
+{# With full rows and complete pairs, packing does not change physical row order. #}
+{% macro stream_store(control) %}
+    {{ prod(cr.fp_top, 'ADD.FIRST') }}
+    MULT.VE LR14 {{ cr.fp_base }} 0 LR14 {{ full }} {{ qi }} ; ACC.SUB
+    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+    ; {{ control }} ;;
+{% endmacro %}
+    SET LR14 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    LD.MULT R0 LR14 {{ cr.in0 }} ;;
+    DEC LR1 1 ;;
+stream:
+    {{ stream_store('LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR11 stream') }}
+    {{ stream_store('INC LR1 1 ; HALT') }}
+{% else %}
 {# Move one contiguous part of an input row into the packed output row. #}
 {% macro segment(src, dst, count, row, tag) %}
     SET LR4 LR1 ;;
@@ -76,3 +91,4 @@ pair:
 {% endif %}
     DEC LR8 1 ; BNE LR8 CR1 channel ;;
     HALT ;;
+{% endif %}
