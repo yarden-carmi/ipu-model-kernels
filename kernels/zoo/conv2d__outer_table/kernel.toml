@@ -2,7 +2,7 @@
 op = "conv2d_table"
 formats = ["e1", "e2", "e3"]
 [params]
-act_out0 = {type="str", choices=["silu", "hardswish", "gelu"], default="silu"}
+act_out0 = {type="str", choices=["sigmoid", "tanh", "silu", "hardswish", "gelu"], default="silu"}
 bias = {type="bool", default=true}
 cin = {type="int", min=1, max=640, default=120}
 cout = {type="int", min=1, max=640, default=120}
@@ -34,11 +34,11 @@ output_formats = "halves(qf_out0, qf(1, 2, 8))"
 ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
 idims = "halves(in0_d2, in0_d3)"
 odims = "halves(out0_d2 * stride, out0_d3 * stride)"
-rowsteps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
-origin = "padding * (in0_d3 + 1) * ib"
+rowsteps = "halves((kw * in0_d2 - 1) * ib, stride * (out0_d3 * in0_d2 - 1) * ib)"
+origin = "padding * (in0_d2 + 1) * ib"
 blocks_formats = "halves(ob, qf(1, 5, 8))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
