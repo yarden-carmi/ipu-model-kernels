@@ -94,25 +94,27 @@ default = 16
 [derived]
 chunks = "ceil(cin / 128)"
 opitch = "ceil(out0_d2 / 128)"
-xstep = "in0_d2 * chunks"
-origin = "-padding * (xstep + chunks)"
+xstep = "in0_d3 * chunks"
+ystep = "in0_d3 * chunks"
+origin = "-padding * (chunks + ystep)"
+odd_ds = "ds(1 + (cout - 1) % 128)"
 limits = "((out0_d2 * stride - padding) % 65536) + 65536 * ((out0_d3 * stride - padding) % 65536)"
 bounds = "in0_d2 + 65536 * in0_d3"
 steps = "stride * xstep"
 kernel = "kh + 65536 * kw"
-sizes = "ds(128) + 65536 * ds(1 + (out0_d2 - 1) % 128)"
+sizes = "ds(128) + 65536 * ds(1 + (2 * cout - 1) % 128)"
 weight_step = "2 + 2 * kw * kh * chunks"
-skip = "2 * kh * chunks + 65536 * stride * chunks"
-last = "cout * out0_d3 * opitch - 1"
+skip = "2 * kh * chunks + 65536 * ystep"
+last = "cout * weight_step"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * xstep", 128]
+shape = ["in0_d0 * in0_d2 * ystep", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["cout * weight_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * opitch", 128]
+shape = ["out0_d0 * out0_d3 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -121,7 +123,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 xstep = "CR7"
-origin = "CR8"
+odd_ds = "CR8"
 bounds = "CR9"
 limits = "CR10"
 kernel = "CR11"
