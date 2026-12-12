@@ -1,48 +1,45 @@
 [kernel]
 op = "conv2d_table"
-formats = ["e1", "e2", "e3"]
+formats = ["e1", "e2"]
 [params]
-act_out0 = {type="str", choices=["sigmoid", "tanh", "silu", "hardswish", "gelu"], default="silu"}
+act_out0 = {type="str", choices=["hardswish", "silu"], default="hardswish"}
 bias = {type="bool", default=true}
-cin = {type="int", min=1, max=640, default=120}
-cout = {type="int", min=1, max=640, default=120}
-groups = {type="int", min=1, max=640, default=120}
-h = {type="int", min=1, max=4096, default=14}
-w = {type="int", min=1, max=4096, default=14}
-kh = {type="int", min=1, max=5, default=5}
-kw = {type="int", min=1, max=5, default=5}
-padding = {type="int", min=0, max=2, default=2}
-stride = {type="int", min=1, max=2, default=1}
+cin = {type="int", min=1, max=640, default=3}
+cout = {type="int", min=1, max=640, default=16}
+groups = {type="int", min=1, max=640, default=1}
+h = {type="int", min=2, max=4096, default=224}
+w = {type="int", min=7, max=258, default=224}
+kh = {type="int", choices=[3], default=3}
+kw = {type="int", choices=[3], default=3}
+padding = {type="int", min=0, max=1, default=1}
+stride = {type="int", min=1, max=2, default=2}
 in0_d0 = {type="int", choices=[1], default=1}
-in0_d1 = {type="int", min=1, max=640, default=120}
-in0_d2 = {type="int", min=1, max=4096, default=14}
-in0_d3 = {type="int", min=1, max=4096, default=14}
+in0_d1 = {type="int", min=1, max=640, default=3}
+in0_d2 = {type="int", min=2, max=4096, default=224}
+in0_d3 = {type="int", min=7, max=258, default=224}
 out0_d0 = {type="int", choices=[1], default=1}
-out0_d1 = {type="int", min=1, max=640, default=120}
-out0_d2 = {type="int", min=1, max=4100, default=14}
-out0_d3 = {type="int", min=1, max=4100, default=14}
+out0_d1 = {type="int", min=1, max=640, default=16}
+out0_d2 = {type="int", min=1, max=2048, default=112}
+out0_d3 = {type="int", min=1, max=128, default=112}
 [derived]
-ip = "max(1, 128 // in0_d2)"
-op = "1 + max(0, 128 // out0_d3 - 1) * min(1, max(0, out0_d3 - 13))"
-ix = "ceil(in0_d3 / ip)"
-ox = "ceil(out0_d3 / 128)"
-iy = "ceil(in0_d2 / 128)"
-oy = "ceil(out0_d2 / op)"
-plane = "ix * iy"
-groupstep = "plane * (cin // groups)"
-sample_rows = "16 + 48 * min(1, max(0, 14 - in0_d2))"
-phases = "ip // (1 + (stride - 1) * (1 - ip % 2))"
-blocks = "1 + (ip + kw - 2) // ip"
-vertical = "1 + min(1, iy - 1) * min(1, kh - 1)"
-weight_end = "8 + cout * out0_d2 * (4 + min(phases, out0_d3) * (cin // groups) * blocks * vertical * 4)"
-input_dims = "halves(ix, iy)"
-output_dims = "halves(out0_d2, out0_d3)"
-counts = "halves(cout // groups, 128)"
-weight_stop = "weight_end"
-full_ds = "halves(ds(128), ds(1))"
-tail_ds = "halves(ds(((out0_d2 - 1) % op + 1) * ((out0_d3 - 1) % 128 + 1)), ds(min(128, op * out0_d3)))"
+ip = "max(1, 128 // cin)"
+op = "max(1, 128 // cout)"
+ib = "ceil(cin / 128)"
+ob = "ceil(cout / 128)"
+dw = "(1 - min(1, cin - groups + cout - groups)) * (1 - min(1, (ip - 1) * (cin % 16)))"
+stride_pack = "dw * max(0, 1 - max(cin - 32, 32 - cin)) * (stride - 1) * padding * max(0, 1 - max(in0_d3 - 2*out0_d3, 2*out0_d3 - in0_d3)) * (1 - min(1, out0_d3 % ip))"
+digits = "1 + 2 * (1 - min(1, max(0, cin - 32) * (1 - dw)))"
+tapstep = "digits * (1 + (1 - dw) * (cin - 1))"
+unit_pair = "dw * (1 - min(1, 128 % cin)) * min(1, cin // 16) * min(1, ip - 1) * (2 - stride) * padding * max(0, 1 - max(in0_d3 - out0_d3, out0_d3 - in0_d3)) * (1 - min(1, out0_d3 % ip))"
+weight_end = "5 + ob * (3 + ((op + unit_pair * (3 - op)) * kw - 6 * stride_pack) * kh * tapstep)"
+ds_pair = "halves(ds(min(128, cout * op)), ds(min(128, cout * ((out0_d3 - 1) % op + 1) - 128 * (ob - 1))))"
+packing = "halves(ip, cout * op)"
+idims = "halves(in0_d2, in0_d3)"
+odims = "halves(out0_d2 * stride - padding, out0_d3 * stride)"
+rowstep = "ceil(in0_d3 / ip) * ib"
+origin = "padding * rowstep"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ix", "iy", 128]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d3 / ip)", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -51,9 +48,9 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "oy", "ox", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / op)", "ob", 128]
 [scratch.samples]
-shape = ["sample_rows", 128]
+shape = [32, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -62,11 +59,11 @@ lut = "CR5"
 qf_in0 = "CR7"
 samples = "CR6"
 qf_out0 = "CR8"
-full_ds = "CR9"
-input_dims = "CR10"
-output_dims = "CR11"
-plane = "CR12"
-groupstep = "CR13"
-counts = "CR14"
-tail_ds = "CR15"
+ds_pair = "CR9"
+idims = "CR10"
+odims = "CR11"
+rowstep = "CR12"
+tapstep = "CR13"
+packing = "CR14"
+origin = "CR15"
 [cases.default]
