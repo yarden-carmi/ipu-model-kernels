@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 128, 560], [71680, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 96, 1, 1])}
+    return {"out0": _out(op1, [1, 128, 560])}
 # ---- end of the frozen reference ----
 
 
@@ -66,54 +66,19 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    packed = torch.cat((bias[:, None], weight), dim=1)
-    rows = packed.reshape(-1, 1).expand(-1, 128).clone()
-    digits = []
-    for _ in range(3):
-        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    packed_weights = torch.stack(digits, dim=1).reshape(-1, 128)
-    packed_weights = torch.nn.functional.pad(packed_weights, (0, 0, 0, 1))
-    controls = torch.tensor([
-        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
-        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2, 1.5625 * 2**-126,
-    ])[:, None].expand(-1, 128).clone()
-    if params['act_out0'] == 'hardsigmoid':
-        controls[0] = 3
-    elif params['act_out0'] == 'hardswish':
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
-    return {"w": packed_weights, "neg": controls}
-    packed = torch.nn.functional.pad(packed, (0, 0, 0, (-n) % 128))
-    rows = packed.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    if params['act_out0'] in ('hardswish', 'hardsigmoid'):
-        rows = rows.reshape(-1, k + 1, 128)
+    chunks = (k + 127) // 128
+    rem = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    b = weight.new_zeros((n, 1, 128))
+    b[:, 0, 0] = bias
+    def split(rem):
         digits = []
         for _ in range(3):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
-            digit = (rows / grid).round() * grid
-            digits.append(digit)
-            rows = rows - digit
-        # Put all digits of each tap together so its input row stays resident.
-        rows = torch.stack(digits, dim=2).reshape(-1, 128)
-    packed_weights = torch.nn.functional.pad(rows, (0, 0, 0, 3 * ((n + 127) // 128) * (k + 1) + 1 - len(rows)))
-
-    # Clamp, sample offsets and averaging factor, then near-zero refinement.
-    controls = torch.tensor([
-        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
-        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
-    ])[:, None].expand(-1, 128)
-    if params['act_out0'] == 'hardsigmoid':
-        controls = controls.clone()
-        controls[0] = 3
-    elif params['act_out0'] == 'hardswish':
-        controls = controls.clone()
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
-    return {"w": packed_weights, "neg": controls}
+            _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 5)
+            hi = (rem / step).round().clamp(-31, 31) * step
+            digits.append(hi)
+            rem = rem - hi
+        return torch.stack(digits, dim=2).reshape(n, -1, 128)
+    guard = weight.new_full((1, 128), -7.9375)
+    controls = torch.tensor([-15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512, 1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6, 1, 1 / 2])[:, None].expand(-1, 128)
+    return {'w': torch.cat((torch.cat((split(b), split(rem)), dim=1).reshape(-1, 128), guard), dim=0), 'neg': controls}
