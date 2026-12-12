@@ -93,66 +93,56 @@ def fold(module, **params):
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
     co, group_ci, kh, kw = weight.shape
-    ci = params['cin']
-    groups = params['groups']
-    blocks = (ci + 127) // 128
-    taps = weight.new_zeros((co, kh, kw, blocks * 128))
-    for group in range(groups):
-        outputs = slice(group * (co // groups), (group + 1) * (co // groups))
-        inputs = slice(group * group_ci, (group + 1) * group_ci)
-        taps[outputs, :, :, inputs] = weight[outputs].permute(0, 2, 3, 1)
-    b = weight.new_zeros((co, 1, 128))
-    b[:, 0, 0] = bias
-    residual = torch.cat((b, taps.reshape(co, -1, 128)), dim=1).double()
-    digits = []
-    for _ in range(2):
-        _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exponent.double() - 5)
-        high = (residual / step).round() * step
-        digits.append(high)
-        residual = residual - high
-    return {'weights': torch.stack((*digits, residual), dim=2).reshape(-1, 128)}
-    vector = (params['in0_d3'] <= 128 and (params['out0_d3'] - 1) * params['stride'] < 128
-              and kw - 1 - params['padding'] <= 3)
-    masks = weight.new_full((1, 128), -31 / 128)  # e2 byte 0xff.
-    masks[:, :16] = (1 + 21 / 32) / 4  # 0x55: even columns.
-    masks[:, 16:32] = -(1 + 10 / 32) / 2  # 0xaa: odd before an odd mask shift.
-    masks[:, 96] = 1  # Anchor the scale in an unused mask slot.
-    if vector and params['cin'] == params['groups'] == co and kh * kw <= 32:
-        values = torch.cat((bias[:, None], weight.flatten(1)), dim=1)
-        _, exp = torch.frexp(values.abs().amax(dim=1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        high = (values / step).round() * step
-        rows = weight.new_zeros((co, 2, 128))
-        rows[:, 0, :values.shape[1]] = high
-        rows[:, 1, :values.shape[1]] = values - high
-        return {'weights': rows.flatten(0, 1), 'masks': masks}
-    packed = weight.new_zeros((co, group_ci, kh, 128))
-    _, exp = torch.frexp(weight.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    high = (weight / step).round() * step
-    packed[..., :16 * kw:16] = high
-    residual = weight - high
-    if params['stride'] == 2 and params['cin'] > params['groups']:
-        _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        middle = (residual / step).round() * step
-        low = torch.zeros_like(packed)
-        low[..., :16 * kw:16] = middle
-        extra = torch.zeros_like(packed)
-        extra[..., :16 * kw:16] = residual - middle
-        packed = torch.stack((packed, low, extra), dim=3)
+    ci, groups = params['cin'], params['groups']
+    ib = (ci + 127) // 128
+    taps = weight.new_zeros((co, kh * kw, ib * 128))
+    for g in range(groups):
+        oc = slice(g * (co // groups), (g + 1) * (co // groups))
+        taps[oc, :, g * group_ci:(g + 1) * group_ci] = weight[oc].flatten(2).transpose(1, 2)
+    paired = ci <= 64 and kh * kw <= 9
+    gathered = ci <= 3 and kh * kw > 9
+    digits = 2 if params['stride'] == 2 and ci <= 64 and not paired else 1
+    if paired:
+        if kh == kw == 3:
+            taps = taps[:, [0, 3, 1, 4, 2, 5, 7, 8, 6]]
+        packed = weight.new_zeros((co, (kh * kw + 1) // 2, 128))
+        packed[:, :, :64] = taps[:, ::2, :64]
+        packed[:, :kh * kw // 2, 64:] = taps[:, 1::2, :64]
+        if kh == kw == 3:
+            final = taps[:, -1, :64]
+            _, exp = torch.frexp(final.abs().amax(-1, keepdim=True))
+            step = torch.exp2(exp.double() - 7)
+            high = (final / step).round() * step
+            packed[:, -1, :64] = (final - high) * 16
+            packed[:, -1, 64:] = high
+        taps = packed
     else:
-        low = torch.zeros_like(packed)
-        low[..., :16 * kw:16] = residual
-        packed = torch.stack((packed, low), dim=3)
-    b = weight.new_zeros((co, 2, 128))
-    _, exp = torch.frexp(bias.abs())
-    step = torch.exp2(exp.double() - 6)
-    b[:, 0, 0] = (bias / step).round() * step
-    b[:, 1, 0] = bias - b[:, 0, 0]
-    return {'weights': torch.cat((b, packed.reshape(co, -1, 128)), dim=1).flatten(0, 1),
-            'masks': masks}
+        taps = taps.reshape(co, -1, 128)
+
+    def split(rows):
+        _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 6)
+        high = (rows / step).round().clamp(-63, 63) * step
+        return torch.stack((high, rows - high), dim=-2)
+
+    result = [weight.new_zeros((1, 128))]
+    for start in range(0, co, 128):
+        bv = weight.new_zeros((1, 128))
+        actual = min(128, co - start)
+        bv[0, :actual] = bias[start:start+actual]
+        result.append(split(bv).reshape(2, 128))
+        if gathered:
+            rows = weight.new_zeros((kh*kw, ci, 128))
+            rows[:, :, :actual] = taps[start:start+actual, :, :ci].permute(1, 2, 0)
+            result.append((split(rows) if digits == 2 else rows).reshape(-1, 128))
+            continue
+        phase = 2 if paired else (4 if kh * kw <= 9 else ib)
+        for t in range(0, taps.shape[1], phase):
+            values = taps[start:start+actual, t:t+phase]
+            result.append((split(values) if digits == 2 else values).reshape(-1, 128))
+    result.append(weight.new_zeros((1, 128)))
+    return {'weights': torch.cat(result)}
+
     ci = params['cin']
     groups = params['groups']
     blocks = (ci + 127) // 128
