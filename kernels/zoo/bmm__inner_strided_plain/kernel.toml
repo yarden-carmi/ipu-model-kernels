@@ -1,58 +1,51 @@
 [kernel]
-op = "bmm__binary_mul_scalar"
+op = "bmm"
 formats = ["e2"]
+
 [params]
-s0_b = {type="int", min=1, default=12}
-s0_k = {type="int", min=64, max=64, default=64}
-s0_m = {type="int", min=1, max=1, default=1}
-s0_n = {type="int", min=1, default=512}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, default=0}
-s1_numel = {type="int", min=1, default=6144}
-s1_op = {type="str", choices=["mul"], default="mul"}
-in0_d0 = {type="int", min=1, default=1}
-in0_d1 = {type="int", min=1, default=1}
-in0_d2 = {type="int", min=1, default=2304}
-in1_d0 = {type="int", min=1, default=1}
-in1_d1 = {type="int", min=1, default=12}
-in1_d2 = {type="int", min=1, default=512}
-in1_d3 = {type="int", min=1, default=64}
-out0_d0 = {type="int", min=1, default=1}
-out0_d1 = {type="int", min=1, default=12}
-out0_d2 = {type="int", min=1, default=1}
-out0_d3 = {type="int", min=1, default=512}
+b = {type="int", min=1, max=2147483647, default=1}
+k = {type="int", min=1, max=2147483647, default=256}
+m = {type="int", min=1, max=32767, default=512}
+n = {type="int", min=1, max=4194176, default=512}
+in0_d0 = {type="int", min=1, max=2147483647, default=2}
+in0_d1 = {type="int", min=1, max=2147483647, default=512}
+in0_d2 = {type="int", min=1, max=4194176, default=256}
+out0_d0 = {type="int", min=1, max=2147483647, default=1}
+out0_d1 = {type="int", min=1, max=32767, default=512}
+out0_d2 = {type="int", min=1, max=4194176, default=512}
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2/128)*128"]
+shape = ["in0_d0", "in0_d1", "arows*128"]
 range = [-1, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
-range = [-1, 1]
+
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
-[scratch.scaled]
-shape = [1, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/128)*128"]
+
 [derived]
-tiles = "ceil(s0_n/128)"
-ds = "ds(128)+65536*ds((s0_n-1)%128+1)"
-bstride = "s0_k*tiles"
-last_tile = "tiles-1"
-last_head = "s0_b-1"
-eighth = "constant(0,124,1,1)"
+arows = "ceil(in0_d2/128)"
+plane = "in0_d1*arows"
+tiles = "ceil(n/128)"
+tile_step = "128*arows"
+chunks = "ceil(k/128)"
+m_last = "m-1"
+col_bounds = "halves(125,(n-1)%128-2)"
+ds = "ds(128) + ds((n-1)%128+1)*65536"
+widths = "ds(128) + ds((k-1)%128+1)*65536"
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
 out0 = "CR4"
-s0_b = "CR5"
-s0_k = "CR6"
-tiles = "CR7"
-ds = "CR8"
-qf_in0 = "CR9"
-qf_in1 = "CR10"
-qf_out0 = "CR11"
-scaled = "CR12"
-last_tile = "CR13"
-last_head = "CR14"
-eighth = "CR15"
-bstride = "LR15"
+b = "CR5"
+col_bounds = "CR6"
+m_last = "CR7"
+chunks = "CR8"
+widths = "CR9"
+tiles = "CR10"
+ds = "CR11"
+qf_in0 = "CR12"
+plane = "CR13"
+qf_out0 = "CR14"
+arows = "CR15"
+tile_step = "CR3"
+
 [cases.default]
