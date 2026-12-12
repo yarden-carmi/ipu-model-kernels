@@ -2,6 +2,7 @@
 {% set pack = 9 %}
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
+{% set interior = chunks == 1 and padding > 0 and stride == 1 and kh * kw <= 32 and in0_d2 >= kh and in0_d3 >= kw %}
 {% macro digit(acc, extra='') %}
  MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; {{acc}} ; {{extra}} ;;
 {% endmacro %}
@@ -59,7 +60,25 @@ output_x:
  {% endfor %}
  {% endif %}
  {% endfor %}
- {% elif chunks == 1 and kh * kw <= 32 %}
+  {% elif chunks == 1 and kh * kw <= 32 %}
+  {% if interior %}
+  # Fully in-bounds windows bypass the per-tap padding checks. Keep each
+  # input row resident for both weight digits, then preload the next input.
+  BLT.S LR3 CR0 padded_pixel ; SET LR7 LR3 ; SET LR8 LR4 ; SET LR1 LR13 ;;
+  BLT.S LR4 CR0 padded_pixel ; INC LR7 {{kh - 1}} ; INC LR8 {{kw - 1}} ; INC LR1 2 ;;
+  BGE.S LR7 {{cr.input_hw}}.L padded_pixel ; SET LR10 LR6 ; ADD LR9 LR6 {{cr.row_step}} ;;
+  BGE.S LR8 {{cr.input_hw}}.H padded_pixel ;;
+  LD.MULT R0 LR10 {{cr.in0}} ;;
+  {% for y in range(kh) %}
+  {% for x in range(kw) %}
+  {% set last = y == kh - 1 and loop.last %}
+  LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+  {{ digit('AGG.SUM LR14 ' ~ full, 'LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0 ; INC LR1 1' ~ ('' if last else (' ; SET LR10 LR9 ; ADD LR9 LR9 ' ~ cr.row_step if loop.last else ' ; INC LR10 1'))) }}
+  {{ digit('AGG.SUM LR14 ' ~ full, 'B end_y_' ~ (kh - 1) if last else 'INC LR1 1 ; LD.MULT R0 LR10 ' ~ cr.in0) }}
+  {% endfor %}
+  {% endfor %}
+padded_pixel:
+  {% endif %}
  SET LR1 LR13 ; SET LR7 LR3 ; SET LR9 LR6 ;;
  INC LR1 2 ;;
  {% for y in range(kh) %}
