@@ -16,29 +16,29 @@ stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
 in0_d1 = {type="int", min=1, max=640, default=120}
 in0_d2 = {type="int", min=1, max=4096, default=14}
-in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
 out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
-out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ib = "ceil(in0_d1 / 128)"
-ob = "ceil(out0_d1 / 128)"
-dense = "min(1, max(cin - groups, cout - groups))"
-tapstep = "3 * (1 + dense * (cin - 1))"
-wide_offset = "4 + ob * (3 + kh * kw * tapstep)"
-weight_end = "wide_offset + (1 - dense) * ob * (7 + kh * kw * 7)"
-tap_config = "halves(tapstep, min(32767, wide_offset))"
-input_formats = "halves(qf_in0, qf(1, 3, 8))"
-output_formats = "halves(qf_out0, qf(1, 2, 8))"
+ib = "ceil(cin / 128)"
+ob = "ceil(cout / 128)"
+spatial = "min(1, max(h - 1, kh - 1))"
+oh = "1 - spatial + spatial * ((h + 2 * padding - kh) // stride + 1)"
+ow = "(w + 2 * padding - kw) // stride + 1"
+dw = "1 - min(1, max(cin - groups, cout - groups))"
+tap = "cin * (1 - dw) + dw"
+reduce = "(1 - dw) * (1 - min(1, max(0, cout - 8)))"
+taprows = "tap * (1 - reduce) + reduce * 2 * ib * cout"
+weight_end = "5 + ob * (1 + kh * kw * taprows)"
+input_dims = "halves(h, w)"
+output_dims = "halves(oh * stride, ow * stride)"
 ds_pair = "halves(ds(128), ds((cout - 1) % 128 + 1))"
-idims = "halves(in0_d2, in0_d3)"
-odims = "halves(out0_d2 * stride, out0_d3 * stride)"
-rowsteps = "halves((in0_d3 - kw) * ib, stride * (in0_d3 - out0_d3) * ib)"
-origin = "padding * (in0_d3 + 1) * ib"
-blocks_formats = "halves(ob, qf(1, 5, 8))"
+rowsteps = "halves((w - kw) * ib, stride * (w - ow) * ib)"
+origin = "padding * (1 + spatial * w) * ib"
+limits = "halves(ob - 1, qf(1, 1, 8))"
+tapsteps = "halves(taprows, kw * taprows)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "h", "w", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
@@ -47,22 +47,22 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
+shape = ["out0_d0", "oh", "ow", "ob", 128]
 [scratch.samples]
-shape = [32, 128]
+shape = [16, 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 weights = "CR4"
 lut = "CR5"
-input_formats = "CR7"
+qf_in0 = "CR7"
 samples = "CR6"
-output_formats = "CR8"
+qf_out0 = "CR8"
 ds_pair = "CR9"
-idims = "CR10"
-odims = "CR11"
+input_dims = "CR10"
+output_dims = "CR11"
 rowsteps = "CR12"
-tap_config = "CR13"
-blocks_formats = "CR14"
+tapsteps = "CR13"
+limits = "CR14"
 origin = "CR15"
 [cases.default]

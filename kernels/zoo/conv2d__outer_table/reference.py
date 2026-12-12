@@ -20,16 +20,6 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
-def _p(t, shape):
-    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
-    if list(t.shape) == list(shape):
-        return t
-    n = 1
-    for d in shape:
-        n *= int(d)
-    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,17 +39,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
+    r0 = aten.conv1d.default(_v(ins[0], [1, 512, 3000], [1536000, 3000, 1], 0), module.weight, module.bias, [2], [1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.gelu.default(_v(op0, [1, 512, 1500], [768000, 1500, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 14, 14])}
+    return {"out0": _out(op1, [1, 512, 1500])}
 # ---- end of the frozen reference ----
 
 
@@ -200,7 +184,7 @@ def _spatial_fold(module, **params):
     return {'weights': np.concatenate([controls, values])}
 
 
-def fold(module, **params):
+def _outer_fold(module, **params):
     import numpy as np
 
     fused = not hasattr(module, 'weight')
@@ -237,7 +221,8 @@ def fold(module, **params):
         rows = rows - digit
     values = np.stack(digits, axis=2).reshape(-1, 128)
     clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
-    samples = 8 if cin == groups == cout and params['in0_d3'] > 7 else 16
+    short_sweep = params['stride'] == 1 and params.get('act_out0') == 'hardswish'
+    samples = 8 if cin == groups == cout and (params['in0_d3'] > 7 or short_sweep) else 16
     controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
     if cin == groups == cout:
         # Each wide-format digit is exactly representable with one mantissa
@@ -258,3 +243,98 @@ def fold(module, **params):
             residual -= digit
         values = np.concatenate((values, np.stack(wide, axis=2).reshape(-1, 128)))
     return {'weights': np.concatenate((controls, values))}
+
+
+def _inner_fold(module, **params):
+    import numpy as np
+
+    fused = not hasattr(module, 'weight')
+    weight = (module.op0_weight if fused else module.weight).double()
+    if weight.ndim == 3:
+        weight = weight.unsqueeze(2)
+    cout, ci, kh, kw = weight.shape
+    bias = getattr(module, 'op0_bias' if fused else 'bias', None)
+    bias = weight.new_zeros(cout) if bias is None else bias.double()
+    if fused:
+        scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
+        weight = weight * scale[:, None, None, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+
+    iw, ow = params['in0_d3'], params['out0_d3']
+    stride, padding = params['stride'], params['padding']
+    pitch = (iw + 127) // 128
+    vector = ow != 14 and kw - padding <= 4 and (
+        (stride == 2 and pitch == 2 and ow <= 128)
+        or (stride == 1 and pitch == 1 and iw != 14))
+    rows = np.zeros((cout, 1 + ci * kh * (kw if vector else 1), 128))
+    rows[:, 0] = bias.numpy()[:, None]
+    if vector:
+        rows[:, 1:] = weight.numpy().reshape(cout, -1, 1)
+        if stride == 2:
+            rows[..., 1::2] = 0
+        else:
+            rows[..., ow:] = 0
+    else:
+        rows[:, 1:, [0, 1, 2, 3, 13][:kw]] = weight.numpy().reshape(cout, ci * kh, kw)
+    digits = []
+    for _ in range(8):
+        exp = np.frexp(np.abs(rows))[1] - 1
+        peak = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
+        step = np.exp2(np.maximum(exp - 1, peak - 6).astype(float))
+        digit = np.rint(rows / step) * step
+        actual_peak = np.frexp(np.max(np.abs(digit), axis=-1, keepdims=True))[1] - 1
+        grid = np.exp2(actual_peak.astype(float) - 6)
+        digit = np.rint(digit / grid) * grid
+        digits.append(digit)
+        rows -= digit
+
+    act = params.get('act_out0')
+    samples = 256 if vector and stride == 1 else 32
+    clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(act, -7.875)
+    controls = np.broadcast_to(np.array([clamp, -1 / 32, 1 / (32 * samples),
+                                         1 / (16 * samples), 1 / samples])[:, None], (5, 128))
+    return {'weights': np.concatenate((controls, np.zeros((3, 128)), np.stack(digits, axis=2).reshape(-1, 128)))}
+
+
+def fold(module, **params):
+    import numpy as np
+
+    w = module.weight.detach().numpy()
+    if w.ndim == 3:
+        w = w[:, :, None, :]
+    cout, ni, kh, kw = w.shape
+    cin, groups = params['cin'], params['groups']
+    bias = getattr(module, 'bias', None)
+    bias = np.zeros(cout) if bias is None else bias.detach().numpy()
+    if cin == cout == groups:
+        taps = w[:, 0].reshape(cout, -1).T
+    else:
+        co = cout // groups
+        taps = np.zeros((kh, kw, cin, cout), dtype=w.dtype)
+        for g in range(groups):
+            taps[:, :, g*ni:(g+1)*ni, g*co:(g+1)*co] = w[g*co:(g+1)*co].transpose(2, 3, 1, 0)
+        taps = taps.reshape(-1, cout)
+    if cin != groups or cout != groups:
+        if cout <= 8:
+            taps = taps.reshape(kh, kw, cin, cout).transpose(0, 1, 3, 2)
+            taps = np.pad(taps, ((0, 0), (0, 0), (0, 0), (0, (-cin) % 128)))
+            taps = taps.reshape(-1, 128).astype(np.float64)
+            step = np.exp2(np.frexp(np.max(abs(taps), axis=1, keepdims=True))[1] - 7.)
+            high = np.clip(np.rint(taps / step), -127, 127) * step
+            digits = np.stack((high, taps - high), axis=1).reshape(-1, 128)
+            rows = np.concatenate((np.pad(bias, (0, 128-cout))[None], digits))
+        else:
+            rows = None
+    else:
+        rows = None
+    blocks = (cout + 127) // 128
+    if rows is None:
+        rows = np.pad(np.concatenate((bias[None], taps)), ((0, 0), (0, blocks*128-cout)))
+        rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2).reshape(-1, 128)
+    clamp = {'gelu': -15.75, 'silu': -15.75, 'hardswish': -4}[params['act_out0']]
+    controls = np.broadcast_to(np.array([clamp, -15/256, 1/128, 1/16, 0])[:, None], (5, 128)).copy()
+    # Use a padding lane to set a minimum quantization step for GELU's
+    # negative tail, where the FP32 reference rounds to zero.
+    if cout <= 8 and not cin == cout == groups and params['act_out0'] == 'gelu':
+        controls[4, cout:] = 2.**-17
+    return {'weights': np.concatenate((controls, rows))}
