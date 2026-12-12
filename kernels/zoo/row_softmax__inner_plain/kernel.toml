@@ -50,14 +50,14 @@ scratch_qf = "40 + (56 * min(1, n // 128) + ds(n * ((out0_d2 % 9) % max(1, 128 /
 log2e = "98104"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / packing)", "small * ceil(9 * out0_d3 / 1024) * 1024 + (1 - small) * ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
