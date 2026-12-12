@@ -49,28 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 24, 28, 28], [18816, 784, 28, 1], 0), _v(ins[1], [1, 24, 28, 28], [18816, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 24, 28, 28])}
+    return {"out0": _out(op0, [1, 1214, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold inference batch norm, then pack scalar weights in K order."""
-    if hasattr(module, "op0_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.detach().double().flatten(1) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-        if getattr(module, "op0_bias", None) is not None:
-            bias = bias + module.op0_bias.double() * scale
+    """Pack K-lane weights and broadcast bias in the output's lane order."""
+    k, n = int(params["k"]), int(params["n"])
+    if hasattr(module, "op1_lambda1"):
+        scale = module.op1_lambda1.detach().reshape(n).double()
+        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
+        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
     else:
-        weight = module.weight.detach().double().flatten(1)
-        bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(weight.shape[0])
-    n, k = weight.shape
-    rows = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), rows), dim=1).reshape(-1, 128).float()}
+        source = getattr(module, "op0_weight", getattr(module, "weight", None))
+        w = source.detach().double()
+        if w.shape != (n, k):
+            w = w.reshape(k, n).T
+        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
+        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
+    groups = (n + 127) // 128
+    rem = torch.nn.functional.pad(w, (0, 0, 0, groups * 128 - n)).reshape(groups, 128, k).transpose(1, 2)
+    digits = []
+    for _ in range(2):
+        _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
+        hi = (rem / step).round() * step
+        digits.append(hi)
+        rem = rem - hi
+    bias = torch.nn.functional.pad(b, (0, groups * 128 - n)).reshape(groups, 1, 128)
+    return {"w": torch.cat((bias, torch.stack(digits, dim=2).reshape(groups, 2*k, 128)), dim=1).reshape(-1, 128).float().contiguous()}

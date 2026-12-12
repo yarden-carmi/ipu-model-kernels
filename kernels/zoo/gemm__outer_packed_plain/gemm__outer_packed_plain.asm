@@ -1,56 +1,67 @@
-{% set f = cr.live ~ '.L' %}
-{% set q = cr.qf_in0 ~ '.L' %}
-{% macro loadx() %}ADD LR5 LR5 {{ cr.plane }} ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0{% endmacro %}
-{% macro chunk(count, label, limit, control='') %}
-    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.w }} ; SET LR7 LR15 ;;
-{% if count > 1 %}
-{{ label }}:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ f }} {{ q }} ; ACC.ADD ; INC LR7 1 ; {{ loadx() }} ; BLT.S LR7 {{ limit }} {{ label }} ;;
-{% endif %}
-    MULT.RC.VE LR0 LR7 0 LR0 {{ f }} {{ q }} ; ACC.ADD ; INC LR7 1 {{ control }} ;;
+{% set iq = cr.qf_in0 ~ '.L' %}
+{% set oq = cr.qf_out0 ~ '.L' %}
+{% set ds = cr.body ~ '.L' %}
+{% macro number(r,n) %}
+    SET {{r}} CR0 ;;
+{% for bit in range(n.bit_length()-1,-1,-1) %}
+{% if not loop.first %}    ADD {{r}} {{r}} {{r}} ;; {% endif %}
+{% if (n // 2**bit) % 2 %}    INC {{r}} 1 ;; {% endif %}
+{% endfor %}
 {% endmacro %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+{% macro multiply(lane, setup='', final='') %}
+    LD.MULT.CYCLIC LR3 {{cr.w}} LR0 ; INC LR3 1{% if setup %} ; {{setup}}{% endif %} ;;
+    MULT.RC.VE LR0 {{lane}} 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR3 {{cr.w}} LR0 ; INC LR3 1 ;;
+    MULT.RC.VE LR0 {{lane}} 0 LR0 {{ds}} {{iq}} ; ACC.ADD{% if final %} ; {{final}}{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR11 CR0 ; DEC LR2 1 ;;
-    INC LR11 128 ; SET LR15 CR0 ;;
+    SET LR13 CR0 ; SET LR15 CR0 ;;
     DEC LR15 1 ;;
 batch:
-    SET LR3 CR0 ; SET LR4 {{ cr.s0_n }} ;;
-channel:
-    SET LR8 LR1 ; SET LR9 {{ cr.plane }} ;;
-row:
-    SET LR6 LR3 ; SUB LR5 LR8 {{ cr.plane }} ; INC LR2 1 ; LD.MULT R1 LR2 {{ cr.in1 }} ;;
-    MULT.VE LR11 CR1 0 LR0 {{ f }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR6 {{ cr.w }} ;;
-    MULT.VE LR11 CR1 0 LR0 {{ f }} {{ q }} ; ACC.ADD ; SET LR10 {{ cr.groups }} ; {{ loadx() }} ;;
-{% if s0_k >= 128 %}
-k_group:
-    {{ chunk(128, 'full_k', 'LR14') }}
-{% if s0_k > 128 %}
-{% if not s0_k % 128 %}
-    BEQ LR10 CR1 k_done ;;
+    SET LR5 CR0 ;;
+group:
+    SET LR9 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
+    SET LR4 LR5 ; SET LR6 LR13 ;;
+    BEQ LR6 CR0 batch_offset_done ;;
+batch_offset:
+    ADD LR9 LR9 LR14 ; ADD LR4 LR4 {{cr.groups}} ; DEC LR6 1 ; BNE LR6 CR1 batch_offset ;;
+batch_offset_done:
+    {{ number('LR10', in0_d1 // 128) }}
+    ADD LR10 LR10 LR9 ;;
+    {{ number('LR8', in0_d1 % 128) }}
+pixel:
+    SET LR3 LR15 ; SET LR2 LR9 ;;
+    LD.MULT R0 LR3 {{cr.w}} ; INC LR3 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
+    {{ number('LR6', k // 2) }}
+{% if k // 2 %}
+pair:
+    LD.MULT R0 LR2 {{cr.in0}} ; ADD LR12 LR2 LR10 ;;
+    {{ multiply('LR7', 'SUB LR12 LR12 LR9') }}
+    LD.MULT R0 LR12 {{cr.in0}} ;;
+    {{ multiply('LR8', '', 'ADD LR2 LR2 ' ~ cr.plane ~ ' ; DEC LR6 1 ; BNE LR6 CR1 pair') }}
 {% endif %}
-    {{ loadx() }} ; DEC LR10 1 ; BNE LR10 CR1 k_group ;;
+{% if k % 2 %}
+    LD.MULT R0 LR2 {{cr.in0}} ;;
+    {{ multiply('LR7') }}
 {% endif %}
+{% if n % 128 %}
+    {{ number('LR12', (n + 127) // 128 - 1) }}
+    BNE LR5 LR12 store_full ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{oq}} {{cr.out0}} LR4 ; B stored ;;
+store_full:
 {% endif %}
-{% if s0_k % 128 %}
-    {{ chunk(s0_k % 128, 'tail_k', 'LR12') }}
-{% endif %}
-k_done:
-{% if out0_d3 % (128 // out0_d2) %}
-    BEQ LR9 CR1 tail ;;
-{% endif %}
-    {{ store(cr.live) }}
-    INC LR8 1 ; DEC LR9 1 ; BNE LR9 CR1 row ;;
-{% if out0_d3 % (128 // out0_d2) %}
-    B next_channel ;;
-tail:
-    {{ store(cr.tail) }}
-next_channel:
-{% endif %}
-    ADD LR3 LR3 {{ cr.weights_per_channel }} ; DEC LR4 1 ; BNE LR4 CR1 channel ;;
-    BLT.S LR1 {{ cr.batch_end }} advance_batch ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{oq}} {{cr.out0}} LR4 ;;
+stored:
+    ADD LR4 LR4 {{cr.output_step}} ; INC LR11 1 ; INC LR7 1 ;;
+    INC LR8 1 ;;
+    {{ number('LR12', 128) }}
+    BNE LR7 LR12 first_ok ;; SET LR7 CR0 ; INC LR9 1 ;;
+first_ok:
+    BNE LR8 LR12 second_ok ;; SET LR8 CR0 ; INC LR10 1 ;;
+second_ok:
+    BLT.S LR11 {{cr.height}} pixel ;;
+    SET LR15 LR3 ; INC LR5 1 ;;
+    BLT.S LR5 {{cr.groups}} group ;;
+    INC LR13 1 ; SET LR15 CR0 ;;
+    DEC LR15 1 ;;
+    BLT.S LR13 {{cr.in0_d0}} batch ;;
     HALT ;;
-advance_batch:
-    ADD LR1 LR1 LR13 ; B batch ;;
