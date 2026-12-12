@@ -12,7 +12,7 @@
 plane:
     SET LR5 CR0 ; SET LR4 CR0 ;;
 feature:
-    SUB LR6 LR3 CR1 ; SET LR9 CR0 ;;
+    SUB LR6 LR3 CR1{% if in0_d2 // 128 > 32 %} ; SET LR9 CR0{% endif %} ;;
 {% if 1 <= in0_d2 // 128 <= 32 %}
 {% for i in range(in0_d2 // 128) %}
     {{gather(128, cr.full_bound, cr.ds_pair ~ '.L', 'gather_full_' ~ i)}}
