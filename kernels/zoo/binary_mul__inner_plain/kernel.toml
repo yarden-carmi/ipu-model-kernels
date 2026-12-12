@@ -72,7 +72,7 @@ range = [-2.0, 2.0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [scratch.scalar]
 shape = [1, 128]
@@ -106,17 +106,14 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ic = "CR6"
-oc = "LR5"
-h = "CR8"
-planes = "CR9"
-plane_rows = "CR10"
-transpose_ds = "CR11"
 scalar = "CR12"
 fp_hi = "CR13"
 fp_lo = "CR14"
 nx_scale = "CR15"
-transpose_last = "LR15"
 lut_exp2 = "CR7"
+groups = "CR6"
+chunks = "CR8"
+ds_pair = "CR9"
+penultimate = "CR10"
 
 [cases.default]
