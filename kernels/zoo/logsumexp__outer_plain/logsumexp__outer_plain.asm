@@ -17,6 +17,7 @@
 {{ tag }}_single:
     {{ mul('LR0','CR1',ds,qi) }} ; ACC.MAX.FIRST ;;
 {{ tag }}_max_store:
+    {{ mul('LR0','CR0',ds,qi) }} ; ACC.ADD ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
     SET LR6 CR1 ;;
