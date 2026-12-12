@@ -6,6 +6,7 @@
 {% macro replay(row, scale, ds) %}MULT.RC.VE {{ row }} {{ scale }} 0 LR0 {{ ds }} {{ q }}{% endmacro %}
 
 {% macro tile(tag, ds) %}
+    {# One lane per column; LR10 skips one physical reduction row. #}
     SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',ds,qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 {{ tag }}_max_store ;;
@@ -23,6 +24,7 @@
     {{ mul(cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     {{ replay('LR0', cr.log2e, ds) }} ; ACC.SUB ;;
     {{ replay('LR9', cr.log2e, ds) }} ; ACC.SUB ;;
+    {# Bias the exp2 argument down by one; the log approximation uses 2*sum. #}
     MULT.EE LR9 CR1 0 LR0 {{ ds }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; BGT.S LR5 CR0 {{ tag }}_exp ;;
 

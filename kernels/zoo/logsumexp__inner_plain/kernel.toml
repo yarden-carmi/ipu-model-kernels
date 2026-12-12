@@ -1,12 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_column_lse"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-multiple_of = 1
-default = 64
 
 [params.reduction]
 type = "int"
