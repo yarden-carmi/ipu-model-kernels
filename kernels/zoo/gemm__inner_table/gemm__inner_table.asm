@@ -2,22 +2,14 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set full = cr.out_ds ~ '.L' %}
 {% set tail = cr.out_ds ~ '.H' %}
-{% macro tap(extra='') %}
-    MULT.RC.VE LR0 LR8 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 {{ extra }} ;;
-{% endmacro %}
 {% macro chunk(label, count) %}
     LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR8 CR0 ;;
-{% if count > 1 %}
-    DEC LR8 1 ;;
+{# Each tap uses two full-lane coefficient rows: coarse and residual.
+   The second MAC advances the scalar index; BLT.S sees its old value. #}
 {{ label }}:
-    {# MULT sees the incremented scalar index; the residual reuses it. #}
-    {{ tap('; INC LR8 1') }}
-    {{ tap('; BLT.S LR8 LR7 ' ~ label) }}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 {% if count > 1 %}; INC LR8 1 ; BLT.S LR8 LR7 {{ label }}{% endif %} ;;
     INC LR2 1 ;;
-{% else %}
-    {{ tap() }}
-    {{ tap('; INC LR2 1') }}
-{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR11 CR0 ;;
     DEC LR11 1 ;;

@@ -73,8 +73,10 @@ def fold(module, **params):
     coeff = torch.nn.functional.pad(coeff, (0, 0, 0, (-n) % 128))
     coeff = coeff.reshape(-1, 128, k + 1).transpose(1, 2)
     _, exponent = torch.frexp(coeff.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(exponent), exponent - 6)
-    coarse = torch.round(coeff / step) * step
+    _, lane_exponent = torch.frexp(coeff.abs())
+    step = torch.ldexp(torch.ones_like(coeff), torch.maximum(lane_exponent, exponent - 2) - 6)
+    limit = torch.ldexp(torch.full_like(coeff, 63.0), exponent - 6)
+    coarse = ((coeff.abs() / step + 0.5).floor() * step).minimum(limit).copysign(coeff)
     rows = torch.stack((coarse, coeff - coarse), dim=2).reshape(-1, 128)
     return {
         'coeff': torch.nn.functional.pad(rows, (0, 0, 0, 1)),
