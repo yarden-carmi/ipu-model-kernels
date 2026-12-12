@@ -3,6 +3,22 @@
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
 {% macro tap(mode) %}MULT.EE LR6 CR1 0 LR5 {{ full }} {{ q }} ; AGG.MAX{{ mode }} LR10 {{ one }}{% endmacro %}
+{# Full windows within one lane segment need no tap-loop setup or branches. #}
+{% macro interior() %}
+    SET LR9 LR12 ; SET LR15 LR4 ; BGE.S LR11 CR0 clipped_pixel ;;
+    INC LR15 {{ k - 1 }} ; BLT.S LR4 CR0 clipped_pixel ;;
+    BGE.S LR15 {{ cr.width }} clipped_pixel ; SET LR15 LR7 ;;
+    INC LR15 {{ k - 2 }} ;;
+    BNE LR15 LR3 clipped_pixel ;;
+{% for x in range(k) %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR6 LR7 ;;
+{% for y in range(k) %}
+    {{ tap('.FIRST' if x == 0 and y == 0 else '') }}{% if not loop.first %} ; INC LR6 1{% elif x + 1 < k %} ; ADD LR9 LR9 {{ cr.segments }}{% endif %} ;;
+{% endfor %}
+{% endfor %}
+    B pixel_done ;;
+clipped_pixel:
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR13 CR0 ;;
 plane:
     SET LR2 CR0 ;;
@@ -42,6 +58,9 @@ lane_limits:
 {% for _ in range(padding) %}    SUB LR12 LR12 {{ cr.segments }} ;;{% endfor %}
 {% endif %}
 pixel:
+{% if k >= 3 %}
+    {{ interior() }}
+{% endif %}
     SET LR8 LR4 ; SET LR9 LR12 ; SET LR15 LR4 ;;
     INC LR15 {{ k }} ;;
     BLT.S LR15 {{ cr.width }} clip_left ;;
