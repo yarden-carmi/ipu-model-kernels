@@ -85,6 +85,7 @@ shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 [derived]
 full = "ds(128)"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
+start_row = "max(0, in0_d2 - 2 * numel) // 128"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -94,4 +95,5 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 full = "CR8"
 tail = "CR9"
+start_row = "CR10"
 [cases.default]

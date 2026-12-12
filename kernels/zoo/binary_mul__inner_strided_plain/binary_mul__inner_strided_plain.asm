@@ -1,12 +1,11 @@
 {% if out0_d3 == 64 and out0_d2 == 1 and out0_d1 <= 32 %}
-    SET LR0 CR0 ; SET LR4 CR0 ; SET LR2 CR0 ;;
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR2 {{ cr.start_row }} ;;
     SET LR3 CR0 ; INC LR4 64 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
     {% set base = [0, in0_d2 - 2 * numel] | max %}
     {% for h in range(out0_d1) %}
     {% set offset = base + h * 64 %}
     {% if h == 0 or offset % 128 == 0 %}
-    SET LR2 CR0 ;;
-    {% for i in range((offset // 128 + 126) // 127) %}INC LR2 {{ [127, offset // 128 - i * 127] | min }} ;;{% endfor %}
+    {% if h != 0 %}INC LR2 1 ;;{% endif %}
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {% endif %}
     MULT.RC.VV {% if offset % 128 == 0 %}LR0{% else %}LR4{% endif %} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;; INC LR3 1 ;;
