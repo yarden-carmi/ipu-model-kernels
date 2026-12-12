@@ -1,45 +1,27 @@
-{% if out0_d2 % 128 == 0 %}
-{% macro fast(prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} fast_loop{% endif %} ;;
-{% endmacro %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d0 * out0_d1 * (out0_d2 // 128) > 1 %}
-fast_loop:
-    {{ fast(true) }}
-{% endif %}
-    {{ fast(false) }}
-    HALT ;;
-{% else %}
-{% macro add_row(mask, prefetch, branch='') %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if branch %} ; DEC LR3 1 ; BGT LR3 CR0 {{ branch }}{% endif %} ;;
-{% endmacro %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d0 * out0_d1 > 1 %}
-outer:
-{% if (out0_d2 + 127) // 128 <= 32 %}
-{% for i in range((out0_d2 + 127) // 128) %}
-    {{ add_row(cr.tail ~ '.L' if loop.last else 'CR15.L', true) }}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ;;
+batch:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+pixel:
+    SET LR7 LR2 ;;
+{% for tile in range((in0_d1 + 127) // 128) %}
+    SET LR8 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    DEC LR8 1 ;;
+gather_{{ tile }}:
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; LD.MULT R0 LR7 {{ cr.operand }} ; INC LR8 1 ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; AGG.SUM LR8 {{ cr.one }}.L ; LD.MULT R0 LR7 {{ cr.in0 }} ; ADD LR7 LR7 {{ cr.channel_rows }} ; BLT.S LR8 {{ cr.last_count if tile == (in0_d1 - 1) // 128 else cr.full_count }} gather_{{ tile }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail if tile == (in0_d1 - 1) // 128 else 'CR15' }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ;;
 {% endfor %}
-    BLT.S LR1 {{ cr.outer_limit }} outer ;;
-{% else %}
-    SET LR3 {{ cr.blocks }} ; DEC LR3 2 ;;
-loop:
-    {{ add_row('CR15.L', true, 'loop') }}
-    {{ add_row(cr.tail ~ '.L', true) }}
-    BLT.S LR1 {{ cr.outer_limit }} outer ;;
+    INC LR5 1 ; INC LR6 1 ; INC.MODP2 LR4 CR1 7 ;;
+    BNE LR4 CR0 no_advance ;;
+    INC LR2 1 ;;
+no_advance:
+{% if in0_d3 % 128 != 0 %}
+    BLT.S LR6 LR13 not_row_end ;;
+    SET LR6 CR0 ; SET LR4 CR0 ; INC LR2 1 ;;
+not_row_end:
 {% endif %}
-{% endif %}
-{% if (out0_d2 + 127) // 128 <= 32 %}
-{% for i in range((out0_d2 + 127) // 128) %}
-    {{ add_row(cr.tail ~ '.L' if loop.last else 'CR15.L', not loop.last) }}
-{% endfor %}
-{% else %}
-    SET LR3 {{ cr.blocks }} ; DEC LR3 2 ;;
-last_loop:
-    {{ add_row('CR15.L', true, 'last_loop') }}
-    {{ add_row(cr.tail ~ '.L', false) }}
-{% endif %}
+    BLT.S LR5 {{ cr.spatial }} pixel ;;
+    ADD LR2 LR2 LR14 ; INC LR1 1 ; BLT.S LR1 LR15 batch ;;
     HALT ;;
-{% endif %}
