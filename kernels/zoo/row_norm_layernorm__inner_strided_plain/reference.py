@@ -56,20 +56,29 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Split the affine parameters and reciprocal into NX8 residual pieces.
+
+    Constants follow the logical view's channel order, which is also the
+    order of the direct output stores. Only the last chunk is padded.
+    """
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    scale = channels if channels == 384 else 1
-    return {"gamma": affine(module.weight * scale**0.5), "beta": affine(module.bias),
-            "crow": split(torch.full((128,), 1 / channels)),
-            "epsilon": torch.stack((torch.full((128,), params["eps"] * scale), torch.ones(128)))}
+    def split(values):
+        values = values.reshape(-1, 128)
+        magnitude = values.abs()
+        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
+        scale = torch.floor(torch.log2(peak))
+        # Use a grid representable in both e1 and e2, including when
+        # rounding the largest element raises the encoded row exponent.
+        step = torch.exp2(scale - 4)
+        limit = 2 * torch.exp2(scale)
+        hi = (torch.round(values / step) * step).clamp(-limit, limit)
+        return torch.cat((hi, values - hi))
+    def affine(values):
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
+                                  crow[:1], split(crow[1:])[:1], split(split(crow[1:])[1:])))}
