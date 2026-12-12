@@ -22,8 +22,7 @@
 {% macro ld(p,b=cr.tmp) %}LD.MULT R0 {{p}} {{b}}{% endmacro %}
 {% macro cy(p,slot='LR0',b=cr.tmp) %}LD.MULT.CYCLIC {{p}} {{b}} {{slot}}{% endmacro %}
 {% macro store(p,act='identity',ds=full,q=nq,b=cr.tmp) %}ACTIVATE.QUANTIZE {{act}} {{ds}} {{q}} {{b}} {{p}}{% endmacro %}
-{% macro taps(label,count) %}
-    {{imm('LR7',count-1)}}
+{% macro taps(label) %}
     SET LR8 CR0 ;; DEC LR8 1 ;;
 {{label}}:
 {% for digit in range(2) %}
@@ -41,15 +40,16 @@ gemm_group:
     {{vec('ADD.FIRST',iq)}} ; {{ld('LR4',cr.w)}} ; INC LR4 1 ;;
     {{vec('ADD',iq)}} ; {{cy('LR4','LR0',cr.w)}} ; INC LR4 1 ;;
 {% if s0_k // 128 %}
-    {{imm('LR6',s0_k // 128)}}
-k_chunk:
+    SET LR7 CR0 ;; INC LR7 127 ;;
+{% for chunk in range(s0_k // 128) %}
     {{ld('LR5',cr.in0)}} ;; INC LR5 1 ;;
-    {{taps('k_tap',128)}}
-    DEC LR6 1 ;; BNE LR6 CR0 k_chunk ;;
+    {{taps('k_tap_' ~ chunk)}}
+{% endfor %}
 {% endif %}
 {% if s0_k % 128 %}
     {{ld('LR5',cr.in0)}} ;; INC LR5 1 ;;
-    {{taps('k_tail',s0_k % 128)}}
+    SET LR7 CR0 ;; INC LR7 {{ s0_k % 128 - 1 }} ;;
+    {{taps('k_tail')}}
 {% endif %}
     MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX ; INC LR3 1 ;;
 {% macro gelu(ds,label) %}
@@ -62,7 +62,7 @@ sample_{{label}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{nq}} ; ACC.ADD.FIRST ; {{cy('LR10')}} ; INC LR10 1 ;;
 sum_{{label}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{cy('LR10')}} ; INC LR10 1 ; BLT.S LR10 LR7 sum_{{label}} ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR9',ds=ds,q=oq)}} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR9',ds=ds)}} ;;
 {% endmacro %}
 {% if s0_n % 128 and groups > 1 %}BEQ LR3 {{cr.chunks}} gelu_tail ;;{% endif %}
 {% if groups > 1 or not s0_n % 128 %}
@@ -75,15 +75,11 @@ gelu_tail:
 {% endif %}
 
     {# Mean is kept as two NX8 digits. #}
-    {{cy('LR0','LR15',cr.norm)}} ; SET LR3 {{cr.chunks}} ; SET LR9 CR0 ;; INC LR9 32 ;;
+    {{cy('LR0','LR15',cr.norm)}} ; SET LR9 CR0 ;; INC LR9 32 ;;
+{% for group in range(groups) %}
     {{ld('LR9')}} ;;
-    INC LR9 1 ; DEC LR3 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{oq}} ; AGG.SUM.FIRST LR0 {{full}} ; BEQ LR3 CR0 sum_done ;;
-sum_more:
-    {{ld('LR9')}} ;;
-    INC LR9 1 ; DEC LR3 1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{oq}} ; AGG.SUM LR0 {{full}} ; BNE LR3 CR0 sum_more ;;
-sum_done:
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{nq}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{full}} ; INC LR9 1 ;;
+{% endfor %}
 {% macro split2(p,ds) %}
     {{store(p,ds=ds)}} ;;
     {{ld(p)}} ;;
@@ -103,7 +99,7 @@ sum_done:
     ADD LR7 LR9 {{cr.chunks}} ;;
 {% macro center(ds) %}
     {{ld('LR9')}} ;;
-    {{vec('ADD.FIRST',oq,ds)}} ; {{ld('LR0')}} ; SET LR1 CR1 ; INC LR9 1 ;;
+    {{vec('ADD.FIRST',nq,ds)}} ; {{ld('LR0')}} ; SET LR1 CR1 ; INC LR9 1 ;;
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{nq}} ; ACC.SUB ; {{ld('LR1')}} ;;
     MULT.EE LR0 CR1 0 LR0 {{ds}} {{nq}} ; ACC.SUB ;;
     {{split2('LR7',ds)}}
