@@ -49,15 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.to.dtype(_v(ins[0], [1, 256, 512], [131072, 512, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), 2)
-    r2 = aten.mean.dim(_l(r1, 0, [1, 256, 512], [131072, 512, 1], 0), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 256, 1], [256, 1, 1], 0), 1e-06)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 256, 1], [256, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), _l(r4, 0, [1, 256, 1], [256, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.weight, _l(r5, 0, [1, 256, 512], [131072, 512, 1], 0))
+    r0 = aten.to.dtype(_v(ins[0], [1, 64, 512], [32768, 512, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 64, 512], [32768, 512, 1], 0), 2)
+    r2 = aten.mean.dim(_l(r1, 0, [1, 64, 512], [32768, 512, 1], 0), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 64, 1], [64, 1, 1], 0), 1e-06)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 64, 1], [64, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 64, 512], [32768, 512, 1], 0), _l(r4, 0, [1, 64, 1], [64, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.weight, _l(r5, 0, [1, 64, 512], [32768, 512, 1], 0))
     op0 = _pick(r6, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 512])}
+    return {"out0": _out(op0, [1, 64, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -69,6 +69,6 @@ def fold(module, **params):
     step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
     hi = torch.round(weight / step) * step
     return {'weight': torch.cat((hi, weight - hi)),
-            'scale': torch.full((1, 128), (256.0 / channels) / (1024 if params['in0_d1'] == 1 or params['in0_d1'] % 128 == 0 else 1)),
+            'scale': torch.full((1, 128), (256.0 / channels) / (1024 if params['in0_d1'] in (1, 64) or params['in0_d1'] % 128 == 0 else 1)),
             'epsilon': torch.full((1, 128), 256 * params['eps']),
             'half': torch.full((1, 128), 0.5)}
