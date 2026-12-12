@@ -18,7 +18,7 @@ row:
     INC LR12 8 ; DEC LR4 1 ;;
     {% for tile in range(tiles) %}
     SET LR2 LR8 ; {{ load_w() }} ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 CR0 ; SET LR9 CR0 ;;
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 CR0 {% if chunks > 1 %}; SET LR9 CR0{% endif %} ;;
     {% if chunks > 1 %}INC LR9 {{ chunks - 1 }} ;;{% endif %}
     {{ mac(true) }} ; {{ load_w() if s0_k > 1 else load_residual() }} ;;
     {% if chunks > 1 %}
