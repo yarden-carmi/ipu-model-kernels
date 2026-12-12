@@ -1,38 +1,37 @@
-{% macro add(mask) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR1 1 ; INC LR4 1 ;;
-{% endmacro %}
-{% macro fast(mask, prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR4 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 {% if prefetch %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    INC LR2 128 ; SET LR13 CR0 ; SET LR12 CR0 ;;
+    INC LR13 128 ;;
+plane:
     SET LR6 CR0 ;;
-batch:
-    SET LR7 CR0 ; SET LR4 LR6 ;;
-{% if (out0_d2 + 127) // 128 <= 32 %}
-    DEC LR4 1 ;;
-{% endif %}
-row:
-{% if (out0_d2 + 127) // 128 <= 32 %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% for i in range((out0_d2 + 127) // 128) %}
-    {{ fast(cr.tail ~ '.L' if i == (out0_d2 + 127) // 128 - 1 else cr.full ~ '.L', i != (out0_d2 + 127) // 128 - 1) }}
-{% endfor %}
-{% else %}
-    SET LR3 CR0 ;;
-{% if out0_d2 > 128 %}
+column:
+    SET LR7 CR0 ; SET LR8 LR3 ;;
+    ADD LR8 LR8 LR6 ;;
+    SET LR9 CR0 ;;
+    # The input's axis-3 lanes must be gathered into axis-2 output lanes.
 chunk:
-    {{ add(cr.full ~ '.L') }}
-    INC LR3 1 ;;
-    BLT.S LR3 {{ cr.before_tail }} chunk ;;
-{% endif %}
-    {{ add(cr.tail ~ '.L') }}
-{% endif %}
-    ADD LR4 LR4 {{ cr.jump }} ; INC LR7 1 ;;
-    BLT.S LR7 {{ cr.height }} row ;;
-    ADD LR6 LR6 {{ cr.blocks }} ; INC LR5 1 ;;
-    BLT.S LR5 {{ cr.batches }} batch ;;
+    SET LR10 CR0 ; SET LR11 LR13 ;;
+    DEC LR10 1 ;;
+    BNE LR9 {{ cr.chunk_end }} gather_setup ;;
+    SET LR11 LR14 ;;
+gather_setup:
+    DEC LR11 2 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+gather:
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.one }}.L ; LD.MULT R0 LR8 {{ cr.in0 }} ; INC LR10 1 ; ADD LR8 LR8 {{ cr.width_chunks }} ; BLT.S LR10 LR11 gather ;;
+    LD.MULT R1 LR1 {{ cr.operand }} ;;
+    BNE LR9 {{ cr.chunk_end }} full_store ;;
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; B stored ;;
+full_store:
+    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+stored:
+    INC LR9 1 ; INC LR1 1 ;;
+    BLT.S LR9 {{ cr.chunks }} chunk ;;
+    INC LR4 1 ; INC LR5 1 ;;
+    BGE.S LR5 {{ cr.width }} next_plane ;;
+    BLT.S LR4 LR13 column ;;
+    SET LR4 CR0 ; INC LR6 1 ; B column ;;
+next_plane:
+    ADD LR3 LR3 {{ cr.plane_rows }} ; SET LR5 CR0 ;;
+    SET LR4 CR0 ; INC LR12 1 ;;
+    BLT.S LR12 LR15 plane ;;
     HALT ;;
