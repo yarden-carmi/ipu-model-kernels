@@ -1,15 +1,15 @@
 [kernel]
-op = "axis1_stable_lse_columns_new"
+op = "column_lse_guarded_v29"
 formats = ["e1"]
 
 [params.columns]
 type = "int"
 min = 1
-max = 65536
 default = 513
 [params.reduction]
 type = "int"
 min = 1
+max = 65536
 default = 513
 [params.in0_d0]
 type = "int"
