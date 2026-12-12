@@ -1,55 +1,46 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR10 CR0 ;;
+    INC LR10 64 ; SET LR11 CR0 ;;
+    INC LR11 128 ;;
+    SET LR12 {{ cr.bhead }} ; SET LR13 CR0 ;;
+    SET LR14 {{ cr.b }} ;;
+copy_head:
+    SET LR15 CR0 ;;
+copy_row:
+    LD.MULT.CYCLIC LR13 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ cr.ds }}.H {{ cr.qf_in1 }}.L {{ cr.tmp }} LR13 ;;
+    INC LR13 1 ; INC LR15 1 ;;
+    BLT.S LR15 LR12 copy_row ;;
+    DEC LR14 1 ; BNE LR14 CR1 copy_head ;;
 head:
     SET LR5 CR0 ;;
-row:
-    SET LR6 CR0 ; SET LR7 LR2 ;;
-tile:
-    BEQ {{ cr.arows }} CR1 fast_tile ;;
-    SET LR8 CR0 ;;
-column:
-    SET LR9 LR1 ; SET LR10 LR7 ; SET LR11 {{ cr.arows }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    BEQ LR11 CR1 first_tail ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.widths }}.L ; INC LR9 1 ; INC LR10 1 ; DEC LR11 1 ;;
-more:
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    BEQ LR11 CR1 more_tail ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.widths }}.L ; INC LR9 1 ; INC LR10 1 ; DEC LR11 1 ; B more ;;
-first_tail:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.widths }}.H ; B next_column ;;
-more_tail:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.widths }}.H ;;
-next_column:
-    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR6 1 ;;
-    BEQ LR6 {{ cr.n }} store_tail ;;
-    BLT.S LR8 LR15 column ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; B tile ;;
-fast_tile:
-    SET LR12 {{ cr.n }} ; SET LR8 CR0 ;;
-    SUB LR12 LR12 LR6 ;;
-    BLT.S LR12 LR15 fast_count ;;
-    SET LR12 LR15 ;;
-fast_count:
-    DEC LR12 1 ; DEC LR8 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR7 {{ cr.in1 }} ;;
-    BEQ LR12 CR0 fast_last ;;
-fast_loop:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.widths }}.H ; INC LR8 1 ; INC LR7 1 ; DEC LR12 1 ; LD.MULT R0 LR7 {{ cr.in1 }} ; BNE LR12 CR1 fast_loop ;;
-fast_last:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.widths }}.H ; INC LR8 1 ; INC LR7 1 ;;
-    ADD LR6 LR6 LR8 ;;
-    INC LR6 1 ;;
-    BEQ LR6 {{ cr.n }} store_tail ;;
-    B full_store ;;
-store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    ADD LR1 LR1 {{ cr.arows }} ; INC LR5 1 ; INC LR4 1 ;;
-    BLT.S LR5 {{ cr.m }} row ;;
-    ADD LR2 LR2 {{ cr.bhead }} ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.b }} head ;;
+pair:
+    SET LR6 LR2 ; SET LR7 CR0 ; SET LR14 {{ cr.k }} ;;
+chunk:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 CR0 ; ADD LR12 LR1 {{ cr.arows }} ;;
+    LD.MULT R1 LR12 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;
+    BNE LR7 CR0 inner ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR10 LR11 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR8 1 ; INC LR6 1 ; DEC LR14 1 ; BEQ LR14 CR1 finish_pair ;;
+    B load_next ;;
+inner:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR12 LR8 LR11 ;;
+    MULT.RC.VE LR10 LR12 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR8 1 ; INC LR6 1 ; DEC LR14 1 ; BEQ LR14 CR1 finish_pair ;;
+load_next:
+    BLT.S LR8 LR11 load_b ;;
+    INC LR1 1 ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.arows }} chunk ;;
+finish_pair:
+    INC LR1 1 ;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; ADD LR1 LR1 {{ cr.arows }} ; INC LR5 2 ;;
+    BLT.S LR5 {{ cr.m }} pair ;;
+    ADD LR2 LR2 {{ cr.bhead }} ; INC LR4 1 ;;
+    BLT.S LR4 {{ cr.b }} head ;;
     HALT ;;
+load_b:
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ; B inner ;;
