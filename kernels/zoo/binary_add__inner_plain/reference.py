@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,12 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.position_embeddings)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 128, 60, 80], [614400, 4800, 80, 1], 0), 3.0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    return {"out0": _out(op0, [1, 128, 60, 80])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    position = module.position_embeddings
-    return {"in1": torch.nn.functional.pad(position, (0, -position.shape[-1] % 128))}
+    if not hasattr(module, "op0_const0"):
+        n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+        return {"operand": torch.zeros((n * c * ((h + 3) // 4) * ((4 * w + 127) // 128), 128))}
+    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    x = module.op0_const0.expand(n, c, h, w)
+    out = torch.zeros((n, c, (h + 3) // 4, ((4 * w + 127) // 128) * 128), dtype=x.dtype, device=x.device)
+    for i in range(h):
+        out[:, :, i // 4, (i % 4) * w:(i % 4 + 1) * w] = x[:, :, i, :]
+    return {"operand": out.reshape(-1, 128)}
