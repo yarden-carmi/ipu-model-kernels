@@ -4,7 +4,7 @@ chain_out = ["out0"]
 notes = "Unpacked width lanes let stride-one taps accumulate shifted vectors directly without gathering individual lanes from densely packed input rows. Output row scales stay within a channel."
 [layout.in0]
 lanes = 3
-rows = [0, 1, 2]
+rows = [1, 0, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]

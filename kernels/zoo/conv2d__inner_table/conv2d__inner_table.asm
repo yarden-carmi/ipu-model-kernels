@@ -194,7 +194,14 @@ stream_end_{{tag}}:
     {% if narrow_direct %}
     {# The folded coefficient vectors already zero both horizontal edges.
        Inactive lanes may read adjacent cyclic slots without a zero-row load. #}
-    SET LR12 LR7 ; ADD LR10 LR3 LR9 ; LD.MULT.CYCLIC LR10 {{cr.in0}} LR8 ;;
+    {# Width-lane layout: an image row occupies pitch rows. #}
+    SET LR12 LR7 ; SET LR10 LR3 ; SET LR13 LR9 ;;
+    {% set rowstep = pitch %}
+    {% for bit in range(16) %}
+    {% if (rowstep // (2 ** bit)) % 2 %}ADD LR10 LR10 LR13 ;;{% endif %}
+    {% if 2 ** (bit + 1) <= rowstep %}ADD LR13 LR13 LR13 ;;{% endif %}
+    {% endfor %}
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR8 ;;
     SET LR13 LR11 ; LD.MULT R0 LR13 {{cr.weights}} ;;
     {% else %}
     SET LR12 CR0 ; SET LR13 LR11 ; ADD LR10 LR3 LR9 ;;

@@ -41,7 +41,7 @@ tail_ds = "halves(ds((out0_d3 - 1) % 128 + 1), in0_d2)"
 widths = "halves(pitch, (ox - 1) * stride)"
 limits = "halves(out0_d2 * stride, cout // groups)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "iy", "pitch", 128]
+shape = ["in0_d1", "in0_d0", "iy", "pitch", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["weight_end", 128]
