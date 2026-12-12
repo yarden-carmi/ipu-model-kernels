@@ -145,5 +145,8 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     a = module.op0_const0
-    a = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128))
+    batch, height, width = a.shape
+    a = torch.nn.functional.pad(a, (0, 0, 0, (-height) % 224))
+    a = a.permute(2, 1, 0).reshape(width, -1, 224 * batch)
+    a = torch.nn.functional.pad(a, (0, (-224 * batch) % 128))
     return {"a": torch.cat((a.reshape(-1, 128), -torch.ones((1, 128), dtype=a.dtype, device=a.device)), dim=0)}
