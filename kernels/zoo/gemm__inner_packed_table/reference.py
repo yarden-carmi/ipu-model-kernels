@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 288, 14, 14], [56448, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 288, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -85,11 +85,6 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
-    if params['act_out0'] == 'hardswish' and 1 < params['in0_d3'] <= 16 and k >= 48:
-        # Match the assembly fast path. Keep the existing weight-stream stride
-        # and let the NX8 encoder quantize each full weight directly.
-        rows[::2] = w
-        rows[1::2] = 0
     if False:
         # Keep two components on a finer grid; pad only at the end of the stream
         # so successive output-channel tiles stay contiguous.
@@ -110,14 +105,16 @@ def fold(module, **params):
         # positive half-step compensates for signed quantization bias.
         guard[2] = 1 / 128
         guard[3] = 1 / 16
-        if 48 <= k <= 64:
-            guard[2] = 1 / 32
-            guard[3] = 1 / 4
-            guard[5] = 1 / 128
     if params['in0_d3'] > 16:
         guard[1] = -1 / 64
         guard[2] = 1 / 256
         guard[3] = 1 / 8
+        if (params['act_out0'] == 'hardswish' and params['in0_d3'] <= 128
+                and n <= 128 and params['in0_d2'] % (128 // params['in0_d3']) == 0):
+            # Four centered samples across the same LUT bin.
+            guard[2] = 1 / 128
+            guard[3] = 1 / 4
+            guard[5] = 1 / 256
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
         guard[3] = 1 / 512
