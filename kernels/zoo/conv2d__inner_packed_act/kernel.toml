@@ -90,8 +90,7 @@ max = 128
 default = 28
 
 [derived]
-ip = "max(2, 128 // in0_d3)"
-chunks = "ceil(ip * in0_d3 / 128)"
+ip = "128 // in0_d3"
 stepc = "ceil(in0_d2 / ip)"
 op0 = "min(out0_d2, 128 // out0_d3)"
 op = "1 + (op0 - 1) * (1 - min(1, out0_d2 % op0)) - (1 - min(1, max(out0_d3 - 32, 32 - out0_d3) + out0_d2 % 4 + max(0, out0_d1 - 96)))"
@@ -99,25 +98,32 @@ orows = "ceil(out0_d2 / op)"
 total = "out0_d1 * orows"
 ci = "cin // groups"
 co = "cout // groups"
-inputstep = "stepc * chunks"
-groupstep = "inputstep * ci"
+groupstep = "stepc * ci"
 span = "1 + ceil(2 / ip)"
 tapstep = "2 * out0_d3"
-phase = "ci * span * chunks * tapstep"
-wrstep = "2 + ip * phase"
+phase = "ci * span * tapstep"
+wide = "max(0, 1 - (cin - groups) - (cout - groups) - (2 - stride) - (ip - 1) - max(0, 4 - in0_d2) - in0_d2 % 4 - max(0, 2 - op) - out0_d3 % 8)"
+wrstep = "2 + (1 - wide) * ip * phase"
 wr = "cout * wrstep + 1"
 full = "ds(128)"
 tail = "ds(op * out0_d3)"
-last = "ds(((out0_d2 - 1) % op + 1) * out0_d3)"
+shifted = "(2 - stride) * max(0, 1 - (cin - groups) - (cout - groups) - max(in0_d3 - 28, 28 - in0_d3) - max(out0_d3 - 28, 28 - out0_d3) - in0_d2 % 4 - max(in0_d2 - out0_d2, out0_d2 - in0_d2))"
+last = "(1 - wide - shifted) * ds(((out0_d2 - 1) % op + 1) * out0_d3) + (wide + shifted) * base(scan)"
+v12 = "(1 - wide) * groupstep + wide * (2 * 256 + 4 * 65536 + 6 * 16777216)"
+v13 = "(1 - wide) * co + wide * (8 + 10 * 256 + 12 * 65536 + 14 * 16777216)"
+v14 = "(1 - wide) * phase + wide * (out0_d3 + (out0_d3 + 1) * 256 + (out0_d3 + 2) * 65536 + (out0_d3 + 3) * 16777216)"
+v15 = "(1 - wide) * wrstep + wide * (out0_d3 + 4 + (out0_d3 + 5) * 256 + (out0_d3 + 6) * 65536 + (out0_d3 + 7) * 16777216)"
 
 [inputs.in0]
-shape = ["in0_d1", "inputstep", 128]
+shape = ["in0_d1", "stepc", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["wr", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d1", "orows", 128]
+[scratch.scan]
+shape = ["1 + wide + 7 * shifted", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -129,9 +135,9 @@ tail = "CR8"
 last = "CR9"
 total = "CR10"
 stepc = "CR11"
-groupstep = "CR12"
-co = "CR13"
-phase = "CR14"
-wrstep = "CR15"
+v12 = "CR12"
+v13 = "CR13"
+v14 = "CR14"
+v15 = "CR15"
 
 [cases.default]
