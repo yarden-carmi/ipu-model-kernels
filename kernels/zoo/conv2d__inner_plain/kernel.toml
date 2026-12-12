@@ -32,21 +32,23 @@ max = 1024
 default = 16
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 32
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 32
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 1
+max = 16
 default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 2
+max = 32
 default = 1
 [params.in0_d0]
 type = "int"
@@ -90,28 +92,25 @@ max = 1056
 default = 16
 
 [derived]
-pitch = "ceil(in0_d3 / 128)"
-plane = "in0_d2 * pitch"
-wide = "2 - stride + (stride - 1) * min(1, max(0, in0_d3 - 128))"
-coeff_step = "2 + wide * 3 * ceil(cin / 32) + (1 - wide) * 9 * ceil(cin / 128)"
-full = "halves(ds(128), ds(1 + (out0_d3 - 1) % 128))"
-one = "ds(1)"
-height = "halves(in0_d2, out0_d2 * stride - padding)"
-output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-weight_end = "cout * coeff_step"
+row_delta = "ceil(in0_d3 / 128)"
+origin = "-padding * row_delta"
+plane_rows = "in0_d2 * row_delta"
+input_rows = "in0_d0 * in0_d1 * plane_rows"
+stride_rows = "stride * row_delta"
+input_hw = "in0_d2 + 65536 * in0_d3"
+ends = "((out0_d2 - 1) * stride + 1 - padding) % 65536 + 65536 * (((out0_d3 - 1) * stride + 1 - padding) % 65536)"
+limits = "out0_d1 + 65536 * 128"
+full = "ds(128) + 65536 * ds(1 + (out0_d3 - 1) % 128)"
+scalar_ds = "ds(1) + 65536 * (2 * cin)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * plane", 128]
+shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["cout * coeff_step", 128]
+shape = ["cout * (2 + 2 * kh * cin)", 128]
 range = [-1, 1]
-[inputs.masks]
-shape = [1, 128]
 [outputs.out0]
-shape = ["output_rows", 128]
-[scratch.partial]
-shape = [18, 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -119,15 +118,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-plane = "CR7"
-coeff_step = "CR10"
-height = "CR9"
-pitch = "CR11"
-full = "CR12"
-weight_end = "CR13"
-masks = "CR8"
-one = "CR14"
-partial = "CR15"
+plane_rows = "CR7"
+origin = "CR8"
+input_hw = "CR9"
+input_rows = "CR10"
+stride_rows = "CR11"
+ends = "CR12"
+limits = "CR13"
+scalar_ds = "CR14"
+full = "CR15"
 
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
