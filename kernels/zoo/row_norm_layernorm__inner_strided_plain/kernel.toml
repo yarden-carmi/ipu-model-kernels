@@ -54,12 +54,13 @@ default = 192
 [derived]
 K = "(channels + 127) // 128"
 phase_limit = "2130706432"
-M = "rows * K"
 tail = "ds(1 + (channels - (K - 1) * 128 - 1) * min(1, (channels - 384) * (channels - 384))) + 65536 * ds(128)"
 half = "95787 + 1181653 * min(1, (channels - 384) * (channels - 384))"
 transpose_dst = "1614815232"
 lanes_lo = "50462976"
 lanes_hi = "117835012"
+gamma_tail = "halves(qf_gamma, ds(4 * (out0_d1 % 32)))"
+input_empty = "halves(qf_in0, ds(0))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
@@ -67,32 +68,31 @@ shape = ["2 * K", 128]
 [inputs.beta]
 shape = ["2 * K", 128]
 [inputs.crow]
-shape = [3, 128]
-[inputs.epsilon]
-shape = [2, 128]
+shape = [5, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
 shape = ["max(32 + 2 * K, 4 * K, 64 + channels // 16)", 128]
 [scratch.flat]
 shape = ["(rows * channels + 127) // 128", 128]
+[scratch.stage]
+shape = ["2 * rows * K", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d2 * ceil(out0_d1 / 64) * 2", 128]
 [abi]
 in0 = "CR2"
 gamma = "CR3"
 beta = "CR4"
-out0 = "CR5"
+stage = "CR5"
 qf_out0 = "CR6"
 crow = "CR7"
 tmp = "CR8"
-qf_in0 = "CR9"
+input_empty = "CR9"
 flat = "CR10"
-M = "LR12"
-epsilon = "CR12"
+out0 = "CR12"
 half = "CR13"
 tail = "CR14"
-qf_gamma = "CR15"
+gamma_tail = "CR15"
 lut_rsqrt = "CR11"
 transpose_dst = "LR13"
 lanes_lo = "LR14"
