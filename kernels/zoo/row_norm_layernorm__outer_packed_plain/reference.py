@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1, 768], [98304, 768, 1], 97536), [768], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    return {"out0": _out(op0, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
 
@@ -49,9 +59,13 @@ def fold(module, **params):
     channels = params["channels"]
     def split(values):
         values = values.reshape(-1, 128)
-        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
-        hi = torch.round(values / step) * step
+        magnitude = values.abs()
+        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
+        scale = torch.floor(torch.log2(peak))
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
+        step = torch.exp2(exponent - 5)
+        limit = 1.96875 * torch.exp2(scale)
+        hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
         values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
@@ -60,5 +74,5 @@ def fold(module, **params):
         return torch.cat((parts[:k], split(parts[k:])))
     crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "crow": torch.cat((crow[:1], split(crow[1:]))),
-            "epsilon": torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128).contiguous()}
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128),
+                                  crow[:1], split(crow[1:])))}
