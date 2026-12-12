@@ -110,7 +110,9 @@ offset = "128"
 hw = "halves(out0_d3, out0_d0 * out0_d2)"
 cb = "halves(out0_d1, out0_d0)"
 masks = "halves(ds(1), ds((out0_d3 - 1) % 128 + 1))"
-last_lane = "halves(128, out0_d3 - 1)"
+last_lane = "halves(128, out0_d3 - 2)"
+gather = "halves(ds(128), qf(0, 2, 8))"
+input_limit = "input_rows - 2"
 [inputs.in0]
 shape = ["input_rows", 128]
 range = [-2, 2]
@@ -119,6 +121,8 @@ shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
+[scratch.sums]
+shape = ["input_rows", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -130,7 +134,10 @@ step = "CR8"
 height = "CR9"
 cb = "CR10"
 row_step = "CR11"
-batch_adjust = "CR12"
+batch_adjust = "LR10"
 masks = "CR13"
 last_lane = "CR14"
+sums = "CR12"
+gather = "CR15"
+input_limit = "LR11"
 [cases.default]
