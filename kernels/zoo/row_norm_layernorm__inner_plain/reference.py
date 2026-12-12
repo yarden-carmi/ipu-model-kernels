@@ -58,7 +58,8 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
-    Constants follow logical channel order independently of tensor packing.
+    Constants follow the viewed channel order, independently of the physical
+    input gather and of the output's sixteen-item packs.
     Only the last channel chunk is padded.
     """
     channels = params["channels"]
@@ -67,9 +68,9 @@ def fold(module, **params):
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
         scale = torch.floor(torch.log2(peak))
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
-        step = torch.exp2(exponent - 5)
-        limit = 1.96875 * torch.exp2(scale)
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale)
+        step = torch.exp2(exponent - 6)
+        limit = 1.984375 * torch.exp2(scale)
         hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
