@@ -49,14 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 2304], [2304, 1], 0), [1, 1, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    r0 = aten.cat.default([_v(ins[1], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 768)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.cat.default([_v(ins[2], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 1536)], 2)
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 1, 2304]), "out1": _out(op1, [1, 12, 512, 64]), "out2": _out(op2, [1, 12, 512, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack K-lane weights and broadcast bias in the output's lane order."""
+    """Pack each output tile as its bias row followed by K feature rows."""
     k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
@@ -65,14 +71,17 @@ def fold(module, **params):
     else:
         source = getattr(module, "op0_weight", getattr(module, "weight", None))
         w = source.detach().double()
-        if w.shape != (n, k):
+        if w.shape != (n, k) or (n == k and not hasattr(module, "op0_weight")):
             w = w.reshape(k, n).T
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    weight_rows = torch.nn.functional.pad(w, (0, (-k) % 128, 0, n % 2))
-    height = int(params["out0_d1"])
-    batches = int(params["out0_d0"])
-    bias_pairs = torch.nn.functional.pad(b, (0, n % 2)).repeat_interleave(height).reshape(-1, 2 * height)
-    bias_rows = torch.nn.functional.pad(bias_pairs, (0, (-2 * height) % 128)).reshape(-1, 128)
-    return {"w": weight_rows.reshape(-1, 128).float().contiguous(),
-            "b": bias_rows.repeat(batches, 1).float().contiguous()}
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    tail = n % 128
+    if k % 128 == 0 and 0 < tail <= 96:
+        # Full tiles broadcast K scalars; the short tile reduces K-lane
+        # dot products, ordered by K chunk so each input load is reused.
+        dots = w[-tail:].reshape(tail, k // 128, 128).transpose(0, 1)
+        rows = torch.cat((rows[:-1].reshape(-1, 128), rows[-1, :1], dots.reshape(-1, 128)))
+    return {"w": rows.reshape(-1, 128).float().contiguous()}
