@@ -11,7 +11,7 @@ lanes = 3
 rows = [0, 1, 2]
 pack = 2
 [view.in1]
-kind = "other"
+kind = "whole"
 [prefer.in1]
 lanes = 2
 rows = [0, 1, 3]
