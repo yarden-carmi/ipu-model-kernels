@@ -92,7 +92,7 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    if params['cin'] == params['cout'] == params['groups'] and params['kh'] == params['kw'] == 3:
+    if params['cin'] == params['cout'] == params['groups'] <= 128 and params['kh'] == params['kw'] == 3:
         rows = weight.new_zeros((10, 128))
         rows[0, :weight.shape[0]] = bias
         rows[1:, :weight.shape[0]] = weight[:, 0].permute(2, 1, 0).reshape(9, -1)
