@@ -47,9 +47,9 @@ small = "1 - min(1, out0_d3 // 128)"
 packing = "1 + 8 * small"
 full = "ds(128) + ds(1) * 65536"
 is_outer = "(1 - min(1, max(n - out0_d1, out0_d1 - n))) * min(1, max(n - out0_d3, out0_d3 - n))"
-tail = "ds(n - (chunks - 1) * 128) + (72 + 16 * is_outer) * 65536"
+tail = "ds(n - (chunks - 1) * 128) + (88 - 16 * (1 - min(1, n // 128))) * 65536"
 # Unsigned e2 scratch format.
-scratch_qf = "40 + 16 * (1 - min(1, n // 128)) + ds(((out0_d1 - 1) * (1 - is_outer) + (out0_d2 * out0_d3 - 1) * is_outer) % 128 + 1) * 65536"
+scratch_qf = "72 - 16 * min(1, (1 - min(1, n // 128)) + out0_d2 - 1) + ds(((out0_d2 - 1) * (1 - is_outer) + (out0_d2 * out0_d3 - 1) * is_outer) % 128 + 1) * 65536"
 # Low half: signed e1 dispatch tag. High half: one active lane.
 # Unsigned e1 constant: (185/128) * 2^-1.
 log2e = "98104"
@@ -62,7 +62,7 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / (1 + (out0_d2 - 1) * (1 - min(1, max(n - out0_d1, out0_d1 - n) + (1 - min(1, max(n - out0_d3, out0_d3 - n))))))) * ceil(out0_d3 * (1 + (out0_d2 - 1) * (1 - min(1, max(n - out0_d1, out0_d1 - n) + (1 - min(1, max(n - out0_d3, out0_d3 - n)))))) / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
