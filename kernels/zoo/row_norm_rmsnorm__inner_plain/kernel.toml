@@ -46,11 +46,13 @@ min = 1
 default = 256
 [derived]
 K = "(channels + 127) // 128"
+input_view = "base(in0)"
 M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-input_scale = "constant(0, 133, 1, 1)"
-transpose_ds = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
-final_scale = "constant(0, 112, 1, 1)"
+input_scale = "constant(0, 132, 1, 1)"
+transpose_ds = "117835012"
+final_scale = "50462976"
+scratch_qf = "halves(qf(1, 4, 8), qf(1, 3, 8))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
 [inputs.weight]
@@ -64,11 +66,11 @@ shape = [1, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["8 + K + 3 * M", 128]
+shape = ["8 + K + (channels // 16) * (1 - min(1, in0_d1 % 128 + channels % 128 + max(0, channels - 512)))", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
 [abi]
-in0 = "CR2"
+input_view = "CR2"
 weight = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
@@ -76,12 +78,13 @@ qf_out0 = "CR6"
 scale = "CR7"
 epsilon = "CR8"
 tmp = "CR9"
-M = "CR10"
+M = "LR15"
+scratch_qf = "CR10"
 final_scale = "CR11"
 tail = "CR12"
 qf_weight = "CR13"
 half = "LR12"
-transpose_ds = "CR14"
 input_scale = "CR15"
 lut_rsqrt = "LR6"
+transpose_ds = "CR14"
 [cases.default]
