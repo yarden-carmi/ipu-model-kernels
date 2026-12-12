@@ -33,6 +33,10 @@ gather_{{tag}}:
     SET LR11 LR10 ; LD.MULT R1 LR1 {{cr.in0}} ;;
 {% endif %}
 pixel_{{tag}}:
+{% if in0_d1 == 1 %}
+    LD.MULT R0 LR1 {{cr.in0}} ;;
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR0 {{cr.one}}.L ; INC LR2 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+{% else %}
     SET LR7 LR1 ; SET LR9 CR0 ;;
 {% if in0_d1 // 128 %}
 block_{{tag}}:
@@ -42,6 +46,7 @@ block_{{tag}}:
 {% endif %}
 {% if in0_d1 % 128 %}
     {{gather(in0_d1 % 128, tag ~ '_tail', cr.tail)}}
+{% endif %}
 {% endif %}
     INC LR3 1 ; INC LR6 1 {% if cache_first %}; INC LR11 1{% endif %} ;;
 {% if not cache_first %}
