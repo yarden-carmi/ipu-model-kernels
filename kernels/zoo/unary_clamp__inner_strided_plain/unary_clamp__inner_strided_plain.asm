@@ -3,10 +3,8 @@
     MULT.RC.VE LR10 CR1 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST {% if out0_d1 == 1 %}; SET LR7 LR9{% endif %} ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
-    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.scale_down }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SUB LR5 LR5 LR9 ; INC LR11 1 ; BLT.S LR11 LR15 {{ branch }} ;;
+    MULT.VE LR0 {{ cr.scale_down }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SUB LR5 LR5 LR9 ; INC LR11 1 ; BLT.S LR11 LR15 {{ branch }} ;;
 {% endmacro %}
     LD.LUT 0 {{ cr.lut_exp2 }} LR7 ;;
 {% for i in range(1, 5) %}
