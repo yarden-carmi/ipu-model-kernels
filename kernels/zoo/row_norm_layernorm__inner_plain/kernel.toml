@@ -53,7 +53,7 @@ M = "rows * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
 half = "32256 + 65536 * ds(1)"
-outtail = "ds((((out0_d1 - 1) % 64 + 1) * out0_d0 - 1) % 128 + 1) + 65536 * ds((64 * out0_d0 - 1) % 128 + 1)"
+outtail = "ds((2 * out0_d1 - 1) % 128 + 1) + 65536 * ds((64 * out0_d0 - 1) % 128 + 1)"
 inv_channels = "constant(0, 127 - min(1, channels//2) - min(1, channels//4) - min(1, channels//8) - min(1, channels//16) - min(1, channels//32) - min(1, channels//64) - min(1, channels//128) - min(1, channels//256) - min(1, channels//512) - min(1, channels//1024) - min(1, channels//2048) - min(1, channels//4096), 2, 1)"
 residual_formats = "halves(qf_gamma, qf(1, 4, 8))"
 direct = "8 - min(1, max(channels - 1, 1 - channels)) - min(1, max(channels - 2, 2 - channels)) - min(1, max(channels - 4, 4 - channels)) - min(1, max(channels - 8, 8 - channels)) - min(1, max(channels - 16, 16 - channels)) - min(1, max(channels - 32, 32 - channels)) - min(1, max(channels - 64, 64 - channels)) - min(1, max(channels - 128, 128 - channels))"
@@ -72,7 +72,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["32 + 3 * K + 2 * M", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d1 + 63) // 64) * ((64 * out0_d0 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2) * ((2 * out0_d1 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"

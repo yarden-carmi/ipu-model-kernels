@@ -178,7 +178,7 @@
    {% endfor %}
         ADD LR1 LR14 {{cr.M}} ; LD.MULT R0 LR14 {{cr.tmp}} ;;
         {{scalar('SUB',fmt=rq)}} ; ACTIVATE.QUANTIZE identity {{ds}} {{rq}} {{cr.tmp}} LR1 ;;
-         {% if not fused_row_tail %}INC LR14 1{% if advance %} ; INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% elif k <= 8 %} ; BLT.S LR2 {{ cr.M }} row_loop{% else %} ; ADD LR2 LR2 LR13{% endif %} ;;{% endif %}
+         {% if not fused_row_tail %}INC LR14 1{% if advance %} ; INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% elif k > 8 %} ; ADD LR2 LR2 LR13{% endif %} ;;{% if not advance and k <= 8 %} BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}{% endif %}
 {% endmacro %}
 
  {% for i in range(5) %}
@@ -562,9 +562,54 @@ affine_tail:
  {% endif %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
- {{number('LR1',stage)}} {{number('LR3',out0_d1*k)}} {{number('LR4',out0_d0)}}
- {{number('LR12',channels)}} {{number('LR13',128)}}
- packed_channel:
+  {{number('LR1',stage)}} {{number('LR3',out0_d1*k)}} {{number('LR4',out0_d0)}}
+  {{number('LR12',channels)}} {{number('LR13',128)}}
+ {% if out0_d0 == 1 and out0_d1 == 32 and channels % 2 == 0 %}
+ packed_pair:
+  SET LR5 CR0 ; SET LR11 LR1 ;;
+ {% for channel in range(2) %}
+ SET LR15 LR11 ; ADD LR6 LR15 {{cr.M}} ; LD.MULT R0 LR15 {{cr.tmp}} ;;
+ ADD LR9 LR0 LR13 ; LD.MULT R1 LR6 {{cr.tmp}} ;;
+ {{number('LR14',31)}}
+ packed_pair_token_{{channel}}:
+ MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR15 {{k}} ; LD.MULT R0 LR15 {{cr.tmp}} ;;
+ MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR5 {{cr.half}}.H ; INC LR5 1 ; INC LR6 {{k}} ; LD.MULT R1 LR6 {{cr.tmp}} ; DEC LR14 1 ;;
+ BNE LR14 CR0 packed_pair_token_{{channel}} ;;
+ MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ;;
+ MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR5 {{cr.half}}.H ; INC LR5 1 ;;
+ INC LR0 1 ; DEC LR12 1 ;;
+ BLT.S LR0 LR13 packed_pair_lane_{{channel}} ;;
+ SET LR0 CR0 ; INC LR1 1 ;;
+ packed_pair_lane_{{channel}}:
+ {% endfor %}
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; BNE LR12 CR0 packed_pair ;;
+ HALT ;;
+ {% elif out0_d0 == 1 and channels % 2 == 0 %}
+ {{number('LR14',channels//2)}}
+ packed_general_pair:
+  SET LR5 CR0 ; SET LR11 LR1 ;; DEC LR5 1 ;; {{number('LR9',127)}}
+ {% for channel in range(2) %}
+  SET LR15 LR11 ;;
+ {{number('LR10',out0_d1)}}
+ packed_general_token_{{channel}}:
+  LD.MULT R0 LR15 {{cr.tmp}} ;;
+  MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR15 {{k}} ; INC LR5 1 ;;
+  BLT.S LR5 LR9 packed_general_noflush_{{channel}} ;;
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;; INC LR8 1 ; DEC LR5 1 ;;
+ packed_general_noflush_{{channel}}:
+ DEC LR10 1 ;; BNE LR10 CR0 packed_general_token_{{channel}} ;;
+ INC LR0 1 ;; BLT.S LR0 LR13 packed_general_lane_{{channel}} ;;
+ SET LR0 CR0 ; INC LR1 1 ;;
+ packed_general_lane_{{channel}}:
+ {% endfor %}
+ {% if (2*out0_d1)%128 %}
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
+ {% endif %}
+ DEC LR14 1 ;; BNE LR14 CR0 packed_general_pair ;;
+ HALT ;;
+ {% else %}
+  packed_channel:
  SET LR11 LR1 ;;
  {% if out0_d1 > 64 %}
  {{number('LR14',(out0_d1-1)//64)}}
@@ -577,8 +622,9 @@ affine_tail:
  INC LR0 1 ;;
  BLT.S LR0 LR13 packed_channel ;;
  SET LR0 CR0 ; INC LR1 1 ; B packed_channel ;;
- packed_done:
- HALT ;;
+  packed_done:
+  HALT ;;
+ {% endif %}
  {% if false %}
      {% if out0_d0 == 1 and out0_d1 >= 64 and out0_d1 % 16 == 0 and channels % 8 == 0 and k == 1 %}
       {# Transpose 16 tokens by eight channels into microtiles, then join
