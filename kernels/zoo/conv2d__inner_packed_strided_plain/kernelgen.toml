@@ -4,7 +4,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 2
 rows = [0, 1]
-pack = "1 + 15 * min(1, padding) * min(1, max(cin - groups, cout - groups)) * (1 - min(1, max(0, d2 - 128) + d2 % 8))"
+pack = 16
 [view.in0]
 kind = "other"
 [layout.out0]
