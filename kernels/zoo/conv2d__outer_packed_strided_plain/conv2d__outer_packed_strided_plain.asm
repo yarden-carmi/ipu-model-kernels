@@ -59,7 +59,8 @@ tap_x:
  BLT.S LR11 CR0 skip ;;
  BGE.S LR11 {{cr.bounds}}.H skip ;;
  BLT.S LR12 CR0 skip ;;
- BGE.S LR12 {{cr.bounds}}.L skip ;;
+  BGE.S LR12 {{cr.bounds}}.L skip ;;
+  {{coeff()}} ;;
  {% endif %}
  {% if depthwise %}
  LD.MULT R0 LR10 {{cr.in0}} ;;
@@ -106,38 +107,14 @@ tap_x:
  {% elif planar %}
  SET LR3 CR0 ; SET LR7 LR10 ; SET LR14 {{cr.channels}}.L ;;
 initial_div:
- BLT.S LR7 {{cr.full}}.H channel ;;
- DEC LR7 128 ; INC LR3 1 ; B initial_div ;;
- channel:
- SET LR8 LR7 ;;
- channel_pair:
+  BLT.S LR7 {{cr.full}}.H channel_pair ;;
+  DEC LR7 64 ; INC LR3 1 ; B initial_div ;;
+  channel_pair:
  LD.MULT R0 LR3 {{cr.in0}} ;;
  {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
  BEQ LR14 CR0 next_tap ;;
- {{step('LR3', in0_d1 // 128)}}
- {{step('LR7', in0_d1 % 128)}}
- BLT.S LR7 {{cr.full}}.H odd_ready ;;
- DEC LR7 128 ; INC LR3 1 ;;
- odd_ready:
- LD.MULT R0 LR3 {{cr.in0}} ;;
- {{digit('VE LR0 LR7')}} ;;
- {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
- BEQ LR14 CR0 next_tap ;;
- {% if in0_d1 % 128 %}
- BEQ LR7 LR8 no_carry ;;
- BLT.S LR7 LR8 had_carry ;;
- no_carry:
- {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128)}}
- B pair_ready ;;
- had_carry:
- SET LR3 LR3 ;;
- {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128 - 1)}}
- pair_ready:
- SET LR7 LR8 ;;
- {% else %}
- {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128)}}
- {% endif %}
+  {{step('LR3', (in0_d1 + 63) // 64)}}
  B channel_pair ;;
  {% else %}
  SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;
@@ -153,8 +130,7 @@ channel:
  {% if padding %}
  {% if depthwise %}B next_tap ;;{% endif %}
 skip:
- ADD LR1 LR1 {{cr.channels}}.H ;;
- {{coeff()}} ;;
+  ADD LR1 LR1 {{cr.channels}}.H ;;
  {% endif %}
 next_tap:
  INC LR10 {{pixel_rows}} ; INC LR12 1 ; INC LR13 1 ;;
