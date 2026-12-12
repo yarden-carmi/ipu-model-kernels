@@ -34,6 +34,37 @@
 {% endmacro %}
 {% if outer %}
 {# Outer reduction reads packed rows directly. #}
+{% elif 32 < in0_d3 <= 64 and in0_d2 % 4 == 0 %}
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
+    DEC LR3 1 ;;
+{{ num('LR9', in0_d0 * in0_d1 * in0_d2 // 4) }}
+{{ num('LR10', 0x03020100) }}
+{{ num('LR11', 0x07060504) }}
+copy_packed_groups:
+{% for i in range(4) %}
+{% set start = i * in0_d3 %}
+{% set first = [in0_d3, 128 - (start % 128)] | min %}
+{% for part in range(2 if first < in0_d3 else 1) %}
+{% set offset = 0 if part == 0 else first %}
+{% set count = first if part == 0 else in0_d3 - first %}
+    ADD LR4 LR15 LR2 ;;
+{% if (start + offset) // 128 %}    INC LR4 {{ (start + offset) // 128 }} ;;{% endif %}
+    LD.MULT R0 LR4 CR0 ;;
+    SET LR4 LR10 ; SET LR5 LR11 ;;
+    SET LR6 LR4 ; SET LR7 LR5 ;;
+{% if (start + offset) % 128 %}    ADDBI LRD4 {{ (start + offset) % 128 }} ;;{% endif %}
+{% if offset %}    ADDBI LRD6 {{ offset }} ;;{% endif %}
+{% for block in range(count // 8) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 0{% if not loop.first %} ; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
+{% endfor %}
+{% if count % 8 %}
+    ADDBI LRD4 {{ count % 8 if count // 8 else 256 - (8 - count % 8) }} ; ADDBI LRD6 {{ count % 8 if count // 8 else 256 - (8 - count % 8) }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.RESHAPE LRD4 LRD6 {{ 8 - count % 8 }} ;;
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.staged }} LR3 ; INC LR3 1 ;;
+{% endfor %}
+    INC LR2 {{ (4 * in0_d3 + 127) // 128 }} ; DEC LR9 1 ; BNE LR9 CR1 copy_packed_groups ;;
 {% elif in0_d3 > 32 %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
 {{ num('LR9', in0_d0 * in0_d1) }}
@@ -213,6 +244,7 @@ dispatch_single:
 {% endfor %}
 {% endmacro %}
 transpose_start:
+{% if not outer %}    B direct_output_start ;;{% endif %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
@@ -284,6 +316,7 @@ outer_out_pixel:
     ADD LR6 LR6 LR4 ; DEC LR9 1 ; BNE LR9 CR1 outer_out_batch ;;
     HALT ;;
 {% else %}
+direct_output_start:
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     INC LR2 64 ; SET LR6 CR0 ; SET LR8 {{ cr.M }} ;;
     DEC LR8 1 ;;
