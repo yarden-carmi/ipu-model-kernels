@@ -22,6 +22,11 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -37,23 +42,24 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 
 [derived]
-full = "halves(ds(64), ds(1))"
-tail = "ds((in0_d1 - 1) % 64 + 1)"
-stride = "ceil(in0_d1 / 128)"
-plane = "in0_d2 * ceil(in0_d1 / 128)"
-width = "in0_d2 - 1"
-batches = "in0_d0 - 1"
-fullbound = "61"
-tailbound = "max(0, (in0_d1 - 1) % 64 - 2)"
-chunks = "max(0, in0_d1 // 64 - 1)"
+full = "ds(128)"
+tail_ds = "ds((in0_d2 - 1) % 128 + 1)"
+rows = "in0_d0 * in0_d1 * in0_d3 - 1"
+chunks = "ceil(in0_d2 / 128) - 2"
+zero = "ds(0)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 64)", "ceil(out0_d0 * 64 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "(ceil(out0_d2 / 128) + 1) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -61,13 +67,9 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-tail = "CR7"
-stride = "CR9"
-plane = "CR10"
-width = "CR11"
-batches = "CR12"
-fullbound = "CR13"
-tailbound = "CR14"
-chunks = "CR15"
+tail_ds = "CR7"
+rows = "CR8"
+chunks = "CR9"
+zero = "CR10"
 
 [cases.default]
