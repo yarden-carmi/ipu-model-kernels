@@ -61,14 +61,14 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Arrange GEMM weights by output tile and split layer-norm constants."""
-    n, k = int(params["s0_n"]), int(params["s0_k"])
-    c = int(params["s1_channels"])
+    """Tile weights by output channel; split constants into precision digits."""
+    n, k, c = (params[key] for key in ("s0_n", "s0_k", "s1_channels"))
+    pad = torch.nn.functional.pad
     weight = module.op0_weight.detach().reshape(n, k)
-    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = pad(weight, (0, 0, 0, (-n) % 128))
     w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else w.new_zeros(n)
+
     def split(x, pieces=3, bits=6):
         x = x.reshape(-1, 128)
         parts = []
@@ -81,15 +81,14 @@ def fold(module, **params):
         return torch.stack((*parts, x), dim=1).reshape(-1, 128)
 
     def padded(x):
-        return torch.nn.functional.pad(x.detach().reshape(-1), (0, (-c) % 128))
+        return pad(x.detach().reshape(c), (0, (-c) % 128))
 
-    scalars = torch.tensor([1 / c, params["s1_eps"] * c], dtype=torch.float32)[:, None].repeat(1, 128)
-    controls = b.new_tensor([-3.96875, -7/1024, 1/512, 1/8])[:, None].expand(-1, 128)
-    b = torch.cat((split(b, bits=3), controls))
+    scalars = w.new_tensor([1 / c, params["s1_eps"] * c])[:, None].repeat(1, 128)
+    controls = w.new_tensor([-3.96875, -6/1024, 1/256, 1/4])[:, None].expand(-1, 128)
     return {
         "w": w,
-        "b": b,
+        "b": torch.cat((split(pad(bias, (0, (-n) % 128)), bits=3), controls)),
         "gamma": split(padded(module.op2_weight) * (0.5 * c**0.5)),
         "beta": split(padded(module.op2_bias)),
-        "scalars": torch.cat((split(scalars, 2), torch.tensor([[3.0], [0.5]]).repeat(1, 128))),
+        "scalars": torch.cat((split(scalars, 2), w.new_tensor([[3.0], [0.5]]).repeat(1, 128))),
     }

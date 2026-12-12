@@ -18,6 +18,7 @@
 {% endfor %}
 {% endmacro %}
 {% set tiles = (s0_n + 127)//128 %}
+{% set samples = 4 %}
 {% set tail = cr.ides ~ '.L' %}
 SET LR0 CR0 ;;
 {{ lut(cr.lut,'LR0') }}
@@ -70,15 +71,15 @@ MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.SUB ;;
 MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; ACC.MAX ;;
 INC LR1 1 ; LD.MULT R0 LR1 {{cr.b}} ; SET LR2 CR0 ;;
 MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.b}} ; ACTIVATE.QUANTIZE generic {{ds}} {{q}} {{cr.tmp}} LR2 ;;
-{% for p in range(7) %}
+{% for p in range(samples - 1) %}
 MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR2 1 ; ACTIVATE.QUANTIZE generic {{ds}} {{q}} {{cr.tmp}} LR2 ;;
 {% endfor %}
 INC LR1 1 ; LD.MULT R0 LR1 {{cr.b}} ; SET LR2 CR0 ;;
 LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
-{% for p in range(8) %}
+{% for p in range(samples) %}
 MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{q}} ; ACC.ADD{% if loop.first %}.FIRST{% endif %}{% if not loop.last %} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0{% endif %} ;;
 {% endfor %}
-INC LR2 11 ; LD.MULT R0 LR2 {{cr.tmp}} ;;
+INC LR2 {{19 - samples}} ; LD.MULT R0 LR2 {{cr.tmp}} ;;
 MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR2 1 ; LD.MULT R0 LR2 {{cr.tmp}} ;;
 MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
 DEC LR15 1 ;; BEQ LR15 CR0 gelu_tail ;;

@@ -6,6 +6,7 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
+# Keep a token's channels contiguous: no output transpose or cross-token scale.
 [layout.out0]
 lanes = 2
 rows = [0, 1]
