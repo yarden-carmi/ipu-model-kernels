@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e2", "e3"]
 
 [params.broadcast]
 type = "str"
@@ -35,21 +35,6 @@ type = "int"
 min = 1
 max = 16384
 default = 512
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 32
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -66,22 +51,41 @@ min = 1
 max = 16384
 default = 512
 
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 32
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+
 [derived]
-input_batch_end = "in0_d0 * ceil(in0_d1 * in0_d2 / 128)"
-one = "halves(ds(1), 128 - out0_d1 % 128)"
-height = "out0_d1"
-group_rows = "ceil(16 * in1_d2 / 128)"
-input1_batch_rows = "ceil(in1_d1 / 16) * group_rows"
-input_batch_rows = "ceil(in0_d1 * in0_d2 / 128)"
-tail = "halves(ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128), 126)"
-height_rows = "out0_d1 // 128"
-height_rows_carry = "height_rows + 1"
+group_words = "16 * in0_d2"
+group_rows = "ceil(group_words / 128)"
+batch_rows = "ceil(in0_d1 / 16) * group_rows"
+group_pad = "(-group_words) % 128"
+step_words = "out0_d1 + (out0_d1 // group_words) * group_pad"
+one = "halves(ds(1), 128 - step_words % 128)"
+same_word_branch = "1 - min(1, step_words % 128 + group_pad)"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), max(0, (out0_d2 - 1) % 128 - 1 - same_word_branch))"
+step_rows = "halves(step_words // 128, group_pad)"
+step_carry = "halves(step_words // 128 + 1, 128 - group_pad)"
+batch_end = "in0_d0 * batch_rows"
+group_step = "out0_d1 % group_words"
 
 [inputs.in0]
-shape = ["in0_d0", "input_batch_rows", 128]
+shape = ["in0_d0", "ceil(in0_d1 / 16)", "ceil(16 * in0_d2 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1 / 16)", "group_rows", 128]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
@@ -93,13 +97,15 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-input_batch_end = "CR8"
-input_batch_rows = "CR9"
-tail = "CR10"
-input1_batch_rows = "CR11"
-one = "CR12"
-height = "CR13"
-height_rows = "LR14"
-height_rows_carry = "CR14"
+one = "CR8"
+tail = "CR9"
+batch_rows = "CR10"
+batch_end = "CR11"
+step_rows = "CR12"
+step_carry = "CR13"
+out0_d1 = "CR14"
+group_words = "LR13"
+group_step = "LR14"
+step_words = "LR15"
 
 [cases.default]
