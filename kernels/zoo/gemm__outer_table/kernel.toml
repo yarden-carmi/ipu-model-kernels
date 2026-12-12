@@ -65,15 +65,18 @@ max = 128
 default = 1
 [derived]
 blocks = "n // 128"
-chunks = "k // 128"
 instep = "ceil(k / 128)"
-tail = "ds(max(1, n % 128))"
-full = "halves(ds(128), qf(1, 4, 8))"
+pixels = "in0_d0 * in0_d2 * in0_d3"
+chunks = "k // 128"
+digitq = "halves(qf(1, 6, 8), qf(1, 1, 8))"
+channels = "3 * ceil(n / 128) * (k + 1) + 1"
+sixth = "constant(21, 124, 1, 1)"
+tail = "halves(ds(max(1, n % 128)), ds(128))"
 [inputs.in0]
-shape = ["m * ceil(k / 128)", 128]
+shape = ["pixels * instep", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["3 * ceil(n / 128) * (k + 1) + 1", 128]
+shape = ["channels", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -82,7 +85,7 @@ range = [0, 0]
 shape = [14, 128]
 range = [-16, 128]
 [outputs.out0]
-shape = ["m * ceil(n / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(n / 128)", 128]
 [scratch.tmp]
 shape = [40, 128]
 [abi]
@@ -94,10 +97,11 @@ qf_in0 = "CR7"
 qf_out0 = "CR8"
 instep = "CR14"
 chunks = "CR10"
-blocks = "CR11"
+digitq = "CR11"
 tail = "CR12"
-full = "CR13"
-m = "CR15"
+sixth = "CR13"
+blocks = "CR15"
+pixels = "LR15"
 neg = "CR9"
 tmp = "CR5"
 [cases.default]

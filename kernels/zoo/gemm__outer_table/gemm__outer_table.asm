@@ -1,10 +1,10 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% set full = cr.full ~ '.L' %}
 {% macro v(op, ds, extra='', q=iq) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.{{op}} {{extra}} ;;
 {% endmacro %}
 {% macro gate_swish(ds) %}
+    {% set oq = iq %}
     ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmp}} LR0 ; SET LR11 CR0 ;;
     INC LR11 9 ; LD.MULT R0 LR11 {{cr.neg}} ;;
     {{v('ADD', ds, '; INC LR11 1 ; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ oq ~ ' ' ~ cr.tmp ~ ' LR11')}}
@@ -99,6 +99,7 @@ sum_{{label}}:
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; DEC LR13 1 ; LD.MULT R0 LR13 {{cr.tmp}} ;;
     {{v('ADD', ds, '', oq)}}
 {% endmacro %}
+{# The old pixel-major tap walker is replaced by the packed spatial walker.
 {% macro taps(count, label, ds) %}
     # Keep the pixel's input chunk in R0 and stream one weight row ahead.
     LD.MULT R0 LR1 {{cr.in0}} ; SET LR8 CR0 ; SET LR7 CR0 ;;
@@ -108,7 +109,7 @@ sum_{{label}}:
 {% endmacro %}
 {% set reuse_pixel = act_out0 == 'hardswish' and k < 128 %}
 {% set shorten_wide = reuse_pixel and k >= 16 %}
-{# The wide-output path keeps two full digits and a short third residual. #}
+# The wide-output path keeps two full digits and a short third residual.
 {% set retained = [2, k // 4]|max %}
 {% macro resident_taps(label, ds) %}
     # The bias word resets the lane cursor. Peel lane zero so the loop
@@ -198,3 +199,193 @@ pixel_{{label}}:
 {% if act_out0 == 'hardswish' %}
     {{pixels('wide',true)}}
 {% endif %}
+#}
+{% macro pos(r, i) %}
+    SET {{r}} CR0 ;;
+    {% if i %}INC {{r}} {{i}} ;;{% endif %}
+{% endmacro %}
+{% macro digits(at, num, ds, q) %}
+    {{pos('LR6', at)}}
+    {% for i in range(num) %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR6 ;;
+    {% if not loop.last %}
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    {{v('SUB', ds, '; INC LR6 1', q)}}
+    {% endif %}
+    {% endfor %}
+{% endmacro %}
+{% macro read_digits(at, num, op, ds, q) %}
+    {{pos('LR6', at)}}
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    {% for i in range(num) %}
+    {{v(op, ds, '; INC LR6 1 ; LD.MULT R0 LR6 ' ~ cr.tmp if not loop.last else '', q)}}
+    {% endfor %}
+{% endmacro %}
+{% macro control(i, op, ds) %}
+    {{pos('LR6', i)}}
+    LD.MULT R0 LR6 {{cr.neg}} ;;
+    {{v(op, ds)}}
+{% endmacro %}
+{% macro precise_swish(ds) %}
+    {% set q = cr.digitq ~ '.H' %}
+    {# t = max(x + 3, 0), r = max(6 - t, 0). #}
+    {{control(9, 'ADD', ds)}}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
+    {{digits(0, 3, ds, q)}}
+    {{control(11, 'ADD.FIRST', ds)}}
+    {{read_digits(0, 3, 'SUB', ds, q)}}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
+    {{digits(3, 3, ds, q)}}
+    {{control(9, 'ADD.FIRST', ds)}}
+    {{read_digits(3, 3, 'SUB', ds, q)}}
+    {{digits(6, 2, ds, q)}}
+    {{control(11, 'ADD.FIRST', ds)}}
+    {{read_digits(3, 3, 'SUB', ds, q)}}
+    {{digits(8, 2, ds, q)}}
+    {% for i in range(2) %}
+    {{pos('LR6', 8+i)}}
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.VE LR0 {{cr.sixth}} 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ;;
+    {% endfor %}
+    {{digits(8, 2, ds, q)}}
+    {# Start with the positive linear tail, then add (3-r)*(6-r)/6. #}
+    {{control(12, 'ADD.FIRST', ds)}}
+    {{read_digits(0, 3, 'ADD', ds, q)}}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.MAX ;;
+    {% for i in range(2) %}
+    {{pos('LR6', 8+i)}}
+    LD.MULT.CYCLIC LR6 {{cr.tmp}} LR0 ;;
+    {{pos('LR6', 6)}}
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ;;
+    {% endfor %}
+{% endmacro %}
+{% macro spatial_taps(count, label, ds) %}
+    LD.MULT R0 LR1 {{cr.w}} ; SET LR6 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{cr.in0}} LR0 ; INC LR1 1 ;;
+{% if count <= 32 %}
+    DEC LR6 1 ;;
+    {% for i in range(count) %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ADD LR5 LR5 {{cr.steps}} ; INC LR6 1 {% if not loop.last %}; LD.MULT.CYCLIC LR5 {{cr.in0}} LR0{% endif %} ;;
+    {% endfor %}
+{% else %}
+    SET LR8 CR0 ;; INC LR8 {{count-3}} ;;
+    DEC LR6 1 ;;
+tap_{{label}}:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{cr.in0}} LR0 ; ADD LR5 LR5 {{cr.steps}} ; INC LR6 1 ; BLT.S LR6 LR8 tap_{{label}} ;;
+    INC LR6 1 ; MULT.RC.VE LR0 LR6 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ADD LR5 LR5 {{cr.steps}} ;;
+{% endif %}
+{% endmacro %}
+{% macro spatial_group(label, ds, wide) %}
+    SET LR1 LR4 ;;
+{% for digit in range(3) %}
+    LD.MULT R0 LR1 {{cr.w}} ; ADD LR5 LR2 LR10 ;;
+    {{v('ADD.FIRST' if loop.first else 'ADD', ds, '; INC LR1 1')}}
+{% if k // 128 %}
+    SET LR7 CR0 ;;
+chunk_{{label}}_{{digit}}:
+    {{spatial_taps(128, label~digit~'full', ds)}}
+    INC LR7 1 ;;
+    BLT.S LR7 {{cr.chunks}} chunk_{{label}}_{{digit}} ;;
+{% endif %}
+{% if k % 128 %}
+    {{spatial_taps(k % 128, label~digit~'rem', ds)}}
+{% endif %}
+{% endfor %}
+{% if act_out0 == 'hardsigmoid' %}
+    SET LR11 CR0 ; LD.MULT R0 LR0 {{cr.neg}} ;;
+    {{v('ADD', ds, '; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR0')}}
+    LD.MULT R0 LR0 {{cr.tmp}} ;;
+    {{v('ADD.FIRST', ds, '; LD.MULT R0 LR11 ' ~ cr.neg)}}
+    {{v('SUB', ds)}}
+{% elif act_out0 == 'hardswish' %}
+    {% if wide %}{{gate_swish(ds)}}{% else %}{{precise_swish(ds)}}{% endif %}
+{% else %}
+    {{activation(label, ds)}}
+{% endif %}
+    ACTIVATE.QUANTIZE {{'generic' if act_out0 == 'hardsigmoid' else 'identity'}} {{ds}} {{oq}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR10 1 ;;
+{% endmacro %}
+{% macro spatial(label, wide=false) %}
+batch_{{label}}:
+    SET LR4 CR0 ;;
+channel_{{label}}:
+    SET LR10 CR0 ;;
+{% set pack = [4, [1, 2 * (64 // in0_d3)]|max]|min %}
+{% if in0_d2 // pack %}
+group_{{label}}:
+    {{spatial_group(label~'full', cr.tail~'.L', wide)}}
+    BLT.S LR10 {{cr.fullgroups}} group_{{label}} ;;
+{% endif %}
+{% if in0_d2 % pack %}
+    {{spatial_group(label~'tail', cr.tail~'.H', wide)}}
+{% endif %}
+    SET LR4 LR1 ; BLT.S LR1 LR9 channel_{{label}} ;;
+    ADD LR2 LR2 LR14 ; BLT.S LR3 LR15 batch_{{label}} ;;
+    HALT ;;
+{% endmacro %}
+{% macro taps(count, label, ds) %}
+    LD.MULT R0 LR1 {{cr.in0}} ; SET LR8 CR0 ; SET LR7 CR0 ;;
+    INC LR1 1 ;;
+{% if count <= 32 %}
+    DEC LR8 1 ;;
+{% for i in range(count) %}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 ;;
+{% endfor %}
+{% else %}
+    DEC LR8 1 ; INC LR7 {{count-2}} ;;
+{{label}}:
+    MULT.RC.VE LR0 LR8 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; INC LR8 1 ; BLT.S LR8 LR7 {{label}} ;;
+{% endif %}
+{% endmacro %}
+{% macro outer_tile(label, ds) %}
+{{label}}:
+    DEC LR4 1 ;;
+    LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
+{% for digit in range(3 if act_out0 == 'hardswish' else 1) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ; SET LR6 CR0 ; SET LR1 LR2 ;;
+{% if k // 128 %}
+outer_chunk_{{label}}_{{digit}}:
+    {{taps(128, 'outer_full_'~label~digit, ds)}}
+    INC LR6 1 ;;
+    BLT.S LR6 {{cr.chunks}} outer_chunk_{{label}}_{{digit}} ;;
+{% endif %}
+{% if k % 128 %}
+    {{taps(k % 128, 'outer_tail_'~label~digit, ds)}}
+{% endif %}
+{% endfor %}
+{% if act_out0 == 'hardsigmoid' %}
+    {# Clamp to the LUT domain; out-of-range inputs bypass the table. #}
+    LD.MULT R0 LR0 {{cr.neg}} ;;
+    {{v('ADD', ds, '; ACTIVATE.QUANTIZE relu6 ' ~ ds ~ ' ' ~ iq ~ ' ' ~ cr.tmp ~ ' LR0')}}
+    LD.MULT R0 LR0 {{cr.tmp}} ;;
+    {{v('ADD.FIRST', ds, '; LD.MULT R0 LR0 ' ~ cr.neg)}}
+    {{v('SUB', ds)}}
+{% elif act_out0 == 'hardswish' %}
+    {{precise_swish(ds)}}
+{% else %}
+    {{activation(label, ds)}}
+{% endif %}
+    ACTIVATE.QUANTIZE {{'generic' if act_out0 == 'hardsigmoid' else 'identity'}} {{ds}} {{oq}} {{cr.out0}} LR3 ; INC LR3 1 ; INC LR5 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR10 CR0 ; SET LR11 CR0 ; DEC LR3 1 ;;
+{% for i in range(5) %}
+    {% if i %}INC LR11 1 ; {% endif %}LD.LUT {{i}} {{cr.lut}} LR11 ;;
+{% endfor %}
+pixel:
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+{% if n // 128 %}
+    {{outer_tile('full_tile', cr.tail~'.H')}}
+{% if n // 128 > 1 %}
+    BLT.S LR5 {{cr.blocks}} full_tile ;;
+{% endif %}
+{% endif %}
+{% if n % 128 %}
+    {{outer_tile('tail_tile', cr.tail~'.L')}}
+{% endif %}
+{% if in0_d0 * in0_d2 * in0_d3 > 1 %}
+    ADD LR2 LR2 {{cr.instep}} ; INC LR10 1 ;;
+    BLT.S LR10 LR15 pixel ;;
+{% endif %}
+    HALT ;;
