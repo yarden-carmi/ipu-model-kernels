@@ -49,6 +49,14 @@ max = 65535
 default = 56
 
 [derived]
+row_count = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+row_end = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128) - 1"
+row_tail = "ds(min(128, in0_d3))"
+input_step = "ceil(2 * in0_d1 / 128)"
+input_batch = "in0_d2 * ceil(in0_d3 / 2) * ceil(2 * in0_d1 / 128)"
+output_full = "ds(min(128, max(1, 128 // out0_d3) * out0_d3))"
+output_tail = "ds(min(128, max(1, out0_d2 % max(1, 128 // out0_d3)) * out0_d3))"
+pair_limit = "max(0, in0_d3 // 2 - 1)"
 pack = "1"
 group_step = "in0_d2 * ceil(in0_d3 / 128)"
 plane_step = "ceil(in0_d3 / 128)"
@@ -66,7 +74,7 @@ tail = "ds((in0_d2 - 1) % 128 + 1)"
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -76,13 +84,12 @@ qf_out0 = "CR5"
 full_ds = "CR7"
 one = "CR6"
 tail = "CR8"
-plane_step = "CR9"
-groups = "CR10"
-batches = "CR11"
-pixels = "CR12"
-tail_pixels = "CR13"
-blocks = "CR14"
-batch_skip = "CR15"
-group_step = "LR15"
+input_step = "CR9"
+input_batch = "CR10"
+output_full = "CR11"
+output_tail = "CR12"
+pair_limit = "CR13"
+row_end = "CR14"
+row_tail = "CR15"
 
 [cases.default]
