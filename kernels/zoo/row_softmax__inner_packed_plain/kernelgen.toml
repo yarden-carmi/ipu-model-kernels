@@ -6,6 +6,9 @@ chain_out = ["out0"]
 lanes = 3
 rows = [0, 1, 2]
 pack = "max(1, 128 // d3)"
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
