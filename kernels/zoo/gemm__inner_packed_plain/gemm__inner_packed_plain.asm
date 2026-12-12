@@ -40,12 +40,12 @@ block_loop:
     DEC LR3 1 ; BNE LR3 CR1 block_loop ;;
 {% endif %}
     {{ block((k - 1) % 32 + 1, false) }}
-{% if out0_d2 % 2 and out0_d3 <= 64 %}
+{% if out0_d2 % 4 and out0_d3 <= 32 %}
     BNE LR13 CR1 normal_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.final_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; B advance ;;
 normal_tail:
 {% endif %}
-{% if out0_d3 * 2 > 128 and (out0_d3 * 2) % 128 %}
+{% if out0_d3 * 4 > 128 and (out0_d3 * 4) % 128 %}
     BEQ LR15 CR1 tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; DEC LR15 1 ; B advance ;;
 tail:
