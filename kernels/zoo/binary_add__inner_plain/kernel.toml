@@ -1,110 +1,96 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e3"]
+op = "binary_add"
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.inner]
 type = "int"
-min = 1
-max = 1
-default = 1
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 4096
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 32768
+max = 16777216
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 8
+max = 16384
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 16384
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 8
+max = 16384
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+max = 16384
+default = 512
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d3 * in0_d1 * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-chunk_end = "chunks - 1"
-width_chunks = "ceil(in0_d3 / 128)"
-plane_rows = "in0_d2 * width_chunks"
-planes = "in0_d0 * in0_d1"
+in1_d0 = "in0_d0"
+in1_d1 = "in0_d1"
+in1_d2 = "in0_d2"
+blocks = "ceil(out0_d2 / 128)"
+before_tail = "blocks - 1"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+jump = "(out0_d0 - 1) * blocks"
+height = "out0_d1"
+batches = "out0_d0"
+full = "ds(128)"
 one = "ds(1)"
-tail_count = "(in0_d2 - 1) % 128 + 1"
-width = "in0_d3"
-width_limit = "128"
+pair_tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
+single_tail = "ds((out0_d1 - 1) % 128 + 1)"
+batch_stride = "out0_d1 * blocks"
+pairs = "out0_d2 // 2"
+mask_pair = "halves(pair_tail, single_tail)"
+full_one = "halves(full, one)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * width_chunks", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2, 2]
-[inputs.operand]
-shape = ["rows", 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(out0_d1 * 2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-chunks = "CR8"
-width = "CR9"
-one = "CR11"
-tail = "CR10"
-chunk_end = "CR12"
-width_chunks = "CR13"
-plane_rows = "CR14"
-tail_count = "LR14"
-planes = "LR15"
+blocks = "CR8"
+batch_stride = "CR9"
+pairs = "CR10"
+mask_pair = "CR12"
+batches = "CR13"
+full_one = "CR14"
 
 [cases.default]
