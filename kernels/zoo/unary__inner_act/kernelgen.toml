@@ -20,5 +20,3 @@ kind = "whole"
 format = "e4"
 [format.in1]
 format = "e2"
-[format.out0]
-format = "e6"
