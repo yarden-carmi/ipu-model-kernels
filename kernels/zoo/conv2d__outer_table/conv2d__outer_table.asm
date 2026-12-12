@@ -8,6 +8,7 @@
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
 {% set stage_digits = 6 if dw else 8 %}
+{% set opack = 2 + 5 * (out0_d2 % 2) %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -90,7 +91,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (opack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -99,12 +100,13 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if height == opack else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
 zero_{{tag}}:
-    ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ; DEC LR14 1 ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ; DEC LR14 1 ;;
     BNE LR14 CR0 zero_{{tag}} ;;
 {% endif %}
 {% endmacro %}
@@ -179,15 +181,15 @@ tail:
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
     SET LR6 LR3 ;;
-{% if out0_d2 >= 9 %}
-    {{number('LR13', out0_d2 // 9)}}
+{% if out0_d2 >= opack %}
+    {{number('LR13', out0_d2 // opack)}}
 group:
-    {{packed_group('group', 9)}}
+    {{packed_group('group', opack)}}
     DEC LR13 1 ;;
     BNE LR13 CR0 group ;;
 {% endif %}
-{% if out0_d2 % 9 %}
-    {{packed_group('last', out0_d2 % 9)}}
+{% if out0_d2 % opack %}
+    {{packed_group('last', out0_d2 % opack)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;
