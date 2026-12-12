@@ -20,9 +20,6 @@ default = 0
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.reciprocal]
-type = "bool"
-default = true
 [params.numel]
 type = "int"
 min = 1
@@ -73,7 +70,7 @@ default = 256
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [inputs.lut_exp2]
 shape = [5, 128]
@@ -98,7 +95,7 @@ last_row = "rows - 1"
 penultimate = "rows - 2"
 last = "(in0_d3 - 1) % 128 + 1"
 full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds((2 * out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+ds_pair = "ds((out0_d2 - 1) % 128 + 1) + ds(128) * 65536"
 zero_ds = "ds(0)"
 # These coefficients decode as zero in NX8; their FP32 difference is 1/8.
 dense = "(1 - min(1, in0_d3 % 128)) * (1 - in0_d2 % 2)"
@@ -114,6 +111,9 @@ end = "rows - 1"
 pair_count = "in0_d2 // 2"
 channel_count = "in0_d0 * in0_d1"
 stream_penultimate = "total_rows - 2"
+height = "in0_d2"
+tile128 = "128"
+htail2 = "ds((out0_d2 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
@@ -121,19 +121,15 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 ic = "CR6"
-nx_scale = "CR7"
-htail = "CR9"
+height = "CR7"
+plane = "CR8"
+lut_exp2 = "CR9"
 width = "CR10"
 channels = "CR11"
 ds_pair = "CR12"
-lut_exp2 = "CR13"
-fp_base = "CR14"
-fp_top = "CR15"
-total_rows = "LR15"
-e2_qf = "LR8"
-zero_ds = "CR8"
-pair_count = "LR6"
-channel_count = "LR7"
-stream_penultimate = "LR11"
+nx_identity = "CR13"
+fp_base_identity = "CR14"
+fp_top_identity = "CR15"
+batches = "LR5"
 
 [cases.default]
