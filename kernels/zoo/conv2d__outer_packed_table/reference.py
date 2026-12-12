@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -271,23 +271,22 @@ def _outer_fold(module, **params):
     rows = np.pad(rows, ((0, 0), (0, blocks * 128 - cout)))
     rows = rows.reshape(-1, blocks, 128).transpose(1, 0, 2)
     digits = []
-    for _ in range(6 if params['stride'] == 2 and cin == groups == cout else 3):
-        peak = np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 1
-        exp = np.frexp(np.abs(rows))[1] - 1
-        bits = 1 if params['stride'] == 2 and cin == groups == cout else 3
-        step = np.exp2(np.maximum(exp, peak - (6 - bits)) - bits)
-        digit = np.clip(np.rint(rows / step) * step,
-                        -(2 - 2.**-bits) * np.exp2(peak),
-                        (2 - 2.**-bits) * np.exp2(peak))
+    for _ in range(3):
+        step = np.exp2(np.frexp(np.max(np.abs(rows), axis=-1, keepdims=True))[1] - 5.)
+        digit = np.clip(np.rint(rows / step), -31, 31) * step
         digits.append(digit)
         rows = rows - digit
     values = np.stack(digits, axis=2).reshape(-1, 128)
-    clamp = {'silu': -7.875, 'hardswish': -3.75, 'gelu': -5.}.get(params.get('act_out0'), -7.875)
-    # Center the depthwise SiLU lookup before quantization.
-    offset = 3 / 128 if cin == groups == cout and params['act_out0'] == 'silu' else 0
-    controls = np.broadcast_to(np.array([offset, clamp])[:, None], (2, 128))
-    sentinel = np.zeros((int(not cin == groups == cout), 128))
-    return {'weights': np.concatenate((controls, values, sentinel))}
+    clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
+    stream = (cin == groups == cout and kh == kw == 3 and params['stride'] == 1
+              and params['padding'] <= 1 and all(
+                  params[f'in0_d{d}'] == params[f'out0_d{d}'] + 2 - 2 * params['padding']
+                  for d in (2, 3)))
+    samples = 2 if stream else (8 if cin == groups == cout else 16) if params['in0_d3'] > 7 else 32
+    # Compensate for upward rounding in the two-sample LUT average.
+    center = -(samples - 1) / (32 * samples) - (1 / 128 if stream else 0)
+    controls = np.broadcast_to(np.array([clamp, center, 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
+    return {'weights': np.concatenate((controls, values))}
 
 
 def _channel_fold(module, **params):
@@ -330,4 +329,48 @@ def _channel_fold(module, **params):
 
 
 def fold(module, **params):
-    return _outer_fold(module, **params)
+    import numpy as np
+
+    fused = not hasattr(module, 'weight')
+    w = (module.op0_weight if fused else module.weight).detach().double()
+    if w.ndim == 3:
+        w = w.unsqueeze(2)
+    cout, ci, kh, kw = w.shape
+    b = getattr(module, 'op0_bias' if fused else 'bias', None)
+    b = w.new_zeros(cout) if b is None else b.detach().double()
+    if fused:
+        scale = module.op1_weight.double() / (module.op1_running_var.double() + 1e-5).sqrt()
+        w = w * scale[:, None, None, None]
+        b = module.op1_bias.double() + (b - module.op1_running_mean.double()) * scale
+
+    blocks = (ci + 15) // 16
+    taps = np.pad(w.permute(0, 1, 3, 2).numpy(), ((0, 0), (0, blocks * 16 - ci), (0, 0), (0, 0)))
+    taps = taps.reshape(cout, blocks, 16, kw, kh).transpose(0, 1, 3, 2, 4).reshape(cout, blocks, kw, 16 * kh)
+    rows = np.zeros((cout, 1 + blocks * kw * 3, 128))
+    rows[:, 0, 0] = b.numpy()
+    dst = rows[:, 1:].reshape(cout, blocks, kw, 3, 128)
+    # Each coefficient row shares a scale. Split into radix digits on
+    # a common grid before quantizing the row.
+    step = np.exp2(np.frexp(abs(taps).max(axis=-1, keepdims=True))[1] - 4.)
+    for i in range(3):
+        part = np.clip(np.rint(taps / step), -15, 15) * step
+        dst[..., i, :16 * kh] = part
+        taps = taps - part
+        step /= 16
+    controls = np.zeros((5, 128))
+    clamp = {'silu': -15.75, 'hardswish': -4., 'gelu': -15.75}[params['act_out0']]
+    controls[1:, 0] = (clamp, -63 / 1024, 1 / 512, 1 / 64)
+    ih, oh, stride = params['in0_d2'], params['out0_d2'], params['stride']
+    masks = np.ones((4, 128))
+    for flags in range(4):
+        for slot in range(kh + 1):
+            d = slot - 1 - params['padding']
+            end = min(128, oh * stride)
+            if slot and flags & 1:
+                end = min(end, (ih - 1) % 128 + 1 - d)
+            start = max(0, -d) if slot and flags & 2 else 0
+            bits = sum(1 << lane for lane in range(0, end, stride) if lane >= start)
+            for byte in range(16):
+                code = (bits >> (8 * byte)) & 255
+                masks[flags, slot * 16 + byte] = (-1 if code & 128 else 1) * ((code & 63) / 64 + (0 if code & 64 else 1))
+    return {'weights': np.concatenate((controls, rows.reshape(-1, 128))), 'masks': masks}

@@ -1,18 +1,19 @@
 chain = ["conv2d"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Channel lanes match the output consumer. Unaligned depthwise channel blocks start at row boundaries for direct loads and pointer increments; dense input pixels share a row to avoid padding three channels to 128 per pixel. E6 preserves small activations in rows that also contain large channels."
+notes = "Height input lanes vectorize the vertical stencil directly and keep quantization rows within one channel."
 [layout.in0]
-lanes = 1
-rows = [0, 2, 3]
-pack = "1 + max(min(1, cin - groups + cout - groups), 1 - min(1, d1 % 16)) * max(0, 128 // d1 - 1) + (1 - min(1, cin - groups + cout - groups)) * (1 - min(1, d1 % 128))"
+lanes = 2
+rows = [0, 1, 3]
+pack = "1 + 7 * max(0, 1 - max(d2 - 16, 16 - d2)) + 3 * max(0, 1 - max(d2 - 32, 32 - d2)) + max(0, 1 - max(d2 - 64, 64 - d2))"
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 2
+rows = [0, 1, 3]
+pack = "max(1, 128 // d2)"
 [lut.out0]
 range_mode = 2
-range_exp = "2 + min(1, max(0, in0_d3 - 63))"
-[format.out0]
-format = "e6"
+range_exp = 4
+[format.masks]
+format = "fp8_e1m6"
