@@ -59,20 +59,14 @@ def fold(module, **params):
     channels = params["channels"]
     def split(values):
         values = values.reshape(-1, 128)
-        magnitude = values.abs()
-        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
-        scale = torch.floor(torch.log2(peak))
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
-        step = torch.exp2(exponent - 5)
-        limit = 1.96875 * torch.exp2(scale)
-        hi = (torch.round(values / step) * step).clamp(-limit, limit)
+        peak = values.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - 5)
+        hi = torch.round(values / step) * step
         return torch.cat((hi, values - hi))
     def affine(values):
-        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        values = values.reshape(-1, 1).expand(-1, 128)
         parts = split(values)
-        k = (channels + 127) // 128
-        return torch.cat((parts[:k], split(parts[k:])))
+        return torch.cat((parts[:channels], split(parts[channels:])))
     crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 0.5])[:, None].expand(-1, 128),
-                                  crow[:1], split(crow[1:])))}
+            "crow": torch.cat((crow[:1], split(crow[1:]), torch.full((1, 128), params["eps"])))}
