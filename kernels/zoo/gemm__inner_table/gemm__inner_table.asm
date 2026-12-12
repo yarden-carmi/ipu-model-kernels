@@ -54,10 +54,10 @@ gemm_group:
     MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX ; INC LR3 1 ;;
 {% macro gelu(ds,label) %}
     {{ld('LR11',cr.norm)}} ; SET LR2 CR1 ; SET LR10 CR0 ;;
-    MULT.EE LR2 CR1 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR10','generic',ds)}} ;;
+    MULT.EE LR2 CR1 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR10','generic' if act_s0 == 'gelu' else act_s0,ds)}} ;;
     INC LR2 1 ; SET LR7 CR0 ;; INC LR7 30 ;;
 sample_{{label}}:
-    MULT.EE LR2 CR1 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR10','generic',ds)}} ; INC LR10 1 ; BLT.S LR10 LR7 sample_{{label}} ;;
+    MULT.EE LR2 CR1 0 LR0 {{ds}} {{nq}} ; ACC.ADD ; {{store('LR10','generic' if act_s0 == 'gelu' else act_s0,ds)}} ; INC LR10 1 ; BLT.S LR10 LR7 sample_{{label}} ;;
     {{cy('LR0')}} ; SET LR10 CR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{nq}} ; ACC.ADD.FIRST ; {{cy('LR10')}} ; INC LR10 1 ;;
 sum_{{label}}:
@@ -74,7 +74,7 @@ gelu_tail:
     {{gelu(tail,'tail')}}
 {% endif %}
 
-    {# Mean is kept as two NX8 digits. #}
+    {# Keep the mean and centered activations in two NX8 digits. #}
     {{cy('LR0','LR15',cr.norm)}} ; SET LR9 CR0 ;; INC LR9 32 ;;
 {% for group in range(groups) %}
     {{ld('LR9')}} ;;
