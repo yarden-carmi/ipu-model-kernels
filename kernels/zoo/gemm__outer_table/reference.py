@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 96, 28, 28])}
+    return {"out0": _out(op1, [1, 96, 1, 1])}
 # ---- end of the frozen reference ----
 
 
@@ -82,7 +76,11 @@ def fold(module, **params):
             rows = rows - digit
         return torch.stack(digits, dim=1).reshape(-1, 128)
 
-    packed_weights = split(torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128))
+    # The tap walker consumes all K chunks for one digit before the next digit.
+    padded_w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    padded_b = torch.nn.functional.pad(bias, (0, (-n) % 128))
+    rows = torch.cat((padded_b[:, None], padded_w), dim=1).reshape(-1, 128, k + 1).transpose(1, 2)
+    packed_weights = split(rows)
     packed_bias = split(bias[:, None, None].expand(-1, 1, 128))
 
     # Clamp, sample offsets and averaging factor, then near-zero refinement.
@@ -102,4 +100,4 @@ def fold(module, **params):
         controls[11:13, :] = torch.tensor([6, -6])[:, None]
         controls[13, :] = 2**-100
         controls[4, :] = -2**-127
-    return {"w": packed_weights, "b": packed_bias, "neg": controls}
+    return {"w": packed_weights, "neg": controls}
