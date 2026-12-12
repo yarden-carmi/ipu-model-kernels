@@ -31,7 +31,7 @@ INC LR6 1 ;; BLT.S LR6 LR7 clear_output ;;
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
-{% if in0_d1 > 1 %}SET LR10 CR0 ; SET LR11 CR0 ;;{% endif %}
+{% if out0_d1 > 1 %}SET LR10 CR0 ; SET LR11 CR0 ;;{% endif %}
 {% if tiled %}
 {# Read each packed input row once per eight tokens. Store 8x16 microtiles,
    then assemble contiguous channel chunks for the existing RMS arithmetic. #}
@@ -151,7 +151,7 @@ INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR13 LR5 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
 {% endfor %}
-INC LR5 1 ;; SET LR2 LR5{% if in0_d1 > 1 %} ; SET LR8 CR0{% endif %} ;;
+INC LR5 1 ;; SET LR2 LR5{% if out0_d1 > 1 %} ; SET LR8 CR0{% endif %} ;;
 {% if tiled %}
 BGE.S LR2 {{ lr.M }} end ;;
 INC LR11 1 ; INC LR8 128 ;;
@@ -163,7 +163,7 @@ INC.MODP2 LR8 CR0 3 ;;
 BNE LR8 CR0 row_loop ;;
 B tile_loop ;;
 end:
-{% elif in0_d1 > 1 %}
+{% elif out0_d1 > 1 %}
 INC LR11 1 ; INC LR8 128 ;; BLT.S LR11 LR8 no_row_carry ;;
 SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
