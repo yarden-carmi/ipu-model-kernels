@@ -25,7 +25,7 @@
 {%- endmacro %}
 {% macro split(ds, reg='R1', lane='LR6') %}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ qs }} {{ cr.work }} LR7 ; SET LR11 LR7 ;;
-{% for i in range(3) %}
+{% for i in range(2) %}
     LD.MULT {{ reg }} LR11 {{ cr.work }} ;;
     MULT.VE {{ lane }} CR1 0 LR0 {{ ds }} {{ qs }} ; ACC.SUB ; {{ step_plane() }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ qs }} {{ cr.work }} LR11 ;;
 {% endfor %}
@@ -34,7 +34,7 @@
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
     DEC LR4 1 ; INC LR6 128 ;;
     {{ lut(cr.lut_exp2) }}
-    {{ num('LR11', 4*nt+2) }}
+    {{ num('LR11', 3*nt+2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qs }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ one }} {{ qs }} {{ cr.work }} LR11 ;;
 {{ num('LR13', out0_d1) }}
 head:
@@ -61,10 +61,11 @@ reduce:
 logits_tail:
     {{ split(tail) }}
     {{ num('LR14', 9) }}
-    {{ num('LR8', 4*nt) }}
-    {{ num('LR10', 4*nt+1) }}
+    {{ num('LR8', 3*nt) }}
+    {{ num('LR10', 3*nt+1) }}
 
-{# Recenter split logits with headroom before discarding distant scores. #}
+{# Keep one leading plane and two residual planes. Recenter with headroom
+   before clipping distant scores so near ties survive across tiles. #}
 max_start:
     SET LR7 CR0 ; LD.MULT R0 LR7 {{ cr.work }} ; BEQ LR12 CR0 max_single ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qs }} ; AGG.MAX.FIRST LR0 {{ full }} ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.work }} ;;
@@ -84,7 +85,7 @@ max_store:
     SET LR7 CR0 ;;
 {% macro delta(ds, factor, exp=false) %}
     MULT.EE LR6 {{ factor }} 0 LR0 {{ ds }} {{ qs }} ; ACC.SUB.FIRST ; SET LR11 LR7 ; LD.MULT R0 LR11 {{ cr.work }} ;;
-{% for i in range(4) %}
+{% for i in range(3) %}
     MULT.VE LR0 {{ factor }} 0 LR0 {{ ds }} {{ qs }} ; ACC.ADD{% if not loop.last %} ; {{ step_plane() }} ; LD.MULT R0 LR11 {{ cr.work }}{% else %} ; LD.MULT R0 LR10 {{ cr.work }}{% endif %} ;;
 {% endfor %}
     MULT.EE LR0 {{ factor }} 0 LR0 {{ ds }} {{ qs }} ; ACC.{{ 'SUB' if exp else 'ADD' }}{% if exp %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ qe }} {{ cr.work }} LR7{% else %} ; ADD LR11 LR10 CR1 ; LD.MULT R0 LR11 {{ cr.work }}{% endif %} ;;
