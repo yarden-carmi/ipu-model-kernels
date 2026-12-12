@@ -22,8 +22,8 @@ ds_pair = "halves(ds(128), ds(1))"
 tail = "ds(1 + (out0_d1 - 1) % 128)"
 full_end = "ceil(out0_d1 / 128) - 2"
 outer_end = "out0_d0 - 2"
-zero_guard = "constant(0, 254, 1, 1)"
 neg_limit = "constant(191, 254, 1, 1)"
+zero_guard = "constant(0, 254, 1, 1)"
 aux_lane = "128"
 
 [inputs.in0]
@@ -57,10 +57,10 @@ ds_pair = "CR11"
 tail = "CR12"
 full_end = "LR14"
 outer_end = "LR15"
-zero_guard = "CR10"
 neg_limit = "CR13"
 neg = "CR15"
 unit = "CR14"
+zero_guard = "CR10"
 aux_lane = "LR6"
 
 [cases.default]

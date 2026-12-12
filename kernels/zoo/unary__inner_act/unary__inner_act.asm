@@ -12,7 +12,8 @@
 
     LD.MULT R0 LR0 {{ cr.in1 }} ;;
     {{ lut(0) }} ; {{ scalar() }} ; ACC.ADD.FIRST ;;
-    {{ scalar() }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L {{ cr.recip }} LR0 ;;
+    # Materialize a positive minimum-magnitude NX8 value, even for a zero divisor.
+    {{ scalar() }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L {{ cr.recip }} LR0{% if out0_d0 == 1 %} ; {{ fetch() }}{% endif %} ;;
     LD.MULT R1 LR0 {{ cr.recip }} ;;
     MULT.EE LR6 {{ cr.zero_guard }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.unit }} LR0 ;;
     {{ lut(1) }} ; {{ scalar() }} ; ACC.ADD.FIRST ;;
@@ -20,9 +21,8 @@
 {% for i in range(3, 5) %}
     {{ lut(i) }} ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0{% if out0_d0 == 1 %} ; {{ fetch() }}{% endif %} ;;
+    ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.unit }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
-    LD.MULT R1 LR0 {{ cr.unit }} ;;
 {% if out0_d0 > 1 %}
 row:
     {{ fetch() }} ;;
