@@ -1,110 +1,86 @@
-{% set q = cr.qf_in0 ~ '.L' %}
-{% set ds = cr.full ~ '.L' %}
-{% set digits = 3 if cout <= 32 else 1 %}
-{% set pipeline = stride == 2 and digits == 1 and out0_d3 > 2 %}
-{% macro sample(y, dx) %}
-    {% if dx %}ADD LR3 LR{{11+y}} CR1 ; INC LR{{11+y}} 2{% else %}SET LR3 LR{{11+y}}{% endif %} ; LD.MULT.CYCLIC LR3 {{cr.in0}} {{['LR0','LR7','LR8'][y]}}
-{% endmacro %}
-{% macro product(y, ra='R0', first=false) %}
-    MULT.RC.VV {{['LR0','LR7','LR8'][y]}} {{ra}} 0 LR0 {{ds}} {{q}} ; ACC.ADD{% if first %}.FIRST{% endif %}
-{% endmacro %}
-{% macro weight(step) %}
-    {% if step %}{{'INC' if step > 0 else 'DEC'}} LR4 {{step|abs}} ; {% endif %}LD.MULT R0 LR4 {{cr.weights}}
-{% endmacro %}
-{# The left pixels are resident. Consume each before replacing it, and
-   dedicate R1 to the middle-right coefficient to expose a pixel load slot. #}
-{% macro pipelined_pixel(label) %}
-    {{product(0, first=true)}} ; {{weight(3)}} ;;
-    MULT.RC.VE LR10 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; {{sample(0,0)}} ;;
-    {{product(0)}} ; {{weight(-2)}} ;;
-    {{product(1)}} ; {{weight(3)}} ;;
-    {{sample(1,0)}} ;;
-    {{product(1)}} ; {{weight(-2)}} ;;
-    {{product(2)}} ; {{weight(3)}} ;;
-    {{sample(2,0)}} ;;
-    {{product(2)}} ; {{weight(1)}} ;;
-    {{sample(0,1)}} ;;
-    {{product(0)}} ; {{sample(1,1)}} ;;
-    {{product(1,'R1')}} ; {{weight(2)}} ;;
-    {{sample(2,1)}} ;;
-    {{product(2)}} ; SET LR4 CR1 ; {{weight(0)}} ; ACTIVATE.QUANTIZE {{act_out0}} {{cr.dw_tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 LR14 {{label}} ;;
-{% endmacro %}
-{# Each cyclic slot holds one input pixel across channels. Keep the right
-   column for the next output's left (stride 2) or center (stride 1). #}
-{% macro pixel(ys, xs, reuse, loop_label=none) %}
-{% set taps = [] %}
-{% for x in xs %}{% for y in ys %}{% set _ = taps.append((x,y)) %}{% endfor %}{% endfor %}
-{% set first = 1 + taps[0][0]*3 + taps[0][1] %}
-    SET LR4 {{ {1:'CR1', 2:cr.two, 4:cr.four, 5:cr.five}[first] }} ; MULT.VE LR7 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD.FIRST {% if digits == 1 %}; LD.MULT R0 LR4 {{cr.weights}} {% else %}; SET LR3 {{cr.ten}} ; LD.MULT R0 LR3 {{cr.weights}} {% endif %} ;;
-{% if digits == 3 %}
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; SET LR3 {{cr.twenty}} ; LD.MULT R0 LR3 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; LD.MULT R0 LR4 {{cr.weights}} ;;
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set full = cr.store_ds ~ '.L' %}
+{% set ib = (in0_d1 + 127) // 128 %}
+{% set digits = 1 + stride // 2 %}
+{# Load the next channel block or tap while reducing the current one. #}
+{% macro product(ahead) %}
+    LD.MULT R0 LR10 {{ cr.weights }} ;;
+{% if digits == 2 %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR7 {{ full }} ; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
 {% endif %}
-{% for x,y in taps %}
-{% set last_tap = loop.last %}
-{% set delta = 0 if last_tap else 3*(taps[loop.index][0]-x)+taps[loop.index][1]-y %}
-{% set cached = reuse and x == (0 if stride == 2 else 1) %}
-{% set slot = 'LR10' if stride == 1 and x == 0 else ['LR0','LR7','LR8'][y] %}
-{% if not cached %}
-    {% if x == 0 %}SUB LR3 LR{{11+y}} CR1 {% elif x == 2 %}ADD LR3 LR{{11+y}} CR1 ; INC LR{{11+y}} {{stride}} {% else %}SET LR3 LR{{11+y}} {% endif %}; LD.MULT.CYCLIC LR3 {{cr.in0}} {{slot}} ;;
-{% endif %}
-{% for d in range(digits) %}
-    MULT.RC.VV {{slot}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
-{% if not loop.last %}
-    ; INC LR4 10 ; LD.MULT R0 LR4 {{cr.weights}}
-{% elif not last_tap %}
-    ; {{ 'DEC' if digits == 3 else 'INC' }} LR4 {{ 20-delta if digits == 3 else delta }} ; LD.MULT R0 LR4 {{cr.weights}}
-{% else %}
-    ; ACTIVATE.QUANTIZE {{act_out0}} {{cr.dw_tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR5 1 {% if loop_label %}; BLT.S LR5 LR14 {{loop_label}} {% endif %}
-{% endif %} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR7 {{ full }} ; INC LR11 1 ; INC LR10 1 {% if ahead %}; LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 {% endif %};;
+{% endmacro %}
+{% macro dot(kx) %}
+    BLT.S LR13 CR0 skip_{{ kx }} ;;
+    BGE.S LR13 {{ cr.input_bounds }}.H skip_{{ kx }} ;;
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ;;
+{% for block in range(ib) %}
+    {{ product(not loop.last) }}
 {% endfor %}
-{% endfor %}
-{% endmacro %}
-
-{% macro scan(tag, ys) %}
-    SET LR5 CR0 ; SUB LR11 LR1 {{cr.dw_pitch}} ; SET LR12 LR1 ;;
-    ADD LR13 LR1 {{cr.dw_pitch}} ;;
-    {{ pixel(ys, [1,2] if in0_d3 > 1 else [1], false) }}
-{% set right_full = (out0_d3-1)*stride+1 < in0_d3 %}
-{% if out0_d3 > 2 %}
-{% if pipeline and ys|length == 3 %}
-    SET LR4 CR1 ; {{weight(0)}} ; SET LR3 CR1 ;;
-    INC LR3 7 ; LD.MULT R1 LR3 {{cr.weights}} ;;
-    x_{{tag}}:
-    {{ pipelined_pixel('x_' ~ tag) }}
-    LD.MULT R1 LR0 {{cr.weights}} ;;
-{% else %}
-    x_{{tag}}:
-    {{ pixel(ys, [0,1,2], true, 'x_' ~ tag) }}
-{% endif %}
-{% endif %}
-{% if out0_d3 > 1 %}
-    {{ pixel(ys, [0,1,2] if right_full else [0,1], true) }}
+    B next_{{ kx }} ;;
+skip_{{ kx }}:
+    INC LR11 {{ ib }} ; INC LR10 {{ ib * digits }} ;;
+next_{{ kx }}:
+{% if kx + 1 < kw %}
+    INC LR13 1 ;;
 {% endif %}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    INC LR7 128 ; INC LR8 128 ; SET LR10 CR0 ;;
-    INC LR8 128 ; INC LR10 192 ; LD.MULT R1 LR0 {{cr.weights}} ;;
-     ADD LR10 LR10 LR10 ; DEC LR2 1 ;;
-{% if pipeline %}
-     LD.MULT.CYCLIC LR0 {{cr.weights}} LR10 ;;
+    SET LR12 CR0 ; SET LR3 CR0 ;;
+    INC LR12 128 ; DEC LR1 1 ;;
+channel:
+    SET LR4 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+{% if padding %}
+    DEC LR4 {{ padding }} ; DEC LR15 {{ padding * ib }} ;;
+{% for i in range(padding) %}
+    SUB LR15 LR15 {{ cr.input_steps }}.L ;;
+{% endfor %}
 {% endif %}
-    {{ scan('top', [1,2] if in0_d2 > 1 else [1]) }}
-{% set bottom_full = (out0_d2-1)*stride+1 < in0_d2 %}
-{% if out0_d2 > 1 %}
-{% for i in range(stride) %}    ADD LR1 LR1 {{cr.dw_pitch}} ;;{% endfor %}
+scanline:
+    SET LR5 CR0 ; SET LR6 LR15 ;;
+{% if padding %}
+    DEC LR5 {{ padding }} ;;
 {% endif %}
-{% if out0_d2 > 2 %}
-    INC LR6 1 ;;
-    middle_y:
-    {{ scan('mid', [0,1,2]) }}
-{% for i in range(stride) %}    ADD LR1 LR1 {{cr.dw_pitch}} ;;{% endfor %}
-    INC LR6 1 ;;
-    BLT.S LR6 LR15 middle_y ;;
+pixel:
+    SET LR10 LR3 ; SET LR8 LR4 ; SET LR9 LR6 ;;
+    SET LR14 LR4 ; LD.MULT R0 LR10 {{ cr.weights }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ cr.tap_steps }}.L ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR10 1 ;;
+    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR7 {{ cr.tap_steps }}.L ; {% if kh > 1 %}INC LR14 {{ kh - 1 }} ;{% endif %} INC LR10 1 ;;
+kernel_row:
+    BLT.S LR8 CR0 skip_row ;;
+    BGE.S LR8 {{ cr.input_bounds }}.L skip_row ;;
+    SET LR11 LR9 ; SET LR13 LR5 ;;
+{% if padding == 0 or in0_d3 >= kw %}
+{% if padding %}
+    BLT.S LR5 CR0 horizontal_edge ;;
+    BGE.S LR5 {{ cr.x_interior }} horizontal_edge ;;
 {% endif %}
-{% if out0_d2 > 1 %}
-    {{ scan('bottom', [0,1,2] if bottom_full else [0,1]) }}
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR0 ;;
+{% for bucket in range(kw * ib) %}
+    {{ product(not loop.last) }}
+{% endfor %}
+    B next_row ;;
 {% endif %}
+{% if padding or in0_d3 < kw %}
+horizontal_edge:
+{% for kx in range(kw) %}
+    {{ dot(kx) }}
+{% endfor %}
+    B next_row ;;
+{% endif %}
+skip_row:
+    ADD LR10 LR10 {{ cr.tap_steps }}.H ;;
+next_row:
+    INC LR8 1 ; ADD LR9 LR9 {{ cr.input_steps }}.L ; BLT.S LR8 LR14 kernel_row ;;
+    INC LR7 1 ; INC LR5 {{ stride }} ; INC LR6 {{ stride * ib }} ;;
+    BLT.S LR7 LR12 next_pixel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; SET LR7 CR0 ;;
+next_pixel:
+    BLT.S LR5 {{ cr.output_bounds }}.H pixel ;;
+    INC LR4 {{ stride }} ; ADD LR15 LR15 {{ cr.input_steps }}.H ; BLT.S LR4 {{ cr.output_bounds }}.L scanline ;;
+{% if (out0_d2 * out0_d3) % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.store_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endif %}
+    ADD LR3 LR3 {{ cr.channel_weights }} ; INC LR2 1 ; BLT.S LR2 {{ cr.channel_count }} channel ;;
     HALT ;;
