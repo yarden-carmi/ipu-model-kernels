@@ -81,6 +81,22 @@ def fold(module, **params):
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
     cout, cin, kh, kw = weight.shape
+    if cin != 3 or cout > 64:
+        blocks = (cout + 127) // 128
+        packed = weight.new_zeros((blocks, 1 + cin * kh * kw, 128))
+        for block in range(blocks):
+            start = 128 * block
+            stop = min(start + 128, cout)
+            packed[block, 0, :stop-start] = bias[start:stop]
+            packed[block, 1:, :stop-start] = weight[start:stop].permute(3, 2, 1, 0).reshape(-1, stop-start)
+        if cout <= 64:
+            values = packed[0, :, :64].double()
+            _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+            step = torch.exp2(exp.double() - 6)
+            lead = (values / step).round().clamp(-63, 63) * step
+            packed = torch.cat((lead, (values - lead) * 64), dim=1)
+            return {'weights': torch.cat((packed, packed.new_full((1, 128), 1 / 64)))}
+        return {'weights': torch.cat((packed.flatten(0, 1), packed.new_zeros((1, 128))))}
     values = weight.new_zeros((1 + cin * kh * kw, 64), dtype=torch.float64)
     values[0, :cout] = bias
     values[1:, :cout] = weight.permute(3, 2, 1, 0).reshape(-1, cout)
