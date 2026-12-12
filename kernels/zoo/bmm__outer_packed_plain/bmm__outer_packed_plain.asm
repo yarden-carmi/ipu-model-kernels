@@ -35,9 +35,9 @@ load:
     B store ;;
 {% macro fastblock(first) %}
     SET LR9 CR0 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    DEC LR9 1 ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
 {% for i in range(4) %}
-    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 {% if i %}; INC LR9 1{% endif %} ;;
-    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first and i == 0 else '' }} ; ADD LR10 LR10 {{ cr.ntiles }} ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first and i == 0 else '' }} ; ADD LR10 LR10 {{ cr.ntiles }} ; INC LR9 1 {% if i < 3 %}; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 {% endif %} ;;
 {% endfor %}
     INC LR8 1 ; DEC LR11 4 ;;
 {% endmacro %}
