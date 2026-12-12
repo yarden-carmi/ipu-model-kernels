@@ -1,5 +1,15 @@
 // Gather the channel dimension from the input's spatial rows.
 {% macro group(n, tag, ds) %}
+{% if in0_d1 == 1 %}
+    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    MULT.EE LR3 {{ cr.scale_up }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.EE LR13 {{ cr.neg_hi }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR14 ;;
+    LD.MULT R0 LR14 {{ cr.work }} ;;
+    MULT.VE LR14 CR1 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.EE LR13 {{ cr.lower }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_in0 }}.L {{ cr.work }} LR14 ;;
+    LD.MULT R0 LR14 {{ cr.work }} ;;
+    MULT.VE LR14 {{ cr.scale_down }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% else %}
     SET LR8 LR7 ; SET LR9 CR0 ; SET LR10 CR0 ;;
     DEC LR9 1 {% if n > 1 %}; INC LR10 {{ n - 2 }}{% else %}; DEC LR10 1{% endif %} ;;
 stage_{{tag}}:
@@ -20,6 +30,7 @@ gather_{{tag}}:
     MULT.EE LR14 CR1 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one_full }}.H ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_in0 }}.L {{ cr.work }} LR14 ;;
     LD.MULT R0 LR14 {{ cr.work }} ;;
     MULT.VE LR14 {{ cr.scale_down }} 0 LR14 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% endif %}
 {% endmacro %}
     SET LR14 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
     SET LR13 CR0 ; DEC LR2 1 ;;
