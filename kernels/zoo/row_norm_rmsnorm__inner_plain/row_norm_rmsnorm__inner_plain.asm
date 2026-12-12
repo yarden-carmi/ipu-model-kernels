@@ -18,20 +18,19 @@ MULT.VE LR14 CR1 0 LR14 {{ full }} {{ gq }} ; ACC.RESHAPE LRD0 LRD2 0
 MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7
 {%- endmacro %}
 {% for i in range(5) %}
-{% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
+{% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6{% if loop.last %} ; SET LR0 CR0{% endif %} ;;
 {% endfor %}
-SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-{% if false %}
+{% if true %}
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
-SET LR6 LR15 ; DEC LR1 2 ;;
+SET LR6 CR0 ; DEC LR1 2 ;;
 DEC LR6 1 ;;
 clear_output:
-ACTIVATE.QUANTIZE identity {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; BLT.S LR6 {{ lr.output_rows }} clear_output ;;
+ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; BLT.S LR6 LR1 clear_output ;;
 {% endif %}
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
-{% if out0_d1 > 1 %}SET LR10 CR0 ; SET LR11 CR0 ;;{% endif %}
+{% if tiled %}SET LR10 CR0 ; SET LR11 CR0 ;;{% endif %}
 {% if tiled %}
 {# Read each packed input row once per eight tokens. Store 8x16 microtiles,
    then assemble contiguous channel chunks for the existing RMS arithmetic. #}
@@ -145,7 +144,7 @@ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; LD.MUL
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR8 LR5 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
 {% endfor %}
-SET LR2 LR5{% if out0_d1 > 1 %} ; SET LR8 CR0{% endif %} ;;
+SET LR2 LR5{% if tiled %} ; SET LR8 CR0{% endif %} ;;
 {% if tiled %}
 BGE.S LR2 {{ lr.M }} end ;;
 INC LR11 1 ; INC LR8 128 ;;
@@ -157,10 +156,6 @@ INC.MODP2 LR8 CR0 3 ;;
 BNE LR8 CR0 row_loop ;;
 B tile_loop ;;
 end:
-{% elif out0_d1 > 1 %}
-INC LR11 1 ; INC LR8 128 ;; BLT.S LR11 LR8 no_row_carry ;;
-SET LR11 CR0 ; INC LR10 1 ;;
-no_row_carry:
 {% endif %}
 {% if not tiled and rows > 1 %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
 {% if false %}
