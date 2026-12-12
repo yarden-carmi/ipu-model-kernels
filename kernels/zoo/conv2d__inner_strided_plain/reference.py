@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 56, 56], [256, 1, 14336, 256], 0), module.weight, module.bias, [1, 1], [1, 1], [1, 1], 256)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 28, 28])}
+    return {"out0": _out(op0, [1, 256, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -66,7 +66,8 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
-    if groups != 1:
+    depthwise = cin == cout == groups
+    if groups != 1 and not depthwise:
         expanded = weight.new_zeros((co, cin, kh, kw))
         outputs = co // groups
         for group in range(groups):
@@ -78,13 +79,7 @@ def fold(module, **params):
     raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
     padded = weight.new_zeros((blocks * 128, ci, kh, kw))
     padded[:co] = weight
-    reuse = False
-    order = (0, 3, 2, 4, 1) if reuse else (0, 3, 4, 2, 1)
-    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(order)
-    chunks = (cin + 127) // 128
-    plane = params['h'] * params['w']
-    if params['padding'] and chunks == 3 and cin % 4 == plane % 4 == 0 and plane // 4 * chunks <= 255:
-        taps = taps.reshape(blocks, kh, kw, 4, ci // 4, 128).transpose(3, 4)
+    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
     raw[:, 1:] = taps.reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
