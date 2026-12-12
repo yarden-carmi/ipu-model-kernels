@@ -49,46 +49,57 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 256, 768])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Tile weights by output channel and split affine constants into digits."""
-    n, k, c = (params[key] for key in ("s0_n", "s0_k", "s1_channels"))
-    pad = torch.nn.functional.pad
-    weight = module.op0_weight.detach().reshape(n, k)
-    w = pad(weight, (0, 0, 0, (-n) % 128))
-    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else w.new_zeros(n)
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    def split(rows):
+        digits = []
+        for _ in range(3):
+            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+            grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
+            digit = (rows / grid).round().clamp(-63, 63) * grid
+            digits.append(digit)
+            rows = rows - digit
+        return torch.stack(digits, dim=1).reshape(-1, 128)
 
-    def split(x, pieces=3, bits=6):
-        x = x.reshape(-1, 128)
-        parts = []
-        for _ in range(pieces - 1):
-            peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = torch.exp2(torch.floor(torch.log2(peak)) - bits)
-            hi = torch.round(x / step) * step
-            parts.append(hi)
-            x = x - hi
-        return torch.stack((*parts, x), dim=1).reshape(-1, 128)
+    packed_weights = split(torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128))
+    packed_bias = split(bias[:, None, None].expand(-1, 1, 128))
 
-    def padded(x):
-        return pad(x.detach().reshape(c), (0, (-c) % 128))
-
-    scalars = w.new_tensor([1 / c, params["s1_eps"] * c])[:, None].repeat(1, 128)
-    controls = w.new_tensor([-3.96875, -6/1024, 1/256, 1/4])[:, None].expand(-1, 128)
-    return {
-        "w": w,
-        "b": torch.cat((split(pad(bias, (0, (-n) % 128)), bits=3), controls)),
-        "gamma": split(padded(module.op2_weight) * (0.5 * c**0.5)),
-        "beta": split(padded(module.op2_bias)),
-        "scalars": torch.cat((split(scalars, 2), w.new_tensor([[3.0], [0.5]]).repeat(1, 128))),
-    }
+    # Clamp, sample offsets and averaging factor, then near-zero refinement.
+    controls = torch.tensor([
+        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
+        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
+        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
+    ])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'hardsigmoid':
+        controls = controls.clone()
+        controls[0] = 3
+    elif params['act_out0'] == 'hardswish':
+        controls = controls.clone()
+        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
+                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
+        controls[9:11, :] = torch.tensor([3, 1/32])[:, None]
+        controls[11:13, :] = torch.tensor([6, -6])[:, None]
+        controls[13, :] = 2**-100
+        controls[4, :] = -2**-127
+    return {"w": packed_weights, "b": packed_bias, "neg": controls}
