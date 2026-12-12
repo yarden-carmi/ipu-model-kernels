@@ -49,49 +49,43 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1214, 3072])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["n"], params["k"]
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    if True:
-        groups = (n + 127) // 128
-        w = torch.nn.functional.pad(weight, (0, 0, 0, groups * 128 - n)).reshape(groups, 128, k).transpose(1, 2)
-        b = torch.nn.functional.pad(bias, (0, groups * 128 - n)).reshape(groups, 1, 128)
-        rem = w
-        digits = []
-        for _ in range(2):
-            _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
-            hi = (rem / step).round() * step
-            digits.append(hi)
-            rem = rem - hi
-        guard = weight.new_full((groups, 1, 128), -3.0)
-        return {'w': torch.cat((b, torch.stack(digits, dim=2).reshape(groups, 2*k, 128), guard), dim=1).reshape(-1, 128)}
-    chunks = (k + 126) // 127
-    rows = torch.nn.functional.pad(weight, (0, chunks * 127 - k)).reshape(n, chunks, 127)
-    heads = weight.new_zeros(n, chunks, 1)
-    heads[:, 0, 0] = bias
-    rem = torch.cat((heads, rows), dim=-1)
-    digits = []
-    for _ in range(2):
-        _, exp = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exp, dtype=rem.dtype), exp - 6)
-        hi = (rem / step).round() * step
-        digits.append(hi)
-        rem = rem - hi
-    packed = torch.stack(digits, dim=2).reshape(-1, 128)
-    guards = weight.new_tensor([3, -3, -3.5, -1/64, 1/65536, 1/32768])[:, None].expand(-1, 128)
-    return {"w": torch.cat((guards, packed))}
+    n, k = params['s0_n'], params['s0_k']
+    groups = (n + 127) // 128
+
+    def split(x, bits, count):
+        parts = []
+        for _ in range(count - 1):
+            _, exponent = torch.frexp(x.abs().amax(dim=-1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(x[..., :1]), exponent - bits)
+            hi = (x / step).round() * step
+            parts.append(hi)
+            x = x - hi
+        return torch.stack((*parts, x), dim=-2)
+
+    def pad(x):
+        return torch.nn.functional.pad(x.double(), (0, (-n) % 128))
+
+    weights = pad(module.op0_weight.double().reshape(n, k).T)
+    weights = weights.reshape(k, groups, 128).transpose(0, 1)
+    bias = pad(module.op0_bias if params['s0_bias'] else torch.zeros(n)).reshape(groups, 128)
+    guard = torch.full_like(bias[:, None], -3.9375)
+    w = torch.cat((split(bias, 5, 2), split(weights, 5, 2).reshape(groups, 2*k, 128), guard), dim=1)
+    gamma = pad(module.op2_weight).reshape(groups, 128) * n**0.5
+    beta = pad(module.op2_bias).reshape(groups, 128)
+    scalars = torch.tensor([1/n, n * params['s1_eps'], 0.5, 1.5], dtype=torch.double)
+    return {'w': w.reshape(-1, 128), 'norm': torch.cat((
+        scalars[:, None].expand(-1, 128), torch.cat((split(gamma, 7, 2), split(beta, 7, 2)), dim=1).reshape(-1, 128),
+        torch.tensor([1/32, -31/2048, 2/2048], dtype=torch.double).repeat(43)[:128][None]
+    ))}

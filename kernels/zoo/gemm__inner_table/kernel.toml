@@ -1,107 +1,102 @@
 [kernel]
-op = "gemm_table"
-formats = ["e1", "e2"]
-[params.act_out0]
+op = "gemm_table__row_norm_layernorm"
+formats = ["e3"]
+[params.act_s0]
 type = "str"
-choices = ["hardsigmoid", "hardswish", "silu", "gelu"]
+choices = ["gelu"]
 default = "gelu"
-[params.bias]
+[params.s0_bias]
 type = "bool"
 default = true
-[params.k]
+[params.s0_k]
 type = "int"
 min = 1
 max = 4096
-default = 32
-[params.m]
+default = 768
+[params.s0_m]
 type = "int"
 min = 1
 max = 65535
-default = 1
-[params.n]
+default = 256
+[params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 120
+default = 768
+[params.s1_channels]
+type = "int"
+min = 1
+max = 4096
+default = 768
+[params.s1_rows]
+type = "int"
+min = 1
+max = 65535
+default = 256
+[params.s1_kind]
+type = "str"
+choices = ["layernorm"]
+default = "layernorm"
+[params.s1_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 1e-12
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 32
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
+max = 4096
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 120
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 1
+max = 4096
+default = 768
 [derived]
-plane = "ceil(in0_d1 / 128)"
-input_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-tail = "ds((n - 1) % 128 + 1)"
-body = "ds(128)"
-full = "ds(128)"
-last_group = "plane - 1"
-batch_rows = "k * plane"
-input_chunks = "ceil(k / 128)"
-rows = "m"
-average = "constant(0, 117, 1, 1)"
-weight_chunks = "ceil(k / 127)"
+chunks = "ceil(s0_n / 128)"
+desc = "ds((s0_n - 1) % 128 + 1) + 65536 * ds(1)"
 [inputs.in0]
-shape = ["input_rows", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.w]
-shape = ["ceil(n / 128) * (2 + 2 * k)", 128]
-range = [-1, 1]
+shape = ["chunks * (3 + 2 * s0_k)", 128]
+[inputs.norm]
+shape = ["4 * chunks + 5", 128]
 [inputs.lut]
 shape = [5, 128]
-range = [0, 0]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["32 + 3 * chunks", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-[scratch.tmp]
-shape = [1024, 128]
 [abi]
 in0 = "CR2"
-w = "CR3"
-out0 = "CR4"
+out0 = "CR3"
+w = "CR4"
+norm = "CR5"
 lut = "CR6"
-qf_in0 = "CR7"
-qf_out0 = "CR8"
-body = "CR9"
-average = "CR13"
-tmp = "CR11"
-tail = "CR12"
-n = "CR14"
-in0_d0 = "CR15"
-batch_rows = "LR14"
-input_chunks = "CR5"
-rows = "CR10"
+lut_rsqrt = "CR7"
+tmp = "CR8"
+qf_in0 = "CR9"
+qf_out0 = "CR10"
+qf_norm = "CR11"
+desc = "CR12"
+chunks = "CR13"
+s0_m = "CR14"
 [cases.default]
-[cases.big]
-k = 768
-n = 128
-m = 1
-in0_d0 = 1
-in0_d1 = 1
-in0_d2 = 768
-out0_d0 = 1
-out0_d1 = 1
-out0_d2 = 128
