@@ -1,85 +1,121 @@
-{% set chunks = (s0_k + 127) // 128 %}
-{% set tail = (s0_n - 1) % 128 + 1 %}
-{% set f = cr.full ~ '.L' %}
-{% set slots = ['LR0', 'LR9', 'LR10', 'LR11'] %}
-{% macro dot(i, ds, next=true, branch='') %}
-    MULT.RC.VV {{slots[i]}} R0 0 LR0 {{ds}} {{cr.qf_in0}}.L ; AGG.SUM LR3 {{ds}}{% if i == 0 %} ; INC LR3 1{% endif %}{% if next %} ; LD.MULT R0 LR6 {{cr.w}} ; INC LR6 1{% endif %}{{branch}} ;;
+{% set full = cr.sizes ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% if not bias and k == in0_d2 and k <= 512 and n == out0_d1 * out0_d3 and out0_d3 <= 128 and in0_d0 == 1 and in0_d1 == out0_d2 %}
+{# Keep the K chunks resident. Only weight digits stream through R0;
+   each full-lane product reduces directly into its output channel. #}
+{% set chunks = (k + 127) // 128 %}
+{% set slots = ['LR0', 'LR11', 'LR12', 'LR13'] %}
+{% macro resident_dot(last_channel) %}
+{% for d in range(2 * chunks) %}
+    MULT.RC.VV {{ slots[d // 2] }} R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR10 {{ full }}{% if loop.first %} ; INC LR10 1{% endif %} ; INC LR8 {{ 3 if loop.last and not last_channel else 1 }}{% if not (loop.last and last_channel) %} ; LD.MULT R0 LR8 {{ cr.w }}{% endif %}{% if loop.last %}{% if last_channel %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR4{% else %} ; BLT.S LR10 {{ cr.fast_last }} resident_channel{% endif %}{% endif %} ;;
+{% endfor %}
 {% endmacro %}
-{% macro tile(count, ds, name) %}
-    {# The residual's view stride is the logical M, not a stored axis.
-       Gather directly into the live accumulator; never stage a transpose. #}
-    SET LR11 LR6 ; SET LR6 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR7 CR0 ;;
-{% if count > 1 %}    INC LR4 {{count-1}} ;;{% endif %}
-    DEC LR3 1 ;;
-{{name}}_gather:
-    LD.MULT R0 LR5 {{cr.in1}} ;;
-    MULT.EE LR2 CR1 0 LR0 {{f}} {{cr.qf_in1}}.L ; ACC.RESHAPE LRD0 LRD6 7 ; INC LR3 1 ;;
-    ADDBI LRD6 1{% if in1_d1 // 128 %} ; INC LR5 {{in1_d1 // 128}}{% endif %}{% if in1_d1 % 128 %} ; INC LR2 {{in1_d1 % 128}}{% endif %} ;;
-{% if in1_d1 % 128 %}
-    BLT.S LR2 LR9 {{name}}_gather_next ;;
-    SUB LR2 LR2 LR9 ; INC LR5 1 ;;
-{{name}}_gather_next:
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR5 CR0 ; SET LR11 CR0 ;;
+{% if chunks > 1 %}
+    INC LR11 128 ;;
 {% endif %}
-    BLT.S LR3 LR4 {{name}}_gather ;;
-    SET LR6 LR11 ; ADD LR11 LR10 LR9 ;;
-    SET LR7 {{cr.blocks}} ;;
-    SUB LR7 LR7 LR14 ;;
-{% if tail < 128 %}    DEC LR7 1 ;;{% endif %}
-    LD.MULT R1 LR7 {{cr.bias}} ;;
-    MULT.VE LR9 CR1 0 LR0 {{ds}} {{cr.qf_in0}}.L ; ACC.ADD ; SET LR7 LR12 ;;
-    SET LR4 CR0 ;;
-{% if count > 2 %}    INC LR4 {{count-2}} ;;{% endif %}
-{% for g in range((chunks + 3) // 4) %}
-{# Keep this group resident while streaming weights for all live channels. #}
-{% set size = [4, chunks - 4*g] | min %}
-{% if size == 1 and count > 1 %}    DEC LR4 1 ;;{% endif %}
-    SET LR3 CR0 ; LD.MULT R0 LR6 {{cr.w}} ; INC LR6 1 ;;
-    DEC LR3 1 ;;
-{% for i in range(size) %}
-    LD.MULT.CYCLIC LR7 {{cr.in0}} {{slots[i]}} ; INC LR7 1 ;;
+{% if chunks > 2 %}
+    SET LR12 LR11 ;;
+    INC LR12 128 ;;
+{% endif %}
+{% if chunks > 3 %}
+    SET LR13 LR12 ;;
+    INC LR13 128 ;;
+{% endif %}
+resident_head:
+    SET LR6 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+resident_row:
+    SET LR8 LR3 ; SET LR10 CR0 ;;
+    INC LR8 2 ; DEC LR10 1 ;;
+    LD.MULT R0 LR8 {{ cr.w }} ;;
+{% for slot in slots[:chunks] %}
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} {{ slot }} ; INC LR2 1 ;;
 {% endfor %}
-{% if count > 1 %}
-{{name}}_{{g}}:
-{% for i in range(size) %}
-    {{dot(i, cr.ktail ~ '.L' if 4*g+i == chunks-1 else f, true, ' ; BLT.S LR3 LR4 ' ~ name ~ '_' ~ g if i == size-1 else '')}}
-{% endfor %}
+{% if out0_d3 > 1 %}
+resident_channel:
+    {{ resident_dot(false) }}
 {% endif %}
-{% for i in range(size) %}
-    {{dot(i, cr.ktail ~ '.L' if 4*g+i == chunks-1 else f, i < size-1)}}
-{% endfor %}
-{% endfor %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR12 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; SET LR15 CR0 ;;
-    INC LR9 128 ;;
-    ADD LR10 LR9 LR9 ;;
-    ADD LR11 LR10 LR9 ;;
-    DEC LR1 1 ; DEC LR12 1 ;;
-row:
-    SET LR6 CR0 ; SET LR2 LR15 ; SET LR14 {{cr.blocks}} ;;
-    SET LR5 LR8 ;;
-res_start:
-    BLT.S LR2 LR9 res_ready ;;
-    SUB LR2 LR2 LR9 ; INC LR5 1 ; B res_start ;;
-res_ready:
-    DEC LR6 1 ;;
-{% if tail < 128 %}
-    DEC LR14 1 ;;
-{% endif %}
-{% if s0_n >= 128 %}
-{% if tail < 128 %}BEQ LR14 CR0 tail_tile ;;{% endif %}
-full_tile:
-    {{tile(128, f, 'full')}}
-    DEC LR14 1 ; BNE LR14 CR1 full_tile ;;
-{% endif %}
-{% if tail < 128 %}
-tail_tile:
-    {{tile(tail, cr.tail ~ '.L', 'tail')}}
-{% endif %}
-    SET LR12 LR7 ; DEC LR13 1 ; INC LR15 1 ; BEQ LR13 CR1 done ;;
-    BNE LR15 {{cr.in1_d1}} row ;;
-    ADD LR8 LR8 {{cr.batch_rows}} ; SET LR15 CR0 ; B row ;;
-done:
+    {{ resident_dot(true) }}
+    INC LR4 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.height_last }} resident_row ;;
+    SET LR3 LR8 ; INC LR5 1 ; BLT.S LR5 {{ cr.tap_step }} resident_head ;;
     HALT ;;
+{% elif k <= 4096 and k == in0_d2 and n == out0_d1 * out0_d3 and out0_d3 <= 128 %}
+{# Prefetch the next channel's bias while finishing the current dot. #}
+{% set chunks = (k + 127) // 128 %}
+{% macro dot(last_channel) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ cr.sizes }}.H ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ cr.sizes }}.H ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+{% for c in range(chunks) %}
+    LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0{% elif not last_channel %} ; SET LR9 LR2 ; LD.MULT R0 LR8 {{ cr.w }}{% endif %} ;;
+{% endfor %}
+{% if not last_channel %}
+    INC LR10 1 ; BLT.S LR10 {{ cr.fast_last }} channel_dot ;;
+{% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR5 CR0 ;;
+head_dot:
+    SET LR6 CR0 ; SET LR2 CR0 ;;
+row_dot:
+    SET LR8 LR3 ; SET LR10 CR0 ; SET LR9 LR2 ; LD.MULT R0 LR3 {{ cr.w }} ;;
+{% if out0_d3 > 1 %}
+channel_dot:
+    {{ dot(false) }}
+{% endif %}
+    {{ dot(true) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.batch_rows }} ; BLT.S LR6 {{ cr.height_last }} row_dot ;;
+    SET LR3 LR8 ; INC LR5 1 ; BLT.S LR5 {{ cr.tap_step }} head_dot ;;
+    HALT ;;
+{% else %}
+{% macro number(reg, value) %}
+    SET {{ reg }} CR0 ;;
+{% for i in range(value.bit_length()-1,-1,-1) %}
+    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+{% if (value // 2**i) % 2 %}    INC {{ reg }} 1 ;;
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{% macro chunk(next) %}
+    LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1{% if next %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+head_loop:
+    SET LR6 CR0 ; SET LR7 LR3 ;;
+row_loop:
+    SET LR8 LR7 ; SET LR9 LR2 ; SET LR10 CR0 ;;
+channel_loop:
+    SET LR9 LR2 ;;
+    LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR10 {{ cr.sizes }}.H ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ cr.sizes }}.H ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+{% if (k + 127) // 128 <= 32 %}
+{% for i in range((k + 127) // 128) %}
+    {{ chunk(not loop.last) }}
+{% endfor %}
+{% else %}
+    SET LR11 CR0 ;;
+chunk_loop:
+    LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qi }} ; AGG.SUM LR10 {{ full }} ; INC LR8 1 ; INC LR9 1 ; INC LR11 1 ; BLT.S LR11 {{ cr.counts }}.L chunk_more ;;
+{% endif %}
+    INC LR10 1 ; BLT.S LR10 {{ cr.width }} channel_loop ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ qo }} {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ;;
+    ADD LR2 LR2 {{ cr.batch_rows }} ; INC LR6 1 ; BLT.S LR6 {{ cr.height_last }} row_loop ;;
+    SET LR2 CR0 ; SET LR3 LR8 ; INC LR5 1 ; BLT.S LR5 {{ cr.tap_step }} head_loop ;;
+    HALT ;;
+{% if (k + 127) // 128 > 32 %}
+chunk_more:
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; B chunk_loop ;;
+{% endif %}
+{% endif %}
