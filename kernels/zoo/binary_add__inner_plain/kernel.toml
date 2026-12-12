@@ -55,14 +55,13 @@ default = 512
 in1_d0 = "in0_d0"
 in1_d1 = "in0_d1"
 in1_d2 = "in0_d2"
-full = "ds(128)"
-one = "ds(1)"
-tail = "halves(ds((2 * out0_d1 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
-stride = "ceil(in0_d2 / 128)"
-batch_rows = "in0_d1 * stride"
+blocks = "ceil(out0_d2 / 128)"
+before_tail = "blocks - 1"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+jump = "(out0_d0 - 1) * blocks"
 height = "out0_d1"
-width = "out0_d2"
 batches = "out0_d0"
+full = "ds(128)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
@@ -71,7 +70,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d1", "out0_d0", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -80,13 +79,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-one = "CR9"
+blocks = "CR8"
+before_tail = "CR9"
 tail = "CR10"
-stride = "CR11"
-batch_rows = "CR12"
-height = "CR13"
-width = "CR14"
-batches = "CR15"
+jump = "CR11"
+height = "CR12"
+batches = "CR13"
+full = "CR14"
 
 [cases.default]
