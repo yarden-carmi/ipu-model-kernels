@@ -1,3 +1,5 @@
+{% set out0_d2 = channels %}
+{% set in0_d2 = channels %}
 {% set q = cr.residual_formats ~ '.L' %}
 {% set rq = cr.residual_formats ~ '.H' %}
 {% set iq = cr.qf_in0 ~ '.L' %}
@@ -100,10 +102,10 @@
 {% endmacro %}
  {% macro center(ds,advance) %}
   LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR1 LR8 ;;
-  {{ scalar('ADD.FIRST',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
- {% for i in range(3) %}
- {{ scalar('SUB') }}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
- {% endfor %}
+  {{ scalar('ADD.FIRST',fmt=iq) }}{% if advance %} ; INC LR5 1{% endif %} ;;
+  MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR1 2 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+  MULT.RC.VE LR3 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+  {{ scalar('SUB') }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9 ;;
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  {{ scalar('SUB') }} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9 ;;
 {% endmacro %}
@@ -473,6 +475,8 @@ center_tail:
   {% endif %}
   {% endif %}
    {% if not (k == 1 and exact_recip) %}{{ encode('LR1',3) }}{% endif %}
+   SET LR1 LR8 ; LD.MULT.CYCLIC LR1 {{cr.tmp}} LR0 ;;
+   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.tmp}} LR3 ;;
    {% if k > 1 and k <= 8 %}
   {% for i in range(k-1) %}
   {{center(full,true)}}

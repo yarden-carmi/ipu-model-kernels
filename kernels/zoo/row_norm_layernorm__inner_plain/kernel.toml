@@ -10,12 +10,12 @@ default = "layernorm"
 type = "int"
 min = 1
 max = 4096
-default = 192
+default = 768
 [params.rows]
 type = "int"
 min = 1
 max = 65536
-default = 256
+default = 1
 [params.eps]
 type = "float"
 min = 0.0
@@ -29,11 +29,7 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 256
-[params.in0_d2]
-type = "int"
-min = 1
-default = 192
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
@@ -41,12 +37,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
-max = 4096
-default = 192
+default = 768
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
