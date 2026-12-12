@@ -49,28 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
     r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    r0 = aten.layer_norm.default(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), [384], module.op2_weight, module.op2_bias, 1e-12)
     op2 = _pick(r0, 0)  # step 2
     return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    batch, m, n = (int(params[f"out0_d{i}"]) for i in range(3))
-    k = int(params["in0_d2"])
-    pad = torch.nn.functional.pad
-    w = pad(module.weight.detach().reshape(n, k), (0, (-k) % 128, 0, n % 2))
-    b = module.bias.detach().reshape(1, 1, n) if params["s0_bias"] else w.new_zeros(1, 1, n)
+    k, n = params["s0_k"], params["s0_n"]
+    pad = (-n) % 128
 
-    def pack(t):
-        pairs = pad(t.transpose(1, 2), (0, 0, 0, n % 2)).reshape(batch, -1, 2 * m)
-        return pad(pairs, (0, (-2 * m) % 128)).reshape(-1, 128)
+    def split(x, bits):
+        x = x.reshape(-1, 128)
+        peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-35)
+        step = torch.exp2(torch.floor(torch.log2(peak)) - bits)
+        high = (x / step).round().clamp(-(2**(bits + 1) - 1), 2**(bits + 1) - 1) * step
+        return torch.stack((high, x - high), dim=1)
 
-    return {"w": w.reshape(-1, 128), "b": pack(b.expand(batch, m, n)),
-            "c": pack(module.op2_const0.detach().reshape(batch, m, n))}
+    def padded(x):
+        return torch.nn.functional.pad(x.reshape(-1), (0, pad))
+
+    weights = module.op0_weight.reshape(n, k)
+    bias = module.op0_bias.reshape(n) if params["s0_bias"] else weights.new_zeros(n)
+    wb = torch.nn.functional.pad(torch.cat((bias[:, None], weights), dim=1), (0, 0, 0, pad))
+    wb = wb.reshape(-1, 128, k + 1).transpose(1, 2)
+    scalars = split(torch.full((1, 128), 1 / n), 5).reshape(2, 128)
+    epsilon = torch.full((1, 128), params["s2_eps"] * n)
+    gamma = split(padded(module.op2_weight) * n**0.5, 5)
+    beta = split(padded(module.op2_bias), 5)
+    return {"w": wb.reshape(-1, 128),
+            "c": torch.cat((scalars, epsilon, torch.cat((gamma, beta), dim=1).reshape(-1, 128)))}
