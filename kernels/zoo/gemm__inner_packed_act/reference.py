@@ -53,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 1, 1], [120, 1, 1, 1], 0), module.weight, module.bias)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 32, 1, 1], [32, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 88, 28, 28], [68992, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 1, 1])}
+    r0 = aten.relu_.default(_v(op1, [1, 88, 28, 28], [68992, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 88, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -71,6 +73,28 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
+
+    if True:
+        chunks = (k + 127) // 128
+        rows = torch.zeros((n, 4 * chunks + 2, 128), dtype=torch.float64)
+        for channel in range(n):
+            for chunk in range(chunks):
+                values = weight[channel, chunk * 128:(chunk + 1) * 128]
+                for part in range(4):
+                    _, exponent = torch.frexp(values.abs().max())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                    coarse = torch.round(values / step) * step
+                    rows[channel, 4 * chunk + part, :len(values)] = coarse
+                    values = values - coarse
+            if params.get("bias") and bias is not None:
+                value = bias[channel].double()
+                for part in range(2):
+                    _, exponent = torch.frexp(value.abs())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                    coarse = torch.round(value / step) * step
+                    rows[channel, 4 * chunks + part, :] = coarse
+                    value = value - coarse
+        return {"coeff": rows.reshape(-1, 128).numpy()}
 
     values = torch.cat((bias.reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
     _, exponent = torch.frexp(values.abs())
