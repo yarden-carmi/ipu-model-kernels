@@ -78,7 +78,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     channels = params['channels']
     # Fold the final power-of-two rescaling into both weight components.
-    weight = torch.nn.functional.pad((64.0 / 8192) * module.weight.reshape(-1), (0, (-channels) % 128)).reshape(-1, 128)
+    weight = torch.nn.functional.pad((64.0 / 8192 / 256) * module.weight.reshape(-1), (0, (-channels) % 128)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
     step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
     hi = torch.trunc(weight / step) * step
