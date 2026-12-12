@@ -22,7 +22,7 @@ out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-ip = "1 + min(1, max(0, in0_d3 - 13)) * (1 + min(1, max(0, in0_d3 - 14)) * (max(1, 128 // in0_d3) - 2))"
+ip = "1 + max(0, 128 // in0_d3 - 1) * min(1, max(0, in0_d3 - 13))"
 op = "1 + max(0, 128 // out0_d3 - 1) * min(1, max(0, out0_d3 - 13))"
 ix = "ceil(in0_d3 * ip / 128)"
 ox = "ceil(out0_d3 / 128)"
@@ -35,9 +35,8 @@ vector = "max(wide, (1 // ip) * (1 // op) * (1 // ix) * (2 - stride) * (1 - min(
 sample_rows = "65 + 192 * (vector - wide)"
 packed_weights = "(vector - wide) * min(1, max(0, in0_d3 - 15))"
 weight_block = "128 // (kh * kw)"
-center = "(2 - stride) * min(1, ip - 1) * (1 - min(1, max(ip - op, op - ip, cin - groups, cout - groups))) * (1 - min(1, max(in0_d3 - out0_d3, out0_d3 - in0_d3, in0_d2 - out0_d2, out0_d2 - in0_d2))) * (1 - min(1, max(0, padding + 1 - kh, kw - padding - 4)))"
-horizontal_dot = "(2 - stride) * (1 - min(1, max(in0_d3 - 14, 14 - in0_d3, out0_d3 - in0_d3, in0_d3 - out0_d3, cin - groups, cout - groups)))"
-weight_end = "8 + cout * (8 + center * 4 * kw + horizontal_dot * 8 * kh * out0_d3 + (1 - horizontal_dot) * (packed_weights * 5 * ceil((cin // groups) / weight_block) + (1 - packed_weights) * 8 * kh * (cin // groups) * (1 + vector * (kw - 1))))"
+center = "(2 - stride) * min(1, ip - 1) * (1 - min(1, max(cin - groups, cout - groups))) * (1 - min(1, max(in0_d3 - out0_d3, out0_d3 - in0_d3, in0_d2 - out0_d2, out0_d2 - in0_d2))) * (1 - min(1, max(0, padding + 1 - kh, kw - padding - 4)))"
+weight_end = "8 + cout * (8 + center * 4 * kw + packed_weights * 5 * ceil((cin // groups) / weight_block) + (1 - packed_weights) * 8 * kh * (cin // groups) * (1 + vector * (kw - 1)))"
 input_dims = "halves(in0_d2, in0_d3)"
 output_dims = "halves(out0_d2 * stride, out0_d3)"
 counts = "halves(cout // groups, 128)"

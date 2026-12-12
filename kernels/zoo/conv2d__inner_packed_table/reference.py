@@ -200,7 +200,7 @@ def _spatial_fold(module, **params):
     return {'weights': np.concatenate([controls, values])}
 
 
-def _outer_fold(module, **params):
+def _channel_fold(module, **params):
     import numpy as np
 
     fused = not hasattr(module, 'weight')
@@ -239,6 +239,10 @@ def _outer_fold(module, **params):
     clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
     short_sweep = params['stride'] == 1 and params.get('act_out0') == 'hardswish'
     samples = 8 if cin == groups == cout and (params['in0_d3'] > 7 or short_sweep) else 16
+    if (cin == groups == cout and short_sweep and kh == kw == 5 and params['padding'] == 2
+            and 5 <= params['in0_d3'] <= 7 and params['in0_d3'] == params['out0_d3']
+            and 5 <= params['in0_d2'] == params['out0_d2'] and blocks <= 5):
+        samples = 4
     controls = np.broadcast_to(np.array([clamp, -(samples - 1) / (32 * samples), 1 / (16 * samples), 1 / samples])[:, None], (4, 128))
     if cin == groups == cout:
         # Each wide-format digit is exactly representable with one mantissa
@@ -277,16 +281,17 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     iw, ow = params['in0_d3'], params['out0_d3']
-    stride, padding = params['stride'], params['padding']
-    ip = 1 if iw < 14 else 2 if iw == 14 else max(1, 128 // iw)
+    stride, pad = params['stride'], params['padding']
+    ip = 1 if iw < 14 else max(1, 128 // iw)
     op = 1 if ow < 14 else max(1, 128 // ow)
     pitch = (ip * iw + 127) // 128
-    vector = op == 1 and kw - padding <= 4 and (
+    vector = op == 1 and kw - pad <= 4 and (
         (stride == 2 and pitch == 2 and ow <= 128)
         or (stride == 1 and ip == 1 and pitch == 1))
-    center = (stride == 1 and ip == op and ip > 1 and params['cin'] == params['groups'] == cout
+    center = (stride == 1 and ip > 1 and params['cin'] == params['groups'] == cout
               and iw == ow and params['in0_d2'] == params['out0_d2']
-              and padding < kh and kw - padding <= 4)
+              and pad < kh and kw - pad <= 4)
+    lanes = [0, 1, 2, 3, 13][:kw]
     rows = np.zeros((cout, 1 + ci * kh * (kw if vector else 1), 128))
     rows[:, 0] = bias.numpy()[:, None]
     if vector:
@@ -296,7 +301,7 @@ def fold(module, **params):
         else:
             rows[..., ow:] = 0
     else:
-        rows[:, 1:, [0, 1, 2, 3, 13][:kw]] = weight.numpy().reshape(cout, ci * kh, kw)
+        rows[:, 1:, lanes] = weight.numpy().reshape(cout, ci * kh, kw)
     digits = []
     for _ in range(8):
         exp = np.frexp(np.abs(rows))[1] - 1
@@ -309,9 +314,8 @@ def fold(module, **params):
         digits.append(digit)
         rows -= digit
 
-    act = params.get('act_out0')
-    samples = 256 if vector and stride == 1 else 64
-    clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(act, -7.875)
+    samples = (8 if stride == 2 else 256) if vector else 64
+    clamp = {'silu': -7.875, 'hardswish': -4., 'gelu': -5.}.get(params.get('act_out0'), -7.875)
     controls = np.broadcast_to(np.array([clamp, -1 / 32, 1 / (32 * samples),
                                          1 / (16 * samples), 1 / samples])[:, None], (5, 128))
     if vector and stride == 1 and iw >= 16:
@@ -332,22 +336,12 @@ def fold(module, **params):
         return {'weights': np.concatenate((controls, np.zeros((3, 128)),
                                            np.concatenate((bias_rows, taps), axis=1).reshape(-1, 128)))}
     values = np.stack(digits, axis=2).reshape(cout, -1, 128)
-    if stride == 1 and iw == ow == 14 and params['cin'] == params['groups'] == cout:
-        dots = np.zeros((cout, kh, 2, ow, 4, 128))
-        tap_digits = values[:, 8:].reshape(cout, kh, 8, 128)
-        for ox in range(ow):
-            for kx, lane in enumerate([0, 1, 2, 3, 13][:kw]):
-                sx = ox + kx - padding
-                if 0 <= sx < iw:
-                    for slot in range(2):
-                        dots[:, :, slot, ox, :, slot * iw + sx] = tap_digits[:, :, :4, lane]
-        values = np.concatenate((values[:, :8], dots.reshape(cout, -1, 128)), axis=1)
     if center:
         middle = np.zeros((cout, kw, 4, 128))
-        for x, lane in enumerate([0, 1, 2, 3, 13][:kw]):
-            dx = x - padding
+        for x, lane in enumerate(lanes):
+            dx = x - pad
             for s in range(ip):
                 lo, hi = s * iw + max(0, -dx), s * iw + min(iw, iw - dx)
-                middle[:, x, :, lo:hi] = values[:, 8*(padding+1):8*(padding+1)+4, lane, None]
+                middle[:, x, :, lo:hi] = values[:, 8*(pad+1):8*(pad+1)+4, lane, None]
         values = np.concatenate((values[:, :8], middle.reshape(cout, -1, 128), values[:, 8:]), axis=1)
     return {'weights': np.concatenate((controls, np.zeros((3, 128)), values.reshape(-1, 128)))}
