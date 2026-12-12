@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_column_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
 
 [params.columns]
@@ -13,18 +13,23 @@ max = 65536
 default = 513
 [params.in0_d0]
 type = "int"
+min = 1
 default = 1
 [params.in0_d1]
 type = "int"
+min = 1
 default = 513
 [params.in0_d2]
 type = "int"
+min = 1
 default = 513
 [params.out0_d0]
 type = "int"
+min = 1
 default = 1
 [params.out0_d1]
 type = "int"
+min = 1
 default = 513
 
 [derived]
