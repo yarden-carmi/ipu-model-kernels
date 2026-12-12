@@ -57,10 +57,12 @@ batchstep = "in0_d1 * chunks"
 panel = "2 * chunks + 1"
 full = "ds(128)"
 tail = "ds((((out0_d1 - 1) % 32 + 1) * out0_d0 - 1) % 128 + 1)"
+out_tail = "ds(((out0_d1 * out0_d2 - 1) % 128) + 1)"
 group_tail = "ds((32 * out0_d0 - 1) % 128 + 1)"
 tails = "halves(tail, group_tail)"
 pack = "32"
 width = "128"
+last_lane = "127"
 pixels = "out0_d1"
 batches = "out0_d0"
 channels = "out0_d2"
@@ -71,7 +73,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["out0_d2 * panel", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 32) * ceil(32 * out0_d0 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -81,8 +83,8 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
 full = "CR8"
-tails = "CR9"
-pack = "CR10"
+out_tail = "CR9"
+last_lane = "CR10"
 pixels = "CR11"
 width = "CR12"
 channels = "CR13"
