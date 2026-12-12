@@ -138,5 +138,6 @@ def reference(module, *ins, _round=None, **params):
     return {"out0": _out(op0, [1, 224, 224])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    return {"ones": torch.ones((1, 128))}
+    return {}
