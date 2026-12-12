@@ -2,19 +2,16 @@ chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 [layout.in0]
-lanes = 2
-rows = [0, 1, 3]
-pack = "128 // d2"
+lanes = 0
+rows = [2, 1]
+pack = 256
 [view.in0]
-kind = "patches"
-[prefer.in0]
-lanes = 1
-rows = [0, 2, 3]
+kind = "other"
 [layout.in1]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
 [view.in1]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 1
+rows = [0, 2]
