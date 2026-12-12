@@ -1,49 +1,72 @@
-{% macro imm(reg, value) %}
-    SET {{ reg }} CR0 ;;
-    {% for bit in range(16) %}
-        {% if value >= (2 ** (15-bit)) %}
-            {% if bit and value >= (2 ** (16-bit)) %} ADD {{ reg }} {{ reg }} {{ reg }} ;; {% endif %}
-            {% if (value // (2 ** (15-bit))) % 2 %} INC {{ reg }} 1 ;; {% endif %}
-        {% endif %}
-    {% endfor %}
+{% macro mac(first=false) -%}
+    MULT.RC.VE LR1 LR12 0 LR1 {{ cr.dsout }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
+{%- endmacro %}
+{% macro next_product(first=false, branch='') -%}
+    {{ mac(first) }} ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR1 ; ADD LR10 LR10 {{ cr.tiles }}.L ; INC LR12 1 {{ branch }} ;;
+{%- endmacro %}
+{% macro store(half) -%}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsout }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5
+{%- endmacro %}
+{% macro segment(tag, first=false) %}
+{{ tag }}:
+    SET LR15 LR12 ; DEC LR12 1 ; LD.MULT R0 LR11 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR1 ; ADD LR10 LR10 {{ cr.tiles }}.L ; INC LR15 61 ;;
+    {{ next_product(first) }}
+{{ tag }}_mac:
+    {{ next_product(false, '; BLT.S LR12 LR15 ' ~ tag ~ '_mac') }}
+    {{ mac() }} ; INC LR12 1 ; DEC LR13 1 ;;
 {% endmacro %}
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR5 CR0 ; SET LR11 CR0 ; DEC LR3 1 ;;
-    {{ imm('LR4', b) }}
+    SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+batch:
+    SET LR4 {{ cr.s0_n }} ;;
+token:
+    SET LR6 LR2 ; SET LR7 LR3 ; SET LR14 CR0 ;;
+    SET LR8 {{ cr.counts }}.H ; BEQ {{ cr.counts }}.L CR1 fast_token ;;
 head:
-    {{ imm('LR6', m) }}
-row:
-    SET LR7 CR0 ;
-    {{ imm('LR8', (n + 127) // 128) }}
+    SET LR9 {{ cr.tiles }}.H ;;
 tile:
-    SET LR9 LR1 ; ADD LR10 LR2 LR7 ; SET LR14 LR5 ;;
-    {{ imm('LR12', k) }}
-    LD.MULT R0 LR9 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
-    BEQ LR12 CR1 single ;;
-    MULT.RC.VE LR0 LR14 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.astride }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR12 1 ;;
-kloop:
-    ADD LR10 LR10 {{ cr.ntiles }} ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; BEQ LR12 CR1 final_product ;;
-    MULT.RC.VE LR0 LR14 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.astride }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR12 1 ; B kloop ;;
-final_product:
-    MULT.RC.VE LR0 LR14 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B store ;;
-single:
-    MULT.RC.VE LR0 LR14 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-store:
-    DEC LR8 1 ; BEQ LR8 CR1 last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR7 1 ; B tile ;;
-last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;
-    INC.MODP2 LR5 CR1 7 ; DEC LR6 1 ;;
-    BEQ LR5 CR0 next_block ;;
-    B row_check ;;
-next_block:
-    INC LR1 1 ;;
-row_check:
-    BNE LR6 CR0 row ;;
-    {{ imm('LR13', k * ((n + 127) // 128)) }}
-    ADD LR2 LR2 LR13 ;
-    {{ imm('LR13', k * ((m + 127) // 128)) }}
-    ADD LR11 LR11 LR13 ; SET LR5 CR0 ;;
-    SET LR1 LR11 ; DEC LR4 1 ; BNE LR4 CR1 head ;;
+    SUB LR10 LR6 {{ cr.tiles }}.L ; SET LR11 LR7 ; SET LR12 LR14 ;;
+    SET LR13 {{ cr.counts }}.L ;;
+    {{ segment('first', true) }}
+    B segment_done ;;
+    {{ segment('more') }}
+segment_done:
+    INC.MODP2 LR12 CR1 7 ;;
+    BNE LR12 CR0 segment_next ;;
+    INC LR11 1 ;;
+segment_next:
+    BNE LR13 CR0 more ;;
+    BEQ LR9 CR1 tail ;;
+    {{ store('L') }} ; INC LR5 1 ; INC LR6 1 ; DEC LR9 1 ; B tile ;;
+tail:
+    {{ store('H') }} ; INC LR5 1 ; INC LR6 1 ; DEC LR8 1 ;;
+    ADD LR6 LR6 LR0 ; SET LR7 LR11 ; SET LR14 LR12 ; BNE LR8 CR0 head ;;
+next_token:
+    ADD LR3 LR3 {{ cr.btiles }} ; DEC LR4 1 ; BNE LR4 CR1 token ;;
+    ADD LR2 LR2 {{ cr.astep }} ; ADD LR3 LR3 {{ cr.bgap }} ; BLT.S LR5 {{ cr.endrow }} batch ;;
     HALT ;;
+
+# A 64-feature head fits in one RHS row. Keep that row resident for all M tiles.
+fast_token:
+    DEC LR14 1 ;;
+fast_head:
+    LD.MULT R0 LR7 {{ cr.in1 }} ; SET LR9 {{ cr.tiles }}.H ; SET LR15 LR14 ;;
+    INC LR15 62 ;;
+fast_tile:
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR1 ; SET LR10 LR6 ; SET LR12 LR14 ;;
+    {{ next_product(true) }}
+fast_mac:
+    {{ next_product(false, '; BLT.S LR12 LR15 fast_mac') }}
+    BEQ LR9 CR1 fast_tail ;;
+    {{ mac() }} ; {{ store('L') }} ; INC LR12 1 ; INC LR5 1 ; INC LR6 1 ;;
+    DEC LR9 1 ; B fast_tile ;;
+fast_tail:
+    {{ mac() }} ; {{ store('H') }} ; INC LR12 1 ; INC LR5 1 ; DEC LR8 1 ;;
+    BEQ LR8 CR0 next_token ;;
+    ADD LR6 LR6 LR0 ;;
+    INC LR6 1 ; BLT.S LR14 CR0 fast_upper ;;
+    SET LR14 CR0 ; INC LR7 1 ; B fast_token ;;
+fast_upper:
+    INC LR14 64 ; B fast_head ;;
