@@ -1,0 +1,48 @@
+{# Traverse each channel in the packed spatial-pair layout. #}
+ SET LR0 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+ SET LR5 {{ cr.slotlane }} ; SET LR10 CR0 ; SET LR11 {{ cr.slotrow }} ;;
+ SET LR7 CR0 ; SET LR8 CR0 ;;
+channel:
+ SET LR2 LR10 ; SET LR3 LR11 ; SET LR9 CR0 ;;
+ LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR12 CR1 ;;
+ MULT.EE LR4 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.stride }} ; INC LR9 1 {% if in0_d3 > 1 %}; LD.MULT R0 LR3 {{ cr.in0 }}{% endif %} ;;
+ {% if in0_d3 > 1 %}
+ MULT.EE LR5 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; ADD LR3 LR3 {{ cr.stride }} ;;
+ {% else %}
+ ADD LR3 LR3 {{ cr.stride }} ;;
+ {% endif %}
+ {% if in0_d2 * ((in0_d3 + 1) // 2) > 1 %}
+loop:
+ {% if in0_d3 % 2 %}
+ BNE LR12 {{ cr.xgroups }} x_not_end ;;
+ SET LR12 CR0 ;;
+x_not_end:
+ INC LR12 1 ;;
+ {% endif %}
+ LD.MULT R0 LR2 {{ cr.in0 }} ;;
+ MULT.EE LR4 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.stride }} ; INC LR9 1 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+ {% if in0_d3 % 2 %}
+ BEQ LR12 {{ cr.xgroups }} skip_second ;;
+ {% endif %}
+ MULT.EE LR5 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; ADD LR3 LR3 {{ cr.stride }} ;;
+ {% if in0_d3 % 2 %}B group_end ;;
+skip_second:
+ ADD LR3 LR3 {{ cr.stride }} ;;
+group_end:{% endif %}
+ BLT.S LR9 {{ cr.groups }} loop ;;
+ {% endif %}
+ INC LR7 1 ;;
+ BEQ LR7 {{ cr.rows }} final ;;
+ INC.MODP2 LR4 CR1 7 ; INC.MODP2 LR5 CR1 7 ; INC.MODP2 LR6 CR1 7 ;;
+ BNE LR4 CR0 no_wrap0 ;;
+ INC LR10 1 ;;
+no_wrap0:
+ BNE LR5 CR0 no_wrap1 ;;
+ INC LR11 1 ;;
+no_wrap1:
+ BNE LR6 CR0 channel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; SET LR6 CR0 ;;
+ INC LR8 1 ; B channel ;;
+final:
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastout }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+ HALT ;;
