@@ -1,11 +1,13 @@
 {% set chunks = (out0_d1 + 127) // 128 %}
 {% macro fetch() %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endmacro %}
+{% set next_row = ' ; INC LR2 1 ; ' ~ fetch() %}
 {% macro row(ds, control='') %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST {% if next_row in control %}{{ next_row }}{% endif %} ;;
     MULT.EE LR6 {{ cr.neg_limit }} 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.neg }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.neg }} LR6 ;;
-    MULT.RC.VE LR6 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {{ control }} ;;
+    MULT.RC.VE LR6 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 {{ control | replace(next_row, '') }} ;;
 {% endmacro %}
+
     MULT.EE LR6 {{ cr.zero_guard }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.zero }} LR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3 ; INC LR3 1 {% if loop.first %}; MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST{% elif i == 1 %}; MULT.EE LR6 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in1 }}.L ; ACC.SUB{% endif %} ;;
@@ -13,8 +15,8 @@
     {{ fetch() }} ;;
     ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.zero }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
+
 {% macro full_chunks(label) %}
-{% set next_row = '; INC LR2 1 ; ' ~ fetch() %}
 {% if chunks - 1 > 32 %}
     SET LR5 CR0 ;;
 {{ label }}:
@@ -28,7 +30,7 @@
 {% if out0_d0 > 1 %}
 outer:
     {{ full_chunks('inner') }}
-    {{ row(cr.tail ~ '.L', '; INC LR2 1 ; ' ~ fetch() ~ ' ; INC LR4 1 ; BLT.S LR4 ' ~ cr.outer_end ~ ' outer') }}
+    {{ row(cr.tail ~ '.L', next_row ~ ' ; INC LR4 1 ; BLT.S LR4 ' ~ cr.outer_end ~ ' outer') }}
 {% endif %}
     {{ full_chunks('inner_last') }}
     {{ row(cr.tail ~ '.L', '; HALT') }}
