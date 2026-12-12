@@ -1,58 +1,112 @@
 [kernel]
 op = "gemm_table"
 formats = ["e1", "e2"]
-
-[params]
-act_out0 = {type = "str", choices = ["gelu", "gelu_tanh", "hardsigmoid", "hardswish", "silu"], default = "gelu"}
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 4096, default = 32}
-m = {type = "int", min = 1, max = 65535, default = 7}
-n = {type = "int", min = 1, max = 4096, default = 120}
-in0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65535, default = 7}
-in0_d2 = {type = "int", min = 1, max = 65535, default = 32}
-out0_d0 = {type = "int", min = 1, max = 65535, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65535, default = 7}
-out0_d2 = {type = "int", min = 1, max = 65535, default = 120}
-
+[params.act_out0]
+type = "str"
+choices = ["hardsigmoid", "hardswish", "silu"]
+default = "hardsigmoid"
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 32
+[params.m]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 120
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 1
 [derived]
-pitch = "ceil(2 * in0_d1 / 128)"
-batch_pitch = "ceil(in0_d2 / 2) * pitch"
-odd_row = "in0_d1 // 128"
-odd_lane = "in0_d1 % 128"
-pair_last = "max(0, k // 2 - 1)"
 tiles = "ceil(n / 128)"
-rows = "in0_d0 * in0_d1"
-out_ds = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
-
+chunk_count = "ceil(in0_d3 / 128)"
+pitch = "in0_d2 * chunk_count"
+input_rows = "in0_d0 * in0_d1 * pitch"
+plane_stride = "pitch"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+full = "ds(128)"
+samples = "512"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
-[inputs.coeff]
-shape = ["tiles * (2 * k + 2) + 1", 128]
-[inputs.guard]
-shape = [1, 128]
+[inputs.w]
+shape = ["tiles * k * 3", 128]
+range = [-1, 1]
+[inputs.b]
+shape = ["tiles * 3", 128]
+range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
+range = [0, 0]
+[inputs.neg]
+shape = [23, 128]
+range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+[scratch.tmp]
+shape = [524, 128]
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
-lut = "CR5"
-guard = "CR6"
+b = "CR5"
+lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-pitch = "CR9"
-batch_pitch = "CR10"
-odd_row = "CR11"
-odd_lane = "CR12"
-pair_last = "CR13"
-tiles = "CR14"
-out_ds = "CR15"
-rows = "LR1"
-in0_d0 = "LR13"
-
+k = "CR14"
+pitch = "CR10"
+samples = "LR10"
+chunk_count = "LR13"
+tail = "CR12"
+full = "CR13"
+n = "CR15"
+input_rows = "LR14"
+neg = "CR9"
+tmp = "CR11"
 [cases.default]
