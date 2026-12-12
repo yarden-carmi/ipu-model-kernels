@@ -85,15 +85,25 @@ pair_done:
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} {{ lane }} {{ cr.widths }}.{{ half }}
 {%- endmacro %}
 
-{# For two 64-lane queries per output row, reuse each RHS load. #}
+{# For two 64-lane queries per output row, reuse each RHS load.
+   Issue four columns per loop and peel the final four so no load
+   crosses the head boundary. #}
+{% macro pipelined_pair(half, first, backedge='') %}
+    {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ;;
+    {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.bstride }} ; {% if backedge %}BLT.S LR7 LR15 {{ backedge }} ;{% endif %} ;;
+{% endmacro %}
 {% macro pair_columns(tag, half, first) %}
 {{ tag }}:
     SET LR7 CR0 ; SET LR8 {{ cr.n }} ; SET LR9 LR6 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
     DEC LR7 1 ; DEC LR8 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR10 ;;
     LD.MULT R0 LR9 {{ cr.rhs_start }} ;;
 {{ tag }}_loop:
-    {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ;;
-    {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.rhs_start }} ; ADD LR9 LR9 {{ cr.bstride }} ; BLT.S LR7 LR15 {{ tag }}_loop ;;
+    {% for col in range(4) %}
+    {{ pipelined_pair(half, first, tag ~ '_loop' if col == 3 else '') }}
+    {% endfor %}
+    {% for col in range(3) %}
+    {{ pipelined_pair(half, first) }}
+    {% endfor %}
     {{ dot('LR0', 'LR7', half, first) }} ; INC LR7 1 ; INC LR5 1 ; INC LR6 1 ;;
     {{ dot('LR10', 'LR8', half, first) }} ; INC LR8 1 ; INC LR13 1 ;
     {% if half == 'L' %} DEC LR11 1 ; B aligned_more {% else %} B aligned_store {% endif %} ;;
@@ -101,7 +111,7 @@ pair_done:
 
 aligned_pairs:
     SET LR15 {{ cr.n }} ; SET LR12 CR0 ;;
-    DEC LR15 2 ;;
+    DEC LR15 5 ;;
 aligned_group:
     SET LR2 LR1 ; SET LR3 {{ cr.mh2 }}.H ;;
 aligned_head:
