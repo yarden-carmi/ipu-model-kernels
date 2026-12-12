@@ -83,19 +83,26 @@ default = 56
 full = "ds(128)"
 idxlo = "0x03020100"
 idxhi = "0x07060504"
-rows = "in0_d0 * in0_d2 - 1"
+rows = "ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 256) * 2 - 1"
+channels = "in0_d0 * in0_d1 - 1"
+last_lane = "128"
+groups = "ceil(in0_d3 / 4) - 2"
+full_first = "ds(min(128, 4 * in0_d2))"
+full_second = "ds(max(0, 4 * in0_d2 - 128))"
+last_first = "ds(min(128, ((in0_d3 - 1) % 4 + 1) * in0_d2))"
+last_second = "ds(max(0, ((in0_d3 - 1) % 4 + 1) * in0_d2 - 128))"
 pairs = "max(0, in0_d3 // 2 - 1)"
 tail = "ds((2 * in0_d1 - 1) % 128 + 1)"
 odd_tail = "ds((in0_d1 - 1) % 128 + 1)"
 zero = "ds(0)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d3 / 2) * ceil(2 * in0_d1 / 256) * 2", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 256) * 2", 128]
 range = [-2.0, 2.0]
 [inputs.in1]
 shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(4 * out0_d2 / 256) * 2", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -104,11 +111,11 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 full = "CR8"
-idxlo = "CR9"
-idxhi = "CR10"
-rows = "CR11"
-pairs = "CR12"
-tail = "CR13"
-odd_tail = "CR14"
-zero = "CR15"
+groups = "CR9"
+full_first = "CR10"
+full_second = "CR11"
+last_first = "CR12"
+last_second = "CR13"
+channels = "LR14"
+last_lane = "LR15"
 [cases.default]
