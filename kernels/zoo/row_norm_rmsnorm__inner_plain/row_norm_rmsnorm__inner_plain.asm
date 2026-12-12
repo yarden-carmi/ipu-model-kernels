@@ -99,10 +99,10 @@ SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
 SET LR5 LR2 ; SET LR7 CR0 ;; INC LR7 8 ;;
 {% for i in range(k) %}
 LD.MULT R0 LR5 {{ cr.input_view }} ;;
-MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR7{% if loop.last %} ; SET LR5 CR0{% endif %} ;;
+MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ iq }} {{ cr.tmp }} LR7 ;;
 {% if not loop.last %}INC LR5 1 ; INC LR7 1 ;;{% endif %}
 {% endfor %}
-INC LR5 8 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
+SET LR5 CR0 ;; INC LR5 8 ;;
 {% for i in range(k) %}
 LD.MULT.CYCLIC LR5 {{ cr.tmp }} LR3 ;;
 MULT.RC.VS LR3 0 LR0 {{ tail if loop.last else full }} {{ gq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ tail if loop.last else full }}{% if not loop.last %} ; INC LR5 1{% endif %} ;;
