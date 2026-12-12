@@ -7,7 +7,7 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {% set direct_output = false %}
-{% set unroll = 1 %}
+{% set unroll = 3 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -523,7 +523,9 @@ variance_loop:
    {% endif %}
  {% if k <= 2 %}
  {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last,true,loop.first) }}{% endfor %}
-  {% else %}
+ {% elif k <= unroll %}
+ {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
+   {% else %}
  affine_loop:
  BEQ LR5 LR6 affine_tail ;;
  {{ affine(full,true) }} INC LR5 1 ; B affine_loop ;;
