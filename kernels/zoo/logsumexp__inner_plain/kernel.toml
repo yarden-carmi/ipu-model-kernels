@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stable_lse_columns_new"
+op = "axis1_guarded_lse"
 formats = ["e1"]
 
 [params.columns]
