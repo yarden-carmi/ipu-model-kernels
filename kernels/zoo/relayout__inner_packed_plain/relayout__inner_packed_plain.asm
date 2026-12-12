@@ -18,16 +18,15 @@ channel_fast:
     MULT.EE LR5 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; INC LR2 1 ; ADD LR11 LR11 {{ cr.stride }} ; LD.MULT R0 LR11 {{ cr.in0 }}{% if in0_d1 > 1 %} ; BLT.S LR2 LR3 channel_fast{% endif %} ;;
     ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
 {% else %}
+{% for chunk in range((in0_d1 + 127) // 128) %}
     SET LR3 CR0 ;;
-channel:
-    MULT.EE LR5 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; INC LR2 1 ; ADD LR11 LR11 {{ cr.stride }} ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
-    BLT.S LR3 {{ cr.chlimit }} more_channel ;;
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; B channel_done ;;
-more_channel:
-    INC LR3 1 ; BLT.S LR2 LR7 channel ;;
-    ACTIVATE.QUANTIZE identity {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; B channel ;;
-channel_done:
+    INC LR3 {{ ((in0_d1 - chunk * 128) if in0_d1 - chunk * 128 < 128 else 128) - 1 }} ;;
+    DEC LR3 1 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+channel_{{ chunk }}:
+    MULT.EE LR5 CR1 0 LR0 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; INC LR2 1 ; ADD LR11 LR11 {{ cr.stride }} ; LD.MULT R0 LR11 {{ cr.in0 }}{% if in0_d1 - chunk * 128 > 1 %} ; BLT.S LR2 LR3 channel_{{ chunk }}{% endif %} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail if loop.last else cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;;
+{% endfor %}
 {% endif %}
     INC LR5 1 ; BLT.S LR5 LR7 no_lane_carry ;;
     SET LR5 CR0 ; INC LR9 1 ;;
@@ -36,7 +35,7 @@ no_lane_carry:
     ADD LR14 LR14 {{ cr.widthlimit }} ;;
     INC LR14 1 ;;
     SET LR11 CR0 ;;
-    INC LR11 3 ;;
+    INC LR11 {{ (128 // in0_d3 - 1) if in0_d3 <= 128 else 0 }} ;;
     INC LR15 1 ; BLT.S LR15 LR11 row_offset ;;
     SET LR14 CR0 ; SET LR15 CR0 ; ADD LR1 LR1 {{ cr.groupstride }} ;;
     SET LR8 LR1 ; B no_row_carry ;;
