@@ -1,61 +1,86 @@
-{# Each B row contains 128 keys at a single feature. Multiply it by
-   the query feature selected from the original feature-major A row. #}
-{% macro mac(first=false) -%}
-    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{%- endmacro %}
-{% macro next_b() -%}
-    ADD LR9 LR9 {{ cr.tiles }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC LR15 1 ;
-{%- endmacro %}
-{% macro store(half) -%}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ;
-{%- endmacro %}
-
+    BEQ {{ cr.chunks }}.H CR1 special_start ;;
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR6 {{ cr.out0_d0 }} ;;
-    DEC LR4 1 ;;
-batch:
-    SET LR5 {{ cr.out0_d1 }} ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
 head:
-    SET LR7 LR1 ; SET LR8 {{ cr.s0_m }} ;;
+    SET LR6 LR1 ; SET LR7 CR0 ;;
 row:
-    SET LR10 CR0 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    SET LR8 LR2 ; SET LR9 CR0 ;;
 tile:
-    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR13 {{ cr.s0_k }} ;;
-    SET LR15 LR2 ; SET LR12 LR2 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
-    INC LR12 61 ; DEC LR15 1 ;;
-    {{ mac(true) }} {{ next_b() }} ;;
-reduce:
-    {{ mac() }} {{ next_b() }} BLT.S LR15 LR12 reduce ;;
-    {% if s0_k > 64 %}
-    DEC LR13 64 ;;
-    BEQ LR13 CR0 last_feature ;;
-    {{ mac() }} ADD LR9 LR9 {{ cr.tiles }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; INC LR15 1 ;;
-    INC.MODP2 LR15 CR1 7 ;;
-    BNE LR15 CR0 load_chunk ;;
-    INC LR11 1 ;;
-load_chunk:
-    LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR12 LR15 ;;
-    INC LR12 61 ; DEC LR15 1 ; B reduce ;;
-    {% endif %}
-last_feature:
-    INC LR15 1 ; INC LR10 1 ;;
-    BLT.S LR10 {{ cr.tiles }} full_tile ;;
-    {{ mac() }} {{ store('H') }} ADD LR7 LR7 {{ cr.arows }} ; DEC LR8 1 ; BNE LR8 CR1 row ;;
-    INC LR9 1 ; ADD LR2 LR2 {{ cr.s0_k }} ;;
-    SET LR3 LR9 ; SET LR11 CR0 ;;
-    INC LR11 128 ;;
-normalize:
-    BLT.S LR2 LR11 head_end ;;
-    SUB LR2 LR2 LR11 ; INC LR1 1 ; B normalize ;;
-head_end:
-    DEC LR5 1 ; BNE LR5 CR1 head ;;
-    DEC LR6 1 ; BEQ LR6 CR1 done ;;
-    ADD LR1 LR1 {{ cr.agap }} ; ADD LR3 LR3 LR14 ; SET LR2 CR0 ; B batch ;;
-full_tile:
-    {% if s0_k > 64 %}
-    {{ mac() }} {{ store('L') }} LD.MULT R0 LR7 {{ cr.in0 }} ; B tile ;;
-    {% else %}
-    {{ mac() }} {{ store('L') }} B tile ;;
-    {% endif %}
-done:
+    BEQ {{ cr.chunks }}.L CR1 fast_tile ;;
+    SET LR10 CR0 ; SET LR11 {{ cr.n }} ;;
+    SUB LR11 LR11 LR9 ;;
+    SET LR12 CR0 ;;
+    INC LR12 128 ;;
+    BLT.S LR11 LR12 tile_size ;;
+    SET LR11 LR12 ;;
+tile_size:
+    SET LR13 LR8 ; SET LR14 CR0 ;;
+column:
+    SET LR15 LR6 ; SET LR12 LR13 ;;
+    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; INC LR15 1 ; INC LR12 1 ; SET LR14 CR1 ;;
+chunk:
+    BEQ LR14 {{ cr.chunks }}.L col_done ;;
+    LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR10 {{ cr.widths }}.L ; INC LR15 1 ; INC LR12 1 ; INC LR14 1 ; B chunk ;;
+col_done:
+    ADD LR13 LR13 {{ cr.chunks }}.L ; INC LR10 1 ; BLT.S LR10 LR11 column ;;
+    ADD LR9 LR9 LR11 ; BLT.S LR9 {{ cr.n }} store_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; ADD LR6 LR6 {{ cr.astep }} ; INC LR7 1 ; BLT.S LR7 {{ cr.m }} row ;;
+    INC LR1 {{ 1 }} ; ADD LR2 LR2 {{ cr.bstep }} ; INC LR3 1 ; BLT.S LR3 {{ cr.b }} head ;;
+    HALT ;;
+store_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;
+    INC LR4 1 ; SET LR8 LR13 ; B tile ;;
+fast_tile:
+    SET LR10 CR0 ; SET LR11 {{ cr.n }} ;;
+    SUB LR11 LR11 LR9 ;;
+    SET LR12 CR0 ;;
+    INC LR12 128 ;;
+    BLT.S LR11 LR12 fast_size ;;
+    SET LR11 LR12 ;;
+fast_size:
+    DEC LR10 1 ; DEC LR11 1 ; SET LR13 LR8 ;;
+    DEC LR13 1 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR13 {{ cr.in1 }} ; INC LR13 1 ; BEQ LR11 CR0 fast_last ;;
+    DEC LR11 2 ;;
+fast_col:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; LD.MULT R0 LR13 {{ cr.in1 }} ; INC LR13 1 ; INC LR10 1 ; BLT.S LR10 LR11 fast_col ;;
+fast_last:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; INC LR10 1 ; ADD LR9 LR9 LR12 ;;
+    BLT.S LR9 {{ cr.n }} fast_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
+    INC LR4 1 ; ADD LR6 LR6 {{ cr.astep }} ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.m }} row ;;
+    INC LR1 1 ; ADD LR2 LR2 {{ cr.bstep }} ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.b }} head ;;
+    HALT ;;
+fast_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; SET LR8 LR13 ;;
+    INC LR4 1 ; INC LR8 1 ; B tile ;;
+
+special_start:
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 {{ cr.n }} ;;
+    DEC LR4 1 ; DEC LR5 128 ;;
+special_head:
+    SET LR6 LR1 ; SET LR7 CR0 ;;
+special_row:
+    SET LR8 LR2 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
+    DEC LR8 1 ;;
+special_tile:
+    SET LR10 CR0 ; SET LR11 CR0 ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR8 1 ;;
+    DEC LR10 1 ; INC LR11 125 ;;
+special_col:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR8 1 ; INC LR10 1 ; BLT.S LR10 LR11 special_col ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.widths }}.H ; INC LR10 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR9 128 ; BLT.S LR9 LR5 special_tile ;;
+    ADD LR6 LR6 {{ cr.astep }} ; INC LR7 1 ;;
+    BLT.S LR7 {{ cr.m }} special_row ;;
+    INC LR1 1 ; ADD LR2 LR2 {{ cr.bstep }} ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.b }} special_head ;;
     HALT ;;
