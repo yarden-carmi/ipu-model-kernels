@@ -5,8 +5,10 @@
    within 0.5 + 1/27 of 4. Only values near 900 or 1124 can contribute.
    Even the finest floating NX8 mantissa has spacing >=8 there, with
    neither interval containing a lattice point. Sorting cannot change
-   this. The packet fold therefore has no in-bounds taps to gather;
-   retain the seed's zero accumulator and write channel-local rows. #}
+   this. With no in-bounds taps, neither input needs a load, so the
+   channel-lane image layout needs no transpose or scratch copy.
+   Keep the zero accumulator and use the output ABI bounds and tail
+   mask to write channel-local rows. #}
 {% macro store(mask) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1
 {% endmacro %}

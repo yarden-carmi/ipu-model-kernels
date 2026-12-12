@@ -53,7 +53,7 @@ min = 1
 default = 512
 [derived]
 grid_rows = "ceil(in0_d0 / 4) * ceil(4 * in0_d1 / 128)"
-image_rows = "in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)"
+image_rows = "in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)"
 planes = "out0_d0 * out0_d1 * out0_d2"
 width_rows = "ceil(out0_d3 / 128)"
 out_rows = "planes * width_rows"
