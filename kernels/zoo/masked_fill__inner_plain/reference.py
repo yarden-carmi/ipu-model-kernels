@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -28,6 +36,11 @@ def _p(t, shape):
     for d in shape:
         n *= int(d)
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -100,6 +113,10 @@ def call_candidate(forward: Any, op: str, inputs: list[Any], consts: dict[str, A
             inputs = [x if isinstance(a, torch.Tensor) else
                       torch.tensor(a, dtype=torch.float32 if x.is_floating_point() or isinstance(a, float)
                                    else x.dtype, device=x.device) for a in two]
+    # code that applies a bitwise operation reads integers: a floating operand it gets here (a tensor the harness holds
+    # in floating point because it is stored in an NX8 format, a SuperGlue index) is its whole numbers, as int64
+    if any(n.startswith("bitwise_") for n in getattr(getattr(forward, "__code__", None), "co_names", ())):
+        inputs = [x.round().long() if isinstance(x, torch.Tensor) and x.is_floating_point() else x for x in inputs]
     if op == "upsample" and "size" not in consts:
         size = _upsample_size(args)
         if size is not None:
@@ -136,25 +153,19 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack constants in reduction order, independent of the logits layout.
-
-    The bin column follows the output tiles. Each subsequent row places one
-    appended-row value in its output lane, with zeros in the ordinary lanes.
-    The final coefficient rows contain the mask unit and the bounded log ramps.
-    """
+    """Pack the appended row, broadcast bin scores, and bounded log ramps."""
     rows = params['s2_rows'] - 1
     width = params['s2_width'] - 1
-    chunks = (rows + 128) // 128
-    coeff = torch.zeros(chunks + width + 193, 128, dtype=module.op2_const0.dtype)
-    coeff[:chunks].view(-1)[:rows] = module.bin_score.flatten()
-    coeff[:chunks].view(-1)[rows] = module.op2_const0.flatten()[width]
-    coeff[chunks:chunks + width, rows % 128] = module.op2_const0.flatten()[:width]
-    start = chunks + width
+    chunks = (width + 128) // 128
+    coeff = torch.zeros(chunks + rows + 80, 128, dtype=module.op2_const0.dtype)
+    coeff[:chunks].view(-1)[:width + 1] = module.op2_const0.flatten()
+    coeff[chunks:chunks + rows] = module.bin_score.reshape(rows, 1)
+    start = chunks + rows
     coeff[start] = 1
     # Sum bounded ramps, avoiding cancellation between large spline terms.
-    for i in range(64):
-        a, b = 2 ** (i / 4), 2 ** ((i + 1) / 4)
+    for i in range(26):
+        a, b = 2 ** (i / 2), 2 ** ((i + 1) / 2)
         coeff[start + 1 + 3*i] = -a
         coeff[start + 2 + 3*i] = -(b - a)
-        coeff[start + 3 + 3*i] = math.log(b / a) / (b - a)
+        coeff[start + 3 + 3*i] = (math.log(b / a) + (0.035 if i == 0 else 0)) / (b - a)
     return {'coeff': coeff}
