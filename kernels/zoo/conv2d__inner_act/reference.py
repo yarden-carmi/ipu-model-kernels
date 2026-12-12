@@ -93,7 +93,14 @@ def fold(module, **params):
     rows[:, 0, 0] = bias
     rows[:, 1:] = weight.permute(0, 2, 1, 3).reshape(cout, kh * cin, kw)
     high = digit(rows)
-    digits = torch.stack((high, rows - high), dim=-2)
+    residual = rows - high
+    bias_digits = torch.stack((high[:, :1], residual[:, :1]), dim=-2).reshape(cout, 2, kw)
+    if cin > 128:
+        mid = digit(residual[:, 1:])
+        digits = torch.stack((high[:, 1:], mid, residual[:, 1:] - mid), dim=-2)
+    else:
+        digits = torch.stack((high[:, 1:], residual[:, 1:]), dim=-2)
+    digits = torch.cat((bias_digits, digits.reshape(cout, -1, kw)), dim=1)
     masks = torch.zeros((131, 128), dtype=torch.uint8)
     masks[:, 112:] = 255
     masks[129] = 255

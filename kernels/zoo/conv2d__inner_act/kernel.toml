@@ -96,15 +96,16 @@ default = 14
 ip = "ceil(in0_d3 / 128)"
 dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
 ci = "cin * (1 - dw) + dw"
-coeff_step = "halves(2 + 2 * kh * ci, 2 * ci)"
-wr = "1 + cout * (2 + 2 * kh * ci)"
-full = "halves(ds(128), ds((out0_d3 - 1) % 128 + 1))"
+digits = "2 + min(1, max(0, ci - 128))"
+coeff_step = "halves(2 + digits * kh * ci, digits * ci)"
+wr = "1 + cout * (2 + digits * kh * ci)"
+full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
 pitch = "halves(ip * cin, (-padding * ip * cin) % 65536)"
 plane = "halves(ip, 128)"
-rewind = "out0_d2 * stride * ip * cin - dw * ip"
+dw_step = "halves(dw * ip, ds(1))"
 input_hw = "in0_d2 + 65536 * in0_d3"
-limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
-output_rows = "out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+limits = "halves((out0_d2 * stride - padding) % 65536, qf(0, 4, 8, 0))"
+output_rows = "ceil(out0_d1 / 128) * out0_d2 * out0_d3"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ip", 128]
@@ -117,6 +118,8 @@ shape = [131, 128]
 range = [0, 1]
 [outputs.out0]
 shape = ["output_rows", 128]
+[scratch.tile]
+shape = ["out0_d1", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -124,12 +127,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 pitch = "CR7"
-rewind = "CR15"
+dw_step = "CR15"
 input_hw = "CR9"
 limits = "CR11"
 masks = "CR8"
 coeff_step = "CR10"
-output_rows = "CR13"
+tile = "CR13"
 plane = "CR14"
 full = "CR12"
 
