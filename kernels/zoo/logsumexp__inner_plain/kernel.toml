@@ -1,11 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "column_lse_guarded_v29"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-default = 64
 
 [params.columns]
 type = "int"
