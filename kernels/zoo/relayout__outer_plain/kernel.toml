@@ -50,7 +50,7 @@ default = 64
 
 [derived]
 ds_pair = "ds(128) + ds(1) * 65536"
-ds_output = "ds((2 * in0_d3 - 1) % 128 + 1) + ds(in0_d3) * 65536"
+ds_output = "ds(in0_d3) + ds(in0_d3) * 65536"
 chunks = "ceil(in0_d2 / 128)"
 plane_rows = "in0_d3 * chunks"
 planes = "in0_d0 * in0_d1"
@@ -62,7 +62,7 @@ wm1 = "in0_d3 - 2"
 shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
