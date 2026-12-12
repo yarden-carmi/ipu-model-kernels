@@ -364,10 +364,8 @@ channel_row:
 {{ num('LR6', n) }}
 channel_pixel:
     SET LR13 LR2 ; SET LR14 CR0 ;;
-    DEC LR14 1 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
-    SUB LR4 LR13 LR11 ; SUB LR13 LR13 LR11 ;;
-    ADD LR4 LR4 {{ cr.M }} ; ADD LR13 LR13 LR11 ; LD.MULT R0 LR13 {{ cr.roots }} ;;
+    DEC LR14 1 ; SUB LR4 LR13 LR11 ; LD.MULT R0 LR13 {{ cr.roots }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ADD LR4 LR4 {{ cr.M }} ;;
 {% macro gather_channel(next) %}
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR4 LR4 LR11 ; LD.MULT R0 LR4 {{ cr.roots }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; {{ next }} ;;
