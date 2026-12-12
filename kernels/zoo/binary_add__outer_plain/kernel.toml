@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add_row"
-formats = ["e3"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
@@ -67,21 +67,22 @@ max = 65536
 default = 64
 
 [derived]
-partial_tail = "ds((in0_d2 - 1) % 128 + 1)"
-channels_last = "in0_d1 - 1"
-columns_last = "in0_d0 * in0_d3 - 1"
-chunk_count = "ceil(in0_d2 / 128)"
-full_rows = "in0_d1 * chunk_count"
-full_chunks_last = "(in0_d2 - 1) // 128 - 1"
+partial_tail = "ds((in0_d3 - 1) % 128 + 1)"
+height = "in0_d2"
+ic = "ceil(in0_d2 / 128)"
+oc = "ceil(in0_d3 / 128)"
+planes = "in0_d0 * in0_d1"
+column_step = "in0_d1 * ic"
+batch_advance = "(in0_d3 - 1) * column_step"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * full_rows", 128]
+shape = ["in0_d0 * in0_d3 * in0_d1 * ic", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["in0_d0 * in0_d3 * chunk_count", 128]
+shape = ["height * oc", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -90,11 +91,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-partial_tail = "CR14"
-columns_last = "CR8"
-channels_last = "CR9"
-full_rows = "CR10"
-full_chunks_last = "CR11"
-chunk_count = "CR12"
+ic = "CR8"
+oc = "CR9"
+partial_tail = "CR10"
+height = "CR11"
+planes = "CR12"
+column_step = "CR13"
+batch_advance = "CR14"
 
 [cases.default]
