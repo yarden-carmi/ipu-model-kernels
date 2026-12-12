@@ -1,13 +1,15 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR12 CR0 ;;
-    BNE {{ cr.n }} LR9 row ;;
+    SET LR14 CR0 ; BNE {{ cr.n }} LR9 row ;;
     BNE LR10 LR9 row ;;
 pair_row:
     # Form the odd index alongside the even contribution. The second word
     # can advance the even index without changing its own MULT operand.
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1 ; INC LR7 1 ; INC LR2 1 ;;
-    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; INC LR12 1 ; BEQ LR7 LR8 pair_group ;;
+    MULT.EE LR11 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.scalar }}.L ; INC LR1 2 ; INC LR12 1 ; INC LR14 1 ;;
+    BEQ LR14 LR15 pair_packed ;;
+    BEQ LR7 LR8 pair_group ;;
 pair_continue:
     BEQ LR12 LR13 pair_plane ;;
 pair_output:
@@ -18,8 +20,13 @@ pair_output:
 pair_plane:
     SET LR12 CR0 ;;
     BEQ LR7 CR0 pair_output ;;
+    SET LR14 CR0 ;;
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     BEQ CR0 CR0 pair_output ;;
+pair_packed:
+    SET LR14 CR0 ;;
+    SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    BEQ CR0 CR0 pair_continue ;;
 pair_group:
     SET LR7 CR0 ; SET LR1 CR0 ; INC LR0 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     BEQ CR0 CR0 pair_continue ;;
