@@ -22,9 +22,10 @@ MULT.EE LR11 {{ cr.input_scale }} 0 LR14 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 
 {% endfor %}
 SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
 LD.MULT R0 LR0 {{ cr.scale }} ;;
-{% if out0_d1 % 256 %}
+{% if out0_d1 % 16 %}
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
-DEC LR6 1 ; DEC LR1 2 ;;
+SET LR6 LR15 ; DEC LR1 2 ;;
+DEC LR6 1 ;;
 clear_output:
 ACTIVATE.QUANTIZE identity {{ cr.empty }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ; BLT.S LR6 {{ lr.output_rows }} clear_output ;;
 {% endif %}
