@@ -49,17 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 196, 320], [62720, 1, 196], 0), [320], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 196, 320])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
-    Constants follow the viewed channel order, independently of the physical
-    input gather and the padding of individual output rows.
+    Constants follow the channel chunks used by the direct output stores.
     Only the last channel chunk is padded.
     """
     channels = params["channels"]
@@ -68,9 +67,9 @@ def fold(module, **params):
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
         scale = torch.floor(torch.log2(peak))
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
-        step = torch.exp2(exponent - 5)
-        limit = 1.96875 * torch.exp2(scale)
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale)
+        step = torch.exp2(exponent - 6)
+        limit = 1.984375 * torch.exp2(scale)
         hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
