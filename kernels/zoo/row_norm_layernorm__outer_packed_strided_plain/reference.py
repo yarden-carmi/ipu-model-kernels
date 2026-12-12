@@ -58,27 +58,27 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
-    Constants follow the viewed channel order. Only the last chunk is padded.
+    Constants follow the viewed channel order independently of the physical
+    input gather.
+    Only the last channel chunk is padded.
     """
     channels = params["channels"]
-    def split(values, exponent_bits):
+    def split(values):
         values = values.reshape(-1, 128)
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
         scale = torch.floor(torch.log2(peak))
-        mantissa = 7 - exponent_bits
-        exponent = torch.maximum(torch.floor(torch.log2(magnitude)),
-                                 scale - (2**exponent_bits - 2))
-        step = torch.exp2(exponent - mantissa)
-        limit = (2 - 2**-mantissa) * torch.exp2(scale)
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale)
+        step = torch.exp2(exponent - 6)
+        limit = 1.984375 * torch.exp2(scale)
         hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
         values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
-        parts = split(values, 2)
+        parts = split(values)
         k = (channels + 127) // 128
-        return torch.cat((parts[:k], split(parts[k:], 2)))
-    crow = split(torch.full((128,), 1 / channels), 1)
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
-             "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
-                                  crow[:1], split(crow[1:], 1)[:1], split(split(crow[1:], 1)[1:], 1)))}
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
+                                  crow[:1], split(crow[1:])[:1], split(split(crow[1:])[1:])))}
