@@ -34,17 +34,22 @@
 {% endmacro %}
 {% if outer %}
 {# Outer reduction reads packed rows directly. #}
-{% elif in0_d3 >= 128 %}
+{% elif in0_d3 > 32 %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
-{{ num('LR9', in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)) }}
+{{ num('LR9', in0_d0 * in0_d1) }}
+copy_input_plane:
+{{ num('LR8', in0_d2 * ((in0_d3 + 127) // 128)) }}
 copy_input_rows:
     ADD LR4 LR15 LR2 ;;
     LD.MULT R0 LR4 CR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.staged }} LR3 ;;
     INC LR2 1 ; INC LR3 1 ;;
-    BLT.S LR2 LR9 copy_input_rows ;;
-{% elif in0_d3 <= 64 and in0_d2 % ([in0_d2, 64 // in0_d3] | min) == 0 %}
-{% set p = [in0_d2, 64 // in0_d3] | min %}
+    DEC LR8 1 ; BNE LR8 CR1 copy_input_rows ;;
+{% set skip = ((in0_d2 + 3) // 4) * ((4 * in0_d3 + 127) // 128) - in0_d2 * ((in0_d3 + 127) // 128) %}
+{% if skip > 0 %}{{ num('LR4', skip) }}    ADD LR2 LR2 LR4 ;;{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 copy_input_plane ;;
+{% elif in0_d3 <= 32 and in0_d2 % 4 == 0 %}
+{% set p = 4 %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
 {{ num('LR9', in0_d0 * in0_d1 * in0_d2 // p) }}
 unpack_input_rows:
@@ -208,6 +213,45 @@ dispatch_single:
 {% endfor %}
 {% endmacro %}
 transpose_start:
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ lut(cr.lut_exp2) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+channel_tiny:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 channel_tiny ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    INC LR2 64 ; DEC LR3 1 ;;
+{{ num('LR9', out0_d0) }}
+{{ num('LR11', out0_d2 * ((n + 127) // 128)) }}
+channel_batch:
+{{ num('LR10', out0_d2) }}
+channel_row:
+    SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ num('LR6', n) }}
+channel_pixel:
+    SET LR13 LR2 ; SET LR14 CR0 ;;
+    DEC LR14 1 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{% for channel in range(out0_d1) %}
+    LD.MULT R0 LR13 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR4 LR13 {{ cr.M }} ; LD.MULT R0 LR4 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H {% if not loop.last %}; ADD LR13 LR13 LR11{% endif %} ;;
+{% if not loop.last %}
+{% endif %}
+{% endfor %}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR7 1 ; INC LR8 1 ;;
+    BEQ LR8 LR6 channel_row_done ;;
+{{ num('LR4', 128) }}
+    BLT.S LR7 LR4 channel_pixel ;;
+    SET LR7 CR0 ; INC LR2 1 ; B channel_pixel ;;
+channel_row_done:
+    INC LR2 1 ; DEC LR10 1 ; BNE LR10 CR1 channel_row ;;
+{{ num('LR4', out0_d2 * ((n + 127) // 128) * (out0_d1 - 1)) }}
+    ADD LR2 LR2 LR4 ; DEC LR9 1 ; BNE LR9 CR1 channel_batch ;;
+    HALT ;;
 {% if outer %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
