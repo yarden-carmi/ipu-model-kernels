@@ -186,7 +186,7 @@
  {% endfor %}
    {% if true %}
  {# The view is column-major over the stored contiguous logical tensor. #}
- SET LR8 CR0 ;; {{number('LR8',stage)}}
+  {{number('LR8',stage)}}
  {% for i in range(2) %}ADD LR8 LR8 {{cr.M}} ;;{% endfor %}
  SET LR12 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
   {{number('LR9',rows)}} {{number('LR10',channels)}}
@@ -200,11 +200,13 @@
   BLT.S LR7 LR15 gather_row_decoded ;;
   SUB LR7 LR7 LR15 ; INC LR4 1 ; B gather_row_decode ;;
   gather_row_decoded:
-  {{number('LR15',in0_d0)}}
-  gather_row_scale:
-  BEQ LR7 CR0 gather_row_scaled ;;
-  ADD LR4 LR4 LR15 ; DEC LR7 1 ; B gather_row_scale ;;
-  gather_row_scaled:
+   {# Multiply the token index by the batch extent without a token-length loop. #}
+   SET LR15 LR7 ;;
+   {% for bit in range(in0_d0.bit_length()-2,-1,-1) %}
+   ADD LR15 LR15 LR15 ;;
+   {% if (in0_d0 // 2**bit) % 2 %}ADD LR15 LR15 LR7 ;;{% endif %}
+   {% endfor %}
+   ADD LR4 LR4 LR15 ;;
   SET LR3 CR0 ;;
   gather_row_physical:
   BLT.S LR4 LR10 gather_row_ready ;;
@@ -214,18 +216,23 @@
  SET LR1 LR3 ; SET LR2 LR4 ;;
  {{number('LR14',(rows // channels) * k)}}
  {{number('LR3',rows % channels)}}
- gather_channel:
-  SET LR7 LR1 ; SET LR13 LR2 ;;
-  {% if k <= 32 %}
-  {% for i in range(k - 1) %}
-  BLT.S LR13 LR11 gather_load ;;
-  DEC LR13 128 ; INC LR7 1 ;;
-  {% endfor %}
-  {% else %}
-  gather_lane:
-  BLT.S LR13 LR11 gather_load ;;
-  DEC LR13 128 ; INC LR7 1 ; B gather_lane ;;
-  {% endif %}
+  gather_channel:
+   {% if k > 1 and k <= 32 %}
+   {# The branch sees the old registers; test the undecoded lane directly. #}
+   SET LR7 LR1 ; SET LR13 LR2 ; BLT.S LR2 LR11 gather_load ;;
+   DEC LR13 128 ; INC LR7 1 ;;
+   {% for i in range(k - 2) %}
+   BLT.S LR13 LR11 gather_load ;;
+   DEC LR13 128 ; INC LR7 1 ;;
+   {% endfor %}
+   {% else %}
+   SET LR7 LR1 ; SET LR13 LR2 ;;
+   {% if k > 32 %}
+   gather_lane:
+   BLT.S LR13 LR11 gather_load ;;
+   DEC LR13 128 ; INC LR7 1 ; B gather_lane ;;
+   {% endif %}
+   {% endif %}
   gather_load:
  LD.MULT R0 LR7 {{cr.in0}} ; INC LR6 1 ;;
  MULT.EE LR13 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.outtail}}.H ; INC LR5 1 ; SET LR7 LR11 ; BEQ LR6 LR10 gather_tail ;;
@@ -539,15 +546,16 @@ affine_tail:
   INC LR11 {{k}} ; DEC LR10 1 ;;
   BNE LR10 CR0 output_token_{{tag}} ;;
   {% if count*out0_d0 % 128 %}
-  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; INC LR8 1 ;;
+   ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+   INC LR8 1 ;;
   {% endif %}
   {% set padding = 2*out0_d0 - (count*out0_d0+127)//128 %}
   {% if padding %}
   {{number('LR10',padding)}}
-  MULT.EE LR0 CR0 0 LR2 {{full}} {{rq}} ; ACC.ADD.FIRST ;;
-  output_pad_{{tag}}:
-  ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; INC LR8 1 ; DEC LR10 1 ;;
-  BNE LR10 CR0 output_pad_{{tag}} ;;
+   output_pad_{{tag}}:
+    {# An empty DS writes literal padding, not an active quantized zero. #}
+    ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+   INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 output_pad_{{tag}} ;;
   {% endif %}
   {% endmacro %}
   SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
