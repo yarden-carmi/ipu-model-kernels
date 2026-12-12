@@ -40,6 +40,9 @@ default = 192
 
 [derived]
 full_ds = "ds(128)"
+row_last = "in0_d0 * in0_d1 - 1"
+chunk_bound = "max(0, ceil(in0_d2 / 128) - 2)"
+width_tail = "ds((in0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
 two = "ds(min(128, 2 * in0_d1))"
 input_pitch = "ceil(in0_d2 / 128)"
@@ -53,7 +56,7 @@ tail_ds = "ds((in0_d1 - 1) % 128 + 1)"
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -66,8 +69,9 @@ plane_pitch = "CR8"
 group_last = "CR9"
 chunks_last = "CR12"
 full_ds = "CR13"
-one = "CR10"
 input_pitch = "CR11"
-two = "CR14"
+row_last = "CR14"
+chunk_bound = "CR15"
+width_tail = "CR10"
 
 [cases.default]
