@@ -5,7 +5,7 @@
 {% macro mul(src, scale, ds, fmt) %}MULT.VE {{ src }} {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
 
 {% macro tile(tag, ds) %}
-    {# Each lane retains its column throughout the strided reduction. #}
+    {# Each lane retains its column; LR10 skips one padded input row of columns. #}
     {# Scratch: max, ones, half, 64 ramps, then exp rows (reused for running sum). #}
     SET LR4 LR8 ; SET LR5 CR1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; BEQ LR11 CR1 {{ tag }}_single ;;
     ADD LR4 LR4 LR10 ;;
@@ -41,6 +41,7 @@
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
+    {# The bundled INC advances the load address to the first exp row, 67. #}
     INC LR6 66 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
