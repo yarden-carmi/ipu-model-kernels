@@ -88,25 +88,27 @@ default = 16
 
 [derived]
 ob = "ceil(cout / 128)"
-channels = "halves(cin, 2 * cin)"
-plane = "ceil(in0_d1 / 128)"
-origin = "(-padding * w - padding) // 128"
+dense = "1"
+tap = "2 + 2 * (cin - 1) * dense"
+channels = "halves(cin, tap)"
 limits = "halves(stride * out0_d3, stride * out0_d2)"
 bounds = "halves(w, h)"
 taps = "halves(kw, kh)"
-lane_boundary = "halves(256, cin // 4)"
-tap = "2 * cin"
-plane_rows = "halves(h * w, 16 * ceil(2 * in0_d1 / 256))"
-packed_pitch = "halves(2 * ceil(2 * in0_d1 / 256), 16)"
+pixel_rows = "1"
+row_steps = "halves(w * pixel_rows, stride * pixel_rows)"
+planar = "min(1, padding) * dense"
+packed = "planar * (1 - min(1, max(0, in0_d2 - 128) + in0_d2 % 8))"
+input_pack = "1 + 15 * packed"
+wrap = "ceil(in0_d1 / 128)"
 weights_end = "ob * (2 + kh * kw * tap)"
 tail = "ds(1 + (cout - 1) % 128)"
 full = "halves(ds(128), 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d2 / 2) * 2 * ceil(2 * in0_d1 / 256)", 128]
+shape = ["in0_d0 * ceil(in0_d2 / 2) * ceil(2 * in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + ob * (2 + 2 * kh * kw * cin)", 128]
+shape = ["1 + weights_end", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
@@ -119,9 +121,9 @@ qf_in0 = "CR5"
 qf_out0 = "CR6"
 bounds = "CR7"
 taps = "CR10"
-packed_pitch = "CR9"
+row_steps = "CR9"
 limits = "CR11"
-plane_rows = "CR12"
+wrap = "CR12"
 channels = "CR13"
 weights_end = "CR8"
 tail = "CR14"

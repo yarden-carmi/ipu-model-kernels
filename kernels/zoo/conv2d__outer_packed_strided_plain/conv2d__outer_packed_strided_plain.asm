@@ -1,21 +1,56 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
+{% set chunks = (cin + 127) // 128 %}
+{% set depthwise = false %}
+{% set planar = not depthwise %}
+{% set packed = false %}
+{% set paired = packed and h*w % 128 == 64 and cin % 2 == 0 %}
+{% set pixel_rows = 1 if planar else chunks %}
+{% set unroll = depthwise and kh * kw <= 32 %}
 {% macro step(reg, n) %}
-{% for block in range(0, n|abs, 8160) %}
-{% for i in range(block, [block + 8160, n|abs]|min, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
-{% endfor %}
+{% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
+{% endmacro %}
+{% macro coeff() %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0{% endmacro %}
+{% macro digit(operand, first=false) %}
+ MULT.RC.{{operand}} 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if first %}.FIRST{% endif %} ; INC LR1 1 ; {{coeff()}}
 {% endmacro %}
  SET LR2 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
- SET LR15 CR0 ;;
- {{step('LR15', -padding * (w + 1))}}
+ SET LR0 CR0 ; SET LR15 CR0 ;;
+ {% for i in range(padding) %}SUB LR15 LR15 {{cr.row_steps}}.L ;;{% endfor %}
+ {{step('LR15', -padding * pixel_rows)}}
 pixel:
- SET LR1 CR0 ;;
+ SET LR1 CR0 ; SET LR8 CR0 ;;
 block:
- LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- MULT.RC.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; SET LR6 LR15 ; SET LR9 CR0 ;;
+ {{coeff()}} ;;
+ {{digit('VE LR0 CR1', true)}} ;;
+ {{digit('VE LR0 CR1')}} ; SET LR6 LR15 ; SET LR9 CR0 ;;
  SET LR11 LR5 ;;
+ {% if depthwise %}ADD LR6 LR6 LR8 ;;{% endif %}
  {{step('LR11', -padding)}}
+ {% if unroll %}
+ {# Interior windows stream one coefficient ahead, with no per-tap branch. #}
+ {% if padding %}
+ SET LR12 LR4 ;;
+ {{step('LR12', -padding)}}
+ BLT.S LR11 CR0 tap_y ;;
+ BLT.S LR12 CR0 tap_y ;;
+ SET LR13 LR12 ; SET LR10 LR11 ;;
+ {% if kw > 1 %}INC LR13 {{kw - 1}} ;;{% endif %}
+ {% if kh > 1 %}INC LR10 {{kh - 1}} ;;{% endif %}
+ BGE.S LR13 {{cr.bounds}}.L tap_y ;;
+ BGE.S LR10 {{cr.bounds}}.H tap_y ;;
+ {% endif %}
+ SET LR10 LR6 ;;
+ {% for y in range(kh) %}
+ {% for x in range(kw) %}
+ LD.MULT R0 LR10 {{cr.in0}} ;;
+ {{digit('VV LR0 R0')}} {% if loop.last %}; ADD LR6 LR6 {{cr.row_steps}}.L{% else %}; INC LR10 {{chunks}}{% endif %} ;;
+ {{digit('VV LR0 R0')}} {% if loop.last %}; SET LR10 LR6{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
+ {% if padding %}B store_block ;;{% endif %}
+ {% endif %}
+ {% if not unroll or padding %}
 tap_y:
  SET LR10 LR6 ; SET LR13 CR0 ; SET LR12 LR4 ;;
  {{step('LR12', -padding)}}
@@ -26,62 +61,108 @@ tap_x:
  BLT.S LR12 CR0 skip ;;
  BGE.S LR12 {{cr.bounds}}.L skip ;;
  {% endif %}
- {% if padding == 0 %}
- SET LR3 CR0 ; SET LR7 LR10 ;;
- spatial_linear:
- BEQ LR7 CR0 spatial_ready ;;
- ADD LR3 LR3 {{cr.channels}}.L ; DEC LR7 1 ; B spatial_linear ;;
- spatial_ready:
- {% else %}
- SET LR3 LR10 ;;
- {% endif %}
- SET LR14 {{cr.channels}}.L ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
-channel:
- {# The view is contiguous NCHW over the stored [N, HW, C] tensor. #}
- SET LR7 LR3 ; SET LR8 CR0 ; SET LR0 CR0 ;;
- {{step('LR0', 16 * cin)}}
-divide_channel_fast:
- BLT.S LR7 LR0 divide_channel ;;
- SUB LR7 LR7 LR0 ; INC LR8 16 ; B divide_channel_fast ;;
-divide_channel:
- BLT.S LR7 {{cr.channels}}.L divided_channel ;;
- SUB LR7 LR7 {{cr.channels}}.L ; INC LR8 1 ; B divide_channel ;;
-divided_channel:
+ {% if depthwise %}
+ LD.MULT R0 LR10 {{cr.in0}} ;;
+ {{digit('VV LR0 R0')}} ;;
+ {{digit('VV LR0 R0')}} ;;
+ {% elif packed %}
+ {# Packed groups have no holes: the view's planar word index maps
+    directly to a physical row and lane. #}
+ SET LR3 CR0 ; SET LR7 LR10 ; SET LR14 {{cr.channels}}.L ;;
  SET LR0 CR0 ;;
-pair_16:
- BLT.S LR7 {{cr.packed_pitch}}.H pair_channel ;;
- DEC LR7 16 ; ADD LR0 LR0 {{cr.plane_rows}}.H ;;
- B pair_16 ;;
-pair_channel:
- BLE.S LR7 CR1 pair_done ;;
- DEC LR7 2 ; ADD LR0 LR0 {{cr.packed_pitch}}.L ; B pair_channel ;;
-pair_done:
- BEQ LR7 CR0 even_channel ;;
- {{step('LR8', in0_d1)}}
-even_channel:
- BLT.S LR8 {{cr.full}}.H input_ready ;;
- DEC LR8 128 ; INC LR0 1 ; B even_channel ;;
-input_ready:
- LD.MULT R0 LR0 {{cr.in0}} ;;
- SET LR0 CR0 ;;
- MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- {% if padding == 0 %}
- MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
- {% else %}
- MULT.RC.VE LR0 LR8 0 LR0 {{full}} {{qi}} ; ACC.ADD ; INC LR1 1 ; DEC LR14 1 ; ADD LR3 LR3 {{cr.plane_rows}}.L ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ packed_div:
+ BLT.S LR7 {{cr.full}}.H packed_channel ;;
+ DEC LR7 128 ; INC LR3 1 ; B packed_div ;;
+ packed_channel:
+ {% if paired %}
+ {# Two adjacent channels advance one whole pair of plane strides.
+    Select a loop for each initial half, so the carry is static. #}
+ SET LR8 LR7 ;;
+ INC LR8 64 ;;
+ BGE.S LR8 {{cr.full}}.H packed_upper ;;
+ {% for upper in [false, true] %}
+ {% if upper %}
+ packed_upper:
+ DEC LR8 128 ;;
  {% endif %}
- BNE LR14 CR0 channel ;;
+ packed_pair_{{loop.index}}:
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+ {{digit('VE LR0 LR7')}} ; ADD LR3 LR3 {{cr.wrap}} ;;
+ {{digit('VE LR0 LR7')}} {% if upper %}; INC LR3 1{% endif %} ;;
+ LD.MULT R0 LR3 {{cr.in0}} ; DEC LR14 2 ;;
+ {{digit('VE LR0 LR8')}} ; ADD LR3 LR3 {{cr.wrap}} ;;
+ {{digit('VE LR0 LR8')}} {% if not upper %}; INC LR3 1{% endif %} ; BNE LR14 CR0 packed_pair_{{loop.index}} ;;
  B next_tap ;;
+ {% endfor %}
+ {% else %}
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+ {{digit('VE LR0 LR7')}} ; ADD LR3 LR3 {{cr.wrap}} ;;
+ {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
+ BEQ LR14 CR0 next_tap ;;
+ {{step('LR7', h*w % 128)}}
+ BLT.S LR7 {{cr.full}}.H packed_channel ;;
+ DEC LR7 128 ; INC LR3 1 ; B packed_channel ;;
+ {% endif %}
+ {% elif planar %}
+ SET LR3 CR0 ; SET LR7 LR10 ; SET LR14 {{cr.channels}}.L ;;
+initial_div:
+ BLT.S LR7 {{cr.full}}.H channel ;;
+ DEC LR7 128 ; INC LR3 1 ; B initial_div ;;
+ channel:
+ SET LR8 LR7 ;;
+ channel_pair:
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+ {{digit('VE LR0 LR7')}} ;;
+ {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
+ BEQ LR14 CR0 next_tap ;;
+ {{step('LR3', in0_d1 // 128)}}
+ {{step('LR7', in0_d1 % 128)}}
+ BLT.S LR7 {{cr.full}}.H odd_ready ;;
+ DEC LR7 128 ; INC LR3 1 ;;
+ odd_ready:
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+ {{digit('VE LR0 LR7')}} ;;
+ {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
+ BEQ LR14 CR0 next_tap ;;
+ {% if in0_d1 % 128 %}
+ BEQ LR7 LR8 no_carry ;;
+ BLT.S LR7 LR8 had_carry ;;
+ no_carry:
+ {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128)}}
+ B pair_ready ;;
+ had_carry:
+ SET LR3 LR3 ;;
+ {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128 - 1)}}
+ pair_ready:
+ SET LR7 LR8 ;;
+ {% else %}
+ {{step('LR3', (2 * in0_d1 + 127) // 128 - in0_d1 // 128)}}
+ {% endif %}
+ B channel_pair ;;
+ {% else %}
+ SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;
+load_channel_row:
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+channel:
+ {{digit('VE LR0 LR7')}} ;;
+ {{digit('VE LR0 LR7')}} ; INC LR7 1 ; DEC LR14 1 ;;
+ BEQ LR14 CR0 next_tap ;;
+ BLT.S LR7 {{cr.full}}.H channel ;;
+ SET LR7 CR0 ; INC LR3 1 ; B load_channel_row ;;
+ {% endif %}
  {% if padding %}
+ {% if depthwise %}B next_tap ;;{% endif %}
 skip:
  ADD LR1 LR1 {{cr.channels}}.H ;;
+ {{coeff()}} ;;
  {% endif %}
 next_tap:
- INC LR10 1 ; INC LR12 1 ; INC LR13 1 ;;
+ INC LR10 {{pixel_rows}} ; INC LR12 1 ; INC LR13 1 ;;
  {% if kw > 1 %}BLT.S LR13 {{cr.taps}}.L tap_x ;;{% endif %}
- {{step('LR6', w)}}
- INC LR11 1 ; INC LR9 1 ;;
+ ADD LR6 LR6 {{cr.row_steps}}.L ; INC LR11 1 ; INC LR9 1 ;;
  {% if kh > 1 %}BLT.S LR9 {{cr.taps}}.H tap_y ;;{% endif %}
+ {% endif %}
+ {% if unroll and padding %}store_block:{% endif %}
  {% if cout > 128 and cout % 128 %}
  BEQ LR1 {{cr.weights_end}} last ;;
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; B stored ;;
@@ -89,11 +170,15 @@ last:
  {% endif %}
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
  {% if cout > 128 and cout % 128 %}stored:{% endif %}
- INC LR2 1 ; BLT.S LR1 {{cr.weights_end}} block ;;
- {{step('LR15', stride)}}
- INC LR4 {{stride}} ;;
+ INC LR2 1 {% if depthwise %}; INC LR8 1{% endif %} ; BLT.S LR1 {{cr.weights_end}} block ;;
+ ADD LR15 LR15 {{cr.row_steps}}.H ; INC LR4 {{stride}} ;;
  BLT.S LR4 {{cr.limits}}.L pixel ;;
+ {% if planar %}
+ SUB LR15 LR15 LR4 ;;
+ {% for i in range(stride) %}ADD LR15 LR15 {{cr.row_steps}}.L ;;{% endfor %}
  SET LR4 CR0 ; INC LR5 {{stride}} ;;
- {{step('LR15', stride * (w - out0_d3))}}
+ {% else %}
+ SET LR4 CR0 ; INC LR5 {{stride}} ; ADD LR15 LR15 {{cr.wrap}} ;;
+ {% endif %}
  BLT.S LR5 {{cr.limits}}.H pixel ;;
  HALT ;;
