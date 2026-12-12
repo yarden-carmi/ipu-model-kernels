@@ -1,9 +1,26 @@
 {# Traverse each channel in the packed spatial-pair layout. #}
+{% set pairs = in0_d2 * ((in0_d3 + 1) // 2) %}
+{% macro pair(first=false, prefetch=false, repeat=false) %}
+ MULT.EE LR4 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if first %}.FIRST{% endif %} LR6 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.stride }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR9 1 ;;
+ MULT.EE LR5 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.one }}.L ; ADD LR3 LR3 {{ cr.stride }}{% if prefetch %} ; LD.MULT R0 LR2 {{ cr.in0 }}{% endif %}{% if repeat %} ; BLT.S LR9 {{ cr.loop_end }} pair_loop{% endif %} ;;
+{% endmacro %}
  SET LR0 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
  SET LR5 {{ cr.slotlane }} ; SET LR10 CR0 ; SET LR11 {{ cr.slotrow }} ;;
  SET LR7 CR0 ; SET LR8 CR0 ;;
 channel:
  SET LR2 LR10 ; SET LR3 LR11 ; SET LR9 CR0 ;;
+ {% if in0_d3 % 2 == 0 %}
+ {# Each product prefetches the next sample, including across pair boundaries. #}
+ LD.MULT R0 LR2 {{ cr.in0 }} ;;
+ {{ pair(first=true, prefetch=pairs > 1) }}
+ {% if pairs > 2 %}
+pair_loop:
+ {{ pair(prefetch=true, repeat=true) }}
+ {% endif %}
+ {% if pairs > 1 %}
+ {{ pair() }}
+ {% endif %}
+ {% else %}
  LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR12 CR1 ;;
  MULT.EE LR4 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; ADD LR2 LR2 {{ cr.stride }} ; INC LR9 1 {% if in0_d3 > 1 %}; LD.MULT R0 LR3 {{ cr.in0 }}{% endif %} ;;
  {% if in0_d3 > 1 %}
@@ -29,7 +46,8 @@ x_not_end:
 skip_second:
  ADD LR3 LR3 {{ cr.stride }} ;;
 group_end:{% endif %}
- BLT.S LR9 {{ cr.groups }} loop ;;
+ BLT.S LR9 {{ cr.loop_end }} loop ;;
+ {% endif %}
  {% endif %}
  INC LR7 1 ;;
  BEQ LR7 {{ cr.rows }} final ;;
