@@ -49,34 +49,47 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 100, 384], [38400, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.sigmoid.default(_v(op0, [1, 100, 4], [400, 4, 1], 0))
+    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 100, 4])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
-        weight = weight.transpose(0, 1)
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if params['act_out0'] == 'sigmoid':
-        weight, bias = weight * 0.5, bias * 0.5
-    if n <= 8 and k <= 512:
-        # One contiguous K tile per weight row, consumed by AGG.SUM.
-        w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    else:
-        w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    """Arrange GEMM weights by output tile and split layer-norm constants."""
+    n, k = int(params["s0_n"]), int(params["s0_k"])
+    c = int(params["s1_channels"])
+    weight = module.op0_weight.detach().reshape(n, k)
+    w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    bias = module.op0_bias.detach().reshape(n) if params["s0_bias"] else weight.new_zeros(n)
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    if params['act_out0'] == 'sigmoid':
-        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
-    else:
-        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
-        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
-    values += [2.875, 2 * 1.4426950408889634 - 2.875]
-    guard = w.new_tensor(values)[:, None].expand(-1, 128)
-    return {"w": w, "b": torch.cat((b, guard))}
+    def split(x, pieces=3, bits=6):
+        x = x.reshape(-1, 128)
+        parts = []
+        for _ in range(pieces - 1):
+            peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+            step = torch.exp2(torch.floor(torch.log2(peak)) - bits)
+            hi = torch.round(x / step) * step
+            parts.append(hi)
+            x = x - hi
+        return torch.stack((*parts, x), dim=1).reshape(-1, 128)
+
+    def padded(x):
+        return torch.nn.functional.pad(x.detach().reshape(-1), (0, (-c) % 128))
+
+    scalars = torch.tensor([1 / c, params["s1_eps"] * c], dtype=torch.float32)[:, None].repeat(1, 128)
+    controls = b.new_tensor([-3.96875, -7/1024, 1/512, 1/8])[:, None].expand(-1, 128)
+    b = torch.cat((split(b, bits=3), controls))
+    return {
+        "w": w,
+        "b": b,
+        "gamma": split(padded(module.op2_weight) * (0.5 * c**0.5)),
+        "beta": split(padded(module.op2_bias)),
+        "scalars": torch.cat((split(scalars, 2), torch.tensor([[3.0], [0.5]]).repeat(1, 128))),
+    }

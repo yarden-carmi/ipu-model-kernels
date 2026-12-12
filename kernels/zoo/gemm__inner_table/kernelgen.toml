@@ -1,4 +1,4 @@
-chain = ["gemm"]
+chain = ["gemm", "row_norm"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 [layout.in0]
@@ -9,6 +9,14 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[lut.out0]
-range_mode = 2
-range_exp = 3
+[format.gamma]
+format = "e1"
+[format.beta]
+format = "e1"
+[format.scalars]
+format = "e1"
+[format.out0]
+format = "e1"
+[lut.s0]
+range_mode = 1
+range_exp = 2
