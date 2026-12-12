@@ -6,70 +6,70 @@ formats = ["e1", "e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 49152
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 56
+default = 192
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 56
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 56
+default = 192
 
 [derived]
-groups = "in0_d0 * in0_d2 - 1"
-groupstride = "ceil(2 * in0_d1 / 128)"
+limit = "in0_d2 - 1"
 full_ds = "ds(128)"
-one = "ds(1)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
+one = "ds(1)"
+group_step = "ceil(in0_d0 * 64 / 128)"
+channel_step = "ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)"
+batch_limit = "in0_d0"
+step = "in0_d0"
+v128 = "128"
+chunk_limit = "in0_d1 // 128 - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d3 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
+shape = ["in0_d2", "ceil(in0_d1 / 64)", "ceil(in0_d0 * 64 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-groupstride = "CR8"
-full_ds = "CR13"
-one = "CR14"
-tail = "CR15"
-groups = "CR9"
+limit = "CR6"
+full_ds = "CR7"
+tail = "CR8"
+one = "CR9"
+group_step = "CR10"
+channel_step = "CR11"
+batch_limit = "CR12"
+step = "CR13"
+v128 = "CR14"
+chunk_limit = "CR15"
 
 [cases.default]
