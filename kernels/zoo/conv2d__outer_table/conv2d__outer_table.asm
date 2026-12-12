@@ -1,137 +1,150 @@
-{# Scalar AGG stencil from the width-lane path, now reducing input channels
-   at each spatial tap and placing the result in a channel-local packed row. #}
-{% set q = cr.qf_in0 ~ '.L' %}
-{% set oq = cr.qf_out0 ~ '.L' %}
-{% set ds = cr.sizes ~ '.L' %}
-{% set chunks = (cin + 127) // 128 %}
-{% set digits = 5 %}
-{% set ow = out0_d3 %}
-{% set pack = [1, 128 // ow]|max %}
-{% set cap = [128, pack * ow]|min %}
-{% macro imm(r,v) %}
-    SET {{r}} CR0 ;;
-    {% for i in range(v.bit_length()-1,-1,-1) %}
-    {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
-    {% if (v // (2**i)) % 2 %}INC {{r}} 1 ;;{% endif %}
+{% set ib = (in0_d1 + 127) // 128 %}
+{% set ob = (out0_d1 + 127) // 128 %}
+{% set dw = cin == groups == cout %}
+{% set q = cr.input_formats ~ '.L' %}
+{% set oq = cr.output_formats ~ '.L' %}
+{% set ds = cr.ds_pair ~ '.L' %}
+{% set samples = 8 if dw and in0_d3 > 7 else 16 %}
+{# Channel lanes already match the handed layout and are full except the tail.
+   For a same-size depthwise stencil, each horizontal tap can cross at most
+   one edge. Use the guard word to preload the first weight digit. #}
+{% set short_dw = dw and stride == 1 and in0_d3 <= 7 and in0_d3 == out0_d3 %}
+
+{% macro dot_lane(prefetch, advance=false, branch='') %}
+    {% for digit in range(3) %}
+    MULT.RC.VE LR0 LR13 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR11 1
+        {% if not loop.last or prefetch %}; LD.MULT.CYCLIC LR11 {{cr.weights}} LR0{% endif %}
+        {% if loop.first and advance %}; INC LR13 1{% endif %}
+        {% if loop.last and branch %}; BLT.S LR13 LR14 {{branch}}{% endif %} ;;
     {% endfor %}
 {% endmacro %}
-{% macro tap(x) %}
-    {% if padding %}
-    BLT.S LR8 CR0 skip_{{x}} ;;
-    BGE.S LR8 {{cr.bounds}}.L skip_{{x}} ;;
-    {% endif %}
-    SET LR9 LR13 ; SET LR12 CR0 ;;
-    {% for bit in range(chunks.bit_length()) %}
-    {% if (chunks // (2**bit)) % 2 %}ADD LR9 LR9 LR8 ;;{% endif %}
-    {% if not loop.last %}ADD LR8 LR8 LR8 ;;{% endif %}
+
+{% macro dense(n, tag) %}
+    SET LR13 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR12 {{cr.in0}} ;;
+    LD.MULT.CYCLIC LR11 {{cr.weights}} LR0{% if n > 2 %} ; INC LR14 {{n-2}}{% endif %} ;;
+    {% if n <= 4 %}
+    {% for c in range(n) %}
+    {% if c %}INC LR13 1 ;;{% endif %}
+    {{dot_lane(not loop.last)}}
     {% endfor %}
-    {# The x coordinate is kept in LR4; restore this tap's coordinate below. #}
-    LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ;;
-    LD.MULT R0 LR6 {{cr.weights}} ;;
-chunk_{{x}}:
-    {% for d in range(digits) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; AGG.SUM LR5 {{ds}} ; INC LR6 1{% if not loop.last %} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
-    {% endfor %}
-    {% if chunks > 1 %}
-    INC LR12 1 ; INC LR9 1 ;;
-    BLT.S LR12 {{cr.bounds}}.H more_{{x}} ;;
-    B tapped_{{x}} ;;
-more_{{x}}:
-    LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ;;
-    LD.MULT R0 LR6 {{cr.weights}} ; B chunk_{{x}} ;;
-tapped_{{x}}:
-    {% endif %}
-    {% if padding %}
-    B next_{{x}} ;;
-skip_{{x}}:
-    ADD LR6 LR6 LR11 ;;
-next_{{x}}:
-    {% endif %}
-    {% if x + 1 < kw %}SET LR8 LR4 ;; INC LR8 {{x+1}} ;;{% endif %}
-{% endmacro %}
-{% macro store(tail) %}
-    {% set sd = (cr.sizes if not tail else cr.tail) ~ '.H' %}
-    LD.MULT R0 LR0 {{cr.weights}} ;;
-    SET LR15 CR1 ; SET LR9 CR0 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR15 {{cr.weights}} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE generic {{sd}} {{oq}} {{cr.samples}} LR9 ; INC LR15 1 ; LD.MULT R0 LR15 {{cr.weights}} ;;
-    {% for s in range(15) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR9 1 ; ACTIVATE.QUANTIZE generic {{sd}} {{oq}} {{cr.samples}} LR9 ;;
-    {% endfor %}
-    INC LR15 1 ; LD.MULT R0 LR15 {{cr.weights}} ; SET LR9 CR0 ;;
-    LD.MULT.CYCLIC LR9 {{cr.samples}} LR0 ;;
-    {% for s in range(16) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.samples}} LR0{% endif %} ;;
-    {% endfor %}
-    ACTIVATE.QUANTIZE identity {{sd}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; DEC LR15 1 ;;
-    INC LR2 4 ;;
-    {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;{% endfor %}
-    {{imm('LR11', chunks * digits)}}
-channel:
-    SET LR3 CR0 ;;
-    {% if padding %}DEC LR3 {{padding}} ;;{% endif %}
-packed_row:
-    SET LR5 CR0 ; SET LR15 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
-    {% for d in range(3) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR15 1 ; LD.MULT R0 LR15 {{cr.weights}}{% endif %} ;;
-    {% endfor %}
-    SET LR4 CR0 ;;
-    {% if padding %}DEC LR4 {{padding}} ;;{% endif %}
-pixel:
-    SET LR7 LR3 ; SET LR6 LR2 ; SET LR10 LR3 ;;
-    INC LR6 3 ; INC LR10 {{kh}} ;;
-ky:
-    {% if padding %}
-    BLT.S LR7 CR0 skip_y ;;
-    BGE.S LR7 {{cr.tail}}.L skip_y ;;
-    {% endif %}
-    SET LR13 CR0 ; SET LR15 LR7 ; SET LR8 LR4 ;;
-    {% set pitch = in0_d3 * chunks %}
-    {% for b in range(pitch.bit_length()) %}
-    {% if (pitch // (2**b)) % 2 %}ADD LR13 LR13 LR15 ;;{% endif %}
-    {% if not loop.last %}ADD LR15 LR15 LR15 ;;{% endif %}
-    {% endfor %}
-    {% for x in range(kw) %}{{tap(x)}}{% endfor %}
-    {% if padding %}
-    B next_y ;;
-skip_y:
-    {% for x in range(kw) %}ADD LR6 LR6 LR11 ;;{% endfor %}
-next_y:
-    {% endif %}
-    INC LR7 1 ;;
-    BLT.S LR7 LR10 ky ;;
-    INC LR5 1 ; INC LR4 {{stride}} ;;
-    BGE.S LR4 {{cr.ends}}.L end_x ;;
-    {% if ow > 128 %}
-    BLT.S LR5 {{cr.capacity}}.L pixel ;;
-    {{store(false)}}
-    {# Reset bias but keep x when a wide row crosses a physical row boundary. #}
-    SET LR5 CR0 ; SET LR15 LR2 ; LD.MULT R0 LR2 {{cr.weights}} ;;
-    {% for d in range(3) %}
-    MULT.EE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}{% if not loop.last %} ; INC LR15 1 ; LD.MULT R0 LR15 {{cr.weights}}{% endif %} ;;
-    {% endfor %}
-    B pixel ;;
     {% else %}
-    B pixel ;;
+    DEC LR13 1 ;;
+dot_{{tag}}:
+    {{dot_lane(true, true, 'dot_' ~ tag)}}
+    {{dot_lane(false, true)}}
     {% endif %}
-end_x:
-    INC LR3 {{stride}} ;;
-    {% if ow <= 128 %}
-    BGE.S LR5 {{cr.capacity}}.L full ;;
-    BGE.S LR3 {{cr.ends}}.H partial ;;
-    SET LR4 CR0 ;;
-    {% if padding %}DEC LR4 {{padding}} ;;{% endif %}
-    B pixel ;;
-full:
-    {{store(false)}}
-    B row_done ;;
+{% endmacro %}
+
+{% macro tap(tag, preloaded=false, digits=3) %}
+    {% if dw %}
+    LD.MULT.CYCLIC LR8 {{cr.in0}} LR0{% if not preloaded %} ; SET LR11 LR7{% endif %} ;;
+    {% if not preloaded %}LD.MULT R0 LR11 {{cr.weights}} ;;{% endif %}
+    {% for digit in range(digits) %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{q}} ; ACC.ADD
+        {% if not loop.last %}; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}{% endif %} ;;
+    {% endfor %}
+    {% else %}
+    SET LR12 LR8 ; SET LR11 LR7 ;;
+    {% if cin >= 128 %}
+    SET LR15 LR8 ;;
+    {% if cin >= 256 %}INC LR15 {{cin // 128 - 1}} ;;{% endif %}
+chunk_{{tag}}:
+    {{dense(128, tag ~ '_full')}}
+    INC LR12 1 ; BLT.S LR12 LR15 chunk_{{tag}} ;;
     {% endif %}
-partial:
-    {{store(true)}}
-row_done:
-    BLT.S LR3 {{cr.ends}}.H packed_row ;;
-    SET LR2 LR6 ; BLT.S LR6 {{cr.weight_end}} channel ;;
+    {% if cin % 128 %}{{dense(cin % 128, tag ~ '_tail')}}{% endif %}
+    {% endif %}
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; SET LR15 CR0 ;;
+    SUB LR4 LR4 {{cr.origin}} ; DEC LR15 1 ;;
+    {% for i in range(5) %}LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1{% if loop.last and dw %} ; BGE.S {{q}} {{cr.input_formats}}.H row_wide{% endif %} ;;{% endfor %}
+{% macro stencil(s, digits) %}
+{% set short = short_dw and not s %}
+{% set sq = cr.output_formats ~ '.H' if s else q %}
+row{{s}}:
+    SET LR3 CR0 ;;
+pixel{{s}}:
+    SET LR5 CR0 ; SET LR6 CR0 ;;
+    {% if s %}SET LR6 {{cr.tap_config}}.H{% else %}INC LR6 4{% endif %} ;;
+block{{s}}:
+    SET LR7 LR6 ; LD.MULT R0 LR6 {{cr.weights}} ;;
+    {% for digit in range(digits) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
+        ; INC LR7 1{% if not loop.last %} ; LD.MULT R0 LR7 {{cr.weights}}{% elif dw %} ; ADD LR8 LR4 LR5 ; SET LR9 LR2{% endif %} ;;
+    {% endfor %}
+    {% if not dw %}SET LR8 LR4 ; SET LR9 LR2 ;;{% endif %}
+    {% if padding %}DEC LR9 {{padding}} ;;{% endif %}
+    {% if short %}
+    SET LR15 LR2 ;;
+    {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
+    {% endif %}
+ky{{s}}:
+    SET LR10 LR3 ;;
+    {% if padding %}DEC LR10 {{padding}} ; BLT.S LR9 CR0 skip_ky{{s}} ;;{% endif %}
+    BGE.S LR9 {{cr.idims}}.L skip_ky{{s}} ;;
+    {% for x in range(kw) %}
+    {% if short %}
+    {% if x != padding %}
+    LD.MULT R0 LR7 {{cr.weights}} ; SET LR11 LR7 ; {{'BLT.S' if x < padding else 'BGE.S'}} LR10 {{'CR0' if x < padding else cr.idims ~ '.H'}} skip_{{x}} ;;
+    {% endif %}
+    {{tap(x, x != padding)}}
+    {% else %}
+    {% if x < padding %}BLT.S LR10 CR0 skip_{{x}}{{s}} ;;{% endif %}
+    BGE.S LR10 {{cr.idims}}.H skip_{{x}}{{s}} ;;
+    {{tap(x, false, digits)}}
+    {% endif %}
+skip_{{x}}{{s}}:
+    {% if s %}INC LR7 {{digits}}{% else %}ADD LR7 LR7 {{cr.tap_config}}.L{% endif %} ; INC LR8 {{ib}} ; INC LR10 1 ;;
+    {% endfor %}
+    B next_ky{{s}} ;;
+skip_ky{{s}}:
+    {% if short or s %}
+    INC LR7 {{digits * kw}} ; INC LR8 {{ib * kw}} ;;
+    {% else %}
+    {% for x in range(kw) %}ADD LR7 LR7 {{cr.tap_config}}.L{% if not loop.first %} ; INC LR8 {{ib}}{% endif %} ;;{% endfor %}
+    INC LR8 {{ib}} ;;
+    {% endif %}
+next_ky{{s}}:
+    {% if short %}
+    INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
+    {% else %}
+    SET LR15 LR2 ; INC LR9 1 ; ADD LR8 LR8 {{cr.rowsteps}}.L ;;
+    {% if kh - padding - 1 > 0 %}INC LR15 {{kh - padding - 1}} ;;{% elif kh - padding - 1 < 0 %}DEC LR15 {{padding + 1 - kh}} ;;{% endif %}
+    {% endif %}
+    {% if kh > 1 %}BLE.S LR9 LR15 ky{{s}} ;;{% endif %}
+
+    # Average sub-bin samples of the activation table, not the preactivations.
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
+    INC LR14 {{samples - 2}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.MAX ; LD.MULT R0 LR11 {{cr.weights}} ; INC LR11 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}
+        ; ACTIVATE.QUANTIZE generic {{ds}} {{sq}} {{cr.samples}} LR10 ;;
+sample{{s}}:
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR10 1
+        ; ACTIVATE.QUANTIZE generic {{ds}} {{sq}} {{cr.samples}} LR10 ; BLT.S LR10 LR14 sample{{s}} ;;
+    INC LR11 1 ; SET LR10 CR0 ;;
+    LD.MULT R0 LR11 {{cr.weights}} ;;
+    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
+sum{{s}}:
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR14 sum{{s}} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{sq}} ; ACC.ADD ;;
+    {% if ob > 1 %}
+    SET LR14 {{cr.ob}} ;;
+    DEC LR14 1 ;;
+    BGE.S LR5 LR14 tail{{s}} ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ;;
+    INC LR1 1 ; INC LR5 1 ; SET LR6 LR7 ; B block{{s}} ;;
+tail{{s}}:
+    {% endif %}
+    ACTIVATE.QUANTIZE identity {{cr.ds_pair}}.H {{oq}} {{cr.out0}} LR1 ;;
+    INC LR1 1 ; INC LR3 {{stride}} ; INC LR4 {{stride * ib}} ;;
+    BLT.S LR3 {{cr.odims}}.H pixel{{s}} ;;
+    INC LR2 {{stride}} ; ADD LR4 LR4 {{cr.rowsteps}}.H ;;
+    BLT.S LR2 {{cr.odims}}.L row{{s}} ;;
     HALT ;;
+{% endmacro %}
+{{stencil('', 3)}}
+{% if dw %}{{stencil('_wide', 10)}}{% endif %}
