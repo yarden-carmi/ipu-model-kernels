@@ -67,30 +67,30 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [scratch.scalar]
 shape = [1, 128]
 
 [derived]
-ic = "ceil(in0_d1 / 128)"
-oc = "ceil(out0_d3 / 128)"
+ic = "ceil(in0_d3 / 128)"
 height = "out0_d2"
 channels = "out0_d1"
-batches = "out0_d0"
 width = "out0_d3"
-out_step = "out0_d1 * oc"
-in_plane = "in0_d2 * in0_d3 * ic - (ic - 1)"
-rows = "in0_d0 * in0_d1 * in0_d2"
-ds_pair = "ds((out0_d3 - 1) % 128 + 1) + ds(128) * 65536"
-fp_lo = "0x43010080 + (1 - min(1, (in0_d3 - 49) * (in0_d3 - 49))) * (0x43015c00 - 0x43010080)"
-fp_hi = "fp_lo + 10923 - (1 - min(1, (in0_d3 - 49) * (in0_d3 - 49))) * 2731"
-nx_scale = "0x00017c2b * min(1, (in0_d3 - 49) * (in0_d3 - 49))"
+channel_rows = "in0_d2 * ic"
+batch_rows = "in0_d1 * channel_rows"
+all_rows = "in0_d0 * batch_rows"
+lanes = "128"
+ds_pair = "ds((out0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+small_scale = "min(1, (in0_d3 - 49) * (in0_d3 - 49)) * min(1, (in0_d3 - 197) * (in0_d3 - 197))"
+fp_lo = "0x43015c00 - small_scale * (0x43015c00 - 0x43010080)"
+fp_hi = "fp_lo + 8192 + small_scale * 2731"
+nx_scale = "0x00017c2b * small_scale"
 
 [abi]
 in0 = "CR2"
@@ -98,17 +98,17 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 ic = "CR6"
-oc = "CR7"
+channels = "CR7"
 height = "CR8"
-batches = "LR9"
-width = "LR10"
-out_step = "CR12"
-rows = "CR13"
+width = "LR8"
+channel_rows = "CR13"
 ds_pair = "CR14"
 scalar = "CR15"
 fp_lo = "CR9"
 fp_hi = "CR10"
 nx_scale = "CR11"
-lut_exp2 = "LR15"
+batch_rows = "LR9"
+all_rows = "LR10"
+lut_exp2 = "CR12"
 
 [cases.default]
