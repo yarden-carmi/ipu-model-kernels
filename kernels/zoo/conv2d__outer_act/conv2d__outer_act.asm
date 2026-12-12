@@ -1,9 +1,14 @@
 {% set chunks = (in0_d1 + 127) // 128 %}
-{% set pack = [1, 128 // out0_d2] | max %}
+{% set pack = 4 %}
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% macro digit(acc, extra='') %}
  MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; {{acc}} ; {{extra}} ;;
+{% endmacro %}
+{% macro next_input_row() %}
+{% for i in range(0, in0_d3 * chunks, 255) %}
+ INC LR9 {{ [255, in0_d3 * chunks - i] | min }} ;;
+{% endfor %}
 {% endmacro %}
 {% macro store(ds, target) %}
  ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; B {{target}} ;;
@@ -14,7 +19,7 @@
  DEC LR7 1 ;;
  {% endif %}
 channel:
- SET LR3 CR0 ; SET LR5 {{cr.origin}} ;;
+ SET LR3 CR0 ; SET LR5 {{cr.origin}} ; SET LR11 CR0 ;;
  DEC LR3 {{padding}} ;;
 output_y:
  SET LR4 CR0 ; SET LR6 LR5 ;;
@@ -34,6 +39,25 @@ output_x:
  MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR14 {{full}} {% if not last %}; LD.MULT R0 LR10 {{cr.in0}}{% else %}; INC LR4 {{stride}} ; INC LR6 {{stride * chunks}} ; BGE.S LR4 {{cr.row_lanes}}.H finish_inc{% endif %} ;;
  {% if not last %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ; INC LR1 1 ;;{% endif %}
  {% endfor %}
+ {% endfor %}
+ {% elif chunks > 1 and kh * kw <= 32 and padding == 0 %}
+ SET LR1 LR13 ; SET LR9 LR6 ;;
+ INC LR1 2 ;;
+ {% for y in range(kh) %}
+ {% for x in range(kw) %}
+ SET LR10 LR9 ; LD.MULT R0 LR10 {{cr.in0}} ;;
+ {% for c in range(chunks) %}
+ LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+ {{ digit('AGG.SUM LR14 ' ~ full, 'INC LR1 1 ; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0') }}
+ {{ digit('AGG.SUM LR14 ' ~ full, 'INC LR1 1' ~ (' ; INC LR10 1 ; LD.MULT R0 LR10 ' ~ cr.in0 if not loop.last else (' ; INC LR9 ' ~ chunks if x < kw - 1 else ''))) }}
+ {% endfor %}
+ {% endfor %}
+ {% if not loop.last %}
+ SET LR9 LR6 ;;
+ {% for i in range(0, (y + 1) * in0_d3 * chunks, 255) %}
+ INC LR9 {{ [255, (y + 1) * in0_d3 * chunks - i] | min }} ;;
+ {% endfor %}
+ {% endif %}
  {% endfor %}
  {% elif chunks == 1 and kh * kw <= 32 %}
  SET LR1 LR13 ; SET LR7 LR3 ; SET LR9 LR6 ;;
@@ -65,7 +89,7 @@ skip_y_{{y}}:
  INC LR1 {{2 * kw}} ;;
 end_y_{{y}}:
  {% endif %}
- {% if not loop.last %}INC LR7 1 ; INC LR9 {{chunks}} ;;{% endif %}
+ {% if not loop.last %}INC LR7 1 ;; {{ next_input_row() }}{% endif %}
  {% endfor %}
  {% else %}
  SET LR1 LR13 ; SET LR7 LR3 ; SET LR9 LR6 ;;
@@ -93,7 +117,8 @@ next_x:
  BGE.S LR8 LR12 next_y ;;
  B tap_x ;;
 next_y:
- INC LR7 1 ; SET LR12 LR3 ; INC LR9 {{chunks}} ;;
+ INC LR7 1 ; SET LR12 LR3 ;;
+ {{ next_input_row() }}
  INC LR12 {{kh}} ;;
  BLT.S LR7 LR12 tap_y ;;
  {% endif %}
@@ -101,7 +126,7 @@ next_y:
  INC LR14 1 ; INC LR4 {{stride}} ; ADD LR6 LR6 {{cr.row_lanes}}.H ;;
  BGE.S LR4 {{cr.limits}}.H finish_y ;;
  {% endif %}
- {% if out0_d3 > 128 %}
+ {% if out0_d3 * pack > 128 %}
  {% if chunks == 1 and kh * kw <= 32 and padding == 0 %}
  INC LR14 1 ; BLT.S LR14 LR7 output_x ;;
  {% else %}
@@ -123,23 +148,33 @@ next_width_chunk:
  {% endif %}
  finish_y:
  {% if pack > 1 %}
- {% if out0_d3 % pack %}
+ INC LR11 1 ;;
+ {% if out0_d2 % pack %}
  SET LR7 LR3 ;;
- INC LR7 {{stride}} ; BGE.S LR7 {{cr.limits}}.L partial_row ;;
+ INC LR7 {{stride}} ;;
+ BGE.S LR7 {{cr.limits}}.L partial_row ;;
  {% endif %}
- BGE.S LR14 {{cr.row_lanes}}.L finish_row ;;
+ SET LR7 CR0 ;;
+ INC LR7 {{pack}} ;;
+ BGE.S LR11 LR7 finish_row ;;
  INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
  SET LR4 CR0 ; SET LR6 LR5 ;;
  DEC LR4 {{padding}} ; B output_x ;;
  finish_row:
  {% endif %}
  {{ store(cr.full ~ '.H', 'next_output_y') }}
- {% if pack > 1 and out0_d3 % pack %}
+ {% if pack > 1 and out0_d2 % pack %}
  partial_row:
- {{ store(cr.output_info ~ '.H', 'next_output_y') }}
+ ACTIVATE.QUANTIZE {{act_out0}} {{cr.output_info}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+ {% for i in range((out0_d3 * pack + 127) // 128 - (out0_d3 * (out0_d2 % pack) + 127) // 128) %}
+ INC LR2 1 ;;
+ ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+ {% endfor %}
+ B next_output_y ;;
  {% endif %}
 next_output_y:
  INC LR2 1 ; INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
+ SET LR11 CR0 ;;
  BLT.S LR3 {{cr.limits}}.L output_y ;;
  ADD LR13 LR13 {{cr.coeff_step}} ; BLT.S LR2 {{cr.output_info}}.L channel ;;
  HALT ;;
