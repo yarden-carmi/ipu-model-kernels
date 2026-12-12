@@ -83,22 +83,25 @@ def fold(module, **params):
     cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
-    blocks = (cout + 127) // 128
-    rows = weight.new_zeros((blocks, 1 + kh * kw * cin, 128), dtype=torch.double)
-    dense = weight.new_zeros((blocks * 128, cin, kh, kw), dtype=torch.double)
-    biases = rows.new_zeros(blocks * 128)
-    biases[:cout] = bias
-    rows[:, 0] = biases.view(blocks, 128)
+    chunks = (cin + 127) // 128
+    dense = weight.new_zeros((cout, chunks * 128, kh, kw), dtype=torch.double)
     outputs = cout // groups
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
         dense[channels, group * ni:(group + 1) * ni] = weight[channels]
-    rows[:, 1:] = dense.view(blocks, 128, cin, kh, kw).permute(0, 3, 4, 2, 1).reshape(blocks, -1, 128)
-
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
-    high = digit(rows)
-    digits = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
-    return {'weights': torch.cat((digits, digits.new_zeros((1, 128))))}
+    taps = dense.permute(0, 2, 3, 1).reshape(cout, -1, 128)
+    digits = 3 if params['stride'] == 2 else (2 if cin > 64 else 1)
+    parts = []
+    for _ in range(digits - 1):
+        _, exp = torch.frexp(taps.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 5)
+        hi = (taps / step).round() * step
+        parts.append(hi)
+        taps = taps - hi
+    taps = torch.stack((*parts, taps), dim=2).reshape(cout, -1, 128)
+    bias = bias.double()
+    _, exp = torch.frexp(bias.abs())
+    step = torch.exp2(exp.double() - 6)
+    high = (bias / step).round().clamp(-63, 63) * step
+    bias_rows = torch.stack((high, bias - high), dim=1)[:, :, None].expand(-1, -1, 128)
+    return {'weights': torch.cat((bias_rows, taps), dim=1).reshape(-1, 128)}
