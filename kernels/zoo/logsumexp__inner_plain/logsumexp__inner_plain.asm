@@ -17,8 +17,8 @@
     {# Keep the error of the row-scaled maximum separately. AaQ leaves R_ACC intact. #}
     ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work }} ;;
-    SET LR6 LR11 ;;
-    INC LR6 67 ;;
+    SET LR6 CR1 ;;
+    INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ;;
     {# An extra factor of 1/2 keeps exp2 on its nonpositive domain. The log ramps undo it. #}
@@ -33,8 +33,9 @@
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
-    {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
+    {# Subtract the coarse maximum before the residual to retain the small correction. #}
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
+    {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ; INC LR6 1 ; INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_exp ;;
     SET LR6 CR0 ; SET LR5 CR0 ;;
@@ -50,7 +51,6 @@
     SET LR6 CR0 ; SET LR4 CR0 ;;
     INC LR6 3 ; INC LR4 3 ;;
     ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ;;
-    LD.MULT R1 LR1 {{ cr.work }} ;;
     {{ mul('LR9','CR0',ds,q) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR1 ;;
     LD.MULT R1 LR1 {{ cr.work }} ; SET LR5 CR1 ;;
     INC LR5 1 ;;

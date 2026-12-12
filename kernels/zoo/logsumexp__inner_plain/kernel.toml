@@ -44,6 +44,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
+# The exponent store increments its row pointer in the same word: rows 68..67+reduction.
 shape = ["reduction + 68", 128]
 [abi]
 in0 = "CR2"

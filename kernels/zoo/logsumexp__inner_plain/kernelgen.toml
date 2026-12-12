@@ -1,8 +1,9 @@
-chain = ["axis1_stream_lse_guard"]
+chain = ["axis1_stable_lse_terra"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
+# Match the forwarded binary_add__inner_plain tensor in place.
 lanes = 2
 rows = [0, 1]
 [view.in0]
