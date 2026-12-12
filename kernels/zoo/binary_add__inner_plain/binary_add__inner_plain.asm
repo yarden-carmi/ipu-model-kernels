@@ -1,36 +1,41 @@
-{# The producer layout requires gathering rows into packed output lanes. #}
-{% macro group(label, count, mask) %}
-    SET LR4 CR0 ; SET LR5 LR2 ;;
+{# Gather the two columns of each packed output group in lane order. #}
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
+    DEC LR3 1 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    SET LR14 CR0 ;;
+    INC LR13 127 ; INC LR14 2 ;;
+batch:
+    SET LR7 CR0 ; SET LR9 LR11 ; SET LR2 CR0 ;;
+pair:
+    SET LR6 CR0 ; SET LR10 CR0 ; SET LR4 CR0 ;;
     DEC LR4 1 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
-{% if count > 1 %}
-{{ label }}_gather:
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full_one }}.H ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR4 1 ;;
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.full_one }}.H ; ADD LR5 LR5 {{ cr.column_pairs }} ; LD.MULT R0 LR5 {{ cr.in0 }} ; BLT.S LR4 LR9 {{ label }}_gather ;;
+column:
+    SET LR1 LR9 ; SET LR5 CR0 ;;
+element:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full_one }}.H ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR4 1 ;;
+    MULT.EE LR2 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.full_one }}.H ; INC LR5 1 ; INC LR10 1 ; ADD LR1 LR1 {{ cr.column_pairs }} ; BNE LR10 LR13 no_full_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full_one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; SET LR10 CR0 ; SET LR4 CR0 ;;
+    DEC LR4 1 ;;
+no_full_store:
+    BLT.S LR5 {{ cr.in0_d1 }} element ;;
+    INC LR7 1 ; INC LR6 1 ; INC.MODP2 LR2 CR1 7 ;;
+    BNE LR2 CR0 no_block_advance ;;
+    INC LR9 1 ;;
+no_block_advance:
+    BEQ LR7 {{ cr.in0_d2 }} end_pair ;;
+    BLT.S LR6 LR14 column ;;
+end_pair:
+    BEQ LR10 CR0 no_tail_store ;;
+{% if out0_d2 % 2 %}
+    BEQ LR7 {{ cr.in0_d2 }} single_tail ;;
 {% endif %}
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full_one }}.H ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR4 1 ;;
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full_one }}.H {{ cr.qf_in1 }}.L ; AGG.SUM LR4 {{ cr.full_one }}.H ; ADD LR5 LR5 {{ cr.column_pairs }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; SET LR2 LR5 ;;
-    INC LR3 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ;;
-zloop:
-    SET LR2 LR7 ;;
-{% if out0_d1 // 64 %}
-    SET LR8 CR0 ; SET LR9 CR0 ;;
-    INC LR8 {{ out0_d1 // 64 - 1 }} ; INC LR9 62 ;;
-groups:
-    {{ group('full', 64, 'CR15.L') }}
-    DEC LR8 1 ; BNE LR8 CR0 groups ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; B no_tail_store ;;
+{% if out0_d2 % 2 %}
+single_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
 {% endif %}
-{% if out0_d1 % 64 %}
-    SET LR9 CR0 ;;
-    INC LR9 {{ [out0_d1 % 64 - 2, 0] | max }} ;;
-    {{ group('tail', out0_d1 % 64, 'CR15.H') }}
-{% endif %}
-    INC LR1 1 ; INC.MODP2 LR6 CR1 7 ; BLT.S LR1 {{ cr.wrap_pairs }} znext ;;
+no_tail_store:
+    BLT.S LR7 {{ cr.in0_d2 }} pair ;;
+    INC LR8 1 ; ADD LR11 LR11 {{ cr.batch_stride }} ;;
+    BLT.S LR8 {{ cr.batch_rows }} batch ;;
     HALT ;;
-znext:
-    BNE LR6 CR0 zloop ;;
-    INC LR7 1 ; B zloop ;;

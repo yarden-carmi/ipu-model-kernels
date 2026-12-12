@@ -70,10 +70,10 @@ default = 512
 [derived]
 group_rows = "(out0_d1 + 63) // 64"
 full_one = "halves(ds(128), ds(1))"
-tail = "halves(ds(64), ds(out0_d1 % 64))"
+tail = "halves(ds((2 * out0_d1 - 1) % 128 + 1), ds((out0_d1 - 1) % 128 + 1))"
 column_pairs = "(in0_d2 + 127) // 128"
-wrap_pairs = "out0_d2 - 1"
-batch_rows = "out0_d0 - 1"
+batch_rows = "out0_d0"
+batch_stride = "in0_d1 * column_pairs"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "(in0_d2 + 127) // 128", 128]
@@ -82,7 +82,7 @@ range = [-2, 2]
 shape = ["in1_d0", "in1_d1", "(in1_d2 + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2", "out0_d0", "(out0_d1 + 63) // 64", 128]
+shape = ["out0_d0", "(out0_d2 + 1) // 2", "(2 * out0_d1 + 127) // 128", 128]
 
 [abi]
 in0 = "CR2"
@@ -94,9 +94,8 @@ qf_out0 = "CR7"
 in0_d1 = "CR8"
 in0_d2 = "CR9"
 column_pairs = "CR10"
-wrap_pairs = "CR11"
-batch_rows = "CR12"
-group_rows = "CR13"
+batch_rows = "CR11"
+batch_stride = "CR12"
 full_one = "CR14"
 tail = "CR15"
 
