@@ -1,102 +1,83 @@
 [kernel]
-op = "gemm_table__row_norm_layernorm"
-formats = ["e3"]
-[params.act_s0]
+op = "gemm_table"
+formats = ["e1", "e2"]
+[params.act_out0]
 type = "str"
-choices = ["gelu"]
+choices = ["hardsigmoid", "hardswish", "silu", "gelu", "quick_gelu"]
 default = "gelu"
-[params.s0_bias]
+[params.bias]
 type = "bool"
 default = true
-[params.s0_k]
+[params.k]
 type = "int"
 min = 1
 max = 4096
-default = 768
-[params.s0_m]
+default = 32
+[params.m]
 type = "int"
 min = 1
 max = 65535
-default = 256
-[params.s0_n]
+default = 1
+[params.n]
 type = "int"
 min = 1
 max = 4096
-default = 768
-[params.s1_channels]
-type = "int"
-min = 1
-max = 4096
-default = 768
-[params.s1_rows]
-type = "int"
-min = 1
-max = 65535
-default = 256
-[params.s1_kind]
-type = "str"
-choices = ["layernorm"]
-default = "layernorm"
-[params.s1_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 1e-12
+default = 120
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 256
+max = 4096
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 768
+max = 65535
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 256
+max = 4096
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 768
+max = 65535
+default = 120
 [derived]
-chunks = "ceil(s0_n / 128)"
-desc = "ds((s0_n - 1) % 128 + 1) + 65536 * ds(1)"
+input_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
+groups = "ceil(n / 128)"
+tail = "ds((n - 1) % 128 + 1)"
+body = "halves(ds(128), ds(1))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["input_rows", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["chunks * (3 + 2 * s0_k)", 128]
-[inputs.norm]
-shape = ["4 * chunks + 5", 128]
+shape = ["ceil(n / 128) * (4 + 3 * k)", 128]
+range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
-[scratch.tmp]
-shape = ["32 + 3 * chunks", 128]
+range = [0, 0]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-w = "CR4"
-norm = "CR5"
+w = "CR3"
+out0 = "CR4"
+input_rows = "CR5"
 lut = "CR6"
-lut_rsqrt = "CR7"
-tmp = "CR8"
-qf_in0 = "CR9"
-qf_out0 = "CR10"
-qf_norm = "CR11"
-desc = "CR12"
-chunks = "CR13"
-s0_m = "CR14"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+body = "CR9"
+groups = "CR10"
+tail = "CR12"
 [cases.default]
