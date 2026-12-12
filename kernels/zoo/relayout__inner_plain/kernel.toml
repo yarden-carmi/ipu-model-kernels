@@ -1,81 +1,50 @@
 [kernel]
 op = "relayout"
-formats = ["e2", "e3"]
+formats = ["e1", "e2"]
 
-[params.numel]
-type = "int"
-min = 1
-max = 2147483647
-default = 576000
-[params.in0_d0]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 65535
-default = 6
-[params.in0_d2]
-type = "int"
-min = 1
-max = 65535
-default = 1500
-[params.out0_d0]
-type = "int"
-min = 1
-max = 65535
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 65535
-default = 6
-[params.out0_d2]
-type = "int"
-min = 1
-max = 65535
-default = 1500
-
-[derived]
-full = "halves(ds(128), ds(1))"
-tail = "ds((64 * in0_d0 - 1) % 128 + 1)"
-last = "ds((((in0_d1 - 1) % 64 + 1) * in0_d0 - 1) % 128 + 1)"
-stride = "ceil(in0_d2 / 128)"
-plane = "in0_d1 * ceil(in0_d2 / 128)"
-width = "in0_d2 - 1"
-batches = "in0_d0 - 1"
-groups = "in0_d1 // 64 - 1"
-groupstep = "64 * ceil(in0_d2 / 128)"
-rowbound = "(in0_d1 - 1) % 64"
-fullbound = "63"
-fastbound = "61"
-shortbound = "(in0_d1 - 1) % 64 - 2"
+[params]
+numel = { type = "int", min = 1, max = 2147483647, default = 48020 }
+in0_d0 = { type = "int", min = 1, max = 65535, default = 1 }
+in0_d1 = { type = "int", min = 1, max = 65535, default = 5 }
+in0_d2 = { type = "int", min = 1, max = 65535, default = 196 }
+in0_d3 = { type = "int", min = 1, max = 65535, default = 49 }
+out0_d0 = { type = "int", min = 1, max = 65535, default = 1 }
+out0_d1 = { type = "int", min = 1, max = 65535, default = 5 }
+out0_d2 = { type = "int", min = 1, max = 65535, default = 196 }
+out0_d3 = { type = "int", min = 1, max = 65535, default = 49 }
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 64)", "ceil(out0_d0 * 64 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+
+[derived]
+ic = "ceil(in0_d3 / 128)"
+oc = "ceil(in0_d2 / 128)"
+height = "in0_d3"
+planes = "in0_d0 * in0_d1"
+plane_rows = "in0_d2 * ic"
+tile_bound = "min(128, in0_d2) - 1"
+last_bound = "(in0_d2 - 1) % 128"
+full = "ds(128)"
+one = "ds(1)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full = "CR6"
-tail = "CR7"
-last = "CR8"
-stride = "CR9"
-plane = "CR10"
-width = "CR11"
-batches = "CR12"
-groups = "CR13"
-groupstep = "CR14"
-rowbound = "CR15"
-fullbound = "LR15"
-shortbound = "LR2"
-fastbound = "LR1"
+ic = "CR6"
+oc = "CR7"
+height = "CR8"
+planes = "CR9"
+plane_rows = "CR10"
+tile_bound = "CR11"
+full = "CR12"
+one = "CR13"
+tail = "CR14"
+last_bound = "CR15"
 
 [cases.default]
