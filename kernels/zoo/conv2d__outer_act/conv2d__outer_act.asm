@@ -1,5 +1,5 @@
 {% set chunks = (in0_d1 + 127) // 128 %}
-{% set pack = 4 %}
+{% set pack = 9 %}
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% macro digit(acc, extra='') %}
@@ -40,14 +40,14 @@ output_x:
  {% if not last %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ; INC LR1 1 ;;{% endif %}
  {% endfor %}
  {% endfor %}
- {% elif chunks > 1 and kh * kw <= 32 and padding == 0 %}
- SET LR1 LR13 ; SET LR9 LR6 ;;
- INC LR1 2 ;;
+  {% elif chunks > 1 and kh * kw <= 32 and padding == 0 %}
+  SET LR1 LR13 ; SET LR9 LR6 ;;
+  INC LR1 2 ; LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
  {% for y in range(kh) %}
  {% for x in range(kw) %}
  SET LR10 LR9 ; LD.MULT R0 LR10 {{cr.in0}} ;;
  {% for c in range(chunks) %}
- LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;
+  {% if not (y == 0 and x == 0 and c == 0) %}LD.MULT.CYCLIC LR1 {{cr.weights}} LR0 ;;{% endif %}
  {{ digit('AGG.SUM LR14 ' ~ full, 'INC LR1 1 ; LD.MULT.CYCLIC LR1 ' ~ cr.weights ~ ' LR0') }}
  {{ digit('AGG.SUM LR14 ' ~ full, 'INC LR1 1' ~ (' ; INC LR10 1 ; LD.MULT R0 LR10 ' ~ cr.in0 if not loop.last else (' ; INC LR9 ' ~ chunks if x < kw - 1 else ''))) }}
  {% endfor %}
@@ -157,12 +157,19 @@ next_width_chunk:
  SET LR7 CR0 ;;
  INC LR7 {{pack}} ;;
  BGE.S LR11 LR7 finish_row ;;
- INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
- SET LR4 CR0 ; SET LR6 LR5 ;;
- DEC LR4 {{padding}} ; B output_x ;;
+  INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
+  SET LR4 CR0 ; SET LR6 LR5 ;;
+  DEC LR4 {{padding}} ;;
+  {% if out0_d3 * pack > 128 %}
+  BLT.S LR14 {{cr.row_lanes}}.L output_x ;;
+  ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+  INC LR2 1 ; B output_row ;;
+  {% else %}
+  B output_x ;;
+  {% endif %}
  finish_row:
  {% endif %}
- {{ store(cr.full ~ '.H', 'next_output_y') }}
+  {{ store(cr.full ~ '.H', 'pad_output_y') }}
  {% if pack > 1 and out0_d2 % pack %}
  partial_row:
  ACTIVATE.QUANTIZE {{act_out0}} {{cr.output_info}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
@@ -170,8 +177,12 @@ next_width_chunk:
  INC LR2 1 ;;
  ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
  {% endfor %}
- B next_output_y ;;
- {% endif %}
+  B pad_output_y ;;
+  {% endif %}
+pad_output_y:
+  {% for i in range(((out0_d3 * pack + 1023) // 1024) * 8 - (out0_d3 * pack + 127) // 128) %}
+  INC LR2 1 ; ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+  {% endfor %}
 next_output_y:
  INC LR2 1 ; INC LR3 {{stride}} ; ADD LR5 LR5 {{cr.row_step}} ;;
  SET LR11 CR0 ;;

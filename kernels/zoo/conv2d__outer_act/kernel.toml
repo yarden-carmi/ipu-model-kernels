@@ -94,7 +94,7 @@ default = 14
 
 [derived]
 stepc = "ceil(in0_d1 / 128)"
-opack = "4"
+opack = "9"
 row_lanes = "halves(min(128, out0_d3 * opack), stride * stepc)"
 coeff_step = "2 + 2 * kh * kw * stepc"
 wr = "cout * coeff_step"
@@ -104,7 +104,7 @@ row_step = "stride * in0_d3 * stepc"
 origin = "-padding * (in0_d3 * stepc + stepc)"
 input_hw = "in0_d2 + 65536 * in0_d3"
 limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
-output_rows = "out0_d1 * ceil(out0_d2 / opack) * ceil(out0_d3 * opack / 128)"
+output_rows = "out0_d1 * ceil(out0_d2 / opack) * ceil(out0_d3 * opack / 1024) * 8"
 output_info = "halves(output_rows, ds((out0_d3 * (out0_d2 % opack) - 1) % 128 + 1))"
 
 [inputs.in0]
