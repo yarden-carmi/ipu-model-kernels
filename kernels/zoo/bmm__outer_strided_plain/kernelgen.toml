@@ -6,12 +6,11 @@ chain_out = ["out0"]
 lanes = 1
 rows = [0, 2]
 [view.in0]
-kind = "heads"
+kind = "other"
 
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = "1 + 7*(1-min(1,max(d3-16,16-d3))) + 3*(1-min(1,max(d3-32,32-d3))) + (1-min(1,max(d3-64,64-d3)))"
+lanes = 1
+rows = [0, 2]
 [view.in1]
 kind = "other"
 
@@ -19,6 +18,10 @@ kind = "other"
 lanes = 3
 rows = [0, 1, 2]
 
-[prefer.in0]
-lanes = 2
-rows = [0, 1]
+[format.in0]
+format = "e2"
+scale = 4
+
+[format.in1]
+format = "e2"
+scale = 4
