@@ -66,10 +66,10 @@ dispatch_single:
 {% endmacro %}
 {% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
 {% macro store(ds, slot, extra='', fmt=root) %}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.exps if n < 128 else cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 {{ extra }} ;;
 {% endmacro %}
-{% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root) %}
-{{ lut(cr.lut_reciprocal) }}
+{% macro sum_recip(ds, slot, first, extra='', offset='LR0', fmt=root, with_lut=true) %}
+{% if with_lut %}{{ lut(cr.lut_reciprocal) }}{% endif %}
     MULT.RC.VS {{ slot }} 0 LR0 {{ ds }} {{ fmt }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }} ; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ fmt }} {{ cr.tmp }} {{ offset }} {{ extra }} ;;
 {% endmacro %}
 
@@ -348,9 +348,8 @@ pair_cube_coeff:
 
 {% endif %}
 single_start:
-    SET LR9 {{ cr.M }} ; SET LR1 CR1 ; DEC LR4 1 ;;
-{% if n < 128 %}    INC LR4 12 ;; {% endif %}
-    DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
+    SET LR9 {{ cr.M }} ; SET LR1 CR1 ;;
+    DEC LR4 1 ; DEC LR9 1 ; BEQ LR9 CR1 single_last ;;
 {% macro single_max(extra='') %}
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
 {% endmacro %}
@@ -366,7 +365,7 @@ single_row:
 {{ single_max('; SET LR3 CR1') }}
 {{ exp_store(tail, '', '; LD.MULT R1 LR1 ' ~ cr.tmp ~ ' ; INC LR2 1', '; LD.MULT.CYCLIC LR0 ' ~ cr.roots ~ ' LR10', with_lut=false) }}
 {{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR1 ' ~ cr.roots ~ ' LR11') }}
-{{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1') }}
+{{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1', with_lut=false) }}
 {{ scale(tail, 'LR10', 'LR0', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
 {{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.exps) }}
 {{ store(tail, 'LR10', '; LD.MULT R0 LR1 ' ~ cr.exps) }}
@@ -382,13 +381,9 @@ single_last:
     LD.MULT R0 LR0 {{ cr.exps }} ;;
 {{ store(tail, 'LR10') }}
 single_done:
-{% if n < 128 %}
-    B pack_start ;;
-{% else %}
     HALT ;;
-{% endif %}
 
-{% if n < 128 %}
+{% if false %}
 {% macro number(reg, value) %}
     SET {{ reg }} CR0 ;;
 {% for bit in range(30, -1, -1) %}
