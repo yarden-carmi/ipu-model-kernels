@@ -41,6 +41,7 @@
     BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
+    {# LOAD sees the incremented offset, so the first read is row 67. #}
     INC LR6 66 ;;
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
@@ -74,11 +75,13 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR6 ; BLT.S LR4 LR5 {{ tag }}_octave ;;
 
     SET LR4 CR0 ; LD.MULT R0 LR0 {{ cr.work }} ;;
-    INC LR4 2 ; DEC LR5 1 ;;
+    INC LR4 3 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ;;
 {{ tag }}_log:
 {% for j in range(4) %}
-    LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
+    {# Read the current ramp before advancing to the next one. #}
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    INC LR4 1 ;;
     {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
     MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
