@@ -95,6 +95,7 @@ log_loop:
 {% for j in range(22) %}
     MULT.VE LR9 {{ cr.w0 }} 0 LR0 {{ full }} {{ u }} ; ACC.SUB ;;
 {% endfor %}
+    MULT.VE LR9 {{ cr.w0 }} 0 LR0 {{ full }} {{ u }} ; ACC.ADD ;;
     SET LR7 CR1 ; LD.MULT R1 LR7 {{ cr.work }} ;;
     INC LR7 127 ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ cr.scalar }}.L {{ q }} {{ cr.work }} LR13 ;;

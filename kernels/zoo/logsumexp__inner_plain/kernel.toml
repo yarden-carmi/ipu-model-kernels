@@ -1,12 +1,12 @@
 [kernel]
-op = "stable_row_lse"
+op = "guarded_row_lse_v27"
 formats = ["e1", "e2"]
 
 [params.rows]
 type = "int"
 min = 1
 default = 513
-[params.n]
+[params.width]
 type = "int"
 min = 1
 max = 65536
@@ -28,11 +28,11 @@ type = "int"
 default = 513
 
 [derived]
-chunks = "ceil(n / 128)"
+chunks = "ceil(width / 128)"
 result_base = "68 + chunks"
 limit = "128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(n - 128 * (chunks - 1)))"
+lanes = "halves(ds(128), ds(width - 128 * (chunks - 1)))"
 scalar = "halves(ds(1), ds(rows - 128 * ((rows - 1) // 128)))"
 log2e = "constant(57, 127, 1, 0)"
 w0 = "constant(20, 122, 1, 0)"
