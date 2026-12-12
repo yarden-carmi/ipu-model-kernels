@@ -22,8 +22,7 @@ tile:
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ;;
 packed_pair:
     MULT.RC.VE LR12 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ; BEQ LR8 CR1 store ;;
-    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ;;
-    BNE LR10 LR0 packed_lower ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; BNE LR10 LR0 packed_lower ;;
     INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ;;
 packed_lower:
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC.MODP2 LR10 CR1 7 ; DEC LR8 1 ; B packed_pair ;;
