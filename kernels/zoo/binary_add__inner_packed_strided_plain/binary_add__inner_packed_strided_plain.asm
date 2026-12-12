@@ -1,89 +1,103 @@
-{# Walk the strided input view as (row, lane) in the packed input planes.
-   In output row order, adjacent (item, batch) slots are adjacent input
-   elements; only a channel transition needs the strided address step. #}
-{% set plane = in0_d1 * in0_d2 %}
-{% set aligned = plane % 128 == 0 %}
-{% set pack = [1, 128 // out0_d0] | max %}
-{% set full = pack * out0_d0 %}
-{% set tail = (out0_d1 % pack) * out0_d0 %}
-{% set stride = out0_d0 * out0_d1 %}
-{% if aligned and full == 128 and not tail %}
-{# Every output row is a contiguous input0 row; channel boundaries
-   do not interrupt the stream. Alternate the two input loads. #}
-{% macro add_row(prefetch) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.one }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR3 LR1 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.one }}.H {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR3 LR14 stream{% endif %} ;;
-{% endmacro %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if out0_d2 * (out0_d1 // pack) > 1 %}
-stream:
-    {# Store and branch both use the current output row. #}
-    {{ add_row(true) }}
-{% endif %}
-    {{ add_row(false) }}
-    HALT ;;
-{% else %}
-{% macro advance(id, q, z, column=false) %}
-{% if column %}
-    ADD {{ q }} {{ q }} {{ cr.column_q }} ; ADD {{ z }} {{ z }} {{ cr.column_z }} ; INC LR5 1 ;;
-{% else %}
-    INC {{ z }} 1 ;;
-{% endif %}
-{% if not column or stride % (128 if aligned else plane) %}
-    BLT.S {{ z }} {{ cr.span }} {{ id }}_ready ;;
-    SUB {{ z }} {{ z }} {{ cr.span }} ; ADD {{ q }} {{ q }} {{ cr.wrap_rows }} ;;
-{{ id }}_ready:
-{% endif %}
+{# The strided view's dense address is (column * d1 + item) * d0 + batch.
+   Walk it in that order, inserting padding only in the output row stream. #}
+{% set aligned = in0_d1 * in0_d2 % 128 == 0 %}
+{% set tail = (out0_d1 % 256) * out0_d0 %}
+{% macro literal(reg, n) %}
+    SET {{ reg }} CR0 ;;
+    INC {{ reg }} {{ n % 255 }} ;;
+{% for i in range(n // 255) %}
+    INC {{ reg }} 255 ;;
+{% endfor %}
 {% endmacro %}
 
-{% macro gather_row(id, active, mask) %}
-{% if aligned and stride % 128 == 0 and active == 128 and full % 128 == 0 %}
+{% macro add_row(mask, next=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR11 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 {% if next %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.fast_limit }} fast{% endif %} ;;
+{% endmacro %}
+
+{% macro gather_row(id, active, mask, repeat) %}
+{% if repeat %}{{ id }}_row:{% endif %}
+{% if aligned and tail % 128 == 0 %}
     LD.MULT R0 LR3 {{ cr.in0 }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR3 1 ;;
 {% else %}
     SET LR2 CR0 ; SET LR12 CR0 ;;
-{% if active > 1 %}
-    INC LR12 {{ active - 1 }} ;;
-{% endif %}
+    DEC LR2 1 ; INC LR12 {{ active - 1 }} ;;
 {{ id }}_element:
 {% if aligned %}
     LD.MULT R0 LR3 {{ cr.in0 }} ;;
 {% else %}
-    SET LR11 LR3 ; SET LR8 LR4 ;;
+    SET LR11 LR3 ; SET LR8 LR4 ; SET LR10 CR0 ;;
+    INC LR10 128 ;;
 {{ id }}_address:
     BLT.S LR8 LR10 {{ id }}_load ;;
     DEC LR8 128 ; INC LR11 1 ; B {{ id }}_address ;;
 {{ id }}_load:
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
 {% endif %}
-    MULT.EE {{ 'LR4' if aligned else 'LR8' }} CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ;;
-    {{ advance(id, 'LR3', 'LR4') }}
-    INC LR2 1 ; BLT.S LR2 LR12 {{ id }}_element ;;
+    MULT.EE {{ 'LR9' if aligned else 'LR8' }} CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.one }}.L ; INC LR2 1 {% if aligned %}; SET LR9 LR4{% endif %}; INC LR4 1 ;;
+    BLT.S LR4 {{ cr.span }} {{ id }}_ready ;;
+    SET LR4 CR0 ; ADD LR3 LR3 {{ cr.wrap_rows }} ;;
+{{ id }}_ready:
+{% if active > 1 %}
+    BLT.S LR2 LR12 {{ id }}_element ;;
+{% endif %}
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
 {% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; SET LR11 LR1 ; INC LR1 1 {% if repeat %}; DEC LR13 1 ; BLT.S CR1 LR13 {{ id }}_row{% endif %} ;;
 {% endmacro %}
 
-    INC LR10 128 ;;
-channel:
-    SET LR3 LR6 ; SET LR4 LR7 ; SET LR13 CR0 ;;
-{% if out0_d1 // pack %}
-group:
-{% for r in range(full // 128) %}
-    {{ gather_row('full_' ~ r, 128, cr.one ~ '.H') }}
+{% macro rows(id, elements) %}
+{% if aligned and tail % 128 == 0 and 0 < elements // 128 <= 32 %}
+    LD.MULT R0 LR3 {{ cr.in0 }} ;;
+{% for i in range(elements // 128) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.one }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR3 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.one }}.H {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR11 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 {% if not loop.last %}; LD.MULT R0 LR3 {{ cr.in0 }}{% endif %} ;;
 {% endfor %}
-{% if full % 128 %}
-    {{ gather_row('group_tail', full % 128, cr.tail ~ '.L') }}
+{% else %}
+{% if elements // 128 %}
+    {{ literal('LR13', elements // 128) }}
+    {{ gather_row(id ~ '_full', 128, cr.one ~ '.H', true) }}
 {% endif %}
-    INC LR13 1 ; BLT.S LR13 {{ cr.groups }} group ;;
+{% if elements % 128 %}
+    {{ gather_row(id ~ '_tail', elements % 128, cr.tail ~ '.L', false) }}
+{% endif %}
+{% endif %}
+{% endmacro %}
+
+{% if aligned and not tail %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+fast:
+    {{ add_row(cr.one ~ '.H', true) }}
+    {{ add_row(cr.one ~ '.H') }}
+    HALT ;;
+{% else %}
+column:
+{% if out0_d1 >= 256 %}
+    {{ literal('LR14', out0_d1 // 256) }}
+group:
+    {{ rows('group', 256 * out0_d0) }}
+    DEC LR14 1 ; BLT.S CR1 LR14 group ;;
 {% endif %}
 {% if tail %}
-    {{ gather_row('channel_tail', tail, cr.tail ~ '.H') }}
+    {{ rows('last', tail) }}
+{% set padding = 2 * out0_d0 - (tail + 127) // 128 %}
+{% if padding %}
+{% macro zero_row(repeat=false) %}
+    SET LR11 LR1 ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 {% if repeat %}; DEC LR13 1 ; BLT.S CR1 LR13 padding_row{% endif %} ;;
+{% endmacro %}
+{% if padding <= 32 %}
+{% for i in range(padding) %}
+    {{ zero_row() }}
+{% endfor %}
+{% else %}
+    {{ literal('LR13', padding) }}
+padding_row:
+    {{ zero_row(true) }}
 {% endif %}
-    BGE.S LR5 {{ cr.last_column }} done ;;
-    {{ advance('channel', 'LR6', 'LR7', true) }}
-    B channel ;;
-done:
+{% endif %}
+{% endif %}
+    INC LR15 1 ;;
+    BLT.S LR15 {{ cr.out0_d2 }} column ;;
     HALT ;;
 {% endif %}
