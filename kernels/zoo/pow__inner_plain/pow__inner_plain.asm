@@ -13,6 +13,8 @@ inner:
 full_store:
   ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 stored:
- INC LR1 1 ; DEC LR3 1 ; BNE LR3 CR1 inner ;;
- DEC LR2 1 ; BNE LR2 CR1 outer ;;
+ INC LR1 1 ; DEC LR3 1 ;;
+ BNE LR3 CR0 inner ;;
+ DEC LR2 1 ;;
+ BNE LR2 CR0 outer ;;
  HALT ;;
