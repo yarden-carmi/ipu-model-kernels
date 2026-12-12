@@ -8,13 +8,15 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 28
 [view.in1]
 kind = "merge"
 [prefer.in1]
 lanes = 3
 rows = [0, 1, 2]
+pack = 28
 [layout.out0]
 lanes = 2
 rows = [0, 1]

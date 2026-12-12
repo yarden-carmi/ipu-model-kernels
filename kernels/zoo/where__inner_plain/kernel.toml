@@ -55,7 +55,7 @@ spatial = "in1_d2 * in1_d3"
 one = "ds(1)"
 full_count = "128"
 const_rows = "rows + 1"
-in1_rows = "in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)"
+in1_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 28) * ceil(in1_d3 * 28 / 128)"
 full = "ds(128)"
 gain = "constant(0, 254, 1, 1)"
 
