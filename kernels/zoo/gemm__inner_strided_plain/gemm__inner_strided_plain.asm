@@ -1,95 +1,69 @@
-{% set tiles = (s0_n + 127) // 128 %}
-{% set full = cr.full_tail ~ '.L' %}
-{% set tail = cr.full_tail ~ '.H' %}
-{% set iq = cr.qf_in0 ~ '.L' %}
-{% set q = cr.scratch_q ~ '.L' %}
-{% set one = cr.scratch_q ~ '.H' %}
-{% macro weight() -%}
-INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0
-{%- endmacro %}
-{% macro mac(extra='') %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; {{ weight() }} ; INC LR3 1 ; DEC LR7 1 ;;
-    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; {{ weight() }} {{ extra }} ;;
-{% endmacro %}
-{% for i in range(5) %}
-    {% if i %}INC LR15 1 ;{% endif %} LD.LUT {{ i }} CR0 LR15 ;;
-{% endfor %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    INC LR1 128 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    DEC LR9 1 ; SET LR14 {{ cr.rows }} ;;
-    SET LR12 LR1 ;;
-    INC LR12 128 ;;
-row:
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR10 LR5 ;;
-    DEC LR4 1 ; INC LR6 {{ tiles }} ; SET LR11 CR0 ;;
-    {{ weight() }} ;;
+    SET LR0 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+    INC LR10 {{ out0_d0 }} ;;
+    DEC LR6 1 ; SET LR15 CR0 ; SET LR13 CR0 ;;
+    INC LR15 128 ;;
+batch:
+    SET LR1 LR13 ; SET LR9 {{ cr.positions }} ; SET LR11 CR0 ;;
+    SET LR12 CR0 ;;
+position:
+    SET LR5 CR0 ; SET LR14 {{ cr.tiles }} ;;
 tile:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; {{ weight() }} ; SET LR2 LR8 ; SET LR3 LR9 ;;
-    SET LR7 {{ cr.s0_k }} ;;
-chunk:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% if s0_k % in0_d3 == 0 %}
-    SET LR3 LR9 ;;
-{% if in0_d3 <= 32 %}
-{% for i in range(in0_d3) %}{{ mac() }}{% endfor %}
-{% else %}
-lane:
-    {{ mac(' ; BLT.S LR3 ' ~ cr.last_lane ~ ' lane') }}
-    {{ mac() }}
-{% endif %}
-    INC LR2 1 ; BNE LR7 CR0 chunk ;;
-    SET LR3 LR9 ;;
-{% else %}
-lane:
-    {{ mac(' ; BLT.S LR3 ' ~ cr.last_lane ~ ' partial') }}
-    BEQ LR7 CR0 finish_tile ;;
-    {{ mac() }}
-    INC LR2 1 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
-    BNE LR7 CR0 chunk ;;
-    B finish_tile ;;
-partial:
-    BNE LR7 CR0 lane ;;
-{% endif %}
-finish_tile:
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR11 ;;
-    LD.MULT R0 LR11 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR11 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR11 ;;
-    INC LR11 1 ; INC LR10 1 ; DEC LR6 1 ;;
-    BNE LR6 CR0 tile ;;
-    SET LR8 LR2 ; SET LR9 LR3 ; SET LR11 CR0 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
-{% for i in range(tiles) %}
-    {% set ds = tail if loop.last else full %}
-    LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR0 ;;
-    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.tmp }} ;;
-    MULT.RC.VS LR0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} ; LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR0 {{ ds }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR0 {{ ds }} ;;
-    MULT.RC.VS LR1 0 LR0 {{ ds }} {{ q }} ; AGG.SUM LR0 {{ ds }} ; INC LR11 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; SET LR3 LR1 ;;
+    SET LR4 LR12 ; SET LR7 {{ cr.lastk }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+    INC LR7 1 ;;
+{% set block = 1 %}
+{% macro tap(last) %}
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; INC LR3 {{ (in0_d1 // k) * ((in0_d2 + 127) // 128) }}{% if not last %} ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0{% endif %} ;;
+{% endmacro %}
+dot:
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+{% for i in range(block) %}
+    {{ tap(loop.last) }}
 {% endfor %}
-    LD.MULT R0 LR11 {{ cr.norm }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ one }} {{ q }} ; AGG.SUM LR0 {{ one }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR11 ;;
-    LD.MULT R0 LR11 {{ cr.tmp }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR11 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR1 ;;
-    SET LR11 CR0 ;;
-{% for i in range(tiles) %}
-    {% set ds = tail if loop.last else full %}
-    LD.MULT R0 LR11 {{ cr.tmp }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.tmp }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; DEC LR11 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR11 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; INC LR11 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR11 ;;
-    LD.MULT.CYCLIC LR11 {{ cr.tmp }} LR12 ;;
-    DEC LR11 1 ; LD.MULT R0 LR11 {{ cr.norm }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{ cr.norm }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
-    MULT.RC.VV LR12 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR11 1 ; INC LR5 1 ;;
-{% endfor %}
-    DEC LR14 1 ;;
-    BNE LR14 CR0 row ;;
+    DEC LR7 {{ block }} ;;
+    BEQ LR7 CR0 dot_done ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ; B dot ;;
+dot_done:
+    INC LR6 1 ;;
+    DEC LR14 1 ; BEQ LR14 CR1 last_tile ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.full }}.H {{ cr.tmp }} LR6 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.full }}.H {{ cr.tmp }} LR6 ;;
+    INC LR11 1 ; INC LR12 1 ; DEC LR9 1 ;;
+    BLT.S LR12 LR15 lane_ok ;;
+    SUB LR12 LR12 LR15 ; INC LR1 1 ;;
+lane_ok:
+    BLT.S LR11 {{ cr.lastk }} position ;;
+    BEQ LR11 {{ cr.lastk }} position ;;
+    SET LR11 CR0 ; SET LR12 CR0{% if k % 128 %} ; INC LR1 1{% endif %} ;;
+    BNE LR9 CR0 position ;;
+    ADD LR13 LR13 {{ cr.batchstride }} ; DEC LR10 1 ; BNE LR10 CR1 batch ;;
+{% if out0_d0 == 2 and out0_d1 % 64 == 0 %}
+    SET LR0 CR0 ; SET LR6 CR0 ; SET LR8 {{ cr.ncount }} ;;
+    DEC LR6 1 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    SET LR15 CR0 ;; INC LR15 128 ;;
+transpose_feature:
+    SET LR11 CR0 ; SET LR12 CR0 ;;
+    INC LR11 {{ out0_d1 // 64 }} ;;
+transpose_group:
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ; SET LR3 LR12 ;;
+    DEC LR2 1 ; ADD LR3 LR3 LR10 ; SET LR5 CR0 ;;
+    ADD LR4 LR3 {{ cr.scratchbatch }} ; INC LR5 64 ;;
+transpose_position:
+    LD.MULT R0 LR3 {{ cr.tmp }} ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; AGG.SUM LR2 {{ cr.tail }}.H ; INC LR2 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
+    MULT.EE LR9 CR1 0 LR0 {{ cr.full }}.L {{ cr.full }}.H ; AGG.SUM LR2 {{ cr.tail }}.H ; INC LR2 1 ; ADD LR3 LR3 {{ cr.tiles }} ; ADD LR4 LR4 {{ cr.tiles }} ;;
+    DEC LR5 1 ; BNE LR5 CR1 transpose_position ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
+    INC LR12 {{ 64 * ((n + 127) // 128) }} ; DEC LR11 1 ; BNE LR11 CR1 transpose_group ;;
+    INC LR9 1 ; DEC LR8 1 ; BEQ LR8 CR1 transpose_done ;;
+    BLT.S LR9 LR15 transpose_feature ;;
+    SET LR9 CR0 ; INC LR10 1 ; B transpose_feature ;;
+transpose_done:
+{% endif %}
     HALT ;;
