@@ -32,21 +32,14 @@
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 67 ;;
-{# Combine blocks in the linear exp domain using one shared column maximum.
-   This is the two-level reduction with the intermediate log/exp canceled. #}
-{{ tag }}_block:
-    SET LR2 LR7 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
-    INC LR6 1 ; INC LR5 1 ; DEC LR2 1 ;;
-    BEQ LR5 LR11 {{ tag }}_exp_done ;;
-    BGT.S LR2 CR0 {{ tag }}_exp ;;
-    BEQ CR0 CR0 {{ tag }}_block ;;
-{{ tag }}_exp_done:
+    INC LR6 1 ; INC LR5 1 ;;
+    BLT.S LR5 LR11 {{ tag }}_exp ;;
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 66 ;;
@@ -87,9 +80,8 @@
 {{ tag }}_log:
 {% for j in range(4) %}
     LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
-    {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD ;;
+    {{ mul('LR0',cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR5 {{ tag }}_log{% endif %} ;;
 {% endfor %}
-    BLT.S LR4 LR5 {{ tag }}_log ;;
     MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
 {% endmacro %}
 

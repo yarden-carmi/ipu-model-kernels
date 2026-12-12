@@ -1,5 +1,5 @@
 [kernel]
-op = "column_lse_guarded_v29"
+op = "column_lse_tile"
 formats = ["e1", "e2"]
 
 [params.columns]
@@ -28,7 +28,6 @@ type = "int"
 default = 513
 
 [derived]
-block = "64"
 stride = "ceil(columns / 128)"
 chunks = "reduction"
 full_tiles = "(columns - 1) // 128"
@@ -69,7 +68,6 @@ w3 = "CR15"
 stride = "LR10"
 chunks = "LR11"
 full_tiles = "LR12"
-block = "LR7"
 batch_skip = "LR14"
 in0_d0 = "LR15"
 
