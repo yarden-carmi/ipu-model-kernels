@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,44 +62,53 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.op0_weight, module.op0_bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 256, 768], [196608, 768, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 1, 560], [560, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.layer_norm.default(_v(op1, [1, 256, 768], [196608, 768, 1], 0), [768], module.op2_weight, module.op2_bias, 1e-12)
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 256, 768])}
+    return {"out0": _out(op1, [1, 1, 560])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    weight = module.op0_weight.detach().reshape(n, k)
-    bias = module.op0_bias.detach() if params['s0_bias'] else weight.new_zeros(n)
-
-    def split(rows, bits):
-        rows = rows.double()
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    rows = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    def split(rows):
         digits = []
         for _ in range(3):
-            _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - bits)
-            limit = (1 << bits) - 1
-            digit = (rows / step).round().clamp(-limit, limit) * step
+            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+            grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
+            digit = (rows / grid).round().clamp(-63, 63) * grid
             digits.append(digit)
             rows = rows - digit
-        return torch.stack(digits, dim=-2).reshape(-1, 128).float()
+        return torch.stack(digits, dim=2).reshape(-1, 128)
 
-    matrix = torch.cat((bias.reshape(1, n), weight.T)).reshape(k + 1, -1, 128)
-    gamma = module.op2_weight.detach().reshape(-1, 128)
-    beta = module.op2_bias.detach().reshape(-1, 128)
-    # Scale gamma to use rsqrt of the sum rather than of the average.
-    affine = torch.stack((gamma * n**0.5, beta), dim=1)
-    recip = 1.0 / n
-    scale = 1 << (n.bit_length() - 1)
-    recip_hi = round(recip * scale * 64) / (scale * 64)
-    controls = [-5.5, -63 / 2048, 1 / 1024, 0.5, recip_hi, recip - recip_hi,
-                n * params['s1_eps'], 1, 1.5]
-    return {'matrix': split(matrix.transpose(0, 1), 5),
-            'affine': split(affine, 6),
-            'controls': torch.tensor(controls)[:, None].repeat(1, 128)}
+    packed_weights = split(rows)
+
+    # Clamp, sample offsets and averaging factor, then near-zero refinement.
+    controls = torch.tensor([
+        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
+        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
+        6, 1, 1 / 2,
+    ])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'hardsigmoid':
+        controls = controls.clone()
+        controls[0] = 3
+    elif params['act_out0'] == 'hardswish':
+        controls = controls.clone()
+        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
+                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
+        controls[9:11, :] = torch.tensor([3, 1/32])[:, None]
+        controls[11:13, :] = torch.tensor([6, -6])[:, None]
+        controls[13, :] = 2**-100
+        controls[4, :] = -2**-127
+    return {"w": packed_weights, "neg": controls}
