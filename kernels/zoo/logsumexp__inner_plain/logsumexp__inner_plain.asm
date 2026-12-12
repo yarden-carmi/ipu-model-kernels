@@ -31,23 +31,33 @@
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR8 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 67 ;;
+    {# A shared column maximum lets all blocks use the same normalization:
+       merging the block exponential sums needs no second rescaling pass. #}
+{{ tag }}_block:
+    SET LR7 LR2 ;;
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
     {{ mul('LR9',cr.log2e,ds,q) }} ; ACC.SUB ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ q }} {{ cr.work }} LR6 ;;
-    INC LR6 1 ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_exp ;;
+    INC LR6 1 ; INC LR5 1 ; DEC LR7 1 ;;
+    BEQ LR5 LR11 {{ tag }}_exp_done ;;
+    BGT.S LR7 CR0 {{ tag }}_exp ;;
+    BEQ CR0 CR0 {{ tag }}_block ;;
 
+{{ tag }}_exp_done:
+    {# Loads see same-word LR updates; advance only after issuing each read. #}
     SET LR6 CR0 ; SET LR5 CR0 ;;
-    INC LR6 66 ;;
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
+    INC LR6 67 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR6 1 ;;
+    INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
 {{ tag }}_sum:
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR6 1 ;;
+    INC LR5 1 ;;
     BLT.S LR5 LR11 {{ tag }}_sum ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
