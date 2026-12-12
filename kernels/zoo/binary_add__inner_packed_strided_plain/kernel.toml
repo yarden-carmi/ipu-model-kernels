@@ -1,7 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -29,12 +28,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,51 +43,22 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
-[params.out0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 512
-
+default = 64
 [derived]
-in1_d0 = "in0_d0"
-in1_d1 = "in0_d1"
-in1_d2 = "in0_d2"
-full = "ds(128)"
-one = "ds(1)"
-tail = "ds((out0_d1 * (2 - out0_d2 % 2) - 1) % 128 + 1)"
-pair_tail = "ds((2 * out0_d1 - 1) % 128 + 1)"
-backing_batch = "in0_d1 * in0_d2"
-batch_count = "out0_d0"
-pair_count = "out0_d2 // 2"
-src_four = "in0_d0 * (256 + 2 * 65536 + 3 * 16777216)"
-dst_four = "256 + 2 * 65536 + 3 * 16777216"
-
+rows = "ceil(numel / 128) - 1"
+step = "ceil(in0_d2 / 128)"
+tail = "ds((numel - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0", "ceil(backing_batch / 128) * 128"]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "ceil(in1_d2 / 2)", "ceil(2 * in1_d1 / 128) * 128"]
+shape = ["ceil(in0_d0 * ceil(in0_d1 / 16) * 16 * in0_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
-
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
 qf_out0 = "CR7"
-full = "CR8"
-one = "CR9"
+rows = "CR8"
+step = "CR9"
 tail = "CR10"
-pair_tail = "CR11"
-backing_batch = "CR12"
-dst_four = "CR13"
-batch_count = "CR14"
-pair_count = "CR15"
-src_four = "LR1"
-
 [cases.default]
