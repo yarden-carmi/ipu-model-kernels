@@ -1,6 +1,18 @@
 {% set c = in0_d1 %}
 {% set chunks = (c + 127) // 128 %}
 {% set group_rows = ((2*c + 255)//256)*2 %}
+{# For unsupported cyclic offsets, gather directly from each aligned row.
+   MULT and RESHAPE use the updated LR values in the same word. #}
+{% macro scatter(slot, src, dst, count) %}
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ;;
+    ADDBI LRD10 {{ src }} ; ADDBI LRD12 {{ dst }} ;;
+{% for block in range((count + 7) // 8) %}
+{% for lane in range([8, count - block*8] | min) %}
+    MULT.RC.VE {{ slot }} LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 7 ; INC LR7 1 {% if block or lane %}; ADDBI LRD10 1 ; ADDBI LRD12 1 {% endif %} ;;
+{% endfor %}
+{% endfor %}
+{% endmacro %}
 {% macro pixel(p) %}
 {% for k in range(chunks) %}
 {% set offset = p*c + 128*k %}
@@ -11,20 +23,9 @@
     {% if shift and row + 1 < group_rows %}INC LR4 1 ; INC LR6 128 ;; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR6 ;;{% endif %}
     LD.MULT R0 LR5 {{ cr.in1 }} {% if shift and shift % 16 in [0, 1, 2, 3, 13, 14, 15] %}; INC LR7 {{ shift }}{% endif %} ;;
     {% if shift % 16 not in [0, 1, 2, 3, 13, 14, 15] %}
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
-    SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
-    ADDBI LRD10 {{ shift }} ; INC LR15 {{ 127-shift }} ;;
-scalar_first_{{p}}_{{k}}:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 7 ;;
-    ADDBI LRD10 1 ; ADDBI LRD12 1 ; INC LR7 1 ;;
-    INC LR14 1 ; BLT.S LR14 LR15 scalar_first_{{p}}_{{k}} ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
-    SET LR15 CR0 ;;
-    INC LR15 {{ [c - k*128, 128] | min - (128-shift) - 1 }} ;;
-scalar_second_{{p}}_{{k}}:
-    MULT.RC.VE LR6 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD10 LRD12 7 ;;
-    ADDBI LRD10 1 ; ADDBI LRD12 1 ; INC LR7 1 ;;
-    INC LR14 1 ; BLT.S LR14 LR15 scalar_second_{{p}}_{{k}} ;;
+    DEC LR7 1 ;;
+    {{ scatter('LR0', shift, 0, 128-shift) }}
+    {{ scatter('LR6', 0, 128-shift, [c - k*128, 128] | min - (128-shift)) }}
     {% else %}
     MULT.RC.VV LR7 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     {% endif %}
