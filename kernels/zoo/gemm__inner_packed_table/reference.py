@@ -72,20 +72,18 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    def split(rows):
-        digits = []
-        for _ in range(3):
-            _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-            grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
-            digit = (rows / grid).round().clamp(-63, 63) * grid
-            digits.append(digit)
-            rows = rows - digit
-        return torch.stack(digits, dim=1).reshape(-1, 128)
-
-    # The tap walker consumes all K chunks for one digit before the next digit.
-    chunks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    packed_weights = split(chunks)
-    packed_bias = split(bias[:, None, None].expand(-1, 1, 128))
+    taps = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    rows = torch.cat((bias[:, None, None].expand(-1, 1, 128), taps), dim=1)
+    digits = []
+    for _ in range(3):
+        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        # A six-bit digit is representable in both e1 and e2. Prevent
+        # a rounding carry from shifting the scale of the whole row.
+        grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
+        digit = (rows / grid).round().clamp(-63, 63) * grid
+        digits.append(digit)
+        rows = rows - digit
+    packed_weights = torch.stack(digits, dim=1).reshape(-1, 128)
 
     # Clamp, sample offsets and averaging factor, then near-zero refinement.
     controls = torch.tensor([
@@ -100,8 +98,6 @@ def fold(module, **params):
         controls = controls.clone()
         controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
                                        1/32, 2**20, 43/256, 1, 1/2])[:, None]
-        controls[9:11, :] = torch.tensor([3, 1/32])[:, None]
+        controls[9:11, :] = torch.tensor([3, 1/6])[:, None]
         controls[11:13, :] = torch.tensor([6, -6])[:, None]
-        controls[13, :] = 2**-100
-        controls[4, :] = -2**-127
-    return {"w": packed_weights, "b": packed_bias, "neg": controls}
+    return {"w": packed_weights, "neg": controls}

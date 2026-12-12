@@ -66,21 +66,20 @@ default = 1
 [derived]
 pack = "min(4, max(1, 2 * (64 // in0_d3)))"
 steps = "ceil(in0_d2 / pack)"
-plane = "halves(ds((2*out0_d3-1)%128+1), ds(out0_d3))"
-batchout = "n * 2 * ceil(out0_d2 / 2)"
-endout = "out0_d0 * batchout - 1"
-biasend = "3 * n"
+chunks = "k // 128"
+digitq = "halves(qf(1, 6, 8), qf(1, 1, 8))"
 inbatch = "k * steps"
-seq0 = "50462976"
+channels = "3 * n * (1 + ceil(k / 128))"
+endout = "out0_d0 * n * steps"
+lastout = "endout - 1"
+fullgroups = "in0_d2 // pack"
 sixth = "constant(21, 124, 1, 1)"
-full = "halves(ds(128), qf(1, 4, 8))"
+tail = "halves(ds(in0_d3 * pack), ds(in0_d3 * max(1, in0_d2 % pack)))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * steps", 128]
+shape = ["in0_d0 * k * steps", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["3 * n * ceil(k / 128)", 128]
-[inputs.b]
-shape = ["3 * n", 128]
+shape = ["channels", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -89,7 +88,7 @@ range = [0, 0]
 shape = [14, 128]
 range = [-16, 128]
 [outputs.out0]
-shape = ["out0_d0 * batchout", 128]
+shape = ["endout", 128]
 [scratch.tmp]
 shape = [40, 128]
 [abi]
@@ -100,14 +99,14 @@ lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 steps = "CR14"
+chunks = "CR10"
+digitq = "CR11"
+tail = "CR12"
+sixth = "CR13"
+fullgroups = "CR15"
 inbatch = "LR14"
-seq0 = "LR15"
-sixth = "CR11"
-plane = "CR12"
-full = "CR13"
-b = "CR15"
-endout = "CR10"
-biasend = "LR13"
+lastout = "LR15"
+channels = "LR9"
 neg = "CR9"
 tmp = "CR5"
 [cases.default]
