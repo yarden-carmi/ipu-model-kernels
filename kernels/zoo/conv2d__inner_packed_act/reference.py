@@ -84,6 +84,17 @@ def fold(module, **params):
     op = (cap if params['out0_d2'] % cap == 0 else 1) - (
         ow == 32 and params['out0_d2'] % 4 == 0 and params['out0_d1'] <= 96)
     ih = params['in0_d2']
+    shifted = (params['stride'] == 1 and params['cin'] == params['groups'] == cout
+               and iw == ow == 28 and ih == params['out0_d2'] and ih % 4 == 0)
+    masks = torch.zeros((1, 128), dtype=torch.uint8)
+    masks[:, 64:80] = 255  # Slot 4 leaves bias and horizontal products unmasked.
+    for slot, (lo, end) in enumerate(((0, 28), (28, 112), (0, 84), (84, 112))):
+        for lane in range(lo, end):
+            masks[0, slot * 16 + lane // 8] |= 1 << (lane % 8)
+    # Encode the bit masks through the constant loader's e2m5 format.
+    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
+    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
+    extras = {'masks': torch.where(masks >= 128, -decoded, decoded)}
     if (params['stride'] == 2 and params['cin'] == params['groups'] == cout
             and ip == 1 and op == 2 and ih >= 4 and ih % 4 == 0 and ow % 8 == 0):
         values = torch.cat((bias[:, None], weight.flatten(1)), dim=1)
@@ -94,7 +105,7 @@ def fold(module, **params):
         rows = weight.new_zeros((2 * cout + 1, 128))
         rows[:-1:2, :10] = hi
         rows[1::2, :10] = values - hi
-        return {'weights': rows}
+        return {'weights': rows, **extras}
     span = 1 + (ip + 1) // ip
     weight, bias = weight.float(), bias.float()
     phase_rows = cin * span * ow * 2
@@ -108,8 +119,7 @@ def fold(module, **params):
     hi = high_digit(bias, bias.abs())
     rows[:, 0, :] = hi[:, None]
     rows[:, 1, :] = (bias - hi)[:, None]
-    if (params['stride'] == 1 and params['cin'] == params['groups'] == cout
-            and iw == ow == 28 and ih == params['out0_d2'] and ih % 4 == 0):
+    if shifted:
         lanes = torch.arange(128)
         for ky, shift in enumerate((-2, 0, 2)):
             x = (lanes - shift) % 128
@@ -120,10 +130,7 @@ def fold(module, **params):
                 off = 2 + 6 * ky + 2 * kx
                 rows[:, off, mask] = hi[:, None]
                 rows[:, off + 1, mask] = (tap - hi)[:, None]
-        for n, mask in enumerate((lanes < 28, (lanes >= 28) & (lanes < 112),
-                                  lanes < 84, (lanes >= 84) & (lanes < 112))):
-            rows[:, 20 + n, mask] = 1
-        return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
+        return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))), **extras}
     taps = rows[:, 2:].view(cout, ip, cin, span, ow, 2, 128)
     # Select only actual stencil lanes. Top and bottom packed rows are
     # guarded in the program, and horizontal padding has no coefficient.
@@ -146,7 +153,7 @@ def fold(module, **params):
                     lane = pack * 128 + line * iw + x[good] - start
                     dots[:, cols[good], lane] = weight[:, 0, ky, kx, None]
             offset += ow
-        return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
+        return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))), **extras}
     for p in range(ip):
         if (p + 1) % gcd(ip, params['stride']):
             continue
@@ -165,4 +172,4 @@ def fold(module, **params):
             src = 0 if p == ip - 1 else 1
             taps[:, p, :, src, :, 0, :] = values[:, :, src]
             taps[:, p, :, src, :, 1, :] = 0
-    return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128))))}
+    return {'weights': torch.cat((rows.reshape(-1, 128), rows.new_zeros((1, 128)))), **extras}
