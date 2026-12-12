@@ -1,7 +1,7 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Matching channel-lane layouts avoids transposes and processes 128 channels per product."
+notes = "Matching the producer's channel-lane layout avoids transposes."
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
