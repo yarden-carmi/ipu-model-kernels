@@ -33,7 +33,7 @@ out0_d2 = { type = "int", min = 512, max = 512, default = 512 }
 out0_d3 = { type = "int", min = 64, max = 64, default = 64 }
 [derived]
 full = "ds(128)"
-tail = "ds(64)"
+tail = "ds(1)"
 lo = "50462976"
 hi = "117835012"
 neg = "constant(128, 127, 1, 1)"
@@ -46,9 +46,9 @@ shape = [2, 128]
 [inputs.in3]
 shape = [1022, 128]
 [outputs.out0]
-shape = [2048, 128]
+shape = [1024, 128]
 [scratch.tmp]
-shape = [1, 128]
+shape = [3, 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
