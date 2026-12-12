@@ -240,6 +240,7 @@ small_packed_group:
     DEC LR14 1 ;;
 {{ num('LR10', out0_d2) }}
 small_packed_gather_{{ i }}:
+    {# Prime the next high-precision row before the pipelined gather. #}
     LD.MULT R0 LR13 {{ cr.roots }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR15 LR13 {{ cr.M }} ; LD.MULT R0 LR15 {{ cr.roots }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR13 1 ; DEC LR10 1 ; BNE LR10 CR1 small_packed_gather_{{ i }} ;;
@@ -294,17 +295,18 @@ output_chunk:
     SET LR14 CR0 ;; DEC LR14 1 ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
 {{ num('LR12', 127) }}
-output_gather:
     LD.MULT R0 LR13 {{ cr.roots }} ;;
+output_gather:
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR15 LR13 {{ cr.M }} ; LD.MULT R0 LR15 {{ cr.roots }} ;;
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; DEC LR11 1 ; BEQ LR11 CR1 output_last ;;
 {% if (n + 127) // 128 <= 127 %}
-    INC LR13 {{ (n + 127) // 128 }} ; BLT.S LR14 LR12 output_gather ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; DEC LR11 1 ; INC LR13 {{ (n + 127) // 128 }} ; BEQ LR11 CR1 output_last ;;
+    LD.MULT R0 LR13 {{ cr.roots }} ; BLT.S LR14 LR12 output_gather ;;
 {% else %}
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; DEC LR11 1 ; BEQ LR11 CR1 output_last ;;
 {{ num('LR12', (n + 127) // 128) }}
     ADD LR13 LR13 LR12 ;;
 {{ num('LR12', 127) }}
-    BLT.S LR14 LR12 output_gather ;;
+    LD.MULT R0 LR13 {{ cr.roots }} ; BLT.S LR14 LR12 output_gather ;;
 {% endif %}
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; B output_chunk ;;
