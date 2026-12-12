@@ -39,7 +39,7 @@ default = 50
 [derived]
 chunks = "ceil(n / 128)"
 packed = "0"
-M = "rows * chunks + 12 * (1 - min(1, n // 128))"
+M = "rows * chunks + 12 * (1 - min(1, n // 128)) * min(1, max(0, n - in0_d3))"
 group_rows = "ceil(in0_d3 / 4)"
 K = "chunks * (1 - packed) + 50462976 * packed"
 exps = "base(expbuf) * (1 - packed) + 117835012 * packed"
@@ -61,7 +61,7 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
