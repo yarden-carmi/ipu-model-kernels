@@ -103,7 +103,7 @@ default = 128
 [derived]
 copy_limit = "in2_d2 - 2"
 lane_tail = "ds(out0_d3)"
-half = "64"
+half = "in1_d3"
 row_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 256) * 2 - 1"
 pair_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) - 1"
 valid_tail = "ds((2 * out0_d3 - 1) % 128 + 1)"
