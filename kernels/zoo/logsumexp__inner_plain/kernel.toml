@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_guarded_tile26_primitive"
+op = "axis1_guarded_fused_lse_new"
 formats = ["e1"]
 
 [params.columns]
