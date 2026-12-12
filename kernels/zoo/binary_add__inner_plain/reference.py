@@ -62,11 +62,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), _v(ins[1], [1, 1, 768], [786432, 768, 1], 785664))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 8, 256, 256], [524288, 65536, 256, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 768])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.softmax.int(_fl(_v(op0, [1, 8, 256, 256], [524288, 65536, 256, 1], 0)), -1)
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 8, 256, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    n = params["s1_n"]
+    bias = module.op0_const0.reshape(-1, n)
+    bias = (bias.amax(dim=-1, keepdim=True) - bias) * 1.4426950408889634
+    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
+    return {"bias": bias.reshape(-1, 128)}

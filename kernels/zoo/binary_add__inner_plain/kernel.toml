@@ -1,96 +1,91 @@
 [kernel]
-op = "binary_add"
-formats = ["e2", "e3"]
+op = "row_softmax"
+formats = ["e2"]
 
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
-choices = ["none"]
 default = "none"
-[params.inner]
+[params.s0_const]
 type = "int"
-min = 0
-max = 0
+default = 1
+[params.s0_inner]
+type = "int"
 default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.numel]
+[params.s0_numel]
 type = "int"
-min = 1
-max = 16777216
-default = 768000
+default = 524288
+[params.s0_op]
+type = "str"
+default = "add"
+[params.s1_n]
+type = "int"
+default = 256
+[params.s1_rows]
+type = "int"
+default = 2048
 [params.in0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 512
+default = 8
 [params.in0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 1500
-[params.in1_d0]
+default = 256
+[params.in0_d3]
 type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 512
-[params.in1_d2]
-type = "int"
-min = 1
-max = 16384
-default = 1500
+default = 256
 [params.out0_d0]
 type = "int"
-min = 1
-max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 16384
-default = 1500
+default = 8
 [params.out0_d2]
 type = "int"
-min = 1
-max = 16384
-default = 512
+default = 256
+[params.out0_d3]
+type = "int"
+default = 256
 
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-blocks = "ceil(out0_d2 / 128)"
-penultimate = "out0_d0 * out0_d1 * ceil(out0_d2 / 128) - 2"
+chunks = "ceil(s1_n / 128)"
+count = "s1_rows * chunks"
+last_row = "count - 1"
+width = "halves(ds(128), ds((s1_n - 1) % 128 + 1))"
+scalar = "halves(ds(1), 40)"
+log2e = "65536 + 127 * 256 + 57"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2"]
+shape = ["count", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2"]
-range = [-2, 2]
+[inputs.bias]
+shape = ["count", 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["count", 128]
+[scratch.expbuf]
+shape = ["count", 128]
+[scratch.scalarbuf]
+shape = [1, 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+bias = "CR3"
 out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-rows = "CR8"
-tail = "CR9"
-blocks = "CR10"
-penultimate = "CR11"
+expbuf = "CR5"
+scalarbuf = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+qf_bias = "CR9"
+width = "CR10"
+scalar = "CR11"
+log2e = "CR12"
+lut_exp2 = "CR13"
+lut_reciprocal = "CR14"
+last_row = "CR15"
 
 [cases.default]
