@@ -50,29 +50,31 @@ wide_end:
 {% elif fused and in0_d3 == 28 %}
 {# Keep only the current pack's four horizontal partials in scratch. Shift
    their origins by two lanes so the vertical reads satisfy RC alignment. #}
-{% macro taps(ky, start, first) %}
-    SET LR10 LR2 ; SET LR9 {{ 'LR8' if start < 0 else 'LR0' }} ;;
-    INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} ;;
+{% macro taps(ky, start, first, dest=none) %}
+    INC LR10 {{ 2 + 6 * ky }} ; {{ 'DEC' if start < 0 else 'INC' }} LR9 {{ start | abs }} ; LD.MULT R0 LR10 {{ cr.weights }} {% if dest %}; ADD LR6 LR5 CR1 {% endif %} ;;
     {% for t in range(6) %}
-    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% endif %} ;;
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD{% if first and t == 0 %}.FIRST{% endif %} {% if t in (2,4) %}; INC LR9 1 {% endif %}{% if t < 5 %}; INC LR10 1 ; LD.MULT R0 LR10 {{ cr.weights }} {% elif dest %}; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} {{ dest }} {% endif %} ;;
     {% endfor %}
 {% endmacro %}
 {% macro partial(ky, src, dest) %}
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 CR0 ; SET LR6 CR1 ;;
-    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 {% if dest %}; INC LR5 {{ dest }} ; INC LR6 {{ dest }}{% endif %} ;;
-    {{ taps(ky, 1 if ky == 0 else -3, true) }}
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} LR5 ;;
+    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR0 ; SET LR5 CR0 ;;
+    LD.MULT.CYCLIC {{ src }} {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 {{ 'LR0' if ky == 0 else 'LR8' }} {% if dest %}; INC LR5 {{ dest }}{% endif %} ;;
+    {{ taps(ky, 1 if ky == 0 else -3, true, 'LR5') }}
     LD.MULT R0 LR5 {{ cr.last }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.last }} LR6 ;;
 {% endmacro %}
 {% macro add_partial(n, shift) %}
-    SET LR10 LR2 ; SET LR5 CR0 ; SET LR9 {{ 'LR8' if shift < 0 else 'LR0' }} ;;
-    INC LR10 {{ 20 + n }} ; LD.MULT R0 LR10 {{ cr.weights }} ; {{ 'DEC' if shift < 0 else 'INC' }} LR9 {{ shift | abs }} {% if n %}; INC LR5 {{ n * 2 }}{% endif %} ;;
-    {% for digit in range(2) %}
-    LD.MULT.CYCLIC LR5 {{ cr.last }} LR0 {% if digit %}; INC LR5 1{% endif %} ;;
-    LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;
+    {# Only the current pack's upper partial crosses a cyclic slot boundary
+       within the nonzero coefficient lanes. #}
+    {% set slot = 'LR8' if n == 3 else 'LR0' %}
+    {% set index = shift % 128 %}
+    SET LR10 LR2 ; SET LR5 CR0 ; SET LR9 CR0 ;;
+    INC LR10 {{ 20 + n }} ; LD.MULT R0 LR10 {{ cr.weights }} ; INC LR9 {{ index }} {% if n %}; INC LR5 {{ n * 2 }}{% endif %} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
+    {% if n == 1 %}LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;{% endif %}
+    MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.last }} {{ slot }} ;;
+    {% if n == 1 %}LD.MULT.CYCLIC LR5 {{ cr.last }} LR8 ;;{% endif %}
     MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ;;
-    {% endfor %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR8 CR0 ; SET LR4 CR0 ;;
@@ -94,7 +96,7 @@ no_next_partial:
     LD.MULT R0 LR2 {{ cr.weights }} ; ADD LR10 LR2 CR1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; LD.MULT R0 LR10 {{ cr.weights }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR8 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR8 ; SET LR10 LR2 ; SET LR9 LR8 ;;
     {{ taps(1, -1, false) }}
     BEQ LR3 LR1 no_prev_add ;;
     {{ add_partial(0, -46) }}
