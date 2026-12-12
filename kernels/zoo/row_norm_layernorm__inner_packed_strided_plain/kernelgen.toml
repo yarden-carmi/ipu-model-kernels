@@ -11,13 +11,10 @@ kind = "other"
 [prefer.in0]
 lanes = 1
 rows = [0, 2]
+pack = "d2"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
 pack = 16
-[format.gamma]
-format = "e2"
-[format.beta]
-format = "e2"
 [format.epsilon]
-format = "e2"
+format = "e1"
