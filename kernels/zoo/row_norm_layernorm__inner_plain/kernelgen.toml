@@ -10,11 +10,9 @@ kind = "whole"
 [prefer.in0]
 lanes = 1
 rows = [0, 2]
-pack = 2
 [layout.out0]
 lanes = 1
 rows = [0, 2]
-pack = 2
 [format.gamma]
 format = "e1"
 [format.beta]

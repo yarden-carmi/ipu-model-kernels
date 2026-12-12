@@ -387,25 +387,25 @@ sum_tail:
  {{ sum_chunk(tail) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;
   {% endif %}
 {% endif %}
-    {% macro sum_input(first,last) %}
-     LD.MULT R0 LR5 {{cr.in0}} ;;
-     MULT.VE LR0 CR1 0 LR0 {{tail if last else full}} {{iq}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{tail if last else full}}{% if not last %} ; INC LR5 1{% endif %} ;;
-   {% endmacro %}
     {% if direct_mean %}
       SET LR5 LR2 ;; {{inputptr()}}
       LD.MULT.CYCLIC LR5 {{cr.tmp}} LR4 ; SET LR10 CR0{% if fused_row_tail %} ; INC LR14 1{% endif %} ;;
      MULT.RC.VE LR4 {{cr.mean_scalar}} 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ; SET LR9 LR7 ; SET LR1 CR0 ; INC LR10 18 ; ACTIVATE.QUANTIZE identity {{cr.half}}.H {{q}} {{cr.tmp}} LR1 ;;
     {% else %}
-      {{scalar('ADD.FIRST','CR0')}} ; SET LR5 LR2 ; SET LR9 LR7 ;;
+       {{scalar('ADD.FIRST','CR0')}} ; SET LR5 LR2 ; SET LR9 LR7 ; LD.MULT R0 LR2 {{cr.in0}} ;;
       {{inputptr()}}
      {% if k <= unroll %}
-   {% for i in range(k) %}{{sum_input(loop.first,loop.last)}}{% endfor %}
+    {# Pipeline the mean reduction's loads rather than issuing load-only words. #}
+    {% for i in range(k) %}
+    {% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ds}}{% if not loop.last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.in0}}{% endif %} ;;
+    {% endfor %}
    {% else %}
    ADD LR6 LR5 LR13 ;; DEC LR6 1 ;;
    mean_chunks:
-   {{sum_input(false,false)}}
-   BLT.S LR5 LR6 mean_chunks ;;
-   {{sum_input(false,true)}}
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM LR0 {{full}} ; INC LR5 1 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+    BLT.S LR5 LR6 mean_chunks ;;
+    MULT.VE LR0 CR1 0 LR0 {{tail}} {{iq}} ; AGG.SUM LR0 {{tail}} ;;
    {% endif %}
     {{ average('mean') }}
      SET LR1 LR8 ; SET LR5 LR2 ;;
@@ -533,8 +533,8 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
       {% if k > unroll %}BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
-  {% if true %}
-  {# Emit consecutive token runs for each channel pair. The second run
+   {% if false %}
+   {# Emit consecutive token runs for each channel pair. The second run
      continues in the first run's partial row when the boundary is unaligned. #}
   {% macro packed_run(tag) %}
   SET LR15 LR1 ; ADD LR7 LR0 LR13 ;;
@@ -595,11 +595,11 @@ affine_tail:
   BNE LR3 CR0 packed_output_batch ;;
   {% endif %}
   HALT ;;
-  {% elif false %}
-  {% macro transpose_tile(tag,n,ds) %}
+   {% else %}
+   {% macro transpose_tile(tag,n,ds) %}
  SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
  ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
- {% if n > 1 %}
+  {% if n > 1 %}
  transpose_{{tag}}:
  MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
  MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR5 {{k}} ; LD.MULT R1 LR5 {{cr.tmp}} ; BLT.S LR7 LR10 transpose_{{tag}} ;;
@@ -608,13 +608,15 @@ affine_tail:
  MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
  SET LR11 LR6 ; INC LR8 1 ;;
  {% endmacro %}
- SET LR8 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
- {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d2)}}
+  SET LR8 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
+  {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d2)}}
+  {% set tiles = (out0_d1 - 1) // 128 %}
+  {% set last = (out0_d1 - 1) % 128 + 1 %}
+  {% if not tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
  transpose_batch:
  SET LR0 CR0 ; SET LR12 CR0 ;;
  transpose_channel:
  SET LR11 LR4 ;;
- {% set tiles = (out0_d1 - 1) // 128 %}
  ADD LR9 LR0 LR13 ;;
  {% if tiles %}
  {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
@@ -622,8 +624,7 @@ affine_tail:
  {{transpose_tile('full',128,full)}}
  DEC LR14 1 ;; BNE LR14 CR0 transpose_tile_loop ;;
  {% endif %}
- {% set last = (out0_d1 - 1) % 128 + 1 %}
- {{number('LR10',last)}} DEC LR10 2 ;;
+  {% if tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
  {{transpose_tile('tail',last,cr.outtail ~ '.L')}}
  INC LR12 1 ; INC LR0 1 ;;
  {% if k > 1 %}
@@ -635,7 +636,7 @@ affine_tail:
  {% if out0_d0 > 1 %}
  INC LR15 1 ;;
  {{number('LR9',out0_d0)}}
- {{number('LR5',out0_d1*k - channels//128 if k > 1 else out0_d1*k)}}
+  {{number('LR5',out0_d1*k - channels//128 if k > 1 else out0_d1*k)}}
  ADD LR4 LR4 LR5 ; BLT.S LR15 LR9 transpose_batch ;;
  {% endif %}
  HALT ;;
