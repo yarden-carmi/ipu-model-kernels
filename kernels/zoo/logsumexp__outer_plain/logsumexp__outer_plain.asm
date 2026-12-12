@@ -85,7 +85,7 @@ batch:
     BEQ LR13 CR0 tail ;;
 column:
 {{ tile('column', cr.lanes ~ '.L') }}
-    INC LR8 1 ; INC LR3 1 ; DEC LR13 1 ;;
+    ADD LR8 LR8 LR12 ; INC LR3 1 ; DEC LR13 1 ;;
     BGT.S LR13 CR0 column ;;
 tail:
 {{ tile('tail', cr.lanes ~ '.H') }}
@@ -93,10 +93,7 @@ tail:
     BEQ LR15 CR0 exit ;;
     {# Rewind to this batch's first column row, then skip its physical rows.
        The number of output tiles need not be the input row stride. #}
-    SUB LR8 LR8 LR11 ; SET LR5 LR12 ;;
-    INC LR8 1 ;;
-batch_step:
-    ADD LR8 LR8 LR10 ; DEC LR5 1 ; BGT.S LR5 CR0 batch_step ;;
+    ADD LR8 LR8 LR12 ;;
     BEQ CR0 CR0 batch ;;
 exit:
     HALT ;;
