@@ -47,18 +47,15 @@ min = 1
 default = 224
 [derived]
 span = "in0_d2 * in0_d3"
+stride_rows = "(out0_d2 // span) * ceil(span / 128)"
 src_rows = "in0_d0 * in0_d1 * ceil(span / 128)"
-y_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 128)"
-chunks = "ceil(out0_d2 / 128)"
-rows = "(numel // out0_d2) * chunks"
-tail_width = "out0_d2 - 128 * (chunks - 1)"
+y_rows = "in1_d0 * in1_d2 * ceil(in1_d1 / 128)"
 height_chunks = "ceil(out0_d1 / 128)"
-tile_count = "out0_d0 * height_chunks"
+output_rows = "out0_d0 * out0_d2 * height_chunks"
 full = "halves(ds(128), 128)"
-tail = "halves(ds(tail_width), ds(out0_d1 - 128 * (height_chunks - 1)))"
+tail = "ds(out0_d1 - 128 * (height_chunks - 1))"
 gain = "constant(0, 223, 1, 1)"
 neg_gain = "constant(128, 223, 1, 1)"
-bias = "constant(22, 219, 1, 1)"
 sixth = "constant(22, 124, 1, 1)"
 inf_mask = "halves(ds(128, 1, 1, 1), qf(1, 6, 8))"
 [inputs.in0]
@@ -68,7 +65,7 @@ range = [-1, 1]
 shape = ["y_rows", 128]
 range = [-1, 1]
 [scratch.gate]
-shape = ["3 + min(128, out0_d1) * chunks", 128]
+shape = [3, 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * height_chunks", 128]
 [abi]
@@ -85,6 +82,6 @@ neg_gain = "CR11"
 gate = "CR12"
 inf_mask = "CR15"
 tail = "CR10"
-tile_count = "LR13"
-bias = "CR14"
+output_rows = "LR13"
+stride_rows = "CR14"
 [cases.default]
