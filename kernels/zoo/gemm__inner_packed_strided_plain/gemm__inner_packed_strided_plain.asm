@@ -1,6 +1,6 @@
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     SET LR11 CR0 ; SET LR10 {{ cr.s0_m }} ; SET LR14 CR0 ;;
-    INC LR11 126 ;;
+    INC LR11 {{ 62 if in0_d2 == 1 else 126 }} ;;
 {% for i in range(5) %}
     {% if i %}INC LR14 1 ;{% endif %} LD.LUT {{ i }} {{ cr.lut_rsqrt }} LR14 ;;
 {% endfor %}
@@ -17,8 +17,8 @@ lane_{{ chunk }}:
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; BLT.S LR3 LR11 lane_{{ chunk }} ;;
     INC LR2 1 ;;
 {% endmacro %}
-{% if s0_k % 128 == 0 and s0_k // 128 <= 32 %}
-{% for chunk in range(s0_k // 128) %}
+{% if s0_k % (64 if in0_d2 == 1 else 128) == 0 and s0_k // (64 if in0_d2 == 1 else 128) <= 32 %}
+{% for chunk in range(s0_k // (64 if in0_d2 == 1 else 128)) %}
     {{ fixed_chunk(chunk) }}
 {% endfor %}
 {% else %}
@@ -67,4 +67,7 @@ output:
     BNE LR6 CR0 output ;;
     DEC LR10 1 ;;
     BNE LR10 CR0 row ;;
+    DEC LR5 1 ; DEC {{ lr.rows }} 2 ;;
+clear_padding:
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; BLT.S LR5 {{ lr.rows }} clear_padding ;;
     HALT ;;
