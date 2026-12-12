@@ -1,158 +1,152 @@
 {% set d = cr.shape_ds ~ '.L' %}
-{% set q = cr.coeff_ds ~ '.L' %}
+{% set q = cr.coeff_control ~ '.L' %}
 {% set iq = cr.qf_in2 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
-{% macro save(off, act='identity') -%}
-    ; ACTIVATE.QUANTIZE {{ act }} {{ d }} {{ q }} {{ cr.work }} {{ off }}
+{% macro gather_lane() -%}
+    MULT.EE LR8 CR1 0 LR0 {{ d }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.coeff_control }}.H
 {%- endmacro %}
 {% macro vec(off, base, scalar, acc, fmt=q, extra='') %}
     LD.MULT R0 {{ off }} {{ base }} ;;
     MULT.VE LR0 {{ scalar }} 0 LR0 {{ d }} {{ fmt }} ; {{ acc }} {{ extra }} ;;
 {% endmacro %}
-{% macro bias_load() %}
+{% macro shifted_exp(row) %}
+    MULT.RC.VE LR14 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 {{ row }} {{ cr.work }} ;;
+    MULT.VE LR0 {{ cr.log2e }} 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'exp2') }}{% if row == 'LR3' %} ; INC LR4 1{% endif %} ;;
+{% endmacro %}
+{% macro save(off, fmt=q, act='identity') -%}
+    ; ACTIVATE.QUANTIZE {{ act }} {{ d }} {{ fmt }} {{ cr.work }} {{ off }}
+{%- endmacro %}
+{% macro bias_load(col_row, lane, acc, extra='') %}
 {% if s1_broadcast == 'row' %}
-    LD.MULT R0 LR4 {{ cr.in2 }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD ;;
+    LD.MULT R0 LR1 {{ cr.in2 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ iq }} ; {{ acc }} {{ extra }} ;;
 {% else %}
-    {{ vec('LR1',cr.in2,'CR1','ACC.ADD',iq) }}
+    LD.MULT R0 {{ col_row }} {{ cr.in2 }} ;;
+    MULT.RC.VE LR15 {{ lane }} 0 LR0 {{ d }} {{ iq }} ; {{ acc }} {{ extra }} ;;
 {% endif %}
 {% endmacro %}
-{% macro append_row() %}
-    ADD LR7 LR4 LR10 ;; LD.MULT R0 LR7 {{ cr.coeff }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD ;;
-{% endmacro %}
-{# Retain the rounding residual of a kept logit for the exponent pass. #}
-{% macro residual() %}
-    ADD LR7 LR2 LR9 ;; INC LR7 67 ;; LD.MULT R0 LR2 {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB {{ save('LR7') }} ;;
-{% endmacro %}
-{% macro reduce(tag, op, base='LR0', end='LR13') %}
-    SET LR2 {{ base }} ; SUB LR7 {{ end }} CR1 ; LD.MULT R0 {{ base }} {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.work }} ;;
-    BEQ LR2 LR7 {{ tag }}_last ;;
-{{ tag }}:
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.{{ op }} ; INC LR2 1 ; LD.MULT R0 LR2 {{ cr.work }} ;;
-    BLT.S LR2 LR7 {{ tag }} ;;
+{% macro reduce(tag, acc) %}
+    SET LR3 CR0 ;;
+    LD.MULT R0 LR3 {{ cr.work }} ;;
+    BEQ LR6 CR0 {{ tag }}_last ;;
+{{ tag }}_loop:
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; {{ acc }} ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.work }} ; BLT.S LR3 LR4 {{ tag }}_loop ;;
 {{ tag }}_last:
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.{{ op }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; {{ acc }} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR14 CR0 ;;
-    SET LR15 CR0 ; SET LR7 CR0 ;;
-    INC LR14 128 ; INC LR15 128 ;;
+    INC LR14 128 ; ADD LR5 LR11 LR11 ;;
+    ADD LR15 LR14 LR14 ; INC LR5 2 ;;
+    ADD LR6 LR5 CR1 ; ADD LR2 LR12 LR11 ; SET LR9 CR0 ;;
 {% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR7 ;; INC LR7 1 ;;
+    LD.LUT {{ i }} {{ cr.lut_exp2 }} LR9 ;;
+    INC LR9 1 ;;
 {% endfor %}
+{{ vec('LR2',cr.coeff,'CR1','ACC.ADD.FIRST',q,save('LR6',iq)) }}
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR15 ;;
+    SET LR13 CR0 ;;
 tile:
-    SET LR2 CR0 ; SET LR3 LR1 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ;;
-    ADD LR6 LR9 CR1 ;;
-    BEQ LR1 LR10 prepare ;;
-    INC LR4 {{ in0_d2 // 128 }} ; INC LR5 {{ in0_d2 % 128 }} ;;
-    {{ vec('LR1',cr.coeff,'CR1','ACC.ADD.FIRST') }}
-    ADD LR7 LR1 CR1 ;; BNE LR7 LR12 bin_bias ;;
-    ADD LR7 LR4 LR10 ;; LD.MULT R0 LR7 {{ cr.coeff }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR6') }} ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR14 ;;
-    {{ vec('LR1',cr.coeff,'CR1','ACC.ADD.FIRST') }}
-    SET LR7 LR8 ;; INC LR7 193 ;; LD.MULT R0 LR7 {{ cr.coeff }} ;;
-    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD ;;
-bin_bias:
-    {{ bias_load() }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR6 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    # The appended row is always eligible for the maximum.
+    SET LR4 CR0 ; SET LR6 CR0 ;;
+    INC LR6 {{ last_bias }} ;;
+    INC.MODP2 LR4 LR11 7 ;;
+    {{ bias_load('LR6','LR4','ACC.ADD.FIRST','; LD.MULT R0 LR1 ' ~ cr.coeff) }}
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR11') }} ; SET LR3 CR0 ; SET LR2 LR1 ;;
+    LD.MULT.CYCLIC LR11 {{ cr.work }} LR14 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR4 LR11 ;;
 prepare:
-    BEQ LR1 LR10 appended ;;
-    BEQ LR2 LR11 bin_column ;;
-    {{ vec('LR3',cr.in0,'CR1','ACC.ADD.FIRST',cr.qf_in0 ~ '.L') }}
-    ADD LR7 LR1 CR1 ;; BNE LR7 LR12 ordinary_bias ;;
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR2 ;;
-    ADD LR7 LR4 LR10 ;; LD.MULT R0 LR7 {{ cr.coeff }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR9') }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.work }} LR14 ;;
-    {{ vec('LR2',cr.work,'CR1','ACC.ADD.FIRST') }}
-    SET LR7 LR8 ;; INC LR7 193 ;; LD.MULT R0 LR7 {{ cr.coeff }} ;;
-    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD ;;
-ordinary_bias:
-    {{ bias_load() }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR2 ;;
-    {{ residual() }}
-    {{ vec('LR8',cr.coeff,'CR1','ACC.ADD.FIRST') }}
-    LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ;;
-    ADD LR7 LR2 LR13 ;;
-    MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.SUB {{ save('LR7','relu') }} ;;
-    LD.MULT R0 LR7 {{ cr.work }} ;; LD.MULT.CYCLIC LR6 {{ cr.work }} LR14 ;;
+    # Invert the Boolean fill mask. A padded lane has no mask.
+    INC LR4 1 ; BGE.S LR1 LR10 all_bin ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VS LR0 0 LR0 {{ d }} {{ cr.qf_in1 }}.L ; ACC.SUB {{ save('LR4',q,'relu') }} ;;
+    # Gather one reduction lane across the columns of this tile.
+    MULT.RC.VE LR15 CR0 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ; SET LR4 LR13 ; SET LR7 CR0 ; ADD LR6 LR1 CR1 ;;
+    BGE.S LR6 LR12 gather_tail ;;
+    SET LR6 CR0 ;;
+    INC LR6 127 ; B gather_start ;;
+gather_tail:
+    SET LR6 CR0 ;;
+    INC LR6 {{ (in0_d2 + 127) % 128 }} ;;
+gather_start:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR6 CR0 gather_last ;;
+    DEC LR6 1 ;;
+gather:
+    {{ gather_lane() }} ; INC LR4 {{ reduction_chunks }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR7 LR6 gather_step ;;
+    INC LR7 1 ; B gather_last ;;
+gather_step:
+    INC LR7 1 ; B gather ;;
+gather_last:
+    {{ gather_lane() }} ; ADD LR4 LR11 LR3 ;;
+    INC LR4 1 ; B bias ;;
+all_bin:
+    MULT.RC.VE LR15 CR1 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST {{ save('LR4') }} ;;
+    MULT.RC.VE LR15 CR0 0 LR0 {{ d }} {{ iq }} ; ACC.ADD.FIRST ;;
+bias:
+    {{ bias_load('LR9','LR8','ACC.ADD') }}
+    ADD LR6 LR1 CR1 ;;
+    BLT.S LR6 LR12 no_bin ;;
+    # The bin column is either alone or occupies the input tile's first padded lane.
+    ADD LR6 LR12 LR3 ; LD.MULT R0 LR6 {{ cr.coeff }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD ;;
+no_bin:
+    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
     MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.SUB ; LD.MULT.CYCLIC LR2 {{ cr.work }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR2') }} ;;
-    B next_column ;;
-appended:
-    {{ vec('LR8',cr.coeff,'CR0','ACC.ADD.FIRST') }}
-    {{ append_row() }}
-    {{ bias_load() }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR2 ;;
-    {{ residual() }}
-    B keep_all ;;
-bin_column:
-    {{ vec('LR6',cr.work,'CR1','ACC.ADD.FIRST',q,save('LR2')) }}
-    {{ residual() }}
-keep_all:
-    ADD LR7 LR2 LR13 ;;
-    {{ vec('LR8',cr.coeff,'CR1','ACC.ADD.FIRST',q,save('LR7')) }}
-next_column:
-    INC LR2 1 ; INC LR5 1 ; ADD LR3 LR3 LR10 ;;
-    BNE LR5 LR15 column_check ;;
-    SET LR5 CR0 ; INC LR4 1 ;;
-column_check:
-    BLT.S LR2 LR13 prepare ;;
-    {{ reduce('max_loop','MAX') }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR9 ; SET LR2 CR0 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.work }} LR14 ;;
-    ADD LR3 LR9 LR13 ;; INC LR3 68 ;; ADD LR4 LR3 LR13 ;; SET LR5 LR3 ;;
-refine:
-    MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR2 {{ cr.work }} ;;
-    ADD LR7 LR2 LR9 ;; INC LR7 67 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5','relu') }} ;;
-    INC LR2 1 ; INC LR5 1 ;; BLT.S LR2 LR13 refine ;;
-    {{ reduce('refine_max','MAX','LR3','LR4') }}
-    DEC LR3 1 ;; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR3 ; SET LR2 CR0 ;;
+    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.SUB ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR3') }} ; INC.MODP2 LR8 CR1 7 ; ADD LR2 LR2 LR10 ;;
+    INC LR3 1 ;;
+    BNZ LR8 next_row ;;
+    INC LR9 1 ; INC LR13 1 ;;
+next_row:
+    BLT.S LR3 LR11 prepare ;;
+
+    MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
+    SUB LR6 LR11 CR1 ;;
+    SUB LR4 LR6 CR1 ;;
+{{ reduce('max','ACC.MAX') }}
+    SUB LR4 LR5 CR1 ; ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR4 ; SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.work }} LR14 ;;
+    SET LR4 LR11 ;;
 exp_loop:
-    MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.work }} ;;
-    ADD LR7 LR2 LR9 ;; INC LR7 67 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB ; LD.MULT R0 LR7 {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB ; LD.MULT R0 LR3 {{ cr.work }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR6','relu') }} ;;
-    {{ vec('LR6',cr.work,cr.log2e,'ACC.SUB.FIRST',q,save('LR6','exp2')) }}
-    ADD LR7 LR2 LR13 ; LD.MULT.CYCLIC LR6 {{ cr.work }} LR0 ;;
-    LD.MULT R0 LR7 {{ cr.work }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR2') }} ;;
-    INC LR2 1 ;; BLT.S LR2 LR13 exp_loop ;;
-    {{ reduce('sum_loop','ADD') }}
-    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR0 ; SET LR4 LR8 ; ADD LR5 LR6 CR1 ; SET LR3 CR0 ;;
-    INC LR4 1 ; INC LR3 64 ; SET LR2 CR0 ;;
+{{ shifted_exp('LR3') }}
+    LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR3') }} ;;
+    INC LR3 1 ;;
+    BLT.S LR3 LR11 exp_loop ;;
+{{ shifted_exp('LR11') }}
+{{ vec('LR5',cr.work,'CR1','ACC.ADD.FIRST') }}
+    SUB LR4 LR6 CR1 ;;
+{{ reduce('sum','ACC.ADD') }}
+    ACTIVATE.QUANTIZE identity {{ d }} {{ q }} {{ cr.work }} LR5 ; ADD LR9 LR12 LR11 ; SET LR3 CR0 ; SET LR6 CR0 ;;
+    INC LR9 1 ; INC LR6 24 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.work }} LR0 ;;
 spline:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{ cr.coeff }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR6','relu') }} ;;
-    INC LR4 1 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR14 ;;
-    MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR4 {{ cr.coeff }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.MAX {{ save('LR6') }} ;;
-    INC LR4 1 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR14 ;; LD.MULT R0 LR4 {{ cr.coeff }} ;;
-    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR5') }} ; INC LR4 1 ;;
-    INC LR5 1 ; INC LR2 1 ;;
-    BLT.S LR2 LR3 spline ;;
-    {{ vec('LR9',cr.work,'CR1','ACC.ADD.FIRST') }}
-    ADD LR7 LR9 LR13 ;; INC LR7 67 ;;
-    {{ vec('LR7',cr.work,'CR1','ACC.ADD') }}
-    SET LR2 CR0 ; ADD LR5 LR6 CR1 ; DEC LR3 1 ;;
-    LD.MULT R0 LR5 {{ cr.work }} ;;
-log_sum:
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB ; INC LR5 1 ; INC LR2 1 ; LD.MULT R0 LR5 {{ cr.work }} ;;
-    BLT.S LR2 LR3 log_sum ;;
-    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB ;;
-    ADD LR7 LR1 CR1 ;; BEQ LR7 LR12 tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ d }} {{ oq }} {{ cr.out0 }} LR1 ;; INC LR1 1 ; B tile ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT R0 LR9 {{ cr.coeff }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD {{ save('LR5',q,'relu') }} ; INC LR9 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.work }} LR14 ;;
+    MULT.RC.VE LR14 CR1 0 LR0 {{ d }} {{ q }} ; ACC.SUB.FIRST ; LD.MULT R0 LR9 {{ cr.coeff }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.MAX {{ save('LR5') }} ; INC LR9 1 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.work }} LR14 ;;
+    LD.MULT R0 LR9 {{ cr.coeff }} ;;
+    MULT.RC.VV LR14 R0 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST {{ save('LR3') }} ; INC LR9 1 ;;
+    INC LR3 1 ;;
+    BLT.S LR3 LR6 spline ;;
+    SUB LR4 LR5 CR1 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ d }} {{ q }} ; ACC.ADD.FIRST ;;
+    DEC LR6 1 ;;
+    SUB LR4 LR6 CR1 ;;
+{{ reduce('log_sum','ACC.SUB') }}
+    ADD LR6 LR1 CR1 ;;
+    BGE.S LR6 LR12 tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ d }} {{ oq }} {{ cr.out0 }} LR1 ;;
+    SET LR6 CR0 ; INC LR1 1 ;;
+    INC LR6 {{ 2 * reduction_chunks }} ;;
+{% for i in range(6) %}
+    ADD LR6 LR6 LR6 ;;
+{% endfor %}
+    DEC LR6 {{ in0_d1 // 128 }} ;;
+    ADD LR13 LR13 LR6 ; B tile ;;
 tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.shape_ds }}.H {{ oq }} {{ cr.out0 }} LR1 ;;
     HALT ;;
