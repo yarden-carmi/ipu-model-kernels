@@ -1,43 +1,78 @@
-{% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% macro load_weight() %}LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1{% endmacro %}
-{% macro tile(tag, ds, limit, single=false) %}
-    LD.MULT R0 LR5 {{cr.in1}} ; SET LR2 LR8 ; SET LR7 {{cr.chunks}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{cr.qf_in1}}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ;;
-{{tag}}_chunk:
-    LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1 ; SET LR3 LR12 ;;
-{% if not single %}
-{{tag}}_dot:
-    MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR3 {{full}} ; {{load_weight()}} ; INC LR3 1 ; BLT.S LR3 {{limit}} {{tag}}_dot ;;
-{% endif %}
-    MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR3 {{full}} ; INC LR3 1 ; DEC LR7 1 ;;
-    BEQ LR7 CR0 {{tag}}_finish ;;
-    {{load_weight()}} ; B {{tag}}_chunk ;;
-{{tag}}_finish:
-{% if s0_bias %}
-    LD.MULT R0 LR6 {{cr.b}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
-    INC LR5 1 ; INC LR6 1 ;;
+{% set qr = cr.qf_in1 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set q = cr.calcq ~ '.L' %}
+{% set full = cr.sizes ~ '.L' %}
+{% set tail = cr.sizes ~ '.H' %}
+{% macro v(op, fmt=q) -%}
+MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.{{ op }}
+{%- endmacro %}
+{% macro load() -%}
+LD.MULT.CYCLIC LR4 {{ cr.weight }} LR0 ; INC LR4 1
+{%- endmacro %}
+{% macro mac(suffix='') %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; {{ load() }} ; INC LR6 1{{ suffix }} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    SET LR9 {{cr.s0_m}} ; SET LR12 CR0 ;;
-    DEC LR12 1 ; DEC LR8 1 ;;
+{% for i in range(5) %}
+    {% if i %}INC LR15 1 ;{% endif %} LD.LUT {{ i }} CR0 LR15 ;;
+{% endfor %}
+    SET LR0 CR0 ; SET LR1 {{ cr.minusone }} ; SET LR2 CR0 ;;
+    SET LR10 CR0 ;; INC LR10 128 ;;
+    ADD LR15 {{ lr.tiles }} {{ lr.tiles }} ;;
 row:
-    SET LR4 LR12 ; SET LR6 CR0 ;;
-{% if s0_n >= 128 %}
-    SET LR11 CR0 ;;
-    INC LR11 125 ;;
-    SET LR10 {{cr.tiles}} ;;
-full_tile:
-    {{ tile('full', full, 'LR11') }}
-    DEC LR10 1 ;;
-    BNE LR10 CR0 full_tile ;;
+    # The weight stream starts one row ahead of each MAC, with one guard row at the end.
+    SET LR4 {{ cr.minusone }} ; SET LR8 CR0 ; SET LR9 {{ lr.tiles }} ;;
+    {{ load() }} ; DEC LR8 1 ; DEC LR9 1 ;;
+tile:
+    SET LR5 LR2 ; SET LR7 {{ cr.packed_k }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+chunk:
+    # Reuse the resident activation row for all 128 scalar broadcasts.
+    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR6 {{ cr.minusone }} ;;
+{% for grp in range(4) %}
+{% for i in range(32) %}
+{% set p = grp * 32 + i %}
+    {{ mac(' ; DEC LR7 128' if p == 125 else ' ; INC LR5 1' if p == 126 else ' ; BNE LR7 CR0 chunk' if p == 127 else '') }}
+{% endfor %}
+{% endfor %}
+    # Keep the residual add in FP32; split only the sum that must survive the row reduction.
+    LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR1 1 ; INC LR8 1 ; INC LR9 1 ;;
+    {{ v('ADD', qr) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+    LD.MULT R0 LR8 {{ cr.tmp }} ;;
+    {{ v('SUB') }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
+    ADD LR12 LR8 CR1 ;;
+    BLT.S LR12 {{ lr.tiles }} tile ;;
+    SET LR2 LR5 ; SET LR8 {{ cr.minusone }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ; INC LR8 1 ;;
+square:
+    # The final prefetch lands on the first low digit, which is already written.
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ; INC LR8 1 ; BLT.S LR8 {{ lr.tiles }} square ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR15 ;;
+    LD.MULT R0 LR15 {{ cr.tmp }} ; SET LR8 LR15 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.norm }} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.norm }} ;;
+    {{ v('ADD') }} ; ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR15 ;;
+    SET LR8 CR0 ; SET LR9 {{ lr.tiles }} ; SUB LR11 LR1 {{ lr.tiles }} ;;
+normalize:
+    # Multiply both sum digits by both gain digits, then apply the shared inverse RMS.
+    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR10 ;;
+    LD.MULT R0 LR8 {{ cr.norm }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; LD.MULT R0 LR9 {{ cr.norm }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VV LR10 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ; LD.MULT R0 LR15 {{ cr.tmp }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR10 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR8 1 ; INC LR9 1 ;;
+    MULT.RC.VE LR10 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD {% if out0_d2 % 128 %}; BEQ LR8 {{ lr.tiles }} tail_store{% endif %} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR11 ; INC LR11 1 ; BLT.S LR8 {{ lr.tiles }} normalize ;;
+{% if out0_d2 % 128 %}
+    B next_row ;;
+tail_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR11 ; INC LR11 1 ;;
+next_row:
 {% endif %}
-{% if s0_n % 128 %}
-    {{ tile('tail', cr.tail ~ '.L', cr.last_tail, s0_n % 128 == 1) }}
-{% endif %}
-    SET LR8 LR2 ; DEC LR9 1 ;;
-    BNE LR9 CR0 row ;;
+    DEC {{ lr.s2_rows }} 1 ; BNE {{ lr.s2_rows }} CR1 row ;;
     HALT ;;

@@ -62,23 +62,33 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 2048], [524288, 2048, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 512], [131072, 512, 1], 0), _v(op0, [1, 256, 512], [131072, 512, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 512])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 256, 512], [131072, 512, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 256, 512], [131072, 512, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 256, 1], [256, 1, 1], 0), 1e-06)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 256, 1], [256, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), _l(r4, 0, [1, 256, 1], [256, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 256, 512], [131072, 512, 1], 0))
+    op2 = _pick(r6, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Within each N tile, stream all channels of a K chunk together."""
-    weight = module.weight.detach().float()
-    n, k = weight.shape
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    result = {"w": torch.cat([tile.transpose(0, 1).reshape(-1, 128)
-                              for tile in dots.split(128)])}
-    if params["s0_bias"]:
-        bias = module.bias.detach().float()
-        result["b"] = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    return result
+    n, k = module.op0_weight.shape
+    tiles = (n + 127) // 128
+    padded_k = (k + 127) // 128 * 128
+    weight = torch.nn.functional.pad(module.op0_weight, (0, padded_k - k, 0, (-n) % 128))
+    weight = weight.reshape(tiles, 128, padded_k).transpose(1, 2).reshape(-1, 128)
+    gain = torch.nn.functional.pad(module.op2_weight, (0, (-n) % 128)).reshape(-1, 128)
+    step = torch.exp2(torch.floor(torch.log2(gain.abs().amax(dim=1, keepdim=True).clamp_min(1e-30))) - 5)
+    hi = torch.trunc(gain / step) * step
+    scalar = gain.new_tensor([1.0 / params['s2_channels'], params['s2_eps']])
+    return {'weight': torch.cat((weight, weight.new_zeros(1, 128))),
+            'norm': torch.cat((hi, gain - hi, scalar[:, None].expand(-1, 128)))}
