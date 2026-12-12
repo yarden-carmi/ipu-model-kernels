@@ -1,6 +1,6 @@
 [kernel]
 op = "unary_clamp"
-formats = ["e1"]
+formats = ["e1", "e2"]
 
 [params.fn]
 type = "str"
@@ -10,10 +10,15 @@ default = "clamp"
 type = "int"
 min = 1
 default = 784
+[params.hi]
+type = "int"
+min = 1
+max = 6
+default = 1
 [params.lo]
-type = "float"
+type = "int"
 min = -6
-max = 1
+max = -1
 default = -1
 [params.in0_d0]
 type = "int"
@@ -49,25 +54,33 @@ min = 1
 default = 28
 [derived]
 rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-penultimate = "rows - 1"
+penultimate = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128) - 1"
+inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
 active = "ds(128)"
 full = "ds(128)"
 slot = "128"
-floor_scalar = "constant(13, 87, 1, 1)"
-scale_up = "constant(0, 133, 1, 1)"
+slot_shift = "192"
+slot_next = "4278190080"
+floor_scalar = "constant(128, 127, 1, 1)"
+row_step = "ceil(in0_d3 / 128) * (out0_d2 * out0_d3 // in0_d3)"
+hi_e = "min(1, max(0, hi - 1)) + min(1, max(0, hi - 3))"
+lo_e = "min(1, max(0, -lo - 1)) + min(1, max(0, -lo - 3))"
+hi_div = "1 + min(1, max(0, hi - 1)) + 2 * min(1, max(0, hi - 3))"
+lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
+neg_hi = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
+lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 143 + lo_e, 1, 1)"
 active_full = "halves(active, full)"
-tail = "halves(ds((in0_d1 - 1) % 128 + 1), ds(0))"
-full_chunks_last = "ceil(in0_d1 / 128) - 2"
-scale_down = "constant(0, 121, 1, 1)"
+tail = "halves(ds((out0_d1 - 1) % 128 + 1), ds(0))"
+scale_down = "constant(0, 111, 1, 1)"
+scale_up = "constant(0, 143, 1, 1)"
+group_step = "128 * row_step"
+output_step = "out0_d2 * ceil(out0_d1 / 128)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
 [inputs.lut_exp2]
 shape = [5, 128]
-[inputs.lower]
-shape = [1, 128]
-range = [-1.0, -1.0]
 [scratch.work]
 shape = [1, 128]
 [scratch.work2]
@@ -85,12 +98,16 @@ penultimate = "LR6"
 tail = "CR12"
 work = "CR10"
 scale_down = "CR11"
-scale_up = "CR13"
-floor_scalar = "CR9"
+floor_scalar = "CR13"
+neg_hi = "CR4"
+lower = "CR8"
+scale_up = "CR9"
 lut_exp2 = "CR14"
 work2 = "CR15"
-slot = "LR5"
-lower = "CR8"
-full_chunks_last = "LR7"
+slot = "LR10"
+slot_shift = "LR8"
+slot_next = "LR9"
+inner_end = "LR1"
+output_step = "LR13"
 
 [cases.default]
