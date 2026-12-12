@@ -7,7 +7,7 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
-{% set direct_output = true %}
+{% set direct_output = false %}
 {% set unroll = 4 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
@@ -15,9 +15,10 @@
 {% set narrow = false %}
 {% set direct_mean = narrow %}
 {% set step = 'LR13' %}
-{% set stage = 32 + 3*k %}
+{% set input_stage = 32 + 3*k %}
+{% set stage = 32 + 5*k %}
 {% macro inputptr() %}
- {{number('LR5',stage)}}
+ {{number('LR5',input_stage)}}
 {% endmacro %}
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
@@ -184,13 +185,13 @@
     {{ mac('LR3',src='R1') }} ; SET LR10 LR11 ; INC LR9 1 ; LD.MULT R0 LR10 {{ cr.beta }} ;;
     {% if not narrow %}INC LR9 1 ;;{% endif %}
   {% for i in range(3) %}
-           {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %}{% if direct_output %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.tmp}} LR14{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ rq }} {{ cr.tmp }} LR14{% endif %}{% if not advance %} ; INC LR2 1{% endif %}{% endif %} ;;
+           {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %}{% if direct_output %} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR14{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ rq }} {{ cr.tmp }} LR14{% endif %}{% if not advance %} ; INC LR2 1{% endif %}{% endif %} ;;
     {% endfor %}
      {% if not direct_output %}ADD LR1 LR14 {{cr.M}} ; LD.MULT R0 LR14 {{cr.tmp}} ;;
      {{scalar('SUB',fmt=rq)}} ; ACTIVATE.QUANTIZE identity {{ds}} {{rq}} {{cr.tmp}} LR1 ;;
      {% endif %}
             INC LR14 1{% if advance %} ; INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% endif %} ;;
-          {% if not advance and k <= unroll %} BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
+          {% if not advance and k <= unroll %} BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
 {% endmacro %}
 
 {% macro gathered(ds) %}
@@ -207,8 +208,8 @@
  {% if not loop.first %}ADD LR5 LR5 LR5 ;;{% endif %}
  {% if (k // 2**b) % 2 %}ADD LR5 LR5 LR6 ;;{% endif %}
  {% endfor %}
- {{number('LR8',stage)}} {{number('LR15',stage+k)}}
- {% if k > 4 %}
+ {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
+  {% if k > 6 %}
  {{number('LR6',k-1)}} SET LR4 CR0 ;;
  input_chunks:
  LD.MULT R0 LR5 {{cr.in0}} ;;
@@ -247,8 +248,8 @@
  {% if not loop.first %}ADD LR3 LR3 LR3 ;;{% endif %}
  {% if (blocks // 2**b) % 2 %}ADD LR3 LR3 LR4 ;;{% endif %}
  {% endfor %}
- SET LR4 LR8 ;;
- {{number('LR13',128)}}
+ SET LR4 LR8 ; SET LR13 CR0 ;;
+ INC LR13 128 ;;
  gather_decode_tile:
  BLT.S LR4 LR13 gather_tile_done ;;
  DEC LR4 128 ; INC LR7 1 ; B gather_decode_tile ;;
@@ -284,7 +285,7 @@
  {% for i in range(5) %}
  {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
  {% endfor %}
-  {% if not direct_output %}
+  {% if false %}
   {# Gather from channel-major storage, with batch indices inside each token. #}
    SET LR8 {{cr.input_stage}} ;;
  SET LR12 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -479,7 +480,7 @@
  BLT.S LR12 LR9 input_pixel ;;
  {% endif %}
  SET LR2 CR0 ;;
- {{number('LR14',32+5*k)}}
+ {% if direct_output %}SET LR14 CR0 ;;{% else %}{{number('LR14',stage)}}{% endif %}
 row_loop:
  {{gather()}}
  {{number('LR13',k)}}
@@ -488,7 +489,6 @@ row_loop:
  SET LR4 LR3 ; INC LR8 27 ; SET LR7 CR0 ;;
  INC LR4 128 ; INC LR7 32 ; SET LR12 CR0 ;;
  ADD LR15 LR4 LR3 ; INC LR12 9 ;;
-    {% if not direct_output %}INC LR14 {{stage}} ;;{% endif %}
   {% if direct_mean %}
   SET LR5 CR0 ;; INC LR5 12 ;;
   INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.epsilon}} LR15 ;;
@@ -546,7 +546,7 @@ sum_tail:
      MULT.VE LR0 CR1 0 LR0 {{tail}} {{iq}} ; AGG.SUM LR0 {{tail}} ;;
      INC LR6 1 ;;
    {% endif %}
-     {{number('LR5',stage+k)}}
+     {{number('LR5',input_stage+k)}}
      LD.MULT R0 LR5 {{cr.tmp}} ; SET LR10 LR5 ;;
      ADD LR10 LR10 LR13 ;; DEC LR10 2 ;;
      {% if k > 1 %}
@@ -670,8 +670,8 @@ variance_loop:
    {% endif %}
  {% if k <= 2 %}
  {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last,true,loop.first) }}{% endfor %}
- {% elif k <= unroll %}
- {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
+  {% elif k <= 8 %}
+  {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
    {% else %}
  affine_loop:
  BEQ LR5 LR6 affine_tail ;;
@@ -679,8 +679,9 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-        {% if k > unroll %}BLT.S LR2 {{ cr.M }} row_loop ;;{% endif %}
-  {% if direct_output %}
+         {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
+  {% if direct_output %}HALT ;;{% endif %}
+  {% if false %}
   {# Repack the channel-padded results into groups of sixteen logical rows. #}
   {{number('LR5',32+5*k)}} {{number('LR11',channels)}}
   {{number('LR12',128)}} {{number('LR13',16)}}
