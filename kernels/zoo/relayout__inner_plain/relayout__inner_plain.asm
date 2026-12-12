@@ -1,38 +1,50 @@
-{# Walk each packed group in input order, gathering the unpadded elements. #}
-{% macro group(count, tag) %}
-    SET LR5 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;; DEC LR8 1 ; INC LR9 {{count}} ;;
-item_{{tag}}:
-    SET LR3 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-element_{{tag}}:
-    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L ; INC LR8 1 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-    INC LR8 1 ;; BLT.S LR8 {{cr.lane_end}} not_full_{{tag}} ;; DEC LR8 1 ;;
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.full_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; SET LR8 CR0 ;;
-not_full_{{tag}}:
+{# Gather one output row directly from the padded input rows. Each word
+   consumes the previous load; the final word stores without reading past
+   the channel block. The branch sees LR8 before its increment. #}
+{% macro gather(next, step_lane, ds=none) %}
+    MULT.EE LR3 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.one}}.L {% if step_lane %}; INC LR8 1{% endif %} ; ADD LR1 LR1 {{cr.step}} {% if next %}; LD.MULT R0 LR1 {{cr.in0}}{% endif %} {% if ds is not none %}; INC LR2 1 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2{% endif %}
+{%- endmacro %}
+
+{% macro group(count, limit, ds, tag) %}
+    SET LR8 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+{% if count <= 32 %}
+{% for i in range(count - 1) %}
+    {{gather(true, i > 0)}} ;;
+{% endfor %}
+    {{gather(false, count > 1, ds)}} ;;
+{% else %}
     DEC LR8 1 ;;
-    INC LR3 1 ; INC LR6 1 ;;
-    BLT.S LR3 {{cr.lane_end}} no_chunk_{{tag}} ;;
-    SET LR3 CR0 ; INC LR1 1 ;; LD.MULT R0 LR1 {{cr.in0}} ;;
-no_chunk_{{tag}}:
-    BLT.S LR6 {{cr.width_end}} element_{{tag}} ;;
-{% if in0_d2 % 128 %}    INC LR1 1 ;; {% endif %}
-    INC LR5 1 ;; BLT.S LR5 LR9 item_{{tag}} ;;
-{% if (count * in0_d2) % 128 %}
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.tail_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-{% endif %}
-{% if ((64 * in0_d2 + 127) // 128) - ((count * in0_d2 + 127) // 128) > 0 %}
-    SET LR10 CR0 ;;
-zero_{{tag}}:
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR10 1 ;; BLT.S LR10 {{cr.zero_rows}} zero_{{tag}} ;;
+element_{{tag}}:
+    {{gather(true, true)}} ; BLT.S LR8 {{limit}} element_{{tag}} ;;
+    {{gather(false, true, ds)}} ;;
 {% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; DEC LR2 1 ; SET LR4 CR0 ;;
-batch:
-{% if in0_d1 // 64 %}
-    SET LR7 CR0 ;;
-group_full:
-    {{group(64, 'full')}}
-    INC LR7 1 ;; BLT.S LR7 LR13 group_full ;;
+
+{% macro chunk(width, tag) %}
+    SET LR3 CR0 ;;
+pixel_{{tag}}:
+    SET LR1 LR5 ; SET LR7 CR0 ;;
+{% if in0_d1 >= 128 %}
+group_{{tag}}:
+    {{group(128, cr.full_loop, cr.full_ds, tag ~ '_full')}}
+    INC LR7 1 ;; BLT.S LR7 LR13 group_{{tag}} ;;
 {% endif %}
-{% if in0_d1 % 64 %}    {{group(in0_d1 % 64, 'tail')}} {% endif %}
-    INC LR4 1 ;; BLT.S LR4 LR12 batch ;;
+{% if in0_d1 % 128 %}
+    {{group(in0_d1 % 128, cr.tail_loop, cr.tail, tag ~ '_tail')}}
+{% endif %}
+    INC LR3 1 ;; BLT.S LR3 {{width}} pixel_{{tag}} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;; SET LR6 CR0 ; DEC LR2 1 ;;
+batch:
+    SET LR5 LR6 ; SET LR9 CR0 ;;
+{% if in0_d2 >= 128 %}
+chunk_full:
+    {{chunk(cr.lane_end, 'full')}}
+    INC LR5 1 ; INC LR9 1 ;; BLT.S LR9 {{cr.chunk_end}} chunk_full ;;
+{% endif %}
+{% if in0_d2 % 128 %}
+    {{chunk(cr.chunk_tail, 'tail')}}
+{% endif %}
+    ADD LR6 LR6 {{cr.batch_step}} ; INC LR4 1 ;; BLT.S LR4 LR12 batch ;;
     HALT ;;
