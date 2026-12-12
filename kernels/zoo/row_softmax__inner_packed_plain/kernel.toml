@@ -38,25 +38,26 @@ default = 50
 
 [derived]
 K = "ceil(n / 128)"
-M = "rows * K"
+M = "rows * K + 12 * (1 - min(1, n // 128)) * (1 - min(1, 128 % n))"
+small = "1 - min(1, out0_d3 // 128)"
+packing = "1 + 8 * small"
 full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (K - 1) * 128)"
+tail = "ds(n - (K - 1) * 128) + ds(0) * 65536"
 # Unsigned e2 scratch format.
-scratch_qf = "40 + 56 * 65536"
+scratch_qf = "40 + (56 * min(1, n // 128) + ds(n * ((out0_d2 % 9) % max(1, 128 // n))) * (1 - min(1, n // 128))) * 65536"
 # Low half: signed e1 dispatch tag. High half: one active lane.
 # Unsigned e1 constant: (185/128) * 2^-1.
-log2e = "57 + 127 * 256 + 65536"
-shared = "log2e * (1 - min(1, max(0, n - 127))) + base(exps) * min(1, max(0, n - 127))"
+log2e = "98104"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / max(1, 128 // in0_d3))", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / packing)", "small * ceil(9 * in0_d3 / 1024) * 1024 + (1 - small) * ceil(in0_d3 / 128) * 128"]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / packing)", "small * ceil(9 * out0_d3 / 1024) * 1024 + (1 - small) * ceil(out0_d3 / 128) * 128"]
 [scratch.tmp]
 shape = [12, 128]
 [scratch.roots]
@@ -72,7 +73,7 @@ tmp = "CR5"
 qf_in0 = "CR6"
 K = "CR7"
 M = "CR8"
-shared = "CR9"
+exps = "CR9"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_exp2 = "CR12"
