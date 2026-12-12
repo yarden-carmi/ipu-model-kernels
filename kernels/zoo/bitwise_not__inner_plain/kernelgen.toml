@@ -8,5 +8,6 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
+# Preserve last-dimension rows, avoiding cross-item format mixing.
 lanes = 2
 rows = [0, 1]
