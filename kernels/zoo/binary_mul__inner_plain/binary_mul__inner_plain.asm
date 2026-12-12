@@ -38,14 +38,15 @@
     {% endif %}
     LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-{% if false %}
+{% if in0_d3 < 128 %}
 channel:
     SET LR4 CR0 ;;
 group:
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR5 CR0 ;;
     SET LR6 {{ cr.pack_count }} ; INC LR4 1 ;;
     {% if in0_d2 % (128 // in0_d3) %}
-    BNE LR4 {{ cr.group_count }} rows ;;
+    {{ number('LR9', (in0_d2 + (128 // in0_d3) - 1) // (128 // in0_d3)) }}
+    BNE LR4 LR9 rows ;;
     {{ number('LR6', in0_d2 % (128 // in0_d3)) }}
     {% endif %}
 rows:
@@ -53,7 +54,11 @@ rows:
     INC LR1 1 ;;
     {{ number('LR8', in0_d3 - 1) }}
     MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD10 7 ; INC LR7 1 ;;
-    {% if in0_d3 > 1 %}
+    {% if in0_d3 > 1 and in0_d3 <= 32 %}
+    {% for i in range(in0_d3 - 1) %}
+    MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD10 7 ; ADDBI LRD12 1 ; ADDBI LRD10 1 ; INC LR7 1 ;;
+    {% endfor %}
+    {% elif in0_d3 > 1 %}
 lane:
     MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD10 7 ; ADDBI LRD12 1 ; ADDBI LRD10 1 ; INC LR7 1 ; BLT.S LR7 LR8 lane ;;
     {% endif %}
@@ -61,17 +66,19 @@ lane:
     INC LR5 1 ;;
     BLT.S LR5 LR6 rows ;;
     {% if in0_d2 % (128 // in0_d3) %}
-    BEQ LR4 {{ cr.group_count }} laststore ;;
+    BEQ LR4 LR9 laststore ;;
     {% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; B stored ;;
 laststore:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 stored:
-    BLT.S LR4 {{ cr.group_count }} group ;;
+    {{ number('LR9', (in0_d2 + (128 // in0_d3) - 1) // (128 // in0_d3)) }}
+    BLT.S LR4 LR9 group ;;
     INC LR3 1 ;;
-    BLT.S LR3 {{ cr.channel_count }} channel ;;
+    {{ number('LR9', in0_d0 * in0_d1) }}
+    BLT.S LR3 LR9 channel ;;
 {% else %}
     {% if in0_d3 % 128 == 0 and in0_d0 == 1 %}
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
