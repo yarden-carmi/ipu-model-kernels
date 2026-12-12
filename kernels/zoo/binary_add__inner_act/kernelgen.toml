@@ -11,8 +11,8 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 [view.in1]
 kind = "whole"
 [prefer.in1]
