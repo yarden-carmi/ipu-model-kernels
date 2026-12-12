@@ -13,11 +13,17 @@
 {{ label }}_row:
     # All input and output boundaries are aligned to the batch size.
 {% for i in range(step) %}
-{% if step == 8 and i < 2 %}
+{% if step == 8 and i < 4 %}
 {% if i == 0 %}
     MULT.RC.VE LR1 CR1 0 LR6 {{ cr.scalar }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.H ; ADD LR11 LR1 LR9 ; INC LR2 {{ step }} ;;
+{% elif i == 1 %}
+    MULT.RC.VE LR11 CR1 0 LR6 {{ cr.scalar }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.H ; INC LR1 4 ; INC LR4 1 ; SET LR10 LR9 ;;
+{% elif i == 2 %}
+    # Start at lane 2 and mask two lanes to select the pair at 4:5.
+    MULT.RC.VE LR11 CR1 0 LR9 {{ cr.full }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full }}.H ; INC LR1 2 ; INC LR4 1 ; INC LR10 1 ;;
 {% else %}
-    MULT.RC.VE LR11 CR1 0 LR6 {{ cr.scalar }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.H ; INC LR1 4 ; INC LR4 1 ;;
+    # Start at lane 3 and mask three lanes to select the pair at 6:7.
+    MULT.RC.VE LR11 CR1 0 LR10 {{ cr.tail }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.tail }}.H ; INC LR11 1 ; INC LR1 2 ; INC LR4 1 ;;
 {% endif %}
 {% else %}
     MULT.EE LR1 CR1 0 LR6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.scalar }}.L ; ADD LR11 LR1 CR1{% if i == 0 %} ; INC LR2 {{ step }}{% else %} ; INC LR4 1{% endif %}{% if i == step - 1 %} ; INC LR7 {{ step }}{% endif %} ;;
