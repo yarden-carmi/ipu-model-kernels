@@ -1,61 +1,58 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
+
 [params]
-b = {type="int", min=1, max=2147483647, default=6}
-k = {type="int", min=1, max=2147483647, default=32}
-m = {type="int", min=1, max=32767, default=32}
-n = {type="int", min=1, max=4194176, default=64}
-in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=6}
-in0_d2 = {type="int", min=1, max=4194176, default=32}
-in0_d3 = {type="int", min=1, max=4194176, default=32}
-in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=2147483647, default=6}
-in1_d2 = {type="int", min=1, max=4194176, default=32}
-in1_d3 = {type="int", min=1, max=4194176, default=64}
-out0_d0 = {type="int", min=1, max=2147483647, default=1}
-out0_d1 = {type="int", min=1, max=32767, default=6}
-out0_d2 = {type="int", min=1, max=2147483647, default=32}
-out0_d3 = {type="int", min=1, max=4194176, default=64}
+b = {type="int", min=1, max=65535, default=6}
+k = {type="int", min=1, max=65535, default=257}
+m = {type="int", min=1, max=65535, default=257}
+n = {type="int", min=1, max=65535, default=64}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=65535, default=6}
+in0_d2 = {type="int", min=1, max=65535, default=257}
+in0_d3 = {type="int", min=1, max=65535, default=257}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=257}
+in1_d2 = {type="int", min=1, max=8388480, default=384}
+out0_d0 = {type="int", min=1, max=65535, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=6}
+out0_d2 = {type="int", min=1, max=65535, default=257}
+out0_d3 = {type="int", min=1, max=65535, default=64}
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1/128)*128"]
-range = [-1, 1]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2/128)*128"]
+range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "in1_d3", "ceil(in1_d1/128)*128"]
+shape = ["in1_d0", "in1_d1", "brows*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+
 [derived]
-tiles = "ceil(out0_d1/128)"
-pack = "4"
-group_rows = "ceil(pack*in1_d3/128)"
-bstride = "in1_d3*tiles"
-head_step = "in1_d2*bstride"
-lane_step = "0"
-head_config = "head_step+lane_step*65536"
-plane_gap = "0"
-heads = "in1_d1"
-full = "128"
-ds = "ds(128) + ds((out0_d1-1)%128+1)*65536"
-groups = "out0_d0"
-astep = "k*tiles"
-groupstride = "k*bstride"
+arows = "ceil(in0_d3/128)"
+brows = "ceil(in1_d2/128)"
+stride = "brows + ceil(in0_d2/128)*65536"
+ds = "ds(128) + ds((n-1)%128+1)*65536"
+mh = "m + in0_d1*65536"
+group_rows = "in1_d1*brows"
+all_group_rows = "(b//in0_d1)*group_rows"
+b_next = "base(in1)+1"
+k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-m = "CR5"
-k = "CR6"
-groups = "CR7"
-n = "CR8"
-tiles = "CR9"
-qf_in1 = "CR10"
-ds = "CR11"
-qf_in0 = "CR12"
-astep = "CR13"
-qf_out0 = "CR14"
-bstride = "CR15"
-groupstride = "LR14"
-full = "LR15"
+all_group_rows = "CR5"
+k_config = "CR6"
+n = "CR7"
+mh = "CR8"
+stride = "CR9"
+ds = "CR10"
+qf_in0 = "CR11"
+qf_in1 = "CR12"
+qf_out0 = "CR13"
+group_rows = "CR14"
+b_next = "CR15"
+
 [cases.default]
