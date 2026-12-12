@@ -8,7 +8,7 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 1024
+max = 2048
 default = 64
 [params.cout]
 type = "int"
@@ -18,7 +18,7 @@ default = 64
 [params.groups]
 type = "int"
 min = 1
-max = 1
+max = 2048
 default = 1
 [params.h]
 type = "int"
@@ -63,7 +63,7 @@ default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 2048
 default = 16
 [params.out0_d0]
 type = "int"
@@ -88,22 +88,27 @@ default = 16
 
 [derived]
 ob = "ceil(cout / 128)"
-channels = "halves(cin, 2 * cin)"
-plane = "ceil(in0_d1 / 128)"
-origin = "(-padding * w - padding) // 128"
-limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
-input_hw = "h + 65536 * w"
-tap = "2 * cin"
-skip_column = "kw * tap"
+dense = "min(1, max(cin - groups, groups - cin, cout - groups, groups - cout))"
+tap = "2 + 2 * (cin - 1) * dense"
+channels = "halves(cin, tap)"
+limits = "halves(stride * out0_d3, stride * out0_d2)"
+bounds = "halves(w, h)"
+taps = "halves(kw, kh)"
+pixel_rows = "1"
+row_steps = "halves(w * pixel_rows, stride * pixel_rows)"
+planar = "min(1, padding) * dense"
+packed = "planar * (1 - min(1, max(0, in0_d2 - 128) + in0_d2 % 8))"
+input_pack = "1 + 15 * packed"
+wrap = "ceil(in0_d1 / 128)"
 weights_end = "ob * (2 + kh * kw * tap)"
 tail = "ds(1 + (cout - 1) % 128)"
 full = "halves(ds(128), 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * plane", 128]
+shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["1 + ob * (2 + 2 * kh * kw * cin)", 128]
+shape = ["1 + weights_end", 128]
 range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
@@ -114,11 +119,11 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-origin = "CR7"
-plane = "CR10"
-input_hw = "CR9"
+bounds = "CR7"
+taps = "CR10"
+row_steps = "CR9"
 limits = "CR11"
-skip_column = "CR12"
+wrap = "CR12"
 channels = "CR13"
 weights_end = "CR8"
 tail = "CR14"
