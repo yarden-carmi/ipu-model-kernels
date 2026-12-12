@@ -27,8 +27,9 @@
     LD.MULT.CYCLIC LR1 {{ cr.work }} LR0 ; SET LR4 LR2 ; SET LR5 CR0 ;;
     SET LR6 CR0 ;;
     INC LR6 {{ ramp_end }} ;;
-    {# Use the same column maximum for every reduction row. Take one log
-       only after all the shifted exponentials have been summed. #}
+    {# Merge in the exponential domain with a shared column maximum:
+       exp(block_lse - max) is the block's sum of exp(x - max).
+       Keep the merged sum in the accumulator to avoid rounding block LSEs. #}
 {{ tag }}_exp:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('LR0',cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
@@ -38,13 +39,18 @@
 
     SET LR6 CR0 ; SET LR5 CR0 ;;
     INC LR6 {{ ramp_end }} ;;
-    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ; SET LR4 CR1 ;;
     {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD.FIRST ; INC LR5 1 ;;
     BEQ LR5 LR11 {{ tag }}_sum_store ;;
+{{ tag }}_sum_block:
+    BNE LR4 LR15 {{ tag }}_sum ;;
+    SET LR4 CR0 ;;
 {{ tag }}_sum:
     LD.MULT R0 LR6 {{ cr.work }} ; INC LR6 1 ;;
-    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ;;
-    BLT.S LR5 LR11 {{ tag }}_sum ;;
+    {{ mul('LR0','CR1',ds,q) }} ; ACC.ADD ; INC LR5 1 ; INC LR4 1 ;;
+    BEQ LR5 LR11 {{ tag }}_sum_store ;;
+    BLT.S LR4 LR15 {{ tag }}_sum ;;
+    B {{ tag }}_sum_block ;;
 {{ tag }}_sum_store:
     {# Approximate ln(2*sum) by clipped linear ramps on each octave. #}
     SET LR6 CR0 ; SET LR4 CR0 ;;
@@ -89,7 +95,7 @@
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR1 ; SET LR3 CR0 ;;
-    SET LR9 CR0 ; SET LR15 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR8 CR0 ;;
     INC LR9 128 ;;
     SET LR4 CR0 ;;
     DEC LR4 1 ;;
@@ -104,6 +110,6 @@ full:
     BLT.S LR7 LR12 full ;;
 tail:
 {{ tile('tail', cr.lanes ~ '.H') }}
-    ADD LR8 LR8 LR13 ; INC LR3 1 ; INC LR15 1 ;;
-    BLT.S LR15 LR14 batch ;;
+    ADD LR8 LR8 LR13 ; INC LR3 1 ;;
+    BLT.S LR8 LR14 batch ;;
     HALT ;;
