@@ -1,50 +1,54 @@
-{# Each query feature is a row in the stored flattening. Keep it resident
-   across the key tile, gathering each RHS head scalar into its output lane. #}
-{% macro columns(tag, first, count) %}
-    SET LR9 {{ count }} ; SET LR10 LR6 ; SET LR11 LR0 ;;
-    ADD LR10 LR10 LR12 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ; DEC LR11 1 ;;
-    DEC LR9 1 ; BEQ LR9 CR1 {{ tag }}_last ;;
-{{ tag }}:
-    MULT.RC.VE LR14 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR11 {{ cr.group_and_one }}.H ; INC LR11 1 ; ADD LR10 LR10 {{ cr.k }} ; LD.MULT R0 LR10 {{ cr.in1 }} ; DEC LR9 1 ; BNE LR9 CR1 {{ tag }} ;;
-{{ tag }}_last:
-    MULT.RC.VE LR14 LR5 0 LR0 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR11 {{ cr.group_and_one }}.H ; INC LR11 1 ; INC LR12 1 ;;
+{% macro mac(first=false) -%}
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %} ;
+{%- endmacro %}
+{% macro group(first=false, final=false, repeat=false) %}
+    {{ mac(first) }} SET LR10 LR2 ;
+    {% if not final %} ADD LR9 LR9 {{ cr.b_stride }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ; {% endif %}
+    {% if final %} INC LR14 1 ; {% endif %}
+    {% if repeat %} B k_loop ; {% endif %} ;;
 {% endmacro %}
-{% macro tile(tag, count, ds) %}
-    SET LR12 CR0 ; SET LR8 {{ cr.k }} ; SET LR7 LR4 ;;
-    LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
-    {{ columns(tag ~ '_first', true, count) }}
-{% if k > 1 %}
-    DEC LR8 1 ;;
-{{ tag }}_feature:
-    INC LR7 1 ; LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR0 ;;
-    {{ columns(tag ~ '_add', false, count) }}
-    DEC LR8 1 ; BNE LR8 CR1 {{ tag }}_feature ;;
-{% endif %}
-    INC LR3 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.{{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+{% macro store(half) %}
+    LD.MULT R1 LR4 {{ cr.operand }} ;;
+    MULT.VE LR11 CR1 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_operand }}.L ; ACC.ADD ;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR13 {{ cr.b }} ; SET LR14 CR0 ;;
-    DEC LR3 1 ;;
-group:
-    SET LR5 CR0 ; SET LR15 {{ cr.group_and_one }}.L ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ; SET LR10 CR0 ;;
 head:
-    SET LR1 {{ cr.m }} ;;
+    SET LR13 {{ cr.s0_m }} ;;
 row:
-    SET LR6 LR2 ;;
-{% if n > 128 %}
-full_tile:
-    {{ tile('full', cr.counts ~ '.L', 'L') }}
-    ADD LR6 LR6 {{ cr.tilestep }} ; ADD LR12 LR2 {{ cr.bstride }} ;;
-    ADD LR7 LR6 {{ cr.tilestep }} ;;
-    BLT.S LR7 LR12 full_tile ;;
-{% endif %}
-    {{ tile('tail', cr.counts ~ '.H', 'H') }}
-    ADD LR4 LR4 {{ cr.k }} ; DEC LR1 1 ; BNE LR1 CR1 row ;;
-    DEC LR13 1 ; BEQ LR13 CR1 done ;;
-    DEC LR15 1 ; BEQ LR15 CR1 next_group ;;
-    INC LR5 1 ; B head ;;
-next_group:
-    ADD LR2 LR2 {{ cr.bstride }} ; INC LR14 1 ; SET LR4 CR0 ; B group ;;
+    SET LR14 CR0 ;;
+tile:
+    SET LR8 LR1 ; ADD LR9 LR3 LR14 ; SET LR11 {{ cr.last_group }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    {{ group(true) }}
+k_loop:
+    ADD LR8 LR8 {{ cr.a_stride }} ; LD.MULT R0 LR8 {{ cr.in0 }} ; DEC LR11 1 ; BEQ LR11 CR1 last ;;
+    {{ group(false, false, true) }}
+last:
+    {{ group(false, true) }}
+    BLT.S LR14 {{ cr.last_tile }} full ;;
+    SET LR11 CR0 ;;
+    INC LR11 128 ;;
+    {{ store('H') }}
+    INC LR4 1 ; ADD LR1 LR8 {{ cr.a_stride }} ; INC LR6 1 ; BLT.S LR6 LR12 row_ready ;;
+    SET LR6 CR0 ; SUB LR1 LR1 {{ cr.a_plane }} ;;
+    BEQ LR7 LR15 next_plane ;;
+    INC LR7 1 ; INC.MODP2 LR2 CR1 7 ;;
+    BNE LR2 CR0 row_ready ;;
+    INC LR1 1 ; B row_ready ;;
+next_plane:
+    SET LR7 CR0 ; SET LR2 CR0 ; ADD LR1 LR1 {{ cr.a_plane }} ;;
+row_ready:
+    DEC LR13 1 ; BNE LR13 CR1 row ;;
+    DEC LR5 1 ; BEQ LR5 CR1 done ;;
+    SET LR3 LR9 ;;
+    INC LR3 1 ; B head ;;
+full:
+    SET LR11 CR0 ;;
+    INC LR11 128 ;;
+    {{ store('L') }}
+    INC LR4 1 ; B tile ;;
 done:
     HALT ;;
