@@ -1,12 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_lse_scan_2026"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-max = 65536
-default = 64
 
 [params.reduction]
 type = "int"
@@ -34,6 +28,7 @@ type = "int"
 default = 513
 
 [derived]
+block = "64"
 stride = "ceil(in0_d2 / 128)"
 batchstep = "stride * in0_d1"
 input_rows = "batchstep * in0_d0"
