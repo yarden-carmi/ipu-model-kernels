@@ -43,11 +43,11 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 512)", 4, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128)", 128]
 [scratch.samples]
 shape = [64, 128]
 [scratch.tmpout]
-shape = ["out0_d2", "out0_d3", "ob", 8, 128]
+shape = ["out0_d2", "out0_d3", "ob", "8 - 2 * (1 - min(1, max(cin - groups, cout - groups)))", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"

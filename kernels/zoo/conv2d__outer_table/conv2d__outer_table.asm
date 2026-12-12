@@ -7,7 +7,7 @@
 {% set samples = 64 if act_out0 == 'hardswish' else 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 8 %}
+{% set stage_digits = 6 if dw else 8 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -90,7 +90,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = 4 * ((9 * out0_d3 + 511) // 512) - (pixels + 127) // 128 %}
+{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
