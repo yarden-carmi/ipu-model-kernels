@@ -202,4 +202,12 @@ def fold(module, **params):
                 residual -= digit
             extra.append(np.stack(digits, axis=2).reshape(-1, 128))
         extra.append(np.zeros((1, 128)))
-    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra)}
+    packed = np.zeros((32, 16))
+    if dw and cout % 128 == 16 and kh == kw == 5:
+        # Eight coefficient vectors per cyclic slot; the last slot also
+        # holds the two bias digits and the pre-activation lower clamp.
+        packed[:25] = rows[-1, 1:, :16]
+        packed[25] = hi[-1, 0, :16]
+        packed[26] = -3.75
+        packed[27] = rows[-1, 0, :16] - packed[25]
+    return {'weights': np.concatenate([np.full((1, 128), -3.75), values] + extra + [packed.reshape(4, 128)])}

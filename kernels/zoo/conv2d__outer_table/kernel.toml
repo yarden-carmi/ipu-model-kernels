@@ -32,7 +32,7 @@ weight_block = "2 + 2 * kh * kw * dw + kh * kw * cin * (1 - dw + split_dense)"
 tail_base = "1 + oc * weight_block"
 tail_rows = "(1 - dw) * (cout % 128) * kh * kw * ic"
 precision_rows = "dw * (12 * oc * (1 + kh * kw) + 1)"
-ds128 = "ds(128)"
+ds128 = "halves(ds(128), ds(16))"
 oh = "(h + 2 * padding * min(1, h + kh - 2) - kh) // stride + 1"
 ow = "(w + 2 * padding - kw) // stride + 1"
 window_jump = "w * (1 - min(1, h - 1 + kh - 1 + dw)) + (w + 2 * padding - kw) * pc * min(1, h - 1 + kh - 1 + dw)"
@@ -40,7 +40,7 @@ window_jump = "w * (1 - min(1, h - 1 + kh - 1 + dw)) + (w + 2 * padding - kw) * 
 shape = ["in0_d0", "h", "w", "ic", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["oc * weight_block + 1 + tail_rows + precision_rows", 128]
+shape = ["oc * weight_block + 1 + tail_rows + precision_rows + 4", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]

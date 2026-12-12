@@ -11,6 +11,7 @@
 {% set line = not dw and h == kh == 1 %}
 {% set tail = cout % 128 %}
 {% set compact_dw = stride == 1 and h > 7 and ic > 1 and 0 < tail <= 32 %}
+{% set packed_tail = dw_inplace and compact_dw and tail == 16 and kh == kw == 5 and padding == 2 %}
 {% set direct = not dw and kh == 3 and kw == 3 and stride == 1 and padding == 1 and w >= 3 %}
 {% set ds = cr.ds128 ~ '.L' %}
 {% set qw_ds = ds %}
@@ -22,6 +23,23 @@
 {% for k in range(0,n,255) %}
  INC {{ r }} {{ [255,n-k]|min }} ;;
 {% endfor %}
+{% endmacro %}
+{# The final 16 channels use four resident coefficient rows, with eight
+   16-lane vectors per slot. Stream one input ahead; just the first 16
+   accumulated lanes are stored. LR11 and LR12 describe the clipped y span. #}
+{% macro resident_pixel(tag, lo, hi, repeat=false) %}
+resident_pixel_{{tag}}:
+ MULT.RC.VE LR2 CR1 0 LR0 {{ds}} {{qw}} ; ACC.ADD.FIRST ; SET LR4 LR5 ; SET LR13 LR11 ; SET LR9 CR0 ;;
+ MULT.RC.VE LR3 CR1 0 LR0 {{ds}} {{qw}} ; ACC.ADD ; INC LR8 {{oc}} ; DEC LR13 {{16*(kw-hi+1)}} ; {% if lo %}INC LR4 {{lo*ic}} ;{% endif %} ;;
+resident_row_{{tag}}:
+ LD.MULT R0 LR4 {{cr.in0}} ; INC LR4 {{ic}} ; {% if kw-hi+lo %}INC LR13 {{16*(kw-hi+lo)}} ;{% endif %} ;;
+ {% for x in range(lo,hi) %}
+ MULT.RC.VV LR13 R0 0 LR0 {{ds}} {{qw}} ; ACC.ADD ;
+ INC LR13 16 ;
+ {% if not loop.last %}LD.MULT R0 LR4 {{cr.in0}} ; INC LR4 {{ic}} ;
+ {% else %}INC LR4 {{(w-hi+lo)*ic}} ; INC LR9 1 ; BLT.S LR9 LR12 resident_row_{{tag}} ;{% endif %} ;;
+ {% endfor %}
+ MULT.RC.VE LR1 CR1 0 LR0 {{ds}} {{qw}} ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{cr.ds128}}.H {{qo}} {{cr.out0}} LR8 ; INC LR5 {{ic}} ; {% if repeat %}INC LR6 1 ; BLT.S LR6 LR10 resident_pixel_{{tag}} ;{% endif %} ;;
 {% endmacro %}
 {# Each horizontal edge has a fixed subset of taps. The middle shares one
    loop; only vertical edges need a bounds check inside the pixel body.
@@ -170,7 +188,34 @@ dw_y:
  BLT.S LR7 {{cr.oh}} dw_y ;;
  INC LR2 1 ; ADD LR3 LR3 {{cr.weight_block}} ; SET LR15 CR0 ;;
  INC LR15 {{oc}} ;;
+ {% if packed_tail %}DEC LR15 1 ;;{% endif %}
  BLT.S LR2 LR15 dw_chunk ;;
+ {% if packed_tail %}
+ {# The packed rows follow both precision tables and their sentinel. #}
+ {{step('LR3',(oc-1)*(2+2*kh*kw)+12*oc*(1+kh*kw))}}
+ SET LR14 LR2 ; SET LR7 CR0 ; SET LR15 CR0 ;;
+ DEC LR14 {{(padding+1)*ic}} ; SET LR8 LR2 ; SET LR12 CR0 ;;
+ DEC LR8 {{oc}} ; INC LR12 2 ; INC LR15 {{h-2}} ;;
+ LD.MULT.CYCLIC LR3 {{cr.weights}} LR0 ; INC LR3 1 ;;
+ LD.MULT.CYCLIC LR3 {{cr.weights}} LR1 ; INC LR3 1 ; ADD LR11 LR1 LR1 ;;
+ LD.MULT.CYCLIC LR3 {{cr.weights}} LR11 ; INC LR3 1 ; ADD LR2 LR11 LR1 ;;
+ LD.MULT.CYCLIC LR3 {{cr.weights}} LR2 ; INC LR3 1 ; SET LR11 CR0 ;;
+ INC LR2 16 ; INC LR11 160 ; SET LR3 LR2 ;;
+ INC LR3 48 ; SET LR1 LR2 ;;
+ INC LR1 16 ;;
+ resident_y:
+ SET LR5 LR14 ; SET LR6 CR0 ;;
+ {% for x in range(left) %}{{ resident_pixel('l' ~ x,padding-x,kw) }}{% endfor %}
+ {{ resident_pixel('mid',0,kw,true) }}
+ {% for x in range(end,ow) %}{{ resident_pixel('r' ~ x,0,w+padding-x) }}{% endfor %}
+ INC LR7 1 ; BLT.S CR0 LR11 resident_top ;;
+ {{step('LR14',w*ic)}}
+ BLT.S LR7 LR15 resident_y ;;
+ DEC LR12 1 ; BLT.S LR7 {{cr.oh}} resident_y ;;
+ HALT ;;
+ resident_top:
+ DEC LR11 80 ; INC LR12 1 ; B resident_y ;;
+ {% endif %}
  HALT ;;
  {% for x in range(left) %}{{ clipped_skips('l' ~ x) }}{% endfor %}
  {{ clipped_skips('mid') }}
