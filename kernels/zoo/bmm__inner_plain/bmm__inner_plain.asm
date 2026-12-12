@@ -1,3 +1,41 @@
+{% if n == 64 and m % 2 == 0 %}
+{% macro paircols(tag, width, first) %}
+{{ tag }}:
+    SET LR7 CR0 ; SET LR8 {{ cr.n }} ; SET LR9 LR14 ; LD.MULT.CYCLIC LR5 {{ cr.in0 }} LR0 ;;
+    DEC LR7 1 ; DEC LR8 1 ; LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR10 ;;
+    LD.MULT R0 LR9 {{ cr.in1 }} ;;
+{{ tag }}_loop:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; INC LR7 1 ;;
+    MULT.RC.VV LR10 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR8 {{ cr.widths }}.{{ width }} ; INC LR8 1 ; LD.MULT R0 LR9 {{ cr.in1 }} ; ADD LR9 LR9 {{ cr.chunks }} ; BLT.S LR7 LR12 {{ tag }}_loop ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ width }} ; INC LR7 1 ; INC LR5 1 ; INC LR14 1 ;;
+    MULT.RC.VV LR10 R0 0 LR0 {{ cr.widths }}.{{ width }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR8 {{ cr.widths }}.{{ width }} ; INC LR8 1 ; INC LR13 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR10 CR0 ;;
+    INC LR10 128 ;;
+head_pair:
+    SET LR6 CR0 ;;
+row_pair:
+    SET LR5 LR1 ; ADD LR13 LR1 {{ cr.arows }} ; SET LR11 {{ cr.arows }} ;;
+    SET LR14 LR2 ; SET LR12 {{ cr.n }} ;;
+    DEC LR12 2 ;;
+    BEQ LR11 CR1 first_tail_pair ;;
+    {{ paircols('first_full_pair', 'L', true) }}
+    DEC LR11 1 ; B more_pair ;;
+    {{ paircols('first_tail_pair', 'H', true) }}
+    B store_pair ;;
+more_pair:
+    BEQ LR11 CR1 more_tail_pair ;;
+    {{ paircols('more_full_pair', 'L', false) }}
+    DEC LR11 1 ; B more_pair ;;
+    {{ paircols('more_tail_pair', 'H', false) }}
+store_pair:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; SET LR1 LR13 ; INC LR6 2 ;;
+    INC LR4 1 ; BLT.S LR6 {{ cr.m }} row_pair ;;
+    ADD LR2 LR2 {{ cr.bhead }} ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.b }} head_pair ;;
+    HALT ;;
+{% else %}
 {# A row and a B column share the K lanes. Hold A's current chunk
    in a cyclic slot and stream B columns one word ahead. #}
 {% macro dot(width, first) -%}
@@ -45,3 +83,4 @@ store:
 full:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR13 LR13 LR14 ; DEC LR9 128 ;;
     INC LR4 1 ; B tile ;;
+{% endif %}
