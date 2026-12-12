@@ -1,5 +1,5 @@
 {# Gather pairs of features from each packed group. #}
-{% macro gather(n, tag, ds) %}
+{% macro gather(n, tag, ds, advance=false) %}
     ADD LR6 LR3 LR14 ; ADD LR7 LR4 LR14 ; SET LR8 CR0 ;;
     DEC LR8 1 ; SET LR9 CR0 ;;
     DEC LR9 1 ;;
@@ -25,7 +25,7 @@
 {% else %}
     MULT.EE LR1 CR1 0 LR0 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.full_ds}}.H ; INC LR8 1 ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR10 ; INC LR10 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR10 ; INC LR10 1{% if advance %} ; ADD LR14 LR14 {{cr.chunk_stride}}{% endif %} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     SET LR15 CR0 ; DEC LR10 1 ;;
@@ -35,11 +35,17 @@ batch:
 row:
     SET LR14 CR0 ;;
 {% if in0_d2 >= 128 %}
+{% if in0_d2 // 128 <= 32 %}
+{% for i in range(in0_d2 // 128) %}
+    {{gather(128, 'full_gather_' ~ i, cr.full_ds ~ '.L', not loop.last or in0_d2 % 128 != 0)}}
+{% endfor %}
+{% else %}
     SET LR13 CR0 ;;
 chunk:
     {{gather(128, 'full_gather', cr.full_ds ~ '.L')}}
     ADD LR14 LR14 {{cr.chunk_stride}} ;;
     INC LR13 1 ; BLT.S LR13 {{cr.chunk_bound}} chunk ;;
+{% endif %}
 {% endif %}
 {% if in0_d2 % 128 %}
     {{gather(in0_d2 % 128, 'tail_gather', cr.tail_ds ~ '.L')}}
