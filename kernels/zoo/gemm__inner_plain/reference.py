@@ -20,6 +20,16 @@ def _l(res, k, shape, stride, offset):
     return _v(t, shape, stride, offset)
 
 
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -39,27 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 49, 64], [3136, 64, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 3136, 64], [200704, 64, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 49, 64])}
+    return {"out0": _out(op0, [1, 3136, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+    """Pack output channels by lane, with a bias row per block."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    weights = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    biases = w.new_zeros((n, 1, 128))
-    biases[:, 0, 0] = b
-    return {"w": torch.cat((biases, weights), dim=1).float().contiguous()}
+    weight = module.weight.detach()
+    if tuple(weight.shape) == (k, n) and (k != n or int(params["m"]) == 512):
+        weight = weight.transpose(0, 1).contiguous()
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    values = torch.cat((bias[:, None], weight), dim=1)
+    packed = weight.new_zeros(((n + 127) // 128, k + 1, 128))
+    for channel in range(n):
+        packed[channel // 128, :, channel % 128] = values[channel]
+    return {"coeff": packed.reshape(-1, 128)}
