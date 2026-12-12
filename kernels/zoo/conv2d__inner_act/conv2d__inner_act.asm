@@ -17,21 +17,18 @@
    input-column spacing, then pack the even columns of the two result rows. #}
 {% macro vector_row(tag, slot) %}
     MULT.EE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ; ADD LR8 LR5 LR2 ; SET LR9 CR1{% if slot == 1 %} ; SET LR14 LR4{% endif %} ;;
-    MULT.EE LR4 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; SET LR6 CR1 ; SET LR7 LR4{% if slot == 1 %} ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4{% endif %} ;;
+    MULT.EE LR4 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; SET LR6 CR0 ; SET LR7 LR4{% if slot == 1 %} ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4{% endif %} ;;
     {% if slot == 0 %}
-    BEQ LR2 CR0 top_{{tag}} ; DEC LR8 1 ;;
+    BEQ LR2 CR0 top_{{tag}} ; DEC LR8 1 ; SET LR14 LR4 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4 ;;
     {% endif %}
     {% for y in range(3) %}
-     {% if y != 0 or slot == 0 %}
-     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4 ; SET LR14 LR4 ;;
-     {% endif %}
      {% for tap in range(3) %}
-     MULT.RC.VE LR14 LR6 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD ; {{ 'DEC LR14 1' if tap == 0 else 'INC LR14 1' }} ; INC LR7 1{% if tap == 0 %} ; INC LR8 1{% endif %} ;;
-     MULT.RC.VE LR14 LR7 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD ; INC LR6 1 ;;
+      MULT.RC.VE LR14 LR6 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD ; {{ ('DEC LR14 ' ~ (2 if y else 1)) if tap == 0 else 'INC LR14 1' }} ; INC LR6 1 ; INC LR7 1 ;;
+      MULT.RC.VE LR14 LR7 0 {{ 'LR9' if tap == 0 else 'LR0' }} {{ ds }} {{ q }} ; ACC.ADD{% if tap == 1 %} ; INC LR8 1{% endif %}{% if tap == 2 and y < 2 %} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4{% endif %}{% if tap == 2 and y == 2 %} ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.work }} {{ 'LR0' if slot == 0 else 'LR9' }}{% if slot == 1 %} ; ADD LR15 LR4 LR4 ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR15{% endif %}{% endif %} ;;
     {% endfor %}
     {% if y == 0 and slot == 0 %}
-    middle_{{tag}}:
-    {% endif %}
+     middle_{{tag}}:
+     {% endif %}
     {% endfor %}
 {% endmacro %}
 
@@ -42,16 +39,8 @@ vector_channels:
     LD.MULT R1 LR15 {{ cr.weights }} ;;
 vector_pairs:
     {{ vector_row('first', 0) }}
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.work }} LR0 ;;
     {{ vector_row('second', 1) }}
-    ADD LR15 LR4 LR4 ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR15 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.work }} LR9 ;;
-    {% if ow >= 32 and ow < 64 %}
-    INC LR14 {{ 2 * (64 - ow) - 1 }} ; SET LR8 CR1 ;;
-    {% else %}
-    NOP ;;
-    {% endif %}
-    MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR9 {{ cr.work }} LR4 ;;
+    MULT.RC.VE LR15 CR1 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 on off LR0 ; LD.MULT.CYCLIC LR9 {{ cr.work }} LR4{% if ow >= 32 and ow < 64 %} ; INC LR14 {{ 2 * (64 - ow) - 1 }} ; SET LR8 CR1{% endif %} ;;
     {% if ow >= 32 and ow < 64 %}
     {# The first stride writes lanes 0..63. Place the aligned suffix of
        the second row at 64, then patch its prefix over the first row's tail. #}
@@ -71,7 +60,8 @@ vector_pairs:
     BLT.S LR1 {{ cr.weights_end }} vector_channels ;;
     HALT ;;
 top_first:
-    INC LR6 3 ; INC LR7 3 ; INC LR8 1 ; B middle_first ;;
+    INC LR14 1 ;;
+    INC LR6 3 ; INC LR7 3 ; INC LR8 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR4 ; B middle_first ;;
 {% else %}
 {# A source window advances sixteen columns at a time. The coefficient
    rows encode each output phase within that window, including stride. #}
