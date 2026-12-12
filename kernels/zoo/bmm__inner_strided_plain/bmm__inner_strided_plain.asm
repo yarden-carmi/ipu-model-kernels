@@ -1,148 +1,77 @@
-{# Seed outer product: broadcast a scalar from the query and stream RHS
-   fragments. Each fragment comes from one physical row so aligning its lanes
-   never merges inputs with different row scales. #}
-{% macro num(reg, value) %}
-    {% if value > 255 %}
-        {{ num(reg, value//16) }}
-        {% for bit in range(4) %}ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endfor %}
-        {% if value%16 %}INC {{ reg }} {{ value%16 }} ;;{% endif %}
-    {% else %}
-        SET {{ reg }} CR0 ;;
-        {% if value %}INC {{ reg }} {{ value }} ;;{% endif %}
-    {% endif %}
+{# Scalar multiply by one is folded into the final BMM store. #}
+{% macro mac(first) -%}
+    MULT.RC.VE LR0 LR15 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{%- endmacro %}
+{% macro load_b() -%}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR0 ;
+{%- endmacro %}
+{% macro product(first) %}
+    {{ load_b() }} ;;
+    {{ mac(first) }} DEC LR12 1 ; ADD LR9 LR9 {{ cr.bstride }} ;;
 {% endmacro %}
-{% set groups = in0_d0 %}
-{% set heads = in0_d1 %}
-{% set d = in1_d0 %}
-{% set pitch = (d+1)//2 %}
-{% set f = [64,128//d]|min if 128%d == 0 else 1 %}
-{% set nf = (n+f-1)//f %}
-{% set nt = (n+127)//128 %}
-{% set ft = 128//f %}
-{% set at = (in0_d3+127)//128 %}
-{% set start = [0, in1_d2-2*heads*k]|max %}
-
-{% macro fragment(tag, width, target) %}
-{{ tag }}:
-    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR0 ;;
-    MULT.EE LR0 CR0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
-{% if width//8 %}
-    SET LR8 {{ cr.slo }} ; SET LR9 {{ cr.shi }} ; SET LR10 {{ cr.dlo }} ;;
-    SET LR11 {{ cr.dhi }} ; ADDB LRD8 LR12 ;;
-    {% for i in range(width//8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD8 LRD10 0 ; {% if i == 0 %}ADDB LRD10 LR15 ;{% else %}ADDBI LRD8 {{ 8*d }} ; ADDBI LRD10 8 ;{% endif %}
-    {% if i+1 == width//8 and width%8 == 0 %}ACTIVATE.QUANTIZE identity {{ cr.widths }}.L {{ cr.qf_in1 }}.L {{ cr.rhs }} LR5 ; B {{ target }}{% endif %} ;;
+{# Aligned 16-feature blocks never straddle a query row. Each MAC
+   prefetches its successor, except at the block boundary. #}
+{% macro block(first) %}
+    {{ load_b() }} ;;
+    {% for i in range(16) %}
+    {{ mac(first and i == 0) }} ADD LR9 LR9 {{ cr.bstride }} ; {% if i > 0 %}INC.MODP2 LR15 CR1 7 ; {% endif %}{% if i < 15 %}{{ load_b() }}{% endif %} ;;
     {% endfor %}
-{% endif %}
-{% if width%8 %}
-    SET LR9 CR0 ; SET LR11 CR0 ;;
-    ADDB LRD8 LR12 ; ADDB LRD10 LR15 ;;
-    {% for i in range(width%8) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.widths }}.L {{ cr.qf_in1 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ;
-    {% if i == 0 and width//8 %}ADDBI LRD8 {{ (width//8)*8*d }} ; ADDBI LRD10 {{ (width//8)*8 }} ;{% elif i > 0 %}ADDBI LRD8 {{ d }} ; ADDBI LRD10 1 ;{% endif %}
-    {% if i+1 == width%8 %}ACTIVATE.QUANTIZE identity {{ cr.widths }}.L {{ cr.qf_in1 }}.L {{ cr.rhs }} LR5 ; B {{ target }}{% endif %} ;;
-    {% endfor %}
-{% endif %}
+    INC.MODP2 LR15 CR1 7 ; DEC LR12 16 ;;
 {% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    {{ num('LR2', start*((in1_d1+63)//64)*pitch) }}
-    {{ num('LR14', 64//f-1) }}
-pack_group:
-    SET LR3 LR2 ; SET LR12 LR1 ;;
-pack_group_align:
-    BLT.S LR12 {{ cr.rowwidth }}.L pack_group_ready ;;
-    DEC LR12 128 ; INC LR3 1 ; B pack_group_align ;;
-pack_group_ready:
-    {{ num('LR4', heads*k) }}
-pack_feature:
-    SET LR7 LR3 ; SET LR12 LR1 ; SET LR15 CR0 ;;
-    SET LR13 CR0 ;;
-    INC.MODP2 LR12 LR0 7 ;;
-    {{ num('LR6', nf) }}
-{% if n%f %}pack_frag:
-    BEQ LR6 CR1 pack_last ;;
-{% endif %}
-    {{ fragment('pack_body' if n%f else 'pack_frag', f, 'pack_next') }}
-{% if n%f %}{{ fragment('pack_last', n%f, 'pack_next') }}{% endif %}
-pack_next:
-    INC LR5 1 ; DEC LR6 1 ; BEQ LR6 CR1 pack_feature_end ;;
-    INC LR15 {{ f }} ;;
-    INC.MODP2 LR15 LR0 7 ;;
-{% if f*d <= 255 %}
-    INC LR12 {{ f*d }} ; INC LR13 1 ; BNE LR13 LR14 pack_align ;;
-{% else %}
-    {{ num('LR8', f*d) }}
-    ADD LR12 LR12 LR8 ; INC LR13 1 ; BNE LR13 LR14 pack_align ;;
-{% endif %}
-    SET LR13 CR0 ; {% if d%2 %}INC LR12 64 ;{% endif %} ;;
-pack_align:
-    BLT.S LR12 {{ cr.rowwidth }}.L pack_frag ;;
-    DEC LR12 128 ; INC LR7 1 ; B pack_align ;;
-pack_feature_end:
-    ADD LR3 LR3 {{ cr.jump }} ; DEC LR4 1 ; BNE LR4 CR1 pack_feature ;;
-    {{ num('LR7', groups-1) }}
-    INC LR1 1 ; BLT.S LR1 LR7 pack_group ;;
-
-{% macro compute(tag, fragments, half, target) %}
-{{ tag }}:
-    SET LR12 LR9 ; SET LR13 LR8 ; SET LR14 CR0 ;;
-    {{ num('LR10', k) }}
-    {{ num('LR15', nf-fragments+1) }}
-    MULT.EE LR0 CR0 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR13 {{ cr.in0 }} ;;
-{{ tag }}_feature:
-    LD.MULT.CYCLIC LR12 {{ cr.rhs }} LR0 ;;
-    {% if fragments > 1 %}
-    {% if fragments <= 4 %}
-    {% for j in range(fragments-1) %}
-    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.rhs }} LR0 ;;
-    {% endfor %}
-    {% else %}
-    {{ num('LR11', fragments-1) }}
-{{ tag }}_fragment:
-    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR12 1 ; DEC LR11 1 ; LD.MULT.CYCLIC LR12 {{ cr.rhs }} LR0 ; BNE LR11 CR1 {{ tag }}_fragment ;;
-    {% endif %}
-    {% endif %}
-    MULT.RC.VE LR0 LR14 0 LR0 {{ cr.widths }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR12 LR12 LR15 ; DEC LR10 1 ; BEQ LR10 CR1 {{ tag }}_store ;;
-    INC.MODP2 LR14 CR1 7 ;;
-    {% if k > 128 %}
-    BNE LR14 CR0 {{ tag }}_feature ;;
-    INC LR13 1 ; LD.MULT R0 LR13 {{ cr.in0 }} ; B {{ tag }}_feature ;;
-    {% else %}
-    B {{ tag }}_feature ;;
-    {% endif %}
-{{ tag }}_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; B {{ target }} ;;
+{% macro store(half) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.widths }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
 {% endmacro %}
-    SET LR1 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ;;
-    {{ num('LR4', groups) }}
-group:
-    {{ num('LR5', heads) }}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ;;
 head:
-    SET LR8 LR3 ;;
-    {{ num('LR6', m) }}
+    SET LR7 LR1 ; SET LR8 CR0 ;;
 row:
-    SET LR9 LR1 ;;
-{% if nt > 1 %}
-    {{ num('LR2', nt) }}
+    SET LR10 CR0 ;;
 tile:
-    BNE LR2 CR1 full_tile ;;
+    ADD LR9 LR3 LR10 ; SET LR11 LR7 ; SET LR12 {{ cr.s0_k }} ;;
+    SET LR15 LR2 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
+{% if s0_k % 16 == 0 %}
+    {{ block(true) }}
+block_end:
+    BEQ LR12 CR0 store_tile ;;
+    BNE LR15 CR0 next_block ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+next_block:
+    {{ block(false) }}
+    B block_end ;;
+{% else %}
+    {{ product(true) }}
+    B advance ;;
+reduce:
+    {{ product(false) }}
+advance:
+    BEQ LR12 CR0 store_tile ; INC.MODP2 LR15 CR1 7 ;;
+    BNE LR15 CR0 reduce ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{ cr.in0 }} ; B reduce ;;
 {% endif %}
-    {{ compute('tail_tile', (nf-1)%ft+1, 'H', 'row_end') }}
-{% if nt > 1 %}
-    {{ compute('full_tile', ft, 'L', 'tile_end') }}
-tile_end:
-    {{ num('LR15', ft) }}
-    ADD LR9 LR9 LR15 ; INC LR7 1 ; DEC LR2 1 ; B tile ;;
-{% endif %}
-row_end:
-    {{ num('LR15', heads*at) }}
-    ADD LR8 LR8 LR15 ; DEC LR6 1 ; INC LR7 1 ; BNE LR6 CR1 row ;;
-    {{ num('LR15', k*nf) }}
-    ADD LR1 LR1 LR15 ; DEC LR5 1 ; BEQ LR5 CR1 group_end ;;
-    {{ num('LR15', at) }}
-    ADD LR3 LR3 LR15 ; B head ;;
-group_end:
-    {{ num('LR15', (m*heads-heads+1)*at) }}
-    ADD LR3 LR3 LR15 ; DEC LR4 1 ; BNE LR4 CR1 group ;;
+store_tile:
+    INC LR10 1 ;;
+    BLT.S LR10 {{ cr.tiles }} full ;;
+    {{ store('H') }}
+    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ; INC LR4 1 ;;
+    BLT.S LR8 {{ cr.s0_m }} row ;;
+    INC LR5 1 ;;
+    BEQ LR5 {{ cr.s0_b }} done ;;
+    SUB LR3 LR9 LR10 ; INC LR6 1 ; ADD LR2 LR2 {{ cr.s0_k }} ;;
+    INC LR3 1 ; SET LR11 CR0 ;;
+    INC LR11 128 ;;
+normalize:
+    BLT.S LR2 LR11 normalized ;;
+    SUB LR2 LR2 LR11 ; INC LR1 1 ; B normalize ;;
+normalized:
+    BLT.S LR6 {{ cr.out0_d1 }} head ;;
+    ADD LR1 LR1 LR14 ; ADD LR3 LR3 LR13 ; SET LR6 CR0 ;;
+    SET LR2 CR0 ; B head ;;
+full:
+    {{ store('L') }}
+    INC LR4 1 ; B tile ;;
+done:
     HALT ;;
