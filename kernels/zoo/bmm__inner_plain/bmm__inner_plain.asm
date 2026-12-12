@@ -25,7 +25,8 @@ packed_next:
     BEQ LR12 CR0 packed_upper ;;
     SET LR12 CR0 ; INC LR11 1 ; LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; B packed_check ;;
 packed_upper:
-    INC LR12 64 ;;
+    INC LR12 64 ; BNE LR10 LR0 packed_next ;;
+    INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ; B packed_next ;;
 packed_check:
     BNE LR10 LR0 packed_next ;;
     INC LR9 1 ; LD.MULT R0 LR9 {{ cr.in0 }} ; B packed_next ;;

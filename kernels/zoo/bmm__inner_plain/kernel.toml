@@ -27,7 +27,7 @@ range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [derived]
-bpack = "4"
+bpack = "2"
 apack = "1"
 ntiles = "ceil(n/128)"
 arows = "ceil(in0_d3/128)"
