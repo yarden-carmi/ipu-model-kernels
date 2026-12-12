@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 512
+max = 1024
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,62 +84,53 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 512
+max = 1030
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 512
+max = 1030
 default = 14
 
 [derived]
-weight_step = "2 + kh * (cin // groups) * 16 * 2"
-pack = "min(2, max(1, 128 // out0_d3))"
-weight_rows = "1 + out0_d1 * weight_step"
-full = "halves(ds(128), ds((in0_d3 - 1) % 16 + 4))"
-tail = "halves(ds((out0_d3 * pack - 1) % 128 + 1), ds(min(128, out0_d3)))"
-width = "in0_d2"
-plane = "in0_d2 * ceil(in0_d3 / 128)"
-edge_ds = "halves(ds((in0_d3 - 1) % 16 + 20), ds(max(1, (in0_d3 - 1) % 16 - 12)))"
-weights_end = "weight_rows"
-out_group = "cout // groups"
-group_plane = "plane * (cin // groups)"
-src_lo = "100925952"
-src_hi = "235670024"
-dst_lo = "50462976 + out0_d3 * 16843009"
-dst_hi = "117835012 + out0_d3 * 16843009"
+ip = "ceil(in0_d3 / 128)"
+dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
+ci = "cin * (1 - dw) + dw"
+coeff_step = "halves(2 + 2 * kh * ci, 2 * ci)"
+wr = "1 + cout * (2 + 2 * kh * ci)"
+full = "halves(ds(128), ds((out0_d3 - 1) % 128 + 1))"
+pitch = "halves(ip * cin, (-padding * ip * cin) % 65536)"
+plane = "halves(ip, 128)"
+rewind = "out0_d2 * stride * ip * cin - dw * ip"
+input_hw = "in0_d2 + 65536 * in0_d3"
+limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+output_rows = "out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["weight_rows", 128]
+shape = ["wr", 128]
 range = [-1, 1]
+[inputs.masks]
+shape = [131, 128]
+range = [0, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / pack)", "ceil(out0_d3 * pack / 128)", 128]
-
-[scratch.work]
-shape = [2, 128]
-
+shape = ["output_rows", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-full = "CR7"
-tail = "CR8"
-width = "CR9"
-plane = "CR10"
-edge_ds = "CR11"
-weights_end = "CR12"
-out_group = "LR4"
-group_plane = "CR14"
-weight_step = "CR15"
-work = "CR13"
-src_lo = "LR10"
-src_hi = "LR11"
-dst_lo = "LR12"
-dst_hi = "LR13"
+pitch = "CR7"
+rewind = "CR15"
+input_hw = "CR9"
+limits = "CR11"
+masks = "CR8"
+coeff_step = "CR10"
+output_rows = "CR13"
+plane = "CR14"
+full = "CR12"
 
 [cases.default]
