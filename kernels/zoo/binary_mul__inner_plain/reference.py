@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 12, 1, 1024], [12288, 1024, 1024, 1], 0), 0.125)
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 1, 560], [560, 560, 1], 0), _v(ins[1], [1, 1, 560], [560, 560, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 1, 1024])}
+    return {"out0": _out(op0, [1, 1, 560])}
 # ---- end of the frozen reference ----
 
 
