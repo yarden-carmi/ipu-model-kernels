@@ -50,8 +50,8 @@ default = 192
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
-pair_stride = "((in0_d1 % in0_d2) // 2) * ((2 * in0_d1 + 127) // 128)"
-lane_blocks = "halves(1024, 512)"
+view_step = "in0_d1 % in0_d2"
+view_limits = "halves(127, 128)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
 half = "32256 + 65536 * ds(1)"
@@ -62,7 +62,7 @@ direct = "8 - min(1, max(channels - 1, 1 - channels)) - min(1, max(channels - 2,
 mean_scalar = "direct * inv_channels + (1 - direct) * constant(128, 127, 2, 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d2 + 1) // 2) * ((2 * in0_d1 + 127) // 128)", 128]
+shape = ["in0_d0 * ((in0_d2 + 511) // 512) * 4 * in0_d1", 128]
 [inputs.gamma]
 shape = ["3 * K", 128]
 [inputs.beta]
@@ -86,9 +86,9 @@ qf_out0 = "CR6"
 rows = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-pair_stride = "CR11"
+view_step = "CR11"
 epsilon = "CR12"
-lane_blocks = "CR13"
+view_limits = "CR13"
 tail = "CR14"
 residual_formats = "CR15"
 half = "CR10"

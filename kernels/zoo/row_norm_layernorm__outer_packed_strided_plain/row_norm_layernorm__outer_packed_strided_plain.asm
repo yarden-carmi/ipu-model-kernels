@@ -202,7 +202,65 @@
 
 {# Translate view offset b*T*C + c*T + t into physical [b, token, channel].
    LR3 is the scaled physical channel; LR7 is batch base plus token block. #}
-{% macro gather() %}
+ {% macro packed_view_gather() %}
+ {% set t = in0_d1 %}
+ {% set c = in0_d2 %}
+ {% set delta = (t % c) * t + t // c %}
+ {% set wrapped = delta - t*c + 1 %}
+ {# Decode the initial stored (token, channel) from the view's row index.
+    A complete pack is row-aligned; within a batch the address is c*T+t. #}
+ SET LR1 LR2 ; SET LR3 CR0 ; SET LR12 CR0 ;;
+ {% if in0_d0 > 1 %}
+ {{number('LR4',t)}} {{number('LR6',4*t*((c+511)//512))}}
+ packed_view_batch:
+ BLT.S LR1 LR4 packed_view_token ;;
+ SUB LR1 LR1 LR4 ; ADD LR3 LR3 LR6 ; B packed_view_batch ;;
+ {% endif %}
+ packed_view_token:
+ {{number('LR4',c)}}
+ packed_view_decode:
+ BLT.S LR1 LR4 packed_view_channel ;;
+ SUB LR1 LR1 LR4 ; INC LR12 1 ; B packed_view_decode ;;
+ packed_view_channel:
+ SET LR9 LR1 ; SET LR7 CR0 ;;
+ {% for bit in range(t.bit_length()-1,-1,-1) %}
+ {% if not loop.first %}ADD LR7 LR7 LR7 ;;{% endif %}
+ {% if (t // 2**bit) % 2 %}ADD LR7 LR7 LR1 ;;{% endif %}
+ {% endfor %}
+ ADD LR12 LR12 LR7 ;;
+ {% for bit in range((t*c//128).bit_length()-1,-1,-1) %}
+ {{number('LR7',128*2**bit)}}
+ BLT.S LR12 LR7 packed_view_bit_{{bit}} ;;
+ {{number('LR6',2**bit)}}
+ SUB LR12 LR12 LR7 ; ADD LR3 LR3 LR6 ;;
+ packed_view_bit_{{bit}}:
+ {% endfor %}
+ {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
+ {{number('LR10',channels)}}
+ {{number('LR6',delta//128)}}
+ {% if t%c %}{{number('LR11',-(wrapped//128))}}{% endif %}
+ SET LR5 CR0 ; INC LR12 128 ; SET LR13 CR0 ;;
+ INC LR13 255 ;; INC LR13 1 ; DEC LR5 1 ; LD.MULT R1 LR3 {{cr.in0}} ;;
+ packed_view_element:
+ MULT.EE LR12 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 {% if t%c %}; ADD LR9 LR9 {{cr.view_step}}{% endif %} ; BEQ LR10 CR1 packed_view_tail ;;
+ {% if t%c %}
+ BLT.S LR9 LR4 packed_view_no_wrap ;;
+ SUB LR9 LR9 LR4 ; SUB LR3 LR3 LR11 {% if wrapped%128 %}; INC LR12 {{wrapped%128}}{% endif %} ; B packed_view_lane ;;
+ packed_view_no_wrap:
+ {% endif %}
+ ADD LR3 LR3 LR6 {% if delta%128 %}; INC LR12 {{delta%128}}{% endif %} ;;
+ packed_view_lane:
+ BLT.S LR12 LR13 packed_view_chunk ;;
+ DEC LR12 128 ; INC LR3 1 ;;
+ packed_view_chunk:
+ BLT.S LR5 {{cr.view_limits}}.L packed_view_element ; LD.MULT R1 LR3 {{cr.in0}} ;;
+ {{gathered(full)}}
+ INC LR15 1 ; DEC LR5 128 ;;
+ B packed_view_element ;;
+ packed_view_tail:
+ {{gathered(tail)}}
+ {% endmacro %}
+ {% macro gather() %}
  {% set group_rows = (2*in0_d1+127)//128 %}
  {# Decode the view's linear offset into the stored tensor before packing. #}
  SET LR7 CR0 ; SET LR1 LR2 ; SET LR9 CR0 ;;
@@ -660,7 +718,7 @@
  SET LR2 CR0 ;;
  {% if direct_output %}SET LR14 CR0 ;;{% else %}{{number('LR14',stage)}}{% endif %}
 row_loop:
- {{gather()}}
+  {{packed_view_gather()}}
  {{number('LR13',k)}}
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
  INC LR3 128 ;;
