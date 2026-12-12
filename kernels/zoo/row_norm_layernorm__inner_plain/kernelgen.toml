@@ -7,13 +7,10 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 1
-rows = [0, 2]
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 2
+rows = [0, 1]
+pack = 16
 [format.gamma]
 format = "e1"
 [format.beta]
