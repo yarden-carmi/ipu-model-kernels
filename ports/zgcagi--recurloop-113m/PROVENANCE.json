@@ -1,0 +1,26 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 1.430511474609375e-05,
+  "parameters": 113336440,
+  "perplexity": 27.6665749000903,
+  "perplexity_bound": 362.03867196751236,
+  "tokens": 1016,
+  "vocab": 32768
+ },
+ "license": null,
+ "manifest_sha256": "aadc014f7abcec1f643ed5f7d571d735c9ff186f4df35699f889a90d8f28ae04",
+ "port_sha256": "0563aecdc853d4cbab9c1c033c89c8fd105e2129cd4176ed5a8a910520ec9682",
+ "ported_at": 1797115108.455735,
+ "repo": "zgcagi/Recurloop-113M",
+ "revision": "182b69e841808247c37c52baad54417dfbbb50c6",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_recurloop.py": "1474828af9409050d4d28c9074a1c85328a03d05255202e338ace3c9fe8089f5",
+  "modeling_recurloop.py": "7c38eb7a2928781c589dd943463a749d87ffd523c565e4d98cb05b7d4549def3"
+ },
+ "weights": {
+  "model.safetensors": "be7baf670edd43033a05c9bc270dd5f6e9c71c6111ac2dc35dc0520097cb3077"
+ }
+}
