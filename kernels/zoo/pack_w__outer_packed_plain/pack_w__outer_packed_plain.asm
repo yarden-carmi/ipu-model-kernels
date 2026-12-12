@@ -71,9 +71,23 @@ same_row:
     ADDB LRD4 {{ cr.input_lanes }}.L ;;
     {{ product('LR0') }}
 pair_done:
-    INC.MODP2 LR11 CR1 6 ; ADDBI LRD6 1 ;;
-    BNE LR11 CR0 column_done ;;
-    ACTIVATE.QUANTIZE {{ activation }} {{ full }} {{ qo }} {{ cr.out0 }} LR2 ; SET LR7 CR0 ;;
+    INC LR11 1 ; ADDBI LRD6 1 ;;
+    SET LR14 CR0 ;;
+    INC LR14 196 ;;
+    BEQ LR11 LR14 group_tail ;;
+    SET LR14 CR0 ;;
+    INC LR14 64 ;;
+    BEQ LR11 LR14 full_row ;;
+    INC LR14 64 ;;
+    BEQ LR11 LR14 full_row ;;
+    INC LR14 64 ;;
+    BNE LR11 LR14 column_done ;;
+full_row:
+    ACTIVATE.QUANTIZE {{ activation }} {{ full }} {{ qo }} {{ cr.out0 }} LR2 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    INC LR2 1 ;;
+    B column_done ;;
+group_tail:
+    ACTIVATE.QUANTIZE {{ activation }} {{ cr.tail_block }}.L {{ qo }} {{ cr.out0 }} LR2 ; SET LR6 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
     INC LR2 1 ;;
 column_done:
     BLT.S {{ cr.denom }} LR3 scanline_done ;;
@@ -86,10 +100,6 @@ advance_left:
 scanline_done:
     INC LR1 1 ; INC LR12 1 ;;
     BLT.S LR12 {{ cr.in0_d2 }} scanline ;;
-{% if out0_d2 % 64 %}
-    ACTIVATE.QUANTIZE {{ activation }} {{ cr.tail_block }}.L {{ qo }} {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
-{% endif %}
     ADDBI LRD8 1 ;;
     BNE LR8 {{ cr.channel_end }} channel ;;
     HALT ;;
