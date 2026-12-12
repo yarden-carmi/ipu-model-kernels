@@ -71,15 +71,19 @@ SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
 SET LR13 CR0 ; SET LR14 CR0 ; SET LR9 {% if in0_d1 == 64 %}LR11{% else %}CR0{% endif %} ;; SET LR4 CR0 ;;
 {% for i in range(k) %}
 SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;; SET LR3 CR0 ;;
-SET LR10 CR0 ;; INC LR10 {{ ([128, channels - i * 128] | min + 1) // 2 }} ;;
+{% set pairs = ([128, channels - i * 128] | min + 1) // 2 %}
+{# Pipeline all but the last packed pair, avoiding an out-of-bounds prefetch. #}
+SET LR10 CR0 ;;{% if pairs > 1 %} INC LR10 {{ pairs - 1 }} ;;{% endif %}
 SET LR14 LR9 ;; INC LR14 {{ 64 if in0_d1 == 64 else 1 }} ;;
 LD.MULT R0 LR13 {{ cr.input_view }} ;;
+{% if pairs > 1 %}
 gather_{{ i }}:
 MULT.EE LR9 {{ cr.input_scale }} 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
-MULT.EE LR14 {{ cr.input_scale }} 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; INC LR13 1 ; DEC LR10 1 ;;
-ADDBI LRD2 1 ; BEQ LR10 CR0 gather_end_{{ i }} ;;
-LD.MULT R0 LR13 {{ cr.input_view }} ; B gather_{{ i }} ;;
-gather_end_{{ i }}:
+MULT.EE LR14 {{ cr.input_scale }} 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; INC LR13 1 ; LD.MULT R0 LR13 {{ cr.input_view }} ; DEC LR10 1 ;;
+ADDBI LRD2 1 ; BNE LR10 CR0 gather_{{ i }} ;;
+{% endif %}
+MULT.EE LR9 {{ cr.input_scale }} 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ;;
+MULT.EE LR14 {{ cr.input_scale }} 0 LR4 {{ full }} {{ iq }} ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; INC LR13 1 ;;
 SET LR5 CR0 ;; INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }} LR5 ;;
 {% endfor %}
 SET LR2 {% if in0_d1 == 64 %}LR8{% else %}CR0{% endif %} ; SET LR3 CR0 ; INC LR4 1 ;; INC LR3 128 ;;
