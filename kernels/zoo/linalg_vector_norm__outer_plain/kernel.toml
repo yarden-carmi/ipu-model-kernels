@@ -43,10 +43,10 @@ full = "ds(128)"
 one = "ds(1)"
 tail = "ds(channels - (chunks - 1) * 128)"
 group = "128"
-group_ds = "halves(ds(max(1, out0_d2 % 128)), ds(0))"
-last_ds = "ds(max(1, out0_d2 % 128))"
-pack_sites = "out0_d2"
-pad_rows = "((16 * out0_d2 + 127) // 128) - ((out0_d2 + 127) // 128)"
+group_ds = "halves(ds(2), ds(0))"
+last_ds = "ds((sites - 1) % 2 + 1)"
+pack_sites = "2"
+pad_rows = "0"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)", 128]
 [inputs.lut_rsqrt]
@@ -54,7 +54,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = [130, 128]
 [outputs.out0]
-shape = ["out0_d0 * ((out0_d1 + 15) // 16) * ((16 * out0_d2 + 127) // 128)", 128]
+shape = ["out0_d0 * ((out0_d2 + 1) // 2)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
