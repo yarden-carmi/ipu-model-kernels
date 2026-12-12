@@ -30,10 +30,16 @@ plane:
 column:
     SET LR2 LR1 ; SET LR6 CR0 ; SET LR11 CR0 ;;
 {% if in0_d2 // 128 %}
+{% if in0_d2 // 128 <= 32 %}
+{% for chunk in range(in0_d2 // 128) %}
+    {{gather(128, cr.full_ds, 'full_' ~ chunk)}}
+{% endfor %}
+{% else %}
 full_chunk:
     {{gather(128, cr.full_ds, 'full')}}
     INC LR11 1 ;;
-    {% if in0_d2 // 128 > 1 %}BLT.S LR11 {{cr.chunk_count}} full_chunk ;;{% endif %}
+    BLT.S LR11 {{cr.chunk_count}} full_chunk ;;
+{% endif %}
 {% endif %}
 {% if in0_d2 % 128 %}
     {{gather(in0_d2 % 128, cr.out_tail, 'tail')}}
