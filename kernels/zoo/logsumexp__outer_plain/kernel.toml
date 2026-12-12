@@ -1,12 +1,12 @@
 [kernel]
-op = "guarded_row_lse_v27"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 default = 513
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -28,18 +28,18 @@ type = "int"
 default = 513
 
 [derived]
-stride = "ceil(in0_d1 / 128)"
-chunks = "width"
-full_tiles = "(rows - 1) // 128"
-batch_skip = "width * stride - full_tiles"
+stride = "1"
+chunks = "reduction"
+full_tiles = "(columns - 1) // 128"
+batch_skip = "reduction * stride - full_tiles"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * full_tiles))"
 log2e = "constant(57, 127, 1, 0)"
 six = "constant(32, 129, 1, 1)"
-w0 = "constant(18, 122, 1, 0)"
-w1 = "constant(126, 121, 1, 0)"
-w2 = "constant(86, 121, 1, 0)"
-w3 = "constant(58, 121, 1, 0)"
+w0 = "constant(21, 122, 1, 0)"
+w1 = "constant(124, 121, 1, 0)"
+w2 = "constant(88, 121, 1, 0)"
+w3 = "constant(56, 121, 1, 0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128)", 128]
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["width + 68", 128]
+shape = ["reduction + 68", 128]
 
 [abi]
 in0 = "CR2"
