@@ -149,7 +149,7 @@ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; SET LR
 INC LR8 {{ k }} ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR13 LR5 ; SET LR8 LR5 ;;
 INC LR13 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ q }} {{ cr.tmp }} LR13 ; INC LR5 1 ;;
-{% if false %}
+{% if true %}
 LD.MULT R0 LR13 {{ cr.tmp }} ;;
 MULT.VE LR0 {{ cr.final_scale }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
 {% elif not loop.last %}
@@ -174,7 +174,15 @@ SET LR11 CR0 ; INC LR10 1 ;;
 no_row_carry:
 {% endif %}
 {% if not tiled %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
-{% if false %}HALT ;;{% else %}
+{% if true %}
+{% if out0_d1 % 16 %}
+DEC {{ lr.output_rows }} 1 ;;
+clear_packed_tail:
+ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+INC LR2 1 ; BLT.S LR2 {{ lr.output_rows }} clear_packed_tail ;;
+{% endif %}
+HALT ;;
+{% else %}
 {% if false %}
 SET LR6 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
 INC LR6 {{ 8 + k }} ; DEC LR11 1 ;;

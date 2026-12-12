@@ -48,11 +48,11 @@ default = 256
 K = "(channels + 127) // 128"
 input_view = "base(in0)"
 M = "rows * K"
-output_rows = "out0_d2 * ((out0_d0 * out0_d1 + 63) // 64)"
+output_rows = "out0_d0 * ((out0_d1 + 15) // 16) * 16 * ((out0_d2 + 127) // 128)"
 empty = "ds(0)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 input_scale = "constant(0, 140, 1, 1)"
-transpose_ds = "halves(ds(1), ds(min(64, out0_d1)))"
+transpose_ds = "halves(ds(0), ds(min(64, out0_d1)))"
 final_scale = "constant(0, 119, 1, 1)"
 scratch_qf = "halves(qf(1, 4, 8), qf(1, 5, 8))"
 [inputs.in0]
@@ -70,7 +70,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["8 + K + M", 128]
 [outputs.out0]
-shape = ["out0_d2 * ((out0_d0 * out0_d1 + 63) // 64)", 128]
+shape = ["output_rows", 128]
 [abi]
 input_view = "CR2"
 weight = "CR3"
