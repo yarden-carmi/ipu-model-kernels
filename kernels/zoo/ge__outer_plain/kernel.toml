@@ -1,0 +1,95 @@
+[kernel]
+op = "f32_ge_zero_bits_dec__rotate_mux"
+formats = ["e1", "e2"]
+
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 32
+[params.in0_d2]
+type = "int"
+min = 1
+default = 240
+[params.in0_d3]
+type = "int"
+min = 1
+default = 320
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 32
+[params.out0_d2]
+type = "int"
+min = 1
+default = 242
+[params.out0_d3]
+type = "int"
+min = 1
+default = 322
+[params.s0_numel]
+type = "int"
+min = 1
+max = 2457600
+default = 2457600
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2457600
+default = 2457600
+[derived]
+in_rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+plane_rows = "ceil(in0_d1 / 128)"
+border_rows = "2 * ceil(out0_d3 / 128)"
+planes = "in0_d0 * in0_d1"
+height = "in0_d2"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+full = "ds(128)"
+full_one = "halves(ds(128), ds(1))"
+pitch = "in0_d3 * ceil(in0_d1 / 128)"
+width = "in0_d3"
+out_blocks = "ceil(out0_d2 / 128)"
+gain = "constant(128, 220, 1, 1)"
+sixth = "constant(21, 124, 1, 1)"
+
+[inputs.in0]
+shape = ["in_rows", 128]
+range = [-1, 1]
+[inputs.a]
+shape = ["out_rows", 128]
+range = [0, 1]
+[inputs.step]
+shape = ["out_rows", 128]
+range = [-1, 1]
+[scratch.gate]
+shape = [1, 128]
+[outputs.out0]
+shape = ["out_rows", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+gain = "CR7"
+full_one = "CR8"
+a = "CR9"
+step = "CR10"
+gate = "CR11"
+sixth = "CR12"
+out_blocks = "CR13"
+height = "CR14"
+pitch = "LR12"
+width = "LR13"
+plane_rows = "LR14"
+planes = "LR15"
+
+[cases.default]
