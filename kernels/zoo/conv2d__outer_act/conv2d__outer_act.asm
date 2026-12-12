@@ -20,15 +20,15 @@
 {% for ky in ys %}{% for kx in xs %}{% set _ = taps.append(ky*3+kx) %}{% endfor %}{% endfor %}
     MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR5 1 ; SET LR6 CR0 ; {{ input(taps[0]) }} ;;
 {% if precise %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD {% if taps[0] != 4 %}; INC LR6 {{2*taps[0]+2}} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
 {% endif %}
-{% set prev = namespace(n=0) %}
+{% set prev = namespace(n=2*taps[0]+2 if precise and taps[0] != 4 else 0) %}
 {% for t in taps %}
 {% if precise %}
 {% if t == 4 %}
     MULT.RC.VV LR9 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ;;
 {% else %}
-    {{ weight(2*t+2-prev.n, 'R0') }}
+    {% if not loop.first %}{{ weight(2*t+2-prev.n, 'R0') }}{% endif %}
     MULT.RC.VV LR11 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.weights}} ;;
     {% set prev.n = 2*t+3 %}
 {% endif %}
@@ -55,6 +55,10 @@
 {# Keep all three horizontal weights resident for each scanline pass.
    Partial sums use one scratch scanline; only the last pass applies ReLU.
    Scratch row 0 is unused and the last row absorbs the final prefetch. #}
+{% macro phase_right(label, first, last) %}
+    {{mac('LR9','R0')}} ; INC LR4 1 ; INC LR14 1 {% if last %}; INC LR5 1 {% endif %}; LD.MULT R0 LR4 {{cr.in0}} ;;
+    {{mac('LR10','R0')}} ; {% if last %}{{store()}}{% else %}ACTIVATE.QUANTIZE identity {{tail}} {{qi}} {{cr.partial}} LR14{% endif %} {% if not first %}; INC LR15 1 ; LD.MULT R1 LR15 {{cr.partial}}{% endif %} ; BLT.S LR14 {{cr.phase_x}}.L {{label}}_loop ;;
+{% endmacro %}
 {% macro phase(label, ky, first, last) %}
     {{sw(ky*3,'LR0')}} ; SET LR4 LR{{ky+1}} ; SET LR14 CR0 ;;
     {{sw(ky*3+1,'LR9')}} ; SET LR15 CR1 ;;
@@ -64,14 +68,38 @@
 {% else %}
     LD.MULT R1 LR15 {{cr.partial}} ;;
 {% endif %}
-    MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{cr.in0}} ;;
-    B {{label}}_center ;;
+    MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{cr.in0}} ; B {{label}}_center ;;
 {{label}}_loop:
     MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; LD.MULT R0 LR4 {{cr.in0}} ;;
     {{mac('LR0','R0')}} ; INC LR4 1 ; LD.MULT R0 LR4 {{cr.in0}} ;;
 {{label}}_center:
-    {{mac('LR9','R0')}} ; INC LR4 1 ; INC LR14 1 {% if last %}; INC LR5 1 {% endif %}; LD.MULT R0 LR4 {{cr.in0}} ;;
-    {{mac('LR10','R0')}} ; {% if last %}{{store()}}{% else %}ACTIVATE.QUANTIZE identity {{tail}} {{qi}} {{cr.partial}} LR14{% endif %} {% if not first %}; INC LR15 1 ; LD.MULT R1 LR15 {{cr.partial}}{% endif %} ; BLT.S LR14 {{cr.phase_x}}.L {{label}}_loop ;;
+    {{ phase_right(label, first, last) }}
+{% endmacro %}
+{# Reuse the two right-hand inputs as the next pixel's left-hand inputs.
+   The middle-left coefficient shares its cyclic slot with middle-right. #}
+{% macro upper_pair(edge, last=false) %}
+{% if edge %}
+    MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+{% else %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+    {{mac('LR9','R1')}} ; LD.MULT.CYCLIC LR6 {{cr.weights}} LR9 ;;
+{% endif %}
+    {{mac('LR10','R0')}} ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ;;
+    {{mac('LR11','R0')}} ; INC LR4 2 ; LD.MULT R1 {{'LR4' if edge else 'LR0'}} {{cr.in0 if edge else cr.weights}} ;;
+{% if not edge %}
+    MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD ; LD.MULT R1 LR4 {{cr.in0}} ;;
+{% endif %}
+    {{mac('LR9','R1')}} ; INC LR14 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{qi}} {{cr.partial}} LR14 ; {% if last %}SET LR6 {{wi[4]}} ; LD.MULT.CYCLIC LR6 {{cr.weights}} LR0{% else %}LD.MULT.CYCLIC LR7 {{cr.weights}} LR9{% endif %} {% if not edge and not last %}; BLT.S LR14 LR15 pair_loop{% endif %} ;;
+{% endmacro %}
+
+{% macro finish_pixel(edge, last=false) %}
+    MULT.VE LR8 CR1 0 LR0 {{ds}} {{qi}} ; ACC.ADD.FIRST ; INC LR2 1 ; LD.MULT R0 LR2 {{cr.in0}} ;;
+    {{mac('LR0','R0')}} {% if edge %}; INC LR3 1 {% endif %}; LD.MULT R0 LR3 {{cr.in0}} ; INC LR2 1 ;;
+{% if not edge %}
+    {{mac('LR9','R0')}} ; INC LR3 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+{% endif %}
+    {{mac('LR10','R0')}} ; INC LR3 1 ; INC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+    {{mac('LR11','R0')}} ; {{store()}} {% if last %}; ADD LR12 LR12 {{cr.ystep}}.L ; INC LR13 1 ; BLT.S LR13 {{cr.phase_x}}.H phase_y{% else %}; INC LR15 1 ; LD.MULT R1 LR15 {{cr.partial}} {% if not edge %}; BLT.S LR15 LR14 finish_loop{% endif %}{% endif %} ;;
 {% endmacro %}
 {% if phased %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR12 CR0 ;;
@@ -83,13 +111,25 @@
     SET LR2 LR12 ; ADD LR3 LR12 {{cr.pitch}}.L ;;
     {{phase('top_midrow',1,true,false)}}
     {{phase('top_lowrow',2,false,true)}}
-    ADD LR12 LR12 {{cr.ystep}}.L ; SET LR13 CR1 ;;
+    ADD LR12 LR12 {{cr.ystep}}.L ; SET LR13 CR1 ; ADD LR11 LR10 LR8 ;;
 phase_y:
-    SUB LR1 LR12 {{cr.pitch}}.L ; SET LR2 LR12 ; ADD LR3 LR12 {{cr.pitch}}.L ;;
-    {{phase('upper',0,true,false)}}
-    {{phase('center',1,false,false)}}
-    {{phase('lower',2,false,true)}}
-    ADD LR12 LR12 {{cr.ystep}}.L ; INC LR13 1 ; BLT.S LR13 {{cr.phase_x}}.H phase_y ;;
+    {{sw(0,'LR0')}} ; SUB LR1 LR12 {{cr.pitch}}.L ; SET LR14 CR0 ;;
+    {{sw(1,'LR10')}} ; SET LR2 LR12 ; SET LR4 LR12 ;;
+    {{sw(2,'LR11')}} ; SET LR7 {{wi[3]}} ; ADD LR3 LR12 {{cr.pitch}}.L ;;
+    {{sw(5,'LR9')}} ; SET LR15 {{cr.phase_x}}.L ;;
+    LD.MULT R1 LR0 {{cr.weights}} ; DEC LR15 2 ;;
+    {{upper_pair(true)}}
+pair_loop:
+    {{upper_pair(false)}}
+    {{upper_pair(false, true)}}
+    {{sw(6,'LR9')}} ; SET LR15 CR1 ; DEC LR14 1 ;;
+    {{sw(7,'LR10')}} ;;
+    INC LR6 1 ; LD.MULT.CYCLIC LR6 {{cr.weights}} LR11 ;;
+    LD.MULT R1 LR15 {{cr.partial}} ;;
+    {{finish_pixel(true)}}
+finish_loop:
+    {{finish_pixel(false)}}
+    {{finish_pixel(false, true)}}
     HALT ;;
 {% else %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
