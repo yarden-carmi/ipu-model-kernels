@@ -190,6 +190,44 @@ zero_output:
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ; INC LR13 128 ; DEC LR8 1 ;;
     SUB LR7 LR8 CR1 ; SET LR10 LR13 ; SET LR11 LR13 ;;
     SUB LR5 LR7 CR1 ; INC LR10 128 ; INC LR11 128 ;;
+{% if not outer %}
+{# The original generic root reduction, with the normalization written
+   directly to the consumer's lane-3 rows instead of transposed scratch. #}
+{% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
+{% set chunks = (n + 127) // 128 %}
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR10 ; SET LR2 CR0 ; SET LR4 CR0 ; SET LR1 CR1 ;;
+    INC LR11 128 ; DEC LR4 1 ;;
+row_max:
+    SET LR5 LR2 ; SUB LR3 LR0 CR1 ; LD.MULT R0 LR2 {{ cr.staged }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if not loop.last %}; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.staged }}{% else %}; ACTIVATE.QUANTIZE identity {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR2 {{ cr.staged }}{% endif %} ;;
+{% endfor %}
+{{ lut(cr.lut_exp2) }}
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.RC.VV LR10 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR10 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
+    MULT.RC.VV LR13 R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; INC LR3 1 ; INC LR2 1 ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {% if not loop.last %}; LD.MULT R0 LR2 {{ cr.staged }}{% endif %} ;;
+{% endfor %}
+{{ lut(cr.lut_reciprocal) }}
+    SET LR3 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.roots }} LR11 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.RC.VS LR11 0 LR0 {{ ds }} {{ root }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} {% if not loop.last %}; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR11{% else %}; ACTIVATE.QUANTIZE reciprocal {{ cr.full }}.H {{ root }} {{ cr.tmp }} LR0{% endif %} ;;
+{% endfor %}
+    LD.MULT R1 LR0 {{ cr.tmp }} ; SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.roots }} LR11 ;;
+{% for i in range(chunks) %}
+{% set ds = tail if loop.last else full %}
+    MULT.RC.VE LR11 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.exps }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.exps }} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; INC LR4 1 ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 {% if not loop.last %}; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR11{% else %}; BLT.S LR2 {{ cr.M }} row_max{% endif %} ;;
+{% endfor %}
+    HALT ;;
+{% else %}
 {% if n < 128 %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; B single_start ;;
 {% else %}
@@ -816,6 +854,7 @@ transpose_row_done:
 {% macro scale(ds, root_slot, exp_slot, extra='', fmt=root) %}
     MULT.RC.VE {{ root_slot }} LR13 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ fmt }} {{ cr.exps }} {{ exp_slot }} {{ extra }} ;;
 {% endmacro %}
+{% if outer %}
 {% if packed %}
 {# Reassemble just the current logical row. A segment never crosses a
    physical row boundary, so each reshape reads lanes in [0,127]. #}
@@ -1183,6 +1222,8 @@ pair_cube_coeff:
     SET LR14 LR13 ; SET LR3 CR0 ; B pair_mixed_init ;;
 
 {% endif %}
+{% endif %}
+{% if outer %}
 single_start:
     SET LR1 CR1 ; SET LR9 {{ cr.M }} ;;
     INC LR4 63 ; DEC LR9 1 ; SET LR5 CR0 ; LD.MULT R0 LR2 {{ cr.exps if outer else cr.staged }} ; BEQ LR9 CR0 single_last ;;
@@ -1223,12 +1264,10 @@ single_last:
     LD.MULT R0 LR0 {{ cr.exps }} ;;
 {{ store(tail, 'LR10', short=true) }}
 single_done:
-{% if n < 128 %}    B transpose_start ;;
-{% else %}
     B transpose_start ;;
 {% endif %}
 
-{% if n < 128 %}
+{% if n < 128 and outer %}
 {% macro number(reg, value) %}
     SET {{ reg }} CR0 ;;
 {% for bit in range(30, -1, -1) %}
@@ -1315,5 +1354,6 @@ pack_group:
 {% endif %}
     DEC LR11 1 ; BNE LR11 CR1 pack_channel ;;
     HALT ;;
+{% endif %}
 {% endif %}
 {% endif %}

@@ -8,14 +8,8 @@ rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
-
-# A channel-lane producer could let normalization operate directly in
-# consumer order, reducing over successive column rows instead of gathering.
-[prefer.in0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 
 [format.in0]
 format = "e3"
