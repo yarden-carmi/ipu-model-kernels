@@ -11,6 +11,16 @@
 {% set packed_y = stride == 1 and out0_d1 == h and 0 <= right <= 3 and padding <= 3 and 0 < h % 128 <= 127 - right %}
 {% set last_tile = h + right - 1 %}
 {% set dest = 'LR11' if packed_y else 'LR0' %}
+{% set slab_size = in0_d2 * in0_d3 %}
+{% set scan = namespace(period=0) %}
+{% if packed_y and aligned and w < slab_size %}
+{% for n in range(1, 17) %}
+{% if scan.period == 0 and n * w % slab_size == 0 %}{% set scan.period = n %}{% endif %}
+{% endfor %}
+{% endif %}
+{% set period = scan.period %}
+{% set row_step = period * w // slab_size * slab_rows %}
+{% set phased = period > 0 and h >= 128 + period and row_step <= 127 and 128 * w % slab_size < 127 * 32 %}
 
 {% macro horizontal_tap(first, last, target) %}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
@@ -86,11 +96,70 @@ horizontal_begin:
     INC.MODP2 LR6 LR5 4 ; INC LR9 {{ 17 - k }} ;;
     BGE.S LR6 LR9 horizontal_row ;;
 {% if packed_y %}
-    {# A cyclic read can reduce an entire window at the low residues. #}
+{% if phased %}
+    BNE LR11 CR0 aligned_dispatch ;;
+    DEC LR6 4 ;;
+    BLT.S LR6 CR0 phase_vector ;;
+    B phase_scalar ;;
+aligned_dispatch:
+{% endif %}
     DEC LR6 4 ;;
     BLT.S LR6 CR0 aligned_vector ;;
 {% endif %}
     B aligned_row ;;
+{% if phased %}
+{# Within a phase the logical cursor returns to the same slab offset and
+   physical lane. Fill the first Y tile out of order, retaining its lane order
+   via the AGG destination. Load the next slab position in the last tap. #}
+{% macro phase_loop(vector, label) %}
+{{ label }}:
+    SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ;;
+    DEC LR10 {{ period * (2 if vector else 1) }} ;;
+{{ label }}_start:
+    SET LR11 LR6 ; SET LR9 LR4 ;;
+{% if vector %}
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 {{ period }} ;;
+{% else %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ;;
+{% endif %}
+{{ label }}_trip:
+{% if vector %}
+    MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ cr.yend }}.L ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
+{% else %}
+{% for tap in range(k) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }}{% if loop.first %} ; SET LR3 LR5 ; INC LR11 {{ period }}{% else %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC LR9 {{ row_step }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_trip{% endif %} ;;
+{% endfor %}
+{% endif %}
+    INC LR6 1 ; SET LR3 CR0 ;;
+    INC LR3 {{ period }} ;;
+    BGE.S LR6 LR3 phase_finish ;;
+    ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    BLT.S LR13 {{ cr.slab }} {{ label }}_carry ;;
+    SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
+{{ label }}_carry:
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }}_start ;;
+    DEC LR5 128 ; INC LR4 1 ; B {{ label }}_carry ;;
+{% endmacro %}
+    {{ phase_loop(false, 'phase_scalar') }}
+    {{ phase_loop(true, 'phase_vector') }}
+phase_finish:
+    SET LR11 CR0 ;;
+    INC LR11 127 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
+    INC LR11 1 ; SET LR12 LR1 ; ADD LR13 LR2 LR7 ;;
+{% for _ in range((128 * w // slab_size * slab_rows) // 127) %}
+    INC LR12 127 ;;
+{% endfor %}
+{% if (128 * w // slab_size * slab_rows) % 127 %}
+    INC LR12 {{ (128 * w // slab_size * slab_rows) % 127 }} ;;
+{% endif %}
+{% for _ in range((128 * w % slab_size) // 127) %}
+    INC LR13 127 ;;
+{% endfor %}
+{% if (128 * w % slab_size) % 127 %}
+    INC LR13 {{ (128 * w % slab_size) % 127 }} ;;
+{% endif %}
+    B normalize_row ;;
+{% endif %}
 {% macro aligned_loop(vector, label) %}
 {{ label }}:
 {% if vector %}
@@ -125,12 +194,16 @@ advance_{{ label }}:
     SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
 {% if w >= in0_d2 * in0_d3 %}
     BGE.S LR13 {{ cr.slab }} {{ label }}_wrap ;;
-{% endif %}
-    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
 {{ label }}_wrap_carry:
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
+    DEC LR5 128 ; INC LR4 1 ; B {{ label }}_wrap_carry ;;
+{% else %}
+{% for _ in range(1 + (width_lanes + slab_tail) // 128) %}
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
     DEC LR5 128 ; INC LR4 1 ;;
-    BGE.S LR5 {{ cr.lanes }}.L {{ label }}_wrap_carry ;;
+{% endfor %}
     B {{ label }} ;;
+{% endif %}
 {% endmacro %}
     {{ aligned_loop(false, 'aligned_row') }}
 {% if packed_y %}
@@ -144,11 +217,16 @@ horizontal_carry:
     DEC LR5 128 ; INC LR4 1 ;;
 horizontal_row:
     LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 LR5 ; SET LR6 LR13 ;;
-    INC LR3 {{ k - 1 }} ; INC LR6 {{ k - 1 }} ; BNE LR8 {{ cr.lanes }}.H horizontal_clipped ;;
-    BGE.S LR3 {{ cr.lanes }}.L horizontal_clipped ; SET LR3 LR5 ;;
-    BGE.S LR6 {{ cr.slab }} horizontal_clipped ;;
-{% for tap in range(k) %}
-    {{ horizontal_tap(loop.first, loop.last, 'horizontal_store') }}
+    INC LR3 {{ k - 1 }} ; INC LR6 {{ k - 1 }} ; SET LR9 LR4 ; BNE LR8 {{ cr.lanes }}.H horizontal_clipped ;;
+    BGE.S LR6 {{ cr.slab }} horizontal_clipped ; INC LR9 1 ;;
+    BLT.S LR3 {{ cr.lanes }}.L horizontal_contiguous ;;
+    {# EE indexes R1 at 128-255; a physical seam without a slab gap
+       needs only the second load, not a boundary check for each tap. #}
+    LD.MULT R1 LR9 {{ cr.in0 }} ;;
+horizontal_contiguous:
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ one }} ; SET LR3 LR5 ;;
+{% for tap in range(1, k) %}
+    {{ horizontal_tap(false, loop.last, 'horizontal_store') }}
 {% endfor %}
 horizontal_clipped:
     SET LR3 LR5 ; SET LR6 LR13 ; SET LR9 LR4 ;;
@@ -229,6 +307,8 @@ vertical_vector_full:
     INC LR15 1 ; INC.MODP2 LR9 LR3 9 ; B vertical_vector_next ;;
 {% endif %}
 {% else %}
+    {# Non-packed geometries keep one horizontal maximum per scratch row.
+       The packed path above instead reduces a whole Y tile on the lanes. #}
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }}.L ;;
     DEC LR12 {{ k - 1 }} ;;
 {% if stride == 1 %}    DEC LR12 1 ; SET LR3 CR0 ;;
