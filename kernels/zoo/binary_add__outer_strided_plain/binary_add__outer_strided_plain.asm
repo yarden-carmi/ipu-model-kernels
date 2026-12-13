@@ -1,34 +1,39 @@
-{% macro gather(tag, copy) %}
-    SET LR2 LR5 ; SET LR4 LR6 ; DEC LR1 1 ;;
-{{ tag }}_index:
-    BLT.S LR2 {{ cr.lanes }} {{ tag }}_reduced ;;
-    SUB LR2 LR2 {{ cr.lanes }} ; ADD LR4 LR4 {{ lr.input_step }} ; BEQ CR0 CR0 {{ tag }}_index ;;
-{{ tag }}_reduced:
-{% if copy %}
-    LD.MULT R0 LR4 {{ cr.in2 }} ; INC LR1 1 ; SET LR9 LR2 ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; AGG.SUM.FIRST LR1 {{ cr.one }}.L ; ADD LR2 LR2 {{ lr.channel_count }} ; BLT.S LR1 {{ cr.last_lane }} {{ tag }}_index ;;
-{% else %}
-    LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR1 1 ; SET LR9 LR2 ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR1 {{ cr.one }}.L ; LD.MULT R0 LR4 {{ cr.in1 }} ;;
-    MULT.EE LR9 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR1 {{ cr.one }}.L ; ADD LR2 LR2 {{ lr.channel_count }} ; BLT.S LR1 {{ cr.last_lane }} {{ tag }}_index ;;
+{% macro add(mask, prefetch=false, looping=false) %}
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 {% if prefetch %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if looping %} ; INC LR6 1 ; BLT.S LR6 {{ cr.loop_limit }} row{% endif %} ;;
+{% endmacro %}
+{% if out0_d1 <= 128 %}
+    SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d2 > 1 %}
+single_loop:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} single_loop ;;
 {% endif %}
-{% endmacro %}
-{% macro stores() %}
-    SET LR10 LR7 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    ADD LR10 LR10 {{ cr.out_step }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-    ADD LR10 LR10 {{ cr.out_step }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lane_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;;
-{% endmacro %}
-    SET LR5 CR0 ; SET LR7 CR0 ;;
-channel:
-    SET LR6 CR0 ;;
-column:
-    # Carry the source row and lane forward instead of dividing a flat index per output lane.
-    SET LR1 CR0 ;;
-    {{ gather('copy', true) }}
-    {{ stores() }}
-    INC LR7 1 ; SET LR1 CR0 ;;
-    {{ gather('sum', false) }}
-    {{ stores() }}
-    INC LR7 1 ; INC LR6 1 ; BLT.S LR6 {{ lr.last_width }} column ;;
-    ADD LR7 LR7 {{ lr.skip }} ; INC LR5 1 ; BLT.S LR5 {{ lr.last_channel }} channel ;;
+    {{ add(cr.tail ~ '.L') }}
     HALT ;;
+{% elif out0_d1 % 128 == 0 %}
+    SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d2 * (out0_d1 // 128) > 1 %}
+flat_loop:
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 {{ cr.penultimate }} flat_loop ;;
+{% endif %}
+    {{ add('CR15.L') }}
+    HALT ;;
+{% else %}
+    SET LR1 CR0 ;;
+batch:
+    SET LR6 CR0 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if 1 < (out0_d1 + 127) // 128 <= 32 %}
+{% for i in range((out0_d1 + 127) // 128 - 1) %}
+    {{ add('CR15.L', true) }}
+{% endfor %}
+{% elif out0_d1 > 128 %}
+row:
+    {{ add('CR15.L', true, true) }}
+{% endif %}
+    {{ add(cr.tail ~ '.L') }}
+    DEC LR12 1 ; BGT.S LR12 CR1 batch ;;
+    HALT ;;
+{% endif %}
