@@ -1,16 +1,10 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
-
+formats = ["e2"]
 [params.broadcast]
 type = "str"
-choices = ["none", "scalar"]
+choices = ["none"]
 default = "none"
-[params.const]
-type = "int"
-min = 0
-max = 1
-default = 0
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +18,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 9408
+default = 192
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +28,37 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 48
+default = 3
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 14
+default = 1
 [params.in0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 14
+default = 64
+[params.in1_d0]
+type = "int"
+min = 1
+max = 1024
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 3
+[params.in1_d2]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,46 +68,23 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 48
+default = 9
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 14
+default = 512
 [params.out0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 14
-
+default = 64
 [derived]
 rows0 = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)"
-rows1 = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-width = "ceil(out0_d3 / 128)"
-tail_count = "out0_d3 - (width - 1) * 128"
-tail = "ds(out0_d3 - (width - 1) * 128)"
-stride = "out0_d1 * width"
-channels = "out0_d0 * out0_d1"
-height = "out0_d2"
-width_limit = "width - 1"
-height_limit = "height - 1"
-channel_limit = "channels - 1"
-limit = "rows - 2"
-row_limit = "rows // width - 1"
-in_limit = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128) - 1"
-out_step = "out0_d3"
-lane_tail = "ds(min(out0_d2, 128))"
-one = "ds(1)"
-lanes = "128"
-last_lane = "in0_d2 - 1"
-last_width = "in0_d3 - 1"
-last_channel = "in0_d0 * in0_d1 - 1"
-skip = "2 * out0_d3"
-input_step = "in0_d3 * ceil(in0_d2 / 128) - ceil(in0_d2 / 128) + 1"
-input_col_step = "ceil(in0_d2 / 128)"
-channel_count = "in0_d1"
-
+rows1 = "in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+blocks = "ceil(out0_d2 / 128)"
+tail = "ds(out0_d2 - (blocks - 1) * 128)"
 [inputs.in0]
 shape = ["rows0", 128]
 range = [-2, 2]
@@ -102,7 +93,6 @@ shape = ["rows1", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -110,18 +100,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-one = "CR10"
-lanes = "CR14"
-out_step = "CR12"
-last_width = "LR13"
-last_channel = "LR14"
-input_step = "LR12"
-channel_count = "LR11"
-input_col_step = "CR9"
-tail_count = "LR10"
-width = "CR8"
-height = "CR11"
-channels = "LR15"
-tail = "CR13"
-
+blocks = "CR8"
+tail = "CR9"
+rows = "CR10"
 [cases.default]
