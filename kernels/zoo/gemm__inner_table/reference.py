@@ -49,26 +49,39 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1500, 1536], [2304000, 1536, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 128, 560], [71680, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1500, 1536])}
+    return {"out0": _out(op1, [1, 128, 560])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params["n"], params["k"]
-    w = module.weight.double().reshape(n, k)
-    b = module.bias.double().reshape(n, 1) if params["bias"] else w.new_zeros(n, 1)
-    rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
-    hi = (rows / step).round() * step
-    digits = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128)
-    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
-    # GELU uses the table directly; only the averaged table path needs offsets.
-    offsets = [0, 0, 0, 0, 0] if params['act_out0'] == 'gelu' else [-1 / 16, 1 / 128, 1 / 16, 15 / 4096, 1 / 8192]
-    neg = torch.tensor([lower, *offsets])[:, None].expand(-1, 128).clone()
-    return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)), "neg": neg}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach()
+    if tuple(weight.shape) != (n, k) and tuple(weight.shape) == (k, n):
+        weight = weight.transpose(0, 1)
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if params['act_out0'] == 'sigmoid':
+        weight, bias = weight * 0.5, bias * 0.5
+    if n <= 8 and k <= 512:
+        # One contiguous K tile per weight row, consumed by AGG.SUM.
+        w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
+    else:
+        w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+        if n >= 96 and 0 < n % 128 <= 64 and k % 128 == 0 and k <= 256:
+            w = w.clone()
+            tail = weight[n - n % 128:].reshape(-1, 128)
+            start = (n // 128) * k
+            w[start:start + tail.shape[0]] = tail
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    if params['act_out0'] == 'sigmoid':
+        values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
+    else:
+        # Negative clamp and sub-bin offsets for the symmetric [-8, 8) table.
+        values = [-7.9375, -0.02734375, 0.0078125, 0.125, 0, 0, -2**-16, 2**-16, 0.5]
+    values += [2.875, 2 * 1.4426950408889634 - 2.875]
+    guard = w.new_tensor(values)[:, None].expand(-1, 128)
+    return {"w": w, "b": torch.cat((b, guard))}
