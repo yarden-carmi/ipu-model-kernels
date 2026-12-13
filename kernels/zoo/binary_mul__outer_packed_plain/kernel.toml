@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_col__binary_add_col"
-formats = ["e3"]
+formats = ["e1", "e2"]
 [params.s0_broadcast]
 type = "str"
 choices = ["col"]
@@ -51,68 +51,68 @@ default = "add"
 type = "int"
 min = 1
 max = 4096
-default = 2
+default = 1
 [params.in0_d1]
-type = "int"
-min = 32
-max = 65536
-multiple_of = 32
-default = 128
-[params.in0_d2]
-type = "int"
-min = 4
-max = 65535
-multiple_of = 4
-default = 64
-[params.in0_d3]
 type = "int"
 min = 1
 max = 65535
 default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 128
+[params.in0_d3]
+type = "int"
+min = 4
+max = 65532
+multiple_of = 4
+default = 4
 [params.out0_d0]
 type = "int"
 min = 1
 max = 4096
-default = 2
+default = 1
 [params.out0_d1]
-type = "int"
-min = 32
-max = 65536
-multiple_of = 32
-default = 128
-[params.out0_d2]
-type = "int"
-min = 4
-max = 65535
-multiple_of = 4
-default = 64
-[params.out0_d3]
 type = "int"
 min = 1
 max = 65535
 default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 65535
+default = 128
+[params.out0_d3]
+type = "int"
+min = 4
+max = 65532
+multiple_of = 4
+default = 4
 [derived]
-blocks = "in0_d1 / 32"
-active = "ds(128)"
-pixels = "in0_d0 * in0_d3 * (in0_d2 / 4)"
-total_rows = "pixels * blocks"
+blocks = "ceil(4 * in0_d2 / 128)"
+active = "halves(ds(4 * in0_d2 - 128 * (blocks - 1)), ds(128))"
+plane = "(in0_d3 / 4) * blocks"
+plane_end = "plane - 1"
+block_end = "blocks - 1"
+total_rows = "in0_d0 * in0_d1 * plane"
 [inputs.in0]
 shape = ["total_rows", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
-shape = ["blocks", 128]
+shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
 [inputs.c1]
-shape = ["blocks", 128]
+shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["blocks", 128]
+shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
 [inputs.c3]
-shape = ["blocks", 128]
+shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * (out0_d2 / 4) * (out0_d1 / 32)", 128]
+shape = ["out0_d0 * out0_d1 * (out0_d3 / 4) * ceil(4 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -122,10 +122,12 @@ qf_in0 = "CR6"
 c3 = "CR7"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
-blocks = "CR10"
+qf_c3 = "CR10"
+block_end = "LR7"
 active = "CR11"
-pixels = "CR12"
-qf_c3 = "CR13"
+total_rows = "CR12"
+in0_d1 = "CR13"
 c2 = "CR14"
+plane_end = "CR15"
 [cases.default]
-formats = ["e3"]
+formats = ["e1", "e2"]
