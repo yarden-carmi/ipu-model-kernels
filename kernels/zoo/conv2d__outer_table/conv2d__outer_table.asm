@@ -5,10 +5,11 @@
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (32 if dw and ob == 1 and stride == 1 else 64) if act_out0 == 'hardswish' else 16 %}
-{# The pixel-major scratch mixes channels with different magnitudes. Carry
-   residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 3 if short_sweep else 6 if dw else 8 %}
+{% set samples = (16 if short_sweep else 32 if dw and ob == 1 and stride == 1 else 64) if act_out0 == 'hardswish' else 16 %}
+{# The pixel-major scratch mixes channel magnitudes. Keep residuals for
+   the gather, but avoid extra scalar gathers on the single-block path. #}
+{% set stage_digits = 2 if short_sweep else 6 if dw else 5 %}
+{% set pack = 7 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -99,7 +100,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (pack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -108,7 +109,7 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if height == pack else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
@@ -197,15 +198,15 @@ tail:
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
     SET LR6 LR3 ;;
-{% if out0_d2 >= 9 %}
-    {{number('LR13', out0_d2 // 9)}}
+{% if out0_d2 >= pack %}
+    {{number('LR13', out0_d2 // pack)}}
 group:
-    {{packed_group('group', 9)}}
+    {{packed_group('group', pack)}}
     DEC LR13 1 ;;
     BNE LR13 CR0 group ;;
 {% endif %}
-{% if out0_d2 % 9 %}
-    {{packed_group('last', out0_d2 % 9)}}
+{% if out0_d2 % pack %}
+    {{packed_group('last', out0_d2 % pack)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;

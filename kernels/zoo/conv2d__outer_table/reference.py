@@ -388,7 +388,9 @@ def fold(module, **params):
         parts.append(digit)
         residual = residual - digit
     # Keep the denser sweep for multiblock and strided convolutions.
-    samples = (32 if depthwise and blocks == 1 and params['stride'] == 1 else 64) if params['act_out0'] == 'hardswish' else 16
+    single_block = depthwise and blocks == 1 and params['stride'] == 1
+    short_sweep = single_block and params['out0_d3'] >= 14
+    samples = (16 if short_sweep else 32 if single_block else 64) if params['act_out0'] == 'hardswish' else 16
     factor = 2**(params['stride'] - 1 + int(params['in0_d2'] > 64))
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
