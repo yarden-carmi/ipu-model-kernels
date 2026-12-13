@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [4, 64, 192], [1, 4, 256], 0), [192], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [4, 64, 192])}
 # ---- end of the frozen reference ----
 
 
@@ -62,6 +62,8 @@ def fold(module, **params):
     chunk is padded; the output is packed after normalization.
     """
     channels = params["channels"]
+    chunks = (channels + 127) // 128
+
     def split(values, bits=4):
         values = values.reshape(-1, 128)
         magnitude = values.abs()
@@ -75,8 +77,7 @@ def fold(module, **params):
     def affine(values):
         values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
         parts = split(values)
-        k = (channels + 127) // 128
-        return torch.cat((parts[:k], split(parts[k:])))
+        return torch.cat((parts[:chunks], split(parts[chunks:])))
     crow = split(torch.full((128,), 1 / channels))
     middle = split(crow[1:])
     return {"gamma": affine(module.weight), "beta": affine(module.bias),

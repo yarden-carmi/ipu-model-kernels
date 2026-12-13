@@ -789,25 +789,31 @@ row_loop:
    {{number('LR11',rows%c)}} {{number('LR10',channels)}}
    {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
    SET LR5 CR0 ;; DEC LR5 1 ;;
-   view_reduce:
-   BLT.S LR7 LR4 view_element ;;
-   SUB LR7 LR7 LR4 ; INC LR3 {{ik}} ; B view_reduce ;;
-   view_element:
-   SET LR12 LR7 ; SET LR9 LR3 ;;
-   {% if ik == 2 %}
-   BLT.S LR7 {{cr.view_limits}}.H view_load ;;
-   DEC LR12 128 ; INC LR9 1 ;;
-   {% elif ik > 2 %}
-   view_chunk:
-   BLT.S LR12 {{cr.view_limits}}.H view_load ;;
-   DEC LR12 128 ; INC LR9 1 ; B view_chunk ;;
-   {% endif %}
-   view_load:
-   LD.MULT R0 LR9 {{cr.in0}} ;;
-   MULT.EE LR12 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ;;
-   BEQ LR10 CR0 view_tail_store ;;
-   ADD LR7 LR7 LR11 ; ADD LR3 LR3 LR6 ;;
-   BLT.S LR5 {{cr.view_limits}}.L view_reduce ;;
+    view_reduce:
+    BLT.S LR7 LR4 view_element ;;
+    SUB LR7 LR7 LR4 ; INC LR3 {{ik}} ; B view_reduce ;;
+    view_element:
+    {% if ik == 2 %}
+    SET LR12 LR7 ; SET LR9 LR3 ; BLT.S LR7 {{cr.view_limits}}.H view_load ;;
+    DEC LR12 128 ; INC LR9 1 ; LD.MULT R0 LR9 {{cr.in0}} ; B view_loaded ;;
+    {% elif ik > 2 %}
+    SET LR12 LR7 ; SET LR9 LR3 ;;
+    view_chunk:
+    BLT.S LR12 {{cr.view_limits}}.H view_load ;;
+    DEC LR12 128 ; INC LR9 1 ; B view_chunk ;;
+    {% else %}
+    SET LR12 LR7 ; SET LR9 LR3 ;;
+    {% endif %}
+    view_load:
+    LD.MULT R0 LR9 {{cr.in0}} ;;
+    {% if ik == 2 %}view_loaded:{% endif %}
+    MULT.EE LR12 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ; BEQ LR10 CR1 view_tail_store ;;
+    ADD LR7 LR7 LR11 ; ADD LR3 LR3 LR6 ;;
+    BGE.S LR5 {{cr.view_limits}}.L view_full_store ;;
+    {# The cursor was already reduced before the increment: at most one wrap. #}
+    BLT.S LR7 LR4 view_element ;;
+    SUB LR7 LR7 LR4 ; INC LR3 {{ik}} ; B view_element ;;
+    view_full_store:
    {{gathered(full)}} INC LR15 1 ; DEC LR5 128 ; B view_reduce ;;
    view_tail_store:
    {{gathered(tail)}}
@@ -1053,7 +1059,62 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-          {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
+           {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
+ {# Stream each batch's channel chunks into the consumer's 256-token packs. #}
+ {{number('LR5',stage)}} SET LR8 CR0 ; SET LR9 CR0 ; SET LR2 CR0 ;;
+ {{number('LR10',out0_d1)}} {{number('LR11',channels)}}
+ {{number('LR12',2*channels)}} {{number('LR13',256 if out0_d1 >= 256 else out0_d1)}}
+ {{number('LR6',out0_d0*((out0_d1+255)//256)*2*out0_d2)}}
+ SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+ {% macro load_pack_pair() %}
+ ADD LR4 LR5 {{cr.M}} ; LD.MULT R0 LR5 {{cr.tmp}} ;;
+ LD.MULT R1 LR4 {{cr.tmp}} ;;
+ {% endmacro %}
+ pack_token:
+ SET LR1 CR0 ; SET LR3 CR0 ;;
+ {{load_pack_pair()}}
+ MULT.VE LR2 CR0 0 LR2 {{full}} {{q}} ; ACC.ADD.FIRST ;;
+ pack_lane:
+ MULT.EE LR1 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR15 {{cr.half}}.H ; ADD LR4 LR1 {{cr.view_limits}}.H ;;
+ MULT.EE LR4 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR15 {{cr.half}}.H ;;
+ INC LR1 1 ; INC LR3 1 ; INC LR15 1 ;;
+ BNE LR15 {{cr.view_limits}}.H pack_unfilled ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; INC LR14 1 ; SET LR15 CR0 ;;
+ MULT.VE LR2 CR0 0 LR2 {{full}} {{q}} ; ACC.ADD.FIRST ;;
+ pack_unfilled:
+ BEQ LR3 LR11 pack_token_end ;;
+ BLT.S LR1 {{cr.view_limits}}.H pack_lane ;;
+ SET LR1 CR0 ; INC LR5 1 ;;
+ {{load_pack_pair()}}
+ B pack_lane ;;
+ pack_token_end:
+ INC LR5 1 ; INC LR9 1 ; INC LR7 1 ;;
+ BEQ LR7 LR13 pack_group_end ;;
+ SET LR1 CR0 ; SET LR3 CR0 ;;
+ {{load_pack_pair()}}
+ B pack_lane ;;
+ pack_group_end:
+ BEQ LR15 CR0 pack_pad ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; INC LR14 1 ;;
+ pack_pad:
+ BEQ LR14 LR12 pack_group_done ;;
+ ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; INC LR14 1 ; B pack_pad ;;
+ pack_group_done:
+ SET LR14 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+ {% if out0_d1 > 256 and out0_d1 % 256 %}
+ SUB LR4 LR10 LR9 ;;
+ BGE.S LR4 LR13 pack_group_size_ready ;;
+ SET LR13 LR4 ;;
+ pack_group_size_ready:
+ {% endif %}
+ BLT.S LR9 LR10 pack_token ;;
+ {% if out0_d1 > 256 and out0_d1 % 256 %}{{number('LR13',256)}}{% endif %}
+ SET LR9 CR0 ; BLT.S LR8 LR6 pack_token ;;
+ HALT ;;
+ {% if false %}
  {% if false %}{% raw %}
    {% if direct_output %}
    {% if aligned_output %}
@@ -1856,3 +1917,4 @@ packed_batch_end{{p}}:
  {% endfor %}
  HALT ;;
  {% endraw %}{% endif %}
+ {% endif %}
