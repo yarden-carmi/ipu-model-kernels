@@ -1,12 +1,11 @@
 [kernel]
-op = "four_tap_align"
+op = "slab_bilinear"
 formats = ["e1"]
 
 [params]
+channels = {type = "int", min = 1, max = 128, default = 32}
 h = {type = "int", min = 1, max = 1024, default = 296}
 w = {type = "int", min = 1, max = 1024, default = 392}
-oh = {type = "int", min = 1, max = 1024, default = 518}
-ow = {type = "int", min = 1, max = 1024, default = 686}
 in0_d0 = {type = "int", min = 1, max = 1, default = 1}
 in0_d1 = {type = "int", min = 1, max = 128, default = 32}
 in0_d2 = {type = "int", min = 1, max = 1024, default = 296}
@@ -29,7 +28,7 @@ gx = "constant(min(127,(256*px+dx)//(2*dx)-128),143-kx,1,0)"
 gy = "constant(min(127,(256*py+dy)//(2*dy)-128),111-ky,1,0)"
 full = "halves(ds(128),ds(1))"
 tail = "halves(ds((out0_d3-1)%128+1),128)"
-pitch = "halves(in0_d1*ceil(in0_d3/128),ceil(out0_d3/128))"
+pitch = "halves(ceil(in0_d3/128),ceil(out0_d3/128))"
 steps = "halves(in0_d3-1,in0_d2-1)"
 denoms = "halves(dx,dy)"
 

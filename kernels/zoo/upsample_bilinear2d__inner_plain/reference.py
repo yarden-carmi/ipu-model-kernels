@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -50,16 +63,17 @@ def _sub(module, prefix):
 def forward(module, *inputs):
  import torch
  x=inputs[0]; H,W=x.shape[-2:]; OH,OW=module.size
- def coords(n,m):
+ def coord(n,m):
   j=torch.arange(m,device=x.device,dtype=torch.float64)
-  s=j*(n-1)/max(m-1,1) if module.align_corners else ((j+0.5)*n/m-0.5).clamp(0,n-1)
-  lo=s.floor().long(); hi=(lo+1).clamp(max=n-1)
-  return lo,hi,s-lo
- y0,y1,fy=coords(H,OH); x0,x1,fx=coords(W,OW)
- fy=fy[:,None]; fx=fx[None,:]; z=x.to(torch.float64)
- a=z[...,y0[:,None],x0[None,:]]*(1-fx)+z[...,y0[:,None],x1[None,:]]*fx
- b=z[...,y1[:,None],x0[None,:]]*(1-fx)+z[...,y1[:,None],x1[None,:]]*fx
- return (a*(1-fy)+b*fy).to(x.dtype)
+  if module.align_corners:
+   return j*((n-1)/(m-1)) if m>1 else j*0
+  return ((j+0.5)*n/m-0.5).clamp(0,n-1)
+ sy=coord(H,OH); sx=coord(W,OW)
+ y0=sy.floor().long(); x0=sx.floor().long(); y1=(y0+1).clamp(max=H-1); x1=(x0+1).clamp(max=W-1)
+ fy=(sy-y0).view(-1,1); fx=(sx-x0).view(1,-1); a=x.to(torch.float64)
+ p=a[...,y0[:,None],x0[None,:]]*(1-fx)+a[...,y0[:,None],x1[None,:]]*fx
+ q=a[...,y1[:,None],x0[None,:]]*(1-fx)+a[...,y1[:,None],x1[None,:]]*fx
+ return (p*(1-fy)+q*fy).to(x.dtype)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -108,6 +122,10 @@ def call_candidate(forward: Any, op: str, inputs: list[Any], consts: dict[str, A
             inputs = [x if isinstance(a, torch.Tensor) else
                       torch.tensor(a, dtype=torch.float32 if x.is_floating_point() or isinstance(a, float)
                                    else x.dtype, device=x.device) for a in two]
+    # code that applies a bitwise operation reads integers: a floating operand it gets here (a tensor the harness holds
+    # in floating point because it is stored in an NX8 format, a SuperGlue index) is its whole numbers, as int64
+    if any(n.startswith("bitwise_") for n in getattr(getattr(forward, "__code__", None), "co_names", ())):
+        inputs = [x.round().long() if isinstance(x, torch.Tensor) and x.is_floating_point() else x for x in inputs]
     if op == "upsample" and "size" not in consts:
         size = _upsample_size(args)
         if size is not None:
@@ -128,8 +146,8 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'upsample', module, [_v(ins[0], [1, 32, 296, 392], [3713024, 116032, 392, 1], 0)], [_v(ins[0], [1, 32, 296, 392], [3713024, 116032, 392, 1], 0), [518, 686], True, None])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 32, 518, 686])}
+    op0 = _cand(forward, 'upsample', module, [_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0)], [_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0), [148, 196], True, None])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 64, 148, 196])}
 # ---- end of the frozen reference ----
 
 

@@ -51,20 +51,25 @@
 {{ bank('weights_y',dy,cr.gy) }}
     SET LR1 CR0 ; SET LR13 CR0 ;;
 channel:
-    {# The input is height-major, then channel, then width chunk. #}
     {{ init('LR13',in0_d1) }}
     SUB LR13 LR13 LR15 ;;
     SET LR1 LR13 ;;
 {% macro chunk_base(reg,chunks) %}
 {% if chunks > 1 %}
     SET LR2 {{reg}} ;;
-{% for i in range(chunks-1) %}
+    SET {{reg}} CR0 ;;
+{% for i in range(18) %}
+{% if (chunks // (2**i)) % 2 %}
     ADD {{reg}} {{reg}} LR2 ;;
+{% endif %}
+{% if chunks >= 2**(i+1) %}
+    ADD LR2 LR2 LR2 ;;
+{% endif %}
 {% endfor %}
 {% endif %}
 {% endmacro %}
-    {{ chunk_base('LR13',(in0_d3+127)//128) }}
-    {{ chunk_base('LR1',(out0_d3+127)//128) }}
+    {{ chunk_base('LR13',in0_d2*((in0_d3+127)//128)) }}
+    {{ chunk_base('LR1',out0_d2*((out0_d3+127)//128)) }}
     SET LR5 CR0 ;;
     {{ init('LR12',in0_d2 * ((out0_d3+127)//128)) }}
     {{ init('LR4',in0_d2) }}
@@ -98,7 +103,7 @@ end_horizontal:
 
     SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR12 LR5 ;;
-    {{ init('LR13',(in0_d1-1)*((out0_d3+127)//128)+1) }}
+    SET LR13 CR1 ;;
     {{ init('LR4',out0_d2) }}
 y:
     ADD LR5 LR0 {{dx}} ; SET LR8 LR2 ; SET LR9 {{po}} ;;
