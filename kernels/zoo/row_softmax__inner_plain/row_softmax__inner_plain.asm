@@ -252,7 +252,7 @@ dispatch_single:
 {% endmacro %}
 transpose_start:
 {% if outer %}    B outer_direct_entry ;;{% endif %}
-{% if not outer %}
+{% if false %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
     INC LR2 64 ; DEC LR3 1 ;;
 {{ num('LR9', rows) }}
@@ -276,7 +276,7 @@ output_tiny:
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
 {{ transpose_init() }}
 {# Four output columns share a consumer row, with d2 lanes per column. #}
-{% if false %}
+{% if out0_d2 != 1 and out0_d2 <= 32 and n % 4 == 0 and n <= 128 %}
 {{ num('LR9', out0_d0 * out0_d1) }}
 small_packed_channel:
     SET LR7 CR0 ; SET LR8 CR0 ;;
@@ -301,19 +301,19 @@ small_packed_gather_{{ i }}:
 {{ num('LR12', out0_d2) }}
     ADD LR2 LR2 LR12 ; DEC LR9 1 ; BNE LR9 CR1 small_packed_channel ;;
     HALT ;;
-{% elif false %}
+{% elif out0_d2 == 1 and n % 4 == 0 %}
 {{ num('LR9', out0_d0 * out0_d1) }}
 packed_channel:
     SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ num('LR6', n // 4) }}
 {{ num('LR12', 128) }}
 packed_group:
-    SET LR14 CR0 ;; DEC LR14 1 ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ADD LR13 LR2 {{ cr.M }} ;;
+    SET LR14 CR0 ; SET LR11 LR7 ; ADD LR13 LR2 {{ cr.M }} ;;
+    DEC LR14 1 ; LD.MULT R1 LR13 {{ cr.roots }} ;;
     LD.MULT R0 LR2 {{ cr.roots }} ;;
 {% for i in range(4) %}
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; LD.MULT R0 LR13 {{ cr.roots }} {% if not loop.first %}; INC LR7 1{% endif %} ;;
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H {% if not loop.last %}; LD.MULT R0 LR2 {{ cr.roots }}{% else %}; LD.MULT R0 LR0 {{ cr.tmp }}{% endif %} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 {% if not loop.first %}; INC LR7 1 ; INC LR11 1{% else %}; INC LR11 128{% endif %} ;;
+    MULT.EE LR11 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H {% if loop.last %}; LD.MULT R0 LR0 {{ cr.tmp }}{% endif %} ;;
 {% endfor %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR8 1 ; INC LR7 1 ;;
     BLT.S LR7 LR12 packed_no_chunk ;;
