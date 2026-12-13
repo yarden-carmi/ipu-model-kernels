@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.silu.default(_v(op0, [1, 128, 560], [71680, 560, 1], 0))
+    r0 = aten.silu.default(_v(op0, [1, 512, 560], [286720, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 560])}
+    return {"out0": _out(op1, [1, 512, 560])}
 # ---- end of the frozen reference ----
 
 
@@ -71,11 +71,9 @@ def fold(module, **params):
         w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
     else:
         w = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128)).reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
-        if n >= 96 and 0 < n % 128 <= 64 and k % 128 == 0 and k <= 256:
-            w = w.clone()
-            tail = weight[n - n % 128:].reshape(-1, 128)
-            start = (n // 128) * k
-            w[start:start + tail.shape[0]] = tail
+        if n % 128 and n % 128 < 64 and k <= 512:
+            tail = torch.nn.functional.pad(weight[-(n % 128):], (0, (-k) % 128)).reshape(-1, 128)
+            w = torch.cat((w, tail, tail[:1] * 0))
     b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
     if params['act_out0'] == 'sigmoid':
         values = [-3, 3, -6, 0, 0, 0, 0, 0, 0]
