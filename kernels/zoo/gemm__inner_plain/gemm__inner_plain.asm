@@ -1,46 +1,61 @@
-{% set full = cr.full ~ '.L' %}
-{% set iq = cr.qf_in0 ~ '.L' %}
-{% set oq = cr.qf_out0 ~ '.L' %}
-{% set chunks = (s0_k + 127) // 128 %}
-{% set slots = ['LR1', 'LR3', 'LR12'] %}
-{% set resident = [chunks, slots | length] | min %}
-{% macro store(ds) %}
-    LD.MULT R0 LR5 {{cr.in1}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_in1}}.L ; ACC.ADD ; LD.MULT R0 LR5 {{cr.addend}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{oq}} {{cr.out0}} LR5 ;;
-    INC LR5 1 ; SET LR6 LR10 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
-    SET LR8 CR0 ; SET LR9 CR0 ; DEC LR10 1 ;;
-    SET LR6 LR10 ;;
-    SET LR1 CR0 ; SET LR3 CR0 ; SET LR12 CR0 ;;
-    INC LR1 128 ; INC LR3 128 ; INC LR12 128 ;;
-    INC LR3 128 ; INC LR12 128 ;;
-    INC LR12 128 ;;
-channel:
-    SET LR7 {{cr.m}} ; SET LR2 CR0 ; SET LR4 LR8 ;;
-    DEC LR2 1 ; DEC LR4 1 ;;
-    {# Keep the first weight chunks resident across all tokens of this channel. #}
-{% for i in range(resident) %}
-    LD.MULT.CYCLIC LR4 {{cr.w}} {{slots[i]}} ; INC LR4 1 ;;
+{# Scalar-position reference path: weights occupy the output lanes. #}
+{% macro addimm(reg, value) %}
+{% for i in range(value // 255) %}
+    INC {{ reg }} 255 ;;
 {% endfor %}
-    SET LR13 LR4 ;;
-token:
-    LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1 ; INC LR6 1 ; SET LR4 LR13 ;;
-{% for i in range(chunks) %}
-    {% if i >= resident %}
-    LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1 ;;
-    {% endif %}
-    MULT.RC.VV {{slots[i] if i < resident else 'LR0'}} R0 0 LR0 {{full}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR6 {{cr.ktail ~ '.L' if loop.last else full}}{% if not loop.last %} ; LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1{% else %} ; DEC LR7 1 ; BLT.S LR6 {{cr.last_lane}} advance{% endif %} ;;
-{% endfor %}
-    {{store(full)}}
-advance:
-    BNE LR7 CR0 token ;;
-    DEC LR11 1 ; ADD LR8 LR4 CR1 ; BNE LR9 CR0 pair_end ;;
-    SET LR9 CR1 ; B channel ;;
-pair_end:
-{% if (2 * s0_m) % 128 %}
-    {{store(cr.mtail ~ '.L')}}
+{% if value % 255 %}
+    INC {{ reg }} {{ value % 255 }} ;;
 {% endif %}
-    SET LR9 CR0 ; BNE LR11 CR0 channel ;;
+{% endmacro %}
+{% macro product(last=false) %}
+    MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1{% if not last %} ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0{% endif %} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR6 CR0 ; SET LR10 CR0 ; SET LR13 CR0 ;;
+    {{ addimm('LR10', out0_d0) }}
+    DEC LR6 1 ;;
+    INC LR13 128 ;;
+batch:
+    SET LR11 CR0 ;;
+    {{ addimm('LR11', out0_d1) }}
+position:
+    SET LR5 CR0 ; SET LR12 {{ cr.tiles }} ;;
+tile:
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; SET LR3 LR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+    SET LR7 CR0 ; SET LR4 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+lane:
+    {{ product() }}{{ product() }}{{ product(true) }}
+    INC LR7 1 ; INC LR4 1 ; BLT.S LR7 {{ cr.lastk }} more ;;
+    B finished_k ;;
+more:
+    BLT.S LR4 LR13 same_row ;;
+    SET LR4 CR0 ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
+same_row:
+    LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; B lane ;;
+finished_k:
+    INC LR6 1 ; DEC LR12 1 ; BEQ LR12 CR1 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+    INC LR1 {{ (in0_d2 + 127) // 128 }} ; DEC LR11 1 ; BEQ LR11 CR1 batch_done ;;
+    B position ;;
+batch_done:
+    SET LR2 CR0 ; DEC LR10 1 ; BNE LR10 CR1 batch ;;
+{% for c in range(in1_d1) %}
+{% for rep in range(out1_d1 // in1_d1) %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR7 CR0 ;;
+    {{ addimm('LR4', c) }}{{ addimm('LR5', (c * (out1_d1 // in1_d1) + rep) * out1_d2) }}{{ addimm('LR7', in1_d2) }}
+copy_{{ c }}_{{ rep }}:
+    LD.MULT R0 LR4 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.out1_tail }}.L {{ cr.qf_out1 }}.L {{ cr.out1 }} LR5 ; INC LR4 {{ in1_d1 }} ; DEC LR7 1 ;;
+    INC LR5 1 ; BNE LR7 CR0 copy_{{ c }}_{{ rep }} ;;
+    SET LR3 CR0 ; SET LR4 CR0 ;;
+    INC LR3 {{ (c * in1_d3) // 128 }} ; INC LR4 {{ (c * in1_d3) % 128 }} ; LD.MULT.CYCLIC LR3 {{ cr.out0 }} LR0 ;;
+    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.out1_tail }}.L {{ cr.qf_out1 }}.L {{ cr.out1 }} LR5 ;;
+{% endfor %}
+{% endfor %}
     HALT ;;

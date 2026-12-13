@@ -1,150 +1,133 @@
 [kernel]
-op = "gemm__binary_add_none__binary_add_none"
-formats = ["e2"]
-
-[params.s0_bias]
+op = "gemm"
+formats = ["e2", "e3"]
+[params.bias]
 type = "bool"
 default = true
-[params.s0_m]
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.m]
 type = "int"
 min = 1
 max = 65536
-default = 1829
-[params.s0_k]
+default = 1500
+[params.n]
 type = "int"
 min = 1
-max = 4096
-default = 1536
-[params.s0_n]
-type = "int"
-min = 2
-multiple_of = 2
 max = 16384
-default = 384
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s2_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s2_op]
-type = "str"
-choices = ["add"]
-default = "add"
-[params.s1_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s2_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-max = 1073741824
-default = 702336
-[params.s2_numel]
-type = "int"
-min = 1
-max = 1073741824
-default = 702336
-[params.s2_const]
-type = "int"
-min = 1
-max = 1
-default = 1
+default = 512
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 1829
-[params.in1_d1]
+default = 1500
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.out0_d0]
 type = "int"
 min = 1
 max = 65536
-default = 1829
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 1829
-[params.in0_d2]
-type = "int"
-min = 1
-max = 4096
-default = 1536
-[params.in1_d2]
-type = "int"
-min = 2
-multiple_of = 2
-max = 16384
-default = 384
+default = 1500
 [params.out0_d2]
 type = "int"
-min = 2
-multiple_of = 2
+min = 1
 max = 16384
-default = 384
-
+default = 512
+[params.in1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 3
+[params.in1_d2]
+type = "int"
+min = 1
+max = 65536
+default = 511
+[params.in1_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.out1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 9
+[params.out1_d2]
+type = "int"
+min = 1
+max = 65536
+default = 512
+[params.out1_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [derived]
-chunks = "ceil(s0_k / 128)"
-m = "s0_m"
-n = "s0_n"
 full = "ds(128)"
-ktail = "ds((s0_k - 1) % 128 + 1)"
-mtail = "ds((2 * s0_m - 1) % 128 + 1)"
-last_lane = "127"
-packed_rows = "s0_n // 2 * ceil(2 * s0_m / 128)"
-
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+out1_tail = "ds((out1_d3 - 1) % 128 + 1)"
+batchcount = "out0_d0"
+positions = "out0_d1"
+tiles = "ceil(n / 128)"
+groups = "ceil(in0_d1 * 2 / 128)"
+pairs = "k // 2"
+batchstep = "ceil(in0_d2 / 128) * in0_d1"
+lastk = "k - 1"
 [inputs.in0]
-shape = ["in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d2 // 2 * ceil(2 * in1_d1 / 128)", 128]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["s0_n * chunks", 128]
-[inputs.addend]
-shape = ["packed_rows", 128]
+shape = ["tiles * (k + 1) * 3", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2 // 2 * ceil(2 * out0_d1 / 128)", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * out1_d2 * ceil(out1_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-addend = "CR6"
-out0 = "CR7"
-qf_in0 = "CR8"
-qf_in1 = "CR9"
-qf_out0 = "CR10"
-full = "CR11"
-ktail = "CR12"
-mtail = "CR13"
-m = "CR14"
-last_lane = "CR15"
-n = "LR11"
-
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+lastk = "CR7"
+full = "CR8"
+tail = "CR9"
+qf_out1 = "CR10"
+out1_tail = "CR11"
+tiles = "CR12"
+in1 = "CR13"
+out1 = "CR14"
+qf_in1 = "CR15"
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
