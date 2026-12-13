@@ -22,11 +22,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -42,29 +37,21 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 
 [derived]
 full = "ds(128)"
-tail_ds = "ds((in0_d3 - 1) % 128 + 1)"
-bytes_lo = "50462976"
-bytes_hi = "117835012"
-blockstride = "8 * ceil(4 * in0_d3 / 128)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+batchstride = "ceil(in0_d1 / 256) * 2 * in0_d2"
+spatial = "in0_d1"
 batches = "in0_d0 - 1"
-height = "max(0, in0_d2 - 2)"
-batchstride = "in0_d2 * ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
-heightstride = "ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
-blocks = "max(0, in0_d1 // 32 - 1)"
+tiles = "ceil(in0_d2 / 128) - 2"
+rowcount = "in0_d1 * ceil(in0_d2 / 128) - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 4)", "ceil(4 * in0_d3 / 128) * 128"]
+shape = ["in0_d0", "ceil(in0_d1 / 256)", "256 * in0_d2"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -72,14 +59,11 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-tail_ds = "CR7"
-bytes_lo = "CR8"
-bytes_hi = "CR9"
-blockstride = "CR10"
-batches = "CR11"
-height = "CR12"
-batchstride = "CR13"
-heightstride = "CR14"
-blocks = "CR15"
+tail = "CR7"
+batchstride = "CR10"
+spatial = "CR11"
+batches = "CR12"
+tiles = "CR13"
+rowcount = "CR14"
 
 [cases.default]
