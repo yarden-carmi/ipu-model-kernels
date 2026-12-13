@@ -1,184 +1,119 @@
-{% set f = cr.masks ~ '.L' %}
-{% set one = cr.masks ~ '.H' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set chunks = (k + 127) // 128 %}
-{% macro number(r, x) %}
-    SET {{ r }} CR0 ;;
-{% if x <= 127 %}
-{% if x %}    INC {{ r }} {{ x }} ;;{% endif %}
+{% macro product(slot, ra) %}
+    MULT.RC.VV {{ slot }} {{ ra }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L
+{%- endmacro %}
+{% macro load_input(ra) %}
+    LD.MULT {{ ra }} LR3 {{ cr.in0 }} ; INC LR3 1 ; DEC LR8 1
+{%- endmacro %}
+{% macro load_weight(slot) %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1
+{%- endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+{% endmacro %}
+{% macro number(reg, value) %}
+    SET {{ reg }} CR0 ;;
+{% if value <= 255 %}
+{% if value %}    INC {{ reg }} {{ value }} ;;{% endif %}
 {% else %}
-{% for bit in range(x.bit_length()-1, -1, -1) %}
-    ADD {{ r }} {{ r }} {{ r }} ;;
-{% if (x // 2**bit) % 2 %}    INC {{ r }} 1 ;;{% endif %}
+{% for bit in range(value.bit_length() - 1, -1, -1) %}
+{% if not loop.first %}    ADD {{ reg }} {{ reg }} {{ reg }} ;;{% endif %}
+{% if (value // 2**bit) % 2 %}    INC {{ reg }} 1 ;;{% endif %}
 {% endfor %}
 {% endif %}
 {% endmacro %}
-{% macro clear(q=qi) %}
-    MULT.EE LR0 CR0 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ;;
-{% endmacro %}
-{# Stream weights in output-channel order, reducing K lanes into the destination lane. #}
-{% macro dot(label, input) %}
-    LD.MULT R0 LR3 {{ cr.w }} ; SET LR2 {{ input }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR5 {{ one }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR3 1{% if chunks > 32 %} ; SET LR4 CR0{% endif %} ;;
-{% if chunks <= 32 %}
-{% for j in range(chunks) %}
-    LD.MULT R0 LR3 {{ cr.w }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR2 1 ; INC LR3 1{% if not loop.last %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
+    INC LR1 128 ; SET LR7 CR0 ;;
+    {{ number('LR9', out0_d0) }}
+    DEC LR7 1 ;;
+batch:
+    SET LR10 CR0 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 CR0 ;;
+    DEC LR10 1 ;;
+feature:
+    SET LR12 LR5 ;;
+    {{ number('LR13', out0_d1) }}
+tile:
+{% if bias %}
+    SET LR6 LR14 ; SET LR2 CR0 ; LD.MULT R1 LR14 {{ cr.b }} ;;
+{% for p in range(2) %}
+    MULT.VE {{ 'LR0' if p % 2 else 'LR1' }} CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if p == 0 %}.FIRST ; LD.MULT R0 LR6 {{ cr.b }} ; INC LR6 1{% endif %} ;;
 {% endfor %}
 {% else %}
-    INC LR4 {{ chunks - 1 }} ;;
-{% if chunks > 1 %}
-    DEC LR4 1 ;;
-{{ label }}_k:
-    LD.MULT R0 LR3 {{ cr.w }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR2 1 ; INC LR3 1 ; DEC LR4 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BNE LR4 CR0 {{ label }}_k ;;
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR2 CR0 ;;
 {% endif %}
-    LD.MULT R0 LR3 {{ cr.w }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR2 1 ; INC LR3 1 ;;
-{% endif %}
-{% endmacro %}
-{% macro store(out, act, ds=f) %}
-    ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr['qf_' ~ out] }}.L {{ 'CR0' if out == 'out0' else cr[out] }} LR1 ; INC LR1 1 ;;
-{% endmacro %}
-{# Keep the first two K chunks resident across channels. The third cyclic
-   slot streams the rest, while the regular register carries weights. #}
-{% macro prime(input) %}
-    SET LR4 CR0 ; SET LR2 {{ input }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-    INC LR4 128 ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR4 ;;
-    ADD LR9 LR4 LR4 ;;
-{% endmacro %}
-{% macro resident_dot(input, finish='') %}
-    LD.MULT R0 LR3 {{ cr.w }} ; SET LR2 {{ input }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR5 {{ one }} ; INC LR3 1 ; INC LR2 2 ; LD.MULT R0 LR3 {{ cr.w }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR3 1 ; LD.MULT R0 LR3 {{ cr.w }} ;;
-{% if chunks == 2 %}
-    MULT.RC.VV LR4 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR3 1{{ finish }} ;;
-{% else %}
-    MULT.RC.VV LR4 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR9 ;;
-{% for j in range(2, chunks) %}
-    LD.MULT R0 LR3 {{ cr.w }} ;;
-    MULT.RC.VV LR9 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR3 1 ; INC LR2 1{% if not loop.last %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR9{% else %}{{ finish }}{% endif %} ;;
+position:
+    SUB LR3 LR12 CR1 ; SET LR4 LR10 ; SET LR8 {{ cr.chunks }} ;;
+    {{ load_input('R0') }} ;;
+{% for i in range(2) %}
+chunk{{ i }}:
+    {{ load_weight('LR0') }} ;;
+    {{ product('LR0', 'R' ~ i) }} ; {{ load_weight('LR1') }} ; BEQ LR8 CR0 last_chunk{{ i }} ;;
+    {{ product('LR1', 'R' ~ i) }} ; {{ load_input('R' ~ (1-i)) }}{% if i %} ; B chunk0{% endif %} ;;
 {% endfor %}
+{% for i in range(2) %}
+last_chunk{{ i }}:
+    {{ product('LR1', 'R' ~ i) }}{% if not i %} ; B finish_position{% endif %} ;;
+{% endfor %}
+finish_position:
+    ADD LR12 LR12 {{ cr.chunks }} ; DEC LR13 1 ; INC LR2 1 ;;
+    BEQ LR13 CR0 last_tile ;;
+    BLT.S LR2 LR1 position ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    ADD LR10 LR10 {{ cr.wstep }} ; DEC LR11 1 ; INC LR14 2 ;;
+    BNE LR11 CR0 feature ;;
+    SET LR5 LR12 ; DEC LR9 1 ;;
+    BNE LR9 CR0 batch ;;
+    SET LR0 CR0 ; SET LR6 CR0 ; DEC LR15 1 ;;
+    SET LR2 CR0 ;;
+    INC LR2 2 ;;
+{% for channel in range(in1_d1) %}
+    {{ number('LR10', out1_d1 // in1_d1) }}
+    SET LR11 LR15 ;;
+copy_repeat_{{ channel }}:
+    SET LR2 CR0 ;;
+    INC LR2 2 ;;
+{% set bounds = [0, in1_d2 // 2, (in1_d2 - channel + 2 * in1_d1 - 1) // (2 * in1_d1), (in1_d2 - channel - in1_d1 + 2 * in1_d1 - 1) // (2 * in1_d1), (2 * in1_d2 - channel + 2 * in1_d1 - 1) // (2 * in1_d1), (2 * in1_d2 - channel - in1_d1 + 2 * in1_d1 - 1) // (2 * in1_d1)] | sort %}
+{% for s in range(bounds | length - 1) %}
+{% set start = bounds[s] %}
+{% set end = bounds[s+1] %}
+{% if end > start and start >= 0 and end <= in1_d2 // 2 %}
+{% set a = 2 * in1_d1 * start + channel %}
+{% set b = a + in1_d1 %}
+    {{ number('LR3', (a // in1_d2) * ((in1_d2 + 1) // 2) + (a % in1_d2) // 2) }}
+    {{ number('LR4', (b // in1_d2) * ((in1_d2 + 1) // 2) + (b % in1_d2) // 2) }}
+    {{ number('LR5', end - start) }}
+    LD.MULT R0 LR3 {{ cr.in1 }} ;;
+copy_prefix_{{ channel }}_{{ s }}:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off {{ 'on_inv' if (a % in1_d2) % 2 else 'on' }} LR0 ; LD.MULT R0 LR4 {{ cr.in1 }} ; INC LR3 {{ in1_d1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off {{ 'on_inv' if (b % in1_d2) % 2 else 'on' }} LR2 ; LD.MULT R0 LR3 {{ cr.in1 }} ; INC LR4 {{ in1_d1 }} ; DEC LR5 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out1 }}.L CR0 LR15 ; INC LR15 1 ; BNE LR5 CR0 copy_prefix_{{ channel }}_{{ s }} ;;
 {% endif %}
-{% endmacro %}
-{% macro project(block, live) %}
-    SET LR5 CR0 ; SET LR6 LR11 ; SET LR3 CR0 ;;
-    {{ number('LR8', n-1) }}
-{% if live == 1 and 2 <= chunks <= 32 %}
-    {{ prime('LR6') }}
-{{ block }}_channel:
-    {% set write = ' ; ACTIVATE.QUANTIZE ' ~ (act_out0 | default('identity')) ~ ' ' ~ one ~ ' ' ~ cr.qf_out0 ~ '.L CR0 LR1 ; INC LR1 1' %}
-    {{ resident_dot('LR6', write) }}
-    DEC LR8 1 ; BNE LR8 CR0 {{ block }}_channel ;;
-{% else %}
-    {% if live < 128 and live != 1 %}{{ clear() }}{% endif %}
-{{ block }}_channel:
-    {{ number('LR7', live-1) }}
-{{ block }}_row:
-    {{ dot(block, 'LR6') }}
-    SET LR6 LR2 ; INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR0 {{ block }}_row ;;
-    {{ store('out0', act_out0 | default('identity'), one if live == 1 else f) }}
-    SET LR5 CR0 ; SET LR6 LR11 ; DEC LR8 1 ; BNE LR8 CR0 {{ block }}_channel ;;
-{% endif %}
-    SET LR11 LR2 ;;
-{% endmacro %}
-{# Keep the 64 live lanes of each key row in its own half of the output;
-   history loads in these words are for the following multiply. #}
-{% macro history_word(src, dst, act, q, ds, mode, more, branch='') %}
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; {% if mode == 'row' %}ACC.ADD.FIRST{% else %}ACC.STRIDE 64 off on {{ 'LR0' if mode == 'low' else 'LR5' }}{% endif %}{% if mode != 'low' %} ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr['qf_' ~ dst] }}.L {{ cr[dst] }} LR1 ; INC LR1 1{% endif %}{% if more %} ; ADD LR9 LR9 LR4 ; LD.MULT R0 LR9 {{ cr[src] }}{% endif %}{{ branch }} ;;
-{% endmacro %}
-{% macro cache(id, src, dst, act, batches, heads, history, total, width, packed, start) %}
-{% set q = cr['qf_' ~ src] ~ '.L' %}
-{% set ds = cr.cache_masks ~ ('.L' if dst == 'out1' else '.H') %}
-    SET LR1 CR0 ; SET LR13 CR0 ;;
-    DEC LR1 1 ;;
-    {{ number('LR14', batches-1) }}
-    SET LR11 CR0 ;;
-{{ id }}_batch:
-    {{ number('LR8', heads-1) }}
-    {{ number('LR12', start*(chunks+1)) }}
-{{ id }}_head:
-    SET LR6 LR13 ; SET LR15 CR0 ;;
-    SET LR9 LR11 ;;
-    {{ number('LR4', heads) }}
-    LD.MULT R0 LR9 {{ cr[src] }} ;;
-{% if packed %}
-{% if history >= 2 %}
-    {{ number('LR5', 2) }}
-{% if history // 2 > 1 %}
-    {{ number('LR10', history//2-2) }}
-{{ id }}_pairs:
-    {{ history_word(src, dst, act, q, f, 'low', true) }}
-    {{ history_word(src, dst, act, q, f, 'high', true, ' ; DEC LR10 1 ; BNE LR10 CR0 ' ~ id ~ '_pairs') }}
-{% endif %}
-    {{ history_word(src, dst, act, q, f, 'low', true) }}
-    {{ history_word(src, dst, act, q, f, 'high', history % 2) }}
-{% endif %}
-{% if history % 2 %}
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; ACC.STRIDE 64 off on LR0 ; INC LR15 2 ;;
-{% endif %}
-{% else %}
-{% if history > 1 %}
-    {{ number('LR10', history-2) }}
-{{ id }}_history:
-    {{ history_word(src, dst, act, q, ds, 'row', true, ' ; DEC LR10 1 ; BNE LR10 CR0 ' ~ id ~ '_history') }}
-{% endif %}
-    {{ history_word(src, dst, act, q, ds, 'row', false) }}
-{% endif %}
-    {{ number('LR10', total-history-1) }}
-{{ id }}_append:
-    SET LR3 LR12 ; SET LR5 CR0 ;;
-{% if packed %}
-    BEQ LR15 CR0 {{ id }}_append_low ;;
-    INC LR5 64 ;;
-{{ id }}_append_low:
-{% endif %}
-    {{ number('LR7', width-1) }}
-{% if 2 <= chunks <= 32 %}
-    {{ prime('LR6') }}
-{% endif %}
-{{ id }}_feature:
-{% if 2 <= chunks <= 32 %}
-    {{ resident_dot('LR6') }}
-{% else %}
-    {{ dot(id, 'LR6') }}
-{% endif %}
-    INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR0 {{ id }}_feature ;;
-{% if packed %}
-    BEQ LR15 CR0 {{ id }}_append_half ;;
-    {{ store(dst, act) }}
-    SET LR15 CR0 ; B {{ id }}_append_step ;;
-{{ id }}_append_half:
-    INC LR15 2 ;;
-{{ id }}_append_step:
-{% else %}
-    {{ store(dst, act, ds) }}
-{% endif %}
-    SET LR6 LR2 ; DEC LR10 1 ; BNE LR10 CR0 {{ id }}_append ;;
-{% if packed and total % 2 %}
-    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.STRIDE 64 off on LR15 ;;
-    {{ store(dst, act) }}
-{% endif %}
-    INC LR11 1 ; SET LR12 LR3 ;;
-    DEC LR8 1 ; BNE LR8 CR0 {{ id }}_head ;;
-    {{ number('LR9', heads*(history-1)) }}
-    ADD LR11 LR11 LR9 ; SET LR13 LR6 ; DEC LR14 1 ; BNE LR14 CR0 {{ id }}_batch ;;
-{% endmacro %}
-
-    SET LR0 CR0 ; SET LR11 CR0 ;;
-    DEC LR1 1 ;;
-    {{ number('LR14', out0_d0-1) }}
-projection_batch:
-{% if out0_d1 >= 128 %}
-    {{ number('LR15', out0_d1//128-1) }}
-projection_tile:
-    {{ project('full', 128) }}
-    DEC LR15 1 ; BNE LR15 CR0 projection_tile ;;
-{% endif %}
-{% if out0_d1 % 128 %}
-    {{ project('tail', out0_d1 % 128) }}
-{% endif %}
-    DEC LR14 1 ; BNE LR14 CR0 projection_batch ;;
-    {{ cache('keys', 'in1', 'out1', act_out1 | default('identity'), out1_d0, out1_d1, in1_d2, out1_d2, out1_d3, out1_d3 == 64, n-out1_d1*out1_d3-out2_d1*out2_d3) }}
-    {{ cache('values', 'in2', 'out2', act_out2 | default('identity'), out2_d0, out2_d1, in2_d2, out2_d2, out2_d3, false, n-out2_d1*out2_d3) }}
+{% endfor %}
+{% set a = (in1_d2 - 1) * in1_d1 + channel %}
+    {{ number('LR3', (a // in1_d2) * ((in1_d2 + 1) // 2) + (a % in1_d2) // 2) }}
+    LD.MULT R0 LR3 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off {{ 'on_inv' if (a % in1_d2) % 2 else 'on' }} LR0 ; SET LR7 LR6 ;;
+    SET LR2 CR0 ;;
+    INC LR2 64 ;;
+copy_new_{{ channel }}:
+    LD.MULT R0 LR7 {{ cr.out0 }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.tail }}.L ; INC LR7 1 ;;
+    INC LR2 1 ;;
+    BLT.S LR2 LR1 copy_new_{{ channel }} ;;
+    ACTIVATE.QUANTIZE {{ act_out1 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out1 }}.L CR0 LR15 ; INC LR15 1 ; DEC LR10 1 ;;
+    BEQ LR10 CR0 copy_done_{{ channel }} ;;
+copy_again_{{ channel }}:
+    SET LR3 LR11 ;;
+    {{ number('LR5', (out1_d2 + 1) // 2) }}
+    LD.MULT R0 LR3 CR0 ; INC LR3 1 ;;
+copy_row_{{ channel }}:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 CR0 ; INC LR3 1 ; DEC LR5 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out1 }}.L CR0 LR15 ; INC LR15 1 ; BNE LR5 CR0 copy_row_{{ channel }} ;;
+    DEC LR10 1 ;;
+    BNE LR10 CR0 copy_again_{{ channel }} ;;
+copy_done_{{ channel }}:
+    INC LR6 64 ;;
+{% endfor %}
     HALT ;;
