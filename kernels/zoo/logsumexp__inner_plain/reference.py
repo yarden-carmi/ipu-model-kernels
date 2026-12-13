@@ -51,7 +51,8 @@ def forward(module, x0):
     import torch
     m = torch.amax(x0, dim=1, keepdim=True)
     shift = torch.where(torch.isinf(m), torch.zeros_like(m), m)
-    return (torch.log(torch.sum(torch.exp(x0 - shift), dim=1, keepdim=True)) + shift).squeeze(1)
+    s = torch.sum(torch.exp(x0 - shift), dim=1)
+    return shift.squeeze(1) + torch.log(s)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
