@@ -4,7 +4,7 @@ formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["none"]
+choices = ["none", "scalar"]
 default = "none"
 [params.const]
 type = "int"
@@ -38,7 +38,7 @@ default = 48
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 14
 [params.in0_d3]
 type = "int"
@@ -58,7 +58,7 @@ default = 48
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 14
 [params.out0_d3]
 type = "int"
@@ -83,14 +83,15 @@ limit = "rows - 2"
 row_limit = "rows // width - 1"
 in_limit = "in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128) - 1"
 out_step = "out0_d3"
-lane_tail = "ds(out0_d2)"
+lane_tail = "ds(min(out0_d2, 128))"
 one = "ds(1)"
 lanes = "128"
 last_lane = "in0_d2 - 1"
 last_width = "in0_d3 - 1"
 last_channel = "in0_d0 * in0_d1 - 1"
 skip = "2 * out0_d3"
-input_step = "in0_d3"
+input_step = "in0_d3 * ceil(in0_d2 / 128) - ceil(in0_d2 / 128) + 1"
+input_col_step = "ceil(in0_d2 / 128)"
 channel_count = "in0_d1"
 
 [inputs.in0]
@@ -111,12 +112,12 @@ qf_in1 = "CR6"
 qf_out0 = "CR7"
 one = "CR10"
 lanes = "CR14"
-last_lane = "CR9"
 out_step = "CR12"
 last_width = "LR13"
 last_channel = "LR14"
 input_step = "LR12"
 channel_count = "LR11"
+input_col_step = "CR9"
 tail_count = "LR10"
 width = "CR8"
 height = "CR11"
