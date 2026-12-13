@@ -30,7 +30,7 @@ min = 1
 [derived]
 stride = "(in0_d2 + 127) // 128"
 batch_gap = "(in0_d1 - 1) * stride + 1"
-block_rows = "min(64, reduction)"
+block_rows = "min(64, in0_d1)"
 tiles = "(out0_d1 + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * (tiles - 1)))"
@@ -48,7 +48,9 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["2 * reduction + 80", 128]
+# One row per reduction element, preceded by the log workspace. At
+# reduction <= 65536 the workspace uses at most 9 + 4*16 rows.
+shape = ["in0_d1 + 73", 128]
 
 [abi]
 in0 = "CR2"
@@ -68,7 +70,7 @@ w3 = "CR15"
 stride = "LR10"
 block_rows = "LR1"
 tiles = "LR11"
-reduction = "LR12"
+in0_d1 = "LR12"
 batch_gap = "LR2"
 in0_d0 = "LR15"
 

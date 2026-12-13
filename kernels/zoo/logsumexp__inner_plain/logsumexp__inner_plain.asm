@@ -7,8 +7,9 @@
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
 
     SET LR0 CR0 ;;
-    SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; INC LR9 128 ;;
+    SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    {# LR12 comes from the stored reduction-axis length. Reserve four
+       log-basis rows for each extra octave required by that length. #}
     DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
     INC LR14 8 ; BGE.S LR7 LR12 lut ;;
 count_octaves:
@@ -19,12 +20,13 @@ lut:
     LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR4 ;;
-    LD.MULT R1 LR4 {{ cr.work }} ;;
+    LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
+    INC LR9 128 ;;
 batch:
     SET LR13 LR11 ;;
 tile:
-    SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
-    SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    SET LR4 LR8 ; SET LR5 LR12 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
