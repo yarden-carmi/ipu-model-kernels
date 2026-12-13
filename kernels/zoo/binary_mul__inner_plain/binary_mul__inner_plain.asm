@@ -19,44 +19,38 @@
     ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
     LD.MULT.CYCLIC LR14 {{ cr.scalar }} LR14 ;;
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR10 CR0 ;;
-batch:
-    SET LR2 CR0 ; SET LR11 CR0 ; SET LR1 LR10 ;;
-column:
-    SET LR5 CR0 ; SET LR6 LR1 ;;
+    SET LR5 CR0 ;;
 channel:
-    SET LR7 CR0 ; SET LR4 LR6 ;;
-tile:
-    SET LR12 CR0 ; SET LR13 CR0 ; INC LR7 1 ;;
-    BNE LR7 {{ cr.oc }} gather ;;
-    SET LR0 {{ lr.last }} ;;
-    B gather_loop ;;
-gather:
-    INC LR0 128 ;;
-gather_loop:
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.RC.VE LR14 LR11 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD12 7 ; DEC LR0 1 ; BEQ LR0 CR1 gathered ;;
-    ADD LR4 LR4 {{ cr.ic }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BEQ LR0 CR1 gather_last ;;
-    DEC LR0 1 ;;
-gather_next:
-    MULT.RC.VE LR14 LR11 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD12 7 ; ADDBI LRD12 1 ; ADD LR4 LR4 {{ cr.ic }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR0 1 ; BNE LR0 CR1 gather_next ;;
-gather_last:
-    MULT.RC.VE LR14 LR11 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD12 7 ; ADDBI LRD12 1 ;;
-gathered:
-    ADD LR4 LR4 {{ cr.ic }} ;;
-    BNE LR7 {{ cr.oc }} full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    B stored ;;
+    SET LR4 LR10 ; SET LR2 CR0 ;;
+batch:
+    SET LR1 LR4 ; SET LR9 CR0 ; BEQ {{ full }} {{ tail }} dense_setup ;;
+row:
+    SET LR11 CR0 ;;
+chunk:
+    LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR11 1 ;;
+    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
+    BNE LR11 {{ cr.oc }} full_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; B stored ;;
 full_store:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
 stored:
-    INC LR3 1 ; BLT.S LR7 {{ cr.oc }} tile ;;
-    ADD LR6 LR6 {{ cr.channel_stride }} ; INC LR5 1 ;;
+    INC LR1 1 ; INC LR3 1 ; BLT.S LR11 {{ cr.oc }} chunk ;;
+    INC LR9 1 ;;
+    BLT.S LR9 {{ lr.height }} row ;;
+    B batch_end ;;
+dense_setup:
+    ADD LR9 LR4 {{ cr.channel_stride }} ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    DEC LR9 1 ; DEC LR3 1 ;;
+    BEQ LR1 LR9 dense_last ;;
+    DEC LR9 1 ;;
+dense_loop:
+    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR3 1 ; BLT.S LR1 LR9 dense_loop ;;
+dense_last:
+    MULT.RC.VV LR14 R0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+    INC LR3 1 ;;
+batch_end:
+    ADD LR4 LR4 {{ lr.batch_stride }} ; INC LR2 1 ;;
+    BLT.S LR2 {{ lr.in0_d0 }} batch ;;
+    ADD LR10 LR10 {{ cr.channel_stride }} ; INC LR5 1 ;;
     BLT.S LR5 {{ cr.channels }} channel ;;
-    INC LR2 1 ; INC.MODP2 LR11 CR1 7 ;;
-    BNE LR11 CR0 column_continue ;;
-    INC LR1 1 ;;
-column_continue:
-    BLT.S LR2 {{ lr.height }} column ;;
-    SET LR10 LR6 ;;
-    BLT.S LR10 {{ lr.batches }} batch ;;
     HALT ;;

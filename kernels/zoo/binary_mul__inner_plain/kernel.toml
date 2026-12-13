@@ -70,7 +70,7 @@ default = 256
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
 [scratch.scalar]
 shape = [1, 128]
@@ -78,13 +78,13 @@ shape = [1, 128]
 shape = [5, 128]
 [derived]
 ic = "ceil(in0_d3 / 128)"
-oc = "ceil(out0_d2 / 128)"
-height = "out0_d3"
+oc = "ceil(out0_d3 / 128)"
+height = "out0_d2"
 channels = "out0_d1"
 batches = "in0_d0 * in0_d1 * in0_d2 * ic"
 channel_stride = "in0_d2 * ic"
 batch_stride = "in0_d1 * channel_stride"
-last = "(out0_d2 - 1) % 128 + 1"
+last = "(out0_d3 - 1) % 128 + 1"
 ds_pair = "ds(last) + ds(128) * 65536"
 wide = "min(1, in0_d2 - 1)"
 fp_lo = "0x43010080 - wide * 128"
@@ -109,5 +109,7 @@ fp_lo = "CR14"
 nx_scale = "CR15"
 last = "LR15"
 batches = "LR9"
+batch_stride = "LR7"
+in0_d0 = "LR6"
 
 [cases.default]
