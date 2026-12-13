@@ -58,7 +58,7 @@ default = 384
 [derived]
 full = "ds(128)"
 rows = "out0_d0 * out0_d1"
-tail = "ds((n - 1) % 128 + 1)"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
 zero = "ds(0)"
 candidate = "128 // in0_d3"
@@ -73,7 +73,7 @@ slotstep = "n * weight_rows"
 rowstride = "ceil(4 * in0_d1 / 128)"
 batchstep = "(in0_d3 * ceil(in0_d2 / 4) - in0_d2 // 4) * ceil(4 * in0_d1 / 128)"
 slotend = "3 * slotstep"
-last = "128"
+last = "127"
 pitch = "in0_d2"
 slot = "128"
 minusone = "-1"
@@ -83,7 +83,7 @@ shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 [inputs.w]
 shape = ["n * weight_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
