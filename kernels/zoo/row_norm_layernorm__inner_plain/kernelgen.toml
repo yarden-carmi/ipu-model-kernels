@@ -7,7 +7,11 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
-[layout.out0]
+[prefer.in0]
 lanes = 2
 rows = [0, 1]
 pack = "d1"
+[layout.out0]
+lanes = 1
+rows = [0, 2]
+pack = 2
