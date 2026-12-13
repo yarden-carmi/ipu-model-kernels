@@ -160,7 +160,7 @@
  ACTIVATE.QUANTIZE identity {{ds}} {{iq}} {{cr.tmp}} LR8 ;;
 {% endmacro %}
 {# Multiply two-piece factors using the fourth cyclic slot for the transient. #}
-{% macro affine(ds,advance,prefetch=false,ready=false) %}
+{% macro affine(ds,advance,prefetch=false,ready=false,looping=true) %}
  {% if not prefetch %}SET LR10 LR11 ; LD.MULT R0 LR10 {{ cr.gamma }} ;;{% elif not ready %}SET LR10 LR11 ;;{% endif %}
  {# Multiply the hardware rsqrt by both weight pieces. #}
   {% for i in range(3) %}
@@ -193,7 +193,7 @@
      {% endfor %}
       ADD LR1 LR14 LR6 ; LD.MULT R0 LR14 {{cr.tmp}} ;;
       {{scalar('SUB')}} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ;;
-             INC LR14 1 ; INC LR11 1 ; BLT.S LR11 LR5 affine_loop ;;
+             INC LR14 1 ; INC LR11 1{% if looping %} ; BLT.S LR11 LR5 affine_loop{% endif %} ;;
 {% endmacro %}
 
 {% macro physical_gather() %}
@@ -1026,20 +1026,29 @@ variance_loop:
    {% if k <= 2 %}SET LR10 LR11 ; LD.MULT R0 LR0 {{ cr.gamma }} ;;{% endif %}
    {% endif %}
    {{number('LR6',rows*k)}} {{number('LR5',k-1)}}
+  {% if k <= 4 %}
+  {% for i in range(k) %}{{ affine(full,true,looping=false) }}{% endfor %}
+  {% else %}
   affine_loop:
   {{ affine(full,true) }}
+  {% endif %}
   INC LR2 1 ;;
    BLT.S LR2 {{cr.rows}} row_loop ;;
 
- {# Recombine the two precision pieces in channel-lane order. #}
- {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ;;
+ {# Recombine and pack groups of 32 channels for the consumer. #}
+ {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
  {{number('LR10',rows)}}
  output_row:
  {% for i in range(k) %}
- ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
- {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
- {{scalar('ADD')}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail if loop.last else full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
- INC LR11 1 ; INC LR8 1 ;;
+ ADD LR6 LR11 {{cr.M}} ; LD.MULT.CYCLIC LR11 {{cr.tmp}} LR0 ;;
+ LD.MULT.CYCLIC LR6 {{cr.tmp}} LR3 ;;
+ {% for j in range(4) %}{% if i*128+j*32 < channels %}
+ {{number('LR4',j*32)}} ADD LR5 LR4 LR3 ;;
+ MULT.RC.VE LR4 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ;;
+ MULT.RC.VE LR5 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.view_limits}}.{{'H' if i*128+j*32+32 >= channels else 'L'}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ;;
+ {% endif %}{% endfor %}
+ INC LR11 1 ;;
  {% endfor %}
  DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
  HALT ;;
