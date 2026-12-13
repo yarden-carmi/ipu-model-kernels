@@ -7,12 +7,10 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 2
-rows = [0, 1, 3]
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 2, 1]
+pack = 4
 
 [format.in0]
 format = "e3"
