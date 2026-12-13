@@ -146,15 +146,19 @@ phase_seam_mod:
     BLT.S LR6 LR9 phase_seam_test ;;
     DEC LR6 {{ phase_span }} ; B phase_seam_mod ;;
 phase_seam_test:
+    {# The slab check applies to every phase. Starts at residues 13–15
+       are legal cyclic offsets, even if the window needs the next row. #}
     INC LR6 {{ k - 1 }} ;;
+    BGE.S LR6 LR9 horizontal_row ; SET LR6 CR0 ; SET LR9 CR0 ;;
+    INC.MODP2 LR6 LR5 4 ; INC LR9 13 ;;
     BLT.S LR6 LR9 phase_scalar ;;
-    B horizontal_row ;;
+    SET LR8 {{ cr.lanes }}.L ; B phase_wrapped ;;
 {% endif %}
 {# Within a phase the logical cursor returns to the same slab offset and
    physical lane. Fill each eligible Y tile out of order via the AGG
    destination. Leave the last period to the ordinary loop so the phase
    prefetch stays in bounds and the ordinary loop can fill the bottom halo. #}
-{% macro phase_loop(vector, label, shifted=false) %}
+{% macro phase_loop(vector, label, shifted=false, wrapped=false) %}
 {{ label }}:
 {% if phased_tail %}
     SET LR12 LR11 ; SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ; BEQ LR11 CR0 {{ label }}_limit ;;
@@ -177,7 +181,11 @@ phase_seam_test:
     LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ;;
 {% endif %}
 {{ label }}_trip:
-{% if vector %}
+{% if wrapped %}
+    {# Slot zero was prefetched; supply the physical row across the seam. #}
+    INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR8 ;;
+    MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ cr.yend }}.L ; INC LR11 {{ period }} ; INC LR9 {{ row_step - 1 }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
+{% elif vector %}
     MULT.RC.VE LR5 CR1 0 {% if shifted %}LR3{% else %}LR0{% endif %} {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {% if shifted %}{{ cr.yend }}.H{% else %}{{ cr.yend }}.L{% endif %} ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
 {% else %}
 {% for tap in range(k) %}
@@ -202,6 +210,9 @@ phase_seam_test:
 {% endmacro %}
     {{ phase_loop(false, 'phase_scalar') }}
     {{ phase_loop(true, 'phase_vector') }}
+{% if phase_seam_check %}
+    {{ phase_loop(true, 'phase_wrapped', wrapped=true) }}
+{% endif %}
 phase_shifted_init:
     DEC LR5 3 ; SET LR3 CR0 ;;
     INC LR3 3 ; B phase_shifted ;;
@@ -209,6 +220,9 @@ phase_shifted_init:
 phase_shifted_finish:
     INC LR5 3 ; B phase_finish ;;
 phase_finish:
+{% if phase_seam_check %}
+    SET LR8 {{ cr.lanes }}.H ;;
+{% endif %}
 {% if phased_tail %}
     BNE LR12 CR0 phase_tail_finish ;;
 {% endif %}
