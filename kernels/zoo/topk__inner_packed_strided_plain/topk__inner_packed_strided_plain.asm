@@ -5,8 +5,8 @@
    within 0.5 + 1/27 of 4. Only values near 900 or 1124 can contribute.
    Even the finest floating NX8 mantissa has spacing >=8 there, with
    neither interval containing a lattice point. Sorting cannot change
-   this. With no in-bounds taps, neither input needs a load, regardless
-   of the image layout.
+   this. The packed score input therefore needs no load;
+   the channel-lane image input needs no gather or transpose.
    Keep the zero accumulator and write each channel plane's spatial
    tiles, masking the final tile of each plane. #}
 {% macro store(mask) %}

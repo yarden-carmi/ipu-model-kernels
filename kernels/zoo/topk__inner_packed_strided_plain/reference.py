@@ -163,6 +163,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    # The recorded divisors [1, 2] yield the coordinate map used in the
-    # empty-support proof. No tap packets or divisor rows survive folding.
+    # The recorded op6 divisors [1, 2] participate only in proving that
+    # the recorded grid has empty support. The program reads no constant rows.
     return {}
