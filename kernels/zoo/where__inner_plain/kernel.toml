@@ -48,16 +48,18 @@ default = 50176
 min = 1
 
 [derived]
-rows = "out0_d0 * ceil(out0_d2 / 2) * ceil(2 * out0_d1 / 128)"
+rows = "out0_d0 * ceil(out0_d1 / 224) * ceil(224 * out0_d2 / 128)"
 unit_row = "rows"
 x_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
 in1_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 28) * ceil(28 * in1_d3 / 128)"
 masks = "halves(ds(128), ds(1))"
 gain = "constant(0, 254, 1, 1)"
 negative_gain = "constant(1, 254, 1, 1)"
-height = "out0_d1"
-width = "out0_d2"
-packed_end = "128 * 16843009"
+width = "in0_d2"
+group = "224 * out0_d2"
+tail = "((out0_d1 - 1) % 224 + 1) * out0_d2"
+spatial = "in1_d2 * in1_d3"
+batch_words = "out0_d1 * out0_d2"
 
 [inputs.in0]
 shape = ["x_rows", 128]
@@ -82,12 +84,13 @@ qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_out0 = "CR8"
 masks = "CR9"
-negative_gain = "CR10"
 gain = "CR11"
-height = "CR12"
+negative_gain = "CR10"
+spatial = "CR12"
 gate = "CR13"
-width = "CR14"
-packed_end = "CR15"
+group = "CR14"
+width = "CR15"
 unit_row = "LR1"
+batch_words = "LR14"
 
 [cases.default]

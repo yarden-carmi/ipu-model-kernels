@@ -146,7 +146,7 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     a = module.op0_const0
     n, h, w = a.shape
-    columns = torch.nn.functional.pad(a.transpose(1, 2), (0, 0, 0, w % 2))
-    pairs = columns.reshape(n, (w + 1) // 2, 2 * h)
-    packed = torch.nn.functional.pad(pairs, (0, (-2 * h) % 128))
+    pack = 224
+    groups = torch.nn.functional.pad(a, (0, 0, 0, (-h) % pack)).reshape(n, (h + pack - 1) // pack, pack * w)
+    packed = torch.nn.functional.pad(groups, (0, (-pack * w) % 128))
     return {"a": torch.cat((packed.reshape(-1, 128), -a.new_ones((1, 128))), dim=0)}
