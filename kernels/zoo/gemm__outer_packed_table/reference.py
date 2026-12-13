@@ -49,60 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.gelu.default(_v(op0, [1, 1500, 2048], [3072000, 2048, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 288, 14, 14], [56448, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 288, 14, 14])}
+    return {"out0": _out(op1, [1, 1500, 2048])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
+    w = module.weight.double().reshape(n, k)
+    b = module.bias.double().reshape(n, 1) if params["bias"] else w.new_zeros(n, 1)
+    rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    def split(bits):
-        residual = rows
-        digits = []
-        for _ in range(3):
-            _, e = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-            grid = torch.ldexp(torch.ones_like(residual[..., :1]), e - bits)
-            digit = (residual / grid).round() * grid
-            digits.append(digit)
-            residual = residual - digit
-        return torch.stack(digits, dim=2).reshape(-1, 128)
-
-    # Keep the finer first digit for e1, and the original residual split
-    # for e2 operands or the higher-precision e4 activation path.
-    packed_weights = torch.cat((split(7), split(6)))
-
-    # Clamp, sample offsets and averaging factor, then near-zero refinement.
-    controls = torch.tensor([
-        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
-        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
-    ])[:, None].expand(-1, 128)
-    if params['act_out0'] == 'hardsigmoid':
-        controls = controls.clone()
-        controls[0] = 3
-    elif params['act_out0'] == 'hardswish':
-        controls = controls.clone()
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
-        controls[9, :] = 3
-        controls[11, :] = 1/6
-    return {"w": packed_weights, "neg": controls}
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
+    hi = (rows / step).round() * step
+    digits = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128)
+    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
+    # GELU uses the table directly; only the averaged table path needs offsets.
+    offsets = [0, 0, 0] if params['act_out0'] == 'gelu' else [-1 / 16, 1 / 256, 1 / 32]
+    return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
+            "neg": torch.tensor([lower, *offsets])[:, None].expand(-1, 128)}
