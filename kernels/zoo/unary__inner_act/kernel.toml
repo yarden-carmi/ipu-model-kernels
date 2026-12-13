@@ -73,7 +73,7 @@ tail = "ds((out0_d1 - 1) % 128 + 1)"
 single = "ds(1)"
 chunk_last = "chunks - 2"
 row_last = "in0_d0 - 2"
-negative_limit = "constant(191, 254, 1, 1)"
+negative_limit = "constant(188, 254, 1, 1)"
 unit_gain = "constant(0, 254, 1, 1)"
 twice = "constant(0, 128, 1, 1)"
 

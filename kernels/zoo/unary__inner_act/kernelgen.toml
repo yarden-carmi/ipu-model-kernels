@@ -19,6 +19,6 @@ lanes = 1
 rows = [0]
 
 [format.in0]
-format = "e3"
+format = "e4"
 [format.in1]
 format = "e2"

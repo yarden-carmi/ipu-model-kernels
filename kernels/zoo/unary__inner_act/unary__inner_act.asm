@@ -18,14 +18,15 @@
 {# The encoded zero expands to 2^-127. Scale it to a unit in R1 for
    the finite lower bound that anchors output scale on overflow rows. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR6 CR0 ; DEC LR1 1 ; SET LR5 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; SET LR6 CR0 ; DEC LR1 1 ; SET LR5 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3{% if i == 0 %} ; SET LR3 CR0{% else %} ; INC LR3 1{% endif %} ;;
 {% endfor %}
     LD.MULT R1 LR0 {{ cr.recip }} ; INC LR6 128 ;;
     MULT.EE LR6 {{ cr.unit_gain }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
-{# Double the divisor to avoid the reciprocal LUT's subnormal correction,
-   then restore the factor of two once before broadcasting the reciprocal. #}
+{# Double before the lookup to bypass its subnormal correction, then
+   restore the factor of two once before broadcasting the reciprocal. #}
     MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.recip }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
     MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
