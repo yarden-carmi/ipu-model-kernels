@@ -62,11 +62,12 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 12, 1, 1024], [12288, 1024, 1024, 1], 0), 0.125)
+    r0 = aten.mul.Tensor(module.dynamic_beta_scale, _v(ins[0], [1, 128, 2], [256, 2, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 1, 1024])}
+    return {"out0": _out(op0, [1, 128, 2])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    value = torch.as_tensor(getattr(module, "dynamic_beta_scale", getattr(module, "reinject_norm", 0.5))).reshape(1, 1)
+    return {"scalar": value.expand(1, 128).contiguous()}
