@@ -4,15 +4,16 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 3
-rows = [0, 1, 2]
-pack = "1 + 8 * max(0, 1 - max(d3 - 112, 112 - d3))"
+rows = [0, 2, 1]
+pack = "1 + 2 * max(0, 1 - max(d3 % 16 - 2, 2 - d3 % 16)) * min(1, max(0, d3 - 64)) * min(1, max(0, 86 - d3)) * max(0, 1 - max(kw - 3, 3 - kw)) * max(0, 1 - padding) * max(0, 2 - stride)"
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
 lanes = 3
-rows = [1, 0, 2]
+rows = [0, 2, 1]
+pack = 4
 
 [format.masks]
 format = "e2"
