@@ -78,6 +78,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    x = module.op2_const0 + module.op3_const0
-    x = x.permute(0, 3, 1, 2).contiguous()
-    return {"bias": torch.nn.functional.pad(x, (0, (-x.shape[-1]) % 128))}
+    bias = module.op2_const0.float() + module.op3_const0.float()
+    return {"bias": torch.nn.functional.pad(bias, (0, -bias.shape[-1] % 128))}
