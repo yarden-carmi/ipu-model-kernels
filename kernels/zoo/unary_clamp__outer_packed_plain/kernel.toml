@@ -1,7 +1,6 @@
 [kernel]
 op = "unary_clamp"
-formats = ["e1", "e2"]
-
+formats = ["e1", "e2", "e3"]
 [params.fn]
 type = "str"
 choices = ["clamp"]
@@ -53,64 +52,52 @@ type = "int"
 min = 1
 default = 28
 [derived]
-rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)"
-penultimate = "rows - 1"
-inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
-lane_ids_lo = "50462976"
-lane_ids_hi = "117835012"
-active = "ds(128)"
+rows = "in0_d0 * in0_d3 * ceil(in0_d1 * in0_d2 / 128)"
+last = "rows - 1"
 full = "ds(128)"
-slot = "128"
-slot_shift = "192"
-slot_next = "4278190080"
-floor_scalar = "constant(128, 127, 1, 1)"
-row_step = "ceil(in0_d3 / 128) * (out0_d2 * out0_d3 // in0_d3)"
 hi_e = "min(1, max(0, hi - 1)) + min(1, max(0, hi - 3))"
 lo_e = "min(1, max(0, -lo - 1)) + min(1, max(0, -lo - 3))"
 hi_div = "1 + min(1, max(0, hi - 1)) + 2 * min(1, max(0, hi - 3))"
 lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
-neg_hi = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
+neg_hi = "constant(128 + hi * 64 // hi_div - 64, 127 + hi_e, 1, 1)"
 lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 127 + lo_e, 1, 1)"
-active_full = "halves(active, full)"
-tail = "halves(ds((out0_d1 - 1) % 128 + 1), ds(0))"
-scale_down = "constant(0, 111, 1, 1)"
-neg_down = "constant(128, 111, 1, 1)"
+minus_one = "constant(128, 127, 1, 1)"
 scale_up = "constant(0, 143, 1, 1)"
-group_step = "128 * row_step"
-
+scale_down = "constant(128, 111, 1, 1)"
+neg_hi_scaled = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
+lower_scaled = "constant(128 + (0 - lo) * 64 // lo_div - 64, 143 + lo_e, 1, 1)"
+tail = "ds((in0_d1 * in0_d2 - 1) % 128 + 1)"
+zero = "ds(0)"
+outer_last = "in0_d0 * in0_d3 - 1"
+chunk_last = "ceil(in0_d1 * in0_d2 / 128) - 2"
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d3", "ceil(in0_d1 * in0_d2 / 128) * 128"]
 range = [-1.0, 1.0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [scratch.work]
 shape = [1, 128]
 [scratch.work2]
-shape = [18, 128]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * ceil(out0_d2 / 4) * ceil(out0_d1 * 4 / 128)", 128]
-
+shape = ["out0_d0", "out0_d3", "ceil(out0_d1 * out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
-floor_scalar = "CR13"
 out0 = "CR3"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-active_full = "CR7"
-penultimate = "LR6"
-neg_down = "CR12"
-work = "CR10"
-scale_down = "CR11"
-neg_hi = "CR4"
-lower = "CR8"
-scale_up = "CR9"
-lut_exp2 = "CR14"
-work2 = "CR15"
-slot = "LR10"
-slot_shift = "LR8"
-slot_next = "LR9"
-inner_end = "LR1"
-lane_ids_lo = "LR13"
-lane_ids_hi = "LR15"
-
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+tail = "CR8"
+work = "CR9"
+lut_exp2 = "CR10"
+minus_one = "CR11"
+scale_up = "CR12"
+scale_down = "CR13"
+neg_hi_scaled = "CR14"
+lower_scaled = "CR15"
+zero = "LR12"
+outer_last = "LR13"
+chunk_last = "LR14"
+work2 = "CR7"
+last = "LR6"
 [cases.default]
