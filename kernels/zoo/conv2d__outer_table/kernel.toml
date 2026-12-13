@@ -23,19 +23,18 @@ out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 ib = "ceil(in0_d1 / 128)"
-pitch = "halves(in0_d2 * ib, ds((9 * out0_d3) % 128))"
-xstep = "halves(in0_d2 * ib * stride, max(0, in0_d3 - kw + 1))"
+pitch = "halves(in0_d3 * ib, 0)"
 ob = "ceil(out0_d1 / 128)"
 channels = "1 + (cin - 1) * min(1, max(cin - groups, cout - groups))"
-record = "4 + 4 * kh * kw * channels"
+digits = "4 - 2 * (stride - 1) * (1 - min(1, max(cin - groups, cout - groups)))"
+record = "digits * (1 + kh * kw * channels)"
 input_dims = "halves(in0_d2, in0_d3)"
 output_dims = "halves(out0_d2 * stride - padding, out0_d3 * stride - padding)"
-tapstep = "halves(4 * channels, ds(((out0_d2 % 9) * out0_d3) % 128))"
-one_ds = "halves(ds(1), ds(0))"
+tapstep = "halves(digits * channels, 0)"
 data_sizes = "halves(ds(128), ds(1 + (cout - 1) % 128))"
 tensor_qf = "halves(qf_in0, qf_out0)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d2", "ib", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["6 + ob * record", 128]
@@ -44,11 +43,9 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
 [scratch.samples]
 shape = [64, 128]
-[scratch.tmpout]
-shape = ["out0_d2", "out0_d3", "ob", "8 - 2 * (1 - min(1, max(cin - groups, cout - groups)))", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -61,7 +58,4 @@ data_sizes = "CR9"
 input_dims = "CR10"
 output_dims = "CR11"
 pitch = "CR12"
-one_ds = "CR14"
-tmpout = "CR13"
-xstep = "CR15"
 [cases.default]

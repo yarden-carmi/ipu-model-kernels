@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 256)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 256, 32, 32], [262144, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 256, 32, 32], [262144, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 144, 14, 14])}
+    return {"out0": _out(op2, [1, 256, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -382,13 +382,17 @@ def fold(module, **params):
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
         taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
     parts = []
-    for _ in range(4):
+    for _ in range(2 if depthwise and params['stride'] == 2 else 4):
         grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)
         digit = np.clip(np.rint(residual / grid), -31, 31) * grid
         parts.append(digit)
         residual = residual - digit
-    samples = (32 if params['stride'] == 1 and depthwise and params['in0_d3'] > 7 else 8 if params['stride'] == 1 and depthwise else 64) if params['act_out0'] == 'hardswish' else 16
-    factor = 2**(2 * (params['stride'] - 1) + int(params['in0_d2'] > 64) * (2 - params['stride']) - 1)
+    # Sample offsets and normalization must match the assembly sweep length.
+    single_block = depthwise and blocks == 1 and params['stride'] == 1
+    short_sweep = single_block and params['out0_d3'] >= 14
+    wide_sweep = depthwise and blocks > 1 and params['stride'] == 1 and params['out0_d3'] >= 14
+    samples = (16 if short_sweep else 64 if wide_sweep else 32) if params['act_out0'] == 'hardswish' else 16
+    factor = 2**(params['stride'] - 1 + int(params['in0_d2'] > 64))
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples, -1]
