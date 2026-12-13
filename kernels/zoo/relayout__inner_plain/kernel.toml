@@ -40,15 +40,21 @@ default = 1500
 
 [derived]
 full = "halves(ds(128), ds((in0_d2 - 1) % 128 + 1))"
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
-items = "in0_d0 * in0_d1 - 1"
-chunks = "in0_d2 // 128 - 1"
+one = "ds(1)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+inputstep = "ceil(in0_d2 / 128)"
+blocks = "in0_d1 // 128 - 1"
+width = "in0_d2"
+laneend = "halves(128, 126)"
+batches = "in0_d0 - 1"
+batchrest = "(in0_d1 - 1) * ceil(in0_d2 / 128) + min(1, in0_d2 % 128)"
+taillimit = "(in0_d1 - 1) % 128 - 1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -56,8 +62,14 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-rows = "CR7"
-items = "CR8"
-chunks = "CR9"
+one = "CR7"
+tail = "CR8"
+inputstep = "CR9"
+blocks = "CR10"
+width = "CR11"
+laneend = "CR12"
+batches = "CR13"
+batchrest = "CR14"
+taillimit = "CR15"
 
 [cases.default]
