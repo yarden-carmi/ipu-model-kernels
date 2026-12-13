@@ -1,4 +1,4 @@
-{# Width occupies lanes; channels are consecutive within an input scanline. #}
+{# Width occupies lanes; each channel owns a contiguous plane. #}
 {% set ip = (in0_d3 + 127) // 128 %}
 {% set sp = ((out0_d3 - 1) * stride + 128) // 128 %}
 {% set kc = 127 // kw %}
@@ -118,10 +118,10 @@ transpose:
     SET LR12 LR4 ;;
     {{adjust('LR12', 1 - sp)}}
     SET LR11 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
-    INC LR11 {{sp}} ; LD.MASK LR11 {{cr.masks}} ;;
+    INC LR11 {{sp}} ; LD.MASK LR11 {{cr.masks}} ; SET LR13 CR0 ;;
     SET LR7 LR1 ; SET LR14 CR0 ; SET LR15 CR0 ;;
     {{adjust('LR14', out0_d3 - 1)}}
-    INC LR15 127 ; ADD LR10 LR0 {{cr.kyend}}.H ; SET LR13 CR0 ;;
+    INC LR15 127 ; ADD LR10 LR0 {{cr.kyend}}.H ;;
     {{adjust('LR10', 1 - sp)}}
     INC LR13 {{128-stride}} ;;
 {# A complete tile has no padding checks in its inner transpose loop. #}

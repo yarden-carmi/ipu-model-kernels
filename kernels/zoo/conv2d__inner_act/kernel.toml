@@ -105,11 +105,11 @@ kyend = "halves(2 * kgroups, 4 * cout * sp - 1)"
 full = "halves(ds(128), ds(0))"
 height = "halves(in0_d2, ds(1))"
 yend = "halves(out0_d2 * stride - padding, (ceil(out0_d2 / 4) - 1) * op + 1)"
-pitch = "halves(ip * cin, ip)"
+pitch = "halves(ip, ip * in0_d2)"
 mask_rows = "sp + 1"
 
 [inputs.in0]
-shape = ["in0_d2", "cin", "ip", 128]
+shape = ["cin", "in0_d2", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["pc", "ciend", 128]
