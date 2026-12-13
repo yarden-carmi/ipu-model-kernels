@@ -12,7 +12,7 @@ lanes = 1
 rows = [0]
 
 [format.in0]
-format = "e3"
+format = "e1"
 
 [format.out0]
-format = "e3"
+format = "e1"
