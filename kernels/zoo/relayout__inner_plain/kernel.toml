@@ -22,6 +22,11 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -37,24 +42,31 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 
 [derived]
 full = "ds(128)"
 one = "ds(1)"
 tail = "ds((in0_d1 - 1) % 128 + 1)"
-stride = "ceil(in0_d2 / 128)"
-tilestride = "128 * ceil(in0_d2 / 128)"
-batchstride = "in0_d1 * ceil(in0_d2 / 128)"
-channels = "in0_d2"
+stride = "in0_d2 * ceil(in0_d3 / 128)"
+tilestride = "128 * in0_d2 * ceil(in0_d3 / 128)"
+batchstride = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+width = "in0_d3"
 batches = "in0_d0 - 1"
-tiles = "max(0, ceil(in0_d1 / 128) - 2)"
+tiles = "halves(127, max(0, ceil(in0_d1 / 128) - 2))"
 tailcount = "(in0_d1 - 1) % 128"
+height = "in0_d2 - 1"
+rowstride = "ceil(in0_d3 / 128)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -67,9 +79,11 @@ tail = "CR8"
 stride = "CR9"
 tilestride = "CR10"
 batchstride = "CR11"
-channels = "CR12"
+width = "CR12"
 batches = "CR13"
 tiles = "CR14"
 tailcount = "CR15"
+height = "LR14"
+rowstride = "LR15"
 
 [cases.default]
