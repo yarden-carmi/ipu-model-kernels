@@ -3,7 +3,7 @@
     LD.LUT {{ i }} {{ base }} LR13 ; INC LR13 1
 {% endmacro %}
 {% macro log_gate(ds, load_table=false) %}
-    {# Route tiny inputs through the LUT's negative identity path. #}
+    {# Route tiny inputs through the positive-domain LUT's negative identity path. #}
     MULT.VE LR0 CR1 0 LR0 {{ ds }}.L {{ cr.qf_log_floor }}.L ; ACC.ADD.FIRST{% if load_table %} ; {{ lut_row(cr.lut, 0) }} ; SET LR3 CR0{% endif %} ;;
     MULT.RC.VE LR0 {{ cr.gate_scale }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.correction }} LR0 ;;
 {% endmacro %}
