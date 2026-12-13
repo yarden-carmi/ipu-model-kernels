@@ -24,6 +24,11 @@ view_no_carry:
     SET LR6 CR0 ; INC LR5 1 ;;
 view_row_done:
     BLT.S LR9 {{ cr.view_rows }} view_row ;;
+{% if (out0_d1 % 16) != 0 %}
+pad_rows:
+    SET LR4 LR1 ; INC LR1 1 ;;
+    ACTIVATE.QUANTIZE identity CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; DEC LR10 1 ; BGT.S LR10 CR1 pad_rows ;;
+{% endif %}
     HALT ;;
 {% elif out0_d2 % 128 == 0 %}
     SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
