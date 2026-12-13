@@ -50,10 +50,15 @@ default = 128
 
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-inner = "in0_d2 * ceil(in0_d3 / 128)"
-outer = "in0_d0 * in0_d1"
+inner = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+outer = "in0_d0"
 step = "in0_d1"
-tail = "ds(min(128, out0_d3))"
+chunks = "ceil(in0_d3 / 128)"
+rowstep = "in0_d1 * chunks"
+hstep = "in0_d1 * in0_d1 * chunks"
+wrap = "in0_d2 * in0_d1 * chunks - chunks"
+tail = "ds(in0_d3 - (chunks - 1) * 128)"
+full = "ds(128)"
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
@@ -68,4 +73,10 @@ inner = "CR6"
 outer = "CR7"
 step = "CR8"
 tail = "CR9"
+chunks = "CR10"
+rowstep = "CR11"
+hstep = "CR12"
+wrap = "CR13"
+in0_d2 = "CR14"
+full = "CR15"
 [cases.default]
