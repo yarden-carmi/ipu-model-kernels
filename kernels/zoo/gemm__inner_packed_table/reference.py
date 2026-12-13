@@ -75,11 +75,10 @@ def fold(module, **params):
     rows = torch.cat((bias[:, None], weight), dim=1)
     rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-
     def split(bits):
         residual = rows
         digits = []
-        for _ in range(3):
+        for _ in range(4):
             _, e = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
             grid = torch.ldexp(torch.ones_like(residual[..., :1]), e - bits)
             digit = (residual / grid).round() * grid
@@ -87,21 +86,7 @@ def fold(module, **params):
             residual = residual - digit
         return torch.stack(digits, dim=2).reshape(-1, 128)
 
-    packed_weights = torch.cat((split(7), split(6)))
-
-    # Clamp, sample offsets and averaging factor, then near-zero refinement.
-    controls = torch.tensor([
-        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
-        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
-    ])[:, None].expand(-1, 128)
-    if params['act_out0'] == 'hardsigmoid':
-        controls = controls.clone()
-        controls[0] = 3
-    elif params['act_out0'] == 'hardswish':
-        controls = controls.clone()
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
-        controls[9, :] = 3
-        controls[11, :] = 1/6
+    # The five-bit grid is representable in both activation input formats.
+    packed_weights = split(5)
+    controls = torch.tensor([1, -3, 3])[:, None].expand(-1, 128).float()
     return {"w": packed_weights, "neg": controls}
