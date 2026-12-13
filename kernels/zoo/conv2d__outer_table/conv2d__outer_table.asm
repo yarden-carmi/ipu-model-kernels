@@ -6,7 +6,7 @@
 {% set tq = iq %}
 {% set op = [1, 128 // out0_d3]|max - (1 if out0_d3 == 14 else 0) %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (8 if short_sweep else 64) if act_out0 == 'hardswish' else 16 %}
+{% set samples = (8 if short_sweep else 128) if act_out0 == 'hardswish' else 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
 {% set stage_digits = 2 if short_sweep else 6 if dw else 8 %}
@@ -89,7 +89,13 @@ gather_{{tag}}:
     {{gather_pixel()}}
     BLT.S LR5 LR7 gather_{{tag}} ;;
     {{activate(tag, active)}}
-    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
+    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.samples}} LR4 ; INC LR4 1 ;;
+    SET LR11 CR0 ;;
+    INC LR11 4 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+{% for d in range(3) %}
+    LD.MULT.CYCLIC LR4 {{cr.samples}} LR0 ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.samples}} LR4 ; INC LR4 1 ;;
+{% endfor %}
 {% endmacro %}
 
 {% macro packed_group(tag, width) %}
@@ -106,6 +112,26 @@ full_{{tag}}:
 {% if tail %}
     {{gather(tag ~ '_tail', tail, (cr.pitch if width == op else cr.tapstep) ~ '.H')}}
 {% endif %}
+{% endmacro %}
+
+{% macro reorder(tag, count, active) %}
+    SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+    {{number('LR14', count)}}
+reorder_channel_{{tag}}:
+    {{number('LR9', out0_d3)}}
+    SET LR2 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR6 {{cr.samples}} ;;
+    DEC LR2 1 ;;
+reorder_x_{{tag}}:
+    MULT.EE LR2 CR1 0 LR0 {{ds}} {{oq}} ; AGG.SUM.FIRST LR5 {{cr.one_ds}}.L ; INC LR2 1 ; INC LR5 1 ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.samples}} ;;
+{% for d in range(3) %}
+    MULT.EE LR2 CR1 0 LR0 {{ds}} {{oq}} ; AGG.SUM LR5 {{cr.one_ds}}.L ; {{'DEC LR6 3' if loop.last else 'INC LR6 1'}} ; LD.MULT R0 LR6 {{cr.samples}} {% if loop.last %}; INC LR7 1{% endif %} ;;
+{% endfor %}
+    BLT.S LR7 LR9 reorder_x_{{tag}} ;;
+    {{number('LR9', 4 * ((out0_d2 + op - 1) // op))}}
+    ADD LR6 LR6 LR9 ; DEC LR14 1 ;;
+    BNE LR14 CR0 reorder_channel_{{tag}} ;;
+    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
 {% endmacro %}
 
 {% macro stage(active) %}
@@ -194,7 +220,7 @@ tail:
     BLT.S LR5 {{cr.output_dims}}.L row ;;
     # Gather preactivations into channel-local spatial rows before the LUT.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR8 CR0 ; DEC LR4 1 ;;
+    SET LR8 CR0 ; INC LR4 127 ;;
 channel_transpose:
     SET LR6 LR3 ;;
 {% if out0_d2 >= op %}
@@ -215,4 +241,28 @@ group:
 same_block:
     {{number('LR7', cout)}}
     BLT.S LR8 LR7 channel_transpose ;;
+    SET LR4 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
+    DEC LR4 1 ; INC LR10 128 ;;
+reorder_ygroup:
+    SET LR11 CR0 ;;
+reorder_y:
+    SET LR6 LR10 ;;
+{% if cout // op %}
+    {{number('LR13', cout // op)}}
+reorder_full:
+    {{reorder('full', op, cr.pitch ~ '.H')}}
+    DEC LR13 1 ;;
+    BNE LR13 CR0 reorder_full ;;
+{% endif %}
+{% if cout % op %}
+    {{reorder('tail', cout % op, cr.one_ds ~ '.H')}}
+{% endif %}
+    {{number('LR9', out0_d3)}}
+    ADD LR11 LR11 LR9 ; INC LR12 1 ;;
+    {{number('LR9', out0_d2)}}
+    BGE.S LR12 LR9 reorder_done ;;
+    {{number('LR9', op * out0_d3)}}
+    BLT.S LR11 LR9 reorder_y ;;
+    INC LR10 4 ; B reorder_ygroup ;;
+reorder_done:
     HALT ;;
