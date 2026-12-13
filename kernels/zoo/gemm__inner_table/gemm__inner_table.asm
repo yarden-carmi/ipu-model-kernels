@@ -2,6 +2,7 @@
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set pack = [1, 128 // n]|max %}
+{% set pair = pack == 2 and in0_d3 % 2 == 0 %}
 {% macro advance_pixel() %}
     INC LR2 1 ; INC LR15 1 ; INC.MODP2 LR8 CR1 7 ;;
     BNE LR8 CR0 pixel_advanced ;;
@@ -31,6 +32,31 @@ tile:
 {% for i in range(3) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} ; {% if not loop.last %}LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% else %}LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR7 CR0{% endif %} ;;
 {% endfor %}
+{% if pair %}
+    # Both pixels use the same input row at each tap. Each half gets
+    # both precision components before advancing to the next half.
+    SET LR1 CR1 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; ADD LR4 LR8 CR1 ; INC LR1 1 ;;
+    {% for i in range((k + 253)//255) %}
+        DEC LR7 {{ [255, k - 1 - 255*i]|min }} ;;
+    {% endfor %}
+    {% macro paired_products() %}
+        {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+        {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+        MULT.RC.VE LR0 LR4 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
+    {% endmacro %}
+    {% if k > 1 %}
+    pair_tap:
+        {{ paired_products() }}
+        MULT.RC.VE LR0 LR4 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; ADD LR11 LR11 {{ cr.pitch }} ; LD.MULT R0 LR11 {{ cr.in0 }} ; INC LR7 1 ;;
+        LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; BNE LR7 CR0 pair_tap ;;
+    {% endif %}
+        {{ paired_products() }}
+        MULT.RC.VE LR0 LR4 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR2 2 ; INC LR15 2 ; INC.MODP2 LR8 LR1 7 ;;
+        BNE LR8 CR0 pair_aligned ;;
+        INC LR9 1 ;;
+    pair_aligned:
+{% else %}
 {% if pack > 1 %}
 slot:
 {% endif %}
@@ -53,6 +79,7 @@ final_tap:
     SET LR11 LR9 ; LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR7 CR0 ; B slot ;;
 {% endif %}
 activate:
+{% endif %}
 {% if act_out0 == 'silu' %}
     {% set samples = 8 %}
     SET LR4 CR0 ;; INC LR4 9 ; LD.MULT R0 LR4 {{ cr.neg }} ;;

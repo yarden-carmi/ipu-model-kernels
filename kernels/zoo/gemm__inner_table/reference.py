@@ -94,6 +94,8 @@ def fold(module, **params):
         h2 = (rem / step2).round() * step2
         return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
     rows = split(w, bits=6).reshape(-1, 3, 128)[:, :2].reshape(-1, 128)
+    if pack == 2 and params['in0_d3'] % 2 == 0:
+        rows = rows.reshape(2, k, 2, 128).transpose(0, 1).reshape(-1, 128)
     guard = torch.tensor([-3.96875, -1 / 64, 1 / 256, 1 / 8, 2**-28, 1 / 512, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
         guard[0] = 3.0
