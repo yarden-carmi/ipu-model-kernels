@@ -13,11 +13,17 @@ rows = [0, 1]
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
+pack = 28
 [view.in1]
 kind = "merge"
 [layout.out1]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [2, 1]
+pack = 64
+[prefer.in0]
+lanes = 0
+rows = [2, 1]
+pack = 64
 [prefer.in1]
 lanes = 3
 rows = [0, 1, 2]

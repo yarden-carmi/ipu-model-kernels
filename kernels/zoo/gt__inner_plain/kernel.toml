@@ -67,14 +67,12 @@ default = 50176
 rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 groups = "out0_d0 * out0_d1"
 chunks = "ceil(out0_d2 / 128)"
-last = "chunks - 1"
 tail_count = "(out0_d2 - 1) % 128 + 1"
-tail = "halves(ds(tail_count), ds((out1_d2 - 1) % 128 + 1))"
-mask = "halves(ds(128), ds(1))"
+tail = "halves(ds(tail_count), ds(((out1_d1 - 1) % 64 * out1_d0 + out1_d0 - 1) % 128 + 1))"
+mask = "halves(ds(128), ds((64 * out1_d0 - 1) % 128 + 1))"
 gain = "constant(0, 254, 1, 1)"
-in1_rows = "in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)"
-selected_rows = "out1_d0 * out1_d1 * ceil(out1_d2 / 128)"
-limits = "halves(chunks, in1_d3)"
+in1_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 28) * ceil(28 * in1_d3 / 128)"
+selected_rows = "out1_d2 * (((out1_d1 - 1) // 64) * ceil(64 * out1_d0 / 128) + ceil(((out1_d1 - 1) % 64 + 1) * out1_d0 / 128))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -106,6 +104,6 @@ out1 = "CR11"
 qf_in1 = "CR12"
 tail = "CR13"
 qf_out1 = "CR14"
-limits = "CR15"
+qf_a = "CR15"
 
 [cases.default]
