@@ -13,10 +13,6 @@ in0_d2 = {type = "int", min = 129, max = 2048, default = 384}
 out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
 out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
 out0_d2 = {type = "int", min = 2, max = 65536, multiple_of = 2, default = 192}
-out1_d0 = {type = "int", min = 1, max = 65536, default = 1}
-out1_d1 = {type = "int", min = 1, max = 65536, default = 4}
-out1_d2 = {type = "int", min = 1, max = 65536, default = 512}
-out1_d3 = {type = "int", min = 1, max = 65536, default = 64}
 
 [derived]
 chunks = "ceil(k / 128)"
@@ -24,18 +20,20 @@ tiles = "ceil(n / 128)"
 rows = "out0_d0 * out0_d1"
 last = "(k - 1) % 128"
 full = "halves(ds(128), ds(1))"
-tail = "ds((n - 1) % 128 + 1)"
+tail = "halves(ds((n - 1) % 128 + 1), ds((out0_d1 * out0_d2 - 1) % 128 + 1))"
 panel_rows = "tiles * (k + 1)"
 e3_qf = "qf(1, 3, 8)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks", 128]
 [inputs.w]
-shape = ["2 * panel_rows", 128]
+shape = ["2 * panel_rows + 1", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-[outputs.out1]
-shape = ["out1_d0 * out1_d1 * out1_d3 * ceil(out1_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
+[outputs.tmp]
+shape = ["(out0_d0 * out0_d1 + 1) * ceil(out0_d2 / 128)", 128]
+[outputs.tmp2]
+shape = ["(out0_d0 * out0_d1 + 1) * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -47,12 +45,12 @@ chunks = "CR7"
 tiles = "CR8"
 rows = "CR9"
 last = "CR10"
-out1 = "CR11"
+tmp = "CR11"
 full = "CR12"
 tail = "CR13"
 panel_rows = "CR14"
 e3_qf = "LR13"
-qf_out1 = "CR15"
+tmp2 = "CR15"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}

@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op0, [1, 2, 2, 512, 64], [262144, 64, 0, 512, 1], 384), [1, 4, 512, 64])
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 512]), "out1": _out(op1, [1, 4, 512, 64])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -64,7 +62,7 @@ def fold(module, **params):
     data = torch.cat((b[:, None], w), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     panels = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float()
-    return {"w": torch.cat((panels, panels / 8), dim=0)}
+    return {"w": torch.cat((panels, panels / 8, -torch.ones(1, 128)), dim=0)}
     """Fold the channel scale and pack weights for the selected accumulation path."""
     k, n = int(params["k"]), int(params["n"])
     if hasattr(module, "op1_lambda1"):
