@@ -77,7 +77,6 @@
     INC LR3 1 ;;
     INC LR8 3 ; SET LR9 CR0 ;;
     INC LR9 4 ;;
-    LD.MULT R0 LR0 {{ cr.neg }} ;;
 {% endif %}
 {% if single_row %}
     {{ transform(cr.tail, true) }} ; HALT ;;
