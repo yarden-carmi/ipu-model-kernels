@@ -11,8 +11,8 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 
-# A channel-lane producer could let normalization operate directly in
-# consumer order, reducing over successive column rows instead of gathering.
+# A producer using the consumer's lane order avoids the input gather and
+# permits normalization to read full chunks directly.
 [prefer.in0]
 lanes = 3
 rows = [0, 1, 2]
