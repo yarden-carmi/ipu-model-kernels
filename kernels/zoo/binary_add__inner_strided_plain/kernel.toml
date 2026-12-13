@@ -112,7 +112,7 @@ groupstep = "4 * out0_d2"
 groups = "ceil(out0_d1 / 4) - 1"
 height = "out0_d2 - 1"
 one = "ds(1)"
-copy_limit = "in2_d2 // 2 - 2"
+copy_limit = "in2_d2 // 2 - 1"
 output_step = "ceil(out0_d2 / 2)"
 qf2 = "0"
 
