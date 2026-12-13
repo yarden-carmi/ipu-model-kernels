@@ -1,5 +1,5 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
+    SET LR0 CR0 ;;
+    SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.scalar }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} stream_single ;;
     DEC LR1 1 ;;
 stream:
