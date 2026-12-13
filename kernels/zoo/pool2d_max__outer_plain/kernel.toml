@@ -77,27 +77,22 @@ min = 1
 max = 4096
 default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d1", "out0_d0", "out0_d3", "ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
 
 [derived]
-mask = "halves(ds(128, 1, 1, 2), ds(1))"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-segments = "ceil(in0_d1 / 128)"
-rowstep = "w * ceil(in0_d1 / 128)"
-ystep = "stride * w * ceil(in0_d1 / 128)"
-xstep = "stride * ceil(in0_d1 / 128)"
-origin = "padding * (w + 1) * ceil(in0_d1 / 128)"
-xend = "(out0_d3 - 1) * stride - padding"
-yend = "(out0_d2 - 1) * stride - padding"
+mask = "halves(ds(128), ds(1))"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+segments = "ceil(in0_d2 / 128)"
+plane = "in0_d3 * ceil(in0_d2 / 128)"
+xstep = "stride * ceil(in0_d2 / 128)"
 height = "h"
 width = "w"
-outheight = "out0_d2"
-outwidth = "out0_d3"
-channels_total = "out0_d0 * out0_d1"
-batchstep = "h * w * ceil(in0_d1 / 128)"
+rows = "out0_d2"
+xend = "(out0_d3 - 1) * stride - padding"
+planes = "out0_d0 * out0_d1"
 
 [abi]
 in0 = "CR2"
@@ -105,18 +100,15 @@ out0 = "CR3"
 mask = "CR4"
 tail = "CR5"
 segments = "CR6"
-rowstep = "CR7"
-ystep = "CR8"
-xstep = "CR9"
-xend = "CR10"
-height = "CR11"
-width = "CR12"
-yend = "CR13"
+plane = "CR7"
+xstep = "CR8"
+height = "CR9"
+width = "CR10"
+rows = "CR11"
+xend = "CR12"
+planes = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-outheight = "LR13"
-channels_total = "LR14"
-batchstep = "LR15"
 
 [cases.default]
 k = 2
