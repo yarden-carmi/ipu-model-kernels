@@ -61,9 +61,9 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """For each output tile, store its bias then one vector per K scalar."""
-    k, n = params["s0_k"], params["s0_n"]
-    weight = module.weight.detach().reshape(k, n).double()
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    vectors = torch.nn.functional.pad(torch.cat((bias.reshape(1, n), weight), dim=0), (0, (-n) % 128))
-    return {"w": vectors.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float().contiguous()}
+    """For each output tile, store its bias then one row per input channel."""
+    weight = module.weight.detach()
+    k, n = weight.shape
+    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias.reshape(1, n), weight), dim=0)
+    return {"w": rows.reshape(k + 1, n // 128, 128).transpose(0, 1).reshape(-1, 128).float()}
