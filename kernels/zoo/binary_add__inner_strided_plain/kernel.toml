@@ -103,8 +103,9 @@ default = 64
 mask = "ds(min(128, out0_d3))"
 length = "in2_d2 - 1"
 offset = "out0_d2"
-offset_minus_one = "out0_d2 - 1"
 channels = "in0_d1"
+height = "in2_d2"
+repeats = "out0_d1 // in0_d1"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
@@ -129,5 +130,6 @@ mask = "CR10"
 length = "CR11"
 offset = "CR12"
 channels = "CR13"
-offset_minus_one = "CR14"
+height = "CR14"
+repeats = "CR15"
 [cases.default]
