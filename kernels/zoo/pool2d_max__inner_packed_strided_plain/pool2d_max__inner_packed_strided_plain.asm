@@ -28,6 +28,7 @@
 {% set phase_split = phase_seam_check and k >= 6 %}
 {% set used_rows = ((channels * h * w + slab_size - 1) // slab_size - 1) * slab_rows + ((channels * h * w - 1) % slab_size) // 128 + 1 %}
 {% set cache_max = phase_split and k == 7 and padding == 3 and channels == 1 and 2 <= used_rows <= 512 and used_rows <= in0_d0 * in0_d1 * slab_rows %}
+{% set tile_phases = cache_max and period == k and h > 128 + period and h + right < 256 and 128 * w // slab_size * slab_rows < 512 %}
 
 {% macro horizontal_tap(first, last, target, prepare=false) %}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and prepare %} ; INC.MODP2 LR10 CR1 7{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
@@ -95,6 +96,126 @@ cache_row:
     INC LR8 1 ; INC LR4 1 ;;
     BLT.S LR8 LR9 cache_row ;;
 {% endif %}
+{% if tile_phases %}
+{# Within a Y tile, visit the merge-view phases separately. The physical
+   lane and slab offset are invariant along a phase, including at X edges. #}
+{% macro bump(reg, n) %}
+{% for _ in range(n // 127) %}
+    INC {{ reg }} 127 ;;
+{% endfor %}
+{% if n % 127 %}
+    INC {{ reg }} {{ n % 127 }} ;;
+{% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 {{ padding }} ;;
+column:
+    SET LR1 LR7 ; SET LR8 LR7 ; BGE.S LR7 CR0 tile_clip_right ;;
+    SET LR1 CR0 ;;
+tile_clip_right:
+    INC LR8 {{ k }} ;;
+    BLE.S LR8 {{ cr.width }}.L tile_clipped ;;
+    SET LR8 {{ cr.width }}.L ;;
+tile_clipped:
+    SUB LR8 LR8 LR1 ; SET LR2 {{ cr.lanes }}.L ; SET LR4 CR0 ;;
+    SET LR13 LR1 ; B tile_locate ;;
+tile_second:
+    SET LR2 {{ cr.height }}.L ; SET LR4 CR0 ; SET LR13 LR1 ;;
+    {{ bump('LR4', 128 * w // slab_size * slab_rows) }}
+    {{ bump('LR13', 128 * w % slab_size) }}
+tile_locate:
+    SET LR6 CR0 ;;
+    BLT.S LR13 {{ cr.slab }} tile_locate_lane ;;
+    SUB LR13 LR13 {{ cr.slab }} ; ADD LR4 LR4 LR14 ;;
+tile_locate_lane:
+    SET LR5 LR13 ;;
+tile_initial_carry:
+    BLT.S LR5 {{ cr.lanes }}.L tile_phase ;;
+    DEC LR5 128 ; INC LR4 1 ; B tile_initial_carry ;;
+tile_phase:
+    SET LR11 LR6 ; SET LR9 LR4 ; BEQ LR2 {{ cr.lanes }}.L tile_check ;;
+    ADD LR11 LR11 {{ cr.lanes }}.L ;;
+tile_check:
+    ADD LR3 LR5 LR8 ; ADD LR10 LR13 LR8 ; BNE LR8 {{ cr.lanes }}.H tile_direct_init ;;
+    BGT.S LR3 {{ cr.lanes }}.L tile_direct_init ;;
+    BGT.S LR10 {{ cr.slab }} tile_direct_init ;;
+    ADD LR9 LR9 {{ cr.height }}.L ; SET LR3 LR5 ; SET LR10 LR2 ;;
+    INC LR9 3 ; INC LR3 3 ; DEC LR10 {{ period }} ;;
+    LD.MULT R0 LR9 {{ cr.pooled }} ; BGE.S LR11 LR10 tile_cached_last ;;
+    {# Leave the final sample to a non-prefetching word. The backedge
+       tests the previous Y, before the bundled destination increment. #}
+    DEC LR11 {{ period }} ; DEC LR10 {{ 2 * period }} ;;
+tile_cached:
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT R0 LR9 {{ cr.pooled }} ; BLT.S LR11 LR10 tile_cached ;;
+    INC LR11 {{ period }} ;;
+tile_cached_last:
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; BNE LR11 {{ cr.height }}.H tile_next_phase ;;
+{% for _ in range(right) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; INC LR11 1 ;;
+{% endfor %}
+    B tile_next_phase ;;
+tile_direct_init:
+    SET LR12 {{ cr.slab }} ;;
+    SUB LR12 LR12 LR13 ;;
+    ADD LR12 LR12 LR5 ; ADD LR10 LR5 LR8 ; BNE LR8 {{ cr.lanes }}.H tile_direct ;;
+    BGT.S LR10 LR12 tile_direct ;;
+{# The full-width physical seam needs both rows but no gap adjustment:
+   EE continues straight into R1. Keep its seven taps in a fixed bundle. #}
+    B tile_pair_direct ;;
+tile_pair_next:
+    INC LR11 {{ period }} ; INC LR9 {{ row_step }} ;;
+    BGE.S LR11 LR2 tile_next_phase ;;
+tile_pair_direct:
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR3 LR9 ;;
+    INC LR3 1 ; LD.MULT R1 LR3 {{ cr.in0 }} ;;
+{% for tap in range(k) %}
+    MULT.EE {{ 'LR5' if loop.first else 'LR3' }} CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }} ; {% if loop.first %}SET LR3 LR5{% else %}INC LR3 1{% endif %}{% if loop.last %} ; BLT.S LR11 {{ cr.height }}.H tile_pair_next{% endif %} ;;
+{% endfor %}
+{% if right %}
+    SET LR10 {{ cr.height }}.H ;;
+    INC LR10 {{ right }} ;;
+    BLT.S LR11 LR10 tile_pair_direct ; INC LR11 1 ;;
+{% endif %}
+    B tile_next_phase ;;
+tile_direct:
+    LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR3 LR9 ; ADD LR10 LR5 LR8 ;;
+    INC LR3 1 ; BGT.S LR10 LR12 tile_load_pair ;;
+    BLE.S LR10 {{ cr.lanes }}.L tile_first_tap ;;
+tile_load_pair:
+    LD.MULT R1 LR3 {{ cr.in0 }} ;;
+tile_first_tap:
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; SET LR3 LR5 ; SET LR10 CR1 ;;
+tile_more_taps:
+    INC LR3 1 ; BEQ LR10 LR8 tile_direct_done ;;
+    BNE LR3 LR12 tile_next_tap ;;
+    SET LR3 {{ cr.lanes }}.L ;;
+tile_next_tap:
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR11 {{ one }} ; INC LR10 1 ; B tile_more_taps ;;
+tile_direct_done:
+{% if right %}
+    BGE.S LR11 {{ cr.height }}.H tile_direct_halo ;;
+{% endif %}
+    INC LR11 {{ period }} ; INC LR9 {{ row_step }} ;;
+    BLT.S LR11 LR2 tile_direct ;;
+    B tile_next_phase ;;
+{% if right %}
+tile_direct_halo:
+    SET LR10 {{ cr.height }}.H ;;
+    INC LR10 {{ right }} ;;
+    BLT.S LR11 LR10 tile_direct ; INC LR11 1 ;;
+{% endif %}
+tile_next_phase:
+    INC LR6 1 ; ADD LR13 LR13 {{ cr.width }}.L ;;
+    BEQ LR6 {{ cr.lanes }}.H tile_store{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    BLT.S LR13 {{ cr.slab }} tile_initial_carry ;;
+    SUB LR13 LR13 {{ cr.slab }} ; INC LR5 {{ slab_tail }} ; B tile_initial_carry ;;
+tile_store:
+    SET LR11 LR2 ;;
+    DEC LR11 1 ; BNE LR2 {{ cr.lanes }}.L tile_store_last ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ; B tile_second ;;
+tile_store_last:
+    INC LR11 {{ right }} ; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ q }} {{ cr.pooled }} LR11 ;;
+{% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR7 CR0 ; SET LR15 CR0 ;;
 plane:
@@ -436,6 +557,7 @@ horizontal_finish:
     {{ normalize('plane', 'save_plane') }}
 save_plane:
     SET LR1 LR12 ; SET LR2 LR13 ;;
+{% endif %}
 
 {# Keep independent scales for horizontal maxima, then reduce directly into
    the consumer's Y lanes. The same column scratch is reused for every X. #}
@@ -536,7 +658,7 @@ vertical_store:
 vertical_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR15 ;;
     BEQ LR15 {{ cr.last_output }} done ; INC LR15 1 ;;
-    BEQ LR7 {{ cr.xend }}.L plane ; INC LR7 {{ stride }} ;;
+    {% if not tile_phases %}BEQ LR7 {{ cr.xend }}.L plane ; {% endif %}INC LR7 {{ stride }} ;;
     B column ;;
 done:
     HALT ;;
