@@ -6,9 +6,9 @@
    Even the finest floating NX8 mantissa has spacing >=8 there, with
    neither interval containing a lattice point. Sorting cannot change
    this. With no in-bounds taps, neither input needs a load, regardless
-   of the packed image layout.
-   Keep the zero accumulator and use the output ABI bounds and tail
-   mask to write channel-local rows. #}
+   of the image layout.
+   Keep the zero accumulator and write each channel plane's spatial
+   tiles, masking the final tile of each plane. #}
 {% macro store(mask) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1
 {% endmacro %}

@@ -53,13 +53,13 @@ min = 1
 default = 512
 [derived]
 grid_rows = "ceil(in0_d0 / 4) * ceil(4 * in0_d1 / 128)"
-image_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 2) * ceil(2 * in1_d3 / 128)"
+image_rows = "in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)"
 planes = "out0_d0 * out0_d1 * out0_d2"
-width_rows = "ceil(out0_d3 / 128)"
-out_rows = "planes * width_rows"
+plane_rows = "ceil(out0_d3 / 128)"
+out_rows = "planes * plane_rows"
 full = "ds(128)"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
-last_full = "width_rows - 2"
+last_full = "plane_rows - 2"
 last_plane = "planes - 1"
 
 [inputs.in0]
