@@ -1,12 +1,48 @@
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-row:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    DEC LR6 1 ; DEC LR7 1 ; LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
-element:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ; INC LR6 1 ; INC LR7 1 ; INC LR2 1 ; BLT.S LR6 {{ cr.limit }} element ;;
-    MULT.RC.VE LR0 LR7 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; INC LR6 1 ; INC LR7 1 ; INC LR2 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
-    BLT.S LR1 {{ cr.rows }} row ;;
+{% macro chunk(src, dst, channel, row, load) %}
+{% if load %}
+    SET LR13 LR5 ; SET LR12 CR0 ; SET LR14 CR0 ;;
+{% for k in range(channel) %}
+    ADD LR13 LR13 {{ cr.channel_stride }} ;;
+{% endfor %}
+{% if row %}
+    INC LR13 {{ row }} ;;
+{% endif %}
+    LD.MULT.CYCLIC LR13 {{ cr.in0 }} LR12 ;;
+    LD.MULT R0 LR13 {{ cr.in1 }} ;;
+    SET LR0 {{ cr.indices_lo }} ; SET LR1 {{ cr.indices_hi }} ;;
+{% if src %}
+    ADDBI LRD0 {{ src }} ;;
+{% endif %}
+{% else %}
+    ADDBI LRD0 8 ;;
+{% endif %}
+{% if dst %}
+    ADDBI LRD2 8 ;;
+{% endif %}
+    MULT.RC.VV LR12 R0 0 LR14 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD0 LRD2 0 ;;
+{% endmacro %}
+    SET LR4 CR0 ; SET LR11 CR0 ; SET LR10 CR0 ;;
+group:
+    SET LR5 LR4 ; SET LR9 CR0 ; SET LR6 LR11 ;;
+    DEC LR6 1 ;;
+pixel:
+{% for outrow in range((4 * out0_d3 + 127) // 128) %}
+    SET LR2 {{ cr.indices_lo }} ; SET LR3 {{ cr.indices_hi }} ;;
+{% for j in range(16) %}
+{% set p = outrow * 128 + j * 8 %}
+{% if p < 4 * out0_d3 %}
+{% set ch = p // out0_d3 %}
+{% set x = p % out0_d3 %}
+{{ chunk(x % 128, j * 8, ch, x // 128, j == 0 or x % 128 == 0 or x == 0) }}
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; INC LR6 1 ;;
+{% endfor %}
+    INC LR5 {{ (in0_d3 + 127) // 128 }} ; INC LR9 1 ; ADD LR6 LR6 {{ cr.output_skip }} ;;
+    BLT.S LR9 {{ cr.height }} pixel ;;
+    ADD LR4 LR4 {{ cr.channel_stride }} ;;
+    ADD LR4 LR4 {{ cr.channel_stride }} ;;
+    ADD LR4 LR4 {{ cr.channel_stride }} ;;
+    ADD LR4 LR4 {{ cr.channel_stride }} ; INC LR10 1 ; INC LR11 {{ (4 * out0_d3 + 127) // 128 }} ;;
+    BLT.S LR10 {{ cr.groups }} group ;;
     HALT ;;
