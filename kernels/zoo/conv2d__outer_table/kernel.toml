@@ -23,24 +23,24 @@ out0_d2 = {type="int", min=1, max=4100, default=14}
 out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
 ib = "ceil(in0_d1 / 128)"
-out_pack = "max(1, (128 - 128 % out0_d3) / out0_d3)"
-out_group_rows = "ceil(out_pack * out0_d3 / 128)"
-pitch = "halves(in0_d3 * ib, ds(1 + (out_pack * out0_d3 - 1) % 128))"
+out_pack = "1"
+out_group_rows = "ceil(out0_d2 / 128)"
+input_pack = "1"
+pitch = "halves(in0_d3 * ib, ds(1 + (out0_d2 - 1) % 128))"
 ob = "ceil(out0_d1 / 128)"
 channels = "1 + (cin - 1) * min(1, max(cin - groups, cout - groups))"
-digits = "4"
+digits = "3 + (1 - min(1, max(cin - groups, cout - groups)))"
 record = "digits * (1 + kh * kw * channels)"
-input_dims = "halves(in0_d2, in0_d3)"
-output_dims = "halves(out0_d2 * stride - padding, out0_d3 * stride - padding)"
+input_dims = "halves(in0_d3, in0_d2)"
+output_dims = "halves(out0_d3 * stride - padding, out0_d2 * stride - padding)"
 tapstep = "halves(digits * channels, ds(1))"
 data_sizes = "halves(ds(128), ds(0))"
 tensor_qf = "halves(qf_in0, qf_out0)"
-spatial_digits = "4 - max(0, 1 - max(cin - groups, cout - groups))"
+spatial_digits = "4"
 spatial_step = "halves(0, qf(1, 5, 8, 0))"
-spatial_end = "halves(ds(1 + (out0_d3 * (1 + (out0_d2 - 1) % out_pack) - 1) % 128), cout)"
-output_sizes = "halves(ds(1 + (2 * cout - 1) % 128), ds(1 + (cout - 1) % 128))"
+plane_pitch = "out0_d3 * out_group_rows"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d3 / input_pack)", "ib", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["8 + ob * record", 128]
@@ -49,11 +49,11 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / 2)", 2, "ob", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", "out_group_rows", 128]
 [scratch.spatial]
-shape = ["(out0_d2 * out0_d3 + 1) * ob * spatial_digits", 128]
+shape = ["(out0_d2 + 1) * ob * spatial_digits", 128]
 [scratch.samples]
-shape = ["64 + 1989 * (stride - 1) * (1 - min(1, max(0, in0_d2 - 32)))", 128]
+shape = ["66 + 1989 * (stride - 1) * (1 - min(1, max(0, in0_d2 - 32)))", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -66,7 +66,7 @@ data_sizes = "CR9"
 input_dims = "CR10"
 output_dims = "CR11"
 pitch = "CR12"
-output_sizes = "CR13"
+spatial = "CR13"
 spatial_step = "CR14"
-spatial = "CR15"
+plane_pitch = "CR15"
 [cases.default]

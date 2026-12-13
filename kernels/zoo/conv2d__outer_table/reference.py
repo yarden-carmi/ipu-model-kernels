@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 288, 14, 14], [56448, 196, 14, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 288)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 288, 7, 7], [14112, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 288, 7, 7], [14112, 49, 7, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 96, 32, 32], [98304, 1024, 32, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 288, 7, 7])}
+    return {"out0": _out(op2, [1, 96, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -380,9 +380,9 @@ def fold(module, **params):
         residual[block, 0, lane] = bias[c].item()
         start = 0 if depthwise else c // (cout // groups) * ni
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
-        taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
+        taps.reshape(kw, kh, channels)[:, :, start:start + ni] = w[c].permute(2, 1, 0).numpy()
     parts = []
-    for _ in range(4):
+    for _ in range(4 if depthwise else 3):
         grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)
         digit = np.clip(np.rint(residual / grid), -31, 31) * grid
         parts.append(digit)
@@ -393,17 +393,32 @@ def fold(module, **params):
     short_sweep = single_block and params['out0_d3'] >= 14
     wide_sweep = depthwise and blocks > 1 and params['stride'] == 1 and params['out0_d3'] >= 14
     samples = (16 if short_sweep else 64 if wide_sweep else 32) if params['act_out0'] == 'hardswish' else 16
-    compact_stride = False
+    if depthwise and params['stride'] == 1 and params['act_out0'] == 'silu':
+        samples = 32
+    compact_stride = depthwise and params['stride'] == 2 and params['in0_d2'] <= 32
     if compact_stride:
         samples = 2048
-    factor = 2**((params['stride'] - 1) * int(params['in0_d2'] > 32) + int(params['in0_d2'] > 64))
+    factor = 2 if params['stride'] == 1 or params['in0_d2'] > 32 else 1
+    tail_gate = params['act_out0'] == 'silu' and not compact_stride
+    if params['act_out0'] == 'silu' and not compact_stride:
+        samples = 64
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
-    correction = 0
-    gain = 1/6 if compact_stride else 1
+    correction = factor / (64 * samples) if depthwise and params['stride'] == 2 and not compact_stride else 0
+    if compact_stride and params['in0_d2'] > 16 and params['act_out0'] == 'silu':
+        correction += (factor / 16)**2 / 24
+    curvature = -(factor / 16)**2 / 16 if tail_gate else -1
+    gain = (42/256 if params['in0_d2'] > 16 else 1/6) if compact_stride else 1
     header = [clamp, -factor/32 if compact_stride else -(samples-1)*factor/(32*samples) - correction,
-              factor/(16*samples), gain/samples,
-              factor/(32*samples) if compact_stride else -1, 9.5, 64]
-    rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (7, 128)),
+               factor/(16*samples), gain/samples,
+               factor/(32*samples) - correction if compact_stride else curvature, 17 if tail_gate else 10,
+                -1/4 if tail_gate else factor/8 if params['act_out0'] == 'hardswish' and not compact_stride else 64]
+    controls = np.broadcast_to(np.array(header)[:, None], (7, 128)).copy()
+    if tail_gate:
+        controls[6, 1] = -1
+    if compact_stride and params['in0_d2'] > 16:
+        # Average the two adjacent representable coefficients around 1/6.
+        controls[3, 1] = (43/256) / samples
+    rows = np.concatenate((controls,
                            np.stack(parts, axis=2).reshape(-1, 128), np.zeros((1, 128))))
 
     return {'weights': rows}
