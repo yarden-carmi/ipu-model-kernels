@@ -36,7 +36,7 @@ astride = "ceil(4*in0_d2/128)"
 abatch = "ceil(in0_d3/4)*astride"
 bbatch = "in1_d2*ntiles"
 outds = "ds(128)+65536*ds((n-1)%128+1)"
-fastflag = "min(1,m-1)+k%4"
+fastflag = "min(1,m-1)+k%4+8*min(1,max(m-128,128-m))"
 
 [abi]
 in0 = "CR2"
