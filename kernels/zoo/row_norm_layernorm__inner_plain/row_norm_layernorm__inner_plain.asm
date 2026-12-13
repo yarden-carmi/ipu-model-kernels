@@ -1031,8 +1031,35 @@ variance_loop:
   INC LR2 1 ;;
   BLT.S LR2 {{cr.rows}} row_loop ;;
 
-{% if false %}
-{% set vector_pack = k <= 2 and channels % 16 == 0 and out0_d1 % 4 == 0 %}
+{% if true %}
+{% if channels % 128 == 0 %}
+{% macro output_chunks(tag,n) %}
+ {{number('LR10',n*k)}}
+ output_chunks_{{tag}}:
+ LD.MULT R0 LR11 {{cr.tmp}} ; ADD LR15 LR11 LR1 ;;
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ; LD.MULT R0 LR15 {{cr.tmp}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; INC LR11 1 ; DEC LR10 1 ;;
+ INC LR8 1 ; BNE LR10 CR0 output_chunks_{{tag}} ;;
+ {% if n < 256 %}
+ {{number('LR10',(256-n)*k)}}
+ output_pad_{{tag}}:
+ ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ; DEC LR10 1 ;;
+ INC LR8 1 ; BNE LR10 CR0 output_pad_{{tag}} ;;
+ {% endif %}
+{% endmacro %}
+ SET LR8 CR0 ;; {{number('LR1',rows*k)}} {{number('LR11',stage)}} {{number('LR4',out0_d0)}}
+ output_batch:
+ {% if out0_d1 >= 256 %}
+ {{number('LR14',out0_d1//256)}}
+ output_full:
+ {{output_chunks('full',256)}}
+ DEC LR14 1 ;; BNE LR14 CR0 output_full ;;
+ {% endif %}
+ {% if out0_d1 % 256 %}{{output_chunks('tail',out0_d1%256)}}{% endif %}
+ DEC LR4 1 ;; BNE LR4 CR0 output_batch ;;
+ HALT ;;
+{% else %}
+{% set vector_pack = false %}
 {% macro pack_group(tag,n) %}
  {% if vector_pack %}
  {# Zero neighbors let each aligned window contribute only its own chunk. #}
@@ -1081,9 +1108,9 @@ variance_loop:
  INC LR11 1 ; DEC LR10 1 ;;
  BNE LR10 CR0 pack_token_{{tag}} ;;
  {% if n*channels % 128 %}
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.{{ 'L' if n == 4 else 'H' }} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
  {% endif %}
- {% set padding = (4*channels+127)//128 - (n*channels+127)//128 %}
+ {% set padding = (256*channels+127)//128 - (n*channels+127)//128 %}
  {% if padding %}
  {{number('LR10',padding)}}
  pack_pad_{{tag}}:
@@ -1100,15 +1127,16 @@ variance_loop:
  LD.MULT.CYCLIC LR0 {{cr.tmp}} LR3 ;;
  {% endif %}
  pack_batch:
- {% if out0_d1 >= 4 %}
- {{number('LR14',out0_d1//4)}}
+ {% if out0_d1 >= 256 %}
+ {{number('LR14',out0_d1//256)}}
  pack_full:
- {{pack_group('full',4)}}
+ {{pack_group('full',256)}}
  DEC LR14 1 ;; BNE LR14 CR0 pack_full ;;
  {% endif %}
- {% if out0_d1 % 4 %}{{pack_group('tail',out0_d1%4)}}{% endif %}
+ {% if out0_d1 % 256 %}{{pack_group('tail',out0_d1%256)}}{% endif %}
  DEC LR4 1 ;; BNE LR4 CR0 pack_batch ;;
  HALT ;;
+{% endif %}
 {% endif %}
 {% if false %}
 {% if false %}
