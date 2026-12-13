@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,16 +62,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 518, 686], [11371136, 355348, 686, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 518, 686], [355348, 355348, 686, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 128, 3072], [393216, 3072, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 518, 686])}
+    return {"out0": _out(op1, [1, 128, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold normalization and split each coefficient into two representable parts."""
+    """Fold normalization and pack exactly representable coefficient digits."""
     n, k = int(params["n"]), int(params["k"])
     if hasattr(module, "op1_weight"):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
@@ -68,35 +81,16 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
-    if True:
-        chunks = (k + 127) // 128
-        rows = torch.zeros((n, 2 * chunks + 2, 128), dtype=torch.float64)
-        for channel in range(n):
-            for chunk in range(chunks):
-                values = weight[channel, chunk * 128:(chunk + 1) * 128]
-                for part in range(2):
-                    _, exponent = torch.frexp(values.abs().max())
-                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
-                    coarse = torch.round(values / step) * step
-                    rows[channel, 2 * chunk + part, :len(values)] = coarse
-                    values = values - coarse
-            if params.get("bias") and bias is not None:
-                value = bias[channel].double()
-                for part in range(2):
-                    _, exponent = torch.frexp(value.abs())
-                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
-                    coarse = torch.round(value / step) * step
-                    rows[channel, 2 * chunks + part, 0] = coarse
-                    value = value - coarse
-        return {"coeff": rows.reshape(-1, 128).numpy()}
-
-    values = torch.cat((bias.reshape(n, 1) if params.get("bias") and bias is not None else weight.new_zeros((n, 1)), weight), dim=1)
-    _, exponent = torch.frexp(values.abs())
-    step = torch.ldexp(torch.ones_like(values), exponent - 4)
-    hi = torch.round(values / step) * step
-    parts = torch.stack((hi, values - hi), dim=-1)
-    chunks = (n + 127) // 128
-    packed = torch.zeros((chunks, 2 * (k + 1), 128), dtype=parts.dtype)
-    for channel in range(n):
-        packed[channel // 128, :, channel % 128] = parts[channel].reshape(-1)
-    return {"coeff": packed.numpy()}
+    values = weight.new_zeros(((n + 127) // 128 * 128, k + 1))
+    values[:n, :k] = weight
+    if params.get("bias") and bias is not None:
+        values[:n, k] = bias.double().reshape(n)
+    values = values.reshape(-1, 128, k + 1).permute(0, 2, 1)
+    rows = weight.new_zeros((values.shape[0], 3 * (k + 1), 128))
+    for part in range(3):
+        _, exponent = torch.frexp(values.abs())
+        step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+        coarse = torch.round(values / step) * step
+        rows[:, part::3, :] = coarse
+        values = values - coarse
+    return {"coeff": rows.reshape(-1, 128).numpy()}
