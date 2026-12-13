@@ -1,40 +1,55 @@
-{# Reduce each stored RHS row into one output lane. #}
-{% macro columns(tag, half, first) %}
-{{ tag }}:
-    SET LR7 CR0 ; SET LR8 LR12 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    DEC LR7 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
-{{ tag }}_loop:
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; INC LR7 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 {{ cr.achunks }} ; BLT.S LR7 LR15 {{ tag }}_loop ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR7 {{ cr.widths }}.{{ half }} ; INC LR7 1 ;;
-{% endmacro %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
-    SET LR14 {{ cr.groups }} ; SET LR0 CR0 ; DEC LR4 1 ;;
-batch:
-    SET LR13 {{ cr.m }} ;;
-row:
-    SET LR11 CR0 ; SET LR12 LR2 ;;
+{% macro dot(lane, first) -%}
+    MULT.RC.VV LR12 R0 0 LR12 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} {{ lane }} {{ cr.dotwidth }}.L
+{%- endmacro %}
+{% macro fast_store() -%}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+{%- endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 {{ cr.groups }} ; SET LR12 CR0 ;;
+    BNE {{ cr.m }} CR1 group ;;
+    BNE {{ cr.kchunks }} CR1 group ;;
+    DEC LR2 1 ;;
+fast_group:
+    SET LR5 LR1 ; SET LR4 {{ cr.n }} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR12 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ; BEQ LR4 CR1 fast_last ;;
+    DEC LR4 1 ;;
+fast_column:
+    {{ dot('LR12', true) }} ; {{ fast_store() }} ; INC LR2 1 ; INC LR5 1 ; LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR4 1 ; BNE LR4 CR1 fast_column ;;
+fast_last:
+    {{ dot('LR12', true) }} ; {{ fast_store() }} ; INC LR2 1 ; INC LR0 1 ; ADD LR1 LR1 {{ cr.bbatch }} ;;
+    BNE LR3 CR1 fast_group ; DEC LR3 1 ;;
+    HALT ;;
+group:
+    SET LR4 {{ cr.n }} ; SET LR5 LR1 ;;
+column:
+    SET LR6 LR0 ; SET LR7 {{ cr.m }} ;;
 tile:
-    SET LR15 CR0 ;;
-    INC LR15 125 ;;
-{% if n % 128 %}
-    {% if n > 128 %}SET LR6 {{ cr.nlast }} ; BNE LR11 LR6 full_tile ;{% endif %}
-    SET LR15 CR0 ;;
-    INC LR15 {{ (n - 1) % 128 }} ; DEC LR15 1 ;;
-{% if n > 128 %}full_tile:{% endif %}
-{% endif %}
-    SET LR3 LR1 ; SET LR5 {{ cr.achunks }} ;;
-{% if k > 128 %}
-    {{ columns('first_full', 'L', true) }}
-    INC LR3 1 ; INC LR12 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR1 last_more ;;
-    {{ columns('more_full', 'L', false) }}
-    INC LR3 1 ; INC LR12 1 ; DEC LR5 1 ; BNE LR5 CR1 more_full ;;
-    {{ columns('last_more', 'H', false) }}
-    SUB LR12 LR12 {{ cr.achunks }} ; INC LR12 1 ;;
-{% else %}
-    {{ columns('first_tail', 'H', true) }}
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% if n % 128 %}{{ cr.ntail }}.L{% else %}{{ cr.full }}.L{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR11 1 ; ADD LR12 LR12 {{ cr.tile_step }} ; BLT.S LR11 {{ cr.nlast }} tile ;;
-    ADD LR1 LR1 {{ cr.achunks }} ; DEC LR13 1 ; BNE LR13 CR1 row ;;
-    ADD LR2 LR2 {{ cr.rhsbatch }} ; DEC LR14 1 ; BNE LR14 CR1 batch ;;
+    SET LR8 CR0 ;;
+row:
+    SET LR9 LR6 ; SET LR10 LR5 ; SET LR11 {{ cr.kchunks }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+    LD.MULT R0 LR10 {{ cr.in1 }} ;;
+    BEQ LR11 CR1 single_chunk ;;
+    {{ dot('LR8', true) }} ; INC LR9 1 ; DEC LR11 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+    INC LR10 1 ; LD.MULT R0 LR10 {{ cr.in1 }} ; BEQ LR11 CR1 last_chunk ;;
+more:
+    {{ dot('LR8', false) }} ; INC LR9 1 ; DEC LR11 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
+    INC LR10 1 ; LD.MULT R0 LR10 {{ cr.in1 }} ; BNE LR11 CR1 more ;;
+last_chunk:
+    {{ dot('LR8', false) }} ; B row_done ;;
+single_chunk:
+    {{ dot('LR8', true) }} ;;
+row_done:
+    ADD LR6 LR6 {{ cr.kchunks }} ; INC LR8 1 ; DEC LR7 1 ; BEQ LR7 CR1 store ;;
+    BLT.S LR8 {{ cr.lanes }} row ;;
+store:
+    BEQ LR7 CR0 last_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B stored ;;
+last_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+stored:
+    INC LR2 1 ;;
+    BNE LR7 CR0 tile ;;
+    ADD LR5 LR5 {{ cr.kchunks }} ; DEC LR4 1 ; BNE LR4 CR1 column ;;
+    ADD LR0 LR0 {{ cr.abatch }} ; ADD LR1 LR1 {{ cr.bbatch }} ; DEC LR3 1 ; BNE LR3 CR1 group ;;
     HALT ;;
