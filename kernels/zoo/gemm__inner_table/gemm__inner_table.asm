@@ -66,6 +66,7 @@ last:
     ACTIVATE.QUANTIZE {{activation}} {{cr.tail}}.H {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ;;
 row_done:
     {% endif %}
-    SET LR14 LR9 ; DEC LR15 1 ;;
-    INC LR14 {{stride}} ; BNE LR15 CR0 row ;;
+    {{number('LR9', 2 * ((in0_d2 + 255) // 256))}}
+    ADD LR14 LR14 LR9 ; DEC LR15 1 ;;
+    BNE LR15 CR0 row ;;
     NOP ;; NOP ;; NOP ;; HALT ;;

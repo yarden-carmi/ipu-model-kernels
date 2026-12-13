@@ -60,7 +60,7 @@ fine = "qf(1, 2, 8)"
 ipack = "max(1, min(32, 128 // in0_d0))"
 irows = "ceil(in0_d0 / 128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * 2 * ceil(in0_d2 / 256)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * 2 * (k + 1) + 1", 128]
