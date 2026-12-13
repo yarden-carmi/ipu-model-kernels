@@ -45,16 +45,17 @@ default = 128
 [params.out0_d3]
 type = "int"
 min = 64
-max = 64
+max = 128
+multiple_of = 64
 default = 64
 [derived]
 in_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
 out_rows = "out0_d0 * out0_d2 * out0_d1"
-groups = "out0_d1 / 2 - 1"
+groups = "out0_d1 * out0_d3 / 128 - 1"
 pixels = "out0_d0 * out0_d2 - 1"
-skip = "in0_d2 / 128 - out0_d1 / 2"
+skip = "in0_d2 / 128 - out0_d1 * out0_d3 / 128"
 start = "max(0, in0_d2 / 128 - out0_d1)"
-row_step = "96"
+row_step = "out0_d3"
 full = "ds(128)"
 tail = "ds(64)"
 lo = "32"
