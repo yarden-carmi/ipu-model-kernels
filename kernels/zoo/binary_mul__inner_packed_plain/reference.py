@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [1, 32, 240, 320])}
+    return {"out0": _out(op0, [1, 64, 120, 160])}
 # ---- end of the frozen reference ----
 
 
@@ -72,9 +72,21 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        return value.flatten().unsqueeze(1).expand(-1, 128).contiguous()
+        width = params['in0_d3']
+        value = torch.nn.functional.pad(value.flatten(), (0, (-value.numel()) % 4))
+        groups = value.reshape(-1, 1).expand(-1, width).reshape(-1, 4 * width)
+        return torch.nn.functional.pad(groups, (0, (-4 * width) % 128)).reshape(-1, 128)
 
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    bhigh = torch.sign(bias) * torch.exp2(torch.floor(torch.log2(bias.abs())))
-    return {'c0': pack(high), 'c1': pack(bhigh), 'c2': pack(scale - high), 'c3': pack(bias - bhigh)}
+    def split(rows, exponent_bits):
+        # Truncate the head to its row's actual NX8 grid before computing the residual.
+        magnitude = rows.abs()
+        exponent = torch.floor(torch.log2(magnitude.clamp_min(torch.finfo(rows.dtype).tiny)))
+        row_exponent = exponent.amax(dim=1, keepdim=True)
+        grid_exponent = torch.maximum(exponent, row_exponent - (2**exponent_bits - 2))
+        step = torch.exp2(grid_exponent - (7 - exponent_bits))
+        head = rows.sign() * torch.floor(magnitude / step) * step
+        return head, rows - head
+
+    high, low = split(pack(scale), 3)
+    bias_high, bias_low = split(pack(bias), 1)
+    return {'c0': high, 'c1': bias_high, 'c2': low, 'c3': bias_low}

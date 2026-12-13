@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_col__binary_add_col"
-formats = ["e1", "e2"]
+formats = ["e3"]
 [params.s0_broadcast]
 type = "str"
 choices = ["col"]
@@ -19,7 +19,7 @@ default = 64
 type = "int"
 min = 1
 max = 2147483647
-default = 32768
+default = 1228800
 [params.s0_op]
 type = "str"
 choices = ["mul"]
@@ -42,7 +42,7 @@ default = 64
 type = "int"
 min = 1
 max = 2147483647
-default = 32768
+default = 1228800
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -50,22 +50,22 @@ default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 4096
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 512
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 120
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 4096
 default = 1
 [params.out0_d1]
 type = "int"
@@ -76,53 +76,52 @@ default = 64
 type = "int"
 min = 1
 max = 65535
-default = 512
+default = 120
 [params.in0_d3]
 type = "int"
-min = 65
-max = 4096
-default = 320
+min = 1
+max = 1024
+default = 160
 [params.out0_d3]
 type = "int"
-min = 65
-max = 4096
-default = 320
+min = 1
+max = 1024
+default = 160
 [derived]
-blocks = "in0_d1 - 1"
-active = "ds(min(in0_d3, 128))"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-pixels = "in0_d2"
-total_rows = "in0_d0 * in0_d1 * pixels * ceil(in0_d3 / 128)"
+blocks = "ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
+active = "ds(128)"
+pixels = "in0_d0 * in0_d2"
+total_rows = "pixels * blocks"
 [inputs.in0]
 shape = ["total_rows", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
-shape = ["in0_d1", 128]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c1]
-shape = ["in0_d1", 128]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["in0_d1", 128]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [inputs.c3]
-shape = ["in0_d1", 128]
+shape = ["blocks", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 4) * ceil(4 * out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
 c1 = "CR4"
 out0 = "CR5"
 qf_in0 = "CR6"
+qf_c3 = "CR7"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
-c2 = "CR14"
-tail = "CR15"
 c3 = "CR13"
+c2 = "CR14"
 [cases.default]
-formats = ["e1", "e2"]
+formats = ["e3"]
