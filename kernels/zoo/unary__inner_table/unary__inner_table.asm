@@ -27,12 +27,12 @@
     LD.MULT R1 LR0 {{ cr.correction }} ; MULT.RC.VE LR0 CR1 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR3 CR1 0 LR0 {{ ds }}.L {{ cr.qf_out0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {% else %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
+    ACTIVATE.QUANTIZE generic {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
 {% endif %}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR13 CR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
-{% set single = in0_d0 == 1 and in0_d1 <= 128 %}
+{% set single = in0_d0 <= 128 %}
 {% if not single and act_out0 != 'log' %}
     SET LR5 CR0 ; SET LR6 CR1 ;;
 {% endif %}
@@ -45,16 +45,22 @@
 {% endif %}
 {% if act_out0 != 'sqrt' %}
 {% for i in range(1 if fused_gate else 0, 5) %}
-    {{ lut_row(cr.lut, i) }}{% if i == 0 and act_out0 == 'log' %} ; SET LR3 CR0{% elif i == 1 and act_out0 == 'log' %} ; INC LR3 128{% endif %} ;;
+    {{ lut_row(cr.lut, i) }}{% if i == 0 and act_out0 == 'log' %} ; SET LR3 CR0{% elif i == 1 and act_out0 == 'log' %} ; INC LR3 128{% elif i == 0 and single %} ; MULT.RC.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST{% endif %} ;;
 {% endfor %}
 {% endif %}
 {% if single %}
     {{ transform(cr.tail, fused_gate) }} ; HALT ;;
 {% else %}
 row:
-{% if in0_d1 > 128 %}
+{% if in0_d0 > 128 %}
 full_row:
+{% if act_out0 != 'log' and act_out0 != 'sqrt' %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+{% endif %}
     {{ transform(cr.full) }} ; INC LR2 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR6 {{ cr.chunks }} full_row ;;
+{% endif %}
+{% if act_out0 != 'log' and act_out0 != 'sqrt' %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 {% endif %}
     {{ transform(cr.tail) }} ; INC LR2 1 ; INC LR5 1 ; BEQ LR5 {{ cr.rows }} done ;;
     SET LR6 CR1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BEQ CR0 CR0 row ;;
