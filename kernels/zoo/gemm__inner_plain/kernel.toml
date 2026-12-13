@@ -8,17 +8,17 @@ default = false
 type = "int"
 min = 1
 max = 4096
-default = 768
+default = 384
 [params.m]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 1500
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 768
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -27,27 +27,11 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 1
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
-default = 768
-[params.in1_d0]
-type = "int"
-min = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-default = 6
-[params.in1_d2]
-type = "int"
-min = 1
-default = 511
-[params.in1_d3]
-type = "int"
-min = 1
-default = 128
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -60,42 +44,41 @@ default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-default = 512
+default = 1500
 [params.out0_d3]
 type = "int"
 min = 1
-default = 128
+default = 64
 [derived]
 chunks = "ceil(k / 128)"
-tiles = "ceil(n / 128)"
+pitch = "ceil(in0_d2 / 128)"
+tiles = "ceil(out0_d2 / 128)"
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-width = "127"
-last = "(k - 1) % 128"
-copyrows = "in1_d2 * ceil(in1_d3 / 128)"
-outstride = "ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)"
-planes = "in1_d0 * in1_d1"
+tail_last = "(out0_d2 - 1) % 128"
+tail = "ds(tail_last + 1)"
+wstep = "chunks + 1"
+wspan = "ceil(n / out0_d3) * wstep"
+planes = "out0_d0 * out0_d1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["out0_d3 * wspan", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * outstride", 128]
+shape = ["planes * out0_d3 * tiles", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-w = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_in1 = "CR7"
-qf_out0 = "CR8"
-full = "CR9"
-tail = "CR10"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+tail = "CR8"
+tail_last = "CR9"
+pitch = "CR10"
 chunks = "CR11"
-last = "CR12"
-copyrows = "CR13"
-in1_d1 = "CR14"
+wstep = "CR12"
+wspan = "CR13"
+out0_d3 = "CR14"
 planes = "CR15"
+tiles = "LR5"
 [cases.default]

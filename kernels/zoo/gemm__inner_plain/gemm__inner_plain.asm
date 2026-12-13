@@ -1,37 +1,82 @@
-{# Copy the existing cache plane, then append its projected row. #}
-    SET LR11 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR10 {{cr.planes}} ;;
-    DEC LR5 1 ; DEC LR6 1 ;;
-plane:
-    SET LR7 {{cr.copyrows}} ; SET LR4 LR11 ;;
-    LD.MULT R0 LR4 {{cr.in1}} ; DEC LR7 1 ;;
-{% if in1_d2 * ((in1_d3 + 127) // 128) > 1 %}
-copy:
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD.FIRST ; ADD LR4 LR4 {{cr.in1_d1}} ; LD.MULT R0 LR4 {{cr.in1}} ; DEC LR7 1 ;;
-    ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; BNE LR7 CR0 copy ;;
+{% set f = cr.full ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% set act = act_out0 | default('identity') %}
+{% set chunks = (k + 127) // 128 %}
+{% set resident = chunks <= 3 %}
+{% set slots = ['LR0', 'LR3', 'LR15'] %}
+{% macro dot(slot) %}
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR1 {{ f }}
+{%- endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR10 ; INC LR10 1
+{%- endmacro %}
+{# The output view splits the flattened projection into groups of out0_d3.
+   LR4 walks the projection groups within an input token; LR9 advances only
+   when that phase wraps. Save both cursors at each output plane boundary. #}
+    SET LR0 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    SET LR8 CR0 ; SET LR10 CR0 ; SET LR13 {{ cr.planes }} ;;
+    DEC LR10 1 ;;
+{% if resident and chunks > 1 %}
+    SET LR3 CR0 ;;
+    INC LR3 128 ;;
+    ADD LR15 LR3 LR3 ;;
 {% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ;;
-    SET LR2 CR0 ; SET LR9 {{cr.chunks}} ;;
-    DEC LR2 1 ; LD.MULT.CYCLIC LR6 {{cr.w}} LR0 ; INC LR6 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
-chunk:
-    LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1 ; DEC LR9 1 ;;
-    SET LR3 CR0 ; SET LR7 {{cr.last}} ; BNE LR9 CR0 fullchunk ;;
-    B prepare ;;
-fullchunk:
-    SET LR7 CR0 ;;
-    INC LR7 127 ;;
-prepare:
-    DEC LR3 1 ; LD.MULT.CYCLIC LR6 {{cr.w}} LR0 ; INC LR6 1 ; BEQ LR7 CR0 last_lane ;;
-    DEC LR7 2 ;;
+plane:
+    SET LR12 {{ cr.out0_d3 }} ;;
+channel:
+    SET LR4 LR7 ; SET LR9 LR8 ; SET LR11 LR5 ;;
+tile:
+    SET LR1 CR0 ; SET LR2 {{ cr.tail_last }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BEQ LR11 CR1 clear ;;
+    SET LR2 CR0 ;;
+    INC LR2 127 ;;
+clear:
+    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ;;
+{% if resident %}
+{# Keep all K chunks resident across consecutive projection groups of a token. #}
+load_token:
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0{% if chunks > 1 %} ; SET LR14 LR9{% endif %} ;;
+{% for i in range(1, chunks) %}
+    INC LR14 1 ; LD.MULT.CYCLIC LR14 {{ cr.in0 }} {{ slots[i] }} ;;
+{% endfor %}
 lane:
-    MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR3 1 ; LD.MULT.CYCLIC LR6 {{cr.w}} LR0 ; INC LR6 1 ; BLT.S LR3 LR7 lane ;;
-last_lane:
-    MULT.RC.VE LR0 LR3 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; INC LR3 1 ;;
-    BNE LR9 CR0 chunk ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ;;
-    {# Skip the padded cache rows at the end of each plane. #}
-    ACTIVATE.QUANTIZE identity {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ;;
-    INC LR11 1 ; DEC LR10 1 ; BNE LR10 CR1 plane ;;
+    ADD LR14 LR6 LR4{% if bias %} ; LD.MULT R0 LR14 {{ cr.w }}{% endif %} ;;
+{% if bias %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR1 {{ f }} ; INC LR14 1 ; LD.MULT R0 LR14 {{ cr.w }} ;;
+{% else %}
+    INC LR14 1 ; LD.MULT R0 LR14 {{ cr.w }} ;;
+{% endif %}
+{% for i in range(chunks) %}
+    {{ dot(slots[i]) }}{% if i + 1 < chunks %} ; INC LR14 1 ; LD.MULT R0 LR14 {{ cr.w }}{% else %} ; ADD LR4 LR4 {{ cr.wstep }}{% endif %} ;;
+{% endfor %}
+    BEQ LR4 {{ cr.wspan }} wrap ;;
+    INC LR1 1 ; BLT.S LR1 LR2 lane ;;
+    B store_tile ;;
+wrap:
+    SET LR4 CR0 ; ADD LR9 LR9 {{ cr.pitch }} ; INC LR1 1 ; BLT.S LR1 LR2 load_token ;;
+{% else %}
+lane:
+    ADD LR14 LR6 LR4 ; SET LR15 LR9 ; SET LR3 {{ cr.chunks }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+{% if bias %}
+    LD.MULT R0 LR14 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR1 {{ f }} ;;
+{% endif %}
+    INC LR14 1 ; LD.MULT R0 LR14 {{ cr.w }} ;;
+    DEC LR3 1 ;;
+chunk:
+    {{ dot('LR0') }} ; INC LR15 1 ; LD.MULT.CYCLIC LR15 {{ cr.in0 }} LR0 ;;
+    INC LR14 1 ; LD.MULT R0 LR14 {{ cr.w }} ; DEC LR3 1 ; BNE LR3 CR1 chunk ;;
+    {{ dot('LR0') }} ; ADD LR4 LR4 {{ cr.wstep }} ;;
+    BNE LR4 {{ cr.wspan }} next_lane ;;
+    SET LR4 CR0 ; ADD LR9 LR9 {{ cr.pitch }} ;;
+next_lane:
+    INC LR1 1 ; BLT.S LR1 LR2 lane ;;
+{% endif %}
+store_tile:
+    BEQ LR11 CR1 last_tile ;;
+    {{ store(f) }} ; DEC LR11 1 ; B tile ;;
+last_tile:
+    {{ store(cr.tail ~ '.L') }} ; ADD LR6 LR6 {{ cr.wspan }} ; DEC LR12 1 ; BNE LR12 CR1 channel ;;
+    SET LR7 LR4 ; SET LR8 LR9 ; SET LR6 CR0 ;;
+    DEC LR13 1 ; BNE LR13 CR1 plane ;;
     HALT ;;
