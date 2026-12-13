@@ -51,7 +51,9 @@ exp_loop:
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; BGT.S LR5 CR0 exp_loop ;;
     {# Share the column maximum across both levels: adding shifted block
-       sums is equivalent to taking LSE of the individual block LSEs. #}
+       sums is equivalent to taking LSE of the individual block LSEs.
+       LR1 is the requested block size capped at the reduction length.
+       Each partial overwrites the first exponent row of its block. #}
     SET LR6 LR14 ; SET LR7 LR12 ;;
 block_sum:
     SET LR5 LR1 ; SET LR4 LR6 ;;
