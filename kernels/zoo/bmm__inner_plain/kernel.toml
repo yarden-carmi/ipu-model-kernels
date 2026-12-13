@@ -3,64 +3,58 @@ op = "bmm"
 formats = ["e2"]
 
 [params]
-b = {type="int", min=1, max=65535, default=6}
-k = {type="int", min=1, max=65535, default=257}
-m = {type="int", min=1, max=65535, default=257}
+b = {type="int", min=1, max=65535, default=8}
+k = {type="int", min=1, max=65535, default=256}
+m = {type="int", min=1, max=65535, default=64}
 n = {type="int", min=1, max=65535, default=64}
 in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=6}
-in0_d2 = {type="int", min=1, max=65535, default=257}
-in0_d3 = {type="int", min=1, max=65535, default=257}
+in0_d1 = {type="int", min=1, max=65535, default=8}
+in0_d2 = {type="int", min=1, max=65535, default=64}
+in0_d3 = {type="int", min=1, max=65535, default=256}
 in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=257}
-in1_d2 = {type="int", min=1, max=8388480, default=384}
+in1_d1 = {type="int", min=1, max=65535, default=8}
+in1_d2 = {type="int", min=1, max=8388480, default=256}
+in1_d3 = {type="int", min=1, max=65535, default=64}
 out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=257}
+out0_d1 = {type="int", min=1, max=65535, default=8}
+out0_d2 = {type="int", min=1, max=65535, default=64}
 out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2/apack)", "arows*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d2", "ceil(in1_d1/bpack)", "bgroup*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/256)*256"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/packing)", "ceil(out0_d3*packing/128)*128"]
-
-[scratch.rhs]
-shape = ["max(1,min(1,in1_d0-1)*n*arows)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
 
 [derived]
-apack = "1"
-arows = "ceil(in0_d3*apack/128)"
-packing = "2-min(1,max(0,out0_d3-64))"
-bpack = "1+127*(1-min(1,in1_d0-1))+63*min(1,max(0,in1_d0-3))*min(1,max(0,5-in1_d0))"
-bgroup = "ceil(in1_d0*bpack/128)"
-bpitch = "ceil(in1_d1/bpack)*bgroup"
-bstep = "bpitch+(arows-bpitch)*min(1,in1_d0-1)"
-ds = "halves(ds(128),ds((k-1)%128+1))"
-outmask = "halves(ds(min(n*packing,128)),ds((n-1)%128+1))"
-start = "in1_d2-in0_d1*n"
-first_rhs = "start*bpitch"
-head_step = "n*bpitch"
+groups = "out0_d0*out0_d1"
+achunks = "ceil(in0_d3/128)"
+nchunks = "ceil(n/128)"
+abatch = "in0_d2*achunks"
+bbatch = "in1_d3*ceil(in1_d2/256)*2"
+full = "ds(128)"
+tail = "ds(n-128*((n-1)//128))"
+lanes = "128"
 
 [abi]
 in0 = "CR2"
-rhs = "CR3"
+in1 = "CR3"
 out0 = "CR4"
-outmask = "CR5"
-arows = "CR6"
-bstep = "CR7"
-m = "CR8"
-in0_d1 = "CR9"
-ds = "CR10"
-qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-bpitch = "CR14"
-in1 = "CR15"
-first_rhs = "LR1"
-head_step = "LR2"
+achunks = "CR5"
+m = "CR6"
+groups = "CR8"
+lanes = "CR9"
+abatch = "CR10"
+bbatch = "CR11"
+full = "CR12"
+qf_in1 = "LR15"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+tail = "CR13"
+k = "LR14"
+n = "CR7"
 
 [cases.default]
