@@ -42,17 +42,14 @@ type = "int"
 default = 614400
 min = 1
 [derived]
-tiles = "ceil(in0_d1 / 128)"
 ingroup = "ceil(2 * in0_d1 / 128)"
 pitch = "ceil(in0_d3 / 2) * ingroup"
 batchstride = "in0_d2 * pitch"
 inrows = "in0_d0 * batchstride"
-outheight = "ceil(out0_d2 / 4) * 4"
-outgroup = "ceil(4 * out0_d1 / 128)"
-outrows = "out0_d0 * out0_d3 * ceil(out0_d2 / 4) * outgroup"
+outrows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 batches = "in0_d0"
 gain = "constant(128, 254, 1, 1)"
-full = "ds(128)"
+full = "ds(128) + 65536 * ds(out0_d2)"
 one = "ds(1)"
 channels = "in0_d1"
 [inputs.in0]
