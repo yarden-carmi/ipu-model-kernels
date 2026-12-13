@@ -126,9 +126,7 @@ MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identit
 LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ; INC LR8 {{ k }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR8 LR5 ;;
-INC LR8 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ stage }} {{ cr.tmp }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
-LD.MULT R1 LR8 {{ cr.tmp }} ;;
-MULT.VE LR3 CR1 0 LR0 {{ full }} {{ stage }} ; ACC.SUB ; ADD LR8 LR8 {{ lr.M }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ stage }} {{ cr.tmp }} LR8 ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
 {% endfor %}
 SET LR2 LR5{% if rows > 1 %} ; BLT.S LR5 {{ lr.M }} row_loop{% endif %} ;;
 {% if tiled %}
@@ -160,7 +158,8 @@ INC LR2 1 ; DEC LR8 1 ;;
 BNE LR8 CR0 clear_padding ;;
 {% endif %}
 {% endif %}
-{% if block_transpose %}
+HALT ;;
+{% if false %}
 {# Pack eight high components into a channel-major 8x16 tile. Keep the
    fine residual in its original plane and add it after assembling each row. #}
 SET LR0 CR0 ; SET LR1 CR0 ;; DEC LR1 1 ;;
