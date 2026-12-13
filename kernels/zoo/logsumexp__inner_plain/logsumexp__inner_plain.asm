@@ -121,7 +121,7 @@ log:
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; INC LR8 1 ; ADD LR8 LR8 LR2 ;;
-    SUB LR8 LR8 LR11 ; B batch ;;
+    INC LR3 1 ; INC LR8 1 ;;
+    ADD LR8 LR8 LR2 ; B batch ;;
 exit:
     HALT ;;
