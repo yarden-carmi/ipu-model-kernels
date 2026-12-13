@@ -5,21 +5,19 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "1 + 8 * (1 - min(1, max(0, d2 - 1))) * min(1, d3 // 128) * (1 - min(1, d3 % 128))"
+pack = 4
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
 
+# The input is already supplied in the normalization's lane order.
 [prefer.in0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 
 [format.in0]
 format = "e3"
 [format.out0]
 format = "e4"
-
-# A producer using the consumer's lane order avoids the input gather and
-# permits normalization to read full chunks directly.
