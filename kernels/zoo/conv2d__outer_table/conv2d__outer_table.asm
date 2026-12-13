@@ -4,10 +4,7 @@
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set digits = 4 if dw else 2 %}
-{% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
-{% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
-{% if dw and stride == 1 and act_out0 == 'silu' %}{% set samples = 32 %}{% endif %}
+{% set samples = 16 %}
 {% set compact_stride = dw and stride == 2 and in0_d2 <= 32 %}
 {% set tail_gate = act_out0 == 'silu' and not compact_stride %}
 {% if act_out0 == 'silu' and not compact_stride %}{% set samples = 64 %}{% endif %}
@@ -180,12 +177,7 @@ ky:
 {% for x in range(kw) %}
     {{tap(x)}}
 {% endfor %}
-    B next_y ;;
-skip_y:
-{% for x in range(kw) %}
-    ADD LR9 LR9 {{cr.tapstep}}.L ;;
-{% endfor %}
-next_y:
+{% if not dw %}next_y:{% endif %}
     SET LR7 LR5 ; INC LR13 1 ;;
     INC LR7 {{kh}} ;;
     ADD LR12 LR12 {{cr.pitch}}.L ; BLT.S LR13 LR7 ky ;;
@@ -201,11 +193,14 @@ tail:
     {{activate('tail', cr.pitch ~ '.H')}}
     ADD LR14 LR1 LR3 ;;
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR14 ;;
-    ADD LR1 LR1 {{cr.plane_pitch}} ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
+    ADD LR1 LR1 {{cr.output_pixel_step}} ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
-    SUB LR1 LR1 {{cr.row_rewind}} ;;
     ADD LR4 LR4 {{cr.pitch}}.L ;;
     {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     INC LR5 {{stride}} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
     HALT ;;
+skip_y:
+{% for x in range(kw) %}
+    ADD LR9 LR9 {{cr.tapstep}}.L {% if loop.last %}; B {{'next_x' ~ (kw - 1) if dw else 'next_y'}}{% endif %} ;;
+{% endfor %}

@@ -33,8 +33,7 @@ output_dims = "halves(out0_d2 * stride - padding, out0_d3 * stride - padding)"
 tapstep = "halves(digits * channels, ds(1))"
 data_sizes = "ds(128)"
 tensor_qf = "halves(qf_in0, qf_out0)"
-plane_pitch = "out0_d2 * ob"
-row_rewind = "(out0_d3 * out0_d2 - 1) * ob"
+output_pixel_step = "ob"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-2, 2]
@@ -45,7 +44,7 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d2", "ob", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ob", 128]
 [scratch.samples]
 shape = ["66 + 1989 * (stride - 1) * (1 - min(1, max(0, in0_d2 - 32)))", 128]
 [abi]
@@ -60,6 +59,5 @@ data_sizes = "CR9"
 input_dims = "CR10"
 output_dims = "CR11"
 pitch = "CR12"
-row_rewind = "CR13"
-plane_pitch = "CR15"
+output_pixel_step = "CR15"
 [cases.default]
