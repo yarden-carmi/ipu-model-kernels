@@ -22,7 +22,7 @@
 {% endfor %}
     MULT.EE LR6 {{ cr.unit_gain }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; INC LR6 127 ;;
     {# Double before lookup to keep the LUT in its normal domain.
-       Keep the scratch read on the reciprocal store: removing it fails the large-value edge check. #}
+       The scratch read on the reciprocal store is needed for the large-value edge check. #}
     MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.recip }} ;;
     LD.MULT R0 LR0 {{ cr.recip }} ;;
     MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
