@@ -1,5 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
+{% set pack = 7 if 8 < out0_d2 <= 18 else 4 %}
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
@@ -8,6 +9,7 @@
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
 {% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
 {% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
+{% set spatial_digits = 2 if wide_sweep else 4 %}
 {% set compact_stride = stride == 2 and in0_d2 <= 32 %}
 {% if compact_stride %}{% set samples = 2048 %}{% endif %}
 {% macro products(tag, n) %}
@@ -25,7 +27,7 @@ reduce_{{tag}}:
 {% macro spill(active) %}
     // Preserve small preactivations beside large values until lanes are regrouped by channel.
     ACTIVATE.QUANTIZE identity {{active}} {{sq}} {{cr.spatial}} LR1 ;;
-{% for digit in range(3) %}
+{% for digit in range(spatial_digits - 1) %}
     LD.MULT R0 LR1 {{cr.spatial}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{sq}} ; ACC.SUB ; INC LR1 1
         ; ACTIVATE.QUANTIZE identity {{active}} {{sq}} {{cr.spatial}} LR1 ;;
@@ -33,7 +35,7 @@ reduce_{{tag}}:
 {% endmacro %}
 
 {% macro gather_digits(next_row) %}
-{% for d in range(4) %}
+{% for d in range(spatial_digits) %}
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
     {% if not loop.last %}; INC LR9 1 ; LD.MULT R0 LR9 {{cr.spatial}}
     {% elif next_row %}; ADD LR9 LR9 {{cr.spatial_step}}.L ; LD.MULT R0 LR9 {{cr.spatial}}{% endif %} ;;
@@ -171,7 +173,7 @@ tail:
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
 
-    // Gather a channel plane, four columns per group, into consecutive lanes.
+    // Gather a channel plane, packing columns with height on the lanes.
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
     SET LR8 CR0 ; SET LR13 CR0 ;;
 {% if out0_d2 > 32 %}
@@ -185,8 +187,8 @@ plane:
 group:
 {% if out0_d2 > 32 %}
     SET LR14 LR1 ; SET LR7 CR0 ; SET LR5 CR0 ;;
-{% for i in range(((4 * out0_d2 + 127) // 128 + 254) // 255) %}
-    INC LR14 {{[255, (4 * out0_d2 + 127) // 128 - 255*i]|min}} ;;
+{% for i in range(((pack * out0_d2 + 127) // 128 + 254) // 255) %}
+    INC LR14 {{[255, (pack * out0_d2 + 127) // 128 - 255*i]|min}} ;;
 {% endfor %}
 {% else %}
     SET LR7 CR0 ; SET LR5 CR0 ;;
@@ -215,8 +217,8 @@ partial:
     BLT.S LR15 LR13 gather ;;
 {% endif %}
     SET LR12 CR0 ;;
-    INC LR12 4 ;;
-    INC LR3 {{4 * ob}} ; INC LR4 {{stride}} ; INC LR7 1 ;;
+    INC LR12 {{pack}} ;;
+    INC LR3 {{spatial_digits * ob}} ; INC LR4 {{stride}} ; INC LR7 1 ;;
     BGE.S LR4 {{cr.output_dims}}.H finish_group ;;
     BLT.S LR7 LR12 column ;;
 finish_group:
@@ -225,12 +227,12 @@ finish_group:
 pad_group:
     BEQ LR5 CR0 pad_zero ;;
 {% endif %}
-{% if out0_d3 % 4 %}
+{% if out0_d3 % pack %}
     BGE.S LR4 {{cr.output_dims}}.H pad_tail ;;
 {% endif %}
     {{activate('packed', cr.pitch ~ '.H')}}
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
-{% if out0_d3 % 4 %}
+{% if out0_d3 % pack %}
     B packed_written ;;
 pad_tail:
     {{activate('packed_tail', cr.spatial_end ~ '.L')}}
@@ -254,7 +256,7 @@ group_written:
     SET LR12 CR0 ;;
     INC LR12 128 ;;
     BLT.S LR6 LR12 next_plane ;;
-    SET LR6 CR0 ; INC LR8 4 ;;
+    SET LR6 CR0 ; INC LR8 {{spatial_digits}} ;;
 next_plane:
     BLT.S LR2 {{cr.spatial_end}}.H plane ;;
     HALT ;;
