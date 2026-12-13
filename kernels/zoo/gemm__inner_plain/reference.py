@@ -49,25 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1814, 384])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
-    weight = weight.reshape(-1, 128, k).permute(0, 2, 1)
-    rows = torch.cat((bias.reshape(-1, 1, 128), weight), dim=1)
-    digits = []
-    for _ in range(3):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    return {"w": torch.nn.functional.pad(torch.stack(digits, dim=2).reshape(-1, 128).float(), (0, 0, 0, 1))}
+    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
+    w = torch.nn.functional.pad(module.weight.reshape(n, k), (0, (-k) % 128))
+    addend = module.op2_const0.reshape(m, n)
+    if params["s0_bias"]:
+        addend = addend + module.bias.reshape(n)
+    paired = torch.nn.functional.pad(addend.T, (0, 0, 0, n % 2))
+    paired = paired.reshape((n + 1) // 2, 2 * m)
+    paired = torch.nn.functional.pad(paired, (0, (-2 * m) % 128))
+    return {"w": w.reshape(-1, 128), "c": paired.reshape(-1, 128)}
