@@ -23,35 +23,42 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "astep*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "bstep*128"]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/2)", "bstep*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d3/2)", "ceil(2*out0_d2/128)*128"]
-
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+[scratch.maskrow]
+shape = [128]
 
 
 [derived]
 astep = "ceil(in0_d2/128)"
-bstep = "ceil(in1_d3/128)"
+bstep = "ceil(2*in1_d3/128)"
 aouter = "in0_d1*astep"
-outds = "halves(ds((2*m-1)%128+1),ds((m-1)%128+1))"
-dotds = "halves(ds(min(k,128)),ds((k-1)%128+1))"
-pairs = "n//2"
+outds = "halves(ds(128),ds((n-1)%128+1))"
+dotds = "halves(ds(min(k,128)),ds(min(2*k,128)))"
+maskfmt = "halves(ds(128,1,1,1),qf(1,1,8))"
+mask_ones = "constant(148,126,1,1)"
+mask_zeros = "constant(43,126,1,0)"
+mask_dest_lo = "max(0, k//8-5)*16777216 + max(0, k//8-6)*65536 + max(0, k//8-7)*256 + max(0, k//8-8)"
+mask_dest_hi = "max(0, k//8-1)*16777216 + max(0, k//8-2)*65536 + max(0, k//8-3)*256 + max(0, k//8-4)"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-astep = "CR5"
-bstep = "CR6"
-aouter = "CR7"
-in1_d1 = "CR8"
-m = "CR9"
+maskrow = "CR5"
+maskfmt = "CR6"
+mask_ones = "CR7"
+mask_zeros = "CR8"
+aouter = "CR9"
 outds = "CR11"
 dotds = "CR12"
 qf_in1 = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-pairs = "CR10"
+bstep = "CR10"
+mask_dest_lo = "LR4"
+mask_dest_hi = "LR5"
 
 [cases.default]
