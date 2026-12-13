@@ -61,13 +61,12 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold inference batch normalization and pack taps by output channel."""
-    n, k = params["s0_n"], params["s0_k"]
-    weight = module.op0_weight.detach().double().reshape(n, k)
-    scale = module.op1_weight.detach().double() * torch.rsqrt(
-        module.op1_running_var.detach().double() + 1e-5
-    )
-    weight = weight * scale[:, None]
-    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
-    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
+    """Store each channel's broadcast bias followed by its K rows."""
+    weight = module.op0_weight.detach().double().flatten(1)
+    scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+    bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    if not params["s0_bias"]:
+        bias = torch.zeros_like(bias)
+    n, k = weight.shape
+    taps = torch.nn.functional.pad(weight * scale[:, None], (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), taps), dim=1).reshape(-1, 128).float()}
