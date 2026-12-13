@@ -180,13 +180,37 @@ def fold(module, **params):
     source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
     bias = source_bias.detach().double().reshape(n) if params['bias'] and source_bias is not None else weight.new_zeros(n)
     if hasattr(module, 'op1_running_var'):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + getattr(module, 'op1_eps', 0.00001))
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    hi, rem = _digits(weight, 4).unbind(-2)
-    mid, lo = _digits(rem, 4).unbind(-2)
-    digits = torch.stack((hi, mid, lo), -1).reshape(n, 3 * k, 1).expand(-1, -1, 128)
-    bhi, brem = _digits(bias[:, None].expand(-1, 128), 4).unbind(-2)
-    bmid, blo = _digits(brem, 4).unbind(-2)
-    b = torch.stack((bhi, bmid, blo), 1)
-    return {'w': torch.cat((b, digits), 1).reshape(-1, 128)}
+    values = weight.unsqueeze(-1).expand(-1, -1, 128)
+    high, rem = _digits(values, 4).unbind(-2)
+    if k <= 32:
+        digits = torch.stack((high, rem), dim=2).reshape(n, k * 2, 128)
+    else:
+        mid, low = _digits(rem, 4).unbind(-2)
+        digits = torch.stack((high, mid, low), dim=2).reshape(n, k * 3, 128)
+    b = bias[:, None].expand(-1, 128)
+    bh, br = _digits(b, 4).unbind(-2)
+    bm, bl = _digits(br, 4).unbind(-2)
+    return {'w': torch.cat((torch.stack((bh, bm, bl), dim=1), digits), dim=1).reshape(-1, 128)}
+    tiles = (2 * n + 127) // 128
+    result = []
+    for tile in range(tiles):
+        b = weight.new_zeros(128)
+        w = weight.new_zeros((2, k, 128))
+        for lane in range(128):
+            index = tile * 128 + lane
+            if index < 2 * n:
+                half, channel = divmod(index, n)
+                b[lane] = bias[channel]
+                w[half, :, lane] = weight[channel]
+        bh, br = _digits(b[None], 4).unbind(-2)
+        bm, bl = _digits(br, 4).unbind(-2)
+        rows = [bh, bm, bl]
+        for half in range(2):
+            wh, wr = _digits(w[half], 4).unbind(-2)
+            wm, wl = _digits(wr, 4).unbind(-2)
+            rows.append(torch.stack((wh, wm, wl), 1).reshape(3 * k, 128))
+        result.append(torch.cat(rows, 0))
+    return {'w': torch.cat(result, 0)}

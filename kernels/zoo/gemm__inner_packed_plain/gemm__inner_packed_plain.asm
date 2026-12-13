@@ -1,3 +1,4 @@
+{# Spatial lanes are kept in the producer's packed channel planes. #}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     SET LR12 {{ cr.batches }} ; SET LR1 CR0 ;;
     INC LR1 128 ;;
@@ -15,7 +16,9 @@ tap:
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ;;
     LD.MULT R0 LR7 {{ cr.w }} ;;
     MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ;;
+{% if k > 32 %}
     MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ;;
+{% endif %}
     MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ; ADD LR6 LR6 {{ cr.pitch }} ; DEC LR4 1 ; BNE LR4 CR1 tap ;;
 {% if out0_d2 % 2 and out0_d3 <= 64 %}
     BEQ LR14 CR1 odd_store ;;
