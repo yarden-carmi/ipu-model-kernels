@@ -1,19 +1,25 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 1
-rows = [0, 2]
+lanes = 2
+rows = [0, 1, 3]
 [view.in0]
 kind = "other"
-[prefer.in0]
-lanes = 2
-rows = [0, 1]
-[layout.out0]
-lanes = 1
-rows = [0, 2]
-pack = 512
 
-[format.in1]
-format = "e2"
+[layout.in1]
+lanes = 2
+rows = [0, 1, 3]
+[view.in1]
+kind = "other"
+
+[layout.in2]
+lanes = 2
+rows = [0, 1, 3]
+[view.in2]
+kind = "other"
+
+[layout.out0]
+lanes = 2
+rows = [0, 1, 3]
