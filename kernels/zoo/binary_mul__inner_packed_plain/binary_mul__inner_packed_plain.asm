@@ -1,3 +1,16 @@
+{% if broadcast == 'row' %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; DEC LR2 1 ;;
+row_loop:
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR4 ; INC LR3 1 ;;
+    LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.RC.VV LR4 R0 0 LR4 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR0 1 ; INC LR1 1 ; INC LR2 1 ;;
+    BLT.S LR1 LR10 row_continue ;;
+    SET LR1 CR0 ;;
+row_continue:
+    BLT.S LR3 LR11 row_loop ;;
+    HALT ;;
+{% else %}
 {% set pack = 9 if in0_d3 <= 14 else in0_d2 %}
 {% set tiles = (in0_d2 + pack - 1) // pack %}
 {% set pitch = (pack * in0_d3 + 127) // 128 %}
@@ -31,6 +44,17 @@
     {{ channel(false) }}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; SET LR5 CR0 ; DEC LR1 1 ;;
+    DEC LR2 1 ; DEC LR5 1 ;;
+col_channel:
+    LD.MULT R0 LR4 {{ cr.in1 }} ; INC LR1 1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    {{ channel(false) }}
+    SET LR5 CR0 ; INC LR4 1 ;;
+    DEC LR5 1 ; BLT.S LR4 LR14 col_channel ;;
+    HALT ;;
+{% endif %}
+{#
     SET LR4 CR0 ; DEC LR1 1 ; DEC LR2 1 ;;
 {% if (in0_d1 - 1) // 128 > 0 %}
 scale_block:
@@ -39,3 +63,4 @@ scale_block:
 {% endif %}
     {{ block('tail', (in0_d1 - 1) % 128 + 1, 'LR13') }}
     HALT ;;
+#}
