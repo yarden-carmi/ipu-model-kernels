@@ -62,32 +62,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 576], [73728, 576, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 256], [32768, 256, 1], 0), _v(op0, [1, 128, 256], [32768, 256, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.to.dtype(_v(op1, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 128, 256], [32768, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), _l(r4, 0, [1, 128, 1], [128, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 128, 256], [32768, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    op2 = _pick(r7, 0)  # step 2
-    return {"out0": _out(op2, [1, 128, 256])}
+    return {"out0": _out(op0, [1, 128, 576])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    w = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2).reshape(-1, 128)
-    weight = module.op2_weight.reshape(-1, 128)
-    live = weight != 0
-    gain = torch.where(live, weight, torch.ones_like(weight)) * n**0.5
-    step = torch.exp2(torch.floor(torch.log2(gain.abs().clamp_min(1e-30))) - 4)
-    hi = torch.copysign(torch.floor(gain.abs() / step) * step, gain)
-    eps = torch.full((1, 128), params['s2_eps'] * n)
-    return {'w': w, 'gain': torch.cat((eps, hi, gain - hi)), 'live': live.float()}
+    """Place the bias before the contiguous K tiles for each channel."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach()
+    if tuple(weight.shape) == (k, n) and (k != n or (params["bias"] and params["m"] == 1) or params["m"] == 512):
+        weight = weight.transpose(0, 1).contiguous()
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    d1, d2, d3 = (params[f"in0_d{i}"] for i in (1, 2, 3))
+    width = d3
+    packed = torch.nn.functional.pad(weight, (0, (-k) % width)).reshape(n, -1, width)
+    packed = torch.nn.functional.pad(packed, (0, 128 - width))
+    bias_row = torch.nn.functional.pad(bias[:, None], (0, 127))[:, None, :]
+    return {"w": torch.cat((bias_row, packed), dim=1)
+            .reshape(-1, 128)}
