@@ -1,87 +1,191 @@
-{% set full = cr.full_tail ~ '.L' %}
-{% set tail = cr.full_tail ~ '.H' if out0_d3 % 128 else full %}
-{% set qi = cr.fmt0 ~ '.L' %}
-{% set qo = cr.fmt0 ~ '.H' %}
-{% set act = act_out0 | default('identity') %}
-{% macro copy(ds) %}
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR6 ; INC LR6 1
-{%- endmacro %}
-{% macro mac(more) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ full }} {{ qi }} ; ACC.ADD ; INC LR3 1{% if more %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; BLT.S LR3 LR8 gemm_lane{% endif %}
-{%- endmacro %}
-{% macro append_count(reg) %}
-    SET {{ reg }} CR0 ;;
-{% set count = out0_d2 - in1_d2 %}
-{% for bit in range(count.bit_length()-1, -1, -1) %}
-{% if not loop.first %}
-    ADD {{ reg }} {{ reg }} {{ reg }} ;;
+{% set nchunks = (k + 127) // 128 %}
+{% set precise = k == 1536 and m == 257 %}
+{% if precise %}
+{# Consume the fork's interleaved high and residual rows, including bias. #}
+{% macro load_plane(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro mul_plane(slot, scalar, first=false) %}
+    MULT.RC.VE {{ slot }} {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}
+{% endmacro %}
+{% macro store_plane(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ; DEC LR5 1 ;;
+row:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
+tile:
+    {{ load_plane('LR0') }} ; SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+    {{ mul_plane('LR0', 'CR1', true) }} ; {{ load_plane('LR1') }} ;;
+    {{ mul_plane('LR1', 'CR1') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+chunk:
+    {{ load_plane('LR0') }} ; SET LR7 {{ cr.full_end }} ; SET LR3 CR0 ; BNE LR9 CR0 loop_lane ;;
+    SET LR7 {{ cr.end }} ; BLT.S {{ cr.end }} CR0 last_lane ;;
+loop_lane:
+    {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ;;
+    {{ mul_plane('LR1', 'LR11') }} ; {{ load_plane('LR0') }} ; SET LR11 LR3 ; INC LR3 1 ; BLT.S LR3 LR7 loop_lane ;;
+last_lane:
+    {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ; BEQ LR9 CR0 finish_tile ;;
+    {{ mul_plane('LR1', 'LR3') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; B chunk ;;
+finish_tile:
+    {{ mul_plane('LR1', 'LR3') }} ; DEC LR6 1 ; BEQ LR6 CR0 last_tile ;;
+    {{ store_plane(cr.full) }} ; B tile ;;
+last_tile:
+    {{ store_plane(cr.tail) }} ; ADD LR8 LR8 {{ cr.split }} ; DEC LR10 1 ; BNE LR10 CR0 row ;;
+    HALT ;;
+{% elif 2 <= n < 128 and nchunks <= 4 %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
+    ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    {% if nchunks > 3 %}ADD LR5 LR11 {{ cr.width }} ;{% else %}DEC LR6 1 ;{% endif %} SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
+{% if nchunks > 3 %}    DEC LR6 1 ;;
 {% endif %}
-{% if count // 2**bit % 2 %}
-    INC {{ reg }} 1 ;;
+row_narrow:
+{% for j in range(nchunks) %}
+    LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} ; INC LR6 1{% if loop.first %} ; SET LR3 CR0{% endif %} ;;
+{% endfor %}
+    SET LR4 CR0 ; LD.MULT R1 LR4 {{ cr.w }} ; DEC LR3 1 ;;
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
+feature_narrow:
+{% for j in range(nchunks) %}
+    MULT.RC.VV {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }}{% if loop.first %} ; INC LR3 1{% endif %}{% if loop.last %} ; BLT.S LR3 {{ cr.split }} feature_narrow{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR1 row_narrow ;;
+    HALT ;;
+{% elif nchunks <= 6 and m > 1 %}
+{% set slots = ['LR0', 'LR1', 'LR11', 'LR5', 'LR0', 'LR0'] %}
+{# Keep chunk-boundary weights in the cyclic bank so boundary MACs can
+   prefetch the next input. Like the inner-layout kernel, initialize an
+   unbiased tile directly to zero instead of loading a bias row. #}
+{% macro product(slot, lane) %}MULT.RC.VE {{ slot }} {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% endmacro %}
+{% macro weight() %}INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endmacro %}
+{% macro row_body(tag, ds, again, next_panel=false) %}
+    {% if bias %}MULT.VE LR1 CR1{% else %}MULT.EE LR0 CR0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR4 LR2 CR1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR3 LR12{% if again %} ; DEC LR8 1{% endif %} ;;
+{% for j in range(nchunks) %}
+{% set count = [128, k - 128 * j] | min %}
+{% if j > 0 and count > 1 %}
+    {{ product(slots[j], 'LR0') }} ; {{ weight() }} ; SET LR3 CR0 ;;
 {% endif %}
+{% if count > (2 if j else 1) %}
+{{ tag }}_lane_{{ j }}:
+    {{ product('LR0', 'LR3') }} ; INC LR3 1 ; {{ weight() }} ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} {{ tag }}_lane_{{ j }} ;;
+{% endif %}
+    {{ product(slots[j] if j and count == 1 else 'LR0', 'LR13' if count == 128 else 'LR14') }}{% if not loop.last %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; INC LR4 1{% else %} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; ADD LR7 LR7 {{ cr.tiles }}{% if next_panel %} ; {% if bias %}ADD LR2 LR4 CR1{% else %}SET LR2 LR4{% endif %} ; INC LR15 1 ; BLT.S LR15 {{ cr.split }} full_panel{% elif again %} ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BNE LR8 CR1 {{ tag }}{% endif %}{% endif %} ;;
+{% if not loop.last and j >= 3 %}    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;{% endif %}
 {% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR15 CR0 ; SET LR13 {{ cr.out0_d1 }} ;;
-    DEC LR15 1 ;;
-    SET LR5 CR0 ; SET LR6 LR15 ;;
-copy_plane:
-{% if out0_d3 <= 128 %}
-    SUB LR1 LR5 {{ cr.out0_d1 }} ;;
-    SET LR7 {{ cr.cache_rows }} ; LD.MULT R0 LR1 {{ cr.in1 }} ; ADD LR1 LR1 {{ cr.out0_d1 }} ;;
-    DEC LR7 1 ; BEQ LR7 CR1 copy_last ;;
-copy_rows:
-    {{ copy(tail) }} ; LD.MULT R0 LR1 {{ cr.in1 }} ; ADD LR1 LR1 {{ cr.out0_d1 }} ; DEC LR7 1 ; BNE LR7 CR1 copy_rows ;;
-copy_last:
-    {{ copy(tail) }} ;;
+{% macro panel(tag, ds, next_panel=false) %}
+    SET LR6 CR0 ; SET LR8 {{ cr.rows }} ; ADD LR3 LR2 CR1{% if bias %} ; LD.MULT R1 LR2 {{ cr.w }}{% endif %} ;;
+{% for j in range(1, [nchunks, 4] | min) %}
+    ADD LR3 LR3 {{ cr.width }} ; LD.MULT.CYCLIC LR3 {{ cr.w }} {{ slots[j] }}{% if k == 768 and m == 256 and j == 1 %} ; ADD LR5 LR11 {{ cr.width }} ; SET LR9 {{ cr.full_end }}.L{% elif k == 768 and m == 256 and j == 2 %} ; SET LR12 {{ cr.full_end }}.H{% endif %} ;;
+{% endfor %}
+    LD.MULT R0 LR6 {{ cr.in0 }} ; SUB LR7 LR15 {{ cr.tiles }} ;;
+{{ tag }}:
+    {{ row_body(tag, ds, true) }}
+    {{ row_body(tag ~ '_last', ds, false, next_panel) }}
+{% endmacro %}
+{% if k == 768 and m == 256 %}
+    SET LR1 {{ cr.width }} ; SET LR11 {{ cr.rows }} ; SET LR13 {{ cr.end }} ;;
 {% else %}
-    SET LR1 LR5 ; SET LR7 LR14 ;;
-    DEC LR1 1 ;;
-copy_token:
-    SET LR10 {{ cr.tiles }} ;;
-copy_tile:
-    LD.MULT R0 LR1 {{ cr.in1 }} ; INC LR1 1 ; DEC LR10 1 ; BEQ LR10 CR1 copy_tail ;;
-    {{ copy(full) }} ; B copy_tile ;;
-copy_tail:
-    {{ copy(tail) }} ; ADD LR1 LR1 LR11 ; DEC LR7 1 ; BNE LR7 CR1 copy_token ;;
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR12 CR0 ;;
+    SET LR13 {{ cr.full_end }} ; SET LR14 {{ cr.end }} ; SET LR15 CR0 ;;
+    INC LR9 125 ; INC LR10 {{ (k - 1) % 128 + 1 }} ; DEC LR12 1 ;;
+    DEC LR10 3 ;;
+{% if nchunks > 2 %}
+    ADD LR11 LR1 {{ cr.width }} ;;
 {% endif %}
-    ADD LR6 LR6 {{ cr.append_rows }} ; DEC LR13 1 ; ADD LR5 LR5 {{ cr.tiles }} ; BNE LR13 CR1 copy_plane ;;
-    ADD LR5 LR5 LR8 ;;
-    SET LR13 {{ cr.out0_d1 }} ; DEC LR12 1 ; BNE LR12 CR1 copy_plane ;;
-
-{# Keep the original K-lane scalar broadcast, with one weight row per tap. #}
-    SET LR1 LR15 ; SET LR5 {{ cr.cache_rows }} ; SET LR9 {{ cr.m }} ;;
-    DEC LR5 1 ; SET LR14 CR0 ;;
-    INC LR14 {{ (k-1)%128 }} ;;
-    {{ append_count('LR13') }}
-gemm_row:
-    SET LR4 LR15 ; SET LR6 LR5 ; SET LR12 {{ cr.out0_d1 }} ;;
-gemm_head:
-    SET LR10 {{ cr.tiles }} ;;
-gemm_tile:
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR1 ; SET LR7 CR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; INC LR7 {{ (k+127)//128 }} ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
-gemm_chunk:
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR3 LR15 ; SET LR8 CR0 ; BEQ LR7 CR1 gemm_final ;;
-    INC LR8 125 ; B gemm_lane ;;
-gemm_final:
-    SET LR8 LR14 ; BLT.S LR14 CR1 gemm_last ;;
-    DEC LR8 2 ;;
-gemm_lane:
-    {{ mac(true) }} ;;
-gemm_last:
-    {{ mac(false) }} ; DEC LR7 1 ; BEQ LR7 CR1 gemm_store ;;
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; B gemm_chunk ;;
-gemm_store:
-    DEC LR10 1 ; BEQ LR10 CR1 gemm_head_store ;;
-    ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR6 ; INC LR6 1 ; B gemm_tile ;;
-gemm_head_store:
-    ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR6 ; INC LR6 1 ;;
-    ADD LR6 LR6 {{ cr.plane_gap }} ; DEC LR12 1 ; BNE LR12 CR1 gemm_head ;;
-    SET LR1 LR2 ; ADD LR5 LR5 {{ cr.tiles }} ; DEC LR9 1 ; BEQ LR9 CR1 finished ;;
-    DEC LR13 1 ; BNE LR13 CR1 gemm_row ;;
-    ADD LR5 LR5 {{ cr.batch_gap }} ;;
-    {{ append_count('LR13') }}
-    B gemm_row ;;
-finished:
+{% if nchunks > 3 %}
+    ADD LR5 LR11 {{ cr.width }} ;;
+{% endif %}
+{% endif %}
+{% if not bias %}
+    SUB LR2 LR0 CR1 ;;
+{% endif %}
+{% if n >= 128 %}
+full_panel:
+    {{ panel('full_row', cr.full, true) }}
+{% endif %}
+{% if n % 128 %}
+    {{ panel('tail_row', cr.tail) }}
+{% endif %}
     HALT ;;
+{% elif nchunks <= 32 %}
+{% macro mac(prefetch, lane='LR3') %}
+    MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if prefetch %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %}
+{%- endmacro %}
+{% macro write(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1
+{%- endmacro %}
+    SET LR0 CR0 ; SET LR12 CR0 ; SET LR7 CR0 ;;
+    SET LR8 {{ cr.rows }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    SET LR13 CR0 ; SET LR14 CR0 ;;
+    INC LR9 125 ; INC LR10 {{ (k - 1) % 128 + 1 }} ; DEC LR12 1 ;;
+    DEC LR10 3 ; SET LR7 LR12 ; SET LR5 LR12 ;;
+    INC LR13 127 ; INC LR14 {{ (k - 1) % 128 }} ;;
+row:
+    SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
+tile:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR6 LR5 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+{% for j in range(nchunks) %}
+{% set count = [128, k - 128 * j] | min %}
+    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR3 {{ 'LR12' if count > 1 else 'CR0' }} ;;
+{% if count > 1 %}
+k_chunk_{{ j }}:
+    {{ mac(true) }} ; INC LR3 1 ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} k_chunk_{{ j }} ;;
+{% endif %}
+    {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }}{% if loop.last and n % 128 == 0 %} ; {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile{% endif %} ;;
+{% endfor %}
+{% if n % 128 %}
+    BEQ LR11 CR1 tail ;;
+    {{ write(cr.full) }} ; INC LR4 1 ; DEC LR11 1 ; BNE LR11 CR1 tile ;;
+    B next_row ;;
+tail:
+    {{ write(cr.tail) }} ;;
+next_row:
+{% endif %}
+    SET LR5 LR6 ; DEC LR8 1 ; BNE LR8 CR1 row ;;
+    HALT ;;
+{% else %}
+{# Broadcast each input lane into one output vector. #}
+{% macro load(slot) %}LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1{% endmacro %}
+{% macro dot_single(scalar, repeat=false) %}
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if repeat %} ; {{ load('LR0') }} ; BLT.S LR3 LR7 loop_single{% endif %} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR5 CR0 ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.rows }} ;;
+row:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
+tile:
+    SET LR2 LR8 ; SET LR9 {{ cr.chunks }} ;;
+    DEC LR2 1 ;;
+    {{ load('LR0') }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ;;
+    SET LR3 CR0 ; SET LR7 {{ cr.full_end }} ; BNE LR9 CR0 single_lane ;;
+    SET LR7 {{ cr.end }} ;;
+single_lane:
+    DEC LR3 1 ;;
+    {{ load('LR0') }} ; DEC LR7 1 ; BLT.S LR7 CR0 single_last ;;
+    DEC LR7 1 ;;
+loop_single:
+    {{ dot_single('LR3', true) }}
+single_last:
+    {{ dot_single('LR3') }}
+    BNE LR9 CR0 chunk ;;
+    DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    {{ store(cr.full) }}
+    B tile ;;
+last_tile:
+    {{ store(cr.tail) }}
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ;;
+    BNE LR10 CR0 row ;;
+    HALT ;;
+{% endif %}
