@@ -991,9 +991,9 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
           {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-{% if false %}
+{% if true %}
   {% if direct_output %}
-   {% if aligned_output %}
+   {% if false %}
    {% if out0_d1 % 16 %}
    {{number('LR10',out0_d0*((out0_d1+15)//16)*16*k)}}
    aligned_zero:
@@ -1005,14 +1005,14 @@ affine_tail:
   {% else %}
   {# Repack the padded logical rows into groups of 256 contiguous rows. #}
   {{number('LR5',stage)}} SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-  SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
-  {{number('LR12',channels)}} {{number('LR13',rows)}}
+  SET LR9 CR0 ;;
+  {{number('LR12',channels)}} {{number('LR13',rows)}} {{number('LR3',out0_d1)}}
   MULT.VE LR0 CR0 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ;;
   pack_row:
   SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR5 {{cr.tmp}} ;;
   pack_element_new:
-  MULT.EE LR1 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; AGG.SUM.FIRST LR6 {{cr.half}}.H ;;
-  INC LR1 1 ; INC LR2 1 ; INC LR6 1 ;;
+  MULT.EE LR1 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; AGG.SUM.FIRST LR6 {{cr.half}}.H ; INC LR2 1 ;;
+  INC LR1 1 ; INC LR6 1 ;;
   BNE LR6 {{cr.view_limits}}.H pack_not_full ;;
   ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR7 ;;
   INC LR7 1 ; SET LR6 CR0 ;;
@@ -1024,18 +1024,16 @@ affine_tail:
   pack_row_end:
   INC LR5 1 ; INC LR8 1 ; INC LR9 1 ;;
   BEQ LR8 LR13 pack_finished ;;
-  BNE LR9 {{cr.view_limits}}.H pack_row ;;
-  BNE LR10 CR0 pack_group_done ;;
-  INC LR10 1 ; B pack_row ;;
+  BNE LR9 LR3 pack_row ;;
   pack_group_done:
-  SET LR9 CR0 ; SET LR10 CR0 ; B pack_row ;;
+  SET LR9 CR0 ; B pack_row ;;
   pack_finished:
-  {% if (out0_d1 % 256) != 0 %}
+  {% if (out0_d1 * channels) % 128 != 0 %}
   {% if (rows * channels) % 128 %}
   ACTIVATE.QUANTIZE identity {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR7 ;; INC LR7 1 ;;
   {% endif %}
   MULT.VE LR0 CR0 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ;;
-  {{number('LR10',out0_d0*((out0_d1+255)//256)*((256*out0_d2+127)//128))}}
+  {{number('LR10',out0_d0*((out0_d1*out0_d2+127)//128))}}
   pack_zero:
   BGE.S LR7 LR10 pack_done ;;
   ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ;; INC LR7 1 ; B pack_zero ;;
