@@ -14,6 +14,7 @@
 {% set fused_pair = paired and kh == 3 and kw == 3 and padding <= 1 and (padding == 0 or in0_d3 == 2 * out0_d3) %}
 {% set unit_pair = dw and cin in [16, 32, 64] and stride == 1 and padding == 1 and kh == kw == 3 and in0_d3 == out0_d3 and out0_d3 % ip == 0 %}
 {% set short_sweep = unit_pair and act_out0 == 'silu' %}
+{% set fast_pair = short_sweep and out0_d3 >= 16 and out0_d2 >= 3 %}
 {% set samples = 4 if stride_pack or short_sweep or (cin == 64 and groups == 64 and stride == 2 and out0_d3 == 64) else 16 %}
 
 {% macro unit_window() %}
@@ -50,6 +51,27 @@ unit_skip_{{y}}:
 unit_next_{{y}}:
     {% endif %}
     {% if y < 2 %}ADD LR8 LR8 {{cr.rowstep}} ; INC LR10 1 ;;{% endif %}
+    {% endfor %}
+{% endmacro %}
+
+{% macro interior_window() %}
+    # Keep the three input pointers one packed row apart. The last tap
+    # of each scanline preloads the left row for the next scanline.
+    LD.MULT.CYCLIC LR7 {{cr.in0}} LR0 ;;
+    {% for y in range(3) %}
+    LD.MULT.CYCLIC LR8 {{cr.in0}} LR12 ;;
+    LD.MULT.CYCLIC LR10 {{cr.in0}} LR15 ;;
+    LD.MULT R0 LR6 {{cr.weights}} {% if y != 2 %}; ADD LR7 LR7 {{cr.rowstep}} ; ADD LR8 LR8 {{cr.rowstep}} ; ADD LR10 LR10 {{cr.rowstep}}{% endif %} ;;
+    {% for x in range(3) %}
+    {% for d in range(digits) %}
+    MULT.RC.VV {{['LR9','LR12','LR13'][x]}} R0 0 LR0 {{ds}} {{q}} ; ACC.ADD ; INC LR6 1
+    {% if x != 2 or not loop.last %}
+    ; LD.MULT R0 LR6 {{cr.weights}}
+    {% elif y != 2 %}
+    ; LD.MULT.CYCLIC LR7 {{cr.in0}} LR0
+    {% endif %} ;;
+    {% endfor %}
+    {% endfor %}
     {% endfor %}
 {% endmacro %}
 
@@ -286,6 +308,18 @@ block:
     {{stride_window()}}
     INC LR5 2 ; INC LR3 8 ;;
     {% elif unit_pair %}
+    {% if fast_pair %}
+    ADD LR8 LR4 LR5 ; SET LR10 LR2 ; SET LR7 LR2 ;;
+    INC LR10 2 ; BLT.S LR7 CR0 unit_edge ;;
+    ADD LR7 LR8 CR0 ; BGE.S LR10 {{cr.idims}}.L unit_edge ;;
+    SET LR10 LR8 ; DEC LR7 1 ; BEQ LR5 CR0 unit_edge ;;
+    INC LR10 1 ; SET LR11 LR3 ;;
+    INC LR11 {{ip}} ;;
+    BGE.S LR11 {{cr.odims}}.H unit_edge ;;
+    {{interior_window()}}
+    INC LR5 1 ; INC LR3 {{ip}} ; B activate ;;
+unit_edge:
+    {% endif %}
     {{unit_window()}}
     INC LR5 1 ; INC LR3 {{ip}} ;;
     {% elif fused_pair %}
