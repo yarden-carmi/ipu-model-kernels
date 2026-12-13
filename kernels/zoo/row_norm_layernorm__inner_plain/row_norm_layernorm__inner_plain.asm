@@ -7,7 +7,7 @@
 {% set slots = ['LR0','LR3'] %}
 {% set k = (channels + 127) // 128 %}
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
-{% set direct_output = true %}
+{% set direct_output = false %}
 {% set aligned_output = channels % 128 == 0 %}
 {% set unroll = 2 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
@@ -1271,7 +1271,7 @@ variance_loop:
   BNE LR3 CR0 packed_output_batch ;;
   {% endif %}
   HALT ;;
-    {% elif false %}
+    {% elif true %}
     {% macro transpose_tile(tag,n,ds) %}
  SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
  ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
@@ -1842,20 +1842,10 @@ packed_end_channel{{p}}:
  BNE LR6 LR11 packed_chunk_ready{{p}} ;;
  SET LR6 CR0 ; INC LR7 1 ;;
 packed_chunk_ready{{p}}:
- BNE LR14 CR0 packed_pair_end{{p}} ;;
- BEQ LR10 CR0 packed_odd{{p}} ;;
- SET LR14 CR1 ; B packed_channel{{p}} ;;
-packed_pair_end{{p}}:
- SET LR14 CR0 ; BEQ LR0 CR0 packed_pair_done{{p}} ;;
- {{output_tile(pass)}}
-packed_pair_done{{p}}:
- BNE LR10 CR0 packed_pair{{p}} ;; B packed_batch_end{{p}} ;;
-packed_odd{{p}}:
- {{number('LR1',(2*out0_d1+127)//128 - out0_d1//128)}}
-packed_pad{{p}}:
- {{output_tile(pass)}}
- {{clear_tile()}}
- DEC LR1 1 ;; BNE LR1 CR0 packed_pad{{p}} ;;
+ BEQ LR0 CR0 packed_pair_done{{p}} ;;
+  {{output_tile(pass)}}
+ packed_pair_done{{p}}:
+  BNE LR10 CR0 packed_pair{{p}} ;; B packed_batch_end{{p}} ;;
 packed_batch_end{{p}}:
  {{number('LR5',out0_d1*k)}} ADD LR4 LR4 LR5 ; DEC LR15 1 ;; BNE LR15 CR0 packed_batch{{p}} ;;
  {% endfor %}
