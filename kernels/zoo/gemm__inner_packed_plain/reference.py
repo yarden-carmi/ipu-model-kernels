@@ -63,7 +63,8 @@ def fold(module, **params):
         coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
         return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
     padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    result = {"w": planes(padded.reshape(n, -1, 128))}
+    rows = padded.reshape(n, -1, 128)
+    result = {"w": rows.reshape(-1, 128).float() if rows.shape[1] <= 4 else planes(rows)}
     if params["bias"]:
         result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
     return result
