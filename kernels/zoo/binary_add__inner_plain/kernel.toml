@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 9408
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,17 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 48
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
-default = 14
-[params.in0_d3]
-type = "int"
-min = 1
 max = 16384
-default = 14
+default = 512
 [params.in1_d0]
 type = "int"
 min = 1
@@ -49,37 +44,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 48
+default = 32
 [params.in1_d2]
 type = "int"
 min = 1
-max = 128
-default = 14
-[params.in1_d3]
-type = "int"
-min = 1
 max = 16384
-default = 14
-[params.in2_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.in2_d1]
-type = "int"
-min = 1
-max = 16384
-default = 48
-[params.in2_d2]
-type = "int"
-min = 1
-max = 16384
-default = 14
-[params.in2_d3]
-type = "int"
-min = 1
-max = 16384
-default = 14
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -89,50 +59,28 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 48
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
-default = 14
-[params.out0_d3]
-type = "int"
-min = 1
 max = 16384
-default = 14
-[params.out0_d4]
-type = "int"
-min = 1
-max = 16384
-default = 2
+default = 512
 
 [derived]
-rows0 = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-rows1 = "in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)"
-rows2 = "in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d2 * out0_d4 * ceil(out0_d3 / 128)"
-width = "ceil(out0_d3 / 128)"
-tail = "ds(out0_d3 - (width - 1) * 128)"
-stride = "out0_d1 * width"
-channels = "out0_d0 * out0_d1"
-height = "out0_d2"
-width_limit = "width - 1"
-height_limit = "height - 1"
-channel_limit = "channels - 1"
-limit = "out0_d0 * out0_d1 * out0_d2 - 2"
-row_limit = "out0_d0 * out0_d1 * out0_d2 - 1"
+width = "out0_d2"
+height = "out0_d1"
+total = "out0_d0 * out0_d1"
+one = "ds(1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 
 [inputs.in0]
-shape = ["rows0", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["rows1", 128]
-range = [-2, 2]
-[inputs.in2]
-shape = ["rows2", 128]
+shape = ["in1_d0", "ceil(in1_d1 / 128)", "in1_d2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -141,12 +89,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-in2 = "CR8"
-qf_in2 = "CR9"
-tail = "CR10"
-width = "CR11"
-width_limit = "CR12"
-row_limit = "CR13"
-limit = "CR14"
+width = "CR8"
+height = "CR9"
+one = "CR10"
+tail = "CR11"
+total = "CR12"
 
 [cases.default]
