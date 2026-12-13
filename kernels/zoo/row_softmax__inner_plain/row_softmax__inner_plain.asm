@@ -251,6 +251,8 @@ zero_output:
     LD.MULT.CYCLIC LR14 {{ cr.tmp }} LR13 ; INC LR13 128 ; DEC LR8 1 ;;
     SUB LR7 LR8 CR1 ; SET LR10 LR13 ; SET LR11 LR13 ;;
     SUB LR5 LR7 CR1 ; INC LR10 128 ; INC LR11 128 ;;
+{# A common root exponent offset cancels in normalization and changes the quantization grid. #}
+{% if n > 512 %}    SET LR1 CR1 ;; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR10 ;; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
 {% if n < 128 %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; B single_start ;;
 {% else %}
@@ -280,7 +282,7 @@ dispatch_single:
 {% endmacro %}
 transpose_start:
 {% if outer %}    B outer_direct_entry ;;{% endif %}
-{% if not outer %}
+{% if false %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
     INC LR2 64 ; DEC LR3 1 ;;
 {{ num('LR9', rows) }}
@@ -329,7 +331,52 @@ small_packed_gather_{{ i }}:
 {{ num('LR12', out0_d2) }}
     ADD LR2 LR2 LR12 ; DEC LR9 1 ; BNE LR9 CR1 small_packed_channel ;;
     HALT ;;
-{% elif false %}
+{% elif n < 128 and out0_d2 > 1 and out0_d2 % 32 == 0 %}
+{% macro packed_columns(count, tag) %}
+    SET LR14 CR0 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+    DEC LR14 1 ;;
+{% for col in range(count) %}
+    SET LR13 LR2 ;;
+{{ num('LR11', out0_d2) }}
+{{ num('LR12', 127) }}
+packed_gather_{{ tag }}_{{ col }}:
+    LD.MULT R0 LR13 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; ADD LR15 LR13 {{ cr.M }} ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR13 1 ; DEC LR11 1 ;;
+    BNE LR14 LR12 packed_not_full_{{ tag }}_{{ col }} ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+    SET LR14 CR0 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+    DEC LR14 1 ;;
+packed_not_full_{{ tag }}_{{ col }}:
+    BNE LR11 CR0 packed_gather_{{ tag }}_{{ col }} ;;
+    INC LR7 1 ;;
+{% endfor %}
+{% if (count * out0_d2) % 128 %}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endif %}
+{% endmacro %}
+{{ num('LR9', out0_d0 * out0_d1) }}
+packed_plane:
+    SET LR7 CR0 ;;
+{% if n // 4 %}
+{{ num('LR8', n // 4) }}
+packed_four:
+{{ packed_columns(4, 'four') }}
+    DEC LR8 1 ; BNE LR8 CR1 packed_four ;;
+{% endif %}
+{% if n % 4 %}{{ packed_columns(n % 4, 'last') }}{% endif %}
+{% if n % 4 and (4 * out0_d2 + 127) // 128 > ((n % 4) * out0_d2 + 127) // 128 %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{{ num('LR11', (4 * out0_d2 + 127) // 128 - ((n % 4) * out0_d2 + 127) // 128) }}
+packed_padding:
+    ACTIVATE.QUANTIZE identity CR0.L {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; DEC LR11 1 ; BNE LR11 CR1 packed_padding ;;
+{% endif %}
+{{ num('LR12', out0_d2) }}
+    ADD LR2 LR2 LR12 ; DEC LR9 1 ; BNE LR9 CR1 packed_plane ;;
+    HALT ;;
+{% elif out0_d2 == 1 and n % 4 == 0 %}
 {{ num('LR9', out0_d0 * out0_d1) }}
 packed_channel:
     SET LR7 CR0 ; SET LR8 CR0 ;;
@@ -853,8 +900,9 @@ transpose_row_done:
 {# Two dyadic terms approximate log2(e)/2 with relative error below 5e-5. #}
 {% for index in ['LR0','LR13'] %}
     MULT.RC.VV {{ index }} R0 0 LR0 {{ ds }} {{ q }} ; ACC.ADD{% if loop.first %}.FIRST {{ first_load }}{% endif %} ;;
-    MULT.RC.VE {{ index }} LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }}{% else %} {{ second_load }}{% endif %} ;;
+    MULT.RC.VE {{ index }} LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB{% if loop.last and n <= 512 %} ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }}{% elif not loop.last %} {{ second_load }}{% endif %} ;;
 {% endfor %}
+{% if n > 512 %}    MULT.RC.VE LR10 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;; MULT.RC.VE LR11 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {{ load }} ;;{% endif %}
 {% endmacro %}
 {% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
 {% macro store(ds, slot, extra='', fmt=root, primed=false) %}
