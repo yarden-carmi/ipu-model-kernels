@@ -62,25 +62,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 3, 511, 64], [98112, 64, 192, 1], 0), _v(op0, [1, 3, 1, 64], [192, 64, 192, 1], 0)], 2)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 3, 3, 512, 64], [98304, 32768, 0, 64, 1], 0), [1, 9, 512, 64])
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 192]), "out1": _out(op2, [1, 9, 512, 64])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 560], [560, 560, 1], 0), _v(op0, [1, 1, 560], [560, 560, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 1, 560])}
 # ---- end of the frozen reference ----
 
-
 def fold(module, **params):
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    def planes(rows):
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
-    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    result = {"w": planes(padded.reshape(n, -1, 128))}
-    if params["bias"]:
-        result["b"] = planes(module.bias.detach().double()[:, None].expand(-1, 128))
-    return result
+    k, n = int(params['s0_k']), int(params['s0_n'])
+    w = module.weight.detach().reshape(n, k)
+    bias = getattr(module, 'bias', None)
+    b = bias.detach().reshape(n) if params['s0_bias'] and bias is not None else w.new_zeros(n)
+    data = torch.cat((b[:, None], w), dim=1)
+    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    return {'w': data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).contiguous()}
