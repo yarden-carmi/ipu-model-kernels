@@ -23,8 +23,8 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
-    {# Each lane owns its column; LR12 supplies the reduction length and
-       LR10 the physical row stride, including the padded column tail. #}
+    {# Each lane owns its column; LR12 is the runtime reduction length and
+       LR10 is the physical row stride including the padded column tail. #}
     SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;

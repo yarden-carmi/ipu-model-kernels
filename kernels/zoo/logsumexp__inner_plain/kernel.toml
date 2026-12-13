@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stable_lse_terra"
+op = "axis1_stable_lse_columns_new"
 formats = ["e1"]
 
 [params.columns]
