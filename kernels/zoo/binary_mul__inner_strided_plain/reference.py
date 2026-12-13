@@ -69,8 +69,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    if hasattr(module, "op0_const0"):
-        value = torch.as_tensor(module.op0_const0)
-    else:
-        value = torch.tensor(params["out0_d3"] ** -0.5)
-    return {"scalar": value.reshape(1, 1).expand(1, 128).contiguous()}
+    value = module.op0_const0 if hasattr(module, "op0_const0") else params["out0_d3"] ** -0.5
+    return {"scalar": torch.as_tensor(value).reshape(1, 1).expand(1, 128).contiguous()}

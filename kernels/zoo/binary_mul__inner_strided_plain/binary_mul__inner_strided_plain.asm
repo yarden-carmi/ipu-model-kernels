@@ -27,7 +27,7 @@
     {% set width = out0_d3 %}
     SET LR2 CR0 ; SET LR4 CR0 ; SET LR6 CR0 ;;
     INC LR6 {{ lane }} ;;
-    INC LR2 {{ row }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+    INC LR2 {{ row }}{% if not (out0_d0 * out0_d2 == 1 and h > 0 and row == ((h - 1) * out0_d3 // 128) and ((h - 1) * out0_d3 % 128) + out0_d3 <= 128) %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
 head_{{ h }}:
     {% if lane % 16 <= 3 or lane % 16 >= 13 %}
     {% if lane + width > 128 %}
