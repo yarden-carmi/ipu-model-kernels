@@ -1009,7 +1009,10 @@ variance_loop:
    INC LR10 18 ; SET LR1 LR6 ;;
    {% endif %}
    {{ encode('LR1',3,prefetch_seed=narrow) }}
-     {{ newton(1) }} {{ newton(2) }}
+      {{ newton(1) }}
+      {# One refinement suffices for the single-chunk, exact-reciprocal path.
+         Keep the second when the reduction spans chunks or uses a split reciprocal. #}
+      {% if k > 1 or not exact_recip %}{{ newton(2) }}{% endif %}
      {% if narrow %}
     LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; INC LR7 18 ;;
     SET LR12 LR6 ; SET LR10 CR0 ; SET LR9 LR7 ; LD.MULT R0 LR0 {{ cr.gamma }} ;;
@@ -1027,7 +1030,10 @@ variance_loop:
    {% endif %}
    {{number('LR6',rows*k)}} {{number('LR5',k-1)}}
   {% if k <= 4 %}
-  {% for i in range(k) %}{{ affine(full,true,looping=false) }}{% endfor %}
+   {% for i in range(k) %}
+   {# The first gamma chunk is already resident on the small-chunk path. #}
+   {{ affine(full,true,prefetch=loop.first and k <= 2,ready=true,looping=false) }}
+   {% endfor %}
   {% else %}
   affine_loop:
   {{ affine(full,true) }}
@@ -1035,67 +1041,6 @@ variance_loop:
   INC LR2 1 ;;
    BLT.S LR2 {{cr.rows}} row_loop ;;
 
- {% macro transpose_output(tag,n,ds) %}
- SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
- ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
- {% if n > 1 %}
- transpose_output_{{tag}}:
- MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
- MULT.EE LR9 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR5 {{k}} ; LD.MULT R1 LR5 {{cr.tmp}} ; BLT.S LR7 LR10 transpose_output_{{tag}} ;;
- {% endif %}
- MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ;;
- MULT.EE LR9 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
- SET LR11 LR6 ; INC LR8 1 ;;
- {% endmacro %}
- {# A single token reuses both residual vectors for all channels in a chunk. #}
- {% if out0_d1 == 1 %}
- SET LR8 CR0 ; SET LR2 CR0 ; SET LR0 CR0 ;;
- {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d0*out0_d2)}}
- single_chunk:
- LD.MULT R0 LR4 {{cr.tmp}} ; ADD LR5 LR4 {{cr.M}} ;;
- LD.MULT R1 LR5 {{cr.tmp}} ; ADD LR9 LR0 LR13 ;;
- single_channel:
- MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR2 {{cr.half}}.H ;;
- MULT.EE LR9 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR2 {{cr.half}}.H ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.view_limits}}.H {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
- INC LR8 1 ; INC LR0 1 ; INC LR9 1 ;;
- BLT.S LR8 LR3 single_more ;;
- HALT ;;
- single_more:
- BLT.S LR0 LR13 single_channel ;;
- SET LR0 CR0 ; INC LR4 1 ; B single_chunk ;;
- {% else %}
- SET LR8 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
- {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d2)}}
- {% set tiles = (out0_d1 - 1) // 128 %}
- {% set last = (out0_d1 - 1) % 128 + 1 %}
- {% if not tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
- output_transpose_batch:
- SET LR0 CR0 ; SET LR12 CR0 ;;
- output_transpose_channel:
- SET LR11 LR4 ; ADD LR9 LR0 LR13 ;;
- {% if tiles %}
- {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
- output_transpose_tiles:
- {{transpose_output('full',128,full)}}
- DEC LR14 1 ;; BNE LR14 CR0 output_transpose_tiles ;;
- {{number('LR10',last)}} DEC LR10 2 ;;
- {% endif %}
- {{transpose_output('tail',last,cr.view_limits ~ '.H')}}
- INC LR12 1 ; INC LR0 1 ;;
- {% if k > 1 %}
- BLT.S LR0 LR13 output_transpose_next ;;
- SET LR0 CR0 ; INC LR4 1 ;;
- output_transpose_next:
- {% endif %}
- BLT.S LR12 LR3 output_transpose_channel ;;
- {% if out0_d0 > 1 %}
- INC LR15 1 ;;
- {{number('LR9',out0_d0)}} {{number('LR5',out0_d1*k - channels//128 if k > 1 else out0_d1*k)}}
- ADD LR4 LR4 LR5 ; BLT.S LR15 LR9 output_transpose_batch ;;
- {% endif %}
- HALT ;;
- {% endif %}
- {% if false %}
  {# Recombine and pack groups of 32 channels for the consumer. #}
  {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
  {{number('LR10',rows)}}
@@ -1113,7 +1058,6 @@ variance_loop:
  {% endfor %}
  DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
  HALT ;;
- {% endif %}
 
  {% if false %}
 
@@ -1385,6 +1329,51 @@ variance_loop:
   BNE LR3 CR0 packed_output_batch ;;
   {% endif %}
   HALT ;;
+    {% elif true %}
+    {% macro transpose_tile(tag,n,ds) %}
+ SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+ ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
+  {% if n > 1 %}
+ transpose_{{tag}}:
+ MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+ MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR5 {{k}} ; LD.MULT R1 LR5 {{cr.tmp}} ; BLT.S LR7 LR10 transpose_{{tag}} ;;
+ {% endif %}
+ MULT.EE LR0 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; INC LR6 {{k}} ;;
+ MULT.EE LR9 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ SET LR11 LR6 ; INC LR8 1 ;;
+ {% endmacro %}
+  SET LR8 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
+  {{number('LR4',stage)}} {{number('LR13',128)}} {{number('LR3',out0_d2)}}
+  {% set tiles = (out0_d1 - 1) // 128 %}
+  {% set last = (out0_d1 - 1) % 128 + 1 %}
+  {% if not tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
+ transpose_batch:
+ SET LR0 CR0 ; SET LR12 CR0 ;;
+ transpose_channel:
+ SET LR11 LR4 ;;
+ ADD LR9 LR0 LR13 ;;
+ {% if tiles %}
+ {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
+ transpose_tile_loop:
+ {{transpose_tile('full',128,full)}}
+ DEC LR14 1 ;; BNE LR14 CR0 transpose_tile_loop ;;
+ {% endif %}
+  {% if tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
+ {{transpose_tile('tail',last,cr.outtail ~ '.L')}}
+ INC LR12 1 ; INC LR0 1 ;;
+ {% if k > 1 %}
+ BLT.S LR0 LR13 transpose_next_channel ;;
+ SET LR0 CR0 ; INC LR4 1 ;;
+ transpose_next_channel:
+ {% endif %}
+ BLT.S LR12 LR3 transpose_channel ;;
+ {% if out0_d0 > 1 %}
+ INC LR15 1 ;;
+ {{number('LR9',out0_d0)}}
+  {{number('LR5',out0_d1*k - channels//128 if k > 1 else out0_d1*k)}}
+ ADD LR4 LR4 LR5 ; BLT.S LR15 LR9 transpose_batch ;;
+ {% endif %}
+ HALT ;;
   {% endif %}
   {% if direct_output %}
   {% if false %}
