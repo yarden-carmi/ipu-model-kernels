@@ -5,12 +5,10 @@
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
-{% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
-{# The spatial gather needs the full residual for depthwise edge rows.
-   Dense reductions can use just the leading digit and one correction. #}
-{% set stage_digits = 2 if short_sweep or not dw else 6 %}
-{% set pack = [8, [1, 128 // out0_d3]|max]|min %}
+{% set samples = (16 if short_sweep else 64) if act_out0 == 'hardswish' else 16 %}
+{# The pixel-major scratch mixes channels with different magnitudes. Carry
+   residuals so that large values in one channel do not erase another. #}
+{% set stage_digits = 2 if short_sweep else 6 if dw else 8 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -74,13 +72,12 @@ sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
 {% endmacro %}
 
-{# Fuse each gather with the next digit's load. Peel the final pixel
-   so the lookahead never reads beyond the scratch tensor. #}
-{% macro gather_pixel(tag, ahead) %}
+{% macro gather_pixel(repeat='') %}
 {% for d in range(stage_digits) %}
     MULT.EE LR2 CR1 0 LR0 {{ds}} {{tq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L
     {% if loop.first %}; INC LR5 1{% endif %}
-    {% if loop.last %}; INC LR6 {{stage_digits * (ob - 1) + 1}} {% if ahead %}; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 gather_{{tag}}{% endif %}
+    {% if loop.last %}; INC LR6 {{stage_digits * (ob - 1) + 1}}
+    {% if repeat %}; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 {{repeat}}{% endif %}
     {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -90,9 +87,9 @@ sum_{{tag}}:
     DEC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} {% if count > 2 %}; INC LR7 {{count - 2}}{% endif %} ;;
 {% if count > 1 %}
 gather_{{tag}}:
-    {{gather_pixel(tag, true)}}
+    {{gather_pixel('gather_' ~ tag)}}
 {% endif %}
-    {{gather_pixel(tag, false)}}
+    {{gather_pixel()}}
     {{activate(tag, active)}}
     ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
 {% endmacro %}
@@ -101,7 +98,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (pack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -110,7 +107,7 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == pack else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
@@ -121,7 +118,7 @@ zero_{{tag}}:
 {% endmacro %}
 
 {% macro stage(active) %}
-{% if short_sweep %}
+{% if dw %}
     ACTIVATE.QUANTIZE identity {{active}} {{tq}} {{cr.tmpout}} LR1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
 {% else %}
     SET LR11 CR0 ;;
@@ -134,8 +131,8 @@ zero_{{tag}}:
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
-    SET LR5 CR0 ; SET LR15 CR0 {% if short_sweep %}; SET LR11 CR0{% endif %} ;;
-    DEC LR15 1 {% if short_sweep %}; INC LR11 4{% endif %} ;;
+    SET LR5 CR0 ; SET LR15 CR0 {% if dw %}; SET LR11 CR0{% endif %} ;;
+    DEC LR15 1 {% if dw %}; INC LR11 4{% endif %} ;;
 {% for i in range(5) %}
     LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;
 {% endfor %}
@@ -146,9 +143,10 @@ zero_{{tag}}:
 {% endfor %}
 {% endif %}
 row:
-    SET LR6 CR0 ; SET LR8 LR4 {% if short_sweep %}; SET LR7 LR5{% endif %} ;;
-    {% if padding %}DEC LR6 {{padding}} {% if short_sweep and kh > 1 %}; INC LR7 {{kh - 1}}{% endif %} ;;
-    {% elif short_sweep and kh > 1 %}INC LR7 {{kh - 1}} ;;{% endif %}
+    SET LR6 CR0 ; SET LR8 LR4 {% if dw %}; SET LR7 LR5{% endif %} ;;
+    {% if padding or (dw and kh > 1) %}
+    {% if padding %}DEC LR6 {{padding}}{% endif %}{% if padding and dw and kh > 1 %} ; {% endif %}{% if dw and kh > 1 %}INC LR7 {{kh - 1}}{% endif %} ;;
+    {% endif %}
 pixel:
     SET LR3 CR0 ; SET LR2 CR0 ;;
     INC LR2 5 ;;
@@ -173,7 +171,7 @@ skip_y:
     ADD LR9 LR9 {{cr.tapstep}}.L ;;
 {% endfor %}
 next_y:
-{% if short_sweep %}
+{% if dw %}
     INC LR13 1 ; ADD LR12 LR12 {{cr.pitch}}.L ; BLT.S LR13 LR7 ky ;;
 {% else %}
     SET LR7 LR5 ; INC LR13 1 ;;
@@ -199,15 +197,15 @@ tail:
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
     SET LR6 LR3 ;;
-{% if out0_d2 >= pack %}
-    {{number('LR13', out0_d2 // pack)}}
+{% if out0_d2 >= 9 %}
+    {{number('LR13', out0_d2 // 9)}}
 group:
-    {{packed_group('group', pack)}}
+    {{packed_group('group', 9)}}
     DEC LR13 1 ;;
     BNE LR13 CR0 group ;;
 {% endif %}
-{% if out0_d2 % pack %}
-    {{packed_group('last', out0_d2 % pack)}}
+{% if out0_d2 % 9 %}
+    {{packed_group('last', out0_d2 % 9)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;
