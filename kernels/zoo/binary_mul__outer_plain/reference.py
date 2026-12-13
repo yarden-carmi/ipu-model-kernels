@@ -62,11 +62,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 256, 120, 160], [4915200, 19200, 160, 1], 0), _v(ins[1], [1, 256, 120, 160], [4915200, 19200, 160, 1], 0))
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 256, 120, 160])}
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 128, 60, 80], [614400, 4800, 80, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 128, 60, 80])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        return value.flatten().repeat(max(1, 128 // value.numel())).reshape(-1, 128)
+
+    def leading(value):
+        step = torch.exp2(torch.floor(torch.log2(value.abs().clamp_min(1e-30))) - 4)
+        return torch.round(value / step) * step
+
+    high = leading(scale)
+    bias_high = leading(bias)
+    return {'c0': pack(high), 'c1': pack(bias_high),
+            'c2': pack(scale - high), 'c3': pack(bias - bias_high)}
