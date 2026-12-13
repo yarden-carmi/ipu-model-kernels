@@ -67,23 +67,21 @@ max = 16384
 default = 240
 
 [derived]
-rows = "out0_d0 * ceil(out0_d1 / 1024) * out0_d2 * 8"
-tail = "halves(ds(((out0_d1 % 1024) * out0_d2 - 1) % 128 + 1), ds(0))"
-one = "ds(1)"
-stride_rows = "out0_d0 * out0_d1 // 128"
-stride_lane = "out0_d0 * out0_d1 % 128"
-partial = "out0_d1 % 1024"
-groups = "out0_d1 // 1024"
-pad = "out0_d2 * 8 - ceil(partial * out0_d2 / 128)"
-pad_steps = "max(0, pad - 1)"
-full_group = "1024"
-row_limit = "127"
+rows = "out0_d0 * ceil(out0_d1 * out0_d2 / 128)"
+penultimate = "rows - 2"
+group_rows = "ceil(out0_d1 * out0_d2 / 128) - 1"
+loop_limit = "ceil(out0_d1 * out0_d2 / 128) - 2"
+groups = "out0_d0"
+full_groups = "out0_d0 - 1"
+valid_rows = "ceil(out0_d1 * out0_d2 / 128) - 1"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
+zero = "ds(0)"
 
 [inputs.in0]
 shape = ["in0_d0 * ceil(in0_d1 * in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * ceil(in1_d1 / 1024) * in1_d2 * 8", 128]
+shape = ["in1_d0 * ceil(in1_d1 * in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -95,16 +93,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-one = "CR8"
-tail = "CR9"
-stride_rows = "CR10"
-stride_lane = "CR11"
-partial = "CR12"
-full_group = "CR13"
-pad_steps = "CR14"
+penultimate = "CR8"
+group_rows = "CR9"
+valid_rows = "CR10"
+tail = "CR11"
+loop_limit = "CR12"
+groups = "CR13"
+full_groups = "CR14"
 out0_d0 = "LR12"
-row_limit = "LR13"
-groups = "LR14"
-out0_d2 = "LR15"
 
 [cases.default]
