@@ -54,8 +54,12 @@ min = 1
 default = 28
 [derived]
 rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-penultimate = "out0_d0 * out0_d1 * out0_d2 - 1"
-chunk_end = "ceil(out0_d3 / 128) - 2"
+out_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+width_step = "ceil(in0_d3 / 128)"
+plane_stride = "(in0_d2 - 1) * ceil(in0_d3 / 128)"
+row_limit = "rows - 1"
+penultimate = "in0_d0 * in0_d1 * in0_d3 - 2"
+chunk_end = "ceil(out0_d2 / 128) - 2"
 inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
 active = "ds(128)"
 full = "ds(128)"
@@ -68,14 +72,20 @@ hi_e = "min(1, max(0, hi - 1)) + min(1, max(0, hi - 3))"
 lo_e = "min(1, max(0, -lo - 1)) + min(1, max(0, -lo - 3))"
 hi_div = "1 + min(1, max(0, hi - 1)) + 2 * min(1, max(0, hi - 3))"
 lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
+neg_hi_plain = "constant(128 + hi * 64 // hi_div - 64, 127 + hi_e, 1, 1)"
 neg_hi = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
 lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 143 + lo_e, 1, 1)"
+group_tail = "ds((9 * in0_d3 - 1) % 128 + 1)"
+last_tail = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128 + 1)"
+zero_ds = "ds(0)"
+plane_end = "in0_d0 * in0_d1 - 1"
+group_end = "ceil(in0_d2 / 9) - 2"
 active_full = "halves(qf(0, 1, 8), full)"
-tail = "halves(ds((out0_d3 - 1) % 128 + 1), ds(0))"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 lower_plain = "constant(128 + (0 - lo) * 64 // lo_div - 64, 127 + lo_e, 1, 1)"
 scale_down = "constant(0, 111, 1, 1)"
 scale_up = "constant(0, 143, 1, 1)"
-one_full = "halves(ds(128), ds(1))"
+one_full = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
 group_step = "128 * row_step"
 transpose_step = "ceil(in0_d1 / 128)"
 scalar_mask = "halves(ds(1), ds((out0_d3 - 1) % 128 + 1))"
@@ -96,8 +106,10 @@ shape = [5, 128]
 shape = [1, 128]
 [scratch.work2]
 shape = [1, 128]
-[outputs.out0]
+[scratch.clamped]
 shape = ["rows", 128]
+[outputs.out0]
+shape = ["out_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -110,13 +122,12 @@ neg_hi = "CR4"
 lower = "CR8"
 lut_exp2 = "CR14"
 scale_up = "CR9"
-tail = "CR12"
-floor_scalar = "CR15"
-scale_down = "CR13"
 work2 = "CR11"
-penultimate = "LR15"
-chunk_end = "LR14"
-batches = "LR13"
-heights = "LR6"
+width_step = "CR12"
+plane_stride = "LR14"
+scale_down = "CR13"
+clamped = "CR15"
+plane_end = "LR13"
+slot_next = "LR9"
 
 [cases.default]
