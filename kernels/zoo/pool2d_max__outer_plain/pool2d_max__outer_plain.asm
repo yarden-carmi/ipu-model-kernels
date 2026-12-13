@@ -1,6 +1,12 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
+{% set single_segment = in0_d2 <= 128 %}
+{% macro ytaps(first_column) %}
+{% for tap in range(k) %}
+    MULT.EE LR6 CR1 0 LR12 {{ full }} {{ q }} ; AGG.MAX{% if first_column and loop.first %}.FIRST{% endif %} LR5 {{ one }} ; INC LR6 1{% if not loop.last %} ; BEQ LR6 LR14 column_done{% elif first_column %} ; B column_done{% endif %} ;;
+{% endfor %}
+{% endmacro %}
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
 plane:
     SET LR0 CR0 ; SET LR3 CR0 ;;
@@ -10,6 +16,34 @@ row:
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR8 LR1 ;;
 {% if padding %}    DEC LR4 {{ padding }} ;;
 {% for _ in range(padding) %}    SUB LR8 LR8 {{ cr.segments }} ;;{% endfor %}{% endif %}
+{% if single_segment %}
+{# Clip Y once per output row; each loaded column supplies all its Y taps. #}
+    SET LR13 LR0 ; SET LR14 LR0 ; SET LR12 CR0 ; BGE.S LR0 CR0 ystart_ready ;;
+    SET LR13 CR0 ;;
+ystart_ready:
+    INC LR14 {{ k - 1 }} ; DEC LR13 1 ;;
+    BLT.S LR14 {{ cr.height }} pixel_bounds ;;
+    SET LR14 {{ cr.height }} ;;
+    DEC LR14 1 ;;
+pixel_bounds:
+    DEC LR14 1 ;;
+pixel:
+    SET LR7 LR8 ; SET LR10 LR4 ; SET LR11 LR4 ; BGE.S LR4 CR0 xstart_ready ;;
+    SUB LR7 LR7 LR4 ; SET LR10 CR0 ;;
+xstart_ready:
+    INC LR11 {{ k - 1 }} ; SET LR6 LR13 ; LD.MULT R0 LR7 {{ cr.in0 }} ;;
+    BLT.S LR11 {{ cr.width }} first_tap ;;
+    SET LR11 {{ cr.width }} ;;
+    DEC LR11 1 ;;
+first_tap:
+    {{ ytaps(true) }}
+next_column:
+    {{ ytaps(false) }}
+column_done:
+    BEQ LR10 LR11 pixel_done ;;
+    INC LR10 1 ; INC LR7 1 ; SET LR6 LR13 ; LD.MULT R0 LR7 {{ cr.in0 }} ; B next_column ;;
+pixel_done:
+{% else %}
 pixel:
     SET LR6 LR0 ; SET LR9 CR0 ; SET LR14 CR0 ;;
     INC LR14 {{ k }} ;;
@@ -39,6 +73,7 @@ xnext_{{ x }}:
 ynext:
     INC LR6 1 ; DEC LR14 1 ;;
     BNZ LR14 ytap ;;
+{% endif %}
     BEQ LR4 {{ cr.xend }} rowtail ; INC.MODP2 LR5 CR1 7 ;;
     BNZ LR5 advance ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
