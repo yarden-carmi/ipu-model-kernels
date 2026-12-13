@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 122, 162], [1264896, 19764, 162, 1], 0), module.op0_const0)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 112, 112], [200704, 12544, 112, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 16)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 120, 160])}
+    r0 = aten.relu_.default(_v(op1, [1, 16, 56, 56], [50176, 3136, 56, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 16, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -77,26 +83,28 @@ def fold(module, **params):
     cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
-    pc = cout
-    rows = weight.new_zeros((pc, 1 + kh * cin, kw), dtype=torch.double)
-    rows[:cout, 0, 0] = bias
-    taps = rows[:, 1:].view(pc, kh, cin, kw)
-    outputs = cout // groups
-    for group in range(groups):
-        channels = slice(group * outputs, (group + 1) * outputs)
-        taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
+    if cin == cout == groups:
+        # Each depthwise output starts at its own input plane.
+        cin = 1
+        taps = weight.permute(0, 2, 1, 3).double()
+    else:
+        taps = weight.new_zeros((cout, kh, cin, kw), dtype=torch.double)
+        outputs = cout // groups
+        for group in range(groups):
+            channels = slice(group * outputs, (group + 1) * outputs)
+            taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
 
     kc = 127 // kw
     kgroups = (cin + kc - 1) // kc
-    taps = torch.nn.functional.pad(rows[:, 1:].reshape(pc, kh, cin, kw), (0, 0, 0, kgroups * kc - cin))
-    taps = taps.reshape(pc, kh * kgroups, kc * kw)
+    taps = torch.nn.functional.pad(taps, (0, 0, 0, kgroups * kc - cin))
+    taps = taps.reshape(cout, kh * kgroups, kc * kw)
     rows = torch.nn.functional.pad(taps, (0, 128 - kc * kw))
     rows[:cout, 0, 127] = bias
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 5)
     high = (rows / step).round().clamp(-31, 31) * step
     digits = torch.stack((high, rows - high), dim=2)
-    weights = digits.reshape(pc, -1, 128)
+    weights = digits.reshape(cout, -1, 128)
 
     ow, iw = params['out0_d3'], params['in0_d3']
     stride, pad = params['stride'], params['padding']
