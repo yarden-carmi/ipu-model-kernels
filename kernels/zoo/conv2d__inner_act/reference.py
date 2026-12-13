@@ -100,12 +100,9 @@ def fold(module, **params):
 
     ow, iw = params['out0_d3'], params['in0_d3']
     stride, pad = params['stride'], params['padding']
-    outpack = 3 if params['out0_d2'] % 3 == 0 and ow % 16 == 0 and 64 < ow < 86 and not pad and stride == 1 and kw <= 3 else 1
-    op = (outpack * ow + 127) // 128
     sw = 1 + (ow - 1) * stride
     sp = (sw + 127) // 128
-    packed = False
-    masks = torch.zeros((max(op + outpack - 1, sp + 1), 128), dtype=torch.uint8)
+    masks = torch.zeros((sp + 1, 128), dtype=torch.uint8)
 
     def segment(idx, origin, width):
         for lane in range(128):
@@ -117,16 +114,9 @@ def fold(module, **params):
                     masks[idx, 16 * x + lane // 8] |= 1 << (lane % 8)
             masks[idx, 112 + lane // 8] |= 1 << (lane % 8)
 
-    if not packed and stride == 1 and (ow % 16 == 0 or ow <= 128) and ow <= 384 and kw <= 3:
-        for r in range(op):
-            for c in range(outpack):
-                origin = r * 128 - c * ow
-                if -128 < origin < ow:
-                    segment(r + c, origin, ow)
-    else:
-        for b in range(sp):
-            segment(b, b * 128 - 3 * packed, sw)
-        masks[sp, :16] = 255
+    for b in range(sp):
+        segment(b, b * 128, sw)
+    masks[sp, :16] = 255
 
     exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
     decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)

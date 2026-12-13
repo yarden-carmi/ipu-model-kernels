@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.act_out0]
 type = "str"
@@ -94,23 +94,22 @@ default = 14
 
 [derived]
 ip = "ceil(in0_d3 / 128)"
-outpack = "1 + 2 * max(0, 1 - out0_d2 % 3) * max(0, 1 - out0_d3 % 16) * min(1, max(0, out0_d3 - 64)) * min(1, max(0, 86 - out0_d3)) * max(0, 1 - padding) * max(0, 2 - stride) * max(0, 4 - max(3, kw))"
-op = "ceil(outpack * out0_d3 / 128)"
+op = "ceil(4 * cout / 128)"
 sp = "ceil((1 + (out0_d3 - 1) * stride) / 128)"
 pc = "out0_d1"
 kc = "127 // kw"
 kgroups = "ceil(cin / kc)"
 ciend = "2 * kh * kgroups"
 wr = "pc * ciend"
-kyend = "2 * kgroups"
-full = "halves(ds(128), ds(1 + (outpack * out0_d3 - 1) % 128))"
+kyend = "halves(2 * kgroups, 4 * cout * sp - 1)"
+full = "halves(ds(128), ds(0))"
 height = "halves(in0_d2, ds(1))"
-yend = "(out0_d2 - outpack) * stride - padding"
-pitch = "halves(ip, ip * in0_d2)"
-mask_rows = "max(op + outpack - 1, sp + 1)"
+yend = "halves(out0_d2 * stride - padding, (ceil(out0_d2 / 4) - 1) * op + 1)"
+pitch = "halves(ip * cin, ip)"
+mask_rows = "sp + 1"
 
 [inputs.in0]
-shape = ["cin", "in0_d2", "ip", 128]
+shape = ["in0_d2", "cin", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["pc", "ciend", 128]
@@ -119,9 +118,9 @@ range = [-1, 1]
 shape = ["mask_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d1", "ceil(out0_d2 / outpack)", "op", 128]
+shape = ["out0_d3", "ceil(out0_d2 / 4)", "op", 128]
 [scratch.tmp]
-shape = ["4 * sp", 128]
+shape = ["4 * cout * sp", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
