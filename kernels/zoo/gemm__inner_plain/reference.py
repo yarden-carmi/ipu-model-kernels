@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,56 +62,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    r0 = aten.cat.default([_v(ins[1], [1, 2, 511, 64], [65408, 64, 128, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 128, 1], 384)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 512, 64], [65536, 32768, 0, 64, 1], 0), [1, 4, 512, 64])
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 1, 512]), "out1": _out(op2, [1, 4, 512, 64])}
 # ---- end of the frozen reference ----
 
 
-def _weight_rows(module, **params):
-    """Pack constants in the traversal order of the vector or dot path."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "weight"):
-        w = module.weight.detach().reshape(n, k).double()
-        bias = getattr(module, "bias", None)
-        b = bias.detach().reshape(n).double() if params["bias"] and bias is not None else w.new_zeros(n)
-    elif hasattr(module, "op1_lambda1"):
-        scale = module.op1_lambda1.detach().reshape(n).double()
-        w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
-        b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
-    else:
-        source = getattr(module, "op0_weight", getattr(module, "weight", None))
-        w = source.detach().double()
-        if w.shape != (n, k):
-            w = w.reshape(k, n).T
-        bias = getattr(module, "op0_bias", getattr(module, "bias", None))
-        b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
-    data = torch.cat((b[:, None], w), dim=1)
-    d0, d1 = int(params["out0_d0"]), int(params["out0_d1"])
-    narrow = 2 <= n < 128 and k <= 512
-    if d1 > 1 and n % 128 and not narrow:
-        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-        bias_rows = (b[:, None, None] / 128).expand(-1, 1, 128)
-        return {"w": torch.cat((bias_rows, packed), dim=1).reshape(-1, 128).float()}
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if narrow:
-        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-        flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
-        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, max(1, k + 1 - flat.shape[0]))).float().contiguous()}
-    if k == 1536 and int(params["m"]) == 257 and d0 == 1 and n % 128 == 0:
-        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-        high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-        return {"w": torch.stack((high, rows - high), dim=2).reshape(-1, 128).float()}
-    if not params["bias"] and int(params["m"]) > 1 and k <= 4096 and d0 == 1:
-        # Keep the same buffer size for both bias modes, but put all unused
-        # zero rows at the end so the panel loop can skip them entirely.
-        return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
-    return {"w": rows.reshape(-1, 128).float().contiguous()}
-
-
 def fold(module, **params):
-    rows = _weight_rows(module, **params)["w"]
-    # The board's E3 multiply path has an eightfold gain. Keep the
-    # compensation in the constants so no output is rounded twice.
-    return {"w": torch.cat((rows, rows / 8), dim=0)}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).double()
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    rows = weight.reshape(-1, 128, k).permute(0, 2, 1)
+    digits = []
+    for _ in range(3):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        digit = (rows / grid).round() * grid
+        digits.append(digit)
+        rows = rows - digit
+    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
