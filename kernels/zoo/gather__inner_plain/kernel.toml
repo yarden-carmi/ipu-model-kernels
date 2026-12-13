@@ -1,0 +1,98 @@
+[kernel]
+op = "int64_equal_pair"
+formats = ["e1"]
+
+[params.in0_d0]
+type = "int"
+default = 1
+min = 1
+[params.in0_d1]
+type = "int"
+default = 512
+min = 1
+[params.in1_d0]
+type = "int"
+default = 1
+min = 1
+[params.in1_d1]
+type = "int"
+default = 512
+min = 1
+[params.in2_d0]
+type = "int"
+default = 1
+min = 1
+[params.in2_d1]
+type = "int"
+default = 512
+min = 1
+[params.in3_d0]
+type = "int"
+default = 1
+min = 1
+[params.in3_d1]
+type = "int"
+default = 512
+min = 1
+[params.out0_d0]
+type = "int"
+default = 1
+min = 1
+[params.out0_d1]
+type = "int"
+default = 512
+min = 1
+[params.s0_numel]
+type = "int"
+default = 512
+min = 1
+[params.s1_numel]
+type = "int"
+default = 512
+min = 1
+
+[derived]
+src_rows = "ceil(in0_d1 / 128)"
+dst_rows = "out0_d0 * ceil(out0_d1 / 128)"
+full = "ds(128)"
+gain = "constant(0, 207, 1, 1)"
+six = "constant(32, 129, 1, 1)"
+
+[inputs.in0]
+shape = ["in0_d0 * src_rows", 128]
+[inputs.in1]
+shape = ["in1_d1 * ceil(in1_d0 / 128)", 128]
+[inputs.in2]
+shape = ["in2_d0 * ceil(in2_d1 / 128)", 128]
+[inputs.in3]
+shape = ["in3_d0 * ceil(in3_d1 / 128)", 128]
+[inputs.indices]
+shape = ["src_rows", 128]
+[inputs.values]
+shape = ["dst_rows + 3", 128]
+[outputs.out0]
+shape = ["dst_rows", 128]
+[scratch.work]
+shape = [4, 128]
+
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+in2 = "CR4"
+out0 = "CR5"
+indices = "CR6"
+values = "CR7"
+work = "CR8"
+qf_in0 = "CR9"
+qf_in1 = "CR10"
+qf_in2 = "CR11"
+qf_out0 = "CR12"
+full = "CR13"
+gain = "CR14"
+six = "CR15"
+in3 = "LR15"
+qf_in3 = "LR14"
+src_rows = "LR13"
+dst_rows = "LR12"
+
+[cases.default]

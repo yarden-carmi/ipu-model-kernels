@@ -1,0 +1,34 @@
+chain = ["int64_equal_pair", "rotate_mux"]
+chain_in = ["in0", "in1", "in2", "in3"]
+chain_out = ["out0"]
+
+[layout.in0]
+lanes = 1
+rows = [0]
+[layout.in1]
+lanes = 0
+rows = [1]
+[layout.in2]
+lanes = 1
+rows = [0]
+[layout.in3]
+lanes = 1
+rows = [0]
+[layout.out0]
+lanes = 1
+rows = [0]
+[view.in0]
+kind = "whole"
+[view.in1]
+kind = "whole"
+[view.in2]
+kind = "whole"
+[view.in3]
+kind = "whole"
+
+[format.in1]
+format = "s0e1w8"
+[format.indices]
+format = "s0e1w8"
+[format.values]
+format = "e1"
