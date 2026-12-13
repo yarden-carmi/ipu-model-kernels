@@ -54,7 +54,7 @@ min = 1
 default = 28
 [derived]
 rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-penultimate = "rows - 1"
+penultimate = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128) - 1"
 inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
 active = "ds(128)"
 full = "ds(128)"
@@ -84,7 +84,7 @@ shape = [5, 128]
 [scratch.work]
 shape = [1, 128]
 [scratch.work2]
-shape = [1, 128] # positive half retained while computing the negative half
+shape = [1, 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 
