@@ -38,6 +38,7 @@ tensor_qf = "halves(qf_in0, qf_out0)"
 spatial_digits = "4 - max(0, 1 - max(cin - groups, cout - groups))"
 spatial_step = "halves(0, qf(1, 5, 8, 0))"
 spatial_end = "halves(ds(1 + (out0_d3 * (1 + (out0_d2 - 1) % out_pack) - 1) % 128), cout)"
+output_sizes = "halves(ds(1 + (2 * cout - 1) % 128), ds(1 + (cout - 1) % 128))"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ib", 128]
 range = [-2, 2]
@@ -48,9 +49,9 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / out_pack)", "out_group_rows", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d3 / 2)", 2, "ob", 128]
 [scratch.spatial]
-shape = ["(out0_d0 * out0_d2 * out0_d3 + 1) * ob * spatial_digits", 128]
+shape = ["(out0_d2 * out0_d3 + 1) * ob * spatial_digits", 128]
 [scratch.samples]
 shape = ["64 + 1989 * (stride - 1) * (1 - min(1, max(0, in0_d2 - 32)))", 128]
 [abi]
@@ -65,7 +66,7 @@ data_sizes = "CR9"
 input_dims = "CR10"
 output_dims = "CR11"
 pitch = "CR12"
-spatial = "CR13"
+output_sizes = "CR13"
 spatial_step = "CR14"
-spatial_end = "CR15"
+spatial = "CR15"
 [cases.default]
