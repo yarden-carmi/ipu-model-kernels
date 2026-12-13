@@ -100,9 +100,7 @@ last_tile:
 {%- endif %}
 {% endmacro %}
 {% set a1 = act_out1 | default('identity') %}
-{% set a2 = act_out2 | default('identity') %}
-{% set key_offset = n - in1_d1 * in1_d3 - in2_d1 * in2_d3 %}
-{% set value_offset = n - in2_d1 * in2_d3 %}
+{% set key_offset = n - in1_d1 * in1_d3 %}
 {% set kt = in1_d2 // 128 + 1 %}
 {% set vector_key = in1_d3 == 64 and 2 <= kt <= 255 %}
 {# Pack adjacent token rows, then swap a channel bit into the row
@@ -177,6 +175,47 @@ key_pack:
     {{ store(a1, full, cr.qf_out1, cr.out1, 'LR2') }} ;;
     INC LR2 {{ kt if vector_key and append else 1 }} ;;
 {% endmacro %}
+{% if in1_d3 == 64 and in1_d2 == 511 and out1_d1 == in1_d1 * 3 and in1_d0 == 1 %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
+    SET LR7 CR0 ; SET LR10 CR0 ; SET LR5 CR0 ;;
+    INC LR7 128 ; INC LR5 2 ; DEC LR2 1 ;;
+    {{ number('LR14', in1_d1) }}
+    {{ number('LR10', in1_d1) }}
+new_head:
+    {{ number('LR11', 3) }}
+new_repeat:
+    SUB LR8 LR1 LR14 ;;
+    {{ number('LR9', 56) }}
+new_group:
+{% for pair in range(4) %}
+    LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR0 ; LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR5 ; {{ store(a1, full, cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ;;
+{% endfor %}
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR0 ; {{ store(a1, cr.ds_half ~ '.L', cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ; DEC LR9 1 ; BNE LR9 CR1 new_group ;;
+{% for pair in range(3) %}
+    LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR0 ; LD.MULT R0 LR8 {{ cr.in1 }} ; ADD LR8 LR8 LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR5 ; {{ store(a1, full, cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ;;
+{% endfor %}
+    ADD LR8 LR8 LR14 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 off on LR0 ; LD.MULT R1 LR6 {{ cr.out0 }} ;;
+    BEQ LR7 CR0 new_high ;;
+    MULT.VE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR5 ; {{ store(a1, full, cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ; B new_last ;;
+new_high:
+    SET LR3 CR0 ;;
+    INC LR3 128 ;;
+    MULT.VE LR3 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on_inv LR5 ; {{ store(a1, full, cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ;;
+new_last:
+    {{ store(a1, cr.ds_empty ~ '.L', cr.qf_out1, cr.out1, 'LR2') }} ; INC LR2 1 ; DEC LR11 1 ; BNE LR11 CR1 new_repeat ;;
+    INC LR1 1 ; DEC LR10 1 ; BEQ LR10 CR1 new_done ;;
+    BEQ LR7 CR0 new_reset ;;
+    SET LR7 CR0 ; B new_head ;;
+new_reset:
+    INC LR7 128 ; INC LR6 1 ; B new_head ;;
+new_done:
+{% else %}
     {{ projection_start(key_offset, in1_d0) }}
     {{ number('LR14', in1_d1) }}
 key_batch:
@@ -213,7 +252,9 @@ key_next_plane:
     ADD LR1 LR1 LR3 ;;
     {% endif %}
     {{ batch_end('key_batch') }}
+{% endif %}
 
+{% if false %}
     {{ projection_start(value_offset, in2_d0) }}
     {{ number('LR14', in2_d1) }}
 value_batch:
@@ -278,4 +319,5 @@ value_store:
     {{ number('LR3', in2_d1 * (in2_d2 - 1)) }}
     ADD LR1 LR1 LR3 ;;
     {{ batch_end('value_batch') }}
+{% endif %}
     HALT ;;
