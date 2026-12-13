@@ -50,13 +50,15 @@ default = 64
 full = "ds(128)"
 one = "halves(ds(1), ds(0))"
 blocks = "ceil(in0_d1 / 128)"
+widthstep = "in0_d3 * blocks"
+height = "in0_d2"
 batchstep = "in0_d2 * in0_d3 * blocks"
 channels = "in0_d1"
 batches = "in0_d0 - 1"
-groups = "in0_d2 // 8 - 1"
+groups = "in0_d3 // 9 - 1"
 chunks = "(8 * in0_d3) // 128 - 1"
 tailchunks = "((in0_d2 % 8) * in0_d3) // 128 - 1"
-tailds = "halves(ds(((in0_d2 % 8) * in0_d3 - 1) % 128 + 1), ds((8 * in0_d3 - 1) % 128 + 1))"
+tailds = "halves(ds((((in0_d3 % 9) * in0_d2 - 1) % 128) + 1), ds(((9 * in0_d2 - 1) % 128) + 1))"
 tailend = "((in0_d2 % 8) * in0_d3 - 1) % 128 - 1"
 groupend = "(8 * in0_d3 - 1) % 128 - 1"
 padrows = "ceil(8 * in0_d3 / 128) - ceil((in0_d2 % 8) * in0_d3 / 128) - 1"
@@ -64,7 +66,7 @@ padrows = "ceil(8 * in0_d3 / 128) - ceil((in0_d2 % 8) * in0_d3 / 128) - 1"
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 8)", "ceil(8 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 9)", "ceil(9 * out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -77,7 +79,7 @@ batchstep = "CR9"
 channels = "CR10"
 batches = "CR11"
 groups = "CR12"
-chunks = "CR13"
-tailchunks = "CR14"
+widthstep = "CR13"
+height = "CR14"
 tailds = "CR15"
 [cases.default]
