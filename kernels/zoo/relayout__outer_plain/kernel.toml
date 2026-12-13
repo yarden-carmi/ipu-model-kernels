@@ -1,6 +1,7 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
+
 [params.numel]
 type = "int"
 min = 1
@@ -21,11 +22,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -41,49 +37,35 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
+
 [derived]
-full = "halves(ds(128), ds(1))"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-blocks = "ceil(in0_d1 / 128)"
-batchstride = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
-rowstride = "in0_d3 * ceil(in0_d1 / 128)"
-height = "in0_d2 - 1"
-channels = "in0_d1"
+full = "halves(ds(128), ds((in0_d2 - 1) % 128 + 1))"
+one = "ds(1)"
+groupstride = "ceil(in0_d1 / 128)"
+groups = "in0_d1"
 batches = "in0_d0 - 1"
-lanes = "128"
-chunks = "in0_d3 // 128"
-tailcount = "in0_d3 % 128 - 2"
-groupcount = "in0_d2 // 9 - 1"
-groupstride = "9 * in0_d3 * ceil(in0_d1 / 128)"
-groupitems = "9 * in0_d3 // 128 - 1"
-lastitems = "(in0_d2 % 9) * in0_d3 // 128 - 1"
-group_rows = "ceil(9 * in0_d3 / 128) - 1"
-lastmask = "halves(ds(((in0_d2 % 9) * in0_d3 - 1) % 128 + 1), ds((9 * in0_d3 - 1) % 128 + 1))"
+elements = "in0_d2"
+rows = "in0_d2 // 128 - 1"
+padrows = "in0_d2 * ceil(in0_d1 / 128)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-blocks = "CR8"
-batchstride = "CR9"
-channels = "CR12"
-batches = "CR13"
-lanes = "CR15"
-groupcount = "LR14"
-groupstride = "CR10"
-groupitems = "CR11"
-lastitems = "CR14"
-group_rows = "LR15"
-lastmask = "CR7"
+one = "CR7"
+groupstride = "CR8"
+groups = "CR9"
+batches = "CR10"
+elements = "CR11"
+rows = "CR12"
+padrows = "CR13"
+
 [cases.default]
