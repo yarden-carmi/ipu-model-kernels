@@ -4,9 +4,9 @@ formats = ["e2"]
 
 [params]
 b = {type="int", min=1, max=65535, default=8}
-k = {type="int", min=1, max=128, default=64}
-m = {type="int", min=1, max=1, default=1}
-n = {type="int", min=128, max=65535, multiple_of=128, default=512}
+k = {type="int", min=1, max=65535, default=256}
+m = {type="int", min=1, max=65535, default=64}
+n = {type="int", min=1, max=65535, default=64}
 in0_d0 = {type="int", min=1, max=65535, default=1}
 in0_d1 = {type="int", min=1, max=65535, default=8}
 in0_d2 = {type="int", min=1, max=65535, default=64}
@@ -24,39 +24,43 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/2)", "ceil(2*in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
+
+[scratch.tmp]
+shape = ["2*m", 128]
 
 [derived]
 groups = "out0_d0*out0_d1"
-ktiles = "ceil(k/128)"
-mt = "ceil(m/128)"
-abatch = "m*ktiles"
-bbatch = "n*ktiles"
-outstep = "groups*mt"
-widths = "ds(128)+65536*ds((k-1)%128+1)"
-outds = "ds((m-1)%128+1)"
-ntail = "n-128"
+achunks = "ceil(in0_d3/128)"
+nchunks = "ceil(n/128)"
+abatch = "in0_d2*achunks"
+ahead = "in0_d2*ceil(in0_d3/128)"
+bbatch = "ceil(in1_d2/2)*ceil(2*in1_d3/128)"
+full = "ds(128)"
+tail = "ds(n-128*((n-1)//128))"
+lanes = "128"
+one = "ds(1)"
+mtail = "ds(m-128*((m-1)//128))"
+transpose_ds = "halves(one, mtail)"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-ktiles = "CR5"
+achunks = "CR5"
 m = "CR6"
-n = "CR7"
 groups = "CR8"
-mt = "CR9"
-abatch = "CR10"
+ahead = "CR10"
 bbatch = "CR11"
-widths = "CR12"
-outds = "CR13"
+full = "CR12"
+qf_in1 = "LR0"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-outstep = "LR15"
-qf_in1 = "LR14"
-ntail = "LR13"
+transpose_ds = "CR13"
+tmp = "CR9"
+n = "CR7"
 
 [cases.default]
