@@ -105,9 +105,6 @@ range = [-2.0, 2.0]
 [inputs.c1]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
-[inputs.c2]
-shape = ["blocks", 128]
-range = [-2.0, 2.0]
 [inputs.c3]
 shape = ["blocks", 128]
 range = [-2.0, 2.0]
@@ -124,7 +121,7 @@ qf_out0 = "CR9"
 blocks = "CR10"
 active = "CR11"
 pixels = "CR12"
-c2 = "CR14"
 c3 = "CR15"
+qf_c3 = "CR13"
 [cases.default]
 formats = ["e3"]
