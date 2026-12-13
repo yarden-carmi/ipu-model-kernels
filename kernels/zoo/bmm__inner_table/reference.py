@@ -62,15 +62,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 1, 2, 1024], [2048, 2048, 1024, 1], 0), module.dynamic_beta_fn)
+    r0 = aten.matmul.default(_v(ins[0], [1, 128, 2, 1024], [262144, 2048, 1024, 1], 0), module.dynamic_alpha_fn)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.tanh.default(_v(op0, [1, 1, 2], [2, 2, 1], 0))
+    r0 = aten.tanh.default(_v(op0, [1, 128, 2, 3], [768, 6, 3, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 2])}
+    return {"out0": _out(op1, [1, 128, 2, 3])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    w = module.dynamic_beta_fn.reshape(-1)
-    w = torch.nn.functional.pad(w, (0, (-w.numel()) % 128))
+    w = module.dynamic_alpha_fn.transpose(0, 1).contiguous()
+    w = torch.nn.functional.pad(w, (0, (-w.shape[1]) % 128))
     return {"weights": w.reshape(-1, 128), "guard": torch.full((1, 128), 3.0)}
