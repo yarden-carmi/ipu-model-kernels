@@ -1,50 +1,76 @@
-{% macro group(cols, label, tail) %}
-{% for col in range(cols) %}
-    SET LR1 LR6 ; SET LR8 CR0 ;; 
-    DEC LR1 1 ;;
-{{label}}_column_{{col}}:
-    SET LR2 LR14 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; INC LR1 1 ;;
-    LD.MULT R0 LR2 {{cr.w}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.full}}.L ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-{% for chunk in range((k + 127) // 128) %}
-{% for digit in range(3) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM LR4 {{cr.full}}.L{% if digit < 2 %} ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1{% elif chunk + 1 < (k + 127) // 128 %} ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; INC LR1 1{% endif %} ;;
-{% if digit == 2 and chunk + 1 < (k + 127) // 128 %}
-    LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
+{% set chunks = (k + 127) // 128 %}
+{% if chunks == 1 %}
+{# Keep both weight digits resident across the entire output channel.
+   The cyclic slot holds the current pixel and is refilled on its second dot. #}
+{% macro dot(ra) %}MULT.RC.VV LR0 {{ ra }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L{% endmacro %}
+{% macro tile(tag, count, ds, repeat=false) %}
+{% if repeat %}{{ tag }}_tile:{% endif %}
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR11 CR0 ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ;;
+{% if count > 1 %}
+{{ tag }}_pixel:
+    {{ dot('R0') }} ; INC LR11 1 ;;
+    {{ dot('R1') }} ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ; BLT.S LR11 {{ 'LR6' if repeat else 'LR9' }} {{ tag }}_pixel ;;
 {% endif %}
-{% endfor %}
-{% endfor %}
-    INC LR4 1 ; INC LR8 1 ; ADD LR1 LR1 {{cr.row_step}} ;;
-    SUB LR1 LR1 {{cr.pitch_step}} ;;
-    BLT.S LR4 LR10 {{label}}_nostore_{{col}} ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; SET LR4 CR0 ;;
-{{label}}_nostore_{{col}}:
-    BLT.S LR8 {{cr.spatial}} {{label}}_column_{{col}} ;;
-    ADD LR6 LR6 {{cr.pitch_step}} ;;
-{% endfor %}
-{% if (cols * out0_d2) % 128 != 0 %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tails}}.{{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; SET LR4 CR0 ;;
-{% endif %}
+    {{ dot('R0') }} ; INC LR11 1 ;;
+    {{ dot('R1') }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% if repeat %} ; DEC LR4 1 ; BNE LR4 CR1 {{ tag }}_tile{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR7 CR0 ;;
-    SET LR10 CR0 ; DEC LR5 1 ;;
-    INC LR10 128 ;;
-    SET LR12 {{cr.batches}} ;;
-batch:
-    SET LR13 {{cr.channels}} ; SET LR14 CR0 ;;
-channel:
-    SET LR6 LR7 ; SET LR4 CR0 ; SET LR9 CR0 ;;
-{% for i in range(0, out0_d3 // 4, 255) %}
-    INC LR9 {{[255, out0_d3 // 4 - i]|min}} ;;
-{% endfor %}
-{% if out0_d3 // 4 %}
-group_loop:
-    {{group(4, 'group', 'L')}}
-    DEC LR9 1 ; BNE LR9 CR1 group_loop ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    DEC LR5 1 ; DEC LR8 1 ;;
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR12 {{ cr.batches }} ;;
+    INC LR1 128 ;;
+    ADD LR2 LR1 LR1 ;;
+batch_resident:
+    SET LR7 CR0 ; SET LR13 {{ cr.n }} ;;
+    DEC LR7 1 ;;
+feature_resident:
+    SET LR10 LR8 ; SET LR14 {{ cr.height }} ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR1 ; INC LR7 1 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.w }} LR2 ; INC LR7 1 ;;
+    LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ;;
+    LD.MULT R1 LR7 {{ cr.w }} ; INC LR7 1 ;;
+row_resident:
+{% if in0_d3 >= 128 %}
+    SET LR4 LR3 ;;
+    {{ tile('full', 128, cr.full, true) }}
 {% endif %}
-{% if out0_d3 % 4 %}
-    {{group(out0_d3 % 4, 'last', 'H')}}
+{% if in0_d3 % 128 %}
+    {{ tile('tail', in0_d3 % 128, cr.tail) }}
 {% endif %}
-    ADD LR14 LR14 {{cr.coeff_stride}} ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
-    ADD LR7 LR7 {{cr.batch_stride}} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+    DEC LR14 1 ; BNE LR14 CR1 row_resident ;;
+    DEC LR13 1 ; BNE LR13 CR1 feature_resident ;;
+    SET LR8 LR10 ; DEC LR12 1 ; BNE LR12 CR1 batch_resident ;;
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    SET LR12 {{ cr.batches }} ;;
+batch:
+    SET LR9 CR0 ; SET LR13 {{ cr.n }} ;;
+feature:
+    SET LR10 LR8 ; SET LR14 {{ cr.height }} ;;
+row:
+{% for tile in range((in0_d3 + 127) // 128) %}
+    SET LR11 CR0 ; SET LR15 {{ cr.tile_count if not loop.last else cr.tail_count }} ;;
+pixel{{ tile }}:
+    SET LR6 LR10 ; SET LR7 LR9 ; SET LR4 {{ cr.chunks }} {% if chunks == 1 %}; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %} ;;
+    LD.MULT R0 LR7 {{ cr.w }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR11 {{ cr.one }}.L ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.one }}.L ; INC LR7 1 ; {% if chunks == 1 %}LD.MULT R0 LR7 {{ cr.w }}{% else %}LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0{% endif %} ;;
+chunk{{ tile }}:
+{% if chunks != 1 %}
+    LD.MULT R0 LR7 {{ cr.w }} ;;
+{% endif %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR7 1 ; LD.MULT R0 LR7 {{ cr.w }} ;;
+{% if chunks == 1 %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ;;
+{% else %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR11 {{ cr.full }}.L ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; INC LR7 1 ; DEC LR4 1 ; BNE LR4 CR1 chunk{{ tile }} ;;
+{% endif %}
+    ADD LR10 LR10 {{ cr.chunks }} ; INC LR11 1 ; DEC LR15 1 ; BNE LR15 CR1 pixel{{ tile }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.full if not loop.last else cr.tail) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
+{% endfor %}
+    DEC LR14 1 ; BNE LR14 CR1 row ;;
+    ADD LR9 LR9 LR1 ; DEC LR13 1 ; BNE LR13 CR1 feature ;;
+    ADD LR8 LR8 LR2 ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+    HALT ;;
+{% endif %}
