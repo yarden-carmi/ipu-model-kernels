@@ -1,43 +1,99 @@
 [kernel]
-op = "gemm"
-formats = ["e2", "e3"]
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 16384, default = 128}
-m = {type = "int", min = 1, max = 65536, default = 128}
-n = {type = "int", min = 1, max = 16384, default = 128}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 128}
-in0_d2 = {type = "int", min = 1, max = 16384, default = 128}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 128}
-out0_d2 = {type = "int", min = 1, max = 16384, default = 128}
+op = "gemm__binary_add_none__row_norm_rmsnorm"
+formats = ["e1"]
+[params.s0_bias]
+type = "bool"
+default = false
+[params.s0_m]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.s0_k]
+type = "int"
+min = 128
+max = 4096
+multiple_of = 128
+default = 2048
+[params.s0_n]
+type = "int"
+min = 128
+max = 4096
+multiple_of = 128
+default = 512
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 128
+max = 16777216
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s2_kind]
+type = "str"
+choices = ["rmsnorm"]
+default = "rmsnorm"
+[params.s2_channels]
+type = "int"
+min = 128
+max = 4096
+multiple_of = 128
+default = 512
+[params.s2_rows]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.s2_eps]
+type = "float"
+min = 0.0
+max = 1.0
+default = 0.000001
+
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-full = "ds(128)"
-tail = "ds((out0_d1 - 1) % 128 + 1)"
-wstep = "2 * chunks"
+tiles = "s0_n // 128"
+chunks = "s0_k // 128"
+width = "128"
+ds_pair = "halves(ds(128), ds(1))"
+scratch_qf = "halves(qf(1, 1, 8), qf(1, 2, 8))"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["s0_m * chunks", 128]
+[inputs.in1]
+shape = ["s0_m * tiles", 128]
 [inputs.w]
-shape = ["n * wstep", 128]
-[inputs.b]
-shape = ["2 * n", 128]
-when = "bias"
+shape = ["tiles * s0_k", 128]
+[inputs.norm]
+shape = ["tiles + 1", 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = ["tiles + 2", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+shape = ["s0_m * tiles", 128]
 [abi]
 in0 = "CR2"
-w = "CR3"
-b = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-chunks = "CR10"
-wstep = "CR12"
-out0_d0 = "CR13"
-out0_d1 = "CR14"
-out0_d2 = "CR15"
+in1 = "CR3"
+w = "CR4"
+norm = "CR5"
+tmp = "CR6"
+out0 = "CR7"
+qf_in0 = "CR8"
+qf_in1 = "CR9"
+qf_out0 = "CR10"
+ds_pair = "CR11"
+scratch_qf = "CR12"
+lut_rsqrt = "CR13"
+chunks = "CR14"
+tiles = "CR15"
+s0_m = "LR15"
 [cases.default]
