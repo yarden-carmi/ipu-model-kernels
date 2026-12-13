@@ -73,20 +73,47 @@ tiled_row_{{ group }}:
 {% endfor %}
     HALT ;;
 {% elif out0_d1 == 1 and in0_d3 <= 32 %}
+{% macro finish_clamp(set_second=false) %}
+    {% set scratch_qf = cr.tail ~ '.H' if set_second else cr.qf_in0 ~ '.L' %}
+    MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ scratch_qf }} {{ cr.work }} LR0 ;;
+    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT R0 LR0 {{ cr.work }} ;;
+    MULT.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ scratch_qf }} ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ scratch_qf }} {{ cr.work2 }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.work2 }} {% if set_second %}; INC LR11 8{% endif %} ;;
+{% endmacro %}
+{% macro scatter(index, next_row='', packed=false) %}
+    {% for pixel in range(in0_d3) %}
+    MULT.EE {{ index }} {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail ~ '.H' if packed else cr.qf_in0 ~ '.L' }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if not loop.first %}; INC {{ index }} 1{% endif %} {% if loop.last %}{{ next_row }}{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+{% set input_rows = in0_d0 * in0_d1 * in0_d2 %}
+{% set paired = in0_d3 <= 8 and input_rows >= 2 %}
+{% set prefetch = '; INC LR12 1 ; LD.MULT.CYCLIC LR12 ' ~ cr.in0 ~ ' LR0' %}
+    {% if paired %}
+    SET LR4 LR13 ; SET LR5 LR15 ; DEC LR1 1 ;;
+    LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
+pair_rows:
+    // Pack two short rows into lanes 0..7 and 8..15, then clamp both together.
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; SET LR6 LR13 ; SET LR7 LR15 {{ prefetch }} ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 8 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+    {% endif %}
+    {% macro single_row(loop_rows) %}
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
+    {{ finish_clamp() }}
+    {{ scatter('LR8', prefetch ~ ' ; BLT.S LR12 LR1 single_row' if loop_rows else '') }}
+    {% endmacro %}
+    {% if paired %}
+    // The second group starts eight lanes later in the same R0 load.
+    {{ finish_clamp(true) }}
+    {{ scatter('LR8', packed=true) }}
+    {{ scatter('LR11', prefetch ~ ' ; BLT.S LR12 LR1 pair_rows', packed=true) }}
+    {% if input_rows % 2 %}
+    {{ single_row(false) }}
+    {% endif %}
+    {% else %}
     LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
 single_row:
-    // Clamp all pixels together before scattering the row to channel lanes.
-    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
-    MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT R0 LR0 {{ cr.work }} ;;
-    MULT.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work2 }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.work2 }} ;;
-{% macro scatter(first, last) %}
-    MULT.EE LR5 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if not first %}; INC LR5 1{% endif %} {% if last %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ; BLT.S LR12 LR1 single_row{% endif %} ;;
-{% endmacro %}
-{% for pixel in range(in0_d3) %}
-    {{ scatter(loop.first, loop.last) }}
-{% endfor %}
+    {{ single_row(true) }}
+    {% endif %}
     HALT ;;
 {% else %}
 {% if out0_d1 > 1 %}
