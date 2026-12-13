@@ -1,5 +1,5 @@
 [kernel]
-op = "ordered_ge_zero_f32_fresh"
+op = "ordered_ge_zero"
 formats = ["e3"]
 [params.in0_d0]
 type = "int"
@@ -42,20 +42,16 @@ type = "int"
 default = 2457600
 min = 1
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-in_stride = "2 * ceil(in0_d2 / 256)"
-in_skip = "in_stride - chunks"
-outchunks = "ceil(out0_d2 / 128)"
-fullchunks = "outchunks - 1"
-inrows = "in0_d0 * in0_d1 * in0_d3 * in_stride"
-outrows = "out0_d0 * out0_d1 * out0_d3 * outchunks"
-channels = "in0_d0 * in0_d1"
-columns = "in0_d3"
-gain = "constant(0, 254, 1, 1)"
+groups = "ceil(in0_d1 / 128)"
+outchunks = "ceil(out0_d3 / 128)"
+inrows = "in0_d0 * in0_d2 * in0_d3 * groups"
+outrows = "out0_d0 * out0_d1 * out0_d2 * outchunks"
+channels = "in0_d1"
+height = "in0_d2"
+batchskip = "in0_d2 * in0_d3 * groups - groups + 1"
+gain = "constant(128, 254, 1, 1)"
 full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-shift_slot = "127"
-next_slot = "128"
+one_tail = "halves(ds(1), ds((out0_d3 - 1) % 128 + 1))"
 [inputs.in0]
 shape = ["inrows", 128]
 range = [-1, 1]
@@ -63,10 +59,10 @@ range = [-1, 1]
 shape = ["outrows * 2", 128]
 range = [-1, 1]
 [inputs.step]
-shape = ["outrows * 2", 128]
+shape = ["outrows * 2 + 1", 128]
 range = [-1, 1]
 [scratch.gate]
-shape = [1, 128]
+shape = [2, 128]
 [outputs.out0]
 shape = ["outrows", 128]
 [abi]
@@ -80,12 +76,10 @@ qf_out0 = "CR8"
 qf_a = "CR9"
 gain = "CR10"
 full = "CR11"
-tail = "CR12"
-in_skip = "CR13"
+one_tail = "CR12"
+groups = "CR13"
 channels = "CR14"
-columns = "CR15"
-fullchunks = "LR12"
-chunks = "LR13"
-shift_slot = "LR11"
-next_slot = "LR10"
+height = "CR15"
+batchskip = "LR14"
+outrows = "LR15"
 [cases.default]
