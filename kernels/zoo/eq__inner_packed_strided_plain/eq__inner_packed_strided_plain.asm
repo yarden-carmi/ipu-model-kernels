@@ -1,8 +1,8 @@
 {% set span = in0_d2 * in0_d3 %}
 {% set gr = (span + 127) // 128 %}
 {% set hc = (in1_d1 + 127) // 128 %}
-{% set wc = (16 * out0_d2 + 127) // 128 %}
-{% set wt = (16 * out0_d2 - 1) % 128 + 1 %}
+{% set wc = (out0_d1 + 63) // 64 %}
+{% set wt = (out0_d1 - 1) % 64 + 1 %}
 {% set full = cr.full ~ '.L' %}
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qy = cr.qf_in1 ~ '.L' %}
@@ -24,18 +24,51 @@
 {# Form one comparison before rearranging it: no mixed-scale input row is
    requantized. LR11 is the flat x index, LR12 the y column. #}
 {% macro compare(tag, width, ds) %}
+{% if out0_d2 % span == 0 and span <= 128 %}
+    SET LR10 LR2 ; SET LR11 CR0 ; SET LR12 LR4 ;;
+    SET LR14 CR0 ;;
+{% for bit in range(((elements - 1) // span).bit_length() - 1, -1, -1) %}
+    {{num('LR6', span * (2 ** bit))}}
+    BLT.S LR10 LR6 {{tag}}_initial_{{bit}} ;;
+    SUB LR10 LR10 LR6 ;;
+    {{num('LR6', 2 ** bit)}}
+    ADD LR11 LR11 LR6 ;;
+{{tag}}_initial_{{bit}}:
+{% endfor %}
+    SET LR6 CR0 ;;
+{{tag}}_element:
+    SET LR5 LR11 ;;
+{% else %}
     SET LR11 LR2 ; SET LR12 LR4 ; SET LR14 CR0 ;;
 {{tag}}_element:
     SET LR10 LR11 ; SET LR5 CR0 ;;
-    {{num('LR6', gr)}}
-{{tag}}_group:
-    BLT.S LR10 LR15 {{tag}}_group_done ;;
-    SUB LR10 LR10 LR15 ; ADD LR5 LR5 LR6 ; B {{tag}}_group ;;
+{% for bit in range(((elements - 1) // span).bit_length() - 1, -1, -1) %}
+    {{num('LR6', span * (2 ** bit))}}
+    BLT.S LR10 LR6 {{tag}}_group_{{bit}} ;;
+    SUB LR10 LR10 LR6 ;;
+    {{num('LR6', gr * (2 ** bit))}}
+    ADD LR5 LR5 LR6 ;;
+{{tag}}_group_{{bit}}:
+{% endfor %}
+    SET LR6 CR0 ;;
 {{tag}}_group_done:
     BLT.S LR10 {{cr.full}}.H {{tag}}_x_ready ;;
     SUB LR10 LR10 {{cr.full}}.H ; INC LR5 1 ; B {{tag}}_group_done ;;
 {{tag}}_x_ready:
+{% endif %}
     SET LR7 LR3 ; SET LR6 CR0 ;;
+{% if out0_d0 > 1 %}
+    SET LR8 LR2 ;;
+{% for bit in range((out0_d0 - 1).bit_length() - 1, -1, -1) %}
+    {{num('LR9', out0_d1 * out0_d2 * (2 ** bit))}}
+    BLT.S LR8 LR9 {{tag}}_batch_offset_{{bit}} ;;
+    SUB LR8 LR8 LR9 ;;
+    {{num('LR9', hc * in1_d2 * (2 ** bit))}}
+    ADD LR6 LR6 LR9 ;;
+{{tag}}_batch_offset_{{bit}}:
+{% endfor %}
+    SET LR9 CR0 ;;
+{% endif %}
     {{num('LR8', in1_d1)}}
     {{num('LR9', hc * in1_d2)}}
 {{tag}}_batch:
@@ -76,23 +109,45 @@
     ADD LR5 LR14 CR1 ;;
     INC LR5 1 ; MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; ACC.ADD ; SET LR6 CR0 ;;
     INC LR6 127 ; MULT.EE LR0 CR1 0 LR0 {{full}} {{qx}} ; AGG.SUM LR6 {{cr.tail}}.H ; ACTIVATE.QUANTIZE relu {{full}} {{qx}} {{cr.yrow}} LR5 ;;
-    INC LR11 1 ; INC LR12 1 ; INC LR14 1 ;;
+{% if out0_d2 % span == 0 and span <= 128 %}
+    {{num('LR8', out0_d2 // span)}}
+{% else %}
     {{num('LR8', out0_d2)}}
-    BLT.S LR12 LR8 {{tag}}_column_ok ;;
-    SET LR12 CR0 ; INC LR3 1 ;;
-{{tag}}_column_ok:
-    {{num('LR8', width)}}
+{% endif %}
+    ADD LR11 LR11 LR8 ; INC LR3 1 ; INC LR14 1 ;;
+    SET LR8 LR15 ;;
     BLT.S LR14 LR8 {{tag}}_element ;;
-    SET LR4 LR12 ;;
+{% if out0_d2 % span == 0 and span <= 128 %}
+    {{num('LR8', out0_d2)}}
+    SET LR6 CR0 ;;
+{% for bit in range(out0_d2.bit_length() - 1, -1, -1) %}
+{% if not loop.first %}    ADD LR6 LR6 LR6 ;;{% endif %}
+{% if (out0_d2 // (2 ** bit)) % 2 %}    ADD LR6 LR6 LR15 ;;{% endif %}
+{% endfor %}
+    ADD LR2 LR2 LR6 ;;
+{% else %}
+    SET LR2 LR11 ;;
+{% endif %}
     SET LR14 CR0 ;;
 {{tag}}_collect:
     ADD LR5 LR14 CR1 ;;
     INC LR5 1 ; LD.MULT R0 LR5 {{cr.yrow}} ;;
     MULT.VE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; AGG.SUM.FIRST LR14 {{cr.tail}}.H ;;
     INC LR14 1 ;;
-    {{num('LR8', width)}}
+    SET LR8 LR15 ;;
     BLT.S LR14 LR8 {{tag}}_collect ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{qo}} {{cr.out0}} LR1 ;;
+{% if wt != 64 %}
+    {{num('LR8', 64)}}
+    BLT.S LR15 LR8 {{tag}}_store_short ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.inf_mask}}.L {{qo}} {{cr.out0}} LR1 ;;
+{% if wt != 64 %}
+    B {{tag}}_stored ;;
+{{tag}}_store_short:
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR1 ;;
+{{tag}}_stored:
+    SET LR8 CR0 ;;
+{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{cr.in0}} ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR1 ;;
@@ -100,26 +155,28 @@
     MULT.VE LR0 CR0 0 LR5 {{cr.inf_mask}}.L {{qx}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{full}} {{qx}} {{cr.gate}} LR5 ;;
     LD.MULT R0 LR5 {{cr.gate}} ;;
     INC LR5 1 ; MULT.EE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qx}} {{cr.gate}} LR5 ;;
-    {{num('LR15', span)}}
 row:
-{% if wt != 128 and wc > 1 %}
-    {{num('LR12', 128 * (wc - 1))}}
-    BEQ LR4 LR12 short ;;
+    {{num('LR15', 64)}}
+{% if wt != 64 %}
+    {{num('LR12', 64 * (wc - 1))}}
+    BNE LR3 LR12 width_ready ;;
+    {{num('LR15', wt)}}
+width_ready:
+    SET LR8 CR0 ;;
 {% endif %}
-{% if wt == 128 or wc > 1 %}
     {{compare('full', 128, full)}}
-{% if wt != 128 %}
-    B next ;;
-{% endif %}
-{% endif %}
-{% if wt != 128 %}
-short:
-    {{compare('short', wt, cr.tail ~ '.L')}}
-{% endif %}
-next:
     INC LR1 1 ; DEC LR13 1 ;;
     BEQ LR13 CR0 done ;;
-    INC LR2 127 ;;
-    INC LR2 1 ; B row ;;
+    {{num('LR8', out0_d1)}}
+    BLT.S LR3 LR8 row ;;
+    SET LR3 CR0 ; INC LR4 1 ;;
+    {{num('LR8', out0_d1 * out0_d2)}}
+    SUB LR2 LR2 LR8 ;;
+    INC LR2 1 ;;
+    {{num('LR8', out0_d2)}}
+    BLT.S LR4 LR8 row ;;
+    SET LR4 CR0 ;;
+    {{num('LR8', (out0_d1 - 1) * out0_d2)}}
+    ADD LR2 LR2 LR8 ; B row ;;
 done:
     HALT ;;
