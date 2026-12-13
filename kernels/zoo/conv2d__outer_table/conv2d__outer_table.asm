@@ -8,7 +8,8 @@
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
 {% set stage_digits = 6 if dw else 8 %}
-{% set opack = 4 %}
+{% set opack = [1, 128 // out0_d3]|max %}
+{% set opad = 386 if out0_d3 == 14 else 0 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -38,21 +39,19 @@ reduce_{{tag}}:
     ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% else %}; INC LR14 1 ; INC LR15 {{ib}} ; B next_x{{x}}{% endif %} ;;
 {% endfor %}
 {% else %}
-    SET LR11 LR15 ;;
-{% for b in range(ib) %}
-    {{products(x ~ '_' ~ b, [128, cin - b*128]|min)}}
-{% endfor %}
-    SET LR15 LR11 ;;
-    B advance_x{{x}} ;;
+{% if ib > 1 %}
+    {{number('LR11', ib - 1)}}
+input_block_{{x}}:
+    {{products(x ~ '_full', 128)}}
+    DEC LR11 1 ;;
+    BNE LR11 CR0 input_block_{{x}} ;;
+{% endif %}
+    {{products(x ~ '_last', 1 + (cin - 1) % 128)}}
+    INC LR14 1 ; B next_x{{x}} ;;
 {% endif %}
 skip_x{{x}}:
-    ADD LR9 LR9 {{cr.tapstep}}.L {% if dw %}; INC LR14 1 ; INC LR15 {{ib}}{% endif %} ;;
-{% if not dw %}
-advance_x{{x}}:
-    INC LR14 1 ; INC LR15 {{ib}} ;;
-{% else %}
+    ADD LR9 LR9 {{cr.tapstep}}.L ; INC LR14 1 ; INC LR15 {{ib}} ;;
 next_x{{x}}:
-{% endif %}
 {% endmacro %}
 
 {# Retain the seed's centered sub-bin LUT sweep. #}
@@ -91,7 +90,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (opack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (opack * out0_d3 + opad + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -103,11 +102,9 @@ full_{{tag}}:
     {{gather(tag ~ '_tail', tail, (cr.pitch if height == opack else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
-    {{number('LR14', zeros)}}
-    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
-zero_{{tag}}:
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ; DEC LR14 1 ;;
-    BNE LR14 CR0 zero_{{tag}} ;;
+{% for i in range(zeros) %}
+    ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
+{% endfor %}
 {% endif %}
 {% endmacro %}
 
