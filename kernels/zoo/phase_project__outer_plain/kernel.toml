@@ -1,0 +1,78 @@
+[kernel]
+op = "phase_project"
+formats = ["e2"]
+
+[params.height]
+type = "int"
+min = 1
+max = 65536
+default = 37
+[params.width]
+type = "int"
+min = 1
+max = 65536
+default = 49
+[params.in_channels]
+type = "int"
+min = 1
+max = 65536
+default = 96
+[params.out_channels]
+type = "int"
+min = 1
+max = 65536
+default = 96
+[params.kernel_height]
+type = "int"
+min = 1
+max = 65536
+default = 2
+[params.kernel_width]
+type = "int"
+min = 1
+max = 65536
+default = 2
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+
+[derived]
+chunks = "ceil(in_channels / 128)"
+channels = "out_channels * kernel_height * kernel_width"
+spatial = "height * width"
+tiles = "ceil(spatial / 128)"
+full = "ds(128)"
+tail = "halves(ds((spatial - 1) % 128 + 1), (spatial - 1) % 128 - 2)"
+plane = "height * width * chunks"
+lasttile = "tiles - 1"
+fullend = "125"
+
+[inputs.in0]
+shape = ["in0_d0 * plane", 128]
+[inputs.w]
+shape = ["channels * chunks", 128]
+[inputs.b]
+shape = ["ceil(channels / 128)", 128]
+[outputs.out0]
+shape = ["in0_d0 * channels * tiles", 128]
+
+[abi]
+in0 = "CR2"
+w = "CR3"
+b = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+qf_b = "CR8"
+full = "CR9"
+tail = "CR10"
+chunks = "CR11"
+channels = "CR12"
+lasttile = "CR14"
+fullend = "CR15"
+in0_d0 = "LR14"
+plane = "LR15"
+
+[cases.default]
