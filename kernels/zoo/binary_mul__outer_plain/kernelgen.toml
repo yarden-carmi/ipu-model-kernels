@@ -1,14 +1,27 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-
+notes = "Spatially packed inputs allow each channel scale to be reused directly without an in-kernel transpose. Output rows remain within a channel plane."
+[format.in0]
+format = "e4"
+[format.in1]
+format = "e4"
+[format.out0]
+format = "e4"
 [layout.in0]
 lanes = 1
 rows = [0, 2, 3]
-
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]
+pack = "9 + (d2 - 9) * min(1, max(0, d3 - 14))"
 [view.in0]
 kind = "whole"
-
-[layout.out0]
+[layout.in1]
 lanes = 1
 rows = [0, 2, 3]
+[view.in1]
+kind = "whole"
+[layout.out0]
+lanes = 2
+rows = [0, 1, 3]
