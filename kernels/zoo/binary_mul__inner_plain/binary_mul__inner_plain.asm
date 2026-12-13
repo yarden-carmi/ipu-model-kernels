@@ -4,13 +4,12 @@
     MULT.VE LR14 {{ coefficient }} 0 LR14 {{ full }} {{ qi }} ; ACC.{{ acc }} ;;
 {% endmacro %}
     SET LR14 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
-    SET LR3 CR0 ; SET LR6 CR0 ;;
 {% if const %}
     LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
-    LD.LUT 1 {{ cr.lut_exp2 }} LR6 ; INC LR6 1 ;;
-    LD.LUT 2 {{ cr.lut_exp2 }} LR6 ; INC LR6 1 ;;
-    LD.LUT 3 {{ cr.lut_exp2 }} LR6 ; INC LR6 1 ;;
-    LD.LUT 4 {{ cr.lut_exp2 }} LR6 ; INC LR6 1 ;;
+    LD.LUT 1 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 2 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 3 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
+    LD.LUT 4 {{ cr.lut_exp2 }} LR0 ; INC LR0 1 ;;
     {{ product('CR0', 'ADD.FIRST') }}
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR14 ;;
     LD.MULT R0 LR14 {{ cr.scalar }} ;;
@@ -22,62 +21,42 @@
 {% else %}
     LD.MULT.CYCLIC LR14 {{ cr.fp_lo }} LR14 ;;
 {% endif %}
-plane:
-    SET LR2 CR0 ;;
-group:
-    SET LR10 LR3 ; SET LR5 CR0 ; SET LR7 CR0 ;;
-row:
-    SET LR4 CR0 ; SET LR6 CR0 ;;
-    BEQ {{ cr.tail_single }}.L {{ cr.ds_full }}.L vector_row ;;
-element:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ;;
+batch_loop:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
+column_loop:
+    SET LR2 CR0 ; SET LR3 LR0 ;;
+    ADD LR3 LR3 LR4 ;;
+channel_loop:
+    SET LR11 CR0 ;;
+height_loop:
+    {{ product('CR0', 'ADD.FIRST') }}
     SET LR12 CR0 ; SET LR13 CR0 ;;
-    ADDB LRD12 LR5 ;;
-    MULT.RC.VE LR14 LR4 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD8 LRD12 7 ;;
-    INC LR4 1 ; INC LR5 1 ; INC LR6 1 ;;
-    BNE LR5 {{ lr.lanes }} not_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; SET LR5 CR0 ;;
-not_full:
-    BNE LR4 {{ lr.lanes }} not_chunk ;;
-    INC LR1 1 ; SET LR4 CR0 ;;
-not_chunk:
-    BLT.S LR6 {{ lr.width }} element ;;
-    BEQ LR4 CR0 aligned ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ;;
+gather:
+    MULT.RC.VE LR14 LR5 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD12 7 ; ADD LR3 LR3 {{ lr.chunks }} ; INC LR11 1 ;;
+    BEQ LR11 {{ cr.height }} store_row ;;
+    SET LR12 LR11 ;;
+    INC.MODP2 LR12 CR0 7 ;;
+    BEQ LR12 CR0 store_row ;;
+    SET LR7 LR12 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    ADDB LRD12 LR7 ; LD.MULT R0 LR3 {{ cr.in0 }} ; B gather ;;
+store_row:
+    BEQ LR11 {{ cr.height }} store_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    B stored ;;
+store_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+stored:
     INC LR1 1 ;;
-    B aligned ;;
-vector_row:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.RC.VV LR14 R0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR1 1 ; INC LR3 1 ; INC LR6 128 ;;
-    BLT.S LR6 {{ lr.width }} vector_row ;;
-aligned:
+    BLT.S LR11 {{ cr.height }} height_loop ;;
     INC LR2 1 ;;
-    BEQ LR7 CR1 end_pair ;;
-    INC LR7 1 ;;
-    BLT.S LR2 {{ cr.height }} row ;;
-    B end_group ;;
-end_pair:
-    INC LR7 1 ;;
-end_group:
-    BEQ LR5 CR0 no_tail ;;
-    BNE LR7 CR1 pair_tail ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_single }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B no_tail ;;
-pair_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-no_tail:
-    ADD LR10 LR10 {{ cr.group_rows }} ;;
-    BEQ LR3 LR10 group_done ;;
-    MULT.VE LR14 CR0 0 LR14 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-zero_rows:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail_single }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ;;
-    BLT.S LR3 LR10 zero_rows ;;
-group_done:
-    BLT.S LR2 {{ cr.height }} group ;;
-    INC LR0 1 ;;
-    BLT.S LR0 {{ cr.planes }} plane ;;
+    BLT.S LR2 {{ cr.channels }} channel_loop ;;
+    INC LR5 1 ; INC LR15 1 ;;
+    BNE LR5 {{ cr.lanes }} next_column ;;
+    SET LR5 CR0 ; INC LR4 1 ;;
+next_column:
+    BLT.S LR15 {{ cr.width }} column_loop ;;
+    ADD LR0 LR0 {{ lr.batch_rows }} ; DEC {{ lr.batch }} 1 ;;
+    BNE {{ lr.batch }} CR0 batch_loop ;;
     HALT ;;

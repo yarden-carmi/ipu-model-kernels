@@ -19,7 +19,7 @@ out0_d3 = {type="int", min=1, max=2147483647, default=3}
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [scratch.scalar]
 shape = [1, 128]
 [inputs.lut_exp2]
@@ -32,9 +32,14 @@ planes = "in0_d0 * in0_d1"
 width = "in0_d3"
 height = "in0_d2"
 group_rows = "ceil(2 * out0_d3 / 128)"
+chunks = "ceil(in0_d3 / 128)"
+plane_rows = "in0_d2 * ceil(in0_d3 / 128)"
+batch_rows = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+channels = "in0_d1"
+batch = "in0_d0"
 lanes = "128"
 two = "2"
-ds_full = "ds(128) + ds((2 * in0_d3 - 1) % 128 + 1) * 65536"
+ds_full = "ds(128) + ds((out0_d2 - 1) % 128 + 1) * 65536"
 tail_single = "ds((in0_d3 - 1) % 128 + 1) + ds(0) * 65536"
 fp_lo = "const * 0x43010000 + (1 - const) * base(scale)"
 fp_hi = "0x43012000"
@@ -44,16 +49,18 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-width = "LR11"
+width = "CR10"
 height = "CR8"
-planes = "CR9"
-group_rows = "CR10"
+channels = "CR9"
 ds_full = "CR11"
 scalar = "CR12"
 fp_hi = "CR13"
 fp_lo = "CR14"
 nx_scale = "CR15"
-lanes = "LR15"
-tail_single = "CR6"
+lanes = "CR6"
 lut_exp2 = "CR7"
+chunks = "LR10"
+plane_rows = "LR9"
+batch_rows = "LR8"
+batch = "LR6"
 [cases.default]
