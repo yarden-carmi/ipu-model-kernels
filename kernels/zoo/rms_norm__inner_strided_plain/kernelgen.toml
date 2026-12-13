@@ -1,0 +1,17 @@
+chain = ["rms_weighted_fp32_rows"]
+chain_in = ["in0"]
+chain_out = ["out0"]
+[layout.in0]
+lanes = 3
+rows = [0, 1, 2]
+[view.in0]
+kind = "other"
+[layout.out0]
+lanes = 2
+rows = [0, 1]
+[format.scale]
+format = "e2"
+[format.epsilon]
+format = "e2"
+[format.weight]
+format = "e3"

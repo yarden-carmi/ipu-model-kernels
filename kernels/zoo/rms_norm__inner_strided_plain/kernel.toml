@@ -1,0 +1,81 @@
+[kernel]
+op = "rms_weighted_fp32_rows"
+formats = ["e2"]
+[params.channels]
+type = "int"
+min = 1
+max = 4096
+default = 1024
+[params.rows]
+type = "int"
+min = 1
+max = 65536
+default = 128
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 128
+[params.in0_d2]
+type = "int"
+min = 1
+default = 3
+[params.in0_d3]
+type = "int"
+min = 1
+default = 1024
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 128
+[params.out0_d2]
+type = "int"
+min = 1
+default = 1024
+[derived]
+K = "(channels + 127) // 128"
+M = "rows * K"
+input_rows = "in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)"
+output_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
+tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
+input_scale = "constant(0, 140, 1, 1)"
+final_scale = "constant(0, 207, 1, 1)"
+scratch_qf = "halves(qf(1, 2, 8), qf(1, 3, 8))"
+[inputs.in0]
+shape = ["input_rows", 128]
+[inputs.weight]
+shape = ["2 * K", 128]
+[inputs.scale]
+shape = [1, 128]
+[inputs.epsilon]
+shape = [1, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
+[scratch.tmp]
+shape = [8, 128]
+[outputs.out0]
+shape = ["output_rows", 128]
+[abi]
+in0 = "CR2"
+weight = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+scale = "CR7"
+epsilon = "CR8"
+tmp = "CR9"
+M = "LR15"
+scratch_qf = "CR10"
+final_scale = "CR11"
+tail = "CR12"
+qf_weight = "CR13"
+input_scale = "CR14"
+lut_rsqrt = "LR6"
+[cases.default]
