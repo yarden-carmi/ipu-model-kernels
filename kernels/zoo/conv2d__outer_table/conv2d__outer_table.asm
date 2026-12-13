@@ -4,7 +4,6 @@
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
-{% set full_window = dw and in0_d3 >= kw %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
 {% set samples = (8 if short_sweep else 64) if act_out0 == 'hardswish' else 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
@@ -55,21 +54,6 @@ advance_x{{x}}:
 {% endif %}
 {% endmacro %}
 
-{# A complete horizontal window needs no per-tap coordinate checks.
-   Advance the input pointer alongside the last digit of each tap. #}
-{% macro horizontal_window() %}
-    LD.MULT R0 LR9 {{cr.weights}} ;;
-{% for x in range(kw) %}
-    LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
-{% for d in range(4) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
-    {% if x != kw - 1 or d != 3 %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %}
-    ; INC LR9 1 {% if d == 3 and x != kw - 1 %}; INC LR15 {{ib}}{% endif %}
-    {% if d == 3 and x == kw - 1 %}; B next_y{% endif %} ;;
-{% endfor %}
-{% endfor %}
-{% endmacro %}
-
 {# Retain the seed's centered sub-bin LUT sweep. #}
 {% macro activate(tag, active) %}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
@@ -87,33 +71,38 @@ sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
 {% endmacro %}
 
-{% macro gather_pixel(repeat='') %}
+{% macro gather_pixel() %}
 {% for d in range(stage_digits) %}
     MULT.EE LR2 CR1 0 LR0 {{ds}} {{tq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L
     {% if loop.first %}; INC LR5 1{% endif %}
-    {% if loop.last %}; INC LR6 {{stage_digits * (ob - 1) + 1}}
-    {% if repeat %}; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 {{repeat}}{% endif %}
+    {% if loop.last %}; ADD LR6 LR6 {{cr.y_step}} ; DEC LR13 1
     {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
 {% macro gather(tag, count, active) %}
     SET LR5 CR0 ; SET LR7 CR0 ;;
-    DEC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} {% if count > 2 %}; INC LR7 {{count - 2}}{% endif %} ;;
-{% if count > 1 %}
+    DEC LR5 1 ; INC LR7 {{count - 1}} ;;
 gather_{{tag}}:
-    {{gather_pixel('gather_' ~ tag)}}
-{% endif %}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
     {{gather_pixel()}}
+    BNE LR13 CR0 next_lane_{{tag}} ;;
+    INC LR9 {{stage_digits * ob}} ; SET LR13 CR0 ;;
+    SET LR6 LR9 ; INC LR13 {{[255, out0_d2]|min}} ;;
+{% for i in range(1, (out0_d2 + 254) // 255) %}
+    INC LR13 {{[255, out0_d2 - 255*i]|min}} ;;
+{% endfor %}
+next_lane_{{tag}}:
+    BLT.S LR5 LR7 gather_{{tag}} ;;
     {{activate(tag, active)}}
     ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
 {% endmacro %}
 
-{% macro packed_group(tag, height) %}
-{% set pixels = height * out0_d3 %}
+{% macro packed_group(tag, width) %}
+{% set pixels = width * out0_d2 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (4 * out0_d2 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -122,7 +111,7 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if width == 4 else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
@@ -176,12 +165,6 @@ block:
 ky:
     BLT.S LR13 CR0 skip_y ; SET LR15 LR12 ;;
     BGE.S LR13 {{cr.input_dims}}.L skip_y ; SET LR14 LR6 ;;
-{% if full_window %}
-    BLT.S LR6 CR0 edge_x ;;
-    BGE.S LR6 {{cr.window_end}} edge_x ;;
-    {{horizontal_window()}}
-edge_x:
-{% endif %}
 {% for x in range(kw) %}
     {{tap(x)}}
 {% endfor %}
@@ -226,16 +209,17 @@ tail:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
-    SET LR6 LR3 ;;
-{% if out0_d2 >= 9 %}
-    {{number('LR13', out0_d2 // 9)}}
+    SET LR6 LR3 ; SET LR9 LR3 ;;
+    {{number('LR13', out0_d2)}}
+{% if out0_d3 >= 4 %}
+    {{number('LR1', out0_d3 // 4)}}
 group:
-    {{packed_group('group', 9)}}
-    DEC LR13 1 ;;
-    BNE LR13 CR0 group ;;
+    {{packed_group('group', 4)}}
+    DEC LR1 1 ;;
+    BNE LR1 CR0 group ;;
 {% endif %}
-{% if out0_d2 % 9 %}
-    {{packed_group('last', out0_d2 % 9)}}
+{% if out0_d3 % 4 %}
+    {{packed_group('last', out0_d3 % 4)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;
