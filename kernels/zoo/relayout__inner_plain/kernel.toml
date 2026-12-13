@@ -1,11 +1,12 @@
 [kernel]
 op = "relayout"
 formats = ["e2", "e3"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 131072
+default = 576000
 [params.in0_d0]
 type = "int"
 min = 1
@@ -15,17 +16,12 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 512
-[params.in0_d3]
-type = "int"
-min = 1
-max = 64
-default = 64
+default = 1500
 [params.out0_d0]
 type = "int"
 min = 1
@@ -35,34 +31,48 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 4
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 512
+default = 1500
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 [params.out0_d3]
 type = "int"
 min = 1
-max = 64
+max = 65535
 default = 64
+
 [derived]
 full = "ds(128)"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 one = "ds(1)"
-tail = "ds(2 * in0_d3)"
-odd = "ds(in0_d3)"
-groups = "in0_d2 // 2 - 1"
-planes = "in0_d0 * in0_d1 - 1"
-width = "in0_d3 - 2"
-idx0 = "50462976"
-idx1 = "117835012"
-dst0 = "1128415552"
-dst1 = "1195787588"
+stride = "ceil(in0_d2 / 128)"
+batchstride = "in0_d1 * ceil(in0_d2 / 128)"
+spatial = "in0_d2"
+batches = "in0_d0 - 1"
+tiles = "(in0_d1 - 1) // 128 - 1"
+tailcount = "(in0_d1 - 1) % 128"
+fullcount = "127"
+lastlane = "126"
+chunklast = "(in0_d3 - 1) % 128"
+groupslast = "(in0_d2 - 1) // 9 - 1"
+planeslast = "in0_d0 * in0_d1 - 1"
+empty = "ds(0)"
+grouptail = "ds((9 * in0_d3) % 128)"
+remainder = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3) % 128)"
+
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(2 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "9 * out0_d3 + (-9 * out0_d3) % 512"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -70,12 +80,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 one = "CR7"
-tail = "CR8"
-odd = "CR9"
-groups = "CR10"
-planes = "CR11"
-width = "CR12"
-idx0 = "CR13"
-idx1 = "CR14"
-dst0 = "CR15"
+lastlane = "CR8"
+chunklast = "CR9"
+fullcount = "CR10"
+groupslast = "CR11"
+planeslast = "CR12"
+empty = "CR13"
+grouptail = "CR14"
+remainder = "CR15"
+
 [cases.default]
