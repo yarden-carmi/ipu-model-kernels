@@ -61,7 +61,7 @@ def fold(module, **params):
     weight = torch.nn.functional.pad(weight, (0, (-k) % 128))
     rows = weight.reshape(n, -1, 128)
     digits = []
-    for _ in range(3):
+    for _ in range(2):
         _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
         grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
         digit = (rows / grid).round() * grid

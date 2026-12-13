@@ -7,12 +7,10 @@
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
     LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
 {% if (k + 127) // 128 <= 32 %}
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L{% if (k + 127) // 128 > 1 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
 {% for c in range(1, (k + 127) // 128) %}
     LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L{% if c + 1 < (k + 127) // 128 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
 {% endfor %}
@@ -21,7 +19,6 @@
 {{ label }}_chunks:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
     LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; DEC LR7 1 ; BNE LR7 CR1 {{ label }}_chunks ;;
 {{ label }}_end_chunks:
