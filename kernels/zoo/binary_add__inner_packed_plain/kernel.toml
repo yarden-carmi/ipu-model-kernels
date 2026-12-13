@@ -1,102 +1,86 @@
 [kernel]
 op = "binary_add"
-formats = ["e3"]
+formats = ["e2", "e3"]
 
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.numel]
 type = "int"
 min = 1
 max = 16777216
-default = 2457600
+default = 15360
 [params.in0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
 default = 240
-[params.in0_d3]
-type = "int"
-min = 1
-max = 16384
-default = 320
 [params.in1_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 4
 [params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 16
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
 default = 240
-[params.in1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 320
 [params.out0_d0]
 type = "int"
 min = 1
 max = 1024
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
 default = 240
-[params.out0_d3]
-type = "int"
-min = 1
-max = 16384
-default = 320
 
 [derived]
-rows0 = "in0_d0 * in0_d2 * ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
-rows1 = "in1_d0 * in1_d2 * ceil(in1_d1 / 4) * ceil(4 * in1_d3 / 128)"
-rows = "out0_d0 * out0_d2 * ceil(out0_d1 / 4) * ceil(4 * out0_d3 / 128)"
-limit = "rows - 2"
-stride = "out0_d2"
-groupstep = "4 * out0_d2"
-groups = "ceil(out0_d1 / 4) - 1"
-height = "out0_d2 - 1"
-one = "ds(1)"
+rows = "out0_d0 * ceil(out0_d1 / 256) * out0_d2 * 2"
+penultimate = "rows - 2"
+tail = "ds(128)"
+partial_tail = "ds(((out0_d1 % 256) * out0_d2 - 1) % 128 + 1)"
+zero = "ds(0)"
+full_rows = "(out0_d1 // 256) * out0_d2 * 2"
+valid_rows = "ceil((out0_d1 % 256) * out0_d2 / 128)"
+zero_rows = "out0_d2 * 2 - valid_rows"
 
 [inputs.in0]
-shape = ["rows0", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 256) * in0_d2 * 2", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["rows1", 128]
+shape = ["in1_d0 * ceil(in1_d1 / 256) * in1_d2 * 2", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
@@ -108,11 +92,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-limit = "CR8"
-stride = "CR9"
-groupstep = "CR10"
-groups = "CR11"
-height = "CR12"
-one = "CR13"
+penultimate = "CR8"
+tail = "CR9"
+partial_tail = "CR10"
+zero = "CR11"
+full_rows = "CR12"
+valid_rows = "CR13"
+zero_rows = "CR14"
+out0_d0 = "LR3"
 
 [cases.default]
