@@ -68,10 +68,11 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
-    chunks = (ci + 127) // 128
-    taps = torch.nn.functional.pad(weight, (0, 0, 0, 0, 0, chunks * 128 - ci))
-    taps = taps.permute(0, 2, 3, 1).reshape(co, kh * kw * chunks, 128)
-    rows = torch.cat((bias[:, None, None].expand(co, 1, 128), taps), dim=1)
+    chunks = (co + 127) // 128
+    taps = weight.permute(3, 2, 1, 0).reshape(kh * kw * ci, co)
+    rows = torch.cat((bias[None, :], taps), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, chunks * 128 - co))
+    rows = rows.reshape(-1, chunks, 128).transpose(0, 1)
     _, elem_exp = torch.frexp(rows.abs())
     _, peak_exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     quantum = torch.exp2(torch.maximum(elem_exp, peak_exp - 2).double() - 5)
