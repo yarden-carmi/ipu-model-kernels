@@ -10,11 +10,11 @@ copy:
     MULT.VE LR2 CR1 0 LR2 {{ cr.mask }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; ADD LR4 LR4 {{ cr.channels }} ; INC LR1 1 ; DEC LR5 1 ; LD.MULT R0 LR4 {{ cr.in2 }} ; BNE LR5 CR1 copy ;;
 {% endif %}
     MULT.VE LR2 CR1 0 LR2 {{ cr.mask }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    MULT.VE LR2 CR1 0 LR2 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    MULT.VE LR2 CR1 0 LR2 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR6 {{ cr.in1 }} ;;
     MULT.VE LR2 CR1 0 LR2 {{ cr.mask }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ; INC LR3 1 ;;
     BNE LR3 {{ cr.repeats }} repeat ;;
-    INC LR0 1 ;;
-    BNE LR0 {{ cr.channels }} channel ;;
+    INC LR0 1 ; INC LR6 1 ;;
+    BNE LR6 {{ cr.channels }} channel ;;
     HALT ;;
