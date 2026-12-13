@@ -13,7 +13,11 @@
     MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.one }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.one }} ; INC LR10 128 ;;
 group:
-{% if in0_d2 // 128 > 0 %}
+{% if in0_d2 // 128 <= 32 %}
+{% for i in range(in0_d2 // 128) %}
+    {{ row(cr.full) }}
+{% endfor %}
+{% elif in0_d2 // 128 > 0 %}
     SET LR3 CR0 ;;
 full_rows:
     {{ row(cr.full) }}
