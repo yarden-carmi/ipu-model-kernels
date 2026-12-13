@@ -1,45 +1,45 @@
-{# Split the two packed height rows, preserving the channel boundary. #}
-{% macro emit_row(slot) %}
-{% for chunk in range((in0_d3 + 127) // 128) %}
-{% set start = slot * in0_d3 + chunk * 128 %}
-{% set count = [128, in0_d3 - chunk * 128] | min %}
-{% if in0_d3 <= 64 %}
-    SET LR4 {{cr.indices_lo}} ; SET LR5 {{cr.indices_hi}} ; SET LR6 {{cr.indices_lo}} ;;
-    SET LR7 {{cr.indices_hi}} ; ADDBI LRD4 {{start}} ;;
-{% for i in range((count + 7) // 8) %}
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD6 0 {% if not loop.first %}; ADDBI LRD4 8 ; ADDBI LRD6 8{% endif %} ;;
-{% endfor %}
-{% else %}
-{% for i in range((count + 7) // 8) %}
-{% set src = start + i * 8 %}
-{% if i == 0 or src // 128 != (src - 8) // 128 %}
-    SET LR1 LR9 ;;
-    INC LR1 {{src // 128}} ; LD.MULT R0 LR1 {{cr.in0}} ;;
+{# Gather channels at each spatial location from the packed input planes; store the final lane in the gather word. #}
+{% macro gather(n, label) %}
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    DEC LR4 1 ; INC LR6 {{[0, n - 2] | max}} ; LD.MULT R0 LR1 {{cr.in0}} ;;
+{% if n > 1 %}
+{{label}}:
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; ADD LR1 LR1 {{cr.stride}} ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR6 {{label}} ;;
 {% endif %}
-    SET LR4 {{cr.indices_lo}} ; SET LR5 {{cr.indices_hi}} ; SET LR6 {{cr.indices_lo}} ;;
-    SET LR7 {{cr.indices_hi}} ; ADDBI LRD4 {{src % 128}} ;;
-    ADDBI LRD6 {{i * 8}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-{% endfor %}
-{% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {% if chunk == (in0_d3 - 1) // 128 %}{{cr.outtail}}{% else %}{{cr.full}}{% endif %}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-{% endfor %}
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ACTIVATE.QUANTIZE identity {{cr.full if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR9 CR0 ;;
-    DEC LR2 1 ; SET LR10 CR0 ;;
-channel:
-{% if in0_d2 >= 2 %}
-    SET LR8 CR0 ;;
-pair:
-{% if in0_d3 <= 64 %}    LD.MULT R0 LR9 {{cr.in0}} ;; {% endif %}
-{{ emit_row(0) }}
-{{ emit_row(1) }}
-    INC LR9 {{(2 * in0_d3 + 127) // 128}} ; INC LR8 1 ; BLT.S LR8 {{lr.pack_groups}} pair ;;
+{% macro group(limit, label) %}
+    SET LR10 LR9 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    SET LR14 {{limit}} ;;
+{{label}}_pixel:
+    SET LR1 LR10 ;;
+{% if in0_d1 // 128 %}
+    SET LR13 CR0 ;;
+{{label}}_chunk:
+    {{ gather(128, label ~ '_full') }}
+    INC LR13 1 ; BLT.S LR13 {{lr.chunk_limit}} {{label}}_chunk ;;
 {% endif %}
-{% if in0_d2 % 2 %}
-{% if in0_d3 <= 64 %}    LD.MULT R0 LR9 {{cr.in0}} ;; {% endif %}
-{{ emit_row(0) }}
-    INC LR9 {{(2 * in0_d3 + 127) // 128}} ;;
+{% if in0_d1 % 128 %}
+    {{ gather(in0_d1 % 128, label ~ '_tail') }}
 {% endif %}
-    INC LR10 1 ; BLT.S LR10 {{lr.copy_rows}} channel ;;
+    INC.MODP2 LR12 CR1 7 ;;
+    BNZ LR12 {{label}}_nowrap ;;
+    INC LR10 1 ;;
+{{label}}_nowrap:
+    INC LR11 1 ; BLT.S LR11 LR14 {{label}}_pixel ;;
+    ADD LR9 LR9 {{cr.group_step}} ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
+    DEC LR2 1 ; SET LR15 CR0 ;;
+batch:
+    SET LR9 LR15 ; SET LR7 CR0 ;;
+{% if in0_d2 // 9 %}
+group_loop:
+    {{group(cr.full_pixels, 'whole')}}
+    INC LR7 1 ; BLT.S LR7 {{cr.groups}} group_loop ;;
+{% endif %}
+{% if in0_d2 % 9 %}
+    {{group(cr.partial_pixels, 'partial')}}
+{% endif %}
+    ADD LR15 LR15 {{cr.batch_step}} ; INC LR8 1 ; BLT.S LR8 {{cr.batch_limit}} batch ;;
     HALT ;;
