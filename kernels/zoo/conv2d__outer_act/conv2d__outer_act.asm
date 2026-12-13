@@ -26,8 +26,10 @@
 {% set yh = not interior and (out0_d2-1)*stride-padding+y >= in0_d2 %}
 {% set xh = not interior and (out0_d3-1)*stride-padding+x >= in0_d3 %}
 {% set direct = not (yl or yh or xl or xh or b or t or shifted == 2) %}
+{% set delta = (y*in0_d3+x)*ib+b %}
+{% set pitch_step = delta > 255 and y > 0 and shifted != 2 %}
 {% if not direct %}
-    SET LR15 LR5 {% if yl or yh %}; SET LR13 LR2 {% endif %}{% if xl or xh %}; SET LR14 LR3 {% endif %} ;;
+    {% if pitch_step %}ADD LR15 LR5 {{cr.input_steps}}.L{% else %}SET LR15 LR5{% endif %} {% if yl or yh %}; SET LR13 LR2 {% endif %}{% if xl or xh %}; SET LR14 LR3 {% endif %} ;;
 {% endif %}
 {% if (yl or yh) and y %}INC LR13 {{y}} ;;{% endif %}
 {% if (xl or xh) and x %}INC LR14 {{x}} ;;{% endif %}
@@ -35,7 +37,7 @@
 {% if yh %}BGE.S LR13 {{cr.input_bounds}}.L z_{{tag}} ;;{% endif %}
 {% if xl %}BLT.S LR14 CR0 z_{{tag}} ;;{% endif %}
 {% if xh %}BGE.S LR14 {{cr.input_bounds}}.H z_{{tag}} ;;{% endif %}
-{% set delta = (y*in0_d3+x)*ib+b %}
+{% set delta = delta - (in0_d3*ib if pitch_step else 0) %}
 {% if shifted == 2 %}ADD LR15 LR15 {{cr.spatial_arg}} ;;{% endif %}
 {% if delta > 255 %}{{ off('LR15',delta) }}{% endif %}
     LD.MULT.CYCLIC {{'LR5' if direct else 'LR15'}} {{cr.patches if shifted else cr.in0}} {{dst}} {% if 0 < delta <= 255 %}; INC LR15 {{delta}}{% endif %}{% if yl or yh or xl or xh %}; B a_{{tag}}{% endif %} ;;
