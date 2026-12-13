@@ -11,14 +11,9 @@ kind = "whole"
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
-pack = 2
 [view.in1]
 kind = "other"
 
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e2"
-scale = 4
