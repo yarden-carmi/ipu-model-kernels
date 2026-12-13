@@ -4,19 +4,22 @@
 {% set qa = cr.qf_a ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 
+{% set packed = cr.masks ~ '.H' %}
 {% macro gate(sign, dst) %}
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.{{ sign }}.FIRST ;;
-    ACTIVATE.QUANTIZE relu6 {{ full }} {{ qx }} {{ cr.gate }} {{ dst }} ;;
+    MULT.RC.VE LR8 {{ cr.gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.{{ sign }}.FIRST ;;
+    ACTIVATE.QUANTIZE relu6 {{ packed }} {{ qx }} {{ cr.gate }} {{ dst }} ;;
 {% endmacro %}
 
     LD.MULT R1 {{ lr.unit_row }} {{ cr.a }} ; SET LR0 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ; SET LR1 CR0 ;;
+    INC LR15 128 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 LR11 ;;
     SET LR14 CR1 ; SET LR13 CR0 ; SET LR3 {{ cr.spatial }} ;;
 output_row:
     SET LR10 {{ cr.out0_d2 }} ;;
 output_chunk:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR8 {{ cr.out0_d2 }} ;;
+    SUB LR8 LR8 LR10 ;;
+    INC.MODP2 LR8 LR0 7 ;;
     {{ gate('ADD', 'LR0') }}
     {{ gate('SUB', 'LR14') }}
 
@@ -36,11 +39,11 @@ output_chunk:
     MULT.EE LR15 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.SUB.FIRST ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.SUB ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ qb }} {{ cr.gate }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 LR15 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 CR0 ;;
 
     # Gather in merge order, skipping padding at pack and plane boundaries.
-    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ;;
-    BLT.S LR15 LR10 gather_lane ;;
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ; INC LR12 32 ;;
+    BLT.S LR12 LR10 gather_lane ;;
     SET LR12 LR10 ;;
 gather_lane:
     LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR7 1 ; DEC LR3 1 ;;
@@ -59,18 +62,17 @@ next_lane:
     BNE LR12 CR0 gather_lane ;;
 
     LD.MULT R0 LR1 {{ cr.a }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qa }} ; ACC.ADD ;;
-{% if out0_d2 % 128 %}
-    BNE LR10 CR0 store_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.masks }}.H {{ qo }} {{ cr.out0 }} LR1 ;;
-    BEQ CR0 CR0 advance ;;
-store_full:
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR1 ;;
-advance:
-    INC LR1 1 ;;
-    BEQ LR1 LR2 done ;;
-    BNE LR10 CR0 output_chunk ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qa }} ; ACC.ADD ;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ packed }} {{ qo }} {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; SET LR8 {{ cr.out0_d2 }} ;;
+    SUB LR8 LR8 LR10 ;;
+    INC.MODP2 LR8 LR0 7 ;;
+    BEQ LR10 CR0 end_input_row ;;
+    BNE LR8 CR0 output_chunk ;;
+    INC LR2 1 ; BEQ CR0 CR0 output_chunk ;;
+end_input_row:
+    INC LR2 1 ;;
+    BEQ LR2 {{ cr.x_rows }} done ;;
     BEQ CR0 CR0 output_row ;;
 done:
     HALT ;;

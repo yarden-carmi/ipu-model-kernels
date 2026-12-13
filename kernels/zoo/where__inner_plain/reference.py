@@ -144,7 +144,10 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack true-branch rows with their output tails, then append the clamp row."""
-    a = module.op0_const0.reshape(-1, params["out0_d2"])
-    packed = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128))
+    """Pack the true branch in destination lane order and append the clamp row."""
+    batches, height, width = (params[f"out0_d{i}"] for i in range(3))
+    a = module.op0_const0.reshape(batches, height, width).permute(1, 2, 0)
+    a = torch.nn.functional.pad(a, (0, 0, 0, (-width) % 32))
+    groups = a.reshape(height, (width + 31) // 32, 32 * batches)
+    packed = torch.nn.functional.pad(groups, (0, (-32 * batches) % 128))
     return {"a": torch.cat((packed.reshape(-1, 128), -a.new_ones((1, 128))), dim=0)}
