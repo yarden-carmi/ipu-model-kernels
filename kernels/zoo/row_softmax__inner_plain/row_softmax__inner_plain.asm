@@ -228,7 +228,39 @@ row_max:
     LD.MULT R0 LR14 {{ cr.tmp }} ;;
     MULT.RC.VV LR11 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.K }}.H {{ cr.staged }} LR4 {% if not loop.last %}; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR11{% else %}; BLT.S LR2 LR6 row_max{% endif %} ;;
 {% endfor %}
-{# Transpose into [batch, spatial, token, channel-block]. #}
+{# Transpose staged rows into [batch, channel, token, spatial-block]. #}
+{{ num('LR9', out0_d0 * out0_d1) }}
+    SET LR2 CR0 ; SET LR4 CR0 ; SET LR15 CR0 ;;
+    SET LR14 CR0 ;;
+    DEC LR4 1 ; INC LR14 6 ; INC LR15 128 ;;
+    LD.MULT R1 LR14 {{ cr.tmp }} ;;
+spatial_plane:
+    SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ num('LR6', out0_d3 - 1) }}
+spatial_column:
+    SET LR5 LR2 ;;
+{{ num('LR11', out0_d2) }}
+spatial_block:
+    SET LR3 CR0 ;; DEC LR3 1 ;;
+{{ num('LR12', 127) }}
+    LD.MULT R0 LR5 {{ cr.staged }} ;;
+spatial_gather:
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM.FIRST LR3 {{ cr.full }}.H ; INC LR3 1 ; DEC LR11 1 {% if chunks <= 127 %}; INC LR5 {{ chunks }}{% endif %} ; BEQ LR11 CR1 spatial_last ;;
+{% if chunks > 127 %}{{ num('LR10', chunks) }}    ADD LR5 LR5 LR10 ;;
+{% endif %}
+    LD.MULT R0 LR5 {{ cr.staged }} ; BLT.S LR3 LR12 spatial_gather ;;
+    MULT.EE LR15 {{ cr.exps }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; B spatial_block ;;
+spatial_last:
+    MULT.EE LR15 {{ cr.exps }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR7 1 ; INC LR8 1 ; BEQ LR8 LR6 spatial_plane_done ;;
+{{ num('LR12', 128) }}
+    BLT.S LR7 LR12 spatial_column ;;
+    SET LR7 CR0 ; INC LR2 1 ; B spatial_column ;;
+spatial_plane_done:
+{{ num('LR12', out0_d2 * chunks - (out0_d3 - 1) // 128) }}
+    ADD LR2 LR2 LR12 ; DEC LR9 1 ; BNE LR9 CR1 spatial_plane ;;
+    HALT ;;
+{% if false %}
+{# Previous channel-lane transpose. #}
 {{ num('LR9', out0_d0) }}
 {{ num('LR10', out0_d2 * chunks) }}
 {{ num('LR15', 128) }}
@@ -292,6 +324,7 @@ channel_block_output:
 {{ num('LR5', (out0_d1 - 1) * out0_d2 * chunks) }}
     ADD LR2 LR2 LR5 ; DEC LR9 1 ; BNE LR9 CR1 channel_batch_output ;;
     HALT ;;
+{% endif %}
 {% else %}
 {% if n < 128 %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; B single_start ;;
