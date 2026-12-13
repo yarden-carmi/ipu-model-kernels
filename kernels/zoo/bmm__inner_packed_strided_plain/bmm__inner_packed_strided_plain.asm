@@ -6,15 +6,16 @@ column_packed:
     DEC LR6 1 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR8 {{ cr.in1 }} ;;
 {% macro packed_dot(last) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.ktail }}.L ; INC LR6 1 {% if not last %}; ADD LR4 LR4 LR12 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 {% endif %} ;;
 {% if not last %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.ktail }}.L ; INC LR6 1 ; ADD LR4 LR4 LR12 ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;
     ADD LR8 LR8 LR11 ; LD.MULT R0 LR8 {{ cr.in1 }} ;;
+{% else %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.ktail }}.L ; INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% endif %}
 {% endmacro %}
 {% for i in range(b) %}
     {{ packed_dot(loop.last) }}
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; INC LR2 1 ; BLT.S LR2 LR14 column_packed ;;
     HALT ;;
 {% elif m == 1 and n <= 64 and k <= 4096 and in1_d0 == 1 and in1_d1 == 1 %}
