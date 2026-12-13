@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,11 +62,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 62, 82], [650752, 5084, 82, 1], 0), module.op0_const0)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 128, 60, 80], [614400, 4800, 80, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 256, 28, 28], [200704, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 60, 80])}
+    return {"out0": _out(op1, [1, 256, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -76,23 +93,26 @@ def fold(module, **params):
         weight = weight * scale[:, None, None, None]
     cout, ni, kh, kw = weight.shape
     groups = params['groups']
-    ic = (params['cin'] + 127) // 128
-    rows = weight.new_zeros((cout, 1 + kh * kw * ic, 128), dtype=torch.double)
+    cin = params['cin']
+    chunks = (cin + 127) // 128
+    rows = weight.new_zeros((cout, 1 + kh * kw * chunks, 128), dtype=torch.double)
     rows[:, 0, 0] = bias
-    taps = rows[:, 1:].view(cout, kh, kw, ic * 128)
+    taps = rows[:, 1:].view(cout, kh, kw, chunks * 128)
     outputs = cout // groups
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
         taps[channels, :, :, group * ni:(group + 1) * ni] = weight[channels].permute(0, 2, 3, 1)
-
     def digit(values):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
+        step = torch.exp2(exp.double() - 5)
+        return (values / step).round().clamp(-31, 31) * step
+
     high = digit(rows)
-    width = params['out0_d3']
-    if (96 <= params['cin'] <= 128 and not params['bias'] and not params['padding']
-            and params['stride'] == 1 and kh <= 3 and kw == 3
-            and (width - 1) % 128 >= 2 and width % 128 != 3):
-        high[:, 1:3] = rows[:, 1:3]
-    return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
+    residual = rows - high
+    # Subsampled outputs in the strided path use an extra residual digit.
+    if params['stride'] > 1:
+        mid = digit(residual)
+        digits = torch.stack((high, mid, residual - mid), dim=2)
+    else:
+        digits = torch.stack((high, residual), dim=2)
+    return {'weights': digits.reshape(-1, 128)}

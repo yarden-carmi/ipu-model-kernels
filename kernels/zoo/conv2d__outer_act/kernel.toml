@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.act_out0]
 type = "str"
@@ -95,14 +95,15 @@ default = 14
 [derived]
 ic = "ceil(in0_d1 / 128)"
 oc = "ceil(out0_d3 / 128)"
-ciend = "2 * (1 + kh * kw * ic)"
-wr = "cout * ciend"
+channel_step = "(stride + 1) * (1 + kh * kw * ic)"
+wr = "cout * channel_step"
 full = "ds(128)"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
 height = "in0_d2"
 yend = "(out0_d2 - 1) * stride - padding"
-pitch = "in0_d3 * ic"
+pitch = "halves(in0_d3 * ic, stride * in0_d3 * ic)"
 tapy = "kh - 1"
+last_ic = "ic - 1"
 
 [inputs.in0]
 shape = ["in0_d2", "in0_d3", "ic", 128]
@@ -123,9 +124,9 @@ tail = "CR8"
 height = "CR9"
 pitch = "CR10"
 wr = "CR11"
-ciend = "CR12"
+channel_step = "CR12"
 yend = "CR13"
-ic = "CR14"
+last_ic = "CR14"
 tapy = "CR15"
 
 [cases.default]
