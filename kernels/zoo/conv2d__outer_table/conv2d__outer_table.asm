@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = 9 %}
+{% set pack = 8 %}
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
@@ -51,7 +51,10 @@ reduce_{{tag}}:
 {% for d in range(spatial_digits) %}
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
     {% if not loop.last %}; INC LR9 1 ; LD.MULT R0 LR9 {{cr.spatial}}
-     {% else %}; INC LR3 {{spatial_digits * ob}} ; DEC LR4 1 ; DEC LR7 1{% endif %} ;;
+    {% else %}; INC LR3 {{spatial_digits * ob}} ; DEC LR7 1
+      {% if pack * out0_d3 > 128 %}; DEC LR4 1
+      {% else %}; LD.MULT R0 LR3 {{cr.spatial}}{% endif %}
+    {% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -209,7 +212,21 @@ plane:
     {{count('LR4', out0_d2 * out0_d3)}}
 group:
     {{count('LR7', pack * out0_d3)}}
+{% if pack * out0_d3 <= 128 %}
+    // Clamp once per packed group, so the gather needs only one loop bound.
+    BLT.S LR7 LR4 packed_row ;;
+    SET LR7 LR4 ;;
+{% endif %}
 packed_row:
+{% if pack * out0_d3 <= 128 %}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SUB LR4 LR4 LR7 ;;
+    SET LR9 LR3 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
+gather:
+    // The last digit preloads the next pixel's first digit. A guard scratch
+    // row makes that load safe on the last pixel of the last channel block.
+    {{gather_digits()}}
+    INC LR5 1 ; SET LR9 LR3 ; BNE LR7 CR0 gather ;;
+{% else %}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
 gather:
     SET LR9 LR3 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
@@ -217,6 +234,7 @@ gather:
     INC LR5 1 ; BEQ LR4 CR0 finish_row ;;
     BEQ LR7 CR0 finish_row ;;
     BLT.S LR5 LR13 gather ;;
+{% endif %}
 finish_row:
 {% if pack * out0_d3 > 128 %}
     BEQ LR5 LR13 full_row ;;
@@ -244,14 +262,13 @@ full_row:
 row_written:
     INC LR1 1 ;;
     BEQ LR4 CR0 plane_tail ;;
+{% if pack * out0_d3 > 128 %}
     BNE LR7 CR0 packed_row ;;
-{% if out0_d3 == 7 %}
-    {{zero_rows(3, 'group')}}
 {% endif %}
     B group ;;
 plane_tail:
 {% set tail_rows = (((out0_d2 - 1) % pack + 1) * out0_d3 + 127) // 128 %}
-{% set group_rows = (pack * out0_d3 + 127) // 128 + (3 if out0_d3 == 7 else 0) %}
+{% set group_rows = (pack * out0_d3 + 127) // 128 %}
     {{zero_rows(group_rows - tail_rows, 'tail')}}
     INC LR2 1 ; INC LR6 1 ;;
     SET LR12 CR0 ;;
