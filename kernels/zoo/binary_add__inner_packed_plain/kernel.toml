@@ -3,22 +3,27 @@ op = "binary_add"
 formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.numel]
 type = "int"
 min = 1
 max = 16777216
-default = 16384
+default = 128
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,39 +33,17 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 2
 [params.in0_d2]
 type = "int"
-min = 2
+min = 1
 max = 16384
-multiple_of = 2
-default = 16
+default = 2
 [params.in0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 128
-[params.in1_d0]
-type = "int"
-min = 1
-max = 4
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 16384
-default = 32
-[params.in1_d2]
-type = "int"
-min = 2
-max = 16384
-multiple_of = 2
-default = 16
-[params.in1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -70,46 +53,48 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 32
+default = 2
 [params.out0_d2]
 type = "int"
-min = 2
+min = 1
 max = 16384
-multiple_of = 2
-default = 16
+default = 2
 [params.out0_d3]
 type = "int"
 min = 1
 max = 16384
-default = 128
+default = 64
 [derived]
-row_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 256) * 2 - 1"
-pair_limit = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) - 1"
-valid_tail = "ds((2 * out0_d3 - 1) % 128 + 1)"
-zero = "ds(0)"
-one = "ds(1)"
 full = "ds(128)"
-minus_one = "-1"
+tail = "ds((2 * out0_d3 - 1) % 128 + 1)"
+single_tail = "ds((out0_d3 - 1) % 128 + 1)"
+zero = "ds(0)"
+three = "constant(32, 128, 1, 1)"
+groups = "out0_d0 * out0_d1 * ceil(out0_d2 / 2)"
+group_limit = "groups - 1"
+fast_limit = "max(0, groups - 2)"
+rows = "groups * ceil(2 * out0_d3 / 256) * 2"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 256) * 2", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 2) * ceil(2 * in1_d3 / 256) * 2", 128]
-range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.unit]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 256) * 2", 128]
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-zero = "CR8"
-one = "CR10"
-full = "CR13"
-minus_one = "CR15"
-row_limit = "CR9"
-valid_tail = "CR11"
-pair_limit = "CR12"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+tail = "CR7"
+single_tail = "CR8"
+zero = "CR9"
+three = "CR10"
+group_limit = "CR11"
+unit = "CR12"
+lut_exp2 = "CR13"
+fast_limit = "CR14"
 [cases.default]
