@@ -11,17 +11,15 @@ kind = "other"
 [prefer.in0]
 lanes = 1
 rows = [0, 2]
-pack = "max(1, 128 // d1)"
 [layout.in1]
 lanes = 2
 rows = [0, 1]
 [view.in1]
 kind = "whole"
-[prefer.in1]
-lanes = 1
-rows = [0, 2]
-pack = "max(1, 128 // d1)"
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 2
+rows = [0, 1]
+pack = "d1"
+
+[format.out0]
+format = "e3"
