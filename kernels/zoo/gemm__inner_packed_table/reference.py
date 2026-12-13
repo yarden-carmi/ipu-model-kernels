@@ -72,34 +72,19 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    pack = 4 if n <= 128 and params['out0_d3'] <= 32 and params['out0_d2'] % 4 == 0 else 1
-    tiles = (pack * n + 127) // 128
-    w = weight.new_zeros(tiles * 128, pack, k)
-    for slot in range(pack):
-        w[slot * n:(slot + 1) * n, slot] = weight
-    w = torch.cat([w[tile * 128:(tile + 1) * 128, slot].T
-                   for tile in range(tiles) for slot in range(pack)
-                   if slot * n < (tile + 1) * 128 and (slot + 1) * n > tile * 128])
-    b = torch.nn.functional.pad(bias.repeat(pack), (0, tiles * 128 - pack * n)).reshape(-1, 128)
-    def split(x, bits=5):
-        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - bits)
-        h = (x / step).round() * step
-        rem = x - h
-        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - bits)
-        h2 = (rem / step2).round() * step2
-        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
-    digits = []
-    rem = w
-    for _ in range(4):
-        _, exponent = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(rem), exponent - 5)
-        digit = (rem / step).round() * step
-        digits.append(digit)
-        rem = rem - digit
-    rows = torch.stack(digits, dim=1).reshape(-1, 128)
-    bound = {"hardsigmoid": -3.0, "hardswish": -3.0, "silu": -3.96875}
-    return {"w": rows, "b": split(b), "neg": w.new_tensor(
-        [bound[params["act_out0"]], 3.0, 1 / 6, 2.0**-127]
-    )[:, None].expand(-1, 128)}
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    def split(x, digits):
+        parts = []
+        for _ in range(digits):
+            _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(x), e - 5)
+            part = (x / step).round() * step
+            parts.append(part)
+            x = x - part
+        return torch.stack(parts, dim=1).reshape(-1, 128)
+    rows = split(w, 5)
+    guard_floor = -2.0 if params['act_out0'] == 'silu' else -3.0
+    guards = torch.tensor([guard_floor, 3.0, 0.0, 1 / 512])[:, None].expand(-1, 128).contiguous()
+    return {"w": rows, "b": split(b, 3), "neg": guards}
