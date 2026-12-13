@@ -8,7 +8,10 @@ column:
     SET LR5 CR0 ; LD.MULT R0 LR3 {{cr.in0}} ;;
     DEC LR5 1 ;;
 {{label}}:
-    MULT.EE LR10 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; ADD LR3 LR3 {{cr.inputstep}} ; INC LR5 1 ; BLT.S LR5 {{n}} {{label}} ; LD.MULT R0 LR3 {{cr.in0}} ;;
+    MULT.EE LR10 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; ADD LR3 LR3 {{cr.inputstep}} ; INC LR5 1 ; BLT.S LR5 {{n}} {{label}}{% if in0_d1 != 1 %} ; LD.MULT R0 LR3 {{cr.in0}}{% endif %} ;;
+{% if label == 'full_channel' %}
+    MULT.EE LR10 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; INC LR5 1 ; ADD LR3 LR3 {{cr.inputstep}} ;;
+{% endif %}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% endmacro %}
 {% if in0_d1 // 128 %}

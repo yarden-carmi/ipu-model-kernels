@@ -1,6 +1,6 @@
 [kernel]
 op = "relayout"
-formats = ["e2", "e3"]
+formats = ["e2", "e3", "e6"]
 
 [params.numel]
 type = "int"
@@ -45,7 +45,7 @@ tail = "ds((in0_d1 - 1) % 128 + 1)"
 inputstep = "ceil(in0_d2 / 128)"
 blocks = "in0_d1 // 128 - 1"
 width = "in0_d2"
-laneend = "halves(128, 126)"
+laneend = "halves(128, 125)"
 batches = "in0_d0 - 1"
 batchrest = "(in0_d1 - 1) * ceil(in0_d2 / 128) + min(1, in0_d2 % 128)"
 taillimit = "(in0_d1 - 1) % 128 - 1"
