@@ -105,16 +105,17 @@ default = 320
 rows0 = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
 rows1 = "in1_d0 * in1_d2 * in1_d1 * ceil(in1_d3 / 128)"
 rows2 = "in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)"
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / max(1, 128 // out0_d3)) * ceil(max(1, 128 // out0_d3) * out0_d3 / 128)"
+rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 limit = "rows - 2"
 stride = "out0_d2"
 groupstep = "4 * out0_d2"
 groups = "ceil(out0_d1 / 4) - 1"
 height = "out0_d2 - 1"
 one = "ds(1)"
-copy_limit = "in2_d2 // 2 - 1"
-output_step = "ceil(out0_d2 / 2)"
+copy_limit = "in2_d2 - 1"
+output_step = "out0_d2"
 qf2 = "0"
+tail = "ds(min(128, out0_d3))"
 
 [inputs.in0]
 shape = ["rows0", 128]
@@ -127,8 +128,6 @@ shape = ["rows2", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
-[scratch.temp]
-shape = [1, 128]
 
 [abi]
 in0 = "CR2"
@@ -137,12 +136,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-temp = "CR10"
 groups = "CR11"
 height = "CR12"
 in2 = "CR14"
 qf_in2 = "CR13"
 copy_limit = "CR8"
 output_step = "CR9"
+tail = "CR10"
 
 [cases.default]
