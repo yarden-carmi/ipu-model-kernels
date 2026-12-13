@@ -1,3 +1,8 @@
+{% macro padding(repeat=false) %}
+{% for z in range(4) %}
+    MULT.RC.VE LR0 CR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 {% if repeat and z == 3 %}; INC LR3 1 ; BLT.S LR3 {{cr.items}} copy{% endif %} ;;
+{% endfor %}
+{% endmacro %}
 {# Full-width items are already contiguous within each batch. #}
 {% if in0_d2 % 128 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
@@ -5,7 +10,16 @@
 batch_copy:
     SET LR3 CR0 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
 copy:
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{cr.rows}} copy ;;
+{% if in0_d2 // 128 <= 32 %}
+{% for i in range(in0_d2 // 128) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ;;
+{% endfor %}
+{% else %}
+    SET LR5 CR0 ;;
+full_chunk:
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 {{cr.chunks}} full_chunk ;;
+{% endif %}
+    {{padding(true)}}
     ADD LR1 LR1 {{cr.padrows}} ; INC LR10 1 ; BLT.S LR10 {{cr.batches}} batch_copy ;;
     HALT ;;
 {% else %}
@@ -30,6 +44,7 @@ chunk_{{tag}}_{{s}}:
     INC LR5 1 ; BLT.S LR5 {{cr.chunks}} chunk_{{tag}}_{{s}} ;;
 {% endif %}
 {% if in0_d2 % 128 %}    {{chunk(s, true)}} {% endif %}
+    {{padding()}}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR7 CR0 ; DEC LR2 1 ; SET LR10 CR0 ;;
