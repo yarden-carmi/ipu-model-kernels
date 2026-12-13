@@ -31,81 +31,109 @@
     {% endfor %}
 {% endmacro %}
 
-{% macro border(tag) %}
-    {% if outchunks > 1 %}
-    {{ counter('LR9', outchunks - 1) }}
+{% macro border(tag, height) %}
+    {{ counter('LR7', height * tiles) }}
 border_{{ tag }}:
-    {{ row(cr.full ~ '.L', true, '; DEC LR9 1 ; BNE LR9 CR1 border_' ~ tag) }}
-    {% endif %}
-    {{ row(cr.one ~ '.H', true) }}
+    {{ row(cr.full ~ '.L', true, '; DEC LR7 1 ; BNE LR7 CR1 border_' ~ tag) }}
 {% endmacro %}
 
-{% macro gather_word(ahead, branch='') %}
-    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR1 LR1 {{ cr.pitch }} {% if ahead %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} {{ branch }} ;;
+{% macro clear() %}
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR4 CR0 ;;
 {% endmacro %}
 
-{% macro interior(tag, start, count, ds) %}
-    {% if count > 0 %}
-    SET LR4 CR0 ; SET LR5 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR6 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST {% if start == 0 %}; DEC LR4 1{% endif %}{% if count > 2 %}; INC LR5 {{ start + count - 3 }}{% endif %} ;;
-    {% if count > 1 %}
-gather_{{ tag }}:
-    {{ gather_word(true, '; BLT.S LR4 LR5 gather_' ~ tag if count > 2 else '') }}
-    {% endif %}
-    {{ gather_word(false) }}
-    {{ row(ds) }}
+{% macro pixels(tag, valid, count=in0_d1) %}
+    {% if not valid %}
+    {{ counter('LR7', count) }}
     {% else %}
-    {{ row(ds, true) }}
+    SET LR7 {{ cr.channels }} ; SET LR1 LR3 ; SET LR6 LR10 ;;
+    {% endif %}
+pixels_{{ tag }}:
+    {% if valid %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ;;
+    INC LR4 1 ; INC.MODP2 LR6 CR1 7 ;;
+    BNE LR6 CR0 check_{{ tag }} ;;
+    INC LR1 1 ;;
+    {% else %}
+    INC LR4 1 ;;
+    {% endif %}
+check_{{ tag }}:
+    BNE LR4 LR5 more_{{ tag }} ;;
+    {{ row(cr.full ~ '.L') }}
+    {{ clear() }}
+more_{{ tag }}:
+    DEC LR7 1 ; BNE LR7 CR1 pixels_{{ tag }} ;;
+{% endmacro %}
+
+{# A partial packed group has zero lanes at its end, not between its slots. #}
+{% macro end_slot(tag) %}
+    {% if in0_d1 % 32 %}
+    INC.MODP2 LR9 CR1 2 ;;
+    BNE LR9 CR0 end_slot_{{ tag }} ;;
+    {{ row(cr.full ~ '.L') }}
+    {{ clear() }}
+end_slot_{{ tag }}:
     {% endif %}
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
     SET LR12 CR0 ;;
+{% if in0_d1 % 128 == 0 %}
+    {{ counter('LR10', tiles) }}
 batch:
-    SET LR3 LR12 ; SET LR10 CR0 ; SET LR14 {{ cr.channels }} ;;
-plane:
-    SET LR11 LR3 ; SET LR6 LR10 ;;
-    SET LR13 CR0 ;;
-    INC LR13 4 ;;
-    {{ counter('LR7', in0_d2) }}
-    {{ border('top') }}
+    SET LR11 LR12 ;;
+    {{ border('left', outheight) }}
+    {{ counter('LR13', in0_d3) }}
+width:
+    SET LR3 LR11 ;;
+    {{ border('top', 1) }}
+    {{ counter('LR14', in0_d2) }}
 height:
-    SET LR1 LR11 ;;
-    {{ interior('first', 1, [in0_d3, 127] | min, ((cr.full ~ '.L') if outchunks > 1 else (cr.one ~ '.H'))) }}
-    {% if outchunks > 2 %}
-    {{ counter('LR9', outchunks - 2) }}
-middle:
-    {{ interior('middle', 0, 128, cr.full ~ '.L') }}
-    DEC LR9 1 ; BNE LR9 CR1 middle ;;
-    {% endif %}
-    {% if outchunks > 1 %}
-    {{ interior('last', 0, in0_d3 - 127 - (outchunks - 2) * 128, cr.one ~ '.H') }}
-    {% endif %}
-    DEC LR7 1 ; BEQ LR7 CR1 bottom ;;
-    DEC LR13 1 ; BEQ LR13 CR1 next_group ;;
-    ADD LR6 LR6 {{ cr.channels }} ;;
+    SET LR1 LR3 ;;
+    {{ counter('LR9', tiles) }}
+channel_tile:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
+    {{ row(cr.full ~ '.L', false, '; DEC LR9 1 ; BNE LR9 CR1 channel_tile') }}
+    ADD LR3 LR3 {{ cr.pitch }} ; DEC LR14 1 ; BNE LR14 CR1 height ;;
+    {{ border('bottom', outheight - in0_d2 - 1) }}
+    ADD LR11 LR11 LR10 ; DEC LR13 1 ; BNE LR13 CR1 width ;;
+    {{ border('right', outheight) }}
+    ADD LR12 LR12 {{ cr.batchstride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+{% else %}
     SET LR5 CR0 ;;
     INC LR5 128 ;;
-slot_carry:
-    BLT.S LR6 LR5 height ;;
-    DEC LR6 128 ; INC LR11 1 ; B slot_carry ;;
-next_group:
-    SET LR6 LR10 ; INC LR13 4 ;;
-    {# Recover the first row of the next group from the current slot's row. #}
-    INC LR11 {{ group - (3 * in0_d1 // 128) }} ;;
-    {% if (3 * in0_d1) % 128 %}
-    SET LR5 CR0 ;;
-    INC LR5 {{ 128 - ((3 * in0_d1) % 128) }} ;;
-    BLT.S LR10 LR5 height ;;
-    DEC LR11 1 ;;
+    {{ clear() }}
+batch:
+    SET LR11 LR12 ; SET LR10 CR0 ;;
+    {{ pixels('left', false, outheight * outgroup * 32) }}
+    {{ counter('LR13', in0_d3) }}
+width:
+    SET LR3 LR11 ; SET LR9 CR1 ;;
+    {{ pixels('top', false) }}
+    {{ counter('LR14', in0_d2) }}
+height:
+    {{ pixels('inner', true) }}
+    {{ end_slot('inner') }}
+    ADD LR3 LR3 {{ cr.pitch }} ; DEC LR14 1 ; BNE LR14 CR1 height ;;
+    {% if in0_d1 % 32 %}
+    {{ counter('LR14', outheight - in0_d2 - 1) }}
+bottom_slots:
+    {{ pixels('bottom', false) }}
+    {{ end_slot('bottom') }}
+    DEC LR14 1 ; BNE LR14 CR1 bottom_slots ;;
+    {% else %}
+    {{ pixels('bottom', false, (outheight - in0_d2 - 1) * in0_d1) }}
     {% endif %}
-    B height ;;
-bottom:
-    {{ border('bottom') }}
-    DEC LR14 1 ; BEQ LR14 CR1 next_batch ;;
-    INC.MODP2 LR10 CR1 7 ;;
-    BNE LR10 CR0 plane ;;
-    INC LR3 1 ; B plane ;;
-next_batch:
+    BNE LR10 CR0 even_x ;;
+    {{ counter('LR6', in0_d1 // 128) }}
+    ADD LR11 LR11 LR6 ; INC LR10 {{ in0_d1 % 128 }} ; B next_x ;;
+even_x:
+    {{ counter('LR6', ingroup - in0_d1 // 128) }}
+    ADD LR11 LR11 LR6 ; SET LR10 CR0 ;;
+next_x:
+    DEC LR13 1 ; BNE LR13 CR1 width ;;
+    {{ pixels('right', false, outheight * outgroup * 32) }}
     ADD LR12 LR12 {{ cr.batchstride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+{% endif %}
     HALT ;;
