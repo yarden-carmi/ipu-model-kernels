@@ -75,57 +75,55 @@ def fold(module, **params):
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
     cout, ni, kh, kw = weight.shape
+    if cout != params['cout']:
+        raise ValueError(f'convolution tile requests {params["cout"]} output channels but supplies {cout} weights without a channel offset')
     groups = params['groups']
     cin = params['cin']
-    pc = cout
-    rows = weight.new_zeros((pc, 1 + kh * cin, kw), dtype=torch.double)
-    rows[:cout, 0, 0] = bias
-    taps = rows[:, 1:].view(pc, kh, cin, kw)
+    pc = (cout + 3) // 4 * 4
+    kc = 128 // kw
+    chunks = (cin + kc - 1) // kc
+    taps = weight.new_zeros((pc, kh, chunks * kc, kw), dtype=torch.double)
     outputs = cout // groups
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
-        taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
-
-    kc = 127 // kw
-    kgroups = (cin + kc - 1) // kc
-    taps = torch.nn.functional.pad(rows[:, 1:].reshape(pc, kh, cin, kw), (0, 0, 0, kgroups * kc - cin))
-    taps = taps.reshape(pc, kh * kgroups, kc * kw)
-    rows = torch.nn.functional.pad(taps, (0, 128 - kc * kw))
-    rows[:cout, 0, 127] = bias
+        taps[channels, :, group * ni:(group + 1) * ni] = weight[channels].permute(0, 2, 1, 3)
+    if cin % 128 == 0:
+        rows = weight.new_zeros((pc, 1 + kh * kw * (cin // 128), 128), dtype=torch.double)
+        rows[:, 1:] = taps[:, :, :cin, :].transpose(-1, -2).reshape(pc, -1, 128)
+    else:
+        rows = weight.new_zeros((pc, 1 + kh * chunks, 128), dtype=torch.double)
+        rows[:, 1:, :kc*kw] = taps.reshape(pc, kh * chunks, kc * kw)
+    rows[:cout, 0, 0] = bias
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 5)
     high = (rows / step).round().clamp(-31, 31) * step
-    digits = torch.stack((high, rows - high), dim=2)
-    weights = digits.reshape(pc, -1, 128)
+    weights = torch.stack((high, rows - high), dim=2).reshape(-1, 128)
 
     ow, iw = params['out0_d3'], params['in0_d3']
     stride, pad = params['stride'], params['padding']
-    outpack = 3 if params['out0_d2'] % 3 == 0 and ow % 16 == 0 and 64 < ow < 86 and not pad and stride == 1 and kw <= 3 else 1
-    op = (outpack * ow + 127) // 128
+    op = (4 * ow + 127) // 128
     sw = 1 + (ow - 1) * stride
     sp = (sw + 127) // 128
-    packed = False
-    masks = torch.zeros((max(op + outpack - 1, sp + 1), 128), dtype=torch.uint8)
+    masks = torch.zeros((max(2 * op, sp + 1), 128), dtype=torch.uint8)
 
     def segment(idx, origin, width):
         for lane in range(128):
             pos = origin + lane
-            if not 0 <= pos < width:
-                continue
-            for x in range(kw):
-                if 0 <= pos + x - pad < iw:
-                    masks[idx, 16 * x + lane // 8] |= 1 << (lane % 8)
-            masks[idx, 112 + lane // 8] |= 1 << (lane % 8)
+            if 0 <= pos < width:
+                for x in range(kw):
+                    if 0 <= pos + x - pad < iw:
+                        masks[idx, 16*x + lane//8] |= 1 << (lane % 8)
+                masks[idx, 112 + lane//8] |= 1 << (lane % 8)
 
-    if not packed and stride == 1 and (ow % 16 == 0 or ow <= 128) and ow <= 384 and kw <= 3:
+    if stride == 1 and ow % 16 == 0 and ow <= 320 and kw <= 3:
         for r in range(op):
-            for c in range(outpack):
+            for c in range(4):
                 origin = r * 128 - c * ow
                 if -128 < origin < ow:
-                    segment(r + c, origin, ow)
+                    segment(r+c, origin, ow)
     else:
         for b in range(sp):
-            segment(b, b * 128 - 3 * packed, sw)
+            segment(b, b*128, sw)
         masks[sp, :16] = 255
 
     exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
