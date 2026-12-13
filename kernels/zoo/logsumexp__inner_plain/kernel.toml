@@ -1,12 +1,12 @@
 [kernel]
-op = "axis1_stream_lse_guard"
+op = "lse_columns_guard_v30"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 multiple_of = 1
-[params.width]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -70,13 +70,13 @@ w3 = "CR15"
 stride = "LR10"
 block_rows = "LR1"
 tiles = "LR11"
-width = "LR12"
+reduction = "LR12"
 plane = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-rows = 513
-width = 513
+columns = 513
+reduction = 513
 in0_d0 = 1
 in0_d1 = 513
 in0_d2 = 513
