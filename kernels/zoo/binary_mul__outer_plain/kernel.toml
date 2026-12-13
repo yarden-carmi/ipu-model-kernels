@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_col__binary_add_col"
-formats = ["e1", "e2", "e3"]
+formats = ["e3"]
 [params.s0_broadcast]
 type = "str"
 choices = ["col"]
@@ -19,7 +19,7 @@ default = 64
 type = "int"
 min = 1
 max = 2147483647
-default = 1228800
+default = 32768
 [params.s0_op]
 type = "str"
 choices = ["mul"]
@@ -42,7 +42,7 @@ default = 64
 type = "int"
 min = 1
 max = 2147483647
-default = 1228800
+default = 32768
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -55,18 +55,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 32768
-default = 64
+max = 65535
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 32768
-default = 120
+max = 65535
+default = 60
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 160
+default = 80
 [params.out0_d0]
 type = "int"
 min = 1
@@ -76,55 +76,53 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 120
+default = 60
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 160
+default = 80
 [derived]
-blocks = "ceil(in0_d1 / 128)"
-tail = "(in0_d3 - 1) % 128 + 1"
-store_ds = "halves(ds(128), ds(tail))"
-gather = "halves(ds(1), max(0, tail - 2))"
-spatial = "halves(max(0, (in0_d3 - 1) // 128 - 1), in0_d2 - 1)"
-outer = "halves(in0_d1 - 1, in0_d0 - 1)"
+blocks = "ceil(in0_d2 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+planes = "in0_d0 * in0_d1"
+total_rows = "planes * in0_d3 * blocks"
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * in0_d3 * blocks", 128]
+shape = ["total_rows", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
-shape = ["in0_d1", 128]
+shape = ["planes", 128]
 range = [-2.0, 2.0]
 [inputs.c1]
-shape = ["in0_d1", 128]
+shape = ["planes", 128]
 range = [-2.0, 2.0]
 [inputs.c2]
-shape = ["in0_d1", 128]
+shape = ["planes", 128]
 range = [-2.0, 2.0]
 [inputs.c3]
-shape = ["in0_d1", 128]
+shape = ["planes", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
 c1 = "CR4"
 out0 = "CR5"
 qf_in0 = "CR6"
-c3 = "CR7"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
-c2 = "CR10"
-blocks = "CR11"
-store_ds = "CR12"
-gather = "CR13"
-spatial = "CR14"
-outer = "CR15"
+full = "CR10"
+tail = "CR11"
+planes = "CR12"
+c3 = "CR13"
+c2 = "CR14"
+in0_d3 = "LR8"
+blocks = "LR9"
 [cases.default]
-formats = ["e1", "e2", "e3"]
