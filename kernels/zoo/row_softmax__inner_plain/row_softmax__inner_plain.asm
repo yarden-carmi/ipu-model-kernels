@@ -193,9 +193,62 @@ row:
 {% call(ds,first,last,step) scan('norm') %}
     MULT.RC.VE LR6 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1 ;;
+    LD.MULT R0 LR7 {{ cr.staged }} ;;
+{{ num('LR9', rows * chunks) }}
+    ADD LR8 LR7 LR9 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
+{% macro transpose_group(count, mask, label) %}
+    SET LR8 CR0 ; SET LR5 LR1 ; LD.MULT R0 LR13 {{ cr.staged }} ;;
+    DEC LR8 1 ; INC LR5 128 ;;
+{{ num('LR9', count) }}
+transpose_height_{{label}}:
+    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; AGG.SUM.FIRST LR8 {{ one }} ; ADD LR13 LR13 LR15 ; INC LR8 1 ; LD.MULT R1 LR13 {{ cr.staged }} ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; AGG.SUM LR8 {{ one }} ; SUB LR13 LR13 LR15 ;;
+    ADD LR13 LR13 LR11 ; DEC LR9 1 ; BNE LR9 CR1 transpose_height_{{label}} ; LD.MULT R0 LR13 {{ cr.staged }} ;;
+    SET LR9 CR0 ;;
+    INC LR9 7 ;;
+    LD.MULT R0 LR9 {{ cr.tmp }} ;;
+    MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ mask }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+{% endmacro %}
+{% macro transpose_x(label, count) %}
+    SET LR1 CR0 ;;
+{{ num('LR12', count) }}
+transpose_x_{{label}}:
+    ADD LR13 LR2 LR4 ;;
+{{ num('LR14', out0_d1) }}
+transpose_channel_{{label}}:
+{% if out0_d2 // 128 %}
+{{ num('LR10', out0_d2 // 128) }}
+transpose_groups_{{label}}:
+{{ transpose_group(128, full, label ~ '_full') }}
+    DEC LR10 1 ; BNE LR10 CR1 transpose_groups_{{label}} ;;
+{% endif %}
+{% if out0_d2 % 128 %}
+{{ transpose_group(out0_d2 % 128, cr.zero_ds ~ '.L', label ~ '_tail') }}
+{% endif %}
+    DEC LR14 1 ; BNE LR14 CR1 transpose_channel_{{label}} ;;
+    INC LR1 1 ; DEC LR12 1 ; BNE LR12 CR1 transpose_x_{{label}} ;;
+{% endmacro %}
+    SET LR7 CR0 ; SET LR2 CR0 ;;
+    DEC LR7 1 ;;
+{{ num('LR6', out0_d0) }}
+{{ num('LR11', chunks) }}
+{{ num('LR15', rows * chunks) }}
+transpose_batch:
+    SET LR4 CR0 ;;
+{% if chunks > 1 %}
+{{ num('LR3', chunks-1) }}
+transpose_chunks:
+{{ transpose_x('full', 128) }}
+    INC LR4 1 ; DEC LR3 1 ; BNE LR3 CR1 transpose_chunks ;;
+{% endif %}
+{{ transpose_x('tail', n - (chunks-1)*128) }}
+{{ num('LR9', out0_d1 * out0_d2 * chunks) }}
+    ADD LR2 LR2 LR9 ; DEC LR6 1 ; BNE LR6 CR1 transpose_batch ;;
     HALT ;;
 {# Transpose the completed logical rows into channel-lane output. #}
 {% if false %}
