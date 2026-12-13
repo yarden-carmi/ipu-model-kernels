@@ -5,7 +5,7 @@ formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
 choices = ["log", "exp", "sqrt"]
-default = "log"
+default = "sqrt"
 
 [params.operand]
 type = "str"
@@ -30,6 +30,12 @@ min = 1
 max = 2147483647
 default = 1
 
+[params.in0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+
 [params.out0_d1]
 type = "int"
 min = 1
@@ -40,13 +46,11 @@ default = 1
 
 [derived]
 full = "ds(128)"
-width = "in0_d0"
+width = "in0_d1"
 tail = "ds(1 + (width - 1) % 128)"
 chunks = "ceil(width / 128)"
-rows = "1"
-gate_scale = "constant(0, 136, 1, 1)"
+rows = "in0_d0"
 scale_up = "constant(0, 133, 1, 1)"
-guard_lane = "128"
 
 [inputs.in0]
 shape = ["rows * chunks", 128]
@@ -60,15 +64,11 @@ range = [0, 0]
 shape = [5, 128]
 range = [0, 0]
 
-[outputs.out0]
-shape = ["rows * chunks", 128]
-
-[inputs.log_floor]
-shape = [1, 128]
-range = [13.8629436, 13.8629436]
-
 [scratch.correction]
 shape = [1, 128]
+
+[outputs.out0]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -80,10 +80,6 @@ full = "CR8"
 tail = "CR9"
 chunks = "LR14"
 rows = "LR15"
-log_floor = "CR11"
-qf_log_floor = "CR12"
-correction = "CR13"
-gate_scale = "CR14"
 lut_rsqrt = { register = "CR7", offset = -1 }
 scale_up = "CR10"
-guard_lane = "LR3"
+correction = "CR13"
