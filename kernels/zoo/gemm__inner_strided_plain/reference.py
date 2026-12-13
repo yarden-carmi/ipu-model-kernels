@@ -62,25 +62,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
-    op0 = _pick(r2, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 768])}
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op0, [1, 1214, 768], [932352, 768, 1], 0), _v(ins[1], [1, 1214, 768], [932352, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 1214, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Pack each output tile as a bias row followed by K weight vectors."""
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) == (k, n) and (k != n or (params["bias"] and params["m"] == 1) or params["m"] == 512):
-        weight = weight.transpose(0, 1).contiguous()
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    width = params["in0_d3"]
-    packed = torch.nn.functional.pad(weight, (0, (-k) % width, 0, (-n) % 128))
-    packed = packed.reshape(-1, 128, packed.shape[1])
-    bias_row = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128, 1)
-    return {"w": torch.cat((bias_row, packed), dim=2).transpose(1, 2)
-            .reshape(-1, 128).contiguous()}
+    """Store one bias row followed by K rows per tile of output channels."""
+    weight = module.weight.detach().float()
+    n, k = weight.shape
+    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
+    pad = (-n) % 128
+    rows = torch.nn.functional.pad(weight, (0, 0, 0, pad)).reshape(-1, 128, k).transpose(1, 2)
+    bias = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 1, 128)
+    return {"w": torch.cat((bias, rows), dim=1).reshape(-1, 128)}
