@@ -65,6 +65,7 @@ min = 1
 max = 16384
 default = 64
 [derived]
+last = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128) - 1"
 full = "halves(ds(128), ds((in0_d1 - 1) % 128 + 1))"
 one = "ds(1)"
 stride = "in0_d3 * ceil(in0_d2 / 128)"
@@ -78,7 +79,7 @@ height = "in0_d2"
 batches = "in0_d0 - 1"
 lanes = "127"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2, 2]
 [inputs.bias]
 shape = [1, 128]
@@ -103,4 +104,5 @@ width = "CR15"
 height = "LR6"
 batches = "LR7"
 lanes = "LR1"
+last = "LR3"
 [cases.default]
