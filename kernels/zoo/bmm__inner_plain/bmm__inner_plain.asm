@@ -1,27 +1,34 @@
-{# Packed A is addressed in place, and each B row is multiplied by its scalar. #}
+{# For packed 64-wide keys, the two halves need separate AGG words:
+   AGG has only one destination. Refill the cyclic slot on its last use. #}
 {% if k == 64 and m == 1 %}
+{% macro pair64(refill, loop='') %}
+    MULT.RC.VV LR5 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; INC LR7 1 ;;
+    MULT.RC.VV LR6 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; INC LR7 1 ; INC LR1 1{% if refill %} ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR5{% endif %}{% if loop %} ; DEC LR8 1 ; BNE LR8 CR1 {{ loop }}{% endif %} ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.groups }} ; SET LR9 CR0 ;;
-    INC LR9 128 ;;
+    SET LR3 {{ cr.groups }} ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    INC LR6 64 ;;
 batch64:
-    LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    SET LR4 {{ cr.ntiles }} ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ; SET LR4 {{ cr.ntiles }} ;;
 tile64:
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    INC LR6 64 ; DEC LR7 1 ; SET LR8 CR0 ;;
-    INC LR8 63 ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR5 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR5 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    DEC LR7 1 ; BEQ LR4 CR1 tail64 ; INC LR8 63 ;;
 pair64:
-    MULT.RC.VV LR5 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; INC LR7 1 ; INC LR1 1 ;;
-    MULT.RC.VV LR6 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR5 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR1 pair64 ;;
-    MULT.RC.VV LR5 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; INC LR7 1 ; INC LR1 1 ;;
-    MULT.RC.VV LR6 R0 0 LR5 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.dotwidth }}.L ; INC LR7 1 ;;
-    BEQ LR4 CR1 last64 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B stored64 ;;
-last64:
+    {{ pair64(true, 'pair64') }}
+    {{ pair64(false) }}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; DEC LR4 1 ;;
+    INC LR2 1 ; B tile64 ;;
+tail64:
+{% set pairs = ((n - 1) % 128 + 2) // 2 %}
+{% if pairs > 1 %}
+    SET LR8 CR0 ;;
+    INC LR8 {{ pairs - 1 }} ;;
+pair_tail64:
+    {{ pair64(true, 'pair_tail64') }}
+{% endif %}
+    {{ pair64(false) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-stored64:
-    INC LR2 1 ; DEC LR4 1 ; BNE LR4 CR1 tile64 ;;
-    INC LR0 1 ; DEC LR3 1 ; BNE LR3 CR1 batch64 ;;
+    INC LR2 1 ; INC LR0 1 ; DEC LR3 1 ; BNE LR3 CR1 batch64 ;;
     HALT ;;
 {% elif m == 1 and k % 4 == 0 and n <= 128 %}
 {% macro mac(lane, first) %}
