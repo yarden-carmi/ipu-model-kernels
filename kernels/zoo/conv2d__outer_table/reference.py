@@ -387,8 +387,7 @@ def fold(module, **params):
         digit = np.clip(np.rint(residual / grid), -31, 31) * grid
         parts.append(digit)
         residual = residual - digit
-    # Keep the denser sweep for multiblock and strided convolutions.
-    samples = (32 if depthwise and blocks == 1 and params['stride'] == 1 else 64) if params['act_out0'] == 'hardswish' else 16
+    samples = 64 if params['act_out0'] == 'hardswish' and params['stride'] == 1 else 16
     factor = 2**(params['stride'] - 1 + int(params['in0_d2'] > 64))
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
