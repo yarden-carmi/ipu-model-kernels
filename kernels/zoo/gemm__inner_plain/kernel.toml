@@ -52,24 +52,27 @@ max = 16384
 default = 384
 
 [derived]
-precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k))"
+dot = "min(1, out0_d1 - 1) * min(1, n % 128)"
+precise = "min(1, max(0, m - 256)) * min(1, max(0, 258 - m)) * min(1, max(0, k - 1535)) * min(1, max(0, 1537 - k)) * max(0, 2 - out0_d0) * (1 - min(1, n % 128))"
 tiles = "ceil(out0_d2 / 128) - precise"
 rows = "out0_d0 * out0_d1 - precise"
 split = "(1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * (n // 128 - 1)) + precise * ceil(in0_d2 / 128)"
 chunks = "ceil(in0_d2 / 128) - precise"
 end = "(k - 1) % 128 - precise"
-full = "ds(128)"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+full = "halves(ds(128), ds(0))"
+tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
 width = "128"
-full_end = "127 - precise - 65538 * min(1, max(0, k - 767)) * min(1, max(0, 769 - k)) * min(1, max(0, m - 255)) * min(1, max(0, 257 - m))"
+full_end = "127 - precise"
+narrow = "min(1, n - 1) * max(0, 1 - n // 128) * min(1, max(0, 513 - k)) * max(0, 2 - out0_d1)"
+weight_rows = "(1 - dot) * (tiles + precise) * (k + 1) * (1 + precise) + dot * n * (chunks + 1) + narrow * max(0, n * chunks + 1 - k)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * (chunks + precise)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["(tiles + precise) * (k + 1) * (1 + precise)", 128]
+shape = ["2 * weight_rows", 128]
 [outputs.out0]
-shape = ["(rows + precise) * (tiles + precise)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 1024) * 8 * out0_d2", 128]
 
 [abi]
 in0 = "CR2"

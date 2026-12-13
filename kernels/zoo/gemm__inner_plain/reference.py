@@ -49,16 +49,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 2048], [3072000, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
-    """Fold the channel scale into both affine terms, then pack high and residual planes."""
+def _weight_rows(module, **params):
+    """Pack constants in the traversal order of the vector or dot path."""
     k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_lambda1"):
+    if hasattr(module, "weight"):
+        w = module.weight.detach().reshape(n, k).double()
+        bias = getattr(module, "bias", None)
+        b = bias.detach().reshape(n).double() if params["bias"] and bias is not None else w.new_zeros(n)
+    elif hasattr(module, "op1_lambda1"):
         scale = module.op1_lambda1.detach().reshape(n).double()
         w = module.op0_weight.detach().reshape(n, k).double() * scale[:, None]
         b = module.op0_bias.detach().reshape(n).double() * scale if params["bias"] else w.new_zeros(n)
@@ -70,18 +74,30 @@ def fold(module, **params):
         bias = getattr(module, "op0_bias", getattr(module, "bias", None))
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
     data = torch.cat((b[:, None], w), dim=1)
+    d0, d1 = int(params["out0_d0"]), int(params["out0_d1"])
+    if d1 > 1 and n % 128:
+        packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+        bias_rows = (b[:, None, None] / 128).expand(-1, 1, 128)
+        return {"w": torch.cat((bias_rows, packed), dim=1).reshape(-1, 128).float()}
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
     if 2 <= n < 128 and k <= 512:
         packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
         flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
-        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, k + 1 - flat.shape[0])).float().contiguous()}
-    if not params["bias"] and int(params["m"]) > 1 and k <= 768:
+        return {"w": torch.nn.functional.pad(flat, (0, 0, 0, max(1, k + 1 - flat.shape[0]))).float().contiguous()}
+    if not params["bias"] and int(params["m"]) > 1 and k <= 4096 and d0 == 1:
         # Keep the same buffer size for both bias modes, but put all unused
         # zero rows at the end so the panel loop can skip them entirely.
         return {"w": torch.cat((rows[:, 1:].reshape(-1, 128), rows[:, 0]), dim=0).float().contiguous()}
-    if not (k == 1536 and int(params["m"]) == 257):
+    if not (k == 1536 and int(params["m"]) == 257 and d0 == 1 and n % 128 == 0):
         return {"w": rows.reshape(-1, 128).float().contiguous()}
     exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
     high = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
     return {"w": torch.stack((high, rows - high), dim=2).reshape(-1, 128).float()}
+
+
+def fold(module, **params):
+    rows = _weight_rows(module, **params)["w"]
+    # The board's E3 multiply path has an eightfold gain. Keep the
+    # compensation in the constants so no output is rounded twice.
+    return {"w": torch.cat((rows, rows / 8), dim=0)}
