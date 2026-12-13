@@ -1,0 +1,27 @@
+{
+ "agent_model": "openai/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 1.0013580322265625e-05,
+  "parameters": 994583552,
+  "perplexity": 80.37413637865501,
+  "perplexity_bound": 362.03867196751236,
+  "tokens": 1016,
+  "vocab": 32768
+ },
+ "license": "apache-2.0",
+ "manifest_sha256": "9ff62d514051d2d0456f9360ff702cf92186166f5927be3d983ec532b6d7b9fb",
+ "port_sha256": "ff6a385b38c507f2dc872df9bf51137e826758e64e4a1ecd58a61d86c85cf08e",
+ "ported_at": 1797121811.9169602,
+ "repo": "PROJECT-KAZAMI/KAZAMI-1B-v0.2-chat",
+ "revision": "29061d064438fbeee1341336e290fdde78198b18",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_kazami.py": "a5539514d468bd10eb70aff0c86ac4941d99bc437a1664e560f0558aa958a91a",
+  "modeling_kazami.py": "366b4bdb13c96a0a7163d1689d3ad365e460cdbded1d0a26608d3f77b2d6ee39",
+  "tokenization_kazami.py": "ae584aa7863b4624185a77dcaa7063498b161e5163963fac80bc37cc7d45b53f"
+ },
+ "weights": {
+  "model.safetensors": "0f4a7440bbc8417cefb8b7f566b4b0ae3878a33b5044e6cf2f417e4f96f1eddb"
+ }
+}
