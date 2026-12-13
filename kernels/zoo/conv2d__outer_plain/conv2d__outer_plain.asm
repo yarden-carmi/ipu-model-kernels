@@ -3,6 +3,14 @@
 {% macro dot(bias=false, first=false) %}
 {% if bias %}MULT.EE LR0 CR1 0 LR0 {{cr.full}}.H {{qi}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR11 {{cr.full}}.H{% else %}MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR11 {{full}}{% endif %}
 {% endmacro %}
+{% macro chunk(count=false) %}
+ LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR10 1 ;;
+ LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
+ {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
+ {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
+ {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
+ {{dot()}} {% if count %}; INC LR15 1{% endif %} ;;
+{% endmacro %}
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
  SET LR12 CR0 ;;
  DEC LR4 1 ;;
@@ -79,14 +87,15 @@ kx_loop:
  BLT.S LR10 CR0 skip_x ;;
  BGE.S LR10 {{cr.input_hw}}.H skip_x ;;
  SUB LR10 LR14 CR1 ;;
+ {% if chunks <= 32 %}
+ {% for c in range(chunks) %}
+ {{chunk()}}
+ {% endfor %}
+ {% else %}
 chunk_loop:
- LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR10 1 ;;
- LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
-  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
-  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
-  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
-  {{dot()}} ; INC LR15 1 ;;
+ {{chunk(true)}}
  BLT.S LR15 {{cr.dot_steps}}.L chunk_loop ;;
+ {% endif %}
  B next_x ;;
 skip_x:
  ADD LR5 LR5 {{cr.dot_steps}}.H ;;
