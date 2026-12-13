@@ -12,9 +12,16 @@ fast_plane:
     SET LR9 CR0 ;;
 fast_pair:
 {% if in0_d3 // 128 %}
+{% if in0_d3 // 128 <= 32 %}
+    LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
+{% for i in range(in0_d3 // 128) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ;;
+{% endfor %}
+{% else %}
     SET LR10 CR0 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
 fast_copy:
     MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR10 1 ; BLT.S LR10 {{cr.fullblocks}} fast_copy ;;
+{% endif %}
 {% endif %}
     SET LR4 {{cr.indices0}} ; SET LR5 {{cr.indices1}} ; SET LR6 {{cr.indices0}} ;;
     SET LR7 {{cr.indices1}} ; LD.MULT R0 LR1 {{cr.in0}} ;;
@@ -26,10 +33,18 @@ fast_copy:
     {{resh()}}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% if in0_d3 // 128 %}
+{% if in0_d3 // 128 <= 32 %}
+    LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
+{% for i in range(in0_d3 // 128) %}
+    LD.MULT.CYCLIC LR1 {{cr.in0}} LR12 ; INC LR1 1 ;;
+    MULT.RC.VE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endfor %}
+{% else %}
     SET LR10 CR0 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
 fast_shift:
     LD.MULT.CYCLIC LR1 {{cr.in0}} LR12 ; INC LR1 1 ;;
     MULT.RC.VE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR10 1 ; BLT.S LR10 {{cr.fullblocks}} fast_shift ;;
+{% endif %}
 {% endif %}
     INC LR1 1 ; INC LR9 1 ; BLT.S LR9 {{cr.rows}} fast_pair ;;
     INC LR8 1 ; BLT.S LR8 {{cr.groups}} fast_plane ;;
