@@ -62,12 +62,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(module.dynamic_beta_scale, _v(ins[0], [1, 128, 2], [256, 2, 1], 0))
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 2])}
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 128, 60, 80], [614400, 4800, 80, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 128, 60, 80])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    value = torch.as_tensor(getattr(module, "dynamic_beta_scale", getattr(module, "reinject_norm", 0.5))).reshape(1, 1)
-    return {"scalar": value.expand(1, 128).contiguous()}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        value = value.flatten().repeat(2)
+        return torch.nn.functional.pad(value, (0, (-value.numel()) % 128)).reshape(-1, 128)
+
+    # Keep the leading power of two exact and encode the remainder separately.
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    bias = pack(bias)
+    magnitude = bias.abs()
+    exponent = torch.floor(torch.log2(magnitude.clamp_min(torch.finfo(bias.dtype).tiny)))
+    step = torch.exp2(exponent.amax(dim=1, keepdim=True) - 6)
+    bias_high = bias.sign() * torch.floor(magnitude / step) * step
+    return {'c0': pack(high), 'c1': bias_high, 'c2': pack(scale - high), 'c3': bias - bias_high}
