@@ -67,18 +67,18 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(in0_d2 * 4 / 128)", 128]
+shape = ["in0_d0 * in0_d3 * ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(out0_d2 * 4 / 128)", 128]
+shape = ["out0_d0 * out0_d3 * ceil(out0_d2 / 4) * ceil(out0_d1 * 4 / 128)", 128]
 
 [derived]
-ic = "ceil(in0_d2 * 4 / 128)"
-channel_stride = "in0_d0 * in0_d1 * ceil(in0_d3 / 4)"
-out_stride = "ceil(in0_d2 * 4 / 128) - 2"
-total_rows = "in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(in0_d2 * 4 / 128)"
+ic = "ceil(in0_d1 * 4 / 128)"
+channel_stride = "in0_d0 * in0_d3 * ceil(in0_d2 / 4)"
+out_stride = "ceil(in0_d1 * 4 / 128) - 2"
+total_rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)"
 lane_count = "128"
-tail = "ds((in0_d2 * 4 - 1) % 128 + 1)"
+tail = "ds((in0_d1 * 4 - 1) % 128 + 1)"
 full = "ds(128)"
 one = "ds(1)"
 scale = "0x00117c15"
