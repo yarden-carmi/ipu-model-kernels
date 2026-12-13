@@ -183,6 +183,13 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
+    chunks = (k + 127) // 128
+    padded = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+    high, rem = _digits(padded, 4).unbind(-2)
+    mid, low = _digits(rem, 4).unbind(-2)
+    b = weight.new_zeros((n, 1, 128))
+    b[:, 0, 0] = bias
+    return {'w': torch.cat((b, torch.stack((high, mid, low), dim=2).reshape(n, 3 * chunks, 128)), dim=1).reshape(-1, 128)}
     tiles = (2 * n + 127) // 128
     result = []
     for tile in range(tiles):
