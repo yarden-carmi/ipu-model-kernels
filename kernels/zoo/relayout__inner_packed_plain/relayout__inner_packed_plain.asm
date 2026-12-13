@@ -1,35 +1,59 @@
-    SET LR0 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
-    SET LR12 CR0 ; SET LR15 CR0 ; SET LR3 CR0 ;;
-    INC LR15 126 ; INC LR3 128 ; SET LR5 CR0 ;;
-    INC LR5 4 ; DEC LR9 1 ;;
+{% if in0_d2 % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ;;
+    DEC LR2 1 ;;
+copy_batch:
+    LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
+copy:
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{cr.rows}} copy ;;
+    SET LR3 CR0 ; ADD LR1 LR1 {{cr.padrows}} ; INC LR4 1 ; BLT.S LR4 {{cr.batches}} copy_batch ;;
+{% else %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
+    DEC LR2 1 ; SET LR10 CR0 ; SET LR12 CR0 ;;
+    INC LR10 128 ; SET LR13 CR0 ;;
+    INC LR13 127 ;;
 batch:
-    SET LR10 LR11 ; SET LR13 CR0 ; SET LR4 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ;;
-channel:
-    SET LR14 CR0 ;;
-column:
-    ADD LR8 LR10 LR6 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
-pixel:
-    LD.MULT R0 LR8 {{cr.in0}} ;;
-    MULT.EE LR7 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR2 {{cr.one}}.L ; INC LR2 1 ; ADD LR8 LR8 {{cr.stride}} ; INC LR1 1 ; BLT.S LR2 LR15 not_full ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ; INC LR9 1 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
-not_full:
-    BLT.S LR1 {{cr.pixels}} pixel ;;
+    SET LR9 CR0 ;;
+group:
+    SET LR3 LR8 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+{% macro item(n, label) %}
+    SET LR7 CR0 ;;
+{{label}}_item:
+    SET LR5 CR0 ; SET LR11 CR0 ;;
+{{label}}_element:
+    LD.MULT R0 LR3 {{cr.in0}} ;;
+    MULT.EE LR4 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ;;
+    INC LR4 1 ; INC LR11 1 ;;
+    BLT.S LR4 LR10 {{label}}_lane_ok ;;
+    SET LR4 CR0 ; INC LR3 1 ;;
+{{label}}_lane_ok:
+    INC LR5 1 ; BLT.S LR5 LR13 {{label}}_out_ok ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; SET LR5 CR0 ;;
+{{label}}_out_ok:
+    BLT.S LR11 {{cr.elements}} {{label}}_element ;;
 {% if in0_d2 % 128 %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ; INC LR9 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% endif %}
-    INC LR7 1 ; INC LR14 1 ;;
-    BLT.S LR7 LR3 lane_ok ;;
-    SET LR7 CR0 ; INC LR6 1 ;;
-lane_ok:
-    BLT.S LR14 {{cr.cols}} column ;;
-    INC LR4 1 ; INC LR13 1 ;;
-    BLT.S LR4 LR5 slot_ok ;;
-    SET LR4 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-    ADD LR10 LR10 {{cr.groupstride}} ;;
-slot_ok:
-    BLT.S LR13 {{cr.channels}} channel ;;
-    ADD LR11 LR11 {{cr.batchstride}} ; INC LR12 1 ; BLT.S LR12 {{cr.batches}} batch ;;
+{% if n > 1 %}
+    INC LR7 1 ; BLT.S LR7 LR6 {{label}}_item ;;
+{% endif %}
+{% endmacro %}
+{% if in0_d1 // 16 %}
+    INC LR6 15 ;;
+    {{item(16, 'full')}}
+    ADD LR8 LR8 {{cr.groupstride}} ; INC LR9 1 ;
+{% if in0_d1 % 16 %}
+    BLT.S LR9 {{cr.groups}} group ;;
+{% else %}
+    BLT.S LR9 {{cr.groups}} group ;;
+{% endif %}
+{% endif %}
+{% if in0_d1 % 16 %}
+    SET LR3 LR8 ; SET LR4 CR0 ; SET LR6 CR0 ;;
+{% if in0_d1 % 16 > 1 %}    INC LR6 {{in0_d1 % 16 - 1}} ;;{% endif %}
+    {{item(in0_d1 % 16, 'tail')}}
+    ADD LR8 LR8 {{cr.groupstride}} ;;
+{% endif %}
+    INC LR12 1 ; BLT.S LR12 {{cr.batches}} batch ;;
+{% endif %}
     HALT ;;

@@ -1,6 +1,7 @@
 [kernel]
 op = "relayout"
 formats = ["e2", "e3"]
+
 [params.numel]
 type = "int"
 min = 1
@@ -21,11 +22,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -41,27 +37,23 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
+
 [derived]
-full = "ds(128)"
+full = "halves(ds(128), ds((in0_d2 - 1) % 128 + 1))"
 one = "ds(1)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-stride = "ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
-batchstride = "in0_d2 * stride"
-groupstride = "ceil(4 * in0_d3 / 128)"
-cols = "in0_d3"
-channels = "in0_d1"
+groupstride = "ceil(16 * in0_d2 / 128)"
+groups = "in0_d1 // 16 - 1"
 batches = "in0_d0 - 1"
-pixels = "in0_d2"
+elements = "in0_d2"
+rows = "in0_d1 * ceil(in0_d2 / 128) - 1"
+padrows = "((16 - in0_d1 % 16) % 16) * (in0_d2 // 128)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 4)", "ceil(4 * in0_d3 / 128) * 128"]
+shape = ["in0_d0", "ceil(in0_d1 / 16)", "ceil(16 * in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -69,12 +61,11 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 one = "CR7"
-tail = "CR8"
-stride = "CR9"
-batchstride = "CR10"
-groupstride = "CR11"
-cols = "CR12"
-channels = "CR13"
-batches = "CR14"
-pixels = "CR15"
+groupstride = "CR8"
+groups = "CR9"
+batches = "CR10"
+elements = "CR11"
+rows = "CR12"
+padrows = "CR13"
+
 [cases.default]
