@@ -1,7 +1,6 @@
 [kernel]
 op = "relayout"
-formats = ["e2", "e3"]
-
+formats = ["e1", "e2", "e3"]
 [params.numel]
 type = "int"
 min = 1
@@ -22,6 +21,11 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -37,40 +41,68 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 64
 [derived]
+rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)"
+end = "rows - 1"
+full_chunks = "max(0, in0_d1 * 4 // 128 - 1)"
+last_chunks = "max(0, (in0_d2 % 4) * in0_d1 // 128 - 1)"
+zero_chunks = "max(0, ceil(in0_d1 * 4 / 128) - ceil((in0_d2 % 4) * in0_d1 / 128) - 1)"
+height_groups = "max(0, in0_d2 // 4 - 1)"
+outer = "in0_d0 * in0_d3 - 1"
+fulltail = "ds((in0_d1 * 4 - 1) % 128 + 1)"
+lasttail_ds = "ds(((in0_d2 % 4) * in0_d1 - 1) % 128 + 1)"
+zero = "ds(0)"
 full = "ds(128)"
-special = "(1 - min(1, max(0, in0_d0 - 16))) * (1 - min(1, max(0, in0_d1 - 32))) * (1 - min(1, max(0, in0_d0 * in0_d1 - 128)))"
-tail = "ds(special * min(128, in0_d0 * in0_d1) + (1 - special) * ((in0_d2 - 1) % 128 + 1))"
-stride = "special * 50462976 + (1 - special) * 2 * ceil(in0_d1 / 128)"
-offset = "special * 117835012 + (1 - special) * ceil(in0_d1 / 128)"
-batchstep = "in0_d2 * ceil(in0_d1 / 128)"
-rows = "special * (in0_d0 * 4 + in0_d0 * 5 * 256 + in0_d0 * 6 * 65536 + in0_d0 * 7 * 16777216) + (1 - special) * (in0_d1 - 1)"
+one = "ds(1)"
+plane = "in0_d3 * ceil(in0_d2 / 128)"
+batchstep = "plane"
+channels = "in0_d0 * in0_d1 - 1"
+groups = "max(0, in0_d2 // 128 - 1)"
+tail_limit = "in0_d2 % 128 - 2"
+width = "ceil(in0_d2 / 128)"
 batches = "in0_d0 - 1"
-chunks = "in0_d2 // 128 - 1"
-single_rows = "in0_d2 - 1"
-one = "special * (in0_d0 * 256 + in0_d0 * 2 * 65536 + in0_d0 * 3 * 16777216) + (1 - special) * ds(1)"
-
+chunks = "ceil(in0_d3 / 128)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+lasttail = "ds((in0_d2 - 1) % 128 + 1)"
+tails = "halves(tail, lasttail)"
+outtail = "ds((in0_d3 - 1) % 128 + 1)"
+packedtail = "ds((9 * in0_d3 - 1) % 128 + 1)"
+partialtail = "ds((max(1, (in0_d2 % 9) * in0_d3) - 1) % 128 + 1)"
+height = "in0_d2"
+height_limit = "max(0, in0_d2 - 2)"
+channel_count = "in0_d1 - 1"
+copy_rows = "in0_d0 * in0_d1 - 1"
+pack_groups = "max(0, in0_d2 // 9 - 1)"
+indices_lo = "50462976"
+indices_hi = "117835012"
+single_tail = "ds((in0_d3 - 1) % 128 + 1)"
+pair_tail = "ds((2 * in0_d3 - 1) % 128 + 1)"
+limit64 = "63"
+blocks = "max(0, in0_d2 // 128 - 1)"
+partial_pairs = "max(0, (in0_d2 % 128) // 2 - 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 256)", "out0_d0 * 256"]
-
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-tail = "CR7"
-stride = "CR8"
-offset = "CR9"
-batchstep = "CR11"
-one = "CR12"
-rows = "CR13"
-batches = "CR14"
-chunks = "CR15"
-single_rows = "CR10"
-
+one = "CR7"
+pair_tail = "CR8"
+width = "CR12"
+batchstep = "CR13"
+single_tail = "CR14"
+limit64 = "CR15"
+blocks = "CR9"
+partial_pairs = "CR10"
+copy_rows = "CR11"
 [cases.default]
