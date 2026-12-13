@@ -62,38 +62,44 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 512, 256], [131072, 256, 1], 0), _v(op0, [1, 512, 256], [131072, 256, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 256], [32768, 256, 1], 0), _v(op0, [1, 128, 256], [32768, 256, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.to.dtype(_v(op1, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 512, 256], [131072, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 512, 1], [512, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 512, 1], [512, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), _l(r4, 0, [1, 512, 1], [512, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 512, 256], [131072, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
+    r0 = aten.to.dtype(_v(op1, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 128, 256], [32768, 256, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), _l(r4, 0, [1, 128, 1], [128, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 128, 256], [32768, 256, 1], 0))
+    r7 = aten.to.dtype(_l(r6, 0, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
     op2 = _pick(r7, 0)  # step 2
-    return {"out0": _out(op2, [1, 512, 256])}
+    return {"out0": _out(op2, [1, 128, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["s0_k"]), int(params["s0_n"])
+    k, n = int(params['s0_k']), int(params['s0_n'])
     weight = module.op0_weight.detach().reshape(n, k)
     bias = weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    data = data.reshape(-1, 128, k + 1).transpose(1, 2)
+    w = torch.nn.functional.pad(data.reshape(-1, 128), (0, 0, 0, 1))
+
     channels = int(params['s2_channels'])
-    scale = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * module.op2_weight.detach().reshape(channels), (0, (-channels) % 128)).reshape(-1, 128)
-    peak = scale.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-    step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
-    hi = torch.trunc(scale / step) * step
-    lo = torch.copysign((scale - hi).abs(), scale)
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1)),
-            "weight": torch.cat((hi, lo)), "epsilon": torch.full((1, 128), float(params['s2_eps']) * 2**-8),
-            "scale": torch.full((1, 128), 1.0 / channels)}
+    power = 2 ** (channels - 1).bit_length()
+    scale = (128.0 / 8192 / 256 / 6) * (channels / power) ** 0.5
+    norm = torch.nn.functional.pad(module.op2_weight.reshape(channels) * scale,
+                                   (0, (-channels) % 128)).reshape(-1, 128)
+    peak = norm.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+    exponent = torch.floor(torch.log2(norm.abs().clamp_min(1e-30)))
+    step = torch.exp2(torch.maximum(exponent - 4, torch.floor(torch.log2(peak)) - 10))
+    hi = torch.copysign(torch.floor(norm.abs() / step) * step, norm)
+    lo = torch.copysign((norm - hi).abs(), norm)
+    return {'w': w, 'norm': torch.cat((hi, lo,
+            torch.full((1, 128), 1.0 / power),
+            torch.full((1, 128), params['s2_eps'] * channels / power)))}
