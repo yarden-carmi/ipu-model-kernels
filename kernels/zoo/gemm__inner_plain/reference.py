@@ -62,26 +62,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 2, 1023, 64], [130944, 64, 128, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 128, 1], 384)], 2)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 1024, 64], [131072, 65536, 0, 64, 1], 0), [1, 4, 1024, 64])
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 512]), "out1": _out(op2, [1, 4, 1024, 64])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 32, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
+    """Pack output-channel tiles, with bias first and one vector per K tap."""
+    weight = module.weight.detach().float()
+    n, k = weight.shape
+    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
+    weight = torch.cat((bias[:, None], weight), dim=1)
     weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    rows = weight.reshape(-1, 128, k).permute(0, 2, 1)
-    digits = []
-    for _ in range(3):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
+    packed = weight.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    return {"w": torch.cat((packed, weight.new_zeros(1, 128)), dim=0)}
