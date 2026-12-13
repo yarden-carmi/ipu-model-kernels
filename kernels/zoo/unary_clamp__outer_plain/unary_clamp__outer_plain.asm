@@ -14,7 +14,8 @@
 {% for i in range(1, 5) %}
     INC LR0 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
 {% endfor %}
-    SET LR0 CR0 ; INC LR10 128 ;;
+    SET LR0 CR0 ; SET LR10 CR0 ;;
+    INC LR10 128 ;;
     MULT.EE LR0 CR0 0 LR0 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.one_full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.work }} ;;
     DEC LR2 1 ; SET LR3 CR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
