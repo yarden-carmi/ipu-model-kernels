@@ -163,6 +163,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    # The recorded op6 divisors [1, 2] participate only in proving that
-    # the recorded grid has empty support. The program reads no constant rows.
+    # The frozen divisors are accounted for in the empty-support reduction
+    # documented in the assembly. No constant rows are read at runtime.
     return {}
