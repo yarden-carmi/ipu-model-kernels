@@ -23,9 +23,8 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
-    {# One column per lane; advance by the physical row stride. #}
-    SET LR4 LR8 ; SET LR5 LR12 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
+    SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
@@ -118,7 +117,10 @@ log:
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; ADD LR8 LR8 LR2 ;;
+    INC LR3 1 ; SET LR4 LR12 ;;
+batch_next:
+    ADD LR8 LR8 LR10 ; DEC LR4 1 ;; BGT.S LR4 CR1 batch_next ;;
+    INC LR8 1 ;;
     B batch ;;
 exit:
     HALT ;;
