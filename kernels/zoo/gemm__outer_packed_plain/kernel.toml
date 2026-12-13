@@ -1,58 +1,106 @@
 [kernel]
 op = "gemm"
-formats = ["e2", "e3"]
-
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 65536, default = 192}
-m = {type = "int", min = 1, max = 65536, default = 256}
-n = {type = "int", min = 1, max = 65536, default = 576}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-in0_d2 = {type = "int", min = 1, max = 65536, default = 192}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-out0_d2 = {type = "int", min = 1, max = 65536, default = 576}
-
+formats = ["e1", "e2", "e3"]
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.m]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.in0_d2]
+type = "int"
+min = 1
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+default = 16
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+default = 16
 [derived]
-width = "ceil(m / 128)"
-chunks = "(k - k % 128) / 128"
-full = "halves(ds(128), qf(1, 1, 8))"
-tail = "halves(ds((m - 1) % 128 + 1), qf(1, 3, 8))"
-last_full = "125"
-last_tail = "(k - 1) % 128 - 2"
-minusone = "-1"
-k_last = "k - 2"
-packed_rows = "k * ceil(n / 128)"
-weight_rows = "max(packed_rows, n * (1 + ceil(k / 128)))"
-
+channels = "out0_d1"
+spatial = "out0_d2"
+full_count = "128"
+tail = "ds((4 * out0_d2 - 1) % 128 + 1)"
+row_step = "in0_d3 * ceil(in0_d1 / 128)"
+group_count = "out0_d3 // 4"
+pitch_step = "ceil(in0_d1 / 128)"
+tail_last = "ds(((((out0_d3 - 1) % 4 + 1) * out0_d2 - 1) % 128) + 1)"
+tails = "halves(tail, tail_last)"
+coeff_stride = "3 + 3 * k"
+channel_step = "ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 128)"
+kcount = "k"
+zero = "ds(0)"
+weight_stride = "3 + 6 * k"
+pitch = "ceil(in0_d1 / 128)"
+twopitch = "2 * pitch"
+height = "out0_d2"
+groups = "ceil(out0_d3 / 2)"
+tiles = "ceil(2 * out0_d1 / 128)"
+lastlane = "127"
+batch_stride = "in0_d1 * channel_step"
+full = "halves(ds(128), ds(0))"
+group_ds = "ds((2 * out0_d1 - 1) % 128 + 1)"
+odd_ds = "ds((out0_d1 - 1) % 128 + 1)"
+zero_ds = "ds(0)"
+spatial_rows = "out0_d2 * ceil(out0_d3 / 2) * ceil(2 * out0_d1 / 128)"
+batches = "in0_d0"
 [inputs.in0]
-shape = ["in0_d2", "ceil(in0_d0 * in0_d1 / 128) * 128"]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / 4) * ceil(4 * in0_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["weight_rows", 128]
-[scratch.spill]
-shape = [2, 128]
+shape = ["out0_d1 * coeff_stride", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d0 * out0_d1 / 128) * 128"]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(4 * out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-n = "CR7"
-full = "CR8"
-tail = "CR9"
-width = "CR10"
-chunks = "CR11"
-last_full = "CR12"
-last_tail = "CR13"
-minusone = "CR14"
-k_last = "LR12"
-spill = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
-
+full = "CR9"
+batches = "CR15"
+channels = "CR7"
+kcount = "CR8"
+coeff_stride = "CR12"
+batch_stride = "CR13"
+tails = "CR14"
+channel_step = "CR10"
 [cases.default]
