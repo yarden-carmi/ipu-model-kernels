@@ -62,29 +62,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 512, 560], [286720, 560, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 3, 511, 64], [98112, 64, 192, 1], 0), _v(op0, [1, 3, 1, 64], [192, 64, 192, 1], 0)], 2)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 3, 3, 512, 64], [98304, 32768, 0, 64, 1], 0), [1, 9, 512, 64])
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 192]), "out1": _out(op2, [1, 9, 512, 64])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 512, 256], [131072, 256, 1], 0), _v(op0, [1, 512, 256], [131072, 256, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 512, 256], [131072, 256, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 512, 1], [512, 1, 1], 0), 1e-05)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 512, 1], [512, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), _l(r4, 0, [1, 512, 1], [512, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 512, 256], [131072, 256, 1], 0))
+    r7 = aten.to.dtype(_l(r6, 0, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
+    op2 = _pick(r7, 0)  # step 2
+    return {"out0": _out(op2, [1, 512, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    bias = module.bias.detach().reshape(n).double() if params["bias"] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    bias = torch.nn.functional.pad(bias, (0, (-n) % 128))
-    weight = weight.reshape(-1, 128, k).permute(0, 2, 1)
-    rows = torch.cat((bias.reshape(-1, 1, 128), weight), dim=1)
-    digits = []
-    for _ in range(3):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
+    k, n = params['s0_k'], params['s0_n']
+    w = module.op0_weight.reshape(n, k)
+    w = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128))
+    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous()
+    scale = torch.nn.functional.pad(module.op2_weight.reshape(-1), (0, (-n) % 128)).reshape(-1, 128)
+    scale = torch.cat((scale, torch.full((1, 128), 1.0 / params['s2_channels']), torch.full((1, 128), params['s2_eps'])))
+    return {'w': w, 'scale': scale}
