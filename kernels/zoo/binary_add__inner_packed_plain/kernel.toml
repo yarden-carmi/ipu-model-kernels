@@ -98,8 +98,7 @@ group_rows = "CR9"
 valid_rows = "CR10"
 tail = "CR11"
 loop_limit = "CR12"
-groups = "CR13"
 full_groups = "CR14"
-out0_d0 = "LR12"
+groups = "LR12"
 
 [cases.default]
