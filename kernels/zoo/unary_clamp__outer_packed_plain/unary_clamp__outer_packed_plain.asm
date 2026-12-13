@@ -1,11 +1,11 @@
-    LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
+    SET LR0 CR0 ; LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
 {% for i in range(1, 5) %}
     INC LR0 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
 {% endfor %}
-    SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R1 LR0 {{ cr.work }} ; DEC LR3 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.work }} ;;
+    DEC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 row:
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR10 ;;
