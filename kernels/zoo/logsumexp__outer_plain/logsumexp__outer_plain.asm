@@ -107,11 +107,10 @@ log:
     DEC LR13 1 ;;
     BEQ LR13 CR0 store_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR8 1 ; B tile ;;
+    INC LR3 1 ; ADD LR8 LR8 LR12 ; B tile ;;
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; INC LR8 1 ; ADD LR8 LR8 LR2 ;;
-    SUB LR8 LR8 LR11 ; B batch ;;
+    INC LR3 1 ; ADD LR8 LR8 LR12 ; B batch ;;
 exit:
     HALT ;;
