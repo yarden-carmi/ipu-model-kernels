@@ -1,4 +1,4 @@
-{# Gather channel rows for each spatial position. #}
+{# Gather channel rows for each spatial position; both lane axes are fixed by neighbours. #}
 {% macro tile(count, ds, label, n) %}
     SET LR4 LR3 ; SET LR5 CR0 ; SET LR13 CR0 ; LD.MULT R0 LR3 {{cr.in0}} ;;
     DEC LR5 1 ;;
@@ -17,10 +17,16 @@ spatial_loop:
 batch_loop:
     SET LR3 LR10 ;;
 {% if in0_d2 > 128 %}
+{% if (in0_d2 - 1) // 128 <= 32 %}
+{% for i in range((in0_d2 - 1) // 128) %}
+    {{tile(cr.fullcount, cr.full, 'fullrow_' ~ i, 128)}}
+{% endfor %}
+{% else %}
     SET LR11 CR0 ;;
 tile_loop:
     {{tile(cr.fullcount, cr.full, 'fullrow', 128)}}
     INC LR11 1 ; BLT.S LR11 {{cr.tiles}} tile_loop ;;
+{% endif %}
 {% endif %}
     {{tile(cr.tailcount, cr.tail, 'lastrow', (in0_d2 - 1) % 128 + 1)}}
     ADD LR10 LR10 {{cr.batchstride}} ; INC LR7 1 ; BLT.S LR7 {{cr.batches}} batch_loop ;;
