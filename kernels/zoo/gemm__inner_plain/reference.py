@@ -49,22 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 384])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 3072], [1572864, 3072, 1], 0), [-1, 3072])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 3072], [3072, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 512, 768], [393216, 768, 1], 0), _v(op0, [1, 512, 768], [393216, 768, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    rows = weight.reshape(n, -1, 128)
-    digits = []
-    for _ in range(2):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
+    """For each channel tile, fold one bias row and one vector per K tap."""
+    weight = module.weight.detach().double()
+    k, n = weight.shape
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    rows = torch.cat((bias.reshape(1, n), weight), dim=0)
+    rows = torch.nn.functional.pad(rows, (0, (-n) % 128))
+    return {"w": rows.reshape(k + 1, -1, 128).transpose(0, 1).reshape(-1, 128).float()}

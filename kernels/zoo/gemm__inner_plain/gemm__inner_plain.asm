@@ -1,47 +1,46 @@
-{# K-lane dot products gathered directly into the output's M lanes. #}
-{% macro tile(count, label, ds) %}
-    SET LR4 CR0 ; SET LR6 CR0 ;;
-    INC LR6 {{ count - 1 }} ;;
-{{ label }}_row:
-    SET LR2 LR11 ; SET LR3 LR10 ; SET LR7 {{ cr.chunks }} ;;
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
-    LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-{% if (k + 127) // 128 <= 32 %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L{% if (k + 127) // 128 > 1 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
-{% for c in range(1, (k + 127) // 128) %}
-    LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L{% if c + 1 < (k + 127) // 128 %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
-{% endfor %}
-{% else %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; DEC LR7 1 ; BEQ LR7 CR1 {{ label }}_end_chunks ;;
-{{ label }}_chunks:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
-    LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; LD.MULT R0 LR3 {{ cr.w }} ; INC LR3 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR4 {{ cr.full }}.L ; DEC LR7 1 ; BNE LR7 CR1 {{ label }}_chunks ;;
-{{ label }}_end_chunks:
+{# One lane per output channel; reuse the input row for 128 consecutive K taps. #}
+{% set ktail = s0_k % 128 %}
+{% macro weight_next() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
+{% macro mac(scalar, first=false) %}
+    MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }}
+{%- endmacro %}
+{% macro stream(label, count) %}
+    {# The load slot can issue only one load, so prime scalar and weight separately. #}
+    SET LR3 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+    {{ weight_next() }} ; DEC LR3 1 ;;
+{% if count > 1 %}
+{{ label }}:
+    {{ mac('LR3') }} ; INC LR3 1 ; {{ weight_next() }} ; BLT.S LR3 {{ cr.limit if count == 128 else cr.tail_limit }} {{ label }} ;;
 {% endif %}
-    SET LR11 LR2 ; INC LR4 1 ; BLT.S LR4 LR6 {{ label }}_row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR13 CR0 ;;
-    DEC LR5 1 ; DEC LR13 1 ; SET LR12 {{ cr.batches }} ;;
-batch:
-    SET LR9 LR14 ; SET LR10 CR0 ;;
-    DEC LR10 1 ;;
-channel:
-    SET LR11 LR13 ;;
-{% if in0_d1 // 128 %}
-    SET LR8 {{ cr.fulltiles }} ;;
-full_tile:
-    {{ tile(128, 'full', cr.full) }}
-    DEC LR8 1 ; BNE LR8 CR1 full_tile ;;
+    {{ mac('LR3') }} ; INC LR3 1
+{%- endmacro %}
+{% macro store(ds) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1
+{%- endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    DEC LR1 1 ; DEC LR8 1 ; SET LR10 {{ cr.rows }} ;;
+row:
+    SET LR4 LR12 ; SET LR6 {{ cr.tiles }} ;;
+tile:
+    SET LR2 LR8 ; {{ weight_next() }} ; SET LR9 LR11 ;;
+    {{ mac('CR1', true) }} ;;
+{% if s0_k >= 128 %}
+chunk:
+    {{ stream('lane', 128) }} ; DEC LR9 1 ; BGT.S LR9 CR1 chunk ;;
 {% endif %}
-{% if in0_d1 % 128 %}
-    {{ tile(in0_d1 % 128, 'tail', cr.tail) }}
+{% if ktail %}
+    {{ stream('tail_lane', ktail) }} ;;
 {% endif %}
-    SET LR10 LR3 ; DEC LR9 1 ; BNE LR9 CR1 channel ;;
-    SET LR13 LR11 ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+    INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in1 }} ; DEC LR6 1 ;;
+{% if s0_n % 128 %}
+    BEQ LR6 CR0 tail ;;
+{% endif %}
+    {{ store(cr.full) }} ; BNE LR6 CR0 tile ;;
+{% if s0_n % 128 %}
+    B next_row ;;
+tail:
+    {{ store(cr.tail) }} ;;
+next_row:
+{% endif %}
+    ADD LR8 LR8 {{ cr.chunks }} ; DEC LR10 1 ; BGT.S LR10 CR1 row ;;
     HALT ;;
