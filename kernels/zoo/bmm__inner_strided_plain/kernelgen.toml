@@ -1,4 +1,4 @@
-chain = ["bmm", "binary", "binary"]
+chain = ["bmm", "binary", "binary", "binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -8,6 +8,7 @@ rows = [0, 1]
 [view.in0]
 kind = "heads"
 
+# The stored RHS axes are [batch, head, n, k]; the view swaps n and k.
 [layout.in1]
 lanes = 2
 rows = [0, 1, 3]
