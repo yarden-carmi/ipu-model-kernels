@@ -1,21 +1,11 @@
-{# Bias enters R_ACC via unit multiplies; the residual retains precision near zero. #}
-{% macro affine(next_load, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ;;
-    MULT.RC.VE LR3 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c3 }}.L ; ACC.ADD ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ; SET LR3 CR0 ;;
-    INC LR2 128 ; INC LR3 128 ;;
-    INC LR2 128 ; INC LR3 128 ; DEC LR14 1 ;;
-    INC LR3 128 ;;
-chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c3 }} LR3 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+group:
+    SET LR2 CR0 ; SET LR4 LR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ {{ cr.ic }} CR1 tail ;;
+loop:
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    INC LR0 1 ; INC LR2 1 ; BLT.S LR2 LR11 loop ;;
 tail:
-    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.channel_stride }} group ;;
     HALT ;;
