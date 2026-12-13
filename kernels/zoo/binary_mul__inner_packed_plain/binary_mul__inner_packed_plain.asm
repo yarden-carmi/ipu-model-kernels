@@ -23,6 +23,7 @@ row_continue:
     ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ (cr.last_tail if loop.last else (cr.full_tail if (r + 1) % pitch == 0 else cr.full)) }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1
     {% if loop.first %}; INC LR5 1{% endif %}
     {% if not loop.last or next_channel %}; INC LR1 {{ 1 + (padding if loop.last else 0) }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %}
+    {% if loop.last and active > 1 and not next_channel %}; SET LR5 CR0 ; INC LR4 1{% endif %}
     {% if loop.last %}{{ branch }}{% endif %} ;;
 {% endfor %}
 {% if padding %}
@@ -50,7 +51,7 @@ col_channel:
     LD.MULT R0 LR4 {{ cr.in1 }} ; INC LR1 1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
     {{ channel(false) }}
-    SET LR5 CR0 ; INC LR4 1 ;;
+    {% if active <= 1 %}SET LR5 CR0 ; INC LR4 1 ;;{% endif %}
     DEC LR5 1 ; BLT.S LR4 LR14 col_channel ;;
     HALT ;;
 {% endif %}
