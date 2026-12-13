@@ -1,12 +1,12 @@
 [kernel]
-op = "stable_row_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
 
-[params.rows]
+[params.columns]
 type = "int"
 min = 1
 multiple_of = 1
-[params.n]
+[params.reduction]
 type = "int"
 min = 1
 max = 65536
@@ -28,12 +28,12 @@ type = "int"
 min = 1
 
 [derived]
-stride = "(n + 127) // 128"
-block_rows = "min(64, n)"
-tiles = "(out0_d1 + 127) // 128"
-columns = "out0_d1"
+stride = "(in0_d2 + 127) // 128"
+block_rows = "min(64, reduction)"
+tiles = "(columns + 127) // 128"
+batch_advance = "reduction * stride - tiles + 1"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(out0_d1 - 128 * (tiles - 1)))"
+lanes = "halves(ds(128), ds(columns - 128 * (tiles - 1)))"
 log2e = "constant(57, 127, 1, 0)"
 half = "constant(0, 126, 1, 1)"
 w0 = "constant(24, 122, 1, 0)"
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["2 * n + 80", 128]
+shape = ["reduction + 80", 128]
 
 [abi]
 in0 = "CR2"
@@ -68,13 +68,13 @@ w3 = "CR15"
 stride = "LR10"
 block_rows = "LR1"
 tiles = "LR11"
-n = "LR12"
-columns = "LR2"
+reduction = "LR12"
+batch_advance = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-rows = 513
-n = 513
+columns = 513
+reduction = 513
 in0_d0 = 1
 in0_d1 = 513
 in0_d2 = 513

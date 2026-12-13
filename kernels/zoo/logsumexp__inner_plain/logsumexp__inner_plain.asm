@@ -5,6 +5,10 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
+{% macro add_block_row() %}
+    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1
+{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
@@ -23,34 +27,14 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
-    {# Transpose rows into lanes, keeping the input in its handed layout. #}
-    SET LR9 CR0 ;; INC LR9 128 ;;
-    BNE LR13 CR1 gather_count_ready ;;
-    SET LR9 LR2 ; SET LR6 LR11 ;; DEC LR6 1 ;;
-gather_tail_count:
-    BEQ LR6 CR0 gather_count_ready ;;
-    DEC LR9 128 ; DEC LR6 1 ; B gather_tail_count ;;
-gather_count_ready:
-    SET LR5 LR12 ; SET LR7 CR0 ;; INC LR5 80 ;;
-gather_row:
-    SET LR6 CR0 ; SET LR4 LR8 ;;
-gather_column:
+    {# One column per lane; advance by the physical row stride. #}
+    SET LR4 LR8 ; SET LR5 LR12 ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ cr.lanes }}.H ; ADD LR4 LR4 LR10 ;;
-    INC LR6 1 ;; BLT.S LR6 LR9 gather_column ;;
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.work }} LR5 ; INC.MODP2 LR7 CR1 7 ;;
-    ADD LR6 LR12 LR12 ; INC LR5 1 ;; INC LR6 80 ;;
-    BGE.S LR5 LR6 gather_done ;;
-    BNZ LR7 gather_row ;;
-    INC LR8 1 ; B gather_row ;;
-gather_done:
-    SET LR9 CR0 ; SET LR4 LR12 ;; INC LR9 128 ;;
-    INC LR4 80 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
+    {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
-    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
-    {{ mul('CR1',qi) }} ; ACC.MAX ; INC LR4 1 ; BGT.S LR5 CR0 max_more ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 ;;
+    {{ mul('CR1',qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 max_more ;;
 max_done:
     {# Save a second piece to compensate for re-encoding the maximum. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
@@ -59,12 +43,11 @@ max_done:
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; ADD LR7 LR9 LR9 ;;
     MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR7 ; SET LR4 LR12 ; SET LR5 LR12 ;;
-    INC LR4 80 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR7 ; SET LR4 LR8 ; SET LR5 LR12 ;;
     SET LR6 LR14 ;;
 exp_loop:
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul(cr.log2e,qi) }} ; ACC.ADD.FIRST ; INC LR4 1 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    {{ mul(cr.log2e,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
     MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
     MULT.RC.VE LR7 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
@@ -80,13 +63,13 @@ block_sum:
 block_count_ready:
     SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
     {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_store ;;
-    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_last ;;
+    BLE.S LR5 CR1 block_tail ;;
 block_more:
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
-block_last:
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
+    {{ add_block_row() }} ;;
+    {{ add_block_row() }} ; BGT.S LR5 CR1 block_more ;;
+block_tail:
+    BEQ LR5 CR0 block_store ;;
+    {{ add_block_row() }} ;;
 block_store:
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
     SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
@@ -134,22 +117,12 @@ log:
     DEC LR13 1 ;;
     BEQ LR13 CR0 store_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; SET LR4 CR0 ;; INC LR4 127 ;;
-next_tile:
-    ADD LR8 LR8 LR10 ; DEC LR4 1 ;; BGT.S LR4 CR0 next_tile ;;
-    INC LR8 1 ;;
+    INC LR3 1 ; INC LR8 1 ;;
     B tile ;;
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; SET LR4 CR0 ; SET LR9 LR2 ;;
-    SET LR5 LR11 ;; DEC LR5 1 ;;
-batch_tail_count:
-    BEQ LR5 CR0 batch_next ;;
-    DEC LR9 128 ; DEC LR5 1 ; B batch_tail_count ;;
-batch_next:
-    ADD LR8 LR8 LR10 ; INC LR4 1 ;; BLT.S LR4 LR9 batch_next ;;
-    SUB LR8 LR8 LR10 ; INC LR8 1 ;;
+    INC LR3 1 ; ADD LR8 LR8 LR2 ;;
     B batch ;;
 exit:
     HALT ;;
