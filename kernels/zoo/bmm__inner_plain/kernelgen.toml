@@ -11,11 +11,7 @@ kind = "whole"
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e4"
-[format.in1]
-format = "e4"
+pack = 9
 [view.in1]
 kind = "whole"
 
