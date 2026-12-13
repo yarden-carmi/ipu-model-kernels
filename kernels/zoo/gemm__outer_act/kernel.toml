@@ -65,14 +65,14 @@ default = 56
 
 [derived]
 plane = "ceil(k / 128)"
-group_rows = "2 * ceil(out0_d2 / 64)"
-groups = "out0_d3 // 4"
-digits = "2 + 3 * min(1, max(0, k - 128))"
+group_rows = "2 * ceil(out0_d3 / 64)"
+groups = "out0_d2 // 4"
+digits = "2 + 2 * min(1, max(0, k - 128))"
 coeff_step = "digits * (ceil(k / 128) + 1)"
 bias_offset = "digits * ceil(k / 128) - 1"
 channel_last = "n - 1"
-normal_ds = "ds((4 * out0_d2 - 1) % 128 + 1)"
-tail_ds = "ds((out0_d2 * (out0_d3 % 4) - 1) % 128 + 1)"
+normal_ds = "ds((4 * out0_d3 - 1) % 128 + 1)"
+tail_ds = "ds((out0_d3 * (out0_d2 % 4) - 1) % 128 + 1)"
 full = "ds(128)"
 empty = "ds(0)"
 
@@ -83,7 +83,7 @@ range = [-2, 2]
 shape = ["n * coeff_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * group_rows", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * group_rows", 128]
 
 [abi]
 in0 = "CR2"

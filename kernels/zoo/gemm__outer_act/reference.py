@@ -84,7 +84,7 @@ def fold(module, **params):
         bias = getattr(module, "bias", None)
 
     chunks = (k + 127) // 128
-    digits = 5 if k > 128 else 2
+    digits = 4 if k > 128 else 2
     rows = weight.new_zeros((n, digits * (chunks + 1), 128))
     values = torch.nn.functional.pad(weight, (0, 128 * chunks - k)).reshape(n, chunks, 128)
     for part in range(digits):
