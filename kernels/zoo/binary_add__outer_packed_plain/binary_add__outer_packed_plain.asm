@@ -1,4 +1,7 @@
-    # Both operands use the same packed axis-2 layout.
+    # Read the input in the output's packed axis-2 layout. This avoids a
+    # lane transpose from the producer's axis-3 layout for every output.
+    # The folded broadcast operand has the same row order and is expanded
+    # from the actual call's constant and dimensions.
     SET LR0 CR0 ; SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
     BEQ {{ cr.last_row }} CR0 final ;;
 loop:
