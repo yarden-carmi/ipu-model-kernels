@@ -1,11 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_guarded_lse_dec"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-multiple_of = 1
 
 [params.columns]
 type = "int"
@@ -78,7 +73,6 @@ batch_gap = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-block = 64
 columns = 513
 reduction = 513
 in0_d0 = 1
