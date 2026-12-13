@@ -801,20 +801,22 @@
     {% if fast_mean %}SET LR13 CR1 ;;{% endif %}
 row_loop:
    {% if not fast_mean %}
-   SET LR12 LR2 ; SET LR3 CR0 ;;
-   {% if in0_d1 > 64 %}
-   {{number('LR1',64)}}
-   input_block:
-   BLT.S LR12 LR1 input_block_done ;;
-   DEC LR12 64 ; INC LR3 1 ; B input_block ;;
-   input_block_done:
-   {% endif %}
+   SET LR3 LR2 ; SET LR12 CR0 ;;
+   {% set rowstride = ((in0_d2 + 31) // 32) * ((32 * in0_d0 + 127) // 128) %}
+   {% for bit in range(rowstride.bit_length()-2,-1,-1) %}
+   ADD LR3 LR3 LR3 ;;
+   {% if (rowstride // 2**bit) % 2 %}ADD LR3 LR3 LR2 ;;{% endif %}
+   {% endfor %}
    {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
-   {{number('LR10',channels)}} {{number('LR11',(in0_d1+63)//64)}}
+   {{number('LR10',channels)}} {{number('LR11',31*in0_d0)}}
    {{number('LR1',127)}}
    SET LR5 CR0 ;; DEC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
    gather_input:
-   MULT.EE LR12 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ; ADD LR3 LR3 LR11 ; LD.MULT R0 LR3 {{cr.in0}} ; BEQ LR10 CR1 gather_input_tail ;;
+   MULT.EE LR12 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ; BEQ LR10 CR1 gather_input_tail ;;
+   INC LR12 {{in0_d0}} ; LD.MULT R0 LR3 {{cr.in0}} ; BLT.S LR12 LR11 gather_same_row ;;
+   SET LR12 CR0 ; INC LR3 {{(32*in0_d0+127)//128}} ;;
+   LD.MULT R0 LR3 {{cr.in0}} ;;
+   gather_same_row:
    BLT.S LR5 LR1 gather_input ;;
    {{gathered(full)}} INC LR15 1 ; DEC LR5 128 ; LD.MULT R0 LR3 {{cr.in0}} ; B gather_input ;;
    gather_input_tail:

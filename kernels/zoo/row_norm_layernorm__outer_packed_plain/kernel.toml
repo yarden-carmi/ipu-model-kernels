@@ -63,7 +63,7 @@ mean_scalar = "direct * inv_channels + (1 - direct) * constant(128, 127, 2, 1)"
 scale_or_span = "M"
 
 [inputs.in0]
-shape = ["in0_d2 * ((in0_d1 + 63) // 64) * ((64 * in0_d0 + 64 + 127) // 128)", 128]
+shape = ["in0_d1 * ((in0_d2 + 31) // 32) * ((32 * in0_d0 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["3 * K", 128]
 [inputs.beta]
