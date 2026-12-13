@@ -51,19 +51,20 @@ full = "ds(128)"
 one = "ds(1)"
 plane = "in0_d2 * ceil(in0_d3 / 128)"
 batchstep = "in0_d1 * plane"
-channels = "in0_d1 - 1"
-groups = "in0_d2 - 1"
+channels = "in0_d0 * in0_d1 - 1"
+groups = "max(0, in0_d2 // 128 - 1)"
+tail_limit = "in0_d2 % 128 - 2"
 width = "in0_d3"
 batches = "in0_d0 - 1"
 chunks = "ceil(in0_d3 / 128)"
-tail = "ds((in0_d2 * in0_d1 - 1) % 128 + 1)"
-lasttail = "ds((in0_d2 * in0_d1 - 1) % 128 + 1)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+lasttail = "ds((in0_d2 - 1) % 128 + 1)"
 tails = "halves(tail, lasttail)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "ceil(out0_d2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -72,7 +73,7 @@ qf_out0 = "CR5"
 full = "CR6"
 one = "CR7"
 plane = "CR8"
-batchstep = "CR9"
+tail_limit = "CR9"
 channels = "CR10"
 groups = "CR11"
 width = "CR12"
