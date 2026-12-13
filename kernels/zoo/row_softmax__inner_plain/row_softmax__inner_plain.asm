@@ -1,4 +1,4 @@
-{# Read and write lane-3 rows directly; split normalized values retain residual precision. #}
+{# Normalize lane-3 rows and transpose into the consumer's packed layout. #}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set root = cr.scratch_qf ~ '.L' %}
@@ -231,11 +231,7 @@ zero_output:
     B batch_partial_start ;;
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
-{% if n == 512 %}
-    B four_batch ;;
-{% else %}
     B generic_row ;;
-{% endif %}
 {% endif %}
 
 {# Transpose the normalized, row-major scratch into channel lanes. #}
@@ -1071,7 +1067,13 @@ generic_row:
 {# Square the roots and take the reciprocal of their row sum. #}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.roots }} LR0 ; SET LR3 CR0 ; BEQ LR8 CR0 {{ label }}_sum_tail ;;
 {{ label }}_sum_loop:
+{% if 1 < (n + 127) // 128 <= 32 %}
+{% for i in range((n + 127) // 128 - 1) %}
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
+{% endfor %}
+{% else %}
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BLT.S LR3 LR7 {{ label }}_sum_loop ;;
+{% endif %}
 {{ label }}_sum_tail:
 {{ sum_recip(tail, 'LR0', false) }}
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; SET LR3 CR0 ;;
