@@ -73,7 +73,8 @@ slotstep = "n * weight_rows"
 rowstride = "ceil(4 * in0_d1 / 128)"
 batchstep = "(in0_d3 * ceil(in0_d2 / 4) - in0_d2 // 4) * ceil(4 * in0_d1 / 128)"
 slotend = "3 * slotstep"
-last = "127"
+last = "128"
+pitch = "in0_d2"
 slot = "128"
 minusone = "-1"
 
@@ -82,7 +83,7 @@ shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 [inputs.w]
 shape = ["n * weight_rows", 128]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 256) * ceil(out0_d0 * 256 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -98,7 +99,7 @@ minusone = "CR15"
 chunks = "CR11"
 n = "CR12"
 rows = "CR13"
-zero = "CR14"
+pitch = "CR14"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
