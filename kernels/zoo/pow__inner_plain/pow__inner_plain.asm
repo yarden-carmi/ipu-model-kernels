@@ -17,5 +17,6 @@ full_store:
 stored:
  INC LR1 1 ; DEC LR3 1 ;;
  BNE LR3 CR0 inner ;;
- DEC LR2 1 ; BNE LR2 CR1 outer ;;
+ DEC LR2 1 ;;
+ BNE LR2 CR0 outer ;;
  HALT ;;
