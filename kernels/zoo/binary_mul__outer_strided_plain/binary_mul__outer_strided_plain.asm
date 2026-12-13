@@ -1,25 +1,29 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ; DEC LR2 1 ;;
-head:
-    SET LR3 CR0 ; SET LR6 CR0 ;;
-token:
-    LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ; SET LR5 LR1 ; SET LR8 CR0 ;;
-{% if in0_d1 == 1 %}
-    INC LR5 1 ;;
-{% endif %}
-    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
-    LD.MULT R0 LR5 {{ cr.in0 }} ;;
+    SET LR4 CR0 ;;
 {% if out0_d3 <= 32 %}
-{% for lane in range(out0_d3) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 {% if not loop.last %}; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 2{% endif %}{% if not loop.first %}; ADDBI LRD8 1 ; ADDBI LRD10 1{% endif %} ;;
-{% endfor %}
-{% else %}
-lane:
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 ; LD.MULT R0 LR5 {{ cr.in0 }} ; INC LR5 2 ;;
-    INC LR6 1 ; ADDBI LRD8 1 ; ADDBI LRD10 1 ; BLT.S LR6 {{ cr.lastlane }} lane ;;
+    DEC LR1 2 ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR3 1 ; SET LR6 CR0 ;;
-    BLT.S LR3 {{ cr.tokens }} token ;;
-    ADD LR1 LR1 {{ cr.headstride }} ; INC LR4 1 ;;
+{% if in0_d1 == 1 %}
+    INC LR1 1 ;;
+{% endif %}
+    DEC LR2 1 ;;
+head:
+{% if out0_d3 <= 32 %}
+    SET LR3 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 2 ;;
+    DEC LR3 1 ;;
+{% for column in range(out0_d3) %}
+    LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ; INC LR3 1 {% if not loop.first %}; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1{% endif %} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST {% if not loop.last %}; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 2{% endif %} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR4 1 ;;
+{% else %}
+    SET LR3 CR0 ; SET LR5 CR0 ;;
+column:
+    LD.MULT.CYCLIC LR3 {{ cr.in1 }} LR0 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR1 2 ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR5 1 ; BLT.S LR5 {{ cr.lastlane }} column ;;
+    INC LR4 1 ;;
+{% endif %}
     BLT.S LR4 LR12 head ;;
     HALT ;;
