@@ -51,49 +51,48 @@ default = "add"
 type = "int"
 min = 1
 max = 4096
-default = 1
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 60
-[params.in0_d3]
-type = "int"
-min = 1
-max = 448
-default = 80
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
 max = 4096
-default = 1
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 256
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 60
+default = 512
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 320
 [params.out0_d3]
 type = "int"
 min = 1
-max = 448
-default = 80
+max = 65535
+default = 320
 [derived]
-group_rows = "ceil(9 * in0_d3 / 128)"
-total_rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 9) * group_rows"
-full = "halves(ds(128), ds(0))"
-group_ds = "ds((9 * in0_d3 - 1) % 128 + 1)"
-last_ds = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128 + 1)"
-groups = "(in0_d2 - 1) // 9"
+plane = "ceil(in0_d2 * in0_d3 / 128)"
+full = "ds(128)"
+tail = "ds((in0_d2 * in0_d3 - 1) % 128 + 1)"
+total_rows = "in0_d0 * in0_d1 * plane"
+groups = "ceil((plane - 8) / 8)"
 [inputs.in0]
 shape = ["total_rows", 128]
 range = [-2.0, 2.0]
@@ -106,26 +105,24 @@ range = [-2.0, 2.0]
 [inputs.c2]
 shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
 [inputs.c3]
 shape = ["in0_d1", 128]
-range = [-2.0, 2.0]
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
 c1 = "CR4"
 out0 = "CR5"
 qf_in0 = "CR6"
+c3 = "CR7"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
-full = "CR10"
-group_ds = "CR11"
-last_ds = "CR12"
-c3 = "CR13"
+in0_d1 = "CR10"
+tail = "CR11"
+groups = "CR12"
+in0_d0 = "CR13"
 c2 = "CR14"
-groups = "CR15"
-in0_d1 = "CR7"
-in0_d0 = "LR15"
+full = "CR15"
 [cases.default]
 formats = ["e3"]

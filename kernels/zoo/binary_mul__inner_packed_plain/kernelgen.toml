@@ -1,17 +1,17 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read channel-plane rows in output order to avoid lane shuffles and reuse each channel's coefficients."
+notes = "Pack spatial rows within each channel plane to eliminate width padding without mixing channels."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
+pack = "d2"
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = 9
+pack = "d2"
 [format.c1]
 format = "e1"
 [format.c3]

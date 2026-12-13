@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.batch_norm.default(_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
     op0 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op0, [1, 256, 60, 80])}
+    return {"out0": _out(op0, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
@@ -72,13 +72,9 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        return value[:params['in0_d1'], None].expand(-1, 128).contiguous()
+        return value.reshape(-1, 1).expand(-1, 128).contiguous()
 
     # Keep the leading power of two exact and encode the remainder separately.
-    def split(value):
-        high = value.sign() * torch.exp2(torch.floor(torch.log2(value.abs())))
-        return pack(high), pack(value - high)
-
-    c0, c2 = split(scale)
-    c1, c3 = split(bias)
-    return dict(c0=c0, c1=c1, c2=c2, c3=c3)
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    bias_high = bias.sign() * torch.exp2(torch.floor(torch.log2(bias.abs())))
+    return {'c0': pack(high), 'c1': pack(bias_high), 'c2': pack(scale - high), 'c3': pack(bias - bias_high)}
