@@ -4,10 +4,13 @@
 {% set qa = cr.qf_a ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 
-{% set packed = cr.masks ~ '.H' %}
+{% set tail = cr.masks ~ '.H' %}
 {% macro gate(sign, dst) %}
-    MULT.RC.VE LR8 {{ cr.gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.{{ sign }}.FIRST ;;
-    ACTIVATE.QUANTIZE relu6 {{ packed }} {{ qx }} {{ cr.gate }} {{ dst }} ;;
+    MULT.RC.VE LR0 {{ cr.gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.{{ sign }}.FIRST ;;
+    ACTIVATE.QUANTIZE relu6 {{ full }} {{ qx }} {{ cr.gate }} {{ dst }} ;;
+{% endmacro %}
+{% macro store(ds) %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR1 ; INC LR2 1 ;;
 {% endmacro %}
 
     LD.MULT R1 {{ lr.unit_row }} {{ cr.a }} ; SET LR0 CR0 ; SET LR15 CR0 ;;
@@ -17,9 +20,7 @@
 output_row:
     SET LR10 {{ cr.out0_d2 }} ;;
 output_chunk:
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR8 {{ cr.out0_d2 }} ;;
-    SUB LR8 LR8 LR10 ;;
-    INC.MODP2 LR8 LR0 7 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     {{ gate('ADD', 'LR0') }}
     {{ gate('SUB', 'LR14') }}
 
@@ -42,7 +43,7 @@ output_chunk:
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 CR0 ;;
 
     # Gather in merge order, skipping padding at pack and plane boundaries.
-    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ; INC LR12 32 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ; INC LR12 128 ;;
     BLT.S LR12 LR10 gather_lane ;;
     SET LR12 LR10 ;;
 gather_lane:
@@ -62,16 +63,12 @@ next_lane:
     BNE LR12 CR0 gather_lane ;;
 
     LD.MULT R0 LR1 {{ cr.a }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qa }} ; ACC.ADD ;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ packed }} {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; SET LR8 {{ cr.out0_d2 }} ;;
-    SUB LR8 LR8 LR10 ;;
-    INC.MODP2 LR8 LR0 7 ;;
-    BEQ LR10 CR0 end_input_row ;;
-    BNE LR8 CR0 output_chunk ;;
-    INC LR2 1 ; BEQ CR0 CR0 output_chunk ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qa }} ; ACC.ADD ; BEQ LR10 CR0 end_input_row ;;
+    {{ store(full) }}
+    INC LR1 1 ; B output_chunk ;;
 end_input_row:
-    INC LR2 1 ;;
+    {{ store(tail) }}
+    INC LR1 1 ;;
     BEQ LR2 {{ cr.x_rows }} done ;;
     BEQ CR0 CR0 output_row ;;
 done:
