@@ -48,9 +48,9 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-# One row per reduction element, preceded by the log workspace. At
-# reduction <= 65536 the workspace uses at most 9 + 4*16 rows.
-shape = ["2 * in0_d1 + 80", 128]
+# One row per runtime reduction element, preceded by the log workspace.
+# At reduction <= 65536 the workspace uses at most 9 + 4*16 rows.
+shape = ["reduction + 80", 128]
 
 [abi]
 in0 = "CR2"
