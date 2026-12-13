@@ -100,10 +100,10 @@ origin = "-padding * pitch - ceil(padding / pack) * chunks"
 row_step = "stride * pitch"
 limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
 input_hw = "in0_d2 + 65536 * in0_d3"
-coeff_step = "2 + 2 * kh * kw * chunks"
-full = "halves(ds(128), ds(1 + (out0_d3 - 1) % 128))"
+coeff_step = "(4 - 2 * packed) * (1 + kh * kw * chunks)"
+full = "halves(ds(128), ds(1 + (out0_d2 - 1) % 128))"
 lane_limit = "halves(128, (1 - packed) * stride * chunks + packed * ds(1))"
-output_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+output_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * pitch", 128]
