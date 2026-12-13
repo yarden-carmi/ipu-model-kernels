@@ -32,7 +32,7 @@ gather_tail_count:
     DEC LR9 128 ; DEC LR6 1 ; B gather_tail_count ;;
 gather_count_ready:
     SET LR5 LR12 ; SET LR7 CR0 ;;
-    INC LR5 80 ;;
+    ADD LR5 LR5 LR14 ;;
     SET LR4 LR8 ;;
 gather_row:
     SET LR6 CR0 ;;
@@ -41,13 +41,13 @@ gather_column:
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ cr.lanes }}.H ; INC LR4 1 ;;
     INC LR6 1 ;; BLT.S LR6 LR9 gather_column ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.work }} LR5 ; INC.MODP2 LR7 CR1 7 ; SUB LR4 LR4 LR9 ;;
-    ADD LR6 LR12 LR12 ; INC LR5 1 ;; INC LR6 80 ;;
+    ADD LR6 LR12 LR12 ; INC LR5 1 ;; ADD LR6 LR6 LR14 ;;
     BGE.S LR5 LR6 gather_done ;;
     BNZ LR7 gather_row ;;
     ADD LR4 LR4 LR10 ; B gather_row ;;
 gather_done:
     SET LR9 CR0 ; SET LR4 LR12 ;; INC LR9 128 ;;
-    INC LR4 80 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    ADD LR4 LR4 LR14 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.work }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
@@ -62,7 +62,7 @@ max_done:
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; ADD LR7 LR9 LR9 ;;
     MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.work }} LR7 ; SET LR4 LR12 ; SET LR5 LR12 ;;
-    INC LR4 80 ;;
+    ADD LR4 LR4 LR14 ;;
     SET LR6 LR14 ;;
 exp_loop:
     LD.MULT R0 LR4 {{ cr.work }} ;;
