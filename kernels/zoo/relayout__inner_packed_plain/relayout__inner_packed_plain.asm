@@ -1,3 +1,4 @@
+{# Packed input and plain output are fixed by the neighbouring kernels. #}
 {% if in0_d2 % 128 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -31,9 +32,7 @@ group:
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; SET LR5 CR0 ;;
 {{label}}_out_ok:
     BLT.S LR11 {{cr.elements}} {{label}}_element ;;
-{% if in0_d2 % 128 %}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
-{% endif %}
 {% if n > 1 %}
     INC LR7 1 ; BLT.S LR7 LR6 {{label}}_item ;;
 {% endif %}
@@ -41,12 +40,7 @@ group:
 {% if in0_d1 // 16 %}
     INC LR6 15 ;;
     {{item(16, 'full')}}
-    ADD LR8 LR8 {{cr.groupstride}} ; INC LR9 1 ;
-{% if in0_d1 % 16 %}
-    BLT.S LR9 {{cr.groups}} group ;;
-{% else %}
-    BLT.S LR9 {{cr.groups}} group ;;
-{% endif %}
+    ADD LR8 LR8 {{cr.groupstride}} ; INC LR9 1 ; BLT.S LR9 {{cr.groups}} group ;;
 {% endif %}
 {% if in0_d1 % 16 %}
     SET LR3 LR8 ; SET LR4 CR0 ; SET LR6 CR0 ;;
