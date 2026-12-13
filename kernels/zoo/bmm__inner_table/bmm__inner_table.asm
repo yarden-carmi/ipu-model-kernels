@@ -25,10 +25,14 @@ row:
 tile:
     SET LR6 CR0 ;;
 column:
-    SET LR8 LR1 ; SET LR9 LR5 ; SET LR10 {{ cr.chunks }} ;;
+    SET LR8 LR1 ; SET LR9 CR0 ; SET LR10 {{ cr.chunks }} ;;
 {% if (k + 127) // 128 <= 32 %}
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR9 {{ cr.weights }} ;;
+    INC LR8 1 ; INC LR9 1 ;;
 {% for i in range((k + 127) // 128) %}
-    {{ dot('H' if loop.last else 'L', loop.first) }}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR6 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {% if not loop.last %}; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 {% endif %} ;;
+    {% if not loop.last %}LD.MULT R0 LR9 {{ cr.weights }} ;; INC LR8 1 ; INC LR9 1 ;;{% endif %}
 {% endfor %}
     B column_done ;;
 {% else %}
@@ -46,8 +50,8 @@ last_chunk:
     {{ dot('H', false) }}
 {% endif %}
 column_done:
-    ADD LR5 LR5 {{ cr.chunks }} ; INC LR6 1 ; INC LR4 1 ;;
-    BEQ LR4 {{ cr.n }} last_store ;;
+    ADD LR1 LR1 {{ cr.chunks }} ; INC LR6 1 ; INC LR4 1 ;;
+    BEQ LR4 {{ cr.out0_d2 }} last_store ;;
     INC LR11 128 ;;
     BLT.S LR6 LR11 column ;;
     DEC LR11 128 ;
@@ -57,6 +61,6 @@ last_store:
     DEC LR11 128 ;
     {{ store('H') }}
     INC LR2 1 ;;
-    ADD LR1 LR1 {{ cr.chunks }} ; INC LR3 1 ;;
+    INC LR3 1 ;;
     BLT.S LR3 {{ cr.rows }} row ;;
     HALT ;;

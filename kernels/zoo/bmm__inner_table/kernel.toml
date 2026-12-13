@@ -13,19 +13,18 @@ in0_d3 = {type="int", min=1, max=65535, default=1024}
 out0_d0 = {type="int", min=1, max=65535, default=1}
 out0_d1 = {type="int", min=1, max=65535, default=128}
 out0_d2 = {type="int", min=1, max=65535, default=2}
-out0_d3 = {type="int", min=1, max=65535, default=3}
 act_out0 = {type="str", choices=["tanh"], default="tanh"}
 [derived]
 chunks = "ceil(k/128)"
-rows = "out0_d0*out0_d1*out0_d2"
-tiles = "ceil(n/128)"
+rows = "out0_d0*out0_d1"
+tiles = "ceil(out0_d2/128)"
 widths = "ds(128)+65536*ds((k-1)%128+1)"
-outds = "ds(128)+65536*ds((n-1)%128+1)"
+outds = "ds(128)+65536*ds((out0_d2-1)%128+1)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [-1, 1]
 [inputs.weights]
-shape = ["n", "chunks", 128]
+shape = ["chunks", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
@@ -36,7 +35,7 @@ range = [3, 3]
 [scratch.tmp]
 shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/128)*128"]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -49,7 +48,7 @@ rows = "CR9"
 tiles = "CR10"
 widths = "CR11"
 outds = "CR12"
-n = "CR13"
+out0_d2 = "CR13"
 guard = "CR14"
 tmp = "CR15"
 [cases.default]
