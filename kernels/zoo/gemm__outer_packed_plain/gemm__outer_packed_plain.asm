@@ -1,51 +1,35 @@
-{# Each output row contains up to four columns of one channel plane. #}
-{% macro rows(label, count, ds) %}
-{% if count %}
-    SET LR8 CR0 ; SET LR9 CR0 ;;
-{% for i in range(0, count - 1, 255) %}
-    INC LR9 {{[255, count - 1 - i]|min}} ;;
-{% endfor %}
-{{label}}:
-    SET LR1 LR6 ; SET LR2 LR14 ; SET LR3 CR0 ;;
-    DEC LR2 1 ;;
-    LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.EE LR3 CR1 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.EE LR3 CR1 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.EE LR3 CR1 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; SET LR4 {{cr.kcount}} ;;
-{{label}}_k:
-    LD.MULT.CYCLIC LR1 {{cr.in0}} LR3 ;;
-    LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.RC.VE LR3 LR3 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.RC.VE LR3 LR3 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; LD.MULT R0 LR2 {{cr.w}} ; INC LR2 1 ;;
-    MULT.RC.VE LR3 LR3 0 LR3 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD ; ADD LR1 LR1 {{cr.channel_step}} ; DEC LR4 1 ; BNE LR4 CR1 {{label}}_k ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; INC LR6 1 ; INC LR8 1{% if count > 1 %} ; BLT.S LR8 LR9 {{label}}{% endif %} ;;
-{% endif %}
-{% endmacro %}
-{% macro group(label, cols) %}
-    {{ rows(label ~ '_full', (cols * in0_d2) // 128, cr.full ~ '.L') }}
-    {{ rows(label ~ '_tail', 1 if (cols * in0_d2) % 128 else 0, cr.tails ~ ('.L' if cols == 4 else '.H')) }}
-{% for i in range(((4 * in0_d2 + 127) // 128) - ((cols * in0_d2 + 127) // 128)) %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.H {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; INC LR6 1 ;;
-{% endfor %}
-{% endmacro %}
-    SET LR5 CR0 ; SET LR7 CR0 ; SET LR12 {{cr.batches}} ;;
-    DEC LR5 1 ;;
+{# Spatial lanes are kept in the producer's packed channel planes. #}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    SET LR12 {{ cr.batches }} ; SET LR1 CR0 ;;
+    INC LR1 128 ;;
 batch:
-    SET LR13 {{cr.channels}} ; SET LR14 CR0 ;;
+    SET LR9 CR0 ; SET LR13 {{ cr.n }} ;;
 channel:
-    SET LR6 LR7 ; SET LR10 CR0 ;;
-{% if in0_d3 // 4 %}
-    SET LR11 CR0 ;;
-{% for i in range(0, in0_d3 // 4, 255) %}
-    INC LR11 {{[255, in0_d3 // 4 - i]|min}} ;;
-{% endfor %}
-group_loop:
-    {{group('normal', 4)}}
-    DEC LR11 1 ; BNE LR11 CR1 group_loop ;;
+    SET LR10 LR8 ; SET LR14 {{ cr.pitch }} ;;
+spatial:
+    SET LR6 LR10 ; SET LR7 LR9 ; SET LR4 {{ cr.k }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.w }} LR1 ;;
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR1 ; INC LR7 1 ;;
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR7 {{ cr.w }} LR1 ; INC LR7 1 ;;
+    MULT.RC.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ;;
+tap:
+    LD.MULT R0 LR7 {{ cr.w }} ;;
+    MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ;;
+{% if k > 32 %}
+    MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.w }} ; INC LR7 1 ;;
 {% endif %}
-{% if in0_d3 % 4 %}
-    {{group('last', in0_d3 % 4)}}
+    MULT.RC.VE LR1 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR7 1 ; ADD LR6 LR6 {{ cr.pitch }} ; DEC LR4 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR1 ; BNE LR4 CR1 tap ;;
+{% if out0_d3 % (128 // out0_d2 if out0_d2 <= 128 else 1) %}
+    BEQ LR14 CR1 odd_store ;;
 {% endif %}
-    ADD LR14 LR14 {{cr.coeff_stride}} ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
-    ADD LR7 LR7 {{cr.batch_stride}} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.group_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+{% if out0_d3 % (128 // out0_d2 if out0_d2 <= 128 else 1) %}
+    B store_done ;;
+odd_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.odd_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+store_done:
+{% endif %}
+    INC LR5 1 ; INC LR10 1 ; DEC LR14 1 ; BNE LR14 CR1 spatial ;;
+    ADD LR9 LR9 {{ cr.weight_stride }} ; DEC LR13 1 ; BNE LR13 CR1 channel ;;
+    ADD LR8 LR8 {{ cr.batch_stride }} ; DEC LR12 1 ; BNE LR12 CR1 batch ;;
     HALT ;;

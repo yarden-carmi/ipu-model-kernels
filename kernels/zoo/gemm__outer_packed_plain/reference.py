@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 240, 320], [9830400, 76800, 320, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 240, 320])}
+    return {"out0": _out(op1, [1, 48, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -183,11 +183,17 @@ def fold(module, **params):
         scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + getattr(module, 'op1_eps', 0.00001))
         weight = weight * scale[:, None]
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
-    values = torch.cat((bias[:, None], weight), dim=1).unsqueeze(-1)
+    values = weight.unsqueeze(-1).expand(-1, -1, 128)
     high, rem = _digits(values, 4).unbind(-2)
-    mid, low = _digits(rem, 4).unbind(-2)
-    digits = torch.stack((high, mid, low), dim=2)
-    return {'w': torch.nn.functional.pad(digits, (0, 127)).reshape(-1, 128)}
+    if k <= 32:
+        digits = torch.stack((high, rem), dim=2).reshape(n, k * 2, 128)
+    else:
+        mid, low = _digits(rem, 4).unbind(-2)
+        digits = torch.stack((high, mid, low), dim=2).reshape(n, k * 3, 128)
+    b = bias[:, None].expand(-1, 128)
+    bh, br = _digits(b, 4).unbind(-2)
+    bm, bl = _digits(br, 4).unbind(-2)
+    return {'w': torch.cat((torch.stack((bh, bm, bl), dim=1), digits), dim=1).reshape(-1, 128)}
     tiles = (2 * n + 127) // 128
     result = []
     for tile in range(tiles):
