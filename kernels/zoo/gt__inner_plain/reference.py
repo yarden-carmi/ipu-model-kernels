@@ -144,7 +144,8 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Pack the true branch in out1 row order, preceded by the gate's unit row."""
     a = module.op1_const0
-    columns = a.permute(2, 1, 0)
-    blocks = [group.reshape(columns.shape[0], -1) for group in columns.split(64, dim=1)]
-    packed = [torch.nn.functional.pad(b, (0, (-b.shape[1]) % 128)) for b in blocks]
-    return {"a": torch.cat((a.new_ones((1, 128)), torch.cat(packed, dim=1).reshape(-1, 128)))}
+    width = a.shape[-1]
+    run = ((16 * width + 127) // 128) * 128
+    blocks = [group.reshape(a.shape[0], -1) for group in a.split(16, dim=1)]
+    packed = [torch.nn.functional.pad(b, (0, run - b.shape[1])) for b in blocks]
+    return {"a": torch.cat((a.new_ones((1, 128)), torch.stack(packed, dim=1).reshape(-1, 128)))}
