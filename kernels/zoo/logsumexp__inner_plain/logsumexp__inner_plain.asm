@@ -10,16 +10,6 @@
     {{ max_piece(slot) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.work }} {{ next_slot }} ;;
 {% endmacro %}
-{% macro reduce(label, op, fmt, base, start, pos, step) %}
-    SET {{ pos }} {{ start }} ; SUB LR5 LR12 CR1 ; LD.MULT R0 {{ pos }} {{ base }} ;;
-    {{ mul('CR1',fmt) }} ; ACC.{{ op }}.FIRST ; ADD {{ pos }} {{ pos }} {{ step }} ; LD.MULT R0 {{ pos }} {{ base }} ;;
-    BEQ LR5 CR1 {{ label }}_last ;;
-    DEC LR5 1 ;;
-{{ label }}_more:
-    {{ mul('CR1',fmt) }} ; ACC.{{ op }} ; ADD {{ pos }} {{ pos }} {{ step }} ; LD.MULT R0 {{ pos }} {{ base }} ; DEC LR5 1 ; BGT.S LR5 CR1 {{ label }}_more ;;
-{{ label }}_last:
-    {{ mul('CR1',fmt) }} ; ACC.{{ op }} ;;
-{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
@@ -42,7 +32,15 @@ tile:
     BEQ LR12 CR1 singleton ;;
     {# Each lane owns its column; LR12 supplies the reduction length and
        LR10 the physical row stride, including the padded column tail. #}
-    {{ reduce('max', 'MAX', qi, cr.in0, 'LR8', 'LR4', 'LR10') }}
+    SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
+    BEQ LR5 CR0 max_done ;;
+max_more:
+    LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 ;;
+    {{ mul('CR1',qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 max_more ;;
+max_done:
+    {# NX8 inputs cannot encode infinity, so the guarded shift is the
+       column maximum for every representable input. #}
     {# Preserve small per-column maxima even when a neighboring column
        sets a much larger shared scale. Each pass re-encodes the residual
        with its own scale. The scratch row is reusable after the cyclic load. #}
@@ -60,8 +58,36 @@ exp_loop:
 {% endfor %}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; BGT.S LR5 CR0 exp_loop ;;
-    {# Accumulate the shifted exponentials without re-quantizing partial sums. #}
-    {{ reduce('sum', 'ADD', u, cr.work, 'LR14', 'LR6', 'CR1') }}
+    {# Sum every shifted term, including the last partial block, before
+       taking the logarithm once for the whole column. #}
+    SET LR6 LR14 ; SET LR7 LR12 ;;
+block_sum:
+    SET LR5 LR1 ; SET LR4 LR6 ;;
+    BLE.S LR1 LR7 block_count_ready ;;
+    SET LR5 LR7 ;;
+block_count_ready:
+    SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
+    BEQ LR5 CR0 block_store ;;
+    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
+    BEQ LR5 CR0 block_last ;;
+block_more:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
+block_last:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
+block_store:
+    ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
+    SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
+
+    SET LR6 LR14 ; ADD LR7 LR14 LR12 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; ADD LR6 LR6 LR1 ;;
+    BGE.S LR6 LR7 sum_done ;;
+merge:
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; ADD LR6 LR6 LR1 ;;
+    BLT.S LR6 LR7 merge ;;
+sum_done:
     SET LR5 CR1 ;;
     INC LR5 1 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ;;
