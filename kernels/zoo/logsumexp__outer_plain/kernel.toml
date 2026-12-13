@@ -70,7 +70,7 @@ w3 = "CR15"
 stride = "LR10"
 block_rows = "LR1"
 tiles = "LR11"
-in0_d1 = "LR12"
+reduction = "LR12"
 plane = "LR2"
 in0_d0 = "LR15"
 
