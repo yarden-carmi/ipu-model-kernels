@@ -60,11 +60,14 @@ chunks = "ceil(in0_d3 / 128)"
 tail = "ds((in0_d2 - 1) % 128 + 1)"
 lasttail = "ds((in0_d2 - 1) % 128 + 1)"
 tails = "halves(tail, lasttail)"
+outtail = "ds((in0_d1 * in0_d2 - 1) % 128 + 1)"
+height = "in0_d2 - 1"
+channel_count = "in0_d1"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "ceil(out0_d1 * out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -77,7 +80,10 @@ tail_limit = "CR9"
 channels = "CR10"
 groups = "CR11"
 width = "CR12"
-batches = "CR13"
+batchstep = "CR13"
 chunks = "CR14"
-tails = "CR15"
+outtail = "CR15"
+height = "LR14"
+channel_count = "LR15"
+batches = "LR13"
 [cases.default]
