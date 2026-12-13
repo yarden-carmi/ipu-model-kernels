@@ -15,3 +15,6 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
+
+[format.out0]
+format = "e3"
