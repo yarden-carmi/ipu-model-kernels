@@ -1,6 +1,7 @@
 {% set full = cr.masks ~ '.L' %}
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qb = cr.qf_in1 ~ '.L' %}
+{% set qa = cr.qf_a ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 
 {% macro gate(gain, dst) %}
@@ -24,15 +25,16 @@ output_chunk:
     LD.MULT R0 LR0 {{ cr.gate }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.SUB.FIRST ; LD.MULT R0 LR14 {{ cr.gate }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.SUB ;;
-    MULT.EE LR15 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.MAX ;;
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qx }} {{ cr.gate }} LR0 ;;
+    MULT.EE LR15 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.MAX ;;
+    # Encode the weights for the operands that will consume them.
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qa }} {{ cr.gate }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.gate }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.SUB.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ full }} {{ qx }} {{ cr.gate }} LR14 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.SUB.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qa }} {{ cr.gate }} LR14 ;;
     LD.MULT.CYCLIC LR14 {{ cr.gate }} LR0 ;;
     LD.MULT R0 LR14 {{ cr.gate }} ;;
-    MULT.EE LR15 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.SUB.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qx }} ; ACC.SUB ;;
+    MULT.EE LR15 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.SUB.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qa }} ; ACC.SUB ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ qb }} {{ cr.gate }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 LR15 ;;
 
@@ -57,7 +59,7 @@ next_lane:
     BNE LR12 CR0 gather_lane ;;
 
     LD.MULT R0 LR1 {{ cr.a }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qx }} ; ACC.ADD ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qa }} ; ACC.ADD ;;
 {% if out0_d2 % 128 %}
     BNE LR10 CR0 store_full ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.masks }}.H {{ qo }} {{ cr.out0 }} LR1 ;;
