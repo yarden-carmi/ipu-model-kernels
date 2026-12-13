@@ -64,37 +64,35 @@ min = 1
 max = 65535
 default = 1
 [derived]
-tiles = "ceil(n / 128)"
-pack = "min(in0_d2, max(1, 128 // in0_d3))"
-chunk_count = "ceil(in0_d3 / 128)"
-pitch = "ceil(in0_d2 / pack) * chunk_count"
-input_rows = "in0_d0 * in0_d1 * pitch"
-tail = "ds((n - 1) % 128 + 1)"
-store_ds = "halves(tail, min(128, in0_d3 * pack))"
-full = "halves(ds(128), qf(1, 4, 8))"
-group_pixels = "in0_d3"
-plane_pixels = "in0_d2 * in0_d3"
-batch_skip = "(in0_d1 - 1) * pitch"
-weight_end = "tiles * k * 3 - 1"
+pack = "2 - min(1, max(0, in0_d3 - 64))"
+opack = "2 - min(1, max(0, out0_d3 - 64))"
+pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 * pack / 128)"
+groups = "ceil(out0_d2 / opack)"
+output_pitch = "groups * ceil(out0_d3 * opack / 128)"
+batch_rows = "in0_d1 * pitch"
+store_ds = "halves(ds(min(128, out0_d3 * opack)), ds((out0_d3 * min(opack, (out0_d2 - 1) % opack + 1) - 1) % 128 + 1))"
+average = "constant(0, 118, 1, 1)"
+limits = "halves(qf(1, 6, 8), 3 * (n - 1))"
+last_batch = "in0_d0 - 1"
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d0 * batch_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 3", 128]
+shape = ["n * ceil(k / 128) * 4", 128]
 range = [-1, 1]
 [inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["n * 3", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [24, 128]
+shape = [6, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * out0_d1 * output_pitch", 128]
 [scratch.tmp]
-shape = [32, 128]
+shape = [512, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -103,14 +101,12 @@ b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-batch_skip = "CR14"
+batch_rows = "CR14"
 pitch = "CR10"
-group_pixels = "LR12"
-plane_pixels = "LR13"
+limits = "CR15"
+last_batch = "LR14"
 store_ds = "CR12"
-full = "CR13"
-weight_end = "CR15"
-input_rows = "LR14"
+average = "CR13"
 neg = "CR9"
 tmp = "CR11"
 [cases.default]
