@@ -92,27 +92,27 @@ max = 1056
 default = 16
 
 [derived]
-chunks = "ceil(cin / 128)"
-packed = "min(1, max(0, 5 - cin))"
-pack = "1 + 7 * packed"
-pitch = "ceil(in0_d3 / pack) * chunks"
-origin = "-padding * pitch - ceil(padding / pack) * chunks"
-row_step = "stride * pitch"
-limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
+chunks = "ceil(out0_d1 / 128)"
+group_rows = "ceil(4 * in0_d2 / 128)"
+channel_stride = "ceil(in0_d3 / 4) * group_rows"
+channel_reset = "cin * channel_stride"
+x_origin = "((-padding) // 4) * group_rows * 128 + ((-padding) % 4) * in0_d2"
+origin = "halves((x_origin // 128) % 65536, x_origin % 128)"
 input_hw = "in0_d2 + 65536 * in0_d3"
-coeff_step = "(4 - 2 * packed) * (1 + kh * kw * chunks)"
-full = "halves(ds(128), ds(1 + (out0_d2 - 1) % 128))"
-lane_limit = "halves(128, (1 - packed) * stride * chunks + packed * ds(1))"
-output_rows = "out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+tap_skip = "4 * cin"
+ends = "halves(((out0_d2 - 1) * stride + 1 - padding) % 65536, ((out0_d3 - 1) * stride + 1 - padding) % 65536)"
+counts = "halves(cin - 1, 128)"
+geometry = "halves(3, chunks - 1)"
+full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * pitch", 128]
+shape = ["in0_d0 * in0_d1 * channel_stride", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["cout * coeff_step", 128]
+shape = ["chunks * 4 * (1 + cin * kh * kw)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * chunks", 128]
 
 [abi]
 in0 = "CR2"
@@ -120,15 +120,15 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-coeff_step = "CR10"
-origin = "CR15"
+channel_stride = "CR7"
+origin = "CR8"
 input_hw = "CR9"
-limits = "CR11"
-full = "CR12"
-output_rows = "CR13"
-row_step = "CR8"
-lane_limit = "CR14"
+channel_reset = "CR10"
+tap_skip = "CR11"
+ends = "CR12"
+counts = "CR13"
+geometry = "CR14"
+full = "CR15"
 
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
