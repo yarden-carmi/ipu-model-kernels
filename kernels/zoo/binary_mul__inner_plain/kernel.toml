@@ -67,15 +67,13 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 
-[inputs.scale]
+[scratch.scalar]
 shape = [1, 128]
-range = [0.125, 0.125]
-
 [inputs.lut_exp2]
 shape = [5, 128]
 
@@ -111,27 +109,27 @@ ds_pair = "ds((in0_d2 - 1) % 128 + 1) + ds(128) * 65536"
 fp_base = "0x43010080"
 fp_top = "fp_base + 8192"
 # NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00 + 531 * min(1, max(0, in0_d2 - 1)) * (1 - min(1, max(0, in0_d2 - 2))) + 43 * min(1, max(0, in0_d2 - 2))"
+nx_scale = "0x00017c00 + (540 - 5 * min(1, in0_d1 - 1)) * min(1, max(0, in0_d2 - 1)) * (1 - min(1, max(0, in0_d2 - 2))) + 43 * min(1, max(0, in0_d2 - 2))"
 fp_hi = "0x43012aab"
 fp_lo = "0x43010000"
+last_col = "in0_d3 - 1"
+last_plane = "planes - 1"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ic = "LR9"
-input_chunks = "CR10"
-in0_d2 = "CR11"
-in0_d3 = "CR12"
-lut_exp2 = "CR14"
-input_plane = "CR13"
-out_chunks = "LR8"
-fp_lo = "CR9"
+input_chunks = "CR6"
+in0_d2 = "CR7"
+in0_d3 = "CR8"
+planes = "CR9"
+input_plane = "LR14"
+scalar = "CR10"
+lut_exp2 = "CR11"
+ds_pair = "CR12"
+fp_top = "CR13"
+fp_base = "CR14"
 nx_scale = "CR15"
-scale = "CR8"
-out_ds = "CR7"
-rows = "LR15"
-groups = "CR6"
 
 [cases.default]
