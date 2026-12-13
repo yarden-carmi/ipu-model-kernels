@@ -1,46 +1,43 @@
+{# Each RHS row holds two consecutive reduction rows. #}
+{% macro chunk(tag, first, count) %}
+    SET LR8 CR0 ; SET LR9 CR0 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    DEC LR8 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; INC LR8 1 ;;
+{% if count >= 3 %}
+    INC LR9 {{ (count - 1) // 2 }} ;;
+{{ tag }}_pairs:
+    MULT.RC.VE LR10 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR8 1 ; DEC LR9 1 ; BNE LR9 CR1 {{ tag }}_pairs ;;
+{% endif %}
+{% if count % 2 == 0 %}
+    MULT.RC.VE LR10 LR8 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR12 1 ; INC LR8 1 ;;
+{% else %}
+    INC LR6 1 ; INC LR12 1 ;;
+{% endif %}
+{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.groups }} ; SET LR12 CR0 ;;
-    BNE {{ cr.m }} CR1 group ;;
-    BNE {{ cr.kchunks }} CR1 group ;;
-    DEC LR2 1 ;;
-fast_group:
-    SET LR5 LR1 ; SET LR4 {{ cr.n }} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR12 ;;
-    LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR4 1 ; BEQ LR4 CR1 fast_last ;;
-fast_column:
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.dotwidth }}.L ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; DEC LR4 1 ; BNE LR4 CR1 fast_column ;;
-fast_last:
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR12 {{ cr.dotwidth }}.L ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR0 1 ; ADD LR1 LR1 {{ cr.bbatch }} ;;
-    DEC LR3 1 ; BNE LR3 CR1 fast_group ;;
-    HALT ;;
+    SET LR3 {{ cr.groups }} ; SET LR5 CR0 ; SET LR10 CR0 ;;
+    SET LR10 {{ cr.n }} ; DEC LR2 1 ;;
 group:
-    SET LR4 {{ cr.n }} ; SET LR5 LR1 ;;
-column:
-    SET LR6 LR0 ; SET LR7 {{ cr.m }} ;;
-tile:
-    SET LR8 CR0 ;;
+    SET LR4 {{ cr.m }} ;;
 row:
-    SET LR9 LR6 ; SET LR10 LR5 ; SET LR11 {{ cr.kchunks }} ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.dotwidth }}.L ; INC LR9 1 ; INC LR10 1 ; DEC LR11 1 ;;
-    BEQ LR11 CR0 row_done ;;
+    SET LR6 LR5 ; SET LR12 LR1 ; SET LR7 {{ cr.kchunks }} ;;
+{% if k >= 128 %}
+    {{ chunk('first', true, 128) }}
+{% if k >= 256 %}
+    SET LR7 {{ cr.lanes }} ;;
+    DEC LR7 1 ;;
 more:
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR12 ; DEC LR11 1 ;;
-    LD.MULT R0 LR10 {{ cr.in1 }} ;;
-    MULT.RC.VV LR12 R0 0 LR12 {{ cr.dotwidth }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.dotwidth }}.L ; INC LR9 1 ; INC LR10 1 ; BNE LR11 CR0 more ;;
-row_done:
-    ADD LR6 LR6 {{ cr.kchunks }} ; INC LR8 1 ; DEC LR7 1 ; BEQ LR7 CR1 store ;;
-    BLT.S LR8 {{ cr.lanes }} row ;;
+    {{ chunk('next', false, 128) }}
+    DEC LR7 1 ; BNE LR7 CR1 more ;;
+{% endif %}
+{% if k % 128 %}
+    {{ chunk('tail', false, k % 128) }}
+{% endif %}
+{% else %}
+    {{ chunk('tail', true, k) }}
+{% endif %}
 store:
-    BEQ LR7 CR0 last_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B stored ;;
-last_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-stored:
-    INC LR2 1 ;;
-    BNE LR7 CR0 tile ;;
-    ADD LR5 LR5 {{ cr.kchunks }} ; DEC LR4 1 ; BNE LR4 CR1 column ;;
-    ADD LR0 LR0 {{ cr.abatch }} ; ADD LR1 LR1 {{ cr.bbatch }} ; DEC LR3 1 ; BNE LR3 CR1 group ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; ADD LR1 LR1 {{ cr.kchunks }} ; DEC LR4 1 ; BNE LR4 CR1 row ;;
+    ADD LR5 LR5 {{ cr.bbatch }} ; DEC LR3 1 ; BNE LR3 CR1 group ;;
     HALT ;;
