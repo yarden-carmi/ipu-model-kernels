@@ -49,6 +49,10 @@ max = 65535
 default = 64
 
 [derived]
+rowcount = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128) - 1"
+lastmask = "ds((in0_d3 - 1) % 128 + 1)"
+chunks = "ceil(in0_d3 / 128) - 1"
+planes = "in0_d0 * in0_d1 * in0_d2 - 1"
 full = "ds(128)"
 one = "ds(1)"
 tail = "ds((4 * in0_d3 - 1) % 128 + 1)"
@@ -66,7 +70,7 @@ byteslo = "50462976"
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -74,16 +78,16 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-one = "CR7"
-tail = "CR8"
-stride = "CR9"
 byteslo = "CR10"
 batchstride = "CR11"
 width = "CR12"
 batches = "CR13"
-lastlane = "CR14"
 groups = "CR15"
 height = "LR14"
 rowstride = "LR15"
+rowcount = "CR14"
+lastmask = "CR7"
+chunks = "CR8"
+planes = "CR9"
 
 [cases.default]
