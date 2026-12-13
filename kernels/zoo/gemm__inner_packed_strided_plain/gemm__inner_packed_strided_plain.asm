@@ -1,68 +1,120 @@
-{# Keep one output-channel tile in ACC; stream weights one word ahead. #}
-{% set paired = in0_d3 == 64 and in0_d2 % 2 == 0 and in0_d1 % 2 == 0 %}
+{# Stream one vector of weights per scalar in the merged storage view. #}
+{% set f = cr.store_ds ~ '.L' %}
+{% set act = act_out0 | default('identity') %}
+{% set prefix = in1_d2 // 128 %}
+{% set reuse = in0_d3 == 64 and in1_d2 % 128 == 0 %}
+{% macro number(reg, value) %}
+    SET {{reg}} CR0 ;;
+{% for bit in range(value.bit_length() - 1, -1, -1) %}
+{% if not loop.first %}    ADD {{reg}} {{reg}} {{reg}} ;;{% endif %}
+{% if (value // 2**bit) % 2 %}    INC {{reg}} 1 ;;{% endif %}
+{% endfor %}
+{% endmacro %}
 {% macro load_weight() %}LD.MULT.CYCLIC LR4 {{cr.w}} LR0 ; INC LR4 1{% endmacro %}
-{% macro mac(src, first=false) %}
-MULT.RC.VE LR0 {{src}} 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD{{'.FIRST' if first else ''}}
+{% macro mac(scalar, first=false) %}
+MULT.RC.VE LR0 {{scalar}} 0 LR0 {{f}} {{cr.qf_in0}}.L ; ACC.ADD{{'.FIRST' if first else ''}}
 {%- endmacro %}
-{% macro half_loop(label, scalar, limit) %}
-{{label}}:
-    {{mac(scalar)}} ; INC {{scalar}} 1 ; {{load_weight()}} ; BLT.S {{scalar}} {{limit}} {{label}} ;;
+{% macro residual(first=false) %}
+MULT.VE LR0 CR1 0 LR0 {{f}} {{cr.qf_in1}}.L ; ACC.ADD{{'.FIRST' if first else ''}}
 {%- endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
-    SET LR7 CR0 ; SET LR14 {{cr.in0_d2}} ;;
-token:
-    SET LR4 CR0 ; SET LR5 {{cr.tiles}} ;;
-    DEC LR4 1 ;;
+{% macro store(ds) %}
+ACTIVATE.QUANTIZE {{act}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR10
+{%- endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR10 CR0 ;;
+{% if prefix %}
+    {{number('LR15', prefix)}}
+    SET LR14 {{cr.tokens}} ; DEC LR1 1 ; DEC LR10 1 ;;
+copy_token:
+    SET LR6 LR15 ;;
+copy_prefix:
+    LD.MULT R0 LR1 {{cr.in1}} ; INC LR1 1 ;;
+    {{residual(true)}} ; {{store(f)}} ; INC LR10 1 ; DEC LR6 1 ; BNE LR6 CR1 copy_prefix ;;
+{% if in1_d2 % 128 %}
+    INC LR1 1 ;;
+{% endif %}
+    ADD LR10 LR10 {{cr.tiles}} ; DEC LR14 1 ; BNE LR14 CR1 copy_token ;;
+{% else %}
+    SET LR15 CR0 ;;
+{% endif %}
+{% if in1_d2 % 128 %}
+    SET LR1 LR15 ;;
+{% endif %}
+    SET LR8 CR0 ; SET LR5 {{cr.tiles}} ;;
+    DEC LR8 1{% if reuse %} ; SET LR11 CR0{% endif %} ;;
+{% if reuse %}
+    DEC LR11 1 ;;
+{% endif %}
 tile:
-{% if paired %}
-    {# Both halves belong to this token's K range; load the packed row once. #}
-    {{load_weight()}} ; SET LR2 LR8 ; SET LR6 {{cr.in0_d1}} ;;
-    {{mac('CR1', true)}} ; SET LR12 {{cr.limit_offset}} ;;
-    INC LR12 64 ;;
-pair:
-    LD.MULT R0 LR2 {{cr.in0}} ; SET LR3 CR0 ; SET LR13 {{cr.limit_offset}} ;;
-    {{load_weight()}} ; DEC LR3 1 ; INC LR13 2 ;;
-    {{half_loop('lower_lane', 'LR3', cr.limit_offset)}}
-    {{mac('LR3')}} ; INC LR3 1 ; {{load_weight()}} ;;
-    {{half_loop('upper_lane', 'LR13', 'LR12')}}
-    {{mac('LR13')}} ; INC LR13 1 ; INC LR2 1 ; DEC LR6 2 ;;
-    BNE LR6 CR0 pair ;;
-{% else %}
-    {{load_weight()}} ; SET LR2 LR8 ; SET LR6 {{cr.in0_d1}} ;;
-    {{mac('CR1', true)}} ; SET LR13 LR7 ; SET LR15 LR14 ;;
-chunk:
-    LD.MULT R0 LR2 {{cr.in0}} ; SUB LR3 LR13 CR1 ; ADD LR12 LR13 {{cr.limit_offset}} ;;
+    SET LR2 CR0 ; SET LR7 CR0{% if not reuse %} ; SET LR11 CR0{% endif %} ;;
+    SET LR9 {{cr.in0_d2}} ; SET LR14 {{cr.tokens}} ; SET LR10 LR15 ;;
+    SET LR12 CR0 ;;
+    INC LR12 9 ;;
+token:
+    SET LR4 LR8 ; SET LR6 {{cr.in0_d1}} ;;
     {{load_weight()}} ;;
-lane:
-    {{mac('LR3')}} ; INC LR3 1 ; {{load_weight()}} ; BLT.S LR3 LR12 lane ;;
-    {{mac('LR3')}} ; INC LR3 1 ; DEC LR6 1 ; DEC LR15 1 ;;
-{% if in0_d3 == 64 %}
-{% if in0_d2 % 2 %}
-    BEQ LR15 CR0 padded ;;
-{% endif %}
-    BEQ LR13 CR0 upper ;;
-    SET LR13 CR0 ; INC LR2 1 ; B advance ;;
-upper:
-    INC LR13 64 ; B advance ;;
-{% if in0_d2 % 2 %}
-padded:
-    SET LR13 CR0 ; INC LR2 1 ; B advance ;;
-{% endif %}
+    {{mac('CR1', true)}} ; {{load_weight()}} ;;
+chunk:
+{% if reuse %}
+    {# The next stored item can be the upper half of the row in R0. #}
+    SET LR13 LR7 ; SUB LR3 LR7 CR1 ; BEQ LR2 LR11 cached ;;
+    LD.MULT R0 LR2 {{cr.in0}} ; SET LR11 LR2 ;;
+cached:
+    INC LR13 62 ;;
 {% else %}
-    INC LR2 1 ;;
+    LD.MULT R0 LR2 {{cr.in0}} ; SET LR13 LR7 ; SET LR3 LR2 ;;
+{% if in0_d3 > 1 %}
+    INC LR13 {{in0_d3 - 1}} ;;
+{% if 128 % in0_d3 %}
+    BLT.S LR13 {{cr.lanes}}.L lanes_setup ;;
+    LD.MULT R1 LR3 {{cr.in0}} ; INC LR3 1 ;;
+lanes_setup:
 {% endif %}
-advance:
-{% if in0_d3 == 64 and in0_d2 % 2 %}
-    BNE LR15 CR0 check_chunk ;;
-    SET LR15 {{cr.in0_d2}} ;;
-check_chunk:
+    DEC LR13 1 ; SUB LR3 LR7 CR1 ;;
+{% else %}
+    SUB LR3 LR7 CR1 ;;
 {% endif %}
-    BNE LR6 CR0 chunk ;;
 {% endif %}
-residual:
+lane:
+    {{mac('LR3')}} ; INC LR3 1 ; {{load_weight()}}{% if in0_d3 > 1 %} ; BLT.S LR3 LR13 lane{% endif %} ;;
+    DEC LR9 1 ; BEQ LR9 CR1 next_plane ;;
+    DEC LR12 1 ; BEQ LR12 CR1 next_group ;;
+    INC LR7 {{in0_d3}} ;;
+    BLT.S LR7 {{cr.lanes}}.L chunk_done ;;
+    SUB LR7 LR7 {{cr.lanes}}.L ; INC LR2 1 ; B chunk_done ;;
+next_plane:
+{% if reuse %}
+    SET LR9 {{cr.in0_d2}} ; INC LR2 {{9 - ((in0_d2 - 1) % 9) // 2}} ; B reset_group ;;
+next_group:
+    INC LR2 5 ;;
+reset_group:
+    SET LR7 CR0 ; SET LR12 CR0 ;;
+    INC LR12 9 ;;
+{% else %}
+    SET LR9 {{cr.in0_d2}} ;;
+next_group:
+    INC LR11 9 ; SET LR7 CR0 ; SET LR12 CR0 ;;
+    SET LR2 LR11 ; INC LR12 9 ;;
+{% endif %}
+chunk_done:
+    DEC LR6 1 ; BNE LR6 CR1 chunk ;;
+{% if in1_d2 % 128 %}
+    BNE LR5 {{cr.tiles}} store_tile ;;
     LD.MULT R0 LR1 {{cr.in1}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; DEC LR5 1 ;;
-    INC LR1 1 ; BNE LR5 CR0 tile ;;
-    SET LR8 LR2{% if not paired %} ; SET LR7 LR13 ; SET LR14 LR15{% endif %} ;;
-    DEC LR9 1 ; BNE LR9 CR1 token ;;
+    {{residual()}} ; ADD LR1 LR1 {{cr.lanes}}.H ;;
+store_tile:
+{% endif %}
+{% if out0_d2 % 128 %}
+    BEQ LR5 CR1 tail ;;
+{% endif %}
+    {{store(f)}} ; DEC LR14 1 ; BNE LR14 CR1 advance_token ;;
+    B tile_done ;;
+advance_token:
+    ADD LR10 LR10 {{cr.out_stride}} ; B token ;;
+{% if out0_d2 % 128 %}
+tail:
+    {{store(cr.store_ds ~ '.H')}} ; DEC LR14 1 ; BNE LR14 CR1 advance_token ;;
+{% endif %}
+tile_done:
+    SET LR8 LR4 ; INC LR15 1 ; DEC LR5 1 ;;
+    DEC LR8 1 ; BNE LR5 CR0 tile ;;
     HALT ;;
