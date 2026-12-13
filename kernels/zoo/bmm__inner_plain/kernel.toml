@@ -24,13 +24,13 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/2)", "ceil(2*in1_d3/128)*128"]
+shape = ["in1_d0", "in1_d2", "ceil(in1_d1/4)", "ceil(4*in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
 
 [scratch.tmp]
-shape = ["2*m", 128]
+shape = [4, 128]
 
 [derived]
 groups = "out0_d0*out0_d1"
@@ -43,8 +43,12 @@ full = "ds(128)"
 tail = "ds(n-128*((n-1)//128))"
 lanes = "128"
 one = "ds(1)"
+tails = "halves(tail, one)"
 mtail = "ds(m-128*((m-1)//128))"
 transpose_ds = "halves(one, mtail)"
+bstride = "ceil(in1_d1/4)*ceil(4*in1_d3/128)"
+bgroup = "(in1_d2-1)*bstride"
+mend = "m-1"
 
 [abi]
 in0 = "CR2"
@@ -54,13 +58,13 @@ achunks = "CR5"
 m = "CR6"
 groups = "CR8"
 ahead = "CR10"
-bbatch = "CR11"
 full = "CR12"
 qf_in1 = "LR0"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-transpose_ds = "CR13"
-tmp = "CR9"
-n = "CR7"
+tails = "CR13"
+bstride = "CR9"
+bgroup = "CR11"
+tmp = "CR7"
 
 [cases.default]
