@@ -11,6 +11,18 @@
     MULT.RC.VE {{ slot }} {{ scale }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
 {% endfor %}
 {% endmacro %}
+{% macro reduce_rows(label, label_base, fmt, op, step) %}
+    LD.MULT R0 LR4 {{ label_base }} ; SET LR5 LR12 ;;
+    {{ mul('CR1',fmt) }} ; {{ op }}.FIRST ; {{ step }} ; DEC LR5 1 ;;
+    BEQ LR5 CR0 {{ label }}_done ;;
+    LD.MULT R0 LR4 {{ label_base }} ; DEC LR5 1 ;;
+    BEQ LR5 CR0 {{ label }}_last ;;
+{{ label }}_more:
+    {{ mul('CR1',fmt) }} ; {{ op }} ; {{ step }} ; LD.MULT R0 LR4 {{ label_base }} ; DEC LR5 1 ; BGT.S LR5 CR1 {{ label }}_more ;;
+{{ label }}_last:
+    {{ mul('CR1',fmt) }} ; {{ op }} ;;
+{{ label }}_done:
+{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -32,13 +44,7 @@ batch:
     SET LR13 LR11 ;;
 tile:
     SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
-    SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 max_done ;;
-max_more:
-    LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 ;;
-    {{ mul('CR1',qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 max_more ;;
-max_done:
+    {{ reduce_rows('max', cr.in0, qi, 'ACC.MAX', 'ADD LR4 LR4 LR10') }}
     {# Save a second piece to compensate for re-encoding the maximum. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
@@ -57,37 +63,9 @@ exp_loop:
     {{ center(cr.log2e_frac, 'ACC.ADD') }}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 exp_loop ;;
-    {# Share the column maximum across both levels: adding shifted block
-       sums is equivalent to taking LSE of the individual block LSEs. #}
-    SET LR6 LR14 ; SET LR7 LR12 ;;
-block_sum:
-    SET LR5 LR1 ; SET LR4 LR6 ;;
-    BLE.S LR5 LR7 block_count_ready ;;
-    SET LR5 LR7 ;;
-block_count_ready:
-    SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_store ;;
-    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_last ;;
-block_more:
-    {# The branch tests the pre-decrement count; the prefetched last row is drained below. #}
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
-block_last:
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
-block_store:
-    ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
-    SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
-
-    SET LR6 LR14 ; ADD LR7 LR14 LR12 ;;
-    LD.MULT R0 LR6 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; ADD LR6 LR6 LR1 ;;
-    BGE.S LR6 LR7 sum_done ;;
-merge:
-    LD.MULT R0 LR6 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD ; ADD LR6 LR6 LR1 ;;
-    BLT.S LR6 LR7 merge ;;
-sum_done:
+    {# Sum the whole reduction without intermediate block rounding. #}
+    SET LR4 LR14 ;;
+    {{ reduce_rows('sum', cr.work, u, 'ACC.ADD', 'INC LR4 1') }}
     SET LR5 CR1 ;;
     INC LR5 1 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ;;

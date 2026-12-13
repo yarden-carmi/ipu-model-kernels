@@ -1,12 +1,8 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_stable_lse_terra"
 formats = ["e1"]
 
 [params.columns]
-type = "int"
-min = 1
-multiple_of = 1
-[params.block]
 type = "int"
 min = 1
 multiple_of = 1
@@ -71,14 +67,12 @@ w1 = "CR13"
 w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
-block = "LR1"
 tiles = "LR11"
 reduction = "LR12"
 plane = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-block = 64
 columns = 513
 reduction = 513
 in0_d0 = 1
