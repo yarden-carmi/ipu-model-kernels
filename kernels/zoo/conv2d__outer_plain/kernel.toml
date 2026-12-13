@@ -95,14 +95,15 @@ default = 16
 chunks = "ceil(in0_d1 / 128)"
 packed_fast = "0"
 row_delta = "chunks * in0_d3"
-origin = "-padding * (row_delta + chunks)"
+row_wrap = "stride * (row_delta - out0_d3 * chunks)"
 input_hw = "in0_d2 + 65536 * in0_d3"
-kernel_hw = "kh + 65536 * ds((((out0_d2 - 1) % 19 + 1) * out0_d1 - 1) % 128 + 1)"
+kernel_hw = "kh + 65536 * ds(out0_d3 % 128)"
 dot_steps = "ds(0) + 65536 * (4 * chunks)"
 skip_row = "4 * chunks * kw"
 ends = "((out0_d2 - 1) * stride + 1 - padding) % 65536 + 65536 * (((out0_d3 - 1) * stride + 1 - padding) % 65536)"
-limits = "cout + 65536 * 128"
-tail = "ds((19 * out0_d1 - 1) % 128 + 1) + 65536 * skip_row"
+weight_step = "4 + 4 * kh * kw * chunks"
+limits = "cout + 65536 * (weight_step - 8)"
+tail = "ds((2 * out0_d3) % 128) + 65536 * skip_row"
 full = "ds(128) + 65536 * ds(1)"
 
 [inputs.in0]
@@ -112,7 +113,7 @@ range = [-2, 2]
 shape = ["cout * (4 + 4 * kh * kw * chunks) + packed_fast", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * ceil(out0_d2 / 19) * ceil(19 * out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -121,7 +122,7 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 row_delta = "CR7"
-origin = "CR8"
+row_wrap = "CR8"
 input_hw = "CR9"
 kernel_hw = "CR10"
 dot_steps = "CR11"
