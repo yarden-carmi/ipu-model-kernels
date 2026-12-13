@@ -52,24 +52,22 @@
  {% if x != 2 %}INC LR13 {{chunks}} ;;{% endif %}
  {% endfor %}
 {% endmacro %}
+ {# Keep the channel dot product, but accumulate consecutive x positions
+    into output lanes. Each slab packs two y rows of the same channel. #}
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
  DEC LR3 1 ;;
- column_loop:
- SET LR1 CR0 ; SET LR7 CR0 ;;
- {% for i in range(padding) %}SUB LR7 LR7 {{cr.xstep}} ;; DEC LR7 {{chunks}} ;;{% endfor %}
- {% if padding %}DEC LR1 {{padding}} ;;{% endif %}
- SET LR2 CR0 ; SET LR6 LR7 ;;
+ channel_loop:
+ SET LR2 CR0 ; SET LR6 CR0 ;;
+ {% for i in range(padding) %}SUB LR6 LR6 {{cr.xstep}} ;; DEC LR6 {{chunks}} ;;{% endfor %}
  {% if padding %}DEC LR2 {{padding}} ;;{% endif %}
  slab_loop:
  SET LR11 CR0 ; SET LR12 CR0 ;;
  y_loop:
- {% if cout % 128 != 0 %}
- BGE.S LR2 {{cr.limits}}.L odd_tail ;;
- {% endif %}
- SET LR4 CR0 ;;
- channel_loop:
- BGE.S LR2 {{cr.limits}}.L zero_channel ;;
- SET LR5 LR4 ; SET LR8 LR1 ; SET LR13 LR6 ;;
+ SET LR1 CR0 ; SET LR7 LR6 ;;
+ {% if padding %}DEC LR1 {{padding}} ;;{% endif %}
+ pixel_loop:
+ {% if out0_d2 % 2 %}BGE.S LR2 {{cr.limits}}.L zero_pixel ;;{% endif %}
+ SET LR5 LR4 ; SET LR8 LR1 ; SET LR13 LR7 ;;
  {% if bias %}
  LD.MULT R0 LR5 {{cr.weights}} ;;
  MULT.VE LR0 CR1 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR11 {{full}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
@@ -102,54 +100,29 @@
  SUB LR10 LR8 LR1 ;;
  BLT.S LR10 {{cr.kernel}}.H kx_loop ;;
  {% endif %}
- B channel_done ;;
- zero_channel:
+ {% if out0_d2 % 2 %}
+ B pixel_done ;;
+ zero_pixel:
  MULT.EE LR0 CR0 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR11 {{full}} ;;
- channel_done:
- ADD LR4 LR4 {{cr.weight_step}} ; INC LR11 1 ;;
- {% if cout > 64 %}
- SET LR10 CR0 ;;
- INC LR10 128 ;;
- BLT.S LR11 LR10 no_full_store ;;
- {% if cout % 128 == 0 %}
- BGE.S LR2 {{cr.limits}}.L zero_store ;;
+ pixel_done:
  {% endif %}
+ INC LR11 1 ; INC LR1 {{stride}} ; INC LR7 {{[stride * chunks, 255]|min}} ;;
+ {% if stride * chunks > 255 %}INC LR7 {{stride * chunks - 255}} ;;{% endif %}
+ {% if out0_d3 >= 64 %}
+ BLT.S LR11 {{cr.row_controls}}.L no_full_store ;;
  {{store(full)}}
- {% if cout % 128 == 0 %}
- B after_full_store ;;
- zero_store:
- {{store('CR0.L')}}
- after_full_store:
- {% endif %}
  SET LR11 CR0 ;;
  no_full_store:
  {% endif %}
- BLT.S LR4 {{cr.last}} channel_loop ;;
+ BLT.S LR1 {{cr.limits}}.H pixel_loop ;;
  INC LR2 {{stride}} ; INC LR12 1 ; SET LR10 CR0 ;;
  {% for i in range(stride) %}ADD LR6 LR6 {{cr.skip}}.H ;;{% endfor %}
  INC LR10 2 ;;
  BLT.S LR12 LR10 y_loop ;;
- {% if cout <= 64 and 2 * cout == 128 %}
- {{store(full)}}
- SET LR11 CR0 ;;
- {% endif %}
- BEQ LR11 CR0 no_tail_store ;;
+ {% if (2 * out0_d3) % 128 %}
  {{store(cr.sizes ~ '.H')}}
- B no_tail_store ;;
- {% if cout % 128 != 0 %}
- odd_tail:
- {{store(cr.odd_ds ~ '.L')}}
- {% for i in range((2 * cout + 127) // 128 - (cout + 127) // 128) %}
- {{store('CR0.L')}}
- {% endfor %}
  {% endif %}
- no_tail_store:
  BLT.S LR2 {{cr.limits}}.L slab_loop ;;
- INC LR1 {{stride}} ;;
- INC LR7 {{stride * chunks}} ;;
- BLT.S LR1 {{cr.limits}}.H next_column ;;
+ ADD LR4 LR4 {{cr.weight_step}} ;;
+ BLT.S LR4 {{cr.last}} channel_loop ;;
  HALT ;;
- next_column:
- SET LR2 CR0 ; SET LR6 LR7 ;;
- {% if padding %}DEC LR2 {{padding}} ;;{% endif %}
- B slab_loop ;;
