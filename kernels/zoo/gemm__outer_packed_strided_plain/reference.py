@@ -49,26 +49,34 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_weight, module.op0_bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    r0 = aten.mul.Tensor(_v(op0, [1, 1814, 384], [696576, 384, 1], 0), module.op1_lambda1)
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Place the bias before the contiguous K tiles for each channel."""
+    """Store bias then K vectors for each output row touched by the GEMM."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach()
-    if tuple(weight.shape) == (k, n) and (k != n or (params["bias"] and params["m"] == 1) or params["m"] == 512):
-        weight = weight.transpose(0, 1).contiguous()
-    weight = weight.reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    d1, d2, d3 = (params[f"in0_d{i}"] for i in (1, 2, 3))
-    stride = (4 * d1 + 127) // 128
-    w = weight.reshape(n, d1, d3).permute(0, 2, 1)
-    result = weight.new_zeros((4, n, d3, stride * 128))
-    for slot in range(4):
-        result[slot, :, :, slot * d1:(slot + 1) * d1] = w
-    bias_row = weight.new_zeros((4, n, 1, 128))
-    bias_row[:, :, 0, 0] = bias
-    return {"w": torch.cat((bias_row, result.reshape(4, n, d3 * stride, 128)), dim=2).reshape(-1, 128)}
+    scale = module.op1_lambda1.detach().reshape(n)
+    weight = module.op0_weight.detach().reshape(n, k) * scale[:, None]
+    bias = module.op0_bias.detach().reshape(n) * scale if params["bias"] else weight.new_zeros(n)
+    tiles = (n + 127) // 128
+    result = weight.new_zeros((k + 1, tiles * 128))
+    result[0, :n] = bias
+    result[1:, :n] = weight.T
+    rows = result.reshape(k + 1, tiles, 128).transpose(0, 1).reshape(-1, 128)
+    # Four-bit fixed-point digits are exactly representable within each row.
+    # Keep the lower digits on their own scales, rather than rounding the
+    # folded channel scales and coefficients together to one NX8 row.
+    digits = []
+    for _ in range(3):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(rows[:, :1]), exponent - 4)
+        digit = torch.trunc(rows / step) * step
+        digits.append(digit)
+        rows = rows - digit
+    packed = torch.stack(digits, dim=1).reshape(-1, 128)
+    return {"w": torch.cat((packed, packed.new_zeros((1, 128))))}
