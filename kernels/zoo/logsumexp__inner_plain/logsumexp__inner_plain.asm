@@ -5,10 +5,6 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
-{% macro add_block_row() %}
-    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1
-{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
@@ -27,9 +23,8 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
-    {# One column per lane; advance by the physical row stride. #}
-    SET LR4 LR8 ; SET LR5 LR12 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
+    SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
@@ -63,13 +58,13 @@ block_sum:
 block_count_ready:
     SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
     {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
-    BLE.S LR5 CR1 block_tail ;;
-block_more:
-    {{ add_block_row() }} ;;
-    {{ add_block_row() }} ; BGT.S LR5 CR1 block_more ;;
-block_tail:
     BEQ LR5 CR0 block_store ;;
-    {{ add_block_row() }} ;;
+    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
+    BEQ LR5 CR0 block_last ;;
+block_more:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
+block_last:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
 block_store:
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
     SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
@@ -122,7 +117,10 @@ log:
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; ADD LR8 LR8 LR2 ;;
+    INC LR3 1 ; SET LR4 LR12 ;;
+batch_next:
+    ADD LR8 LR8 LR10 ; DEC LR4 1 ;; BGT.S LR4 CR1 batch_next ;;
+    INC LR8 1 ;;
     B batch ;;
 exit:
     HALT ;;
