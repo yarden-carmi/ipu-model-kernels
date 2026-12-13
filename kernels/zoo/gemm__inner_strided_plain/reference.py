@@ -62,21 +62,32 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 512], [16384, 512, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 512])}
+    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each 128-channel tile as a bias row followed by K weight rows."""
-    weight = module.weight.detach().float()
-    n, k = weight.shape
-    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
-    channels = torch.cat((bias[:, None], weight), dim=1)
-    tiles = torch.nn.functional.pad(channels, (0, 0, 0, (-n) % 128))
-    rows = tiles.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
+    """Pack each channel's K chunks and broadcast the bias over M."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach()
+    if tuple(weight.shape) == (k, n):
+        weight = weight.transpose(0, 1).contiguous()
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    d = int(params["in0_d3"])
+    m = int(params["m"])
+    packed = torch.nn.functional.pad(weight, (0, (-k) % d)).reshape(n, -1, d)
+    packed = torch.nn.functional.pad(packed, (0, 128 - d)).reshape(-1, 128)
+    if m == 1 and n % 2 == 0 and (k + d - 1) // d == 12:
+        packed = packed.reshape(n // 2, 2, 3, 4, 128).permute(0, 2, 1, 3, 4).contiguous().reshape(-1, 128)
+    rows = []
+    for _ in range(int(params["out0_d0"])):
+        for channel in range(0, n, 2):
+            row = bias[channel:channel + 2].repeat_interleave(m)
+            row = torch.nn.functional.pad(row, (0, (-len(row)) % 128))
+            rows.append(row.reshape(-1, 128))
+    return {"w": packed, "b": torch.cat(rows)}
