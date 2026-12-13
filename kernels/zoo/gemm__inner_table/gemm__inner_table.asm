@@ -3,6 +3,7 @@
 {% set ds = cr.full ~ '.L' %}
 {% set pack = [1, 128 // n]|max %}
 {% set pair = pack == 2 and in0_d3 % 2 == 0 %}
+{% set reuse_pair = pair and k <= 32 and act_out0 == 'silu' %}
 {% macro advance_pixel() %}
     INC LR2 1 ; INC LR15 1 ; INC.MODP2 LR8 CR1 7 ;;
     BNE LR8 CR0 pixel_advanced ;;
@@ -19,6 +20,13 @@ pixel_advanced:
     LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
 {% endfor %}
     SET LR0 CR0 ;;
+{% if reuse_pair %}
+    # Slot 3 supplies the zero lower half of the window starting at 448.
+    SET LR7 CR0 ; SET LR10 CR0 ;;
+    INC LR7 192 ; INC LR10 128 ;;
+    INC LR7 192 ; LD.MULT.CYCLIC LR0 {{ cr.w }} LR7 ;;
+    INC LR7 64 ;;
+{% endif %}
 {% if act_out0 == 'hardswish' %}
     SET LR1 CR0 ;; INC LR1 3 ;; LD.MULT R0 LR1 {{ cr.neg }} ;;
     SET LR1 LR10 ;;
@@ -30,9 +38,26 @@ pixel:
 tile:
     LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ; SET LR11 LR9 ;;
 {% for i in range(3) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} ; {% if not loop.last %}LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% else %}LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR7 CR0{% endif %} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} ; {% if not loop.last %}LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% else %}LD.MULT R0 LR11 {{ cr.in0 }} {% if not reuse_pair %}; SET LR7 CR0{% endif %}{% endif %} ;;
 {% endfor %}
-{% if pair %}
+{% if reuse_pair %}
+    # Reuse each weight row for both pixels. The next input arrives in the
+    # other MULT register while the current input is still being consumed.
+    INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; ADD LR4 LR8 CR1 ; ADD LR1 LR8 LR10 ;;
+    ADD LR5 LR1 CR1 ;;
+    {% for tap in range(k) %}
+        {% set left = 'LR8' if tap % 2 == 0 else 'LR1' %}
+        {% set right = 'LR4' if tap % 2 == 0 else 'LR5' %}
+        {% set next_input = 'R1' if tap % 2 == 0 else 'R0' %}
+        MULT.RC.VE LR0 {{ left }} 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; ADD LR11 LR11 {{ cr.pitch }} ; LD.MULT {{ next_input }} LR11 {{ cr.in0 }}{% else %}; SET LR11 CR0{% endif %} ;;
+        MULT.RC.VE LR7 {{ right }} 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+        MULT.RC.VE LR0 {{ left }} 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if loop.last %}; INC LR11 2{% endif %} ;;
+        MULT.RC.VE LR7 {{ right }} 0 LR0 {{ ds }} {{ iq }} ; ACC.ADD {% if not loop.last %}; INC LR6 3 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% else %}; INC LR2 2 ; INC LR15 2 ; INC.MODP2 LR8 LR11 7{% endif %} ;;
+    {% endfor %}
+    BNE LR8 CR0 pair_aligned ;;
+    INC LR9 1 ;;
+pair_aligned:
+{% elif pair %}
     # Both pixels use the same input row at each tap. Each half gets
     # both precision components before advancing to the next half.
     SET LR1 CR1 ;;
