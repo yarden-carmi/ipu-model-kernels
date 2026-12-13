@@ -10,10 +10,15 @@ position:
     SET LR5 CR0 ; SET LR12 CR0 ;;
     INC LR12 {{ (n + 127) // 128 }} ;;
 tile:
+{% if not bias %}
+    INC LR5 2 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR5 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% else %}
     LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ; INC LR5 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% endif %}
     SET LR3 LR1 ; SET LR4 CR0 ; SET LR7 CR0 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
 lane:
     MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.w }} LR0 ;;
