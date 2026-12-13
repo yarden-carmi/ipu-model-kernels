@@ -18,33 +18,39 @@
     SET LR5 CR1 ;;
     INC LR5 1 ;;
     MULT.VE LR0 CR0 0 LR5 {{ cr.inf_mask }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR5 ;;
+    LD.MULT R0 LR5 {{ cr.gate }} ;;
+    INC LR5 1 ; MULT.EE LR0 {{ cr.sixth }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR5 ;;
     {{ num('LR15', in0_d0 * in0_d1) }}
 row:
     {{ num('LR13', chunks) }}
 chunk:
     LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR0 ;;
+    MULT.VE LR0 {{ cr.pregain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ cr.pregain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.gate }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR0 ;;
+    SET LR5 CR1 ; MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ;;
+    INC LR5 2 ; LD.MULT R0 LR5 {{ cr.gate }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR0 ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
-    SET LR8 CR1 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR8 ;;
+    MULT.VE LR0 {{ cr.pregain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    SET LR8 CR1 ; MULT.VE LR0 {{ cr.pregain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.inf_mask }}.H {{ cr.gate }} LR8 ;;
     LD.MULT R0 LR8 {{ cr.gate }} ;;
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR8 ;;
+    SET LR5 CR1 ; MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.inf_mask }}.H ; ACC.ADD.FIRST ;;
+    INC LR5 2 ; LD.MULT R0 LR5 {{ cr.gate }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.gate }} LR8 ;;
     SET LR5 CR1 ; LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;
-    INC LR5 1 ;;
+    INC LR5 2 ;;
     MULT.RC.VE LR0 {{ cr.sixth }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT.CYCLIC LR8 {{ cr.gate }} LR0 ;;
     MULT.RC.VE LR0 {{ cr.sixth }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ; LD.MULT R0 LR5 {{ cr.gate }} ;;
-    MULT.EE LR0 {{ cr.sixth }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.EE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% if tail != 128 %}
     BEQ LR13 CR1 store_tail ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 {% if tail != 128 %}
     BEQ CR0 CR0 stored ;;
 store_tail:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    ACTIVATE.QUANTIZE relu {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
 stored:
 {% endif %}
     INC LR1 1 ; DEC LR13 1 ;;
