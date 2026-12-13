@@ -72,7 +72,7 @@ lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 127 + lo_e, 1, 1)"
 active_full = "halves(active, full)"
 tail = "halves(ds((out0_d1 - 1) % 128 + 1), ds(0))"
 scale_down = "constant(128, 111, 1, 1)"
-scale_up = "constant(0, 143, 1, 1)"
+scale_up = "constant(128 * (1 - min(1, out0_d1 - 1)) * (1 - min(1, max(0, in0_d3 - 32))), 143, 1, 1)"
 group_step = "128 * row_step"
 
 [inputs.in0]
