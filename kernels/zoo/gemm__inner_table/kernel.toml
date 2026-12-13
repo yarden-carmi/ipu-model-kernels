@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "hardswish", "hardsigmoid", "gelu", "gelu_tanh"]
+choices = ["silu", "hardswish", "hardsigmoid", "gelu", "gelu_tanh", "sigmoid"]
 default = "silu"
 [params.bias]
 type = "bool"
@@ -60,7 +60,7 @@ fine = "qf(1, 4, 8)"
 ipack = "max(1, min(32, 128 // in0_d0))"
 irows = "ceil(in0_d0 / 128)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil((in0_d2 + 512) / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * 2 * (k + 1) + 1", 128]

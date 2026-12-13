@@ -47,15 +47,24 @@ tile:
     {% if k % pack %}{{chunks(1, k % pack, 'tail')}}{% endif %}
     SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{cr.neg}} ;;
     MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX {% if act_out0 != 'gelu' %}; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}}{% endif %} ;;
+    {% if act_out0 == 'sigmoid' %}
+    ACTIVATE.QUANTIZE identity {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
+    LD.MULT R0 LR2 {{cr.tmp}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{cr.fine}}.L ; ACC.SUB.FIRST ; SET LR1 CR0 ; LD.MULT R0 LR1 {{cr.neg}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ;;
+    ACTIVATE.QUANTIZE identity {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
+    LD.MULT R0 LR2 {{cr.tmp}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{cr.fine}}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR1 {{cr.neg}} ;;
+    {% endif %}
     {% if act_out0 != 'gelu' %}
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ; ACTIVATE.QUANTIZE generic {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
-    {% for i in range(31) %}
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR2 1 ; ACTIVATE.QUANTIZE generic {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ; ACTIVATE.QUANTIZE generic {{full}} {{oq if act_out0 == 'sigmoid' else cr.fine ~ '.L'}} {{cr.tmp}} LR2 ;;
+    {% for i in range(7 if act_out0 == 'sigmoid' else 31) %}
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR2 1 ; ACTIVATE.QUANTIZE generic {{full}} {{oq if act_out0 == 'sigmoid' else cr.fine ~ '.L'}} {{cr.tmp}} LR2 ;;
     {% endfor %}
     INC LR1 1 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{cr.neg}} ;;
     LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
-    {% for i in range(32) %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{cr.fine}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}} {% if not loop.last %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0{% endif %} ;;
+    {% for i in range(8 if act_out0 == 'sigmoid' else 32) %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{oq if act_out0 == 'sigmoid' else cr.fine ~ '.L'}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} {% if not loop.last %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0{% endif %} ;;
     {% endfor %}
     {% endif %}
     {% set activation = 'generic' if act_out0 == 'gelu' else 'identity' %}
@@ -67,7 +76,7 @@ last:
     ACTIVATE.QUANTIZE {{activation}} {{cr.tail}}.H {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ;;
 row_done:
     {% endif %}
-    {{number('LR7', (in0_d2 + 512 + 127) // 128)}}
+    {{number('LR7', (in0_d2 + 127) // 128)}}
     ADD LR14 LR14 LR7 ; DEC LR15 1 ;;
     BNE LR15 CR0 row ;;
     {% if in0_d0 > 1 %}

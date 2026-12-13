@@ -4,9 +4,8 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 2
 rows = [0, 1]
-pad = "512 + (-d2) % 128"
 [view.in0]
-kind = "whole"
+dim = 2
 [layout.out0]
 lanes = 2
 rows = [0, 1]
