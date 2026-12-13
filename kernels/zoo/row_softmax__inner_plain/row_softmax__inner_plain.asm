@@ -68,6 +68,10 @@
     DEC LR7 1 ;;
     SET LR12 CR0 ;;
     INC LR12 5 ;;
+{% if in0_d2 == 1 and n >= 128 %}
+    SET LR15 CR0 ;;
+    DEC LR15 1 ;;
+{% endif %}
 {% if chunks == 1 %}
     SET LR4 LR2 ;;
 {% endif %}
@@ -116,7 +120,35 @@ row:
 {% call(ds,first,last,step) scan('norm') %}
     MULT.RC.VE LR6 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {% if n == 16 %}{{ cr.packed_stage }}{% else %}{{ cr.out0 }}{% endif %} {% if in0_d2 == 1 and n >= 128 %}LR15 ; INC LR15 1 ; INC LR7 1{% else %}LR7 ; INC LR7 1{% endif %}{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
+{% if in0_d2 == 1 and n >= 128 %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ root }} ; ACC.ADD.FIRST ;;
+{{ num('LR9',15 * chunks - 1) }}
+pad_output:
+    ACTIVATE.QUANTIZE identity {{ cr.zero_ds }}.L {{ qo }} {{ cr.out0 }} LR15 ; INC LR15 1 ; DEC LR9 1 ; BNE LR9 CR0 pad_output ;;
+{% endif %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 {{ cr.M }} row ;;
+{% if n == 16 %}
+{{ lut(cr.lut_exp2) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ qo }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ; SET LR2 CR0 ; SET LR7 CR0 ;;
+    DEC LR2 1 ; DEC LR7 1 ;;
+{{ num('LR8',0x03020100) }}
+{{ num('LR9',0x07060504) }}
+pack_row:
+{{ num('LR10',0x03020100) }}
+{{ num('LR11',0x07060504) }}
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+    INC LR5 7 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.packed_stage }} LR6 ; INC LR2 1 ;;
+    BEQ CR0 CR0 pack_compute ;;
+{# Each source stays live for both reshape halves before loading the next. #}
+pack_item:
+    LD.MULT.CYCLIC LR2 {{ cr.packed_stage }} LR6 ; INC LR2 1 ; ADDBI LRD10 8 ; ADDBI LRD8 -8 ;;
+pack_compute:
+    MULT.RC.VE LR6 LR0 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD8 LRD10 0 ;;
+    MULT.RC.VE LR6 LR0 0 LR0 {{ full }} {{ qo }} ; ACC.RESHAPE LRD8 LRD10 0 ; ADDBI LRD8 8 ; ADDBI LRD10 8 ; INC LR4 1 ; BLT.S LR4 LR5 pack_item ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; ADDBI LRD8 -8 ; BLT.S LR2 {{ cr.M }} pack_row ;;
+{% endif %}
     HALT ;;
