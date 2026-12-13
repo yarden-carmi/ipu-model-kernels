@@ -1,4 +1,4 @@
-chain = ["bmm", "binary", "binary", "binary"]
+chain = ["bmm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
@@ -9,11 +9,24 @@ rows = [0, 1]
 kind = "heads"
 
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
+pack = 16
 [view.in1]
-kind = "other"
+kind = "heads"
 
 [layout.out0]
-lanes = 2
-rows = [0, 3, 1]
+lanes = 3
+rows = [0, 1, 2]
+
+[prefer.in1]
+lanes = 1
+rows = [0, 2]
+
+[format.in0]
+format = "e2"
+scale = 4
+
+[format.in1]
+format = "e2"
+scale = 4
