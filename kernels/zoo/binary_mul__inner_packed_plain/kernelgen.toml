@@ -1,13 +1,17 @@
-chain = ["binary"]
+chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 [layout.in0]
 lanes = 3
-rows = [0, 2, 1]
-pack = 4
+rows = [0, 1, 2]
+pack = "max(1, 128 // d3)"
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 2, 1]
-pack = 4
+rows = [0, 1, 2]
+pack = "max(1, 128 // d3)"
+[format.c1]
+format = "e1"
+[format.c3]
+format = "e1"
