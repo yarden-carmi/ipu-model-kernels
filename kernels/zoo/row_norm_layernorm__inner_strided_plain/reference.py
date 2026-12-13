@@ -58,19 +58,18 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     """Split the affine parameters and reciprocal into NX8 residual pieces.
 
-    Constants follow the logical view's channel order, which is also the
-    order of the direct output stores. Only the last chunk is padded.
+    Constants follow the logical channel order. Only the last constant
+    chunk is padded; the output is packed after normalization.
     """
     channels = params["channels"]
-    def split(values):
+    def split(values, bits=4):
         values = values.reshape(-1, 128)
         magnitude = values.abs()
         peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
         scale = torch.floor(torch.log2(peak))
-        # Use a grid representable in both e1 and e2, including when
-        # rounding the largest element raises the encoded row exponent.
-        step = torch.exp2(scale - 4)
-        limit = 2 * torch.exp2(scale)
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
+        step = torch.exp2(exponent - bits)
+        limit = (2 - 2 ** -bits) * torch.exp2(scale)
         hi = (torch.round(values / step) * step).clamp(-limit, limit)
         return torch.cat((hi, values - hi))
     def affine(values):
@@ -79,6 +78,7 @@ def fold(module, **params):
         k = (channels + 127) // 128
         return torch.cat((parts[:k], split(parts[k:])))
     crow = split(torch.full((128,), 1 / channels))
+    middle = split(crow[1:])
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
-                                  crow[:1], split(crow[1:])[:1], split(split(crow[1:])[1:])))}
+                                   crow[:1], middle[:1], split(middle[1:])))}
