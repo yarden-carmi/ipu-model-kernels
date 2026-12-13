@@ -21,9 +21,15 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {{ label }}_pixel:
     SET LR4 LR13 {% if k > 128 %}; SET LR14 {{ cr.chunks }}{% endif %} ;;
+{% if k > 128 %}
     INC LR4 3 ;;
+{% endif %}
 {{ label }}_chunk:
+{% if k <= 128 %}
+    INC LR4 3 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{% else %}
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
+{% endif %}
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR2 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
