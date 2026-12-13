@@ -3,8 +3,8 @@ chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-# Layout validation uses stored rank. Pack adjacent width runs to
-# realize the contiguous merge view without padding at this call.
+# Express the merge in stored rank: four adjacent width runs occupy
+# exactly seven physical rows at width 224, with no gaps in the merge.
 lanes = 1
 rows = [0]
 pack = 4

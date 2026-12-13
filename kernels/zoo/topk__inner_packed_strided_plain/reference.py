@@ -163,6 +163,6 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    # The frozen [1, 2] divisors are included in the coordinate derivation
-    # in the assembly. Empty tap support leaves no constant rows to load.
+    # The recorded divisors [1, 2] are folded into the support proof in
+    # the assembly. No tap survives, so the kernel needs no constant rows.
     return {}

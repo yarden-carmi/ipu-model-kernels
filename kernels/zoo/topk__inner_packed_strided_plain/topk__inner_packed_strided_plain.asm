@@ -7,7 +7,7 @@
    quotient bins are multiples of 8 (or coarser), so r cannot be 4.
    The nearest possible rejected x coordinates are already at least
    8 in magnitude; rejected y coordinates are at least 1.5. The
-   intermediate floating-format rounding does not move those into
+   grid rounding in the recorded call does not move those into
    the sampler's support. Sorting cannot change the result. The
    bounds describe the frozen transform, not the output traversal.
    Neither the merged scores nor the channel-lane image need a load.
@@ -16,12 +16,13 @@
 {% macro store(mask) %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ;;
-    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; DEC LR0 1 ;;
+    SET LR3 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    {# AAQ sees the increment in its own word, so seed the offset at -1. #}
+    MULT.EE LR3 CR0 0 LR3 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; DEC LR0 1 ;;
 plane:
-    SET LR2 CR0 ; BLT.S {{ cr.last_full }} CR0 tail_row ;;
+    SET LR2 CR0 ; BLT.S {{ cr.last_full_index }} CR0 tail_row ;;
 full_row:
-    {{ store(cr.full) }} ; INC LR2 1 ; BLT.S LR2 {{ cr.last_full }} full_row ;;
+    {{ store(cr.full) }} ; INC LR2 1 ; BLT.S LR2 {{ cr.last_full_index }} full_row ;;
 tail_row:
-    {{ store(cr.tail) }} ; INC LR1 1 ; BLT.S LR1 {{ cr.last_plane }} plane ;;
+    {{ store(cr.tail) }} ; INC LR1 1 ; BLT.S LR1 {{ cr.last_plane_index }} plane ;;
     HALT ;;
