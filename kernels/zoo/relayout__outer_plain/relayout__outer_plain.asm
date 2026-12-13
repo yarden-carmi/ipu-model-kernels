@@ -1,49 +1,52 @@
-{# Gather one channel across spatial rows, packing nine height rows. #}
-{% macro row(count, label, ds) %}
-    SET LR9 CR0 ; SET LR8 CR0 ;;
-    DEC LR9 1 ; {% if count == 1 %}DEC LR8 1{% else %}INC LR8 {{count - 2}}{% endif %} ; LD.MULT R0 LR1 {{cr.in0}} ;;
-{{label}}:
-    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR9 {{cr.one}}.L ; LD.MULT R0 LR1 {{cr.in0}} ; ADD LR1 LR1 {{cr.blocks}} ; INC LR9 1 ; BLT.S LR9 LR8 {{label}} ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-    INC LR2 1 ;;
-{% endmacro %}
-{% macro group(n, name) %}
-{% set count = n * in0_d3 %}
-{% set fullrows = count // 128 %}
-{% if fullrows %}
-    SET LR7 CR0 ; SET LR3 {% if n == 9 %}{{cr.fullrowlimit}}{% else %}{{cr.lastrowlimit}}{% endif %} ;;
-{{name}}_rows:
-{{row(128, name ~ '_elements', cr.full)}}
-    INC LR7 1 ; BLT.S LR7 LR3 {{name}}_rows ;;
-{% endif %}
-{% if count % 128 %}
-{{row(count % 128, name ~ '_tail', cr.partialtail if n != 9 else cr.packedtail)}}
-{% endif %}
-{% if ((9 * in0_d3 + 127) // 128) > ((count + 127) // 128) %}
-    SET LR7 CR0 ;;
-{{name}}_padding:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
-    INC LR2 1 ; INC LR7 1 ; BLT.S LR7 {{lr.lastpadlimit}} {{name}}_padding ;;
-{% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ;;
+{# Gather packed channel pairs, preloading each next input row. #}
+{% macro gather(n, label) %}
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR4 1 ;;
+{% if n > 3 %}
     SET LR14 CR0 ;;
+    INC LR14 {{n // 2 - 1}} ;;
+{% endif %}
+    LD.MULT R0 LR1 {{cr.in0}} ;;
+{% if n > 3 %}
+{{label}}:
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR14 {{label}} ;;
+{% endif %}
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 {% if n >= 2 %}; LD.MULT R0 LR3 {{cr.in0}}{% endif %} ;;
+{% if n >= 2 %}
+    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ;;
+{% endif %}
+{% if n % 2 and n > 1 %}
+    LD.MULT R0 LR1 {{cr.in0}} ;;
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ;;
+{% endif %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+    SET LR8 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
+    SET LR10 CR0 ;;
+row:
+    SET LR7 CR0 ; SET LR9 LR10 ;;
 batch:
-    SET LR12 LR13 ; SET LR5 CR0 ; SET LR10 CR0 ;;
-channel:
-    SET LR1 LR12 ;;
-{% if in0_d2 >= 9 %}
+    SET LR1 LR9 ; ADD LR3 LR9 {{cr.offset}} ;;
+{% if 0 < in0_d2 // 128 <= 32 %}
+{% for chunk in range(in0_d2 // 128) %}
+    {{ gather(128, 'pairs_' ~ chunk) }}
+{% endfor %}
+{% elif in0_d2 // 128 %}
     SET LR6 CR0 ;;
-groups:
-{{group(9, 'full')}}
-    INC LR6 1 ; BLT.S LR6 {{lr.pack_groups}} groups ;;
+chunk:
+    {{ gather(128, 'pairs') }}
+    INC LR6 1 ; BLT.S LR6 {{cr.chunks}} chunk ;;
 {% endif %}
-{% if in0_d2 % 9 %}
-{{group(in0_d2 % 9, 'last')}}
+{% if in0_d2 % 128 %}
+    {{ gather(in0_d2 % 128, 'tail_pairs') }}
 {% endif %}
-    INC LR5 1 ; INC LR10 1 ; BLT.S LR5 {{cr.lanes}} lane_ok ;;
-    SET LR5 CR0 ; INC LR12 1 ;;
-lane_ok:
-    BLT.S LR10 {{cr.channel_count}} channel ;;
-    ADD LR13 LR13 {{cr.batchstep}} ; INC LR14 1 ; BLT.S LR14 {{lr.batches}} batch ;;
+    ADD LR9 LR9 {{cr.batchstep}} ; INC LR7 1 ; BLT.S LR7 {{cr.batches}} batch ;;
+    INC.MODP2 LR12 CR1 7 ; INC.MODP2 LR13 CR1 7 ;;
+    BNZ LR12 lane0_ok ;;
+    INC LR10 1 ;;
+lane0_ok:
+    INC LR8 1 ; BLT.S LR8 {{cr.rows}} row ;;
     HALT ;;
