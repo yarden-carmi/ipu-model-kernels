@@ -1,43 +1,39 @@
-{% macro multiply(ds) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2
-{%- endmacro %}
-
-{# Keep one reciprocal vector in R0 across the broadcast dimension.
-   Double the divisor before the LUT to avoid its subnormal correction,
-   then restore the reciprocal's scale once, not in the hot loop. #}
-{% macro column(tag, ds) %}
-    LD.MULT R0 LR4 {{ cr.in1 }} ; SUB LR2 LR1 {{ cr.chunks }} ; SET LR3 LR1 ; SET LR6 CR0 ;;
-    MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-    MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-{% if in0_d1 > 1 %}
-rows_{{ tag }}:
-    {{ multiply(ds) }} ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; ADD LR3 LR3 {{ cr.chunks }} ; ADD LR2 LR2 {{ cr.chunks }} ; INC LR6 1 ; BLT.S LR6 {{ cr.row_last }} rows_{{ tag }} ;;
-{% endif %}
-    {{ multiply(ds) }} ; ADD LR2 LR2 {{ cr.chunks }} ; INC LR1 1 ; INC LR4 1 ;;
+{% macro product(ds, load_next, extra='') %}
+    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST{% if load_next %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1{% endif %} ;;
+    MULT.EE LR6 {{ cr.negative_limit }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1{{ extra }} ;;
 {% endmacro %}
-
-    SET LR7 CR0 ; SET LR8 CR0 ;;
-{% for i in range(5) %}
-    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR7{% if i == 0 %} ; SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0{% else %} ; INC LR7 1{% endif %} ;;
-{% endfor %}
-{% if in0_d0 > 1 %}
-batch:
-{% endif %}
-{% set chunks = (in0_d3 + 127) // 128 %}
+{% set chunks = (in0_d1 + 127) // 128 %}
+{% macro full_chunks(tag) %}
 {% if chunks <= 32 %}
 {% for i in range(chunks - 1) %}
-    {{ column('full_' ~ i, cr.full) }}
+    {{ product(cr.full, true) }}
 {% endfor %}
 {% else %}
-    SET LR5 CR0 ;;
-column:
-    {{ column('full', cr.full) }}
-    INC LR5 1 ; BLT.S LR5 LR14 column ;;
+    SET LR4 CR0 ;;
+{{ tag }}:
+    {{ product(cr.full, true, ' ; INC LR4 1 ; BLT.S LR4 LR13 ' ~ tag) }}
 {% endif %}
-    {{ column('tail', cr.tail) }}
+{% endmacro %}
+
+{# The encoded zero expands to 2^-127. Scale it to a unit in R1 for
+   the finite lower bound that anchors output scale on overflow rows. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; SET LR6 CR0 ; DEC LR1 1 ; SET LR5 CR0 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR3{% if i == 0 %} ; SET LR3 CR0{% else %} ; INC LR3 1{% endif %} ;;
+{% endfor %}
+    LD.MULT R1 LR0 {{ cr.recip }} ; INC LR6 128 ;;
+    MULT.EE LR6 {{ cr.unit_gain }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
+{# Double the divisor to avoid the reciprocal LUT's subnormal correction,
+   then restore the factor of two once before broadcasting the reciprocal. #}
+    MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT R1 LR0 {{ cr.recip }} ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ;;
+    MULT.VE LR0 {{ cr.twice }} 0 LR0 {{ cr.single }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.single }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.recip }} ;;
 {% if in0_d0 > 1 %}
-    ADD LR1 LR3 CR1 ; INC LR8 1 ; BLT.S LR8 {{ cr.batch_last }} batch ;;
+row:
+    {{ full_chunks('chunk') }}
+    {{ product(cr.tail, true, ' ; INC LR5 1 ; BLT.S LR5 LR14 row') }}
 {% endif %}
-    HALT ;;
+    {{ full_chunks('last_chunk') }}
+    {{ product(cr.tail, false, ' ; HALT') }}
