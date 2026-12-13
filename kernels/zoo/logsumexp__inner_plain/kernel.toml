@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_lse_guarded_new27"
+op = "axis1_column_lse"
 formats = ["e1"]
 
 [params.columns]
@@ -31,7 +31,7 @@ min = 1
 stride = "(in0_d2 + 127) // 128"
 block_rows = "min(64, reduction)"
 tiles = "(columns + 127) // 128"
-batch_advance = "stride * in0_d1 - tiles + 1"
+batch_advance = "reduction * stride - tiles + 1"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(columns - 128 * (tiles - 1)))"
 log2e = "constant(57, 127, 1, 0)"
