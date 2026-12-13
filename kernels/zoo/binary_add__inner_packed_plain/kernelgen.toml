@@ -18,3 +18,6 @@ kind = "whole"
 lanes = 2
 rows = [0, 1]
 pack = "d1"
+
+[format.out0]
+format = "e3"
