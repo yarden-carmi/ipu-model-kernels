@@ -5,6 +5,12 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
+{% macro center(scale, acc) %}
+    {{ mul(scale,qi) }} ; {{ acc }} ;;
+{% for slot in ('LR0', 'LR9', 'LR7') %}
+    MULT.RC.VE {{ slot }} {{ scale }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+{% endfor %}
+{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
@@ -25,8 +31,8 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
-    SET LR4 LR8 ; SET LR5 LR12 ;;
-    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
+    SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
     BEQ LR5 CR0 max_done ;;
 max_more:
@@ -44,12 +50,13 @@ max_done:
     SET LR6 LR14 ;;
 exp_loop:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {{ mul(cr.log2e,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
-    MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR7 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    {# Split log2(e) into 1 + a fraction. Center before adding the
+       fractional correction, so large finite inputs need not survive
+       multiplication by a factor greater than one. #}
+    {{ center('CR1', 'ACC.ADD.FIRST') }}
+    {{ center(cr.log2e_frac, 'ACC.ADD') }}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
-    INC LR6 1 ; BGT.S LR5 CR0 exp_loop ;;
+    INC LR6 1 ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 exp_loop ;;
     {# Share the column maximum across both levels: adding shifted block
        sums is equivalent to taking LSE of the individual block LSEs. #}
     SET LR6 LR14 ; SET LR7 LR12 ;;
