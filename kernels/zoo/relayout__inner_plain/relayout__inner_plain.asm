@@ -1,42 +1,41 @@
-{# Input rows run over positions; output groups contain two channels. #}
-{% macro channel(label) %}
-    SET LR4 LR8 ; SET LR12 CR0 ; LD.MULT R0 LR8 {{cr.in0}} ;;
+{# Two adjacent input rows form one packed output row. #}
+{% macro gather(label) %}
+    SET LR6 LR15 ; LD.MULT R0 LR1 {{cr.in0}} ; INC LR1 1 ;;
 {{label}}:
-    MULT.EE LR6 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; ADD LR4 LR4 {{cr.stride}} ; INC LR5 1 ; BLT.S LR5 LR13 {{label}}_notfull ; LD.MULT R0 LR4 {{cr.in0}} ;;
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; SET LR5 LR14 ;;
-{{label}}_notfull:
-    INC LR12 1 ; BLT.S LR12 {{cr.spatial}} {{label}} ;;
-    INC LR6 1 ; BLT.S LR6 LR11 {{label}}_nocarry ;;
-    SET LR6 CR0 ; INC LR8 1 ;;
-{{label}}_nocarry:
+    MULT.EE LR6 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; INC LR5 1 ; INC LR6 1 ; BLT.S LR6 {{cr.width}} {{label}} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR9 CR0 ;;
-    SET LR11 CR0 ; SET LR10 CR0 ;;
-    INC LR11 127 ; SET LR13 CR0 ; SET LR14 CR0 ;;
-    INC LR13 126 ; DEC LR14 1 ; DEC LR2 1 ;;
-batch:
-    SET LR8 LR10 ; SET LR6 CR0 ; SET LR7 CR0 ;;
-{% if in0_d2 // 2 > 0 %}
-group:
-    SET LR5 LR14 ;;
-    {{channel('first_channel')}}
-    {{channel('second_channel')}}
-{% if (2 * in0_d1) % 128 %}
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+{% macro copy64(second) %}
+    SET LR8 {{cr.idx0}} ; SET LR9 {{cr.idx1}} ; LD.MULT R0 LR1 {{cr.in0}} ; INC LR1 1 ;;
+    SET LR10 {{cr.idx0}} ; SET LR11 {{cr.idx1}} ;;
+{% if second %}
+    ADDBI LRD10 64 ;;
 {% endif %}
-    INC LR7 1 ; BLT.S LR7 {{cr.tiles}} group ;;
+{% for i in range(8) %}
+    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD8 LRD10 0 {% if i %}; ADDBI LRD8 8 ; ADDBI LRD10 8{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; DEC LR1 1 ; DEC LR2 1 ;;
+    SET LR15 CR0 ;;
+    DEC LR15 1 ;;
+plane:
+{% if in0_d2 // 2 %}
+    SET LR4 CR0 ;;
+pair:
+{% if in0_d3 == 64 %}
+    {{copy64(false)}}
+    {{copy64(true)}}
+{% else %}
+    SET LR5 LR15 ;;
+    {{gather('first_row')}}
+    {{gather('second_row')}}
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 {{cr.groups}} pair ;;
 {% endif %}
 {% if in0_d2 % 2 %}
-    SET LR5 LR14 ;;
-    {{channel('odd_channel')}}
-{% if in0_d1 % 128 %}
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.tailcount}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+    SET LR5 LR15 ;;
+    {{gather('last_row')}}
+    ACTIVATE.QUANTIZE identity {{cr.odd}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
 {% endif %}
-{% if (2 * in0_d1 + 127) // 128 > (in0_d1 + 127) // 128 %}
-    SET LR4 CR0 ; MULT.EE LR0 CR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
-odd_padding:
-    INC LR2 1 ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR4 1 ; BLT.S LR4 {{cr.fullcount}} odd_padding ;;
-{% endif %}
-{% endif %}
-    ADD LR10 LR10 {{cr.batchstride}} ; INC LR9 1 ; BLT.S LR9 {{cr.batches}} batch ;;
+    INC LR3 1 ; BLT.S LR3 {{cr.planes}} plane ;;
     HALT ;;
