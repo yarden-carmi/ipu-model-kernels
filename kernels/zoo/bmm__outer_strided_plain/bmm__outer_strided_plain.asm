@@ -7,7 +7,7 @@ row:
     SET LR6 {{ cr.ntiles }} ; SET LR7 LR1 ;;
 tile:
 {% if in0_d4 == 2 and in0_d3 <= 128 and k == in0_d3 * 2 %}
-    SET LR9 LR7 ; SET LR10 {{ cr.achunks }}.H ; SET LR12 CR0 ;;
+    SET LR9 LR7 ; SET LR12 CR0 ;;
     SET LR13 CR0 ; SET LR8 LR5 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
     INC LR13 128 ; INC LR8 1 ; LD.MULT R1 LR8 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
