@@ -380,7 +380,7 @@ def fold(module, **params):
         residual[block, 0, lane] = bias[c].item()
         start = 0 if depthwise else c // (cout // groups) * ni
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
-        taps.reshape(kw, kh, channels)[:, :, start:start + ni] = w[c].permute(2, 1, 0).numpy()
+        taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
     parts = []
     for _ in range(4 if depthwise else 3):
         grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)

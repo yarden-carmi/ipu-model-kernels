@@ -1,8 +1,7 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
 {% set pack = 1 %}
-{% set kh, kw = kw, kh %}
-{% set height = out0_d2 %}
+{% set height = out0_d3 %}
 {% set chunks = (height + 127) // 128 %}
 {% set dw = cin == groups == cout %}
 {% set ip = 1 %}
@@ -54,12 +53,13 @@ reduce_{{tag}}:
 {% endfor %}
 {% endmacro %}
 
-{% macro gather_digits() %}
+{% macro gather_digits(last_pixel=false) %}
 {% for d in range(spatial_digits) %}
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
     {% if not loop.last %}; INC LR3 1 ; LD.MULT R0 LR3 {{cr.spatial}} {% if loop.first %}; INC LR5 1{% endif %}
     {% else %}; INC LR3 {{(ob - 1) * spatial_digits + 1}} ; DEC LR4 1
-    ; LD.MULT R0 LR3 {{cr.spatial}} ; BLT.S LR5 LR7 gather
+    {% if not last_pixel %}; LD.MULT R0 LR3 {{cr.spatial}}{% endif %}
+    {% if height > 32 %}; BLT.S LR5 LR7 gather{% endif %}
     {% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -87,7 +87,7 @@ offset_ready{{x}}:
 {% endif %}
 {% for d in range(digits) %}
     MULT.RC.VV {{'LR10' if ip > 1 else 'LR0'}} R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
-    ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% else %}; INC LR14 1 ; ADD LR15 LR15 {{cr.pitch}}.L ; B next_x{{x}}{% endif %} ;;
+    ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% else %}; INC LR14 1 ; INC LR15 {{ib}} ; B next_x{{x}}{% endif %} ;;
 {% endfor %}
 {% else %}
     SET LR11 LR15 ;;
@@ -98,10 +98,10 @@ offset_ready{{x}}:
     B advance_x{{x}} ;;
 {% endif %}
 skip_x{{x}}:
-    ADD LR9 LR9 {{cr.tapstep}}.L {% if dw %}; INC LR14 1 ; ADD LR15 LR15 {{cr.pitch}}.L{% endif %} ;;
+    ADD LR9 LR9 {{cr.tapstep}}.L {% if dw %}; INC LR14 1 ; INC LR15 {{ib}}{% endif %} ;;
 {% if not dw %}
 advance_x{{x}}:
-    INC LR14 1 ; ADD LR15 LR15 {{cr.pitch}}.L ;;
+    INC LR14 1 ; INC LR15 {{ib}} ;;
 {% else %}
 next_x{{x}}:
 {% endif %}
@@ -226,9 +226,7 @@ zero_{{tag}}:
 {% endif %}
 row:
     SET LR6 CR0 ; SET LR8 LR4 ; SET LR1 CR0 ;;
-    {% if short_sweep %}SET LR7 LR5 ;;{% endif %}
-    {% if padding %}DEC LR6 {{padding}} {% if short_sweep and kh > 1 %}; INC LR7 {{kh - 1}}{% endif %} ;;
-    {% elif short_sweep and kh > 1 %}INC LR7 {{kh - 1}} ;;{% endif %}
+    {% if padding %}DEC LR6 {{padding}} ;;{% endif %}
 pixel:
     SET LR3 CR0 ; SET LR2 CR0 ;;
     INC LR2 7 ;;
@@ -253,17 +251,9 @@ skip_y:
     ADD LR9 LR9 {{cr.tapstep}}.L ;;
 {% endfor %}
 next_y:
-{% if short_sweep %}
-{% if ip > 1 %}
-    SET LR7 LR5 ;;
-    {% if kh > 1 %}INC LR7 {{kh - 1}} ;;{% endif %}
-{% endif %}
-    INC LR13 1 ; INC LR12 {{ib}} ; BLT.S LR13 LR7 ky ;;
-{% else %}
     SET LR7 LR5 ; INC LR13 1 ;;
     INC LR7 {{kh}} ;;
-    INC LR12 {{ib}} ; BLT.S LR13 LR7 ky ;;
-{% endif %}
+    ADD LR12 LR12 {{cr.pitch}}.L ; BLT.S LR13 LR7 ky ;;
 {% if ob > 1 %}
     SET LR14 CR0 ;;
     INC LR14 {{ob - 1}} ;;
@@ -273,15 +263,14 @@ next_y:
 tail:
 {% endif %}
     {{spill(ds)}}
-    INC LR1 1 ; INC LR6 {{stride}} ; ADD LR8 LR8 {{cr.pitch}}.L ;;
-    {% if stride == 2 %}ADD LR8 LR8 {{cr.pitch}}.L ;;{% endif %}
+    INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
     // Regroup one output column at a time, keeping its input origin across the gather.
     SET LR13 LR4 ; SET LR15 LR5 ; SET LR1 CR0 ;;
     {% if padding %}INC LR5 {{padding}} ;;{% endif %}
     BZ LR5 output_origin ;;
 output_offset:
-    INC LR1 {{chunks}} ; DEC LR5 {{stride}} ;;
+    ADD LR1 LR1 {{cr.plane_pitch}} ; DEC LR5 {{stride}} ;;
     BNE LR5 CR0 output_offset ;;
 output_origin:
     SET LR9 LR1 ; SET LR2 CR0 ; SET LR6 CR0 ;;
@@ -302,9 +291,15 @@ packed_row:
     SET LR7 LR12 ;;
 count_ready:
 {% endif %}
-    DEC LR7 1 ; DEC LR5 1 ;;
+    DEC LR5 1 {% if height > 32 %}; DEC LR7 1{% endif %} ;;
+{% if height <= 32 %}
+{% for x in range(height) %}
+    {{gather_digits(loop.last)}}
+{% endfor %}
+{% else %}
 gather:
     {{gather_digits()}}
+{% endif %}
 {% if height >= 128 %}
     INC LR5 1 ;;
     BEQ LR5 LR12 full_row ;;
@@ -331,8 +326,8 @@ full_row:
 {% endif %}
 row_written:
     INC LR1 1 ;;
-    BNE LR4 CR0 packed_row ;;
-    ADD LR9 LR9 {{cr.plane_pitch}} ;;
+    {% if height > 128 %}BNE LR4 CR0 packed_row ;;{% endif %}
+    INC LR9 {{chunks}} ;;
     SET LR1 LR9 ;;
     INC LR2 1 ; INC LR6 1 ;;
     SET LR12 CR0 ;;
@@ -342,7 +337,8 @@ row_written:
 next_plane:
     BLT.S LR2 LR14 plane ;;
     SET LR5 LR15 ; SET LR4 LR13 ;;
-    INC LR4 {{stride * ib}} ;;
+    ADD LR4 LR4 {{cr.pitch}}.L ;;
+    {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     INC LR5 {{stride}} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
     HALT ;;
