@@ -50,7 +50,7 @@ default = 192
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
-view_step = "in0_d1 % in0_d2"
+view_step = "in0_d0 * in0_d1"
 view_limits = "halves(127, 128)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
@@ -75,7 +75,7 @@ shape = [5, 128]
 # Scalar/chunk residuals and a single gathered logical row.
 shape = ["32 + 5 * K + 2 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * ((out0_d1 + 15) // 16) * ((16 * out0_d2 + 127) // 128)", 128]
+shape = ["out0_d1 * ((out0_d2 + 31) // 32) * ((32 * out0_d0 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
@@ -86,7 +86,7 @@ qf_out0 = "CR6"
 rows = "CR7"
 tmp = "CR8"
 qf_in0 = "CR9"
-view_step = "CR11"
+M = "CR11"
 epsilon = "CR12"
 view_limits = "CR13"
 tail = "CR14"
