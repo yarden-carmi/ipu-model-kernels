@@ -1,7 +1,6 @@
 {# Broadcast each input scalar onto output-channel lanes. #}
 {% set full = cr.ds_gemm ~ '.L' %}
-{% set tail = cr.ds_gemm ~ ('.L' if n % 128 == 0 else '.H') %}
-{% set cache_precise = in1_d3 == 64 and in1_d2 % 128 == 127 and 2 <= in1_d2 // 128 + 1 <= 255 and act_out0 | default('identity') == 'identity' %}
+{% set tail = cr.ds_gemm ~ '.H' %}
 {% macro number(reg, value) %}
 {% if value > 255 %}
     {{ number(reg, value // 2) }}
@@ -30,32 +29,6 @@
 {% endif %}
     {{ mac('LR3') }}{% if count > 1 %} ; INC LR3 1{% endif %} ;;
 {% endmacro %}
-{% macro project(label) %}
-    {{ mac('CR1', true) }} ;;
-{% if k >= 128 %}
-    {{ number('LR9', k // 128) }}
-    {{ number('LR7', 125) }}
-{{ label }}_chunk:
-    {{ chunk(label ~ '_full', 128) }}
-    DEC LR9 1 ;;
-    BNE LR9 CR0 {{ label }}_chunk ;;
-{% endif %}
-{% if k % 128 %}
-{% if k % 128 > 1 %}{{ number('LR7', (k % 128) - 3) if k % 128 > 2 else 'SET LR7 CR0 ;; DEC LR7 1 ;;' }}{% endif %}
-{% if k % 128 == 1 %}    {{ weight() }} ;;{% endif %}
-    {{ chunk(label ~ '_tail', k % 128) }}
-{% endif %}
-{% endmacro %}
-{% macro projection_residual(ds) %}
-{% if cache_precise %}
-    {# Save the quantization error so the token-lane cache can round at its own row scale. #}
-    LD.MULT R0 LR5 {{ cr.out0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; ACC.SUB ; INC LR1 1 ; {{ store('identity', ds, cr.out0_format, 'CR0', 'LR1') }} ;;
-{% endif %}
-{% endmacro %}
-{% if cache_precise %}
-    SET LR1 LR15 ;; INC LR1 127 ;;
-{% endif %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     DEC LR5 1 ; DEC LR8 1 ;;
 row:
@@ -63,17 +36,25 @@ row:
     DEC LR4 1 ; INC LR6 {{ tiles }} ;;
 tile:
     SET LR2 LR8 ; {{ weight() }} ;;
-    {{ project('plain') }}
+    {{ mac('CR1', true) }} ;;
+{% if k >= 128 %}
+    {{ number('LR9', k // 128) }}
+    {{ number('LR7', 125) }}
+full_chunk:
+    {{ chunk('full', 128) }}
+    DEC LR9 1 ;;
+    BNE LR9 CR0 full_chunk ;;
+{% endif %}
+{% if k % 128 %}
+{% if k % 128 > 1 %}{{ number('LR7', (k % 128) - 3) if k % 128 > 2 else 'SET LR7 CR0 ;; DEC LR7 1 ;;' }}{% endif %}
+{% if k % 128 == 1 %}    {{ weight() }} ;;{% endif %}
+    {{ chunk('tail', k % 128) }}
+{% endif %}
     DEC LR6 1 ;;
     BEQ LR6 CR0 last_tile ;;
-    {{ store(act_out0 | default('identity'), full, cr.out0_format, cr.out0, 'LR5') }} ; INC LR5 1{% if not cache_precise %} ; B tile{% endif %} ;;
-{% if cache_precise %}
-    {{ projection_residual(full) }}
-    B tile ;;
-{% endif %}
+    {{ store(act_out0 | default('identity'), full, cr.qf_out0, cr.out0, 'LR5') }} ; INC LR5 1 ; B tile ;;
 last_tile:
-    {{ store(act_out0 | default('identity'), tail, cr.out0_format, cr.out0, 'LR5') }} ; INC LR5 1 ; SET LR8 LR2 ; DEC LR10 1 ;;
-    {{ projection_residual(tail) }}
+    {{ store(act_out0 | default('identity'), tail, cr.qf_out0, cr.out0, 'LR5') }} ; INC LR5 1 ; SET LR8 LR2 ; DEC LR10 1 ;;
     BNE LR10 CR0 row ;;
 
 {# Copy history in its consumer layout; insert only the new cache entries.
@@ -103,7 +84,7 @@ last_tile:
     BNE LR10 CR0 {{ label }} ;;
 {% endmacro %}
 {% macro scalar() -%}
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; ACC.RESHAPE LRD14 LRD12 7
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD14 LRD12 7
 {%- endmacro %}
 {% macro value_half(label, dest) %}
 {% if in2_d3 == 64 %}
@@ -126,15 +107,10 @@ last_tile:
 {% set vector_key = in1_d3 == 64 and 2 <= kt <= 255 %}
 {% set vector_append = vector_key and in1_d2 % 128 == 127 %}
 {# Pack adjacent token rows, then swap a channel bit into the row
-   index on each pass. Two 64-row banks hold only the active tile. #}
+   index on each pass. Two 64-row banks hold only the active tile.
+   Pipeline loads through R0; the final pair does not read past its bank. #}
 {% macro key_stride(h, v, offset) -%}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.STRIDE 64 {{ h }} {{ v }} {{ offset }}
-{%- endmacro %}
-{% macro key_swap_pair(s, h, label) %}
-    {{ key_stride(h, 'off', 'LR0') }} ; INC LR3 1 ; INC LR12 {{ kt if s == 5 else 1 }} ; LD.MULT R0 LR3 CR0 ; BEQ LR13 CR1 {{ label }}_last ;;
-{% endmacro %}
-{% macro key_swap_store(s, h) -%}
-    {{ key_stride(h, 'off', 'LR5') }} ; {{ store(a1 if s == 5 else 'identity', full, cr.qf_out1 if s == 5 else cr.qf_in1, cr.out1 if s == 5 else 'CR0', 'LR12') }}
 {%- endmacro %}
 {% macro key_pass(s, odd, append=false) %}
 {% set label = ('key_append_' if append else 'key_swap_') ~ s ~ '_' ~ odd %}
@@ -151,19 +127,15 @@ last_tile:
     SET LR12 LR15 ;;
     INC LR12 {{ 64 * (1 - s % 2) + 32 * odd }} ;;
 {% endif %}
-    INC LR13 32 ; DEC LR12 {{ kt if s == 5 else 1 }} ;;
-{% if append %}
-    LD.MULT R1 LR6 {{ cr.out0 }} ;;
+    INC LR13 32 ; DEC LR12 {{ kt if s == 5 else 1 }}{% if append %} ; LD.MULT R1 LR6 {{ cr.out0 }}{% else %} ; LD.MULT R0 LR3 CR0{% endif %} ;;
 {{ label }}:
+{% if append %}
     LD.MULT R0 LR3 CR0 ;;
-    {{ key_stride(h, 'off', 'LR0') }} ; INC LR3 1 ; INC LR12 {{ kt if s == 5 else 1 }} ; LD.MULT R0 LR3 CR0 ;;
-    {{ key_stride(h, 'off', 'LR5') }} ; INC LR3 1 ;;
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; ACC.RESHAPE LRD4 LRD8 7{% if cache_precise %} ; ADD LR6 LR6 LR15{% endif %} ;;
-{% if cache_precise %}
-    INC LR6 128 ; LD.MULT R1 LR6 CR0 ;;
-    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; AGG.SUM LR8 {{ cr.out0_format }}.H ; SUB LR6 LR6 LR15 ;;
-    DEC LR6 128 ; LD.MULT R1 LR6 {{ cr.out0 }} ;;
 {% endif %}
+    {{ key_stride(h, 'off', 'LR0') }} ; INC LR3 1 ; INC LR12 {{ kt if s == 5 else 1 }} ; LD.MULT R0 LR3 CR0{% if not append %} ; BEQ LR13 CR1 {{ label }}_last{% endif %} ;;
+{% if append %}
+    {{ key_stride(h, 'off', 'LR5') }} ; INC LR3 1 ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD4 LRD8 7 ;;
     INC LR7 1 ; BEQ LR7 LR8 {{ label }}_row_end ;;
     B {{ label }}_store ;;
 {{ label }}_row_end:
@@ -172,18 +144,11 @@ last_tile:
 {{ label }}_store:
     DEC LR13 1 ; {{ store(a1, full, cr.qf_out1, cr.out1, 'LR12') }} ; BNE LR13 CR1 {{ label }} ;;
 {% else %}
-    {# Load the next pair's first row alongside the current pair's store.
-       The last pair exits before prefetch can cross the source bank. #}
-    LD.MULT R0 LR3 CR0 ;;
-{{ label }}:
-    {{ key_swap_pair(s, h, label) }}
-    {{ key_swap_store(s, h) }} ; DEC LR13 1 ; INC LR3 1 ; LD.MULT R0 LR3 CR0 ; B {{ label }} ;;
+    {% set write = store(a1 if s == 5 else 'identity', full, cr.qf_out1 if s == 5 else cr.qf_in1, cr.out1 if s == 5 else 'CR0', 'LR12') %}
+    {{ key_stride(h, 'off', 'LR5') }} ; DEC LR13 1 ; INC LR3 1 ; LD.MULT R0 LR3 CR0 ; {{ write }} ; B {{ label }} ;;
 {{ label }}_last:
-    {{ key_swap_store(s, h) }} ;;
+    {{ key_stride(h, 'off', 'LR5') }} ; {{ write }} ;;
 {% endif %}
-{% endmacro %}
-{% macro key_pack_high(prefetch) %}
-    {{ key_stride('off', 'on', 'LR5') }} ; ADD LR8 LR8 LR14 ; {{ store('identity', full, cr.qf_in1, 'CR0', 'LR12') }}{% if prefetch %} ; DEC LR13 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ; B key_pack{% endif %} ;;
 {% endmacro %}
 {% macro key_transpose() %}
     SET LR8 LR1 ; SET LR5 CR0 ;;
@@ -198,11 +163,12 @@ key_vector_tile:
 {% endif %}
 key_pack_start:
     LD.MULT R0 LR8 {{ cr.in1 }} ;;
+{% set pack_write = store('identity', full, cr.qf_in1, 'CR0', 'LR12') %}
 key_pack:
-    {{ key_stride('off', 'on', 'LR0') }} ; ADD LR8 LR8 LR14 ; INC LR12 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ; BEQ LR13 CR1 key_pack_last ;;
-    {{ key_pack_high(true) }}
+    {{ key_stride('off', 'on', 'LR0') }} ; INC LR12 1 ; ADD LR8 LR8 LR14 ; LD.MULT R0 LR8 {{ cr.in1 }} ; BEQ LR13 CR1 key_pack_last ;;
+    {{ key_stride('off', 'on', 'LR5') }} ; ADD LR8 LR8 LR14 ; DEC LR13 1 ; LD.MULT R0 LR8 {{ cr.in1 }} ; {{ pack_write }} ; B key_pack ;;
 key_pack_last:
-    {{ key_pack_high(false) }}
+    {{ key_stride('off', 'on', 'LR5') }} ; ADD LR8 LR8 LR14 ; {{ pack_write }} ;;
 {% if vector_append %}
     BNE LR9 CR1 key_packed ;;
     LD.MULT R0 LR8 {{ cr.in1 }} ; INC LR12 1 ;;
@@ -345,9 +311,9 @@ value_history:
     {{ number('LR8', 192) }}
     BNE LR7 LR8 value_low ;;
     {{ number('LR8', 128) }}
-    MULT.VE LR8 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; ACC.STRIDE 64 off on_inv LR5 ; SET LR7 LR8 ; INC LR6 1 ; B value_store ;;
+    MULT.VE LR8 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on_inv LR5 ; SET LR7 LR8 ; INC LR6 1 ; B value_store ;;
 value_low:
-    MULT.VE LR7 CR1 0 LR0 {{ full }} {{ cr.out0_format }}.L ; ACC.STRIDE 64 off on LR5 ;;
+    MULT.VE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR5 ;;
     INC LR7 64 ;;
 value_store:
     {{ store(a2, full, cr.qf_out2, cr.out2, 'LR2') }} ;;
