@@ -64,24 +64,26 @@ max = 65536
 default = 56
 
 [derived]
-pitch = "ceil(in0_d2 / 128) * in0_d3"
-width = "in0_d3"
-height = "in0_d2 - 1"
-packed = "min(1, m - 1) * (1 - min(1, max(0, k - 32) + max(0, 2 - k) + max(0, n - 80) + max(0, in0_d2 - 128)))"
-tiles = "ceil(n / 128)"
-full_tiles = "tiles - 1"
-coeff_rows = "packed * (2 * ((k + 1) // 3) + min(2, (k + 1) % 3) + k) + (1 - packed) * (tiles * (k + 1) + 1)"
-last = "ds((n - 1) % 128 + 1)"
+plane = "ceil(k / 128)"
+group_rows = "2 * ceil(out0_d2 / 64)"
+groups = "out0_d3 // 4"
+digits = "2 + 3 * min(1, max(0, k - 128))"
+coeff_step = "digits * (ceil(k / 128) + 1)"
+bias_offset = "digits * ceil(k / 128) - 1"
+channel_last = "n - 1"
+normal_ds = "ds((4 * out0_d2 - 1) % 128 + 1)"
+tail_ds = "ds((out0_d2 * (out0_d3 % 4) - 1) % 128 + 1)"
 full = "ds(128)"
+empty = "ds(0)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
+shape = ["in0_d0 * in0_d3 * in0_d2 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.coeff]
-shape = ["coeff_rows", 128]
+shape = ["n * coeff_step", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * group_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,14 +91,14 @@ coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-qf_coeff = "CR7"
-k = "CR8"
-m = "CR9"
-pitch = "CR10"
-width = "CR11"
-height = "CR13"
-full_tiles = "CR12"
-last = "CR14"
+plane = "CR7"
+coeff_step = "CR8"
+bias_offset = "CR9"
+channel_last = "CR10"
+groups = "CR11"
+normal_ds = "CR12"
+tail_ds = "CR13"
+empty = "CR14"
 full = "CR15"
 
 [cases.default]
