@@ -37,6 +37,7 @@ gather_count_ready:
     SET LR4 LR8 ;;
 gather_row:
     SET LR6 CR0 ;;
+    {# The producer fixes axis 1 in lanes; gather columns into work rows. #}
 gather_column:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ cr.lanes }}.H ; INC LR4 1 ;;
