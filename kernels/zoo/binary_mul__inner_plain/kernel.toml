@@ -1,21 +1,16 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col"
 formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
+choices = ["scalar", "col", "row"]
+default = "col"
 [params.inner]
 type = "int"
 min = 0
-max = 1
-default = 0
+max = 2147483647
+default = 768
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -24,7 +19,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 98304
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +29,37 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
+[params.in1_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 6
+[params.in1_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 128
+[params.in1_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,48 +69,49 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 128
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d2 * in0_d1 * ceil(in0_d3 / 128)", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["in1_d0 * in1_d2 * in1_d1 * ceil(in1_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
-
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 128)", 128]
 [derived]
-ic = "ceil(in0_d3 / 128)"
-channel_stride = "in0_d2 * ic"
-lane_count = "128"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
 full = "ds(128)"
-one = "ds(1)"
-scale = "0x00117c15"
-
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+chunks = "ceil(out0_d3 / 128)"
+in1_chunks = "ceil(in1_d3 / 128)"
+in1_y_step = "in1_d1 * in1_chunks"
+in1_n_step = "in1_d2 * in1_y_step"
+channels = "out0_d1"
+height = "out0_d2"
+batches = "out0_d0"
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-channel_stride = "CR7"
-lane_count = "CR8"
-tail = "CR9"
-full = "CR10"
-one = "CR11"
-scale = "CR12"
-in0_d2 = "CR13"
-in0_d3 = "CR14"
-in0_d1 = "CR15"
-in0_d0 = "LR9"
-
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+tail = "CR6"
+qf_out0 = "CR7"
+chunks = "CR12"
+full = "CR13"
+channels = "CR8"
+height = "CR9"
+batches = "CR10"
+in1_chunks = "CR11"
+in1_y_step = "CR14"
+in1_n_step = "CR15"
 [cases.default]
