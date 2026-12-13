@@ -48,17 +48,16 @@ default = 50176
 min = 1
 
 [derived]
-rows = "out0_d0 * ceil(out0_d1 / 16) * ceil(16 * out0_d2 / 128)"
+group_rows = "2 * out0_d2"
+rows = "out0_d0 * ceil(out0_d1 / 256) * group_rows"
 unit_row = "rows"
-x_rows = "in0_d0 * ceil(in0_d1 / 16) * ceil(16 * in0_d2 / 128)"
+x_rows = "in0_d0 * ceil(in0_d1 / 256) * 2 * in0_d2"
 in1_rows = "in1_d0 * in1_d1 * ceil(in1_d2 / 28) * ceil(28 * in1_d3 / 128)"
-masks = "halves(ds(128), ds(1))"
+masks = "halves(ds(128), ds(out0_d1 % 256 * out0_d2 % 128))"
+empty = "ds(0)"
 gain = "constant(0, 254, 1, 1)"
-height = "out0_d1"
-group = "16 * out0_d2"
-tail = "((out0_d1 - 1) % 16 + 1) * out0_d2"
+negative_gain = "constant(1, 254, 1, 1)"
 spatial = "in1_d2 * in1_d3"
-batches = "out0_d0"
 
 [inputs.in0]
 shape = ["x_rows", 128]
@@ -84,12 +83,12 @@ qf_in1 = "CR7"
 qf_out0 = "CR8"
 masks = "CR9"
 gain = "CR11"
+negative_gain = "CR10"
 spatial = "CR12"
 gate = "CR13"
-group = "CR14"
-height = "CR15"
+group_rows = "CR14"
+empty = "CR15"
 unit_row = "LR1"
-tail = "LR4"
-batches = "LR3"
+rows = "LR2"
 
 [cases.default]
