@@ -11,5 +11,7 @@ row:
     {{ add('CR15.L', true) }}
 {% endif %}
     {{ add(cr.packed_tail ~ '.L') }}
+{% if out0_d0 > 1 %}
     INC LR7 1 ; BLT.S LR7 LR10 batch ;;
+{% endif %}
     HALT ;;
