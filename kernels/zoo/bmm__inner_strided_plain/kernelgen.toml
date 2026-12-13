@@ -1,18 +1,18 @@
-chain = ["bmm", "binary", "binary"]
+chain = ["bmm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 1, 2]
 [view.in0]
-kind = "heads"
+kind = "other"
 
 [layout.in1]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
 [view.in1]
-kind = "other"
+kind = "whole"
 
 [layout.out0]
 lanes = 3
