@@ -1,60 +1,151 @@
-{% set f = cr.cuts ~ '.L' %}
+{% set f = cr.masks ~ '.L' %}
+{% set one = cr.masks ~ '.H' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% macro imm(reg, value) %}
-    SET {{ reg }} CR0 ;;
-{% if value < 256 %}{% if value %}    INC {{ reg }} {{ value }} ;;
-{% endif %}{% else %}
-    INC {{ reg }} {{ value // 256 }} ;;
-{% for i in range(8) %}    ADD {{ reg }} {{ reg }} {{ reg }} ;;
-{% endfor %}{% if value % 256 %}    INC {{ reg }} {{ value % 256 }} ;;
-{% endif %}{% endif %}
+{% set chunks = (k + 127) // 128 %}
+{% macro number(r, x) %}
+    SET {{ r }} CR0 ;;
+{% if x <= 127 %}
+{% if x %}    INC {{ r }} {{ x }} ;;{% endif %}
+{% else %}
+{% for bit in range(x.bit_length()-1, -1, -1) %}
+    ADD {{ r }} {{ r }} {{ r }} ;;
+{% if (x // 2**bit) % 2 %}    INC {{ r }} 1 ;;{% endif %}
+{% endfor %}
+{% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    DEC LR5 1 ;;
-    {{ imm('LR15', in0_d0) }}
-batch:
-    SET LR7 CR0 ; {{ imm('LR14', n) }}
-channel:
-    SET LR9 LR8 ; {{ imm('LR13', (in0_d1 + 127) // 128) }}
-tile:
-    LD.MULT R0 LR7 {{ cr.w }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ; SET LR10 CR0 ;;
-    {% if in0_d1 % 128 %}
-    {% if in0_d1 >= 128 %}BNE LR13 CR1 full_tile ;;
-    {{ imm('LR6', in0_d1 % 128) }}
-    B tile_setup ;;
-full_tile:
-    {% endif %}
-    {% endif %}
-    {{ imm('LR6', 128) }}
-tile_setup:
-    SET LR4 LR7 ;;
-    INC LR4 1 ; {{ imm('LR11', (k + 127) // 128) }}
-    SET LR2 LR9 ;;
-dot:
-    LD.MULT R0 LR4 {{ cr.w }} ;;
-    SET LR9 LR2 ; SET LR10 CR0 ; SET LR12 LR6 ;;
-    DEC LR10 1 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
-    BEQ LR12 CR1 row_last ;;
-    DEC LR12 1 ;;
-row:
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR10 {{ f }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; ADD LR9 LR9 {{ cr.pitch }} ; INC LR10 1 ; DEC LR12 1 ; BNE LR12 CR1 row ;;
-row_last:
-    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR10 {{ f }} ; INC LR10 1 ; INC LR4 1 ; INC LR2 1 ;;
-    ADD LR9 LR9 {{ cr.pitch }} ; DEC LR11 1 ; BNE LR11 CR1 dot ;;
-    {{ imm('LR1', (k + 127) // 128 - 1) }}
-    SUB LR9 LR9 LR1 ;;
-    {% if in0_d1 % 128 %}BNE LR13 CR1 store_full ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.cuts }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR13 1 ; B tile_end ;;
-store_full:
-    {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ f }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR13 1 ;;
-tile_end:
-    BNE LR13 CR0 tile ;;
-    {% for i in range(((k + 127) // 128 + 1 + 254) // 255) %}INC LR7 {{ [255, (k + 127) // 128 + 1 - i * 255] | min }} ;;
-    {% endfor %}
-    DEC LR14 1 ; BNE LR14 CR1 channel ;;
-    {{ imm('LR1', in0_d1 * ((k + 127) // 128)) }}
-    ADD LR8 LR8 LR1 ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+{% macro clear(q=qi) %}
+    MULT.EE LR0 CR0 0 LR0 {{ f }} {{ q }} ; ACC.ADD.FIRST ;;
+{% endmacro %}
+{# Stream weights in output-channel order, reducing K lanes into the destination lane. #}
+{% macro dot(label, input) %}
+    LD.MULT R0 LR3 {{ cr.w }} ; SET LR2 {{ input }} ;;
+{% if chunks <= 16 %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR5 {{ one }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+{% for c in range(chunks) %}
+    LD.MULT R0 LR3 {{ cr.w }} ; INC LR2 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR3 1{% if not loop.last %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+{% endfor %}
+{% else %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR5 {{ one }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 CR0 ; INC LR3 1 ;;
+    INC LR4 {{ chunks - 1 }} ;;
+{% if chunks > 1 %}
+    DEC LR4 1 ;;
+{{ label }}_k:
+    LD.MULT R0 LR3 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR2 1 ; INC LR3 1 ; DEC LR4 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BNE LR4 CR0 {{ label }}_k ;;
+{% endif %}
+    LD.MULT R0 LR3 {{ cr.w }} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR5 {{ f }} ; INC LR2 1 ; INC LR3 1 ;;
+{% endif %}
+{% endmacro %}
+{% macro store(out, act, ds=f) %}
+    ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr['qf_' ~ out] }}.L {{ 'CR0' if out == 'out0' else cr[out] }} LR1 ; INC LR1 1 ;;
+{% endmacro %}
+{% macro project(block, live) %}
+    SET LR5 CR0 ; SET LR6 LR11 ; SET LR3 CR0 ;;
+    {{ number('LR8', n-1) }}
+    {% if live < 128 and live != 1 %}{{ clear() }}{% endif %}
+{{ block }}_channel:
+    {{ number('LR7', live-1) }}
+{{ block }}_row:
+    {{ dot(block, 'LR6') }}
+    SET LR6 LR2 ; INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR0 {{ block }}_row ;;
+    {{ store('out0', act_out0 | default('identity'), one if live == 1 else f) }}
+    SET LR5 CR0 ; SET LR6 LR11 ; DEC LR8 1 ; BNE LR8 CR0 {{ block }}_channel ;;
+    SET LR11 LR2 ;;
+{% endmacro %}
+{% macro history_row(src, dst, act, q, ds, pack_lane=none, write=true, next=false, branch='') %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; {% if pack_lane is none %}ACC.ADD.FIRST{% else %}ACC.STRIDE 64 off on {{ pack_lane }}{% endif %}{% if write %} ; {{ store(dst, act, ds) | trim | replace(' ;;', '') }}{% endif %}{% if next %} ; ADD LR9 LR9 LR4 ; LD.MULT R0 LR9 {{ cr[src] }}{% endif %}{{ branch }} ;;
+{% endmacro %}
+{% macro cache(id, src, dst, act, batches, heads, history, total, width, packed, start) %}
+{% set q = cr['qf_' ~ src] ~ '.L' %}
+{% set ds = cr.cache_masks ~ ('.L' if dst == 'out1' else '.H') %}
+    SET LR1 CR0 ; SET LR13 CR0 ;;
+    DEC LR1 1 ;;
+    {{ number('LR14', batches-1) }}
+    SET LR11 CR0 ;;
+{{ id }}_batch:
+    {{ number('LR8', heads-1) }}
+    {{ number('LR12', start*(chunks+1)) }}
+{{ id }}_head:
+    SET LR6 LR13 ; SET LR15 CR0 ;;
+    SET LR9 LR11 ;;
+    {{ number('LR4', heads) }}
+{% if packed %}
+{% if history >= 2 %}
+    {{ number('LR5', 2) }}
+    {{ number('LR10', history//2-1) }}
+    LD.MULT R0 LR9 {{ cr[src] }} ;;
+{% if history >= 4 %}
+{{ id }}_pairs:
+    {{ history_row(src, dst, act, q, f, 'LR0', false, true) }}
+    {{ history_row(src, dst, act, q, f, 'LR5', true, true, ' ; DEC LR10 1 ; BNE LR10 CR1 ' ~ id ~ '_pairs') }}
+{% endif %}
+    {{ history_row(src, dst, act, q, f, 'LR0', false, true) }}
+    {{ history_row(src, dst, act, q, f, 'LR5', true, history % 2 != 0) }}
+{% endif %}
+{% if history % 2 %}
+{% if history == 1 %}
+    LD.MULT R0 LR9 {{ cr[src] }} ;;
+{% endif %}
+    MULT.VE LR0 CR1 0 LR0 {{ f }} {{ q }} ; ACC.STRIDE 64 off on LR0 ; INC LR15 2 ;;
+{% endif %}
+{% else %}
+    {{ number('LR10', history-1) }}
+    LD.MULT R0 LR9 {{ cr[src] }} ;;
+{% if history > 1 %}
+{{ id }}_history:
+    {{ history_row(src, dst, act, q, ds, next=true, branch=' ; DEC LR10 1 ; BNE LR10 CR1 ' ~ id ~ '_history') }}
+{% endif %}
+    {{ history_row(src, dst, act, q, ds) }}
+{% endif %}
+    {{ number('LR10', total-history-1) }}
+{{ id }}_append:
+    SET LR3 LR12 ; SET LR5 CR0 ;;
+{% if packed %}
+    BEQ LR15 CR0 {{ id }}_append_low ;;
+    INC LR5 64 ;;
+{{ id }}_append_low:
+{% endif %}
+    {{ number('LR7', width-1) }}
+{{ id }}_feature:
+    {{ dot(id, 'LR6') }}
+    INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR0 {{ id }}_feature ;;
+{% if packed %}
+    BEQ LR15 CR0 {{ id }}_append_half ;;
+    {{ store(dst, act) }}
+    SET LR15 CR0 ; B {{ id }}_append_step ;;
+{{ id }}_append_half:
+    INC LR15 2 ;;
+{{ id }}_append_step:
+{% else %}
+    {{ store(dst, act, ds) }}
+{% endif %}
+    SET LR6 LR2 ; DEC LR10 1 ; BNE LR10 CR0 {{ id }}_append ;;
+{% if packed and total % 2 %}
+    MULT.VE LR0 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.STRIDE 64 off on LR15 ;;
+    {{ store(dst, act) }}
+{% endif %}
+    INC LR11 1 ; SET LR12 LR3 ;;
+    DEC LR8 1 ; BNE LR8 CR0 {{ id }}_head ;;
+    {{ number('LR9', heads*(history-1)) }}
+    ADD LR11 LR11 LR9 ; SET LR13 LR6 ; DEC LR14 1 ; BNE LR14 CR0 {{ id }}_batch ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR11 CR0 ;;
+    DEC LR1 1 ;;
+    {{ number('LR14', out0_d0-1) }}
+projection_batch:
+{% if out0_d1 >= 128 %}
+    {{ number('LR15', out0_d1//128-1) }}
+projection_tile:
+    {{ project('full', 128) }}
+    DEC LR15 1 ; BNE LR15 CR0 projection_tile ;;
+{% endif %}
+{% if out0_d1 % 128 %}
+    {{ project('tail', out0_d1 % 128) }}
+{% endif %}
+    DEC LR14 1 ; BNE LR14 CR0 projection_batch ;;
+    {{ cache('keys', 'in1', 'out1', act_out1 | default('identity'), out1_d0, out1_d1, in1_d2, out1_d2, out1_d3, out1_d3 == 64, n-out1_d1*out1_d3-out2_d1*out2_d3) }}
+    {{ cache('values', 'in2', 'out2', act_out2 | default('identity'), out2_d0, out2_d1, in2_d2, out2_d2, out2_d3, false, n-out2_d1*out2_d3) }}
     HALT ;;
