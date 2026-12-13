@@ -143,7 +143,7 @@ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; LD.MUL
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR8 LR5 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
 {% endfor %}
-SET LR2 LR5{% if tiled %} ; SET LR8 CR0{% endif %} ;;
+SET LR2 LR5{% if tiled %} ; SET LR8 CR0{% elif rows > 1 %} ; BLT.S LR5 {{ lr.M }} row_loop{% endif %} ;;
 {% if tiled %}
 BGE.S LR2 {{ lr.M }} end ;;
 INC LR11 1 ; INC LR8 128 ;;
@@ -156,7 +156,6 @@ BNE LR8 CR0 row_loop ;;
 B tile_loop ;;
 end:
 {% endif %}
-{% if not tiled and rows > 1 %}BLT.S LR2 {{ lr.M }} row_loop ;;{% endif %}
 {% if false %}
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
 {% set extra = ((rows + 15) // 16 * 16 - rows) * k %}
