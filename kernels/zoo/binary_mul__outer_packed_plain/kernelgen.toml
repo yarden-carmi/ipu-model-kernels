@@ -1,18 +1,18 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Match the consumer's two-pixel packing on input so sub-128-channel pixels need no lane shuffle or intermediate store."
+notes = "Read the output's packed column order directly, so every affine word uses all 128 lanes without a row shuffle or a staging store."
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
-pack = 2
+rows = [0, 3, 2]
+pack = 4
 [view.in0]
 kind = "whole"
 [layout.out0]
 lanes = 1
-rows = [0, 2, 3]
-pack = 2
+rows = [0, 3, 2]
+pack = 4
 [format.c1]
-format = "e1"
+format = "e3"
 [format.c3]
-format = "e1"
+format = "e3"

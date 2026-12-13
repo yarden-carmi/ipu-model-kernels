@@ -72,14 +72,13 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        value = value.flatten().repeat(2)
-        return torch.nn.functional.pad(value, (0, (-value.numel()) % 128)).reshape(-1, 128)
+        return value.flatten().repeat(4).reshape(-1, 128)
 
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    bias = pack(bias)
-    magnitude = bias.abs()
-    exponent = torch.floor(torch.log2(magnitude.clamp_min(torch.finfo(bias.dtype).tiny)))
-    step = torch.exp2(exponent.amax(dim=1, keepdim=True) - 6)
-    bias_high = bias.sign() * torch.floor(magnitude / step) * step
-    return {'c0': pack(high), 'c1': bias_high, 'c2': pack(scale - high), 'c3': bias - bias_high}
+    def leading(value):
+        step = torch.exp2(torch.floor(torch.log2(value.abs().clamp_min(1e-30))) - 4)
+        return torch.round(value / step) * step
+
+    high = leading(scale)
+    bias_high = leading(bias)
+    return {'c0': pack(high), 'c1': pack(bias_high),
+            'c2': pack(scale - high), 'c3': pack(bias - bias_high)}
