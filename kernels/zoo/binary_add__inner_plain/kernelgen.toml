@@ -1,7 +1,6 @@
 chain = ["binary"]
-chain_in = ["in0", "in1", "in2", "in3"]
+chain_in = ["in0", "in1", "in2"]
 chain_out = ["out0"]
-
 [layout.in0]
 lanes = 3
 rows = [0, 2, 1]
@@ -9,7 +8,7 @@ rows = [0, 2, 1]
 kind = "whole"
 [layout.in1]
 lanes = 3
-rows = [0, 1, 2]
+rows = [0, 2, 1]
 [view.in1]
 kind = "whole"
 [layout.in2]
@@ -17,11 +16,7 @@ lanes = 3
 rows = [0, 1, 2]
 [view.in2]
 kind = "whole"
-[layout.in3]
-lanes = 3
-rows = [0, 1, 2]
-[view.in3]
-kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 4
+rows = [0, 1, 2, 3]
+pack = "max(1, 128 // d4)"
