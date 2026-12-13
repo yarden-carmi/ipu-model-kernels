@@ -1,5 +1,6 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set full = cr.full ~ '.L' %}
+{% set fast = chunks == 1 and kh == 3 and kw == 3 and stride == 1 %}
 {% macro dot(bias=false, first=false) %}
 {% if bias %}MULT.EE LR0 CR1 0 LR0 {{cr.full}}.H {{qi}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR11 {{cr.full}}.H{% else %}MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR11 {{full}}{% endif %}
 {% endmacro %}
@@ -21,17 +22,30 @@
  {{dot()}} ; {% if last %}INC LR11 1{% if stride == 1 %} ; INC LR6 1 ; INC LR1 1{% endif %}{% else %}LD.MULT.CYCLIC LR14 {{cr.in0}} LR0{% endif %} ;;
 {% endmacro %}
 {% macro bias_pixel(interior=false) %}
+ {% if fast %}
+ SET LR5 LR8 ; {% if interior %}SET LR14 LR6 ; LD.MULT.CYCLIC LR6 {{cr.in0}} LR0{% else %}SET LR13 LR6{% endif %} ;;
+ {% else %}
  SET LR5 LR4 ; SET LR8 CR0 ; SET LR13 LR6 ;;
  LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot(true,true)}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot(true)}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot(true)}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot(true)}} {% if interior %}; LD.MULT.CYCLIC LR13 {{cr.in0}} LR0 ; SET LR14 LR13{% endif %} ;;
+ {% endif %}
+{% endmacro %}
+{% macro bias_block() %}
+ {# Initialize all spatial lanes with the same four bias digits. #}
+ SET LR10 LR4 ;;
+ LD.MULT R0 LR10 {{cr.weights}} ; INC LR10 1 ;;
+ {% for digit in range(4) %}
+ MULT.EE LR0 CR1 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if loop.first %}.FIRST{% endif %}{% if not loop.last %} ; LD.MULT R0 LR10 {{cr.weights}} ; INC LR10 1{% endif %} ;;
+ {% endfor %}
 {% endmacro %}
 {% macro flush(pending) %}
  BLT.S LR11 {{cr.limits}}.H {{pending}} ;;
  ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR3 ; SET LR11 CR0 ;;
  INC LR3 1 ;;
+ {% if fast %}{{bias_block()}}{% endif %}
  {{pending}}:
 {% endmacro %}
 {% macro step_x() %}
@@ -42,10 +56,12 @@
  DEC LR4 1 ;;
 channel_loop:
  SET LR2 CR0 ; SET LR7 {{cr.origin}} ;;
+ {% if fast %}SET LR8 LR4 ;; INC LR8 4 ;;{% endif %}
  {% if padding %}DEC LR2 {{padding}} ;;{% endif %}
 y_loop:
  SET LR1 CR0 ; SET LR6 LR7 ; SET LR11 CR0 ;;
  {% if padding %}DEC LR1 {{padding}} ;;{% endif %}
+ {% if fast %}{{bias_block()}}{% endif %}
 x_loop:
 {% if chunks == 1 and kh == 3 and kw == 3 %}
  BLT.S LR2 CR0 edge_pixel ;;
@@ -64,8 +80,8 @@ x_loop:
  {% endfor %}
  {{flush('interior_pending')}}
  {% if stride != 1 %}{{step_x()}}{% endif %}
- BGE.S LR1 {{cr.ends}}.H row_done ;;
- BLT.S LR1 {{cr.kernel_hw}}.H interior_x ;;
+  BLT.S LR1 {{cr.kernel_hw}}.H interior_x ;;
+  BGE.S LR1 {{cr.ends}}.H row_done ;;
  edge_pixel:
  {{bias_pixel()}}
 {% for y in range(3) %}
