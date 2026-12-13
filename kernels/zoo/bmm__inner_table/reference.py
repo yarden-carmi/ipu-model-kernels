@@ -73,4 +73,4 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     w = module.dynamic_alpha_fn.transpose(0, 1).contiguous()
     w = torch.nn.functional.pad(w, (0, (-w.shape[1]) % 128))
-    return {"weights": w.reshape(-1, 128), "guard": torch.full((1, 128), 3.0)}
+    return {"weights": w.reshape(-1, 128), "guard": torch.tensor([3., .0625, -.125, 3.0625, .013671875, .00390625]).reshape(6, 1).expand(6, 128).contiguous()}

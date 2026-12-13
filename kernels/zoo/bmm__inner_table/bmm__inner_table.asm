@@ -8,24 +8,42 @@
     MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.ADD ;;
     ACTIVATE.QUANTIZE relu6 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
-    LD.MULT R0 LR0 {{ cr.guard }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    ACTIVATE.QUANTIZE generic {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.SUB ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.guard }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+    LD.MULT R0 LR1 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.guard }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.MAX ; DEC LR1 1 ; ACTIVATE.QUANTIZE identity {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+    LD.MULT R0 LR1 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.tmp }} ; INC LR1 2 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.ADD ; LD.MULT R0 LR1 {{ cr.guard }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.SUB ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.guard }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.SUB ; SET LR1 CR1 ; ACTIVATE.QUANTIZE generic {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+    INC LR1 4 ; LD.MULT R0 LR1 {{ cr.guard }} ;;
+    SET LR1 CR1 ;;
+{% for i in range(7) %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE generic {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
+{% endfor %}
+    LD.MULT R0 LR1 {{ cr.tmp }} ;;
+    MULT.VE LR0 {{ cr.half }} 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; DEC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+{% for i in range(6) %}
+    MULT.VE LR0 {{ cr.half }} 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.ADD ; DEC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }} ;;
+{% endfor %}
+    MULT.VE LR0 {{ cr.half }} 0 LR0 {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L ; ACC.ADD ; SET LR1 CR0 ; ACTIVATE.QUANTIZE identity {{ cr.outds }}.{{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR13 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ;;
     INC LR0 1 ;;
 {% endfor %}
-    SET LR0 CR0 ; SET LR4 CR0 ; SET LR11 CR0 ;;
+    SET LR0 CR0 ; SET LR4 CR0 ; SET LR13 CR0 ;;
+    SET LR11 CR0 ;;
     INC LR11 128 ;;
 row:
     SET LR5 CR0 ; SET LR12 CR0 ;;
 column:
-    SET LR6 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR14 LR13 ;;
 tile_column:
-    SET LR8 LR13 ; SET LR9 LR12 {% if (k + 127) // 128 > 32 %}; SET LR10 {{ cr.chunks }} {% endif %} ;;
+    SET LR8 LR14 ; SET LR9 LR12 {% if (k + 127) // 128 > 32 %}; SET LR10 {{ cr.chunks }} {% endif %} ;;
 {% if (k + 127) // 128 <= 32 %}
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
@@ -50,14 +68,15 @@ last:
     {{ dot('H', false) }}
 dot_done:
 {% endif %}
-    ADD LR12 LR12 {{ cr.chunks }} ; INC LR5 1 ; INC LR6 1 ;;
-    BEQ LR5 LR15 last_store ;;
+    ADD LR14 LR14 {{ cr.chunks }} ; INC LR7 1 ; INC LR6 1 ;;
+    BEQ LR7 {{ cr.out0_d2 }} last_store ;;
     BLT.S LR6 LR11 tile_column ;;
     {{ store('L') }}
-    INC LR2 1 ; B column ;;
+    INC LR2 1 ; SET LR6 CR0 ; B tile_column ;;
 last_store:
     {{ store('H') }}
-    INC LR2 1 ;;
-    ADD LR13 LR13 {{ cr.chunks }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.rows }} row ;;
+    INC LR2 1 ; INC LR5 1 ; ADD LR12 LR12 {{ cr.chunks }} ;;
+    BLT.S LR5 LR15 column ;;
+    ADD LR13 LR13 {{ cr.batchstep }} ; INC LR4 1 ;;
+    BLT.S LR4 LR3 row ;;
     HALT ;;
