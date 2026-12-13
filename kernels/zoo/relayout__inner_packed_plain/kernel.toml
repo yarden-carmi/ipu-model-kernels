@@ -47,6 +47,7 @@ batches = "in0_d0 - 1"
 elements = "in0_d2"
 rows = "in0_d1 * ceil(in0_d2 / 128) - 1"
 padrows = "((16 - in0_d1 % 16) % 16) * (in0_d2 // 128)"
+singleskip = "ceil(16 * in0_d2 / 128) - in0_d2 // 128"
 
 [inputs.in0]
 shape = ["in0_d0", "ceil(in0_d1 / 16)", "ceil(16 * in0_d2 / 128) * 128"]
@@ -67,5 +68,6 @@ batches = "CR10"
 elements = "CR11"
 rows = "CR12"
 padrows = "CR13"
+singleskip = "CR14"
 
 [cases.default]
