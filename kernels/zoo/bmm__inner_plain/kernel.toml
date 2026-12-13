@@ -21,16 +21,13 @@ out0_d2 = {type="int", min=1, max=65535, default=64}
 out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "in0_d2", "ceil(in0_d3/128)*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d3/4)", "ceil(4*out0_d2/128)*128"]
-
-[scratch.tmp]
-shape = ["m", "ceil(n/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
 [derived]
 groups = "out0_d0*out0_d1"
@@ -52,6 +49,10 @@ mend = "n-1"
 mlast = "m-1"
 rhsbatch = "in1_d2*ceil(in1_d3/128)"
 ngroups = "max(0, k//9-1)"
+widths = "halves(ds(128), ds(k-128*((k-1)//128)))"
+ntail = "ds(n-128*((n-1)//128))"
+tile_step = "128*ceil(k/128)"
+nlast = "ceil(n/128)-1"
 
 [abi]
 in0 = "CR2"
@@ -59,15 +60,15 @@ in1 = "CR3"
 out0 = "CR4"
 achunks = "CR5"
 groups = "CR8"
-ngroups = "CR10"
 full = "CR12"
 qf_in1 = "LR0"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-tails = "CR13"
-bstride = "CR9"
-tmp = "CR7"
+nlast = "CR13"
 m = "CR11"
 rhsbatch = "CR6"
+widths = "CR10"
+ntail = "CR9"
+tile_step = "CR7"
 
 [cases.default]
