@@ -146,7 +146,7 @@ unpack_loop:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for bit in range(30, -1, -1) %}
     ADD LR1 LR1 LR1 ;;
-{% if ((out0_d0 * out0_d1 * ((out0_d2 + 63) // 64) * ((64 * out0_d3 + 127) // 128)) // (2 ** bit)) % 2 %}
+{% if ((out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128)) // (2 ** bit)) % 2 %}
     INC LR1 1 ;;
 {% endif %}
 {% endfor %}
@@ -216,7 +216,7 @@ packed_group_{{ tag }}:
 {% endmacro %}
 transpose_start:
 {% if outer %}    B outer_direct_entry ;;{% endif %}
-{% if not outer and n == out0_d3 and n <= 128 and 128 % n == 0 and out0_d2 % (128 // n) == 0 %}
+{% if false %}
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
@@ -248,15 +248,16 @@ packed_linear_lane_{{ slot }}:
     ADD LR3 LR3 LR10 ; DEC LR9 1 ; BNE LR9 CR1 packed_linear_plane ;;
     HALT ;;
 {% endif %}
-{% if not outer and n == 16 and out0_d2 == 16 %}
+{% if not outer and n == out0_d3 and n <= 128 and 128 % n == 0 %}
 {% macro small_direct(slots, tag, mask) %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; SET LR14 CR0 ;;
     DEC LR14 1 ;;
 {{ num('LR8', slots) }}
+{# Both split-precision roots share a row address across all lanes. #}
 small_direct_row_{{ tag }}:
-    SET LR7 CR0 ;;
+    SET LR7 CR0 ; ADD LR15 LR2 {{ cr.M }} ;;
 small_direct_lane_{{ tag }}:
-    ADD LR15 LR2 {{ cr.M }} ; LD.MULT R0 LR2 {{ cr.roots }} ;;
+    LD.MULT R0 LR2 {{ cr.roots }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; LD.MULT R0 LR15 {{ cr.roots }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR7 1 ; BLT.S LR7 LR6 small_direct_lane_{{ tag }} ;;
     INC LR2 1 ; DEC LR8 1 ; BNE LR8 CR1 small_direct_row_{{ tag }} ;;
@@ -265,13 +266,27 @@ small_direct_lane_{{ tag }}:
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     INC LR2 64 ; DEC LR3 1 ;;
 {{ num('LR9', out0_d0 * out0_d1) }}
-{{ num('LR6', 15) }}
+{{ num('LR6', n - 1) }}
 small_direct_plane:
-{{ small_direct(8, 'a', full) }}
-{{ small_direct(1, 'b', tail) }}
-    INC LR3 10 ;;
-{{ small_direct(7, 'c', full) }}
-    INC LR3 11 ; DEC LR9 1 ; BNE LR9 CR1 small_direct_plane ;;
+{% if out0_d2 // 9 %}
+{{ num('LR11', out0_d2 // 9) }}
+small_direct_group:
+{% set count = 9 %}
+{% for part in range((count + (128 // n) - 1) // (128 // n)) %}
+{% set slots = [128 // n, count - part * (128 // n)] | min %}
+{{ small_direct(slots, 'full' ~ part, full) }}
+{% endfor %}
+    DEC LR11 1 ; BNE LR11 CR1 small_direct_group ;;
+{% endif %}
+{% set count = out0_d2 % 9 %}
+{% for part in range((count + (128 // n) - 1) // (128 // n)) %}
+{% set slots = [128 // n, count - part * (128 // n)] | min %}
+{{ small_direct(slots, 'last' ~ part, full) }}
+{% endfor %}
+{% if count %}{% for skip in range(((9 * n + 127) // 128) - ((count * n + 127) // 128)) %}    INC LR3 1 ;;
+{% endfor %}
+{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 small_direct_plane ;;
     HALT ;;
 {% endif %}
 {% if not outer and out0_d2 == 1 and n == out0_d3 and n % 128 == 0 %}
@@ -284,7 +299,7 @@ direct_padded_chunk:
     LD.MULT R0 LR2 {{ cr.roots }} ; ADD LR15 LR2 {{ cr.M }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; LD.MULT R0 LR15 {{ cr.roots }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR8 1 ; BNE LR8 CR1 direct_padded_chunk ;;
-{{ num('LR10', (64 * out0_d3 + 127) // 128 - n // 128) }}
+{{ num('LR10', (9 * out0_d3 + 127) // 128 - n // 128) }}
     ADD LR3 LR3 LR10 ; DEC LR9 1 ; BNE LR9 CR1 direct_padded_row ;;
     HALT ;;
 {% endif %}
