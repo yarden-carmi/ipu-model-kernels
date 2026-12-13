@@ -992,7 +992,30 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
           {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-{% if true %}
+ {% if out0_d0 == 1 and channels % 32 == 0 %}
+ {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
+ {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
+ new_pack_row:
+ SET LR5 LR12 ; SET LR6 CR0 ;;
+ new_pack_group:
+ SET LR7 CR0 ; ADD LR1 LR8 {{cr.M}} ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+ new_pack_lane:
+ LD.MULT R1 LR1 {{cr.tmp}} ; ADD LR3 LR6 LR13 ;;
+ MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; ADD LR1 LR1 {{cr.M}} ;;
+ MULT.EE LR3 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; LD.MULT R1 LR1 {{cr.tmp}} ;;
+ MULT.EE LR3 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 1 ; INC LR7 1 ; SUB LR1 LR1 {{cr.M}} ;;
+ BLT.S LR7 LR4 new_pack_lane ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ;;
+ INC LR9 1 ;;
+ BLT.S LR6 LR13 new_pack_next ;;
+ SET LR6 CR0 ; INC LR8 1 ;;
+ new_pack_next:
+ DEC LR5 1 ;; BNE LR5 CR0 new_pack_group ;;
+ {% if channels % 128 %}INC LR8 1 ;;{% endif %}
+ DEC LR11 1 ;; BNE LR11 CR0 new_pack_row ;;
+ HALT ;;
+ {% endif %}
+ {% if true %}
   {% if direct_output %}
    {% if false %}
    {% if out0_d1 % 16 %}
