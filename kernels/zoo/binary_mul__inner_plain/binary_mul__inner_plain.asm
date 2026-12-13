@@ -37,9 +37,24 @@ packed_plane:
 packed_row:
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR14 ; SET LR6 CR0 ; SET LR10 CR0 ;;
     INC LR1 1 ;;
-    SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    ADDB LRD12 LR4 ;;
-    MULT.RC.VE LR14 LR14 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD12 7 ; SET LR6 CR1 ; BEQ {{ cr.width_last }} CR0 packed_row_done ;;
+    SET LR10 LR15 ; SET LR11 LR15 ; SET LR12 LR15 ;;
+    SET LR13 LR15 ; ADDBI LRD10 4 ;;
+    ADDBI LRD12 4 ;;
+    SET LR10 LR15 ; SET LR12 LR15 ;;
+    ADDB LRD12 LR4 ; SET LR9 {{ cr.width_last }} ;;
+    SUB LR9 LR9 CR1 ;;
+    DEC LR9 6 ;;
+    BLT.S LR9 CR0 packed_remainder ;;
+    MULT.RC.VE LR14 LR14 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD12 0 ; INC LR6 8 ; DEC LR9 8 ;;
+    BLT.S LR9 LR6 packed_remainder ;;
+packed_eight:
+    MULT.RC.VE LR14 LR14 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD12 0 ; ADDBI LRD10 8 ; ADDBI LRD12 8 ; INC LR6 8 ; BLT.S LR6 LR9 packed_eight ;;
+packed_remainder:
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    SET LR13 CR0 ; ADDB LRD10 LR6 ;;
+    ADDB LRD12 LR6 ;;
+    ADDB LRD12 LR4 ; BLT.S {{ cr.width_last }} LR6 packed_row_done ;;
+    MULT.RC.VE LR14 LR14 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD12 7 ; BEQ LR6 {{ cr.width_last }} packed_row_done ;;
 packed_lane:
     MULT.RC.VE LR14 LR14 0 LR14 {{ full }} {{ qi }} ; ACC.RESHAPE LRD10 LRD12 7 ; ADDBI LRD10 1 ; ADDBI LRD12 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.width_last }} packed_lane ;;
 packed_row_done:
