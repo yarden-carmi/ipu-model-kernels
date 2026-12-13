@@ -61,7 +61,7 @@ exp_loop:
        sums is equivalent to taking LSE of the individual block LSEs. #}
     SET LR6 LR14 ; SET LR7 LR12 ;;
 block_sum:
-    SET LR5 CR0 ; SET LR4 LR6 ;; INC LR5 16 ;;
+    SET LR5 LR1 ; SET LR4 LR6 ;;
     BLE.S LR5 LR7 block_count_ready ;;
     SET LR5 LR7 ;;
 block_count_ready:
@@ -81,11 +81,11 @@ block_store:
 
     SET LR6 LR14 ; ADD LR7 LR14 LR12 ;;
     LD.MULT R0 LR6 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR6 16 ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; ADD LR6 LR6 LR1 ;;
     BGE.S LR6 LR7 sum_done ;;
 merge:
     LD.MULT R0 LR6 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR6 16 ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; ADD LR6 LR6 LR1 ;;
     BLT.S LR6 LR7 merge ;;
 sum_done:
     SET LR5 CR1 ;;
