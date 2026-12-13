@@ -26,6 +26,8 @@
 {% set phase_span = slab_size // ([period, 1] | max) %}
 {% set phase_seam_check = phased and 1 < row_step and k <= phase_span <= 127 %}
 {% set phase_split = phase_seam_check and k >= 6 %}
+{% set used_rows = ((channels * h * w + slab_size - 1) // slab_size - 1) * slab_rows + ((channels * h * w - 1) % slab_size) // 128 + 1 %}
+{% set cache_max = phase_split and k == 7 and padding == 3 and channels == 1 and 2 <= used_rows <= 512 and used_rows <= in0_d0 * in0_d1 * slab_rows %}
 
 {% macro horizontal_tap(first, last, target, prepare=false) %}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and prepare %} ; INC.MODP2 LR10 CR1 7{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
@@ -71,6 +73,28 @@ normalize_{{ tag }}:
     SUB LR13 LR13 {{ cr.slab }} ; ADD LR12 LR12 LR14 ; B normalize_{{ tag }} ;;
 {% endmacro %}
 
+{% if cache_max %}
+{# Cache horizontal maxima in physical row order. Mask taps outside each
+   physical row so adjacent rows cannot affect its quantization scale.
+   Windows crossing a physical row, slab, or X edge use direct reduction. #}
+    SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+{% for _ in range(used_rows // 127) %}
+    INC LR9 127 ;;
+{% endfor %}
+{% if used_rows % 127 %}
+    INC LR9 {{ used_rows % 127 }} ;;
+{% endif %}
+    SET LR4 {{ cr.height }}.L ;;
+    INC LR4 3 ;;
+cache_row:
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+    DEC LR5 3 ; INC LR6 3 ;;
+{% for tap in range(7) %}
+    MULT.RC.VE LR5 CR1 0 LR6 {{ full }} {{ q }} ; ACC.MAX{% if loop.first %}.FIRST{% endif %}{% if not loop.first %} ; INC LR5 1 ; DEC LR6 1{% endif %}{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR4{% endif %} ;;
+{% endfor %}
+    INC LR8 1 ; INC LR4 1 ;;
+    BLT.S LR8 LR9 cache_row ;;
+{% endif %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR7 CR0 ; SET LR15 CR0 ;;
 plane:
@@ -152,7 +176,7 @@ phase_seam_test:
     INC LR6 {{ k - 1 }} ;;
     BGE.S LR6 LR9 horizontal_row ; SET LR6 CR0 ; SET LR9 CR0 ;;
     INC.MODP2 LR6 LR5 4 ; INC LR9 13 ;;
-{% if phase_split %}
+{% if phase_split and not cache_max %}
     BGE.S LR6 LR9 phase_seam_vector ; DEC LR6 10 ;;
     BLT.S LR6 CR0 phase_scalar ;;
     BEQ LR6 CR0 phase_split_three ;;
@@ -180,7 +204,8 @@ phase_seam_vector:
 {% else %}
     SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ;;
 {% endif %}
-    DEC LR10 {{ period * (2 if vector else 1) }} ;;
+    {# The one-word paths test LR11 before incrementing it. #}
+    DEC LR10 {{ period * (2 if vector or cache_max else 1) }} ;;
 {{ label }}_start:
 {% if phased_tail %}
     ADD LR11 LR12 LR6 ; SET LR9 LR4 ;;
@@ -198,11 +223,26 @@ phase_seam_vector:
     {{ vector_trip(label ~ '_single') }}
     B {{ label }}_next ;;
 {% endif %}
+{% elif cache_max %}
+    ADD LR3 LR5 {{ cr.lanes }}.H ;;
+    BGT.S LR3 {{ cr.lanes }}.L {{ label }}_seam ;;
+    ADD LR9 LR9 {{ cr.height }}.L ; SET LR3 LR5 ; DEC LR11 {{ period }} ;;
+    INC LR9 3 ; INC LR3 3 ; LD.MULT R0 LR9 {{ cr.pooled }} ;;
 {% else %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ;;
 {% endif %}
 {{ label }}_trip:
-{% if split %}
+{% if not vector and cache_max %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT R0 LR9 {{ cr.pooled }} ; BLT.S LR11 LR10 {{ label }}_trip ;;
+    B {{ label }}_next ;;
+{{ label }}_seam:
+    LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ; INC LR10 {{ period }} ;;
+{{ label }}_seam_trip:
+{% for tap in range(k) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }}{% if loop.first %} ; SET LR3 LR5 ; INC LR9 1 ; INC LR11 {{ period }} ; LD.MULT R1 LR9 {{ cr.in0 }}{% else %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC LR9 {{ row_step - 1 }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_seam_trip{% endif %} ;;
+{% endfor %}
+    DEC LR10 {{ period }} ;;
+{% elif split %}
     {# Scalar prefix ends at a legal cyclic start; reduce the remaining
        taps in one word. The prefix words also supply both cyclic slots. #}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; SET LR3 LR5 ; INC LR11 {{ period }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
@@ -240,7 +280,7 @@ phase_seam_vector:
     DEC LR5 128 ; INC LR4 1 ; B {{ label }}_carry ;;
 {% endmacro %}
     {{ phase_loop(false, 'phase_scalar') }}
-{% if phase_split %}
+{% if phase_split and not cache_max %}
 phase_split_three:
     SET LR8 {{ cr.lanes }}.L ; B phase_three ;;
 phase_split_two:
