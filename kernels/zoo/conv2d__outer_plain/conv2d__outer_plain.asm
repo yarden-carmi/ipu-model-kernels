@@ -3,38 +3,36 @@
 {% macro dot(bias=false, first=false) %}
 {% if bias %}MULT.EE LR0 CR1 0 LR0 {{cr.full}}.H {{qi}} ; AGG.SUM{% if first %}.FIRST{% endif %} LR11 {{cr.full}}.H{% else %}MULT.RC.VV LR0 R0 0 LR0 {{full}} {{qi}} ; AGG.SUM LR11 {{full}}{% endif %}
 {% endmacro %}
-{% macro chunk(next=false) %}
+{% macro chunk(next, done) %}
  LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
  {{dot()}} ; LD.MULT R0 LR5 {{cr.weights}} ; INC LR5 1 ;;
- {{dot()}} {% if next %}; LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR10 1{% endif %} ;;
+ {{dot()}} {% if next %}; LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR10 1{% else %}; B {{done}}{% endif %} ;;
 {% endmacro %}
-{% macro tap_chunks() %}
- SUB LR10 LR14 CR1 ;;
- LD.MULT.CYCLIC LR10 {{cr.in0}} LR0 ; INC LR10 1 ;;
+{% macro tap_chunks(done) %}
+ LD.MULT.CYCLIC LR14 {{cr.in0}} LR0 {% if chunks > 1 %}; SET LR10 LR14{% endif %} ;;
  {% for c in range(chunks) %}
- {{chunk(not loop.last)}}
+ {{chunk(not loop.last, done)}}
  {% endfor %}
 {% endmacro %}
 {% macro flush(ds) %}
  ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR3 ; SET LR11 CR0 ;;
  INC LR3 1 ;;
 {% endmacro %}
- SET LR0 CR0 ; SET LR3 CR0 ; SET LR6 CR0 ;;
- DEC LR6 1 ; SET LR15 CR0 ; SET LR12 CR0 ;;
- INC LR15 128 ;;
-channel_loop:
- SET LR2 CR0 ; SET LR7 CR0 ; SET LR4 CR0 ;;
- SET LR11 CR0 ;;
- {% if padding %}
- DEC LR2 {{padding}} ; DEC LR7 {{padding * chunks}} ;;
- {% for i in range(padding) %}SUB LR7 LR7 {{cr.row_delta}} ;;{% endfor %}
- {% endif %}
-y_loop:
+ SET LR0 CR0 ; SET LR3 CR0 ; SET LR15 CR0 ;;
  SET LR1 CR0 ;;
- {% if padding %}DEC LR1 {{padding}} ;;{% endif %}
+ {% if padding %}
+ DEC LR1 {{padding}} ; DEC LR15 {{padding * chunks}} ;;
+ {% for i in range(padding) %}SUB LR15 LR15 {{cr.row_delta}} ;;{% endfor %}
+ {% endif %}
 x_loop:
+ SET LR6 CR0 ; SET LR12 CR0 ; SET LR4 CR0 ;;
+ DEC LR6 1 ; SET LR11 CR0 ;;
+channel_loop:
+ SET LR2 CR0 ; SET LR7 LR15 ;;
+ {% if padding %}DEC LR2 {{padding}} ;;{% endif %}
+y_loop:
  SET LR5 LR6 ;;
  SET LR8 CR0 ; SET LR13 LR7 ;;
  {% if bias %}
@@ -107,8 +105,7 @@ ky_loop:
  {% if x %}INC LR10 {{x}} ;;{% endif %}
  BLT.S LR10 CR0 skip_x{{x}} ;;
  BGE.S LR10 {{cr.input_hw}}.H skip_x{{x}} ;;
- {{tap_chunks()}}
- B next_x{{x}} ;;
+  {{tap_chunks('next_x' ~ x)}}
  skip_x{{x}}:
  ADD LR5 LR5 {{cr.dot_steps}}.H ;;
  next_x{{x}}:
@@ -119,8 +116,7 @@ kx_loop:
  ADD LR10 LR1 LR9 ;;
  BLT.S LR10 CR0 skip_x ;;
  BGE.S LR10 {{cr.input_hw}}.H skip_x ;;
- {{tap_chunks()}}
- B next_x ;;
+ {{tap_chunks('next_x')}}
 skip_x:
  ADD LR5 LR5 {{cr.dot_steps}}.H ;;
 next_x:
@@ -136,29 +132,20 @@ next_y:
  BLT.S LR8 {{cr.kernel_hw}}.L ky_loop ;;
 {% endif %}
  {% if not (chunks == 1 and kh == 3 and kw == 3) %}INC LR11 1 ;;{% endif %}
- BLT.S LR11 LR15 row_pending ;;
+ BLT.S LR11 {{cr.last}}.H row_pending ;;
  {{flush(full)}}
 row_pending:
- INC LR7 {{[stride * chunks, 255]|min}} ; INC LR1 {{stride}} ;;
- {% if stride * chunks > 255 %}INC LR7 {{stride * chunks - 255}} ;;{% endif %}
- BLT.S LR1 {{cr.ends}}.H x_loop ;;
- ADD LR7 LR7 {{cr.row_wrap}} ; INC LR2 {{stride}} ;;
- BNE LR4 CR0 pair_done ;;
- SET LR4 CR1 ;;
+ ADD LR7 LR7 {{cr.row_step}} ; INC LR2 {{stride}} ;;
  BLT.S LR2 {{cr.ends}}.L y_loop ;;
- {# Odd height: the second slot is entirely padding. #}
- {% if out0_d3 % 128 %}{{flush(cr.kernel_hw ~ '.H')}}{% endif %}
- {% for i in range((2*out0_d3 + 127)//128 - (out0_d3 + 127)//128) %}
- ACTIVATE.QUANTIZE identity {{cr.dot_steps}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ;;
- INC LR3 1 ;;
- {% endfor %}
- B channel_done ;;
-pair_done:
- {% if (2 * out0_d3) % 128 %}{{flush(cr.tail ~ '.L')}}{% endif %}
+ INC LR12 1 ; INC LR4 1 ; SET LR6 LR5 ;;
+ BGE.S LR12 {{cr.kernel_hw}}.H column_done ;;
+ BLT.S LR4 {{cr.dot_steps}}.L channel_loop ;;
+ {% if (pack * out0_d2) % 128 %}{{flush(cr.tail ~ '.L')}}{% endif %}
  SET LR4 CR0 ;;
- BLT.S LR2 {{cr.ends}}.L y_loop ;;
-channel_done:
- {# The CR half is signed; split the largest possible weight stride. #}
- ADD LR6 LR6 {{cr.limits}}.H ; INC LR12 1 ;;
- INC LR6 8 ; BLT.S LR12 {{cr.limits}}.L channel_loop ;;
+ B channel_loop ;;
+column_done:
+ {% if (((cout - 1) % pack + 1) * out0_d2) % 128 %}{{flush(cr.last ~ '.L')}}{% endif %}
+ INC LR15 {{[stride * chunks, 255]|min}} ; INC LR1 {{stride}} ;;
+ {% if stride * chunks > 255 %}INC LR15 {{stride * chunks - 255}} ;;{% endif %}
+ BLT.S LR1 {{cr.ends}}.H x_loop ;;
  HALT ;;
