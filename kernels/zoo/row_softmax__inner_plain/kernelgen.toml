@@ -10,9 +10,7 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = "1 + 8 * (1 - min(1, d3 // 128))"
 
-# A channel-lane producer could let normalization operate directly in
-# consumer order, reducing over successive column rows instead of gathering.
-[prefer.in0]
-lanes = 3
-rows = [0, 1, 2]
+# A producer using the consumer's lane order avoids the input gather and
+# permits normalization to read full chunks directly.
