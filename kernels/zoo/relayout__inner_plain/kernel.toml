@@ -49,19 +49,19 @@ default = 64
 [derived]
 full = "ds(128)"
 one = "ds(1)"
-tail = "halves(ds((2 * in0_d1 - 1) % 128 + 1), ds((in0_d1 - 1) % 128 + 1))"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
 planestride = "in0_d2 * ceil(in0_d3 / 128)"
 batchstride = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-ylast = "max(0, in0_d2 - 2)"
+ylast = "in0_d2 - 1"
 chlast = "in0_d1"
 batches = "in0_d0 - 1"
 xlast = "in0_d3"
-zerolast = "ceil(2 * in0_d1 / 128) - ceil(in0_d1 / 128) - 1"
+rowstride = "ceil(in0_d3 / 128)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "ceil(out0_d2 / 2)", "ceil(2 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -76,5 +76,5 @@ chlast = "CR11"
 batches = "CR12"
 xlast = "CR13"
 one = "CR14"
-zerolast = "CR15"
+rowstride = "CR15"
 [cases.default]
