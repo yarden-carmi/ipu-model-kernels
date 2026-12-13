@@ -23,9 +23,9 @@
 row:
     SET LR5 CR0 ; SET LR12 CR0 ;;
 column:
-    SET LR1 LR13 ; SET LR3 CR0 ; SET LR6 CR0 ;;
-batch:
-    SET LR8 LR1 ; SET LR9 LR12 ; SET LR10 {{ cr.chunks }} ;;
+    SET LR6 CR0 ;;
+tile_column:
+    SET LR8 LR13 ; SET LR9 LR12 {% if (k + 127) // 128 > 32 %}; SET LR10 {{ cr.chunks }} {% endif %} ;;
 {% if (k + 127) // 128 <= 32 %}
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
@@ -50,15 +50,14 @@ last:
     {{ dot('H', false) }}
 dot_done:
 {% endif %}
-    ADD LR1 LR1 {{ cr.batchstep }} ; INC LR3 1 ; INC LR6 1 ;;
-    BEQ LR3 {{ cr.out0_d1 }} last_store ;;
-    BLT.S LR6 LR11 batch ;;
+    ADD LR12 LR12 {{ cr.chunks }} ; INC LR5 1 ; INC LR6 1 ;;
+    BEQ LR5 LR15 last_store ;;
+    BLT.S LR6 LR11 tile_column ;;
     {{ store('L') }}
-    INC LR2 1 ; SET LR6 CR0 ; B batch ;;
+    INC LR2 1 ; B column ;;
 last_store:
     {{ store('H') }}
-    INC LR2 1 ; ADD LR12 LR12 {{ cr.chunks }} ; INC LR5 1 ;;
-    BLT.S LR5 LR15 column ;;
+    INC LR2 1 ;;
     ADD LR13 LR13 {{ cr.chunks }} ; INC LR4 1 ;;
-    BLT.S LR4 {{ cr.out0_d2 }} row ;;
+    BLT.S LR4 {{ cr.rows }} row ;;
     HALT ;;
