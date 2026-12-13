@@ -1,43 +1,51 @@
-# Pack pairs of input rows into a reusable tile. Only the live feature
-# halves are packed; the external tensors keep their original layouts.
-{% macro tile(tag, last) %}
-    SET LR2 LR5 ; SET LR1 CR0 ; SET LR6 {{ cr.full_pack_stop }} ; LD.MULT R0 LR5 {{ cr.in2 }} ;;
-{% if last %}
-    DEC LR6 1 ;;
-{% endif %}
-    DEC LR1 1 ;;
-pack_{{ tag }}:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; ACC.STRIDE 64 off on LR0 ; INC LR2 2 ; INC LR1 1 ; LD.MULT R0 LR2 {{ cr.in2 }} ;;
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; ACC.STRIDE 64 off on LR10 ; INC LR2 2 ; LD.MULT R0 LR2 {{ cr.in2 }} ; ACTIVATE.QUANTIZE identity CR15.L {{ cr.qf_in2 }}.L {{ cr.packed }} LR1 ; BLT.S LR1 LR6 pack_{{ tag }} ;;
-    SET LR7 LR11 ; SET LR4 LR14 ; SET LR5 LR2 ;;
-feature_{{ tag }}:
-    SET LR1 CR0 ; SET LR9 LR8 ; SET LR6 {{ cr.full_pack_stop }} ; LD.MULT R0 LR1 {{ cr.packed }} ;;
-{% if last %}
-    DEC LR6 1 ;;
-{% endif %}
-gather_{{ tag }}:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; ACC.RESHAPE LRD6 LRD8 6 ; INC LR1 1 ; ADD LR9 LR9 LR10 ; LD.MULT R0 LR1 {{ cr.packed }} ; BLT.S LR1 LR6 gather_{{ tag }} ;;
-{% if last %}
-    LD.MULT R0 LR5 {{ cr.in2 }} ; INC LR1 63 ;;
-    MULT.EE LR13 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in2 }}.L ; AGG.SUM.FIRST LR1 {{ cr.one }}.L ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    MULT.EE LR13 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR1 {{ cr.one }}.L ; INC LR1 1 ; LD.MULT R0 LR3 {{ cr.in1 }} ;;
-    MULT.EE LR13 CR1 0 LR0 {{ cr.one }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR1 {{ cr.one }}.L ; ADD LR12 LR4 {{ cr.out_replica }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% else %}
-    ADD LR12 LR4 {{ cr.out_replica }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ; INC LR4 {{ out0_d2 // 128 }} ; INC LR13 1 ; ADDBI LRD6 1 ; BLT.S LR13 {{ cr.features_limit }} feature_{{ tag }} ;;
+{# The interleaved view selects even or odd time lanes. Because the
+   cache length is odd, the selected parity flips at the plane seam. #}
+{% set half = out0_d2 // 256 %}
+{% macro store(ptr) -%}
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR15.L {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ ptr }}
+{%- endmacro %}
+{% macro stride(parity, offset) -%}
+MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; ACC.STRIDE 64 {{ parity }} off {{ offset }}
+{%- endmacro %}
+{% macro sum_tail(channel='LR6') %}
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; LD.MULT R0 {{ channel }} {{ cr.in1 }} ;;
+    MULT.EE LR4 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; AGG.SUM LR7 {{ cr.one }}.L ; {{ store('LR2') }} ;;
 {% endmacro %}
-
-channel:
-    SET LR5 LR3 ; SET LR13 CR0 ;;
-{% for block in range(out0_d2 // 128 - 1) %}
-    {{ tile('full' ~ block, false) }}
-    INC LR14 1 ; SET LR13 CR0 ;;
-{% endfor %}
-    {{ tile('tail', true) }}
-    ADD LR14 LR4 {{ cr.out_replica }} ;;
-{% if out0_d2 > 128 %}
-    DEC LR14 {{ out0_d2 // 128 - 1 }} ;;
+{% macro aligned(parity, tail, finish) %}
+{% for chunk in range(half) %}
+    {{ stride(parity, 'LR0') }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in2 }} {% if loop.first %}; ADD LR3 LR2 {{ cr.replica }}{% endif %} ;;
+    {{ stride(parity, 'LR10') }} ; INC LR2 1 ; INC LR3 1 {% if not loop.last %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in2 }} ; {{ store('LR2') }}{% elif tail == 'sum' %}; LD.MULT R0 LR6 {{ cr.in0 }}{% elif tail == 'seam' %}; LD.MULT R0 LR14 {{ cr.in2 }}{% else %}; {{ store('LR2') }}{% endif %} ;;
+{% if loop.last and tail == 'sum' %}
+    {{ sum_tail() }}
+{% elif loop.last and tail == 'seam' %}
+    MULT.EE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; {{ store('LR2') }} ;;
 {% endif %}
-    INC LR3 1 ; BLT.S LR3 LR15 channel ;;
+    {{ store('LR3') }} {% if loop.last %}{{ finish }}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+{% macro shifted(slot, dest) -%}
+MULT.RC.VE {{ slot }} CR1 0 LR0 CR15.L {{ cr.qf_in2 }}.L ; ACC.STRIDE 64 on off {{ dest }}
+{%- endmacro %}
+    INC LR7 127 ; INC LR10 2 ; INC LR11 128 ;;
+    INC LR12 2 ; INC LR13 130 ; DEC LR2 1 ;;
+feature:
+    SET LR1 LR8 ; ADD LR14 LR8 {{ cr.replica }} ; SET LR6 CR0 ; LD.MULT R0 LR1 {{ cr.in2 }} ;;
+    {{ aligned('on', 'none', '; SET LR1 LR14 ; LD.MULT R0 LR1 ' ~ cr.in2) }}
+    {{ aligned('on_inv', 'sum', '; SET LR9 LR2 ; ADD LR2 LR3 ' ~ cr.minus_chunks ~ ' ; SET LR1 LR8 ; LD.MULT R0 LR1 ' ~ cr.in2) }}
+    {{ aligned('on_inv', 'seam', '; SET LR1 LR14 ; LD.MULT.CYCLIC LR1 ' ~ cr.in2 ~ ' LR0') }}
+{# Keep the next two source rows in the cyclic buffer. The +2 windows
+   start at the second even lane and borrow one even lane from the next row. #}
+    ADD LR14 LR15 LR12 ; ADD LR6 LR5 LR12 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in2 }} LR11 ;;
+{% set starts = ['LR12', 'LR13', 'LR14', 'LR6'] %}
+{% set slots = ['LR0', 'LR11', 'LR15', 'LR5'] %}
+{% for chunk in range(half) %}
+    {{ shifted(starts[(2 * chunk) % 4], 'LR0') }} {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in2 }} {{ slots[(2 * chunk + 2) % 4] }}{% endif %} ;;
+    {{ shifted(starts[(2 * chunk + 1) % 4], 'LR10') }} ; INC LR2 1 ; INC LR3 1 {% if not loop.last %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in2 }} {{ slots[(2 * chunk + 3) % 4] }} ; {{ store('LR2') }}{% else %}; SET LR1 CR1 ; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %} ;;
+{% if loop.last %}
+    {{ sum_tail('LR1') }}
+    {{ store('LR3') }} ; SET LR2 LR9 ; INC LR8 {{ 2 * half }} ; INC LR4 1 ; BLT.S LR4 {{ cr.features_last }} feature ;;
+{% else %}
+    {{ store('LR3') }} ;;
+{% endif %}
+{% endfor %}
     HALT ;;

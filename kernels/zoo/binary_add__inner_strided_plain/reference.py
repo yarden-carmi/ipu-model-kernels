@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -28,6 +36,11 @@ def _p(t, shape):
     for d in shape:
         n *= int(d)
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -51,11 +64,11 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.add.Tensor(_v(ins[0], [1, 2, 1, 64], [128, 64, 128, 1], 0), _v(ins[1], [1, 2, 1, 64], [128, 64, 64, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 2, 511, 64], [65408, 64, 128, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 64, 1], 0)], 2)
+    r0 = aten.cat.default([_v(ins[2], [1, 2, 1023, 64], [130944, 64, 128, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 64, 1], 0)], 2)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 512, 64], [65536, 32768, 0, 64, 1], 0), [1, 4, 512, 64])
+    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 1024, 64], [131072, 65536, 0, 64, 1], 0), [1, 4, 1024, 64])
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 4, 512, 64])}
+    return {"out0": _out(op2, [1, 4, 1024, 64])}
 # ---- end of the frozen reference ----
 
 
