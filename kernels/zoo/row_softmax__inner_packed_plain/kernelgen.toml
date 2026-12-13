@@ -12,7 +12,8 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 
-[format.in0]
-format = "e3"
-[format.out0]
-format = "e3"
+# A channel-lane producer could let normalization operate directly in
+# consumer order, reducing over successive column rows instead of gathering.
+[prefer.in0]
+lanes = 3
+rows = [0, 1, 2]
