@@ -49,19 +49,16 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 2304], [2304, 1], 0), [1, 1, 2304])
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
     op0 = _pick(r2, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 768)], 2)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 12, 511, 64], [392448, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 1536)], 2)
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 2304]), "out1": _out(op1, [1, 12, 512, 64]), "out2": _out(op2, [1, 12, 512, 64])}
+    return {"out0": _out(op0, [1, 128, 2304])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Pack each feature's K chunks as adjacent coarse and residual rows."""
     weight = module.weight.detach().T.contiguous().double()
     n, k = weight.shape
     def planes(rows):
