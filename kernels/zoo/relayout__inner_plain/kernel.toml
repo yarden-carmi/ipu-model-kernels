@@ -37,41 +37,26 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 
 [derived]
 full = "ds(128)"
-tail = "ds((in0_d1 - 1) % 128 + 1)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
-stride = "ceil(in0_d2 / 128)"
-batchstride = "in0_d1 * ceil(in0_d2 / 128)"
-spatial = "in0_d2"
-batches = "in0_d0 - 1"
-tiles = "(in0_d1 - 1) // 128 - 1"
-tailcount = "(in0_d1 - 1) % 128"
-fullcount = "127"
 lastlane = "126"
-chunklast = "(in0_d3 - 1) % 128"
-groupslast = "(in0_d2 - 1) // 9 - 1"
-planeslast = "in0_d0 * in0_d1 - 1"
+chunklast = "(in0_d2 - 1) % 128"
+fullcount = "127"
+groupslast = "(in0_d1 - 1) // 16 - 1"
+planeslast = "in0_d0 - 1"
+remainder = "ds((((in0_d1 - 1) % 16 + 1) * in0_d2) % 128)"
+grouptail = "ds((16 * in0_d2) % 128)"
 empty = "ds(0)"
-grouptail = "ds((9 * in0_d3) % 128)"
-remainder = "ds((((in0_d2 - 1) % 9 + 1) * in0_d3) % 128)"
+copylast = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "9 * out0_d3 + (-9 * out0_d3) % 512"]
+shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -79,14 +64,15 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-one = "CR7"
-lastlane = "CR8"
-chunklast = "CR9"
-fullcount = "CR10"
-groupslast = "CR11"
-planeslast = "CR12"
-empty = "CR13"
-grouptail = "CR14"
-remainder = "CR15"
+one = "CR8"
+lastlane = "CR9"
+chunklast = "CR10"
+fullcount = "CR11"
+groupslast = "CR12"
+planeslast = "CR13"
+remainder = "CR14"
+grouptail = "CR15"
+empty = "CR7"
+copylast = "LR14"
 
 [cases.default]
