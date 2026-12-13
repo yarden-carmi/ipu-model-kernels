@@ -1,78 +1,71 @@
 [kernel]
-op = "bmm"
+op = "bmm__binary_mul_scalar__binary_add_none__binary_add_row"
 formats = ["e2"]
 
 [params]
-s0_b = {type="int", min=1, default=8}
-s0_k = {type="int", min=1, default=64}
-s0_m = {type="int", min=1, default=64}
-s0_n = {type="int", min=1, default=256}
+s0_b = {type="int", min=1, max=65535, default=8}
+s0_k = {type="int", min=16, max=128, multiple_of=16, default=64}
+s0_m = {type="int", min=1, max=128, default=64}
+s0_n = {type="int", min=1, max=65535, default=64}
 s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, default=1}
-s1_inner = {type="int", min=0, default=0}
-s1_numel = {type="int", min=1, default=131072}
+s1_const = {type="int", min=0, max=1, default=1}
+s1_inner = {type="int", min=0, max=65535, default=0}
+s1_numel = {type="int", min=1, max=2147483647, default=32768}
 s1_op = {type="str", choices=["mul"], default="mul"}
 s2_broadcast = {type="str", choices=["none"], default="none"}
-s2_const = {type="int", min=1, default=1}
-s2_inner = {type="int", min=0, default=0}
-s2_numel = {type="int", min=1, default=131072}
+s2_const = {type="int", min=0, max=1, default=1}
+s2_inner = {type="int", min=0, max=65535, default=0}
+s2_numel = {type="int", min=1, max=2147483647, default=32768}
 s2_op = {type="str", choices=["add"], default="add"}
-s3_n = {type="int", min=1, default=256}
-s3_rows = {type="int", min=1, default=512}
-in0_d0 = {type="int", min=1, default=1}
-in0_d1 = {type="int", min=1, default=64}
-in0_d2 = {type="int", min=1, default=512}
-in1_d0 = {type="int", min=1, default=1}
-in1_d1 = {type="int", min=1, default=8}
-in1_d2 = {type="int", min=1, default=256}
-in1_d3 = {type="int", min=1, default=64}
-out0_d0 = {type="int", min=1, default=1}
-out0_d1 = {type="int", min=1, default=8}
-out0_d2 = {type="int", min=1, default=64}
-out0_d3 = {type="int", min=1, default=256}
-
-[derived]
-chunks = "ceil(s3_n / 128)"
-widths = "ds(128) + ds(s3_n - (chunks - 1) * 128) * 65536"
-scratch_formats = "280 + 56 * 65536"
-log2e = "98105"
-small = "ds(1)"
-neg = "constant(128, 127, 1, 1)"
-shrink = "constant(128, 121, 1, 1)"
-floor = "constant(160, 134, 1, 1)"
+s3_broadcast = {type="str", choices=["row"], default="row"}
+s3_const = {type="int", min=0, max=1, default=1}
+s3_inner = {type="int", min=1, max=2147483647, default=4096}
+s3_numel = {type="int", min=1, max=2147483647, default=32768}
+s3_op = {type="str", choices=["add"], default="add"}
+in0_d0 = {type="int", min=1, max=65535, default=1}
+in0_d1 = {type="int", min=1, max=128, default=64}
+in0_d2 = {type="int", min=1, max=65535, default=512}
+in1_d0 = {type="int", min=1, max=65535, default=1}
+in1_d1 = {type="int", min=1, max=65535, default=8}
+in1_d2 = {type="int", min=1, max=128, default=64}
+in1_d3 = {type="int", min=1, max=65535, default=64}
+out0_d0 = {type="int", min=1, max=65535, default=1}
+out0_d1 = {type="int", min=1, max=65535, default=8}
+out0_d2 = {type="int", min=1, max=128, default=64}
+out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2/128)", 128]
+shape = ["in0_d0", "in0_d1", "atile", 128]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2/128)", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2", 128]
+range = [-1, 1]
 [inputs.bias]
-shape = ["s3_rows * chunks", 128]
-[inputs.lut_exp2]
-shape = [5, 128]
-[inputs.lut_reciprocal]
-shape = [5, 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["s3_rows * chunks", 128]
-[scratch.work]
-shape = ["4 * chunks + 4", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", 128]
+
+[derived]
+atile = "ceil(in0_d2/128)"
+penultimate = "s0_m-3"
+widths = "halves(ds(s0_k), ds(out0_d2))"
+heads = "s0_b"
 
 [abi]
-in0 = "LR14"
-in1 = "LR13"
-bias = "LR15"
-neg = "CR2"
-shrink = "CR3"
-floor = "CR4"
+in0 = "CR2"
+in1 = "CR3"
+bias = "CR4"
 out0 = "CR5"
-work = "CR6"
-lut_exp2 = "CR7"
-lut_reciprocal = "CR8"
-qf_bias = "CR9"
-qf_in1 = "CR10"
-qf_out0 = "CR11"
-widths = "CR12"
-scratch_formats = "CR13"
-log2e = "CR14"
-small = "CR15"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_bias = "CR8"
+qf_out0 = "CR9"
+widths = "CR10"
+atile = "CR11"
+penultimate = "CR12"
+s0_n = "CR13"
+heads = "CR14"
+s0_k = "CR15"
 
 [cases.default]
