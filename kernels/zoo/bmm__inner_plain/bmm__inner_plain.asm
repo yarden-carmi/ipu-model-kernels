@@ -1,3 +1,22 @@
+{% if m == 1 and k > 128 and (k + 127) // 128 <= 32 %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 {{ cr.groups }} ; SET LR9 CR0 ;;
+unrolled_group:
+    SET LR5 {{ cr.n }} ; SET LR6 LR3 ; SET LR7 LR2 ;;
+unrolled_column:
+    SET LR11 LR1 ; SET LR12 LR7 ;;
+{% for i in range((k + 127) // 128) %}
+    LD.MULT.CYCLIC LR11 {{ cr.in0 }} LR14 ;;
+    LD.MULT R0 LR12 {{ cr.in1 }} ; INC LR11 1 ;;
+    INC LR12 1 ;;
+    MULT.RC.VV LR14 R0 0 LR14 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR9 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ; ADD LR7 LR7 {{ cr.ktiles }} ; DEC LR5 1 ;;
+    ADD LR6 LR6 LR15 ; BNE LR5 CR0 unrolled_column ;;
+    ADD LR1 LR1 {{ cr.abatch }} ; ADD LR2 LR2 {{ cr.bbatch }} ; INC LR3 1 ;;
+    DEC LR4 1 ; BNE LR4 CR1 unrolled_group ;;
+    HALT ;;
+{% endif %}
     BNE {{ cr.m }} CR1 general ;;
     BNE {{ cr.ktiles }} CR1 general ;;
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
