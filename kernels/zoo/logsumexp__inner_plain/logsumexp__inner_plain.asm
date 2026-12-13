@@ -63,7 +63,7 @@ sum_done:
     BEQ LR11 CR0 gather ;;
     BLT.S LR13 LR9 row ;;
 gather:
-    {# Pack scalar reductions into the output's row-of-rows lane layout. #}
+    {# The writer's inner-lane layout requires packing scalar row reductions. #}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
     SET LR4 CR0 ; SUB LR5 LR13 CR1 ;;
 gather_max:

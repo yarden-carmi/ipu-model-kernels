@@ -1,8 +1,8 @@
 [kernel]
-op = "guarded_lse_rows_513"
+op = "stable_row_lse"
 formats = ["e1"]
 
-[params.width]
+[params.n]
 type = "int"
 min = 1
 multiple_of = 1
@@ -33,7 +33,7 @@ default = 513
 stride = "(in0_d2 + 127) // 128"
 chunks = "(rows + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(width - 128 * (stride - 1)))"
+lanes = "halves(ds(128), ds(n - 128 * (stride - 1)))"
 log2e = "constant(57, 127, 1, 0)"
 half = "constant(0, 126, 1, 1)"
 w0 = "constant(16, 122, 1, 0)"
@@ -48,7 +48,7 @@ shape = [5, 128]
 [outputs.out0]
 shape = ["out0_d0", "ceil(out0_d1 / 128)", 128]
 [scratch.work]
-shape = ["width + 512", 128]
+shape = ["n + 512", 128]
 
 [abi]
 in0 = "CR2"
@@ -67,7 +67,7 @@ w2 = "CR14"
 w3 = "CR15"
 stride = "LR10"
 rows = "LR11"
-width = "LR12"
+n = "LR12"
 in0_d0 = "LR15"
 
 [cases.default]
