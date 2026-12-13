@@ -60,7 +60,7 @@ split = "(1 - precise) * ((1 - min(1, n // 128)) * (n - 1) + min(1, n // 128) * 
 chunks = "ceil(in0_d2 / 128) - precise"
 end = "(k - 1) % 128 - precise"
 full = "halves(ds(128), ds(0))"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 width = "128"
 full_end = "127 - precise"
 narrow = "min(1, n - 1) * max(0, 1 - n // 128) * min(1, max(0, 513 - k)) * max(0, 2 - out0_d1)"
@@ -72,7 +72,7 @@ range = [-2, 2]
 [inputs.w]
 shape = ["2 * weight_rows", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 1024) * 8 * out0_d2", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
 [abi]
 in0 = "CR2"

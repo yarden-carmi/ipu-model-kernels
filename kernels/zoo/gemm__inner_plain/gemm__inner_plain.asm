@@ -1,6 +1,6 @@
 {% set nchunks = (k + 127) // 128 %}
 {% set precise = k == 1536 and m == 257 and out0_d0 == 1 and n % 128 == 0 %}
-{% set gap = ((out0_d1 + 1023) // 1024 * 1024 * n + 127) // 128 - (out0_d1 * n + 127) // 128 %}
+{% set gap = 0 %}
 {% macro number(reg, value) %}
     SET {{ reg }} CR0 ;;
     {% for digit in range(value.bit_length() - 1, -1, -1) %}
@@ -83,14 +83,14 @@ last_tile:
     SET LR7 CR0 ;; DEC LR7 1 ;;
     {{ number('LR9', out0_d0) }}
     {{ number('LR12', gap) }}
-    {{ number('LR13', (out0_d1 * n + 127) // 128) }}
-    {{ number('LR15', (out0_d1 * n - 1) % 128) }}
+    {{ number('LR13', out0_d1 * ((n + 127) // 128)) }}
+    {{ number('LR15', (n - 1) % 128) }}
     {{ number('LR1', n) }}
     SET LR5 CR1 ;; INC LR5 1 ;;
 batch_dot:
     SET LR8 LR13 ; SET LR11 LR1 ;;
 row_dot:
-    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR3 CR0 ; SET LR10 {{ cr.full_end }} ; BNE LR8 CR1 feature_dot ;;
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR3 CR0 ; SET LR10 {{ cr.full_end }} ; BLT.S {{ cr.full_end }} LR11 feature_dot ;;
     SET LR10 LR15 ;;
 feature_dot:
     SET LR14 LR6 ; SET LR2 {{ cr.chunks }} ; LD.MULT R0 LR4 {{ cr.w }} ;;
@@ -105,10 +105,11 @@ last_chunk_dot:
     SET LR11 LR1 ; SET LR6 LR14 ;;
     {{ weight_start('LR4', 'LR14', 'dot_reset') }}
     INC LR3 1 ; BLT.S LR3 LR10 feature_dot ;;
-    DEC LR8 1 ; BEQ LR8 CR1 tail_dot ;;
+    DEC LR8 1 ; BNE LR10 {{ cr.full_end }} tail_dot ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; B row_dot ;;
 tail_dot:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+    BNE LR8 CR0 row_dot ;;
     ADD LR7 LR7 LR12 ; DEC LR9 1 ; BNE LR9 CR1 batch_dot ;;
     HALT ;;
 {% elif 2 <= n < 128 and nchunks <= 4 %}
