@@ -2,38 +2,161 @@
 op = "gemm"
 formats = ["e2", "e3"]
 
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 129, max = 2048, default = 384}
-m = {type = "int", min = 1, max = 65536, default = 256}
-n = {type = "int", min = 2, max = 65536, multiple_of = 2, default = 192}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-in0_d2 = {type = "int", min = 129, max = 2048, default = 384}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 64}
-out0_d2 = {type = "int", min = 2, max = 65536, multiple_of = 2, default = 192}
+[params.bias]
+type = "bool"
+default = true
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 384
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 1536
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 257
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 384
+
+[params.in1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 12
+[params.in1_d2]
+type = "int"
+min = 1
+max = 65536
+default = 511
+[params.in1_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.in2_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 16384
+default = 12
+[params.in2_d2]
+type = "int"
+min = 1
+max = 65536
+default = 511
+[params.in2_d3]
+type = "int"
+min = 1
+max = 64
+default = 64
+[params.out1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 12
+[params.out1_d2]
+type = "int"
+min = 2
+max = 65537
+default = 512
+[params.out1_d3]
+type = "int"
+min = 1
+max = 128
+default = 64
+[params.out2_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out2_d1]
+type = "int"
+min = 1
+max = 16384
+default = 12
+[params.out2_d2]
+type = "int"
+min = 2
+max = 65537
+default = 512
+[params.out2_d3]
+type = "int"
+min = 1
+max = 64
+default = 64
 
 [derived]
-chunks = "ceil(k / 128)"
+ds_gemm = "halves(ds(128), ds((n - 1) % 128 + 1))"
 tiles = "ceil(n / 128)"
-rows = "out0_d0 * out0_d1"
-last = "(k - 1) % 128"
-full = "halves(ds(128), ds(1))"
-tail = "halves(ds((n - 1) % 128 + 1), ds((out0_d1 * out0_d2 - 1) % 128 + 1))"
-panel_rows = "tiles * (k + 1)"
-e3_qf = "qf(1, 3, 8)"
+rows = "m"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["2 * panel_rows + 1", 128]
+shape = ["tiles * (k + 1)", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
+range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
-[outputs.tmp]
-shape = ["(out0_d0 * out0_d1 + 1) * ceil(out0_d2 / 128)", 128]
-[outputs.tmp2]
-shape = ["(out0_d0 * out0_d1 + 1) * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * tiles", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * out1_d3 * ceil(out1_d2 / 128)", 128]
+[outputs.out2]
+shape = ["out2_d0 * out2_d1 * ceil(out2_d2 / 2)", 128]
+
+[scratch.key_tile]
+shape = [128, 128]
 
 [abi]
 in0 = "CR2"
@@ -41,18 +164,23 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-chunks = "CR7"
-tiles = "CR8"
-rows = "CR9"
-last = "CR10"
-tmp = "CR11"
-full = "CR12"
-tail = "CR13"
-panel_rows = "CR14"
-e3_qf = "LR13"
-tmp2 = "CR15"
-
-[golden]
-tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+in1 = "CR7"
+out1 = "CR8"
+qf_in1 = "CR9"
+qf_out1 = "CR10"
+in2 = "CR11"
+out2 = "CR12"
+qf_in2 = "CR13"
+qf_out2 = "CR14"
+ds_gemm = "CR15"
+rows = "LR10"
+key_tile = "LR15"
 
 [cases.default]
+m = 1
+k = 768
+n = 2304
+in0_d1 = 1
+in0_d2 = 768
+out0_d1 = 1
+out0_d2 = 2304
