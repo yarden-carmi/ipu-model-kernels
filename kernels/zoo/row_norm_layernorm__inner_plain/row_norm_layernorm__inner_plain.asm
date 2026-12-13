@@ -13,6 +13,8 @@
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
+{% set fast_mean = k == 1 and exact_recip %}
+{% set span = cr.rows if fast_mean else cr.scale_or_span %}
 {% set narrow = false %}
 {% set direct_mean = narrow %}
 {% set step = 'LR13' %}
@@ -794,9 +796,11 @@
  input_next:
  BLT.S LR12 LR9 input_pixel ;;
  {% endif %}
-  SET LR2 CR0 ;;
-   {{number('LR14',stage)}}
+   SET LR2 CR0 ;;
+    {{number('LR14',stage)}}
+    {% if fast_mean %}SET LR13 CR1 ;;{% endif %}
 row_loop:
+   {% if not fast_mean %}
    {{inputptr()}}
    {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
    {% for i in range(k) %}
@@ -848,8 +852,9 @@ row_loop:
    {{gathered(tail)}}
    {% endif %}
    {% endif %}
-   {{number('LR13',k)}}
- SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
+    {% endif %}
+    {% if not fast_mean %}{{number('LR13',k)}}{% endif %}
+  SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
  INC LR3 128 ;;
  SET LR4 LR3 ; INC LR8 27 ; SET LR7 CR0 ;;
  INC LR4 128 ; INC LR7 32 ; SET LR12 CR0 ;;
@@ -891,8 +896,23 @@ sum_tail:
  {{ sum_chunk(tail) }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR0 {{ cr.crow }} LR0 ;;
   {% endif %}
 {% endif %}
-    {% if direct_mean %}
-      SET LR5 LR2 ;; {{inputptr()}}
+     {% if fast_mean %}
+    {# Scale the reduction directly, and keep the incoming row resident. #}
+    LD.MULT.CYCLIC LR2 {{cr.in0}} LR4 ; SET LR9 LR7 ; SET LR1 LR8 ;;
+    {{scalar('ADD.FIRST','CR0')}} ; SET LR5 CR1 ; LD.MULT.CYCLIC LR5 {{cr.epsilon}} LR15 ;;
+    MULT.RC.VE LR4 {{cr.scale_or_span}} 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ;;
+    {{encode('LR1',4,cr.half ~ '.H')}}
+    MULT.RC.VE LR4 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD.FIRST ; SET LR1 LR8 ; LD.MULT R0 LR1 {{cr.tmp}} ;;
+    {% for i in range(4) %}
+    MULT.RC.VE LR15 LR0 0 LR0 {{full}} {{q}} ; ACC.SUB{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.tmp}}{% else %} ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9{% endif %} ;;
+    {% endfor %}
+    LD.MULT R0 LR9 {{cr.tmp}} ;;
+    {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ;;
+    LD.MULT R0 LR9 {{cr.tmp}} ;;
+    {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ;;
+    {% else %}
+     {% if direct_mean %}
+       SET LR5 LR2 ;; {{inputptr()}}
       LD.MULT.CYCLIC LR5 {{cr.tmp}} LR4 ; SET LR10 CR0{% if fused_row_tail %} ; INC LR14 1{% endif %} ;;
      MULT.RC.VE LR4 {{cr.mean_scalar}} 0 LR0 {{tail}} {{iq}} ; AGG.SUM.FIRST LR0 {{tail}} ; SET LR9 LR7 ; SET LR1 CR0 ; INC LR10 18 ; ACTIVATE.QUANTIZE identity {{cr.half}}.H {{q}} {{cr.tmp}} LR1 ;;
     {% else %}
@@ -965,8 +985,9 @@ center_tail:
     LD.MULT R0 LR9 {{cr.tmp}} ;;
     {{scalar('SUB')}} ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{tail}} {{q}} {{cr.tmp}} LR9 ;;
    {% else %}
-   {{center(tail,false)}}
-   {% endif %}
+    {{center(tail,false)}}
+    {% endif %}
+    {% endif %}
   {% if false %}
   SET LR9 LR7 ; SET LR5 LR2 ; {{ scalar('ADD.FIRST','CR0') }}{% if k <= 2 %} ; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0{% endif %} ;;
  {% if k <= 2 %}
@@ -1046,7 +1067,7 @@ variance_loop:
  {{number('LR10',rows)}}
  output_row:
  {% for i in range(k) %}
- ADD LR6 LR11 {{cr.M}} ; LD.MULT.CYCLIC LR11 {{cr.tmp}} LR0 ;;
+  ADD LR6 LR11 {{span}} ; LD.MULT.CYCLIC LR11 {{cr.tmp}} LR0 ;;
  LD.MULT.CYCLIC LR6 {{cr.tmp}} LR3 ;;
  {% for j in range(4) %}{% if i*128+j*32 < channels %}
  {{number('LR4',j*32)}} ADD LR5 LR4 LR3 ;;
