@@ -62,21 +62,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.square.default(_v(ins[0], [1, 128, 768], [393216, 3072, 1], 0))
-    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 128, 768], [98304, 768, 1], 0)), [-1], True)
-    r2 = aten.add.Tensor(_l(r1, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
-    r3 = aten.rsqrt.default(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0))
-    r4 = aten.mul.Tensor(_v(ins[0], [1, 128, 768], [393216, 3072, 1], 0), _l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r4, 0, [1, 128, 768], [98304, 768, 1], 0), module.weight)
+    r0 = aten.square.default(_v(ins[0], [1, 1, 576], [294912, 576, 1], 294336))
+    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 1, 576], [576, 576, 1], 0)), [-1], True)
+    r2 = aten.add.Tensor(_l(r1, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
+    r3 = aten.rsqrt.default(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0))
+    r4 = aten.mul.Tensor(_v(ins[0], [1, 1, 576], [294912, 576, 1], 294336), _l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r4, 0, [1, 1, 576], [576, 576, 1], 0), module.weight)
     op0 = _pick(r5, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 768])}
+    return {"out0": _out(op0, [1, 1, 576])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params['channels']
     # Fold the final power-of-two rescaling into both weight components.
-    weight = torch.nn.functional.pad((64.0 / 8192 / 256) * module.weight.reshape(-1), (0, (-channels) % 128)).reshape(-1, 128)
+    weight = module.weight.reshape(channels)
+    weight = torch.nn.functional.pad((64.0 / 8192 / 256) * weight, (0, (-channels) % 128)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
     step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
     hi = torch.trunc(weight / step) * step
