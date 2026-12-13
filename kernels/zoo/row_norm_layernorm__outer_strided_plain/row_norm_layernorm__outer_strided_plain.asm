@@ -1247,7 +1247,61 @@ affine_tail:
   DEC LR4 1 ;;
   BNE LR4 CR0 aligned_batch ;;
   HALT ;;
-    {% elif true %}
+     {% elif true %}
+  {% if aligned_output or channels == 64 %}
+  {# Reconstruct all residuals in the accumulator before the only output
+     quantization. For half rows, the cyclic window starts in the zero
+     padding of the first token and wraps into the second token. #}
+  {% macro output_piece(fmt, first, piece=0) %}
+   LD.MULT.CYCLIC LR11 {{cr.tmp}} LR3 ; ADD LR15 LR11 CR1 ;;
+   MULT.RC.VE LR3 CR1 0 LR0 {{full}} {{fmt}} ; ACC.ADD{% if first %}.FIRST{% endif %} ; ADD LR11 LR11 {{cr.M}} ;;
+   {% if out0_d1 % 2 %}BEQ LR9 CR1 skip_second_{{piece}} ;;{% endif %}
+   LD.MULT.CYCLIC LR15 {{cr.tmp}} LR0 ;;
+   MULT.RC.VE LR6 CR1 0 LR0 {{full}} {{fmt}} ; ACC.ADD ;;
+   {% if out0_d1 % 2 %}skip_second_{{piece}}:{% endif %}
+  {% endmacro %}
+  SET LR0 CR0 ; SET LR8 CR0 ;;
+  {{number('LR11',stage)}}
+  {% if aligned_output %}
+  ADD LR12 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+  ADD LR15 LR12 {{cr.M}} ;;
+  vector_output:
+  MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ; LD.MULT R0 LR12 {{cr.tmp}} ;;
+  MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD ; LD.MULT R0 LR15 {{cr.tmp}} ;;
+  MULT.VE LR0 CR1 0 LR0 {{full}} {{rq}} ; ACC.ADD ; INC LR11 1 ; INC LR12 1 ; INC LR15 1 ;;
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+  INC LR8 1 ;;
+  BGE.S LR8 {{cr.M}} vector_done ;;
+  LD.MULT R0 LR11 {{cr.tmp}} ; B vector_output ;;
+  vector_done:
+  {% else %}
+  {{number('LR3',384)}} {{number('LR6',448)}} {{number('LR4',out0_d0)}}
+  half_batch:
+  {{number('LR9',out0_d1)}}
+  half_pair:
+  {% for piece in range(3) %}
+  {% if piece == 0 %}
+  SET LR12 LR11 ;;
+  {% endif %}
+  {# Label suffixes are local to the residual piece. #}
+  {{output_piece(rq if piece == 2 else q, piece == 0, piece)}}
+  {% endfor %}
+  {% if out0_d1 % 2 %}BEQ LR9 CR1 half_odd ;;{% endif %}
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR11 LR12 ;;
+  INC LR8 1 ; INC LR11 2 ; DEC LR9 2 ;;
+  BLT.S CR0 LR9 half_pair ;;
+  {% if out0_d1 % 2 %}
+  B half_end ;;
+  half_odd:
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR11 LR12 ;;
+  INC LR8 1 ; INC LR11 1 ;;
+  half_end:
+  {% endif %}
+  DEC LR4 1 ;;
+  BNE LR4 CR0 half_batch ;;
+  {% endif %}
+  HALT ;;
+  {% else %}
     {# Walk the logical chunks in pack order and join chunks that share a
     physical row without re-quantizing the two residual pieces. #}
  {% macro store_group(tag,n,ds) %}
@@ -1286,8 +1340,9 @@ affine_tail:
  {{number('LR11',stage)}} {{number('LR12',channels)}} {{number('LR7',128)}} {{number('LR13',127)}} {{number('LR4',out0_d0)}}
  output_batch:
   {{store_group('last',out0_d1,cr.outtail ~ '.L')}}
- DEC LR4 1 ;; BNE LR4 CR0 output_batch ;;
- HALT ;;
+  DEC LR4 1 ;; BNE LR4 CR0 output_batch ;;
+  HALT ;;
+  {% endif %}
  {% endif %}
  {% if false %}
  SET LR8 CR0 ; SET LR11 CR0 ;;
