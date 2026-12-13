@@ -7,8 +7,7 @@ batch:
 row:
     SET LR7 CR0 ; SET LR8 CR0 ; SET LR9 {{ cr.nchunks }} ;;
 column:
-    ADD LR10 LR1 LR7 ; SET LR11 LR0 ;;
-    ADD LR11 LR11 LR5 ; SET LR12 {{ lr.k }} ;;
+    ADD LR10 LR1 LR7 ; ADD LR11 LR0 LR5 ; SET LR12 {{ lr.k }} ;;
     LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR8 ;;
 {% if k <= 32 %}
