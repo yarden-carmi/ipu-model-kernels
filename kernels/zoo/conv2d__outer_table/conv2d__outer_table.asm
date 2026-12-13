@@ -1,7 +1,8 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
 {% set dw = cin == groups == cout %}
-{% set pack = 9 if out0_d3 <= 128 // 9 and out0_d3 != 14 else 2 if out0_d3 <= 64 else 1 %}
+{% set pack = 7 if out0_d3 == 7 else 9 if out0_d3 < 14 else 2 if out0_d3 <= 64 else 1 %}
+{% set group_rows = 2 if out0_d3 == 7 else (pack * out0_d3 + 127) // 128 %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
@@ -9,7 +10,7 @@
 {% set samples = (32 if short_sweep else 64) if act_out0 == 'hardswish' else 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 4 if short_sweep else 6 if dw else 8 %}
+{% set stage_digits = 8 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -74,18 +75,18 @@ sum_{{tag}}:
 {% endmacro %}
 
 {% macro gather_pixel(repeat='') %}
+{# Keep the destination lane fixed across all digits of this pixel. #}
 {% for d in range(stage_digits) %}
     MULT.EE LR2 CR1 0 LR0 {{ds}} {{tq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L
-    {% if loop.first %}; INC LR5 1{% endif %}
     {% if loop.last %}; INC LR6 {{stage_digits * (ob - 1) + 1}}
-    {% if repeat %}; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 {{repeat}}{% endif %}
+    {% if repeat %}; INC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 {{repeat}}{% endif %}
     {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
 
 {% macro gather(tag, count, active) %}
     SET LR5 CR0 ; SET LR7 CR0 ;;
-    DEC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} {% if count > 2 %}; INC LR7 {{count - 2}}{% endif %} ;;
+    LD.MULT R0 LR6 {{cr.tmpout}} {% if count > 2 %}; INC LR7 {{count - 2}}{% endif %} ;;
 {% if count > 1 %}
 gather_{{tag}}:
     {{gather_pixel('gather_' ~ tag)}}
@@ -99,7 +100,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (pack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = group_rows - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
