@@ -4,14 +4,14 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 3
-rows = [0, 1, 2]
+rows = [1, 0, 2]
 [view.in0]
 kind = "other"
 [layout.in1]
 lanes = 3
-rows = [0, 2, 1]
+rows = [1, 0, 2]
 [view.in1]
-kind = "whole"
+kind = "other"
 [layout.in2]
 lanes = 3
 rows = [0, 1, 2]
