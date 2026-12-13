@@ -301,7 +301,7 @@ dispatch_single:
 {% endmacro %}
 transpose_start:
 {% if outer %}    B outer_direct_entry ;;{% endif %}
-{% if false %}
+{% if not outer %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR0 CR0 ;;
     INC LR2 64 ; DEC LR3 1 ;;
 {{ num('LR9', rows) }}
@@ -469,6 +469,40 @@ output_batch_done:
 {% if outer %}
 {# Preserve high and residual scratch components when transposing to spatial rows. #}
 outer_direct_entry:
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ lut(cr.lut_exp2) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+outer_remove_tiny:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 outer_remove_tiny ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ;;
+    SET LR9 CR0 ; DEC LR3 1 ;;
+{{ num('LR10', out0_d0) }}
+outer_out_batch:
+{{ num('LR11', out0_d1) }}
+outer_out_channel:
+    ADD LR2 LR9 CR0 ;;
+    INC LR2 64 ;;
+{{ num('LR12', out0_d2) }}
+outer_out_row:
+    SET LR14 CR0 ;;
+    DEC LR14 1 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{{ num('LR13', out0_d3) }}
+    ADD LR4 LR2 {{ cr.M }} ; LD.MULT R0 LR2 {{ cr.roots }} ;;
+outer_out_pixel:
+    {# The high and residual components share a destination lane; prefetch
+       the next high component while accumulating the residual. #}
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; LD.MULT R0 LR4 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR2 1 ; INC LR4 1 ; LD.MULT R0 LR2 {{ cr.roots }} ; DEC LR13 1 ; BNE LR13 CR1 outer_out_pixel ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ cr.scratch_qf }}.H {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; DEC LR12 1 ; BNE LR12 CR1 outer_out_row ;;
+    INC LR7 1 ; DEC LR11 1 ; BNE LR11 CR1 outer_out_channel ;;
+{{ num('LR4', rows // out0_d0) }}
+    ADD LR9 LR9 LR4 ; SET LR7 CR0 ; DEC LR10 1 ; BNE LR10 CR1 outer_out_batch ;;
+    HALT ;;
     SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
 {{ lut(cr.lut_exp2) }}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
