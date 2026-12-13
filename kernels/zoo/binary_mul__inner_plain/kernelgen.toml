@@ -15,6 +15,6 @@ rows = [0, 1, 2]
 pack = "max(1, 128 // d3)"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = "max(1, 128 // d3)"
+lanes = 1
+rows = [0, 3, 2]
+pack = "d2"
