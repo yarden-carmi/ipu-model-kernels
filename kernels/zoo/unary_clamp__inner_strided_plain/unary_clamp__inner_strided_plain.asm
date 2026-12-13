@@ -13,8 +13,8 @@
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 {% if out0_d1 == 1 and in0_d3 <= 32 %}; SET LR7 CR0{% endif %} ;;
     LD.MULT R1 LR0 {{ cr.work }} ; DEC LR3 1 {% if out0_d1 > 1 and not tiled %}; SET LR13 CR1{% endif %} ;;
 {% if tiled %}
-// Transpose in 8-pixel tiles. Scratch rows 1..16 each hold 8 channels
-// with 8 adjacent pixels per channel; row 0 is the clamp workspace.
+// Gather eight pixels from each source row. Each scratch row holds
+// eight consecutive channels, with eight adjacent pixels per channel.
 {% macro tile_block(width) %}
     SET LR9 CR0 ;;
 1:
@@ -75,13 +75,14 @@ tiled_row_{{ group }}:
 {% elif out0_d1 == 1 and in0_d3 <= 32 %}
     LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
 single_row:
-    // Apply the ceiling across the source row. Apply the floor as each pixel is emitted.
+    // Clamp all pixels together before scattering the row to channel lanes.
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.work }} ;;
+    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT R0 LR0 {{ cr.work }} ;;
+    MULT.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work2 }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.work2 }} ;;
 {% macro scatter(first, last) %}
-    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST {% if not first %}; INC LR5 1{% endif %} ;;
-    MULT.EE LR5 {{ cr.scale_down }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if last %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ; BLT.S LR12 LR1 single_row{% endif %} ;;
+    MULT.EE LR5 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if not first %}; INC LR5 1{% endif %} {% if last %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ; BLT.S LR12 LR1 single_row{% endif %} ;;
 {% endmacro %}
 {% for pixel in range(in0_d3) %}
     {{ scatter(loop.first, loop.last) }}
