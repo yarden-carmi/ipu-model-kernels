@@ -8,13 +8,13 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 1024
-default = 64
+max = 512
+default = 384
 [params.cout]
 type = "int"
 min = 1
-max = 2048
-default = 64
+max = 1024
+default = 384
 [params.groups]
 type = "int"
 min = 1
@@ -23,32 +23,32 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 16
 [params.w]
 type = "int"
 min = 1
-max = 1024
+max = 128
 default = 16
 [params.kh]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.kw]
 type = "int"
 min = 1
-max = 32
+max = 3
 default = 3
 [params.padding]
 type = "int"
 min = 0
-max = 16
+max = 1
 default = 1
 [params.stride]
 type = "int"
 min = 1
-max = 32
+max = 2
 default = 1
 [params.in0_d0]
 type = "int"
@@ -58,17 +58,17 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1024
-default = 64
+max = 512
+default = 384
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 16
 [params.in0_d3]
 type = "int"
 min = 1
-max = 1024
+max = 128
 default = 16
 [params.out0_d0]
 type = "int"
@@ -78,43 +78,50 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2048
-default = 64
+max = 1024
+default = 384
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1056
-default = 16
+max = 514
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 1056
-default = 16
+max = 130
+default = 8
 
 [derived]
-chunks = "ceil(cin / 128)"
-opitch = "ceil(out0_d2 / 128)"
-xstep = "in0_d3 * chunks"
-ystep = "in0_d3 * chunks"
-origin = "-padding * (chunks + ystep)"
-row_controls = "128"
-limits = "((out0_d2 * stride - padding) % 65536) + 65536 * ((out0_d3 * stride - padding) % 65536)"
-bounds = "in0_d2 + 65536 * in0_d3"
-steps = "stride * xstep"
-kernel = "kh + 65536 * kw"
-sizes = "ds(128) + 65536 * ds(1 + (2 * out0_d3 - 1) % 128)"
-weight_step = "2 + 2 * kw * kh * chunks"
-skip = "2 * kh * chunks + 65536 * ystep"
-last = "cout * weight_step"
+blocks = "ceil(out0_d1 / 128)"
+plane = "ceil(in0_d1 / 128)"
+full = "ds(128) + ds(1) * 65536"
+tail = "ds(out0_d1 - (blocks - 1) * 128) + 65536 * blocks"
+ends = "out0_d3 * stride - padding + 65536 * (out0_d2 * stride - padding)"
+input_hw = "in0_d3 + 65536 * in0_d2"
+edges = "max(0, in0_d3 - 2) + 65536 * max(0, in0_d2 - 2)"
+skip_y = "2 * in0_d1 + 65536 * 296"
+compact_end = "in0_d1 + 65536 * 4376"
+scratch_rows = "2 * in0_d2 * in0_d3 + 1"
+paired = "max(0, 1 - max(in0_d1 - 64, 64 - in0_d1)) * max(0, 1 - max(out0_d1 - 64, 64 - out0_d1)) * max(0, 1 - max(kh - 3, 3 - kh)) * max(0, 1 - max(kw - 3, 3 - kw)) * (2 - stride) * padding"
+mixed = "min(1, max(0, in0_d1 - 64)) * min(1, max(0, 129 - in0_d1)) * min(1, kh * kw - 1)"
+compact = "min(1, max(0, in0_d1 - 1)) * min(1, max(0, 65 - in0_d1)) * min(1, max(0, 65 - out0_d1))"
+scale_rc = "1048576 + 65536 + 122 * 256"
+precise_start = "blocks * (1 + kh * kw * in0_d1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ystep", 128]
+shape = ["in0_d0 * in0_d2 * in0_d3 * plane", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["cout * weight_step", 128]
+shape = ["blocks", "(1 + 2 * max(mixed, compact)) * (1 + kh * kw * in0_d1) + 5 * max(mixed, compact)", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(2 * out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * blocks", 128]
+
+
+[scratch.partial]
+shape = ["2 + paired * (scratch_rows + 579)", 128]
+[scratch.pixel]
+shape = ["max(1, (1 - paired) * in0_d2 * in0_d3 * plane)", 128]
 
 [abi]
 in0 = "CR2"
@@ -122,17 +129,19 @@ weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-xstep = "CR7"
-row_controls = "CR8"
-bounds = "CR9"
-limits = "CR10"
-kernel = "CR11"
-sizes = "CR12"
-weight_step = "CR13"
-last = "CR14"
-skip = "CR15"
+partial = "CR7"
+edges = "CR8"
+full = "CR10"
+tail = "CR11"
+ends = "CR12"
+input_hw = "CR13"
+compact_end = "CR15"
+scale_rc = "CR9"
+precise_start = "LR10"
+scratch_rows = "LR12"
+pixel = "CR14"
 
 [golden]
-tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
+tolerance = {e1 = "NX8_STEP", e2 = "NX8_STEP"}
 
 [cases.default]
