@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = 4 if out0_d3 == 8 else 1 %}
+{% set pack = [1, 128 // out0_d3] | max %}
 {% set height = out0_d3 %}
 {% set chunks = (height + 127) // 128 %}
 {% set dw = cin == groups == cout %}
@@ -8,7 +8,7 @@
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
-{% set digits = 4 if dw else 3 %}
+{% set digits = 4 if dw else 2 %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
 {% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
 {% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
@@ -261,30 +261,41 @@ output_origin:
     SET LR9 LR1 ; SET LR2 CR0 ; SET LR6 CR0 ;;
     SET LR8 CR0 ;;
     {{count('LR14', cout)}}
-{% if pack > 1 %}
+{% if height < 128 %}
 packed_channels:
-    // Gather four adjacent channels before the LUT sweep so one sweep
-    // consumes all 32 active lanes of the neighbor's packed row.
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR2 CR0 ;;
     DEC LR5 1 ; INC LR2 {{pack}} ;;
 slot:
-    SET LR3 LR8 ; LD.MULT R0 LR8 {{cr.spatial}} ;;
-    {{count('LR4', height)}}
-{% for x in range(height) %}
-    {{gather_digits(loop.last)}}
+    SET LR3 LR8 ; LD.MULT R0 LR8 {{cr.spatial}} ; SET LR7 LR5 ;;
+    INC LR7 {{height}} ;;
+gather:
+{% for d in range(spatial_digits) %}
+    MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
+    {% if loop.first %}; INC LR5 1{% endif %}
+    ; INC LR3 {{(ob - 1) * spatial_digits + 1 if loop.last else 1}} ; LD.MULT R0 LR3 {{cr.spatial}}
+    {% if loop.last %}; BLT.S LR5 LR7 gather{% endif %} ;;
 {% endfor %}
     INC LR6 1 ; DEC LR2 1 ; DEC LR14 1 ;;
+    SET LR7 CR0 ;;
+    INC LR7 128 ;;
+    BLT.S LR6 LR7 packed_next_slot ;;
+    SET LR6 CR0 ; INC LR8 {{spatial_digits}} ;;
+packed_next_slot:
     BZ LR14 packed_write ;;
     BNE LR2 CR0 slot ;;
 packed_write:
     {{activate('channels', cr.pitch ~ '.H')}}
+{% if cout % pack %}
+    BZ LR14 packed_tail ;;
+{% endif %}
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
-    INC LR1 1 ; SET LR7 CR0 ;;
-    INC LR7 128 ;;
-    BLT.S LR6 LR7 packed_next ;;
-    SET LR6 CR0 ; INC LR8 {{spatial_digits}} ;;
-packed_next:
-    BLT.S CR0 LR14 packed_channels ;;
+    INC LR1 1 ; BLT.S CR0 LR14 packed_channels ;;
+{% if cout % pack %}
+    B regrouped ;;
+packed_tail:
+    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR1 ;;
+regrouped:
+{% endif %}
 {% else %}
 plane:
     SET LR3 LR8 ;;
