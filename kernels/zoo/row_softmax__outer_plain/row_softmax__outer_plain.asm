@@ -25,11 +25,13 @@ gather_lane2_row:
 gather_lane2_chunk:
     SET LR5 CR0 ; LD.MULT R0 LR2 CR0 ; INC LR2 1 ;;
     DEC LR5 1 ;;
-{% if in0_d3 % 128 %}
-    {# Full chunks and tails are handled separately by a later generalization. #}
-{% endif %}
     SET LR6 CR0 ;;
     INC LR6 125 ;;
+{% if in0_d3 % 128 >= 3 %}
+    BNE LR8 CR1 gather_lane2_full_count ;;
+    SET LR6 CR0 ; INC LR6 {{ (in0_d3 % 128) - 3 }} ;;
+gather_lane2_full_count:
+{% endif %}
 gather_lane2_element:
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR5 {{ cr.full }}.H ; INC LR5 1 ; LD.MULT R0 LR2 CR0 ; INC LR2 1 ; BLT.S LR5 LR6 gather_lane2_element ;;
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR5 {{ cr.full }}.H ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.staged }} LR3 ; INC LR3 1 ;;

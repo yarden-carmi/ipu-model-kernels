@@ -95,3 +95,15 @@ tail = "CR14"
 full = "CR15"
 
 [cases.default]
+
+[cases.tail197]
+n = 197
+rows = 4
+in0_d0 = 1
+in0_d1 = 4
+in0_d2 = 1
+in0_d3 = 197
+out0_d0 = 1
+out0_d1 = 4
+out0_d2 = 1
+out0_d3 = 197
