@@ -1,57 +1,51 @@
-{% if in0_d0 == 1 and in0_d2 % 128 == 0 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR8 CR0 ;;
-vector_loop:
-    SET LR6 LR13 ; SET LR7 LR14 ;;
-{% for i in range(4) %}
-    SET LR4 LR13 ; SET LR5 LR14 ; LD.MULT.CYCLIC LR1 {{cr.in0}} LR0 ;;
-{% for j in range(4) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD6 0{% if j == 0 %} ; INC LR1 1{% endif %} ;;
-{% if i == 3 and j == 3 %}    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR8 1 ; BLT.S LR8 {{cr.vectorlimit}} vector_loop ;;
+{# Gather packed channel pairs, preloading each next input row. #}
+{% macro gather(n, label) %}
+    SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR4 1 ;;
+{% if n > 3 %}
+    SET LR14 CR0 ;;
+    INC LR14 {{n // 2 - 1}} ;;
 {% endif %}
-{% if j < 3 %}    ADDBI LRD4 8 ; ADDBI LRD6 8 ;;
-{% elif i < 3 %}    ADDBI LRD6 8 ;;
-{% endif %}
-{% endfor %}
-{% endfor %}
-{% set padrows = ((in0_d1 + 15) // 16) * ((16 * in0_d2 + 127) // 128) - ((in0_d1 * in0_d2 + 127) // 128) %}
-{% if padrows > 0 %}
-    SET LR8 CR0 ;;
-vector_pad:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.empty}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR8 1 ; BLT.S LR8 {{cr.padlimit}} vector_pad ;;
-{% endif %}
-    HALT ;;
-{% else %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-    DEC LR9 1 ; SET LR11 CR0 ;;
-    INC LR11 127 ;;
-rows:
-    SET LR5 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-items:
-    MULT.EE LR5 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR9 {{cr.one}}.L ; INC LR9 1 ;;
-    INC LR5 1 ; INC LR6 1 ; BLT.S LR9 LR11 partial ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; SET LR9 CR0 ;;
-    DEC LR9 1 ;;
-partial:
-    BLT.S LR5 {{cr.thirtytwo}} lane_ok ;;
-    SET LR5 CR0 ; INC LR1 1 ;;
-    BGE.S LR6 {{cr.items}} lane_ok ;;
     LD.MULT R0 LR1 {{cr.in0}} ;;
-lane_ok:
-    BLT.S LR6 {{cr.items}} items ;;
-{% if in0_d2 % 32 %}
-    INC LR1 1 ;;
+{% if n > 3 %}
+{{label}}:
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR14 {{label}} ;;
 {% endif %}
-    INC LR8 1 ; BLT.S LR8 {{cr.rows}} rows ;;
-{% if (in0_d1 * in0_d2) % 128 %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 {% if n >= 2 %}; LD.MULT R0 LR3 {{cr.in0}}{% endif %} ;;
+{% if n >= 2 %}
+    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ;;
 {% endif %}
-{% set padrows = ((in0_d1 + 15) // 16) * ((16 * in0_d2 + 127) // 128) - ((in0_d1 * in0_d2 + 127) // 128) %}
-{% if padrows > 0 %}
-    MULT.EE LR0 CR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; SET LR8 CR0 ;;
-pad:
-    MULT.EE LR0 CR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.empty}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR8 1 ; BLT.S LR8 {{cr.padlimit}} pad ;;
+{% if n % 2 and n > 1 %}
+    LD.MULT R0 LR1 {{cr.in0}} ;;
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ;;
 {% endif %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+    SET LR7 CR0 ; SET LR9 CR0 ;;
+batch:
+    SET LR8 CR0 ; SET LR10 LR9 ; ADD LR11 LR9 {{cr.offset}} ;;
+    SET LR12 CR0 ; SET LR13 {{cr.lane}} ;;
+row:
+    SET LR1 LR10 ; SET LR3 LR11 ;;
+{% if in0_d2 // 128 %}
+    SET LR6 CR0 ;;
+chunk:
+    {{ gather(128, 'pairs') }}
+    INC LR6 1 ; BLT.S LR6 {{cr.chunks}} chunk ;;
+{% endif %}
+{% if in0_d2 % 128 %}
+    {{ gather(in0_d2 % 128, 'tail_pairs') }}
+{% endif %}
+    INC.MODP2 LR12 CR1 7 ; INC.MODP2 LR13 CR1 7 ;;
+    BNZ LR12 lane0_ok ;;
+    INC LR10 1 ;;
+lane0_ok:
+    BNZ LR13 lane1_ok ;;
+    INC LR11 1 ;;
+lane1_ok:
+    INC LR8 1 ; BLT.S LR8 {{cr.rows}} row ;;
+    ADD LR9 LR9 {{cr.batchstep}} ; INC LR7 1 ; BLT.S LR7 {{cr.batches}} batch ;;
     HALT ;;
-{% endif %}

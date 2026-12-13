@@ -40,27 +40,21 @@ default = 1500
 
 [derived]
 full = "ds(128)"
-empty = "ds(0)"
-tail = "ds((in0_d1 * in0_d2 - 1) % 128 + 1)"
-batches = "in0_d0 - 1"
-items = "in0_d2"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+stride = "ceil(2 * in0_d1 / 128)"
+offset = "in0_d1 // 128"
+lane = "in0_d1 % 128"
+batchstep = "ceil(in0_d2 / 2) * ceil(2 * in0_d1 / 128)"
 rows = "in0_d1 - 1"
-thirtytwo = "32"
-padlimit = "ceil(in0_d1 / 16) * ceil(16 * in0_d2 / 128) - ceil(in0_d1 * in0_d2 / 128) - 1"
-vectorlimit = "ceil(in0_d1 * in0_d2 / 128) - 1"
-width = "in0_d2 // 4 - 1"
-step = "ceil(in0_d1 / 128)"
-rem = "ds(((in0_d2 % 4) * in0_d1 - 1) % 128 + 1)"
-batchstep = "ceil(4 * in0_d1 / 128) - ceil((in0_d2 % 4) * in0_d1 / 128) - 1"
+batches = "in0_d0 - 1"
+chunks = "in0_d2 // 128 - 1"
 one = "ds(1)"
-seqlo = "50462976"
-seqhi = "117835012"
 
 [inputs.in0]
-shape = ["in0_d1", "ceil(in0_d2 / 32)", "ceil(32 * in0_d0 / 128) * 128"]
+shape = ["in0_d0", "ceil(in0_d2 / 2)", "ceil(2 * in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -69,15 +63,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
 tail = "CR7"
-padlimit = "CR8"
-empty = "CR9"
-vectorlimit = "CR10"
-width = "CR11"
+stride = "CR8"
+offset = "CR9"
+lane = "CR10"
+batchstep = "CR11"
 one = "CR12"
-items = "CR14"
-seqlo = "LR13"
-seqhi = "LR14"
 rows = "CR13"
-thirtytwo = "CR15"
+batches = "CR14"
+chunks = "CR15"
 
 [cases.default]
