@@ -1,0 +1,27 @@
+{
+ "agent_model": "openai#2/gpt-6.2-sol",
+ "attempts": 1,
+ "gates": {
+  "consistency": 4.482269287109375e-05,
+  "parameters": 1749592832,
+  "perplexity": 569.910904264011,
+  "perplexity_bound": 715.5417527999327,
+  "tokens": 1016,
+  "vocab": 128000
+ },
+ "license": "other",
+ "manifest_sha256": "f34e0f1d94aae6e75cc9c80f02424c076d3b3be0fec980e17ce9aec482b392ab",
+ "port_sha256": "70a97fca32689ebe2442d12d75f4528c3226f9252925b1ea6fece71587ce8e72",
+ "ported_at": 1797122129.4028482,
+ "repo": "iamaakar/looper",
+ "revision": "714852c2e08a56ce76a1c202a87bf8ba141888f4",
+ "rules": "ports-1",
+ "source_files": {
+  "configuration_looped_lfm3.py": "44667d9552c89c4a45f886b782c68896007d07b6d0ae75ccef244cd495926eea",
+  "looped_lfm3.py": "40143d538d7fd3b2cdfa3cbd8c34e9ab3bd6becb3a6d909c4304522adf2a2247",
+  "modeling_looped_lfm3.py": "93969e6f0b0696ade469ddb3b87bd4d44930d4ca0fc381ca3ae029b1f30eb2cc"
+ },
+ "weights": {
+  "model.safetensors": "11d695ed983305ca0264b0865521b0e029a6a307779ff6556d563b43f49b03a5"
+ }
+}
