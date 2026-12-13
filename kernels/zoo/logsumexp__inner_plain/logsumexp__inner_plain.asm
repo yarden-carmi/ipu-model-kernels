@@ -13,6 +13,7 @@
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
+    BEQ LR12 CR1 batch ;;
     SET LR4 CR0 ; INC LR9 128 ;;
     DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
     INC LR14 8 ; BGE.S LR7 LR12 lut ;;
@@ -28,6 +29,7 @@ lut:
 batch:
     SET LR13 LR11 ;;
 tile:
+    BEQ LR12 CR1 singleton ;;
     {# Each lane owns its column; LR12 supplies the reduction length and
        LR10 the physical row stride, including the padded column tail. #}
     SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -114,6 +116,12 @@ log:
     INC LR4 1 ; {{ mul(cr['w' ~ j],u) }} ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.work }} ;;
 {% endfor %}
     BLT.S LR4 LR14 log ;;
+    B store ;;
+singleton:
+    {# LSE over one row is the input itself, with no approximation. #}
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    {{ mul('CR1',qi) }} ; ACC.ADD.FIRST ;;
+store:
     DEC LR13 1 ;;
     BEQ LR13 CR0 store_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
@@ -121,7 +129,7 @@ log:
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; INC LR8 1 ;;
-    ADD LR8 LR8 LR2 ; B batch ;;
+    INC LR3 1 ; INC LR8 1 ; ADD LR8 LR8 LR2 ;;
+    SUB LR8 LR8 LR11 ; B batch ;;
 exit:
     HALT ;;
