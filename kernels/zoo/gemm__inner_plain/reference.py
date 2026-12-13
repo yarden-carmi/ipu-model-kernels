@@ -62,14 +62,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    weight = module.weight.detach().float()
-    n, k = weight.shape
-    addend = module.op2_const0.detach().float().reshape(-1, n)
-    if params["s0_bias"]:
-        addend = addend + module.bias.detach().float()
-    pairs = addend.T.contiguous().reshape(n // 2, -1)
-    pad = torch.nn.functional.pad
+    m, n, k = (params[f"s0_{axis}"] for axis in "mnk")
+    w = module.weight.detach().reshape(n, k)
+    b = module.bias.detach().reshape(n) if params["s0_bias"] else w.new_zeros(n)
+
+    def pack(x):
+        return torch.nn.functional.pad(x.reshape(n // 2, 2 * m), (0, (-2 * m) % 128)).reshape(-1, 128)
+
     return {
-        "w": pad(pad(weight, (0, (-k) % 128)).reshape(-1, 128), (0, 0, 0, 1)),
-        "addend": pad(pairs, (0, (-pairs.shape[1]) % 128)).reshape(-1, 128),
+        "w": torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(-1, 128),
+        "bias": pack(b[:, None].expand(n, m)),
+        "addend": pack(module.op2_const0.detach().reshape(m, n).T),
     }
