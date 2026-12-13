@@ -146,7 +146,7 @@ unpack_loop:
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for bit in range(30, -1, -1) %}
     ADD LR1 LR1 LR1 ;;
-{% if ((out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * (((9 * out0_d3 + 1023) // 1024) * 8 + 4)) // (2 ** bit)) % 2 %}
+{% if ((out0_d0 * out0_d1 * ((out0_d2 + 63) // 64) * ((64 * out0_d3 + 127) // 128)) // (2 ** bit)) % 2 %}
     INC LR1 1 ;;
 {% endif %}
 {% endfor %}
@@ -216,6 +216,38 @@ packed_group_{{ tag }}:
 {% endmacro %}
 transpose_start:
 {% if outer %}    B outer_direct_entry ;;{% endif %}
+{% if not outer and n == out0_d3 and n <= 128 and 128 % n == 0 and out0_d2 % (128 // n) == 0 %}
+    SET LR0 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+{{ lut(cr.lut_exp2) }}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ q }} {{ cr.tmp }} LR0 ; INC LR7 124 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+packed_linear_tiny:
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; BLT.S LR8 LR7 packed_linear_tiny ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    INC LR2 64 ; DEC LR3 1 ;;
+{{ num('LR9', out0_d0 * out0_d1) }}
+packed_linear_plane:
+{{ num('LR6', out0_d2 // (128 // n)) }}
+packed_linear_row:
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; SET LR14 CR0 ;;
+    DEC LR14 1 ;;
+{% for slot in range(128 // n) %}
+    SET LR7 CR0 ;;
+{{ num('LR8', n - 1) }}
+    ADD LR15 LR2 {{ cr.M }} ; LD.MULT R0 LR2 {{ cr.roots }} ;;
+packed_linear_lane_{{ slot }}:
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR7 1 ; LD.MULT R0 LR2 {{ cr.roots }} ; BLT.S LR7 LR8 packed_linear_lane_{{ slot }} ;;
+    INC LR2 1 ;;
+{% endfor %}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; DEC LR6 1 ; BNE LR6 CR1 packed_linear_row ;;
+{{ num('LR10', ((out0_d2 + 63) // 64) * ((64 * out0_d3 + 127) // 128) - out0_d2 // (128 // n)) }}
+    ADD LR3 LR3 LR10 ; DEC LR9 1 ; BNE LR9 CR1 packed_linear_plane ;;
+    HALT ;;
+{% endif %}
 {% if not outer and n == 16 and out0_d2 == 16 %}
 {% macro small_direct(slots, tag, mask) %}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; SET LR14 CR0 ;;
@@ -252,7 +284,7 @@ direct_padded_chunk:
     LD.MULT R0 LR2 {{ cr.roots }} ; ADD LR15 LR2 {{ cr.M }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; LD.MULT R0 LR15 {{ cr.roots }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR8 1 ; BNE LR8 CR1 direct_padded_chunk ;;
-{{ num('LR10', ((9 * out0_d3 + 1023) // 1024) * 8 + 4 - n // 128) }}
+{{ num('LR10', (64 * out0_d3 + 127) // 128 - n // 128) }}
     ADD LR3 LR3 LR10 ; DEC LR9 1 ; BNE LR9 CR1 direct_padded_row ;;
     HALT ;;
 {% endif %}
@@ -829,8 +861,8 @@ transpose_row_done:
 {% endfor %}
 {% endmacro %}
 {% set act = 'relu' if act_out0 | default('identity') == 'identity' else act_out0 %}
-{% macro store(ds, slot, extra='', fmt=root) %}
-    INC LR4 64 ;;
+{% macro store(ds, slot, extra='', fmt=root, preinc=false) %}
+{% if not preinc %}    INC LR4 64 ;;{% endif %}
     MULT.RC.VV {{ slot }} R0 0 LR0 {{ ds }} {{ fmt }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ cr.tail }}.H {{ cr.roots }} LR4 ; INC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.roots }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.tail }}.H ; ACC.SUB ; ADD LR4 LR4 {{ cr.M }} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.K }}.H {{ cr.roots }} LR4 ;;
@@ -1239,10 +1271,10 @@ single_start:
 {% macro single_exp(extra='') %}
 {{ single_max('; DEC LR5 1 ; SET LR3 CR0 ; INC LR2 1') }}
 {# Load the maximum first so the exponent arithmetic can share LUT words. #}
-    LD.MULT R1 LR1 {{ cr.tmp }} ;;
 {% for i in range(2) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
 {% endfor %}
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; LD.LUT 2 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
     MULT.RC.VE LR0 LR13 0 LR0 {{ tail }} {{ q }} ; ACC.SUB ; LD.LUT 3 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
     MULT.RC.VV LR13 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD ; LD.LUT 4 {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
@@ -1257,8 +1289,8 @@ single_row:
 {{ sum_recip(tail, 'LR10', true, '; LD.MULT.CYCLIC LR1 ' ~ cr.roots ~ ' LR11') }}
 {{ sum_recip(tail, 'LR11', true, '; LD.MULT R1 LR0 ' ~ cr.tmp, 'LR1', with_lut=false) }}
 {{ scale(tail, 'LR10', 'LR0', '; LD.MULT R1 LR1 ' ~ cr.tmp) }}
-{{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.exps) }}
-{{ store(tail, 'LR10', '; LD.MULT R0 LR1 ' ~ cr.exps) }}
+{{ scale(tail, 'LR11', 'LR1', '; LD.MULT R0 LR0 ' ~ cr.exps ~ ' ; INC LR4 64') }}
+{{ store(tail, 'LR10', '; LD.MULT R0 LR1 ' ~ cr.exps, preinc=true) }}
 {{ store(tail, 'LR11', '; SET LR5 CR0 ; LD.MULT R0 LR2 ' ~ (cr.exps if outer else cr.staged) ~ ' ; BLT.S LR2 LR9 single_row') }}
     BEQ LR2 {{ cr.M }} single_done ;;
 single_last:
