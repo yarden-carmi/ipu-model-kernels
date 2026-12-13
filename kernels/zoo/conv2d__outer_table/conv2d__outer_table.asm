@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = 2 %}
+{% set pack = 4 %}
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
@@ -8,10 +8,10 @@
 {% set digits = 4 %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
 {% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (64 if wide_sweep else 16 if short_sweep else 32) if act_out0 == 'hardswish' else 16 %}
+{% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
 {% set spatial_digits = 2 if wide_sweep else 4 %}
-{% set compact_stride = stride == 2 and in0_d2 <= 32 %}
-{% if compact_stride %}{% set samples = 256 %}{% endif %}
+{% set compact_stride = dw and stride == 2 and in0_d2 <= 32 %}
+{% if compact_stride %}{% set samples = 2048 %}{% endif %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -50,13 +50,8 @@ reduce_{{tag}}:
 {% macro gather_digits() %}
 {% for d in range(spatial_digits) %}
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
-    {% if not loop.last %}
-      {% if loop.first and pack * out0_d3 <= 128 %}; INC LR5 1 ; ADD LR9 LR3 CR1
-      {% else %}; INC LR9 1{% endif %}
-      ; LD.MULT R0 LR9 {{cr.spatial}}
-    {% else %}; INC LR3 {{spatial_digits * ob}} ; DEC LR7 1
-      {% if pack * out0_d3 > 128 %}; DEC LR4 1
-       {% else %}; LD.MULT R0 LR3 {{cr.spatial}} ; BNE LR7 CR0 gather{% endif %}
+    {% if not loop.last %}; INC LR9 1 ; LD.MULT R0 LR9 {{cr.spatial}}
+    {% else %}; DEC LR7 1 ; DEC LR4 1
     {% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -97,7 +92,7 @@ next_x{{x}}:
 {% for bit in range(samples.bit_length() - 1) %}    ADD LR12 LR12 LR12 ;;
 {% endfor %}
     SET LR10 LR12 ; INC LR11 5 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{active}} {{iq}} {{cr.samples}} LR10 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ACTIVATE.QUANTIZE relu6 {{active}} {{oq}} {{cr.samples}} LR10 ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; SET LR11 CR0 ; LD.MULT R0 LR11 {{cr.weights}} ;;
     DEC LR12 2 ; SET LR10 CR0 ;;
 {% endif %}
@@ -112,26 +107,23 @@ next_x{{x}}:
 sample_{{tag}}:
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR10 1
         ; ACTIVATE.QUANTIZE generic {{active}} {{oq}} {{cr.samples}} LR10 ; BLT.S LR10 LR12 sample_{{tag}} ;;
+{% if compact_stride %}
+    INC LR12 6 ;;
+    LD.MULT R0 LR12 {{cr.samples}} ; SET LR10 CR0 ;;
+    DEC LR12 6 ;;
+{% else %}
     INC LR11 1 ; SET LR10 CR0 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+{% endif %}
     LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
 sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR12 sum_{{tag}} ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
-{% if tag == 'tail' and dw and act_out0 == 'hardswish' and not compact_stride %}
-    // Keep signed zero in a short all-negative output row without accumulating
-    // the implicit leading bits decoded from all-zero LUT sample rows.
-    INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ;;
-{% endif %}
 {% if compact_stride %}
-    SET LR10 LR12 ; INC LR11 3 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    SET LR10 LR12 ; INC LR11 4 ; LD.MULT R0 LR11 {{cr.weights}} ;;
     INC LR10 3 ; ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.samples}} LR10 ;;
     DEC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{active}} {{oq}} {{cr.samples}} LR10 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE relu6 {{active}} {{oq}} {{cr.samples}} LR10 ;;
     LD.MULT R0 LR10 {{cr.samples}} ;;
     INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
@@ -159,6 +151,13 @@ zero_{{tag}}:
 {% for i in range(5) %}
     LD.LUT {{i}} {{cr.lut}} LR15 ; INC LR15 1 ;;
 {% endfor %}
+{% if compact_stride %}
+    {{count('LR10', samples + 4)}}
+    {{count('LR11', 3)}}
+    LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST
+        ; ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.samples}} LR10 ;;
+{% endif %}
 {% if padding %}
     DEC LR5 {{padding}} ; DEC LR4 {{padding * ib}} ;;
 {% for i in range(padding) %}
@@ -215,56 +214,63 @@ tail:
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
 
-    // Gather consecutive pixels of one channel into each packed row group.
+    // Gather height first, then advance to the next column in the group.
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
     SET LR8 CR0 ; SET LR13 CR0 ;;
-    INC LR13 128 ;;
+    {{count('LR13', out0_d2)}}
 plane:
-    SET LR3 LR8 ;;
-    {{count('LR4', out0_d2 * out0_d3)}}
+    SET LR3 LR8 ; SET LR15 LR8 ; SET LR7 LR13 ;;
+    {{count('LR14', (out0_d3 + pack - 1) // pack)}}
 group:
-    {{count('LR7', pack * out0_d3)}}
-{% if pack * out0_d3 <= 128 %}
-    // Clamp once per packed group, so the gather needs only one loop bound.
-    BLT.S LR7 LR4 packed_row ;;
-    SET LR7 LR4 ;;
+    {{count('LR4', pack * out0_d2)}}
+{% if out0_d3 % pack %}
+    BNE LR14 CR1 packed_row ;;
+    {{count('LR4', (out0_d3 % pack) * out0_d2)}}
 {% endif %}
 packed_row:
-{% if pack * out0_d3 <= 128 %}
-    MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SUB LR4 LR4 LR7 ;;
-    DEC LR5 1 ; DEC LR7 1 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
-gather:
-    // The last digit preloads the next pixel's first digit. A guard scratch
-    // row makes that load safe on the last pixel of the last channel block.
-    {{gather_digits()}}
-{% else %}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
+{% if pack * out0_d2 >= 128 %}
+    {{count('LR12', 128)}}
+{% endif %}
 gather:
     SET LR9 LR3 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
     {{gather_digits()}}
-    INC LR5 1 ; BEQ LR4 CR0 finish_row ;;
-    BEQ LR7 CR0 finish_row ;;
-    BLT.S LR5 LR13 gather ;;
+    INC LR5 1 ; BNE LR7 CR0 advance_y ;;
+    INC LR15 {{spatial_digits * ob}} ; SET LR7 LR13 ;;
+    SET LR3 LR15 ; B gather_next ;;
+advance_y:
+{% if out0_d3 * ob * spatial_digits < 65536 %}
+    ADD LR3 LR3 {{cr.spatial_step}}.L ;;
+{% else %}
+    {{count('LR9', out0_d3 * ob * spatial_digits)}}
+    ADD LR3 LR3 LR9 ;;
+{% endif %}
+gather_next:
+    BEQ LR4 CR0 finish_row ;;
+{% if pack * out0_d2 >= 128 %}
+    BLT.S LR5 LR12 gather ;;
+{% else %}
+    B gather ;;
 {% endif %}
 finish_row:
-{% if pack * out0_d3 > 128 %}
-    BEQ LR5 LR13 full_row ;;
+{% if pack * out0_d2 >= 128 %}
+    BEQ LR5 LR12 full_row ;;
 {% endif %}
-{% if out0_d2 % pack and out0_d2 > pack %}
-    BEQ LR4 CR0 tail_row ;;
+{% if out0_d3 % pack and out0_d3 > pack %}
+    BEQ LR14 CR1 tail_row ;;
     {{activate('packed', cr.pitch ~ '.H')}}
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
     B row_written ;;
 tail_row:
 {% endif %}
-{% if out0_d2 % pack %}
+{% if out0_d3 % pack %}
     {{activate('tail', cr.spatial_end ~ '.L')}}
     ACTIVATE.QUANTIZE identity {{cr.spatial_end}}.L {{oq}} {{cr.out0}} LR1 ;;
 {% else %}
     {{activate('packed', cr.pitch ~ '.H')}}
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
 {% endif %}
-{% if pack * out0_d3 > 128 %}
+{% if pack * out0_d2 >= 128 %}
     B row_written ;;
 full_row:
     {{activate('full', ds)}}
@@ -272,14 +278,12 @@ full_row:
 {% endif %}
 row_written:
     INC LR1 1 ;;
-    BEQ LR4 CR0 plane_tail ;;
-{% if pack * out0_d3 > 128 %}
-    BNE LR7 CR0 packed_row ;;
-{% endif %}
-    B group ;;
+    BNE LR4 CR0 packed_row ;;
+    DEC LR14 1 ;;
+    BNE LR14 CR0 group ;;
 plane_tail:
-{% set tail_rows = (((out0_d2 - 1) % pack + 1) * out0_d3 + 127) // 128 %}
-{% set group_rows = (pack * out0_d3 + 127) // 128 %}
+{% set tail_rows = (((out0_d3 - 1) % pack + 1) * out0_d2 + 127) // 128 %}
+{% set group_rows = (pack * out0_d2 + 127) // 128 %}
     {{zero_rows(group_rows - tail_rows, 'tail')}}
     INC LR2 1 ; INC LR6 1 ;;
     SET LR12 CR0 ;;
