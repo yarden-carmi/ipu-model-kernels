@@ -29,7 +29,7 @@ min = 1
 
 [derived]
 stride = "(columns + 127) // 128"
-block_rows = "min(64, reduction)"
+block_rows = "min(26, reduction)"
 tiles = "(out0_d1 + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * (tiles - 1)))"
