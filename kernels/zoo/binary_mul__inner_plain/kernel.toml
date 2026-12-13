@@ -88,7 +88,7 @@ channel_stride = "in0_d2 * ic"
 batch_stride = "in0_d1 * channel_stride"
 penultimate = "max(0, channel_stride - 2)"
 last = "(out0_d3 - 1) % 128 + 1"
-ds_pair = "ds(4) + ds(128) * 65536"
+ds_pair = "ds(128) + ds(128) * 65536"
 wide = "min(1, in0_d2 - 1)"
 fp_lo = "0x43010080"
 fp_hi = "0x43012080"
@@ -101,6 +101,7 @@ width_count = "in0_d3"
 height_chunks = "ceil(in0_d2 / 128)"
 planes_n = "in0_d0 * in0_d1"
 last_height = "(in0_d2 - 1) % 128 + 1"
+output_skip = "(in0_d1 - 1) * ceil(in0_d2 / 128)"
 
 [abi]
 in0 = "CR2"
@@ -120,5 +121,6 @@ channels = "CR9"
 group_tail = "CR10"
 planes_n = "LR0"
 last_height = "LR9"
+output_skip = "LR5"
 
 [cases.default]
