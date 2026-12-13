@@ -1093,9 +1093,8 @@ variance_loop:
  pack_token_{{tag}}:
  SET LR0 CR0 ; SET LR9 LR12 ;;
  pack_element_{{tag}}:
- LD.MULT R0 LR11 {{cr.tmp}} ; ADD LR15 LR11 LR1 ;;
+ LD.MULT R0 LR11 {{cr.tmp}} ; ADD LR15 LR11 LR1 ; ADD LR6 LR0 LR7 ;;
  MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; LD.MULT R1 LR15 {{cr.tmp}} ;;
- ADD LR6 LR0 LR7 ;;
  MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR5 {{cr.half}}.H ; INC LR0 1 ; DEC LR9 1 ;;
  BLT.S LR5 LR13 pack_partial_{{tag}} ;;
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;;
@@ -1106,6 +1105,7 @@ variance_loop:
  SET LR0 CR0 ; INC LR11 1 ; B pack_element_{{tag}} ;;
  pack_token_end_{{tag}}:
  INC LR11 1 ; DEC LR10 1 ;;
+ {# Branch observes the counter on the following word. #}
  BNE LR10 CR0 pack_token_{{tag}} ;;
  {% if n*channels % 128 %}
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;; INC LR8 1 ;;
