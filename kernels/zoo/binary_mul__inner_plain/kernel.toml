@@ -1,14 +1,20 @@
 [kernel]
-op = "binary_mul_none"
+op = "binary_mul_scalar"
 formats = ["e1", "e2"]
+
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 0
+max = 1
+default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 2147483647
+max = 1
 default = 0
 [params.op]
 type = "str"
@@ -18,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 1536
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,27 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 1536
-[params.in1_d0]
+default = 256
+[params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1536
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -58,38 +54,82 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 1536
-[derived]
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-full = "ds(128)"
-outer = "out0_d0 * out0_d1"
-chunks = "ceil(out0_d2 / 128)"
-full_limit = "ceil(out0_d2 / 128) - 2"
-total = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+default = 256
+[params.out0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 256
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
-range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 128) * 128"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+
+[inputs.scale]
+shape = [1, 128]
+range = [0.125, 0.125]
+
+[derived]
+planes = "in0_d0 * in0_d1"
+ic = "ceil(in0_d2 / 128)"
+oc = "ceil(out0_d2 / 128)"
+h = "out0_d3"
+plane_rows = "in0_d2 * ic"
+otail = "(out0_d2 - 1) % 128 + 1"
+ods = "ds(otail) + ds(128) * 65536"
+scale_flag = "min(1, in0_d2 - 1)"
+scale_hi = "0x43010080 + 8192 + 3393 * scale_flag"
+groups = "in0_d0 * in0_d1 * in0_d2"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128) - 1"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+out_channel_step = "in0_d0 * plane"
+tail_ds = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+height_end = "in0_d2"
+channel_end = "in0_d1 - 1"
+batch_end = "in0_d0 - 1"
+last_row = "rows - 1"
+penultimate = "rows - 2"
+spatial = "in0_d2 * in0_d3"
+channel_rows = "in0_d1 * ic"
+batch_rows = "in0_d3 * channel_rows"
+input_chunks = "ceil(in0_d3 / 128)"
+out_chunks = "ceil(in0_d2 / 128)"
+input_plane = "in0_d2 * input_chunks"
+out_tail = "ds((in0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+channel_tiles = "ceil(in0_d1 / 128)"
+channel_last = "(in0_d1 - 1) % 128 + 1"
+out_ds = "ds(channel_last) + ds(128) * 65536"
+last = "(in0_d3 - 1) % 128 + 1"
+full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
+ds_pair = "ds((in0_d2 - 1) % 128 + 1) + ds(128) * 65536"
+# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
+fp_base = "0x43010080"
+fp_top = "fp_base + 8192"
+# NX8 coefficient for 1/8, also zero in the FP32 execution path.
+nx_scale = "0x00017c00 + 531 * min(1, max(0, in0_d2 - 1)) * (1 - min(1, max(0, in0_d2 - 2))) + 43 * min(1, max(0, in0_d2 - 2))"
+fp_hi = "0x43012aab"
+fp_lo = "0x43010000"
+
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-tail = "CR8"
-full = "CR9"
-outer = "CR10"
-chunks = "CR11"
-total = "CR12"
-full_limit = "CR13"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+scale = "CR8"
+plane = "LR7"
+out_channel_step = "LR6"
+tail_ds = "CR13"
+batch_end = "CR6"
+channel_end = "CR9"
+chunks = "CR10"
+height_end = "CR11"
+
 [cases.default]
