@@ -36,6 +36,8 @@ ds = "halves(ds(128), ds((m-1)%128+1))"
 a_kstep = "in0_d1*atiles"
 a_groupskip = "in0_d3*a_kstep-in0_d1*mtiles"
 b_groupskip = "(in1_d2-in0_d1*n)*btiles"
+flat_step = "n*btiles"
+flat_wrap = "in1_d2*btiles"
 
 [abi]
 in0 = "CR2"
@@ -50,5 +52,7 @@ ds = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
+flat_step = "CR14"
+flat_wrap = "CR15"
 
 [cases.default]
