@@ -1,12 +1,12 @@
 [kernel]
-op = "axis1_guarded_lse"
+op = "stable_row_lse"
 formats = ["e1"]
 
-[params.columns]
+[params.rows]
 type = "int"
 min = 1
 multiple_of = 1
-[params.reduction]
+[params.n]
 type = "int"
 min = 1
 max = 65536
@@ -28,7 +28,9 @@ type = "int"
 min = 1
 
 [derived]
-stride = "(in0_d2 + 127) // 128"
+columns = "rows"
+reduction = "n"
+stride = "1"
 block_rows = "min(64, reduction)"
 tiles = "(columns + 127) // 128"
 plane = "stride * in0_d1"
@@ -73,8 +75,8 @@ plane = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-columns = 129
-reduction = 65
+rows = 129
+n = 65
 in0_d0 = 2
 in0_d1 = 65
 in0_d2 = 129
