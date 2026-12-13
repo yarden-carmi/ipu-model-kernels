@@ -1,4 +1,5 @@
-{% set span = in0_d2 * in0_d3 %}
+{% set pack = 1 + ([in0_d2, [1, 128 // in0_d3] | max] | min - 1) * (1 - [1, in0_d2 % ([in0_d2, [1, 128 // in0_d3] | max] | min)] | min) %}
+{% set span = pack * in0_d3 %}
 {% set gr = (span + 127) // 128 %}
 {% set hc = (in1_d1 + 127) // 128 %}
 {% set wc = (out0_d1 + 127) // 128 %}
