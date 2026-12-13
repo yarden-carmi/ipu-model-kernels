@@ -1,16 +1,16 @@
 [kernel]
-op = "binary_mul"
-formats = ["e3"]
+op = "binary_mul_col"
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar", "col", "row"]
+default = "col"
 [params.inner]
 type = "int"
 min = 0
-max = 1
-default = 0
+max = 2147483647
+default = 768
 [params.op]
 type = "str"
 choices = ["mul"]
@@ -19,7 +19,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 614400
+default = 98304
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,17 +29,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 128
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
+default = 128
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 80
+default = 128
 [params.in1_d0]
 type = "int"
 min = 1
@@ -49,17 +49,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 128
+default = 6
 [params.in1_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
+default = 128
 [params.in1_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 80
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -69,43 +69,50 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 128
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
+default = 128
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 80
+default = 128
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d1 * in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / pack) * ceil(in0_d3 * pack / 128)", 128]
 range = [-2.0, 2.0]
 [inputs.in1]
-shape = ["in1_d0 * in1_d2 * ceil(in1_d1 * in1_d3 / 128)", 128]
+shape = ["in1_d0 * in1_d2 * in1_d3 * ceil(in1_d1 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)", 128]
-
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [derived]
-rows = "out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128)"
-last = "out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128) - 1"
-penultimate = "max(0, out0_d0 * out0_d2 * ceil(out0_d1 * out0_d3 / 128) - 2)"
-full = "ds(128)"
-
+full = "halves(ds(128), ds((out0_d1 - 1) % 128 + 1))"
+pack = "1 + 3 * max(0, 1 - max(in0_d3 - 14, 14 - in0_d3))"
+pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 * pack / 128)"
+blockpitch = "128 * pitch"
+blocks = "ceil(out0_d1 / 128)"
+lastblock = "blocks - 1"
+blocksize = "128"
+remainder = "(out0_d1 - 1) % 128 + 1"
+height = "out0_d2"
+width = "out0_d3"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
+pack = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-full = "CR9"
-last = "CR10"
-penultimate = "CR11"
-
+pitch = "CR12"
+full = "CR13"
+blocks = "CR8"
+blockpitch = "CR9"
+lastblock = "CR10"
+height = "CR11"
+width = "CR14"
+remainder = "CR15"
 [cases.default]
