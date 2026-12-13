@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -72,8 +72,15 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    w = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(-1, 128)
-    b = bias[:, None].expand(-1, 128)
+    pack = 4 if n <= 128 and params['out0_d3'] <= 32 and params['out0_d2'] % 4 == 0 else 1
+    tiles = (pack * n + 127) // 128
+    w = weight.new_zeros(tiles * 128, pack, k)
+    for slot in range(pack):
+        w[slot * n:(slot + 1) * n, slot] = weight
+    w = torch.cat([w[tile * 128:(tile + 1) * 128, slot].T
+                   for tile in range(tiles) for slot in range(pack)
+                   if slot * n < (tile + 1) * 128 and (slot + 1) * n > tile * 128])
+    b = torch.nn.functional.pad(bias.repeat(pack), (0, tiles * 128 - pack * n)).reshape(-1, 128)
     def split(x, bits=5):
         _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
         step = torch.ldexp(torch.ones_like(x), e - bits)
@@ -91,9 +98,8 @@ def fold(module, **params):
         digit = (rem / step).round() * step
         digits.append(digit)
         rem = rem - digit
-    rows = torch.stack(digits, dim=1).reshape(n, -1, 4, 128)
-    rows = rows.reshape(n, -1, 2, 2, 128).transpose(1, 2).reshape(-1, 128)
-    bound = {"hardsigmoid": 3.0, "hardswish": -3.0, "silu": -3.96875}
+    rows = torch.stack(digits, dim=1).reshape(-1, 128)
+    bound = {"hardsigmoid": -3.0, "hardswish": -3.0, "silu": -3.96875}
     return {"w": rows, "b": split(b), "neg": w.new_tensor(
-        [bound[params["act_out0"]], -1 / 64, 1 / 32768, 1 / 16384, 2.0**-100, 2.0**-127]
+        [bound[params["act_out0"]], 3.0, 1 / 6, 2.0**-127]
     )[:, None].expand(-1, 128)}
