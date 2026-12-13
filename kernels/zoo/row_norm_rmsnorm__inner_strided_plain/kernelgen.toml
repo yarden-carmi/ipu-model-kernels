@@ -9,11 +9,9 @@ kind = "other"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-[format.out0]
-format = "e6"
 [format.scale]
-format = "e3"
+format = "e2"
 [format.epsilon]
-format = "e3"
+format = "e2"
 [format.half]
 format = "e3"
