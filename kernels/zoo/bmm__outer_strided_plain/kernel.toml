@@ -1,56 +1,103 @@
 [kernel]
-op = "bmm__binary_mul_scalar__binary_add_none__binary_add_row"
+op = "bmm__binary_mul_scalar__binary_add_none"
 formats = ["e2"]
 
-[params]
-s0_b = {type="int", min=1, max=32767, default=8}
-s0_k = {type="int", min=1, max=128, default=64}
-s0_m = {type="int", min=1, max=32767, default=64}
-s0_n = {type="int", min=1, max=32767, default=64}
-s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
-s1_const = {type="int", min=1, max=1, default=1}
-s1_inner = {type="int", min=0, max=0, default=0}
-s1_numel = {type="int", min=1, max=2147483647, default=32768}
-s1_op = {type="str", choices=["mul"], default="mul"}
-s2_broadcast = {type="str", choices=["none"], default="none"}
-s2_const = {type="int", min=1, max=1, default=1}
-s2_inner = {type="int", min=0, max=0, default=0}
-s2_numel = {type="int", min=1, max=2147483647, default=32768}
-s2_op = {type="str", choices=["add"], default="add"}
-s3_broadcast = {type="str", choices=["row"], default="row"}
-s3_const = {type="int", min=1, max=1, default=1}
-s3_inner = {type="int", min=1, max=2147483647, default=4096}
-s3_numel = {type="int", min=1, max=2147483647, default=32768}
-s3_op = {type="str", choices=["add"], default="add"}
-in0_d0 = {type="int", min=1, max=32767, default=1}
-in0_d1 = {type="int", min=1, max=32767, default=64}
-in0_d2 = {type="int", min=1, max=32767, default=512}
-in1_d0 = {type="int", min=1, max=32767, default=1}
-in1_d1 = {type="int", min=1, max=32767, default=8}
-in1_d2 = {type="int", min=1, max=128, default=64}
-in1_d3 = {type="int", min=1, max=32767, default=64}
-out0_d0 = {type="int", min=1, max=32767, default=1}
-out0_d1 = {type="int", min=1, max=32767, default=8}
-out0_d2 = {type="int", min=1, max=32767, default=64}
-out0_d3 = {type="int", min=1, max=32767, default=64}
+[params.in0_d0]
+type = "int"
+default = 1
+[params.in0_d1]
+type = "int"
+default = 64
+[params.in0_d2]
+type = "int"
+default = 512
+[params.in1_d0]
+type = "int"
+default = 1
+[params.in1_d1]
+type = "int"
+default = 8
+[params.in1_d2]
+type = "int"
+default = 256
+[params.in1_d3]
+type = "int"
+default = 64
+[params.out0_d0]
+type = "int"
+default = 1
+[params.out0_d1]
+type = "int"
+default = 8
+[params.out0_d2]
+type = "int"
+default = 64
+[params.out0_d3]
+type = "int"
+default = 256
+[params.s0_b]
+type = "int"
+default = 8
+[params.s0_k]
+type = "int"
+default = 64
+[params.s0_m]
+type = "int"
+default = 64
+[params.s0_n]
+type = "int"
+default = 256
+[params.s1_broadcast]
+type = "str"
+choices = ["scalar"]
+default = "scalar"
+[params.s1_const]
+type = "int"
+default = 1
+[params.s1_inner]
+type = "int"
+default = 0
+[params.s1_numel]
+type = "int"
+default = 131072
+[params.s1_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s2_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s2_const]
+type = "int"
+default = 1
+[params.s2_inner]
+type = "int"
+default = 0
+[params.s2_numel]
+type = "int"
+default = 131072
+[params.s2_op]
+type = "str"
+choices = ["add"]
+default = "add"
 
 [derived]
-astep = "ceil(in0_d1 / 128)"
-tiles = "ceil(out0_d2 / 128)"
-brows = "in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)"
-orows = "out0_d0 * out0_d1 * out0_d3 * tiles"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
-klast = "s0_k - 3"
-ahead = "s0_k * astep"
+tile = "ds(s0_m)"
+pairs = "s0_n // 2"
+k_penultimate = "s0_k - 2"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * astep", 128]
+shape = ["in0_d0", "in0_d2", 128]
+range = [-1, 1]
 [inputs.in1]
-shape = ["brows", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2 // 2", 128]
+range = [-1, 1]
 [inputs.bias]
-shape = ["orows", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["orows", 128]
+shape = ["out0_d0", "out0_d3", "out0_d1", 128]
 
 [abi]
 in0 = "CR2"
@@ -61,12 +108,10 @@ qf_in0 = "CR6"
 qf_in1 = "CR7"
 qf_bias = "CR8"
 qf_out0 = "CR9"
-astep = "CR10"
-tiles = "CR11"
-tail = "CR12"
-klast = "CR13"
-s0_n = "CR14"
-s0_b = "LR12"
-ahead = "LR11"
+tile = "CR10"
+s0_k = "CR11"
+k_penultimate = "CR12"
+out0_d1 = "CR13"
+pairs = "CR14"
 
 [cases.default]
