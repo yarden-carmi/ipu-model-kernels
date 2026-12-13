@@ -392,7 +392,7 @@ def fold(module, **params):
     single_block = depthwise and blocks == 1 and params['stride'] == 1
     short_sweep = single_block and params['out0_d3'] >= 14
     wide_sweep = depthwise and blocks > 1 and params['stride'] == 1 and params['out0_d3'] >= 14
-    samples = (16 if short_sweep else 64 if wide_sweep else 32) if params['act_out0'] == 'hardswish' else 16
+    samples = (64 if wide_sweep else 16 if short_sweep else 32) if params['act_out0'] == 'hardswish' else 16
     compact_stride = params['stride'] == 2 and params['in0_d2'] <= 32
     if compact_stride:
         samples = 256
@@ -401,7 +401,9 @@ def fold(module, **params):
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -factor/32 if compact_stride else -(samples-1)*factor/(32*samples) - correction,
               factor/(16*samples), (1/6 if compact_stride else 1)/samples,
-              factor/(32*samples) if compact_stride else -1, 9.5, 64]
+              factor/(32*samples) if compact_stride else 2.0**-100,
+              9.5 if compact_stride else 2.0**-126,
+              64 if compact_stride else 1.03125 * 2.0**-126]
     rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (7, 128)),
                            np.stack(parts, axis=2).reshape(-1, 128), np.zeros((1, 128))))
 

@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = 8 %}
+{% set pack = 2 %}
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
@@ -8,7 +8,7 @@
 {% set digits = 4 %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
 {% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
+{% set samples = (64 if wide_sweep else 16 if short_sweep else 32) if act_out0 == 'hardswish' else 16 %}
 {% set spatial_digits = 2 if wide_sweep else 4 %}
 {% set compact_stride = stride == 2 and in0_d2 <= 32 %}
 {% if compact_stride %}{% set samples = 256 %}{% endif %}
@@ -50,10 +50,13 @@ reduce_{{tag}}:
 {% macro gather_digits() %}
 {% for d in range(spatial_digits) %}
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{sq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.tapstep}}.H
-    {% if not loop.last %}; INC LR9 1 ; LD.MULT R0 LR9 {{cr.spatial}}
+    {% if not loop.last %}
+      {% if loop.first and pack * out0_d3 <= 128 %}; INC LR5 1 ; ADD LR9 LR3 CR1
+      {% else %}; INC LR9 1{% endif %}
+      ; LD.MULT R0 LR9 {{cr.spatial}}
     {% else %}; INC LR3 {{spatial_digits * ob}} ; DEC LR7 1
       {% if pack * out0_d3 > 128 %}; DEC LR4 1
-      {% else %}; LD.MULT R0 LR3 {{cr.spatial}}{% endif %}
+       {% else %}; LD.MULT R0 LR3 {{cr.spatial}} ; BNE LR7 CR0 gather{% endif %}
     {% endif %} ;;
 {% endfor %}
 {% endmacro %}
@@ -115,6 +118,15 @@ sample_{{tag}}:
 sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ; INC LR10 1 ; LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; BLT.S LR10 LR12 sum_{{tag}} ;;
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
+{% if tag == 'tail' and dw and act_out0 == 'hardswish' and not compact_stride %}
+    // Keep signed zero in a short all-negative output row without accumulating
+    // the implicit leading bits decoded from all-zero LUT sample rows.
+    INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ;;
+{% endif %}
 {% if compact_stride %}
     SET LR10 LR12 ; INC LR11 3 ; LD.MULT R0 LR11 {{cr.weights}} ;;
     INC LR10 3 ; ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.samples}} LR10 ;;
@@ -220,12 +232,11 @@ group:
 packed_row:
 {% if pack * out0_d3 <= 128 %}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SUB LR4 LR4 LR7 ;;
-    SET LR9 LR3 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
+    DEC LR5 1 ; DEC LR7 1 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
 gather:
     // The last digit preloads the next pixel's first digit. A guard scratch
     // row makes that load safe on the last pixel of the last channel block.
     {{gather_digits()}}
-    INC LR5 1 ; SET LR9 LR3 ; BNE LR7 CR0 gather ;;
 {% else %}
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
 gather:
