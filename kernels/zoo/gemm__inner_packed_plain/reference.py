@@ -49,31 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 16, 56, 56])}
+    op1 = r_(op1, "s0")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 40, 14, 14], [7840, 196, 14, 1], 0), _v(ins[1], [1, 40, 14, 14], [7840, 196, 14, 1], 0))
+    op2 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op2, [1, 40, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
-    if hasattr(module, "op1_running_var"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
-    else:
-        weight = module.weight.detach().reshape(n, k)
-        bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    rows = torch.cat((bias.double().reshape(n, 1), weight.double()), dim=1)
-    exponent = torch.frexp(rows.abs())[1]
-    step = torch.ldexp(torch.ones_like(rows), exponent - 4)
-    coarse = torch.round(rows / step) * step
-    residual = rows - coarse
-    exponent2 = torch.frexp(residual.abs())[1]
-    step2 = torch.ldexp(torch.ones_like(rows), exponent2 - 4)
-    second = torch.round(residual / step2) * step2
-    planes = torch.stack((coarse, residual) if k <= 16 else (coarse, second, residual - second), dim=2)
-    return {"w": planes.reshape(-1, 1).expand(-1, 128).contiguous().float()}
+    """Fold inference batch normalization and pack taps by output channel."""
+    n, k = params["s0_n"], params["s0_k"]
+    weight = module.op0_weight.detach().double().reshape(n, k)
+    scale = module.op1_weight.detach().double() * torch.rsqrt(
+        module.op1_running_var.detach().double() + 1e-5
+    )
+    weight = weight * scale[:, None]
+    bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
+    return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
