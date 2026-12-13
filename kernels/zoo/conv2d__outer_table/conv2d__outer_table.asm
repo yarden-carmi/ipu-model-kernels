@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = 1 %}
+{% set pack = 4 if out0_d3 == 8 else 1 %}
 {% set height = out0_d3 %}
 {% set chunks = (height + 127) // 128 %}
 {% set dw = cin == groups == cout %}
@@ -190,21 +190,6 @@ sum_{{tag}}:
 {% endif %}
 {% endmacro %}
 
-{% macro zero_rows(n, tag) %}
-{% if n <= 8 %}
-{% for i in range(n) %}
-    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR1 ;;
-    INC LR1 1 ;;
-{% endfor %}
-{% else %}
-    {{count('LR14', n)}}
-zero_{{tag}}:
-    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR1 ;;
-    INC LR1 1 ; DEC LR14 1 ;;
-    BLT.S CR0 LR14 zero_{{tag}} ;;
-{% endif %}
-{% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; SET LR15 CR0 ;;
     DEC LR15 1 ;;
@@ -276,13 +261,34 @@ output_origin:
     SET LR9 LR1 ; SET LR2 CR0 ; SET LR6 CR0 ;;
     SET LR8 CR0 ;;
     {{count('LR14', cout)}}
+{% if pack > 1 %}
+packed_channels:
+    // Gather four adjacent channels before the LUT sweep so one sweep
+    // consumes all 32 active lanes of the neighbor's packed row.
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR2 CR0 ;;
+    DEC LR5 1 ; INC LR2 {{pack}} ;;
+slot:
+    SET LR3 LR8 ; LD.MULT R0 LR8 {{cr.spatial}} ;;
+    {{count('LR4', height)}}
+{% for x in range(height) %}
+    {{gather_digits(loop.last)}}
+{% endfor %}
+    INC LR6 1 ; DEC LR2 1 ; DEC LR14 1 ;;
+    BZ LR14 packed_write ;;
+    BNE LR2 CR0 slot ;;
+packed_write:
+    {{activate('channels', cr.pitch ~ '.H')}}
+    ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
+    INC LR1 1 ; SET LR7 CR0 ;;
+    INC LR7 128 ;;
+    BLT.S LR6 LR7 packed_next ;;
+    SET LR6 CR0 ; INC LR8 {{spatial_digits}} ;;
+packed_next:
+    BLT.S CR0 LR14 packed_channels ;;
+{% else %}
 plane:
     SET LR3 LR8 ;;
     {{count('LR4', height)}}
-{% if out0_d2 % pack %}
-    BNE LR14 CR1 packed_row ;;
-    {{count('LR4', (out0_d2 % pack) * out0_d3)}}
-{% endif %}
 packed_row:
     MULT.VE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR7 LR4 ; LD.MULT R0 LR3 {{cr.spatial}} ;;
 {% if height >= 128 %}
@@ -304,20 +310,8 @@ gather:
     INC LR5 1 ;;
     BEQ LR5 LR12 full_row ;;
 {% endif %}
-{% if out0_d2 % pack and out0_d2 > pack %}
-    BEQ LR14 CR1 tail_row ;;
     {{activate('packed', cr.pitch ~ '.H')}}
     ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
-    B row_written ;;
-tail_row:
-{% endif %}
-{% if out0_d2 % pack %}
-    {{activate('tail', cr.pitch ~ '.H')}}
-    ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
-{% else %}
-    {{activate('packed', cr.pitch ~ '.H')}}
-    ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR1 ;;
-{% endif %}
 {% if height >= 128 %}
     B row_written ;;
 full_row:
@@ -336,6 +330,7 @@ row_written:
     SET LR6 CR0 ; INC LR8 {{spatial_digits}} ;;
 next_plane:
     BLT.S LR2 LR14 plane ;;
+{% endif %}
     SET LR5 LR15 ; SET LR4 LR13 ;;
     ADD LR4 LR4 {{cr.pitch}}.L ;;
     {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
