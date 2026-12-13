@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,37 +49,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 560], [71680, 560, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 256], [32768, 256, 1], 0), _v(op0, [1, 128, 256], [32768, 256, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.to.dtype(_v(op1, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 128, 256], [32768, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 128, 256], [32768, 256, 1], 0), _l(r4, 0, [1, 128, 1], [128, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 128, 256], [32768, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 128, 256], [32768, 256, 1], 0), torch.float32)
-    op2 = _pick(r7, 0)  # step 2
-    return {"out0": _out(op2, [1, 128, 256])}
+    return {"out0": _out(op0, [1, 256, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = params['s0_k'], params['s0_n']
-    w = torch.nn.functional.pad(module.op0_weight.reshape(n, k), (0, 0, 0, (-n) % 128))
-    w = w.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-    exp = torch.frexp(w.abs().amax(dim=-1, keepdim=True))[1]
-    hiw = torch.ldexp(torch.ldexp(w, 5 - exp).round(), exp - 5)
-    w = torch.stack((hiw, w - hiw), dim=1).reshape(-1, 128)
-    channels = params['s2_channels']
-    power = 2 ** (channels - 1).bit_length()
-    weight = torch.nn.functional.pad((128.0 / 256 / 6) * (channels / power) ** 0.5 * module.op2_weight.reshape(channels), (0, (-channels) % 128)).reshape(-1, 128)
-    peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-    exponent = torch.floor(torch.log2(weight.abs().clamp_min(1e-30)))
-    step = torch.exp2(torch.maximum(exponent - 2, torch.floor(torch.log2(peak)) - 14))
-    hi = torch.copysign(torch.floor(weight.abs() / step) * step, weight)
-    return {'w': w, 'weight': torch.cat((hi, weight-hi)), 'scale': torch.cat((torch.full((1,128), 1.0 / power), torch.full((1,128), params['s2_eps'] * channels / power)))}
+    n, k = int(params["n"]), int(params["k"])
+    def planes(rows):
+        exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
+        coarse = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
+        return torch.stack((coarse, rows - coarse), dim=-2).reshape(-1, 128).float()
+    weight = module.weight.detach().reshape(n, k).double()
+    padded = torch.nn.functional.pad(weight, (0, (-k) % 128))
+    result = {"w": planes(padded.reshape(n, -1, 128))}
+    if params["bias"]:
+        result["b"] = planes(module.bias.detach().double().reshape(n, 1).expand(-1, 128))
+    return result
