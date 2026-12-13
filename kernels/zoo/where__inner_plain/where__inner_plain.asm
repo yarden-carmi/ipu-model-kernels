@@ -10,8 +10,8 @@
 
     LD.MULT R1 {{ lr.unit_row }} {{ cr.a }} ; SET LR0 CR0 ; SET LR15 CR0 ;;
     INC LR15 128 ; SET LR1 CR0 ;;
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 {{ cr.in1_d3 }} ;;
-    SET LR14 CR1 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 LR11 ;;
+    SET LR14 CR1 ; SET LR13 CR0 ; SET LR3 {{ cr.spatial }} ;;
 output_row:
     SET LR10 {{ cr.out0_d2 }} ;;
 output_chunk:
@@ -36,21 +36,23 @@ output_chunk:
     ACTIVATE.QUANTIZE identity {{ full }} {{ qb }} {{ cr.gate }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 LR15 ;;
 
-    # Gather in logical order, skipping the padding at each input row end.
+    # Gather in merge order, skipping padding at pack and plane boundaries.
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ;;
     BLT.S LR15 LR10 gather_lane ;;
     SET LR12 LR10 ;;
 gather_lane:
-    LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR7 1 ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR7 1 ; DEC LR3 1 ;;
     MULT.RC.VE LR15 LR6 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR10 1 ;;
     ADDBI LRD8 1 ; DEC LR12 1 ; INC LR6 1 ;;
-    BEQ LR7 CR0 input_row_end ;;
+    BEQ LR3 CR0 input_plane_end ;;
+    BEQ LR7 CR0 input_pack_end ;;
     BLT.S LR6 LR15 next_lane ;;
-    BEQ CR0 CR0 input_chunk_end ;;
-input_row_end:
-    SET LR7 {{ cr.in1_d3 }} ;;
-input_chunk_end:
-    INC LR5 1 ; SET LR6 CR0 ;;
+    INC LR5 1 ; SET LR6 CR0 ; BEQ CR0 CR0 next_lane ;;
+input_plane_end:
+    SET LR3 {{ cr.spatial }} ;;
+input_pack_end:
+    ADD LR13 LR13 LR4 ; SET LR7 LR11 ; SET LR6 CR0 ;;
+    SET LR5 LR13 ;;
 next_lane:
     BNE LR12 CR0 gather_lane ;;
 

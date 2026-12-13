@@ -10,6 +10,7 @@ kind = "whole"
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
+pack = 28
 [view.in1]
 kind = "merge"
 [layout.out0]
