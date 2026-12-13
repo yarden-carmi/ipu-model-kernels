@@ -1,38 +1,38 @@
 [kernel]
 op = "binary_add"
-formats = ["e2"]
+formats = ["e1", "e2", "e3"]
 [params.broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
+[params.op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.inner]
 type = "int"
 min = 0
 max = 0
 default = 0
-[params.op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.numel]
 type = "int"
 min = 1
 max = 16777216
-default = 192
+default = 128
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 4
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 3
+default = 2
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 1
 [params.in0_d3]
 type = "int"
@@ -42,17 +42,17 @@ default = 64
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
+max = 16384
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-default = 3
+default = 2
 [params.in1_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 1
 [params.in1_d3]
 type = "int"
@@ -62,18 +62,18 @@ default = 64
 [params.in2_d0]
 type = "int"
 min = 1
-max = 1024
+max = 16384
 default = 1
 [params.in2_d1]
 type = "int"
 min = 1
 max = 16384
-default = 3
+default = 2
 [params.in2_d2]
 type = "int"
 min = 1
 max = 16384
-default = 511
+default = 1023
 [params.in2_d3]
 type = "int"
 min = 1
@@ -82,43 +82,40 @@ default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 4
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 9
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 512
+default = 1024
 [params.out0_d3]
 type = "int"
 min = 1
 max = 16384
 default = 64
 [derived]
-rows0 = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-rows1 = "in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)"
-rows2 = "in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)"
-rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
 mask = "ds(min(128, out0_d3))"
-channels = "in2_d1"
-height = "in2_d2"
-repeats = "out0_d1 // in2_d1"
+length = "in2_d2 - 1"
+offset = "out0_d2"
+offset_minus_one = "out0_d2 - 1"
+channels = "in0_d1"
 [inputs.in0]
-shape = ["rows0", 128]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["rows1", 128]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.in2]
-shape = ["rows2", 128]
+shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -129,7 +126,8 @@ qf_in1 = "CR7"
 qf_in2 = "CR8"
 qf_out0 = "CR9"
 mask = "CR10"
-channels = "CR11"
-height = "CR12"
-repeats = "CR13"
+length = "CR11"
+offset = "CR12"
+channels = "CR13"
+offset_minus_one = "CR14"
 [cases.default]
