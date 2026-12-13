@@ -20,40 +20,40 @@ out0_d2 = {type="int", min=1, max=65535, default=257}
 out0_d3 = {type="int", min=1, max=65535, default=64}
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "atiles*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "achunks*128"]
 range = [0, 1]
 [inputs.in1]
 shape = ["in1_d0", "in1_d2", "btiles*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/9)", "ostep*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d3/4)", "ceil(4*out0_d2/128)*128"]
+
+[scratch.packed]
+shape = ["1+min(1,max(0,k-256))*(b*n*btiles-1)", 128]
 
 [derived]
-atiles = "ceil(in0_d3/128)"
+achunks = "ceil(in0_d3/128)"
+ahead = "in0_d2*achunks"
 btiles = "ceil(in1_d1/128)"
-ostep = "8*ceil(9*out0_d3/1024)"
 ds = "halves(ds(128), ds((k-1)%128+1))"
-tail_ds = "halves(ds((9*n-1)%128+1), ds(( ((m-1)%9+1)*n-1)%128+1))"
-rhs = "base(in1)+(in1_d2-in0_d1*n)*btiles"
-headstep = "n*btiles"
-b_groupskip = "(in1_d2-in0_d1*n)*btiles"
-limits = "halves((k-1)//128,128)"
+flat_step = "n*btiles"
+flat_wrap = "in1_d2*btiles"
+one_tail = "halves(ds(1), ds((4*m-1)%128+1))"
 
 [abi]
 in0 = "CR2"
-rhs = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 btiles = "CR5"
-atiles = "CR6"
-ostep = "CR7"
-headstep = "CR8"
-b_groupskip = "CR9"
+achunks = "CR6"
+ahead = "CR7"
+packed = "CR8"
+one_tail = "CR9"
 ds = "CR10"
 qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
-limits = "CR14"
-tail_ds = "CR15"
-in0_d0 = "LR4"
+flat_step = "CR14"
+flat_wrap = "CR15"
 
 [cases.default]
