@@ -27,12 +27,12 @@ default = 1
 [params.h]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 28
 [params.kh]
 type = "int"
@@ -65,12 +65,12 @@ default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 28
 [params.in0_d3]
 type = "int"
 min = 1
-max = 1024
+max = 512
 default = 28
 [params.out0_d0]
 type = "int"
@@ -84,58 +84,69 @@ default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1030
+max = 512
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 1030
+max = 512
 default = 14
 
 [derived]
 ip = "ceil(in0_d3 / 128)"
-dw = "1 - min(1, max(cin - groups, groups - cin) + max(cout - groups, groups - cout))"
-ci = "cin * (1 - dw) + dw"
-opack = "1"
-tap_rows = "2 * ci"
-coeff_step = "halves(2 + kh * tap_rows, tap_rows)"
-wr = "1 + cout * (2 + kh * tap_rows)"
-full = "halves(ds(128), ds((out0_d3 - 1) % 128 + 1 + min(1, opack - 1) * ((out0_d2 - 1) % opack) * out0_d3))"
-pitch = "halves(ip * cin, ds((out0_d2 - 1) % 128 + 1))"
-plane = "halves(ip, 128)"
-rewind = "out0_d2 * stride * ip * cin - dw * ip"
-input_hw = "in0_d2 + 65536 * in0_d3"
-limits = "(out0_d2 * stride - padding) % 65536 + 65536 * (out0_d3 * stride - padding)"
-output_rows = "out0_d1 * ceil(out0_d2 / opack) * ceil(out0_d3 / 128)"
-layout_rows = "out0_d1 * out0_d3 * ceil(out0_d2 / 128)"
+outpack = "1 + 2 * max(0, 1 - out0_d2 % 3) * max(0, 1 - out0_d3 % 16) * min(1, max(0, out0_d3 - 64)) * min(1, max(0, 86 - out0_d3)) * max(0, 1 - padding) * max(0, 2 - stride) * max(0, 4 - max(3, kw))"
+op = "ceil(outpack * out0_d3 / 128)"
+sp = "ceil((1 + (out0_d3 - 1) * stride) / 128)"
+pc = "out0_d1"
+kc = "127 // kw"
+kgroups = "ceil(cin / kc)"
+ciend = "2 * kh * kgroups"
+wr = "pc * ciend"
+kyend = "2 * kgroups"
+full = "halves(ds(128), ds(1 + (outpack * out0_d3 - 1) % 128))"
+height = "halves(in0_d2, ds(1))"
+yend = "(out0_d2 - outpack) * stride - padding"
+pitch = "halves(ip, ip * in0_d2)"
+mask_rows = "max(op + outpack - 1, sp + 1)"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ip", 128]
+shape = ["cin", "in0_d2", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["pc", "ciend", 128]
 range = [-1, 1]
 [inputs.masks]
-shape = [131, 128]
-range = [0, 1]
+shape = ["mask_rows", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["layout_rows", 128]
+shape = ["out0_d1", "ceil(out0_d2 / outpack)", "op", 128]
 [scratch.tmp]
-shape = ["3 * output_rows", 128]
+shape = ["4 * sp", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-rewind = "CR15"
-input_hw = "CR9"
-limits = "CR11"
+full = "CR7"
 masks = "CR8"
-coeff_step = "CR10"
-tmp = "CR13"
-plane = "CR14"
-full = "CR12"
+height = "CR9"
+pitch = "CR10"
+wr = "CR11"
+ciend = "CR12"
+yend = "CR13"
+kyend = "CR14"
+tmp = "CR15"
 
 [cases.default]
+cin = 4
+cout = 4
+groups = 2
+h = 7
+w = 130
+in0_d1 = 4
+in0_d2 = 7
+in0_d3 = 130
+out0_d1 = 4
+out0_d2 = 4
+out0_d3 = 65

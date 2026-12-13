@@ -4,14 +4,15 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 3
-rows = [0, 2, 1]
+rows = [0, 1, 2]
 
 [view.in0]
 kind = "whole"
 
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = "1 + 2 * max(0, 1 - d2 % 3) * max(0, 1 - d3 % 16) * min(1, max(0, d3 - 64)) * min(1, max(0, 86 - d3)) * max(0, 1 - padding) * max(0, 2 - stride) * max(0, 4 - max(3, kw))"
 
 [format.masks]
-format = "fp8_e2m5"
+format = "e2"

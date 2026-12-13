@@ -74,40 +74,60 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    cout, cin, kh, kw = weight.shape
-    groups = params["groups"]
-    total_cin = params["cin"]
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 5)
-        return (values / step).round().clamp(-31, 31) * step
+    cout, ni, kh, kw = weight.shape
+    groups = params['groups']
+    cin = params['cin']
+    pc = cout
+    rows = weight.new_zeros((pc, 1 + kh * cin, kw), dtype=torch.double)
+    rows[:cout, 0, 0] = bias
+    taps = rows[:, 1:].view(pc, kh, cin, kw)
+    outputs = cout // groups
+    for group in range(groups):
+        channels = slice(group * outputs, (group + 1) * outputs)
+        taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
 
-    if groups != 1 and not (groups == total_cin == cout):
-        expanded = weight.new_zeros((cout, total_cin, kh, kw))
-        outputs = cout // groups
-        for group in range(groups):
-            expanded[group * outputs:(group + 1) * outputs, group * cin:(group + 1) * cin] = weight[group * outputs:(group + 1) * outputs]
-        weight = expanded
-        cin = total_cin
-    rows = weight.new_zeros((cout, 1 + kh * cin, kw))
-    rows[:, 0, 0] = bias
-    rows[:, 1:] = weight.permute(0, 2, 1, 3).reshape(cout, kh * cin, kw)
-    high = digit(rows)
-    digits = torch.stack((high, rows - high), dim=-2)
-    width = params['out0_d3']
-    masks = torch.zeros((131, 128), dtype=torch.uint8)
-    masks[:, 112:] = 255
-    masks[129] = 255
-    for lane in range(128):
-        masks[lane, lane // 8] = 1 << (lane % 8)
-    tail = (params['in0_d3'] - 1) % 128 + 1
-    for x in range(kw):
-        start = max(0, params['padding'] - x) if params['in0_d3'] <= 128 else 0
-        for lane in range(start, min(128, tail + params['padding'] - x)):
-            masks[128, x * 16 + lane // 8] |= 1 << (lane % 8)
-    masks[:130, -1] = 0
+    kc = 127 // kw
+    kgroups = (cin + kc - 1) // kc
+    taps = torch.nn.functional.pad(rows[:, 1:].reshape(pc, kh, cin, kw), (0, 0, 0, kgroups * kc - cin))
+    taps = taps.reshape(pc, kh * kgroups, kc * kw)
+    rows = torch.nn.functional.pad(taps, (0, 128 - kc * kw))
+    rows[:cout, 0, 127] = bias
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 5)
+    high = (rows / step).round().clamp(-31, 31) * step
+    digits = torch.stack((high, rows - high), dim=2)
+    weights = digits.reshape(pc, -1, 128)
+
+    ow, iw = params['out0_d3'], params['in0_d3']
+    stride, pad = params['stride'], params['padding']
+    outpack = 3 if params['out0_d2'] % 3 == 0 and ow % 16 == 0 and 64 < ow < 86 and not pad and stride == 1 and kw <= 3 else 1
+    op = (outpack * ow + 127) // 128
+    sw = 1 + (ow - 1) * stride
+    sp = (sw + 127) // 128
+    packed = False
+    masks = torch.zeros((max(op + outpack - 1, sp + 1), 128), dtype=torch.uint8)
+
+    def segment(idx, origin, width):
+        for lane in range(128):
+            pos = origin + lane
+            if not 0 <= pos < width:
+                continue
+            for x in range(kw):
+                if 0 <= pos + x - pad < iw:
+                    masks[idx, 16 * x + lane // 8] |= 1 << (lane % 8)
+            masks[idx, 112 + lane // 8] |= 1 << (lane % 8)
+
+    if not packed and stride == 1 and (ow % 16 == 0 or ow <= 128) and ow <= 384 and kw <= 3:
+        for r in range(op):
+            for c in range(outpack):
+                origin = r * 128 - c * ow
+                if -128 < origin < ow:
+                    segment(r + c, origin, ow)
+    else:
+        for b in range(sp):
+            segment(b, b * 128 - 3 * packed, sw)
+        masks[sp, :16] = 255
+
     exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
     decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
-    decoded = torch.where(masks >= 128, -decoded, decoded)
-    packed = torch.nn.functional.pad(digits, (0, 128 - kw)).reshape(-1, 128)
-    return {'weights': torch.cat((packed, packed.new_zeros((1, 128)))), 'masks': decoded}
+    return {'weights': weights, 'masks': torch.where(masks >= 128, -decoded, decoded)}
