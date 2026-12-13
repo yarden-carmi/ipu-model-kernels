@@ -1,4 +1,6 @@
 {% if broadcast == 'none' %}
+    # Each output row consumes two distinct input rows. Both loads use the
+    # load slot, so the two-word loop is load-bandwidth limited.
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR4 CR0 ;;
     DEC LR2 1 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
 loop_none:
