@@ -1,109 +1,114 @@
 [kernel]
-op = "gemm__binary_mul_none"
-formats = ["e2"]
-[params.s0_bias]
+op = "gemm"
+formats = ["e2", "e3"]
+[params.bias]
 type = "bool"
-choices = [false]
-default = false
-[params.s0_k]
+default = true
+[params.k]
 type = "int"
 min = 1
 max = 16384
-default = 256
-[params.s0_m]
+default = 512
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 1500
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in0_d0]
 type = "int"
 min = 1
 max = 65536
 default = 1
-[params.s0_n]
-type = "int"
-min = 1
-max = 16384
-default = 560
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_inner]
-type = "int"
-min = 0
-default = 0
-[params.s1_numel]
-type = "int"
-min = 1
-default = 560
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.in0_d0]
-type = "int"
-min = 1
-default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 1
+max = 65536
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
-default = 256
-[params.in1_d0]
-type = "int"
-min = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-default = 560
+max = 16384
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 1
+max = 65536
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
-default = 560
+max = 16384
+default = 512
+[params.out1_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+max = 65536
+default = 9
+[params.out1_d2]
+type = "int"
+min = 1
+max = 65536
+default = 128
+[params.out1_d3]
+type = "int"
+min = 1
+max = 16384
+default = 64
 [derived]
-tiles = "ceil(s0_n / 128)"
-chunks = "ceil(s0_k / 128)"
-rows = "out0_d0 * out0_d1"
 full = "ds(128)"
-tail = "ds((s0_n - 1) % 128 + 1)"
-last = "125"
-last_tile = "tiles - 1"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(out1_d3))"
+batchcount = "out0_d0"
+positions = "out0_d1"
+tiles = "ceil(n / 128)"
+groups = "ceil(in0_d1 / 64)"
+lastk = "k - 1"
+batchpad = "(ceil(in0_d1 / 256) * 256 - in0_d1) * k // 128"
+rowstep = "ceil(in0_d2 / 128)"
+chunks = "halves(k // 128, 127)"
+chunklast = "max(0, k // 128 - 1)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
-[inputs.weight]
-shape = ["tiles * s0_k + 1", 128]
-[scratch.tmp]
-shape = [2, 128]
+range = [-2, 2]
+[inputs.w]
+shape = ["tiles * (k + 1) * 3 + 1", 128]
+range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * out1_d2 * ceil(out1_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-weight = "CR4"
-out0 = "CR5"
-tmp = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_out0 = "CR9"
-full = "CR10"
-tail = "CR11"
+w = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+lastk = "CR7"
+full = "CR8"
+tail = "CR9"
+out1 = "CR10"
+qf_out1 = "CR11"
 tiles = "CR12"
-chunks = "CR13"
-last = "CR14"
-last_tile = "CR15"
-rows = "LR15"
+groups = "CR13"
+rowstep = "CR14"
+chunks = "CR15"
+chunklast = "LR8"
+batchcount = "LR11"
+positions = "LR13"
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
