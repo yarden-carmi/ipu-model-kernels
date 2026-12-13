@@ -1,16 +1,32 @@
 [kernel]
-op = "unary_neg"
+op = "unary_neg__binary_mul_row__binary_add_none"
 formats = ["e2"]
 [params]
-fn = {type="str", choices=["neg"], default="neg"}
-numel = {type="int", min=1, max=2147483647, default=49152}
+s0_fn = {type="str", choices=["neg"], default="neg"}
+s0_numel = {type="int", min=1, max=2147483647, default=32768}
+s1_broadcast = {type="str", choices=["row"], default="row"}
+s1_inner = {type="int", min=1, max=2147483647, default=32768}
+s1_numel = {type="int", min=1, max=2147483647, default=65536}
+s1_op = {type="str", choices=["mul"], default="mul"}
+s2_broadcast = {type="str", choices=["none"], default="none"}
+s2_inner = {type="int", min=0, max=2147483647, default=0}
+s2_numel = {type="int", min=1, max=2147483647, default=65536}
+s2_op = {type="str", choices=["add"], default="add"}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
-in0_d1 = {type="int", min=1, max=2147483647, default=128}
-in0_d2 = {type="int", min=128, max=2147483647, multiple_of=128, default=768}
+in0_d1 = {type="int", min=1, max=2147483647, default=512}
+in0_d2 = {type="int", min=128, max=2147483647, multiple_of=128, default=512}
+in1_d0 = {type="int", min=1, max=2147483647, default=1}
+in1_d1 = {type="int", min=1, max=2147483647, default=1}
+in1_d2 = {type="int", min=1, max=2147483647, default=512}
+in1_d3 = {type="int", min=64, max=64, default=64}
+in2_d0 = {type="int", min=1, max=2147483647, default=1}
+in2_d1 = {type="int", min=1, max=2147483647, default=2}
+in2_d2 = {type="int", min=1, max=2147483647, default=512}
+in2_d3 = {type="int", min=64, max=64, default=64}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
-out0_d1 = {type="int", min=1, max=2147483647, default=6}
-out0_d2 = {type="int", min=1, max=2147483647, default=128}
-out0_d3 = {type="int", min=64, max=128, multiple_of=64, default=128}
+out0_d1 = {type="int", min=1, max=2147483647, default=4}
+out0_d2 = {type="int", min=1, max=2147483647, default=512}
+out0_d3 = {type="int", min=64, max=64, default=64}
 [derived]
 full = "ds(128)"
 tail = "ds(out0_d3)"
@@ -21,11 +37,15 @@ src_lo = "50462976 + 1077952576"
 src_hi = "117835012 + 1077952576"
 stride = "ceil(in0_d2 / 128)"
 rows = "out0_d2"
-heads = "out0_d0 * out0_d1 - 1"
+heads = "out0_d0 * out0_d1 / 2 - 1"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d2", 128]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -34,11 +54,13 @@ qf_out0 = "CR5"
 full = "CR6"
 tail = "CR7"
 neg = "CR8"
-stride = "CR9"
+qf_in2 = "CR9"
 rows = "CR10"
 heads = "CR11"
 lo = "LR12"
 hi = "LR13"
 src_lo = "CR12"
 src_hi = "CR13"
+in1 = "CR14"
+in2 = "CR15"
 [cases.default]
