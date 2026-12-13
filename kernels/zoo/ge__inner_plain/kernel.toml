@@ -43,17 +43,18 @@ default = 2457600
 min = 1
 [derived]
 chunks = "ceil(in0_d3 / 128)"
-outchunks = "ceil(out0_d3 / 128)"
-fullchunks = "outchunks - 1"
+outchunks = "ceil(out0_d1 / 128)"
 inrows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-outrows = "out0_d0 * out0_d1 * out0_d2 * outchunks"
-channels = "in0_d0 * in0_d1"
+outrows = "out0_d0 * out0_d3 * out0_d2 * outchunks"
+channels = "in0_d1"
 height = "in0_d2"
-gain = "constant(0, 254, 1, 1)"
+width = "in0_d3"
+plane = "height * chunks"
+batchskip = "channels * plane + ceil(-width / 128)"
+gain = "constant(128, 254, 1, 1)"
 full = "ds(128)"
-tail = "ds((out0_d3 - 1) % 128 + 1)"
-shift_slot = "127"
-next_slot = "128"
+one_tail = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
+last_lane = "127"
 [inputs.in0]
 shape = ["inrows", 128]
 range = [-1, 1]
@@ -61,10 +62,10 @@ range = [-1, 1]
 shape = ["outrows * 2", 128]
 range = [-1, 1]
 [inputs.step]
-shape = ["outrows * 2", 128]
+shape = ["outrows * 2 + 1", 128]
 range = [-1, 1]
 [scratch.gate]
-shape = [1, 128]
+shape = [2, 128]
 [outputs.out0]
 shape = ["outrows", 128]
 [abi]
@@ -78,11 +79,13 @@ qf_out0 = "CR8"
 qf_a = "CR9"
 gain = "CR10"
 full = "CR11"
-tail = "CR12"
+one_tail = "CR12"
+plane = "CR13"
 channels = "CR14"
 height = "CR15"
-fullchunks = "LR12"
+width = "LR12"
 chunks = "LR13"
-shift_slot = "LR11"
-next_slot = "LR10"
+batchskip = "LR14"
+outrows = "LR15"
+last_lane = "LR11"
 [cases.default]
