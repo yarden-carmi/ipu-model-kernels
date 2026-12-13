@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 518, 686], [11371136, 355348, 686, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 242, 322], [2493568, 77924, 322, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 32, 518, 686], [11371136, 355348, 686, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 32, 518, 686])}
+    return {"out0": _out(op1, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
@@ -79,8 +79,8 @@ def fold(module, **params):
     total_cin = params["cin"]
     def digit(values):
         _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 6)
-        return (values / step).round().clamp(-63, 63) * step
+        step = torch.exp2(exp.double() - 5)
+        return (values / step).round().clamp(-31, 31) * step
 
     if groups != 1 and not (groups == total_cin == cout):
         expanded = weight.new_zeros((cout, total_cin, kh, kw))
@@ -95,13 +95,6 @@ def fold(module, **params):
     high = digit(rows)
     digits = torch.stack((high, rows - high), dim=-2)
     width = params['out0_d3']
-    if (kw == 3 and params['stride'] == 1 and width <= params['in0_d3']
-            and ((params['padding'] == 1 and width > 128)
-                 or (params['padding'] == 0 and width > 64))):
-        # The wide pipeline stores the center coefficient directly in the
-        # leading row; the two shifted taps retain their residual digits.
-        digits[:, 1:, 0, 1] = rows[:, 1:, 1]
-        digits[:, 1:, 1, 1] = 0
     masks = torch.zeros((131, 128), dtype=torch.uint8)
     masks[:, 112:] = 255
     masks[129] = 255

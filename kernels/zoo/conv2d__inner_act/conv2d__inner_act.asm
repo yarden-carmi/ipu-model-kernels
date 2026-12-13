@@ -3,7 +3,7 @@
 {% set tail = cr.full ~ '.H' %}
 {% set ip = (in0_d3 + 127) // 128 %}
 {% set pitch = (out0_d3 + 127) // 128 %}
-{% set pack = [1, 128 // out0_d3] | max %}
+{% set pack = 1 %}
 {% set vector = pack == 1 and stride == 1 and out0_d3 <= in0_d3 and kw - 1 - padding <= 3 %}
 {% set pipeline = vector and kw == 3 and (padding == 0 or (padding == 1 and pitch > 1)) %}
 
@@ -16,7 +16,16 @@
 {% endmacro %}
 
 {% macro store(ds) %}
- INC LR1 1 ; ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
+ INC LR1 1 ;;
+ ADD LR11 LR1 LR1 ; SET LR14 CR0 ;;
+ ADD LR11 LR11 LR1 ;;
+ ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.tmp}} LR11 ; INC LR14 129 ; LD.MASK LR14 {{cr.masks}} ;;
+ LD.MULT R0 LR11 {{cr.tmp}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.SUB ; INC LR11 1 ;;
+ ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.tmp}} LR11 ;;
+ LD.MULT R0 LR11 {{cr.tmp}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.SUB ; INC LR11 1 ;;
+ ACTIVATE.QUANTIZE identity {{ds}} {{cr.qf_out0}}.L {{cr.tmp}} LR11 ;;
 {% endmacro %}
 
 {# Consume the right halo first. Its slot can then be refilled while
@@ -29,7 +38,8 @@ pipe_{{tag}}:
   ADD LR11 LR12 LR15 ; ADD LR9 LR9 {{cr.plane}}.L ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD ; BEQ LR6 LR10 pipe_tail_{{tag}} ;;
  {% for last in [false, true] %}
  {% if last %}pipe_tail_{{tag}}:{% endif %}
-  DEC LR15 1 ; INC LR6 1 ; MULT.RC.VE LR15 LR15 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last and right %} ; ADD LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR12{% endif %} ;;
+  DEC LR15 1 ; INC LR6 1 ; MULT.RC.VE LR15 LR15 1 LR0 {{full}} {{qi}} ; ACC.ADD ;;
+  ADD LR11 LR12 LR15 ; MULT.RC.VE LR15 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last and right %} ; ADD LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR12{% endif %} ;;
   MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
  MULT.RC.VE LR0 LR12 0 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; B pipe_{{tag}}{% endif %} ;;
  {% endfor %}
@@ -48,6 +58,7 @@ pipe_{{tag}}:
   {% if last %}pipe_tail_{{tag}}:{% endif %}
   INC LR15 2 ; ADD LR11 LR15 CR1 ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last and left %} ; SUB LR14 LR9 CR1 ; LD.MULT.CYCLIC LR14 {{cr.in0}} LR13{% endif %} ;;
   INC LR6 1 ; ADD LR11 LR12 CR1 ; MULT.RC.VE LR0 LR15 1 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT R0 LR6 {{cr.weights}}{% endif %} ;;
+  MULT.RC.VE LR0 LR11 1 LR0 {{full}} {{qi}} ; ACC.ADD ;;
   DEC LR15 1 ; MULT.RC.VE LR15 LR11 2 LR0 {{full}} {{qi}} ; ACC.ADD{% if not last %} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; B pipe_{{tag}}{% endif %} ;;
  {% endfor %}
  {% endif %}
@@ -175,7 +186,7 @@ next_y:
  {{store(tail)}}
  B advance_y ;;
  finish_pack:
- {{store(cr.pitch ~ '.H')}}
+  {{store(full)}}
  SET LR14 CR0 ;;
  {{bias_init()}}
  advance_y:
@@ -192,6 +203,77 @@ finish_y:
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
  BLT.S LR3 {{cr.limits}}.L output_y ;;
  SUB LR4 LR4 {{cr.rewind}} ; ADD LR2 LR2 {{cr.coeff_step}}.L ;;
- ADD LR11 LR1 CR1 ;;
- BLT.S LR11 {{cr.output_rows}} channel ;;
+  SET LR11 CR0 ; SET LR14 CR0 ;;
+  {% for i in range(0, cout, 255) %}INC LR14 {{[255, cout-i]|min}} ;;{% endfor %}
+channel_limit:
+  ADD LR11 LR11 {{cr.coeff_step}}.L ; DEC LR14 1 ; BNE LR14 CR1 channel_limit ;;
+  BLT.S LR2 LR11 channel ;;
+  {# Transpose the computed width-major planes into height-major rows. #}
+  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+  SET LR3 CR0 ; DEC LR2 1 ;;
+  LD.MASK LR0 {{cr.masks}} ;;
+transpose_channel:
+  SET LR4 CR0 ;;
+transpose_x:
+  SET LR5 CR0 ; SET LR6 CR0 ;;
+transpose_block:
+  SET LR7 CR0 ;;
+transpose_y:
+  {# LR8 is the source row; LR9 is its lane. #}
+  SET LR8 LR0 ; SET LR9 CR0 ; SET LR10 LR5 ;;
+  {% if pack > 1 %}
+  SET LR11 CR0 ;;
+transpose_div:
+  BLT.S LR10 {{cr.plane}}.H transpose_div_done ;;
+  DEC LR10 128 ; INC LR11 1 ; B transpose_div ;;
+transpose_div_done:
+  {% else %}
+  SET LR11 LR10 ; SET LR10 CR0 ;;
+  {% endif %}
+  {# Source row and lane are computed from y/pack and x/pitch. #}
+  {% if pack > 1 %}
+  {# For packed rows, LR5 tracks y and LR6 tracks the packed slot. #}
+  ADD LR8 LR8 LR6 ;;
+  {% else %}
+  {% for p in range(pitch) %}ADD LR8 LR8 LR5 ;;{% endfor %}
+  {% endif %}
+  SET LR10 LR4 ;;
+{% for i in range(pitch - 1) %}
+   BLT.S LR10 {{cr.plane}}.H transpose_xdone ;;
+   DEC LR10 128 ; INC LR8 1 ;;
+{% endfor %}
+transpose_xdone:
+  {% if pack > 1 %}ADD LR10 LR10 LR3 ;;{% endif %}
+   SET LR11 LR8 ; ADD LR8 LR8 LR8 ;;
+   ADD LR8 LR8 LR11 ;;
+  LD.MULT R0 LR8 {{cr.tmp}} ;;
+  MULT.EE LR10 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; AGG.SUM.FIRST LR7 {{full}} ; INC LR8 1 ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+  MULT.EE LR10 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; AGG.SUM LR7 {{full}} ; INC LR8 1 ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+   MULT.EE LR10 CR1 0 LR9 {{full}} {{cr.qf_out0}}.L ; AGG.SUM LR7 {{full}} ; INC LR5 1 ;;
+  INC LR7 1 ;;
+  {% if pack > 1 %}
+  INC LR3 {{out0_d3}} ;;
+  SET LR11 CR0 ;; INC LR11 {{pack * out0_d3}} ;;
+  BLT.S LR3 LR11 transpose_slot_done ;;
+  SET LR3 CR0 ; INC LR6 1 ;;
+transpose_slot_done:
+  {% endif %}
+  SET LR11 CR0 ;; INC LR11 128 ;;
+  BGE.S LR7 LR11 transpose_store ;;
+  SET LR11 CR0 ;; {% for i in range(0, out0_d2, 255) %}INC LR11 {{[255,out0_d2-i]|min}} ;;{% endfor %}
+  BLT.S LR5 LR11 transpose_y ;;
+transpose_store:
+  SET LR11 CR0 ;; {% for i in range(0, out0_d2, 255) %}INC LR11 {{[255,out0_d2-i]|min}} ;;{% endfor %}
+  BLT.S LR5 LR11 transpose_store_full ;;
+  ACTIVATE.QUANTIZE {{act_out0}} {{cr.pitch}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; B transpose_next ;;
+transpose_store_full:
+  ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; B transpose_block ;;
+transpose_next:
+  INC LR4 1 ; SET LR3 CR0 ;;
+  SET LR11 CR0 ;; {% for i in range(0, out0_d3, 255) %}INC LR11 {{[255,out0_d3-i]|min}} ;;{% endfor %}
+  BLT.S LR4 LR11 transpose_x ;;
+  SET LR11 CR0 ;; {% for i in range(0, (out0_d2 + pack - 1)//pack, 255) %}INC LR11 {{[255, (out0_d2 + pack - 1)//pack-i]|min}} ;;{% endfor %}
+  {% for p in range(pitch) %}ADD LR0 LR0 LR11 ;;{% endfor %}
+  INC LR1 1 ; SET LR11 CR0 ;; {% for i in range(0, cout, 255) %}INC LR11 {{[255,cout-i]|min}} ;;{% endfor %}
+  BLT.S LR1 LR11 transpose_channel ;;
  HALT ;;
