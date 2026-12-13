@@ -59,8 +59,10 @@ plane_rows = "ceil(out0_d3 / 128)"
 out_rows = "planes * plane_rows"
 full = "ds(128)"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
-last_full = "plane_rows - 2"
-last_plane = "planes - 1"
+# Full-width planes have no padding boundary, so traverse them as one run.
+aligned = "1 - min(1, out0_d3 % 128)"
+last_full = "aligned * out_rows + (1 - aligned) * plane_rows - 2"
+last_plane = "(1 - aligned) * (planes - 1)"
 
 [inputs.in0]
 shape = ["grid_rows", 128]

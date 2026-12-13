@@ -3,8 +3,8 @@ chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-# The layout checker addresses the stored rank-2 tensor. Pack four
-# adjacent width runs so the merge view is contiguous at this call.
+# Layout validation uses stored rank. Pack adjacent width runs to
+# realize the contiguous merge view without padding at this call.
 lanes = 1
 rows = [0]
 pack = 4
