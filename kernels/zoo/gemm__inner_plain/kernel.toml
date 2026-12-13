@@ -49,38 +49,21 @@ type = "int"
 min = 1
 max = 16384
 default = 512
-[params.out1_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.out1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 9
-[params.out1_d2]
-type = "int"
-min = 1
-max = 65536
-default = 128
-[params.out1_d3]
-type = "int"
-min = 1
-max = 16384
-default = 64
 [derived]
 full = "ds(128)"
-tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(out1_d3))"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
 batchcount = "out0_d0"
 positions = "out0_d1"
 tiles = "ceil(n / 128)"
 groups = "ceil(in0_d1 / 64)"
 lastk = "k - 1"
-batchpad = "(ceil(in0_d1 / 256) * 256 - in0_d1) * k // 128"
-rowstep = "ceil(in0_d2 / 128)"
+batchpad = "0"
 chunks = "halves(k // 128, 127)"
 chunklast = "max(0, k // 128 - 1)"
+transpose_ds = "halves(ds(1), ds((out0_d1 - 1) % 128 + 1))"
+mb = "ceil(out0_d1 / 128)"
+stridebatch = "out0_d1 * ceil(out0_d2 / 128)"
+nvalue = "out0_d2"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
@@ -88,27 +71,29 @@ range = [-2, 2]
 shape = ["tiles * (k + 1) * 3 + 1", 128]
 range = [-1, 1]
 [outputs.out0]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+[scratch.tmp]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
-[outputs.out1]
-shape = ["out1_d0 * out1_d1 * out1_d2 * ceil(out1_d3 / 128)", 128]
+[scratch.low]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-lastk = "CR7"
+low = "CR7"
 full = "CR8"
 tail = "CR9"
-out1 = "CR10"
-qf_out1 = "CR11"
+batchcount = "CR10"
+positions = "CR11"
 tiles = "CR12"
-groups = "CR13"
-rowstep = "CR14"
+tmp = "CR13"
+transpose_ds = "CR14"
 chunks = "CR15"
 chunklast = "LR8"
-batchcount = "LR11"
-positions = "LR13"
+lastk = "LR11"
+nvalue = "LR13"
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
