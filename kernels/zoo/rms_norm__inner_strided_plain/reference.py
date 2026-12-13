@@ -62,8 +62,7 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
     import torch
-    y = x0 * torch.rsqrt((x0 * x0).mean(dim=-1, keepdim=True) + 1e-5)
-    return y * module.weight
+    return (x0 * torch.rsqrt((x0 * x0).mean(dim=-1, keepdim=True) + 1e-5)) * module.weight
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -136,9 +135,10 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 128, 1024], [393216, 3072, 1], 0)], [_v(ins[0], [1, 128, 1024], [393216, 3072, 1], 0), [1024], module.weight, 1e-05])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 128, 1024])}
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 1, 1024], [3072, 3072, 1], 0)], [_v(ins[0], [1, 1, 1024], [3072, 3072, 1], 0), [1024], module.weight, 1e-05])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 1, 1024])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     channels = params['channels']

@@ -6,11 +6,6 @@ type = "int"
 min = 1
 max = 4096
 default = 1024
-[params.rows]
-type = "int"
-min = 1
-max = 65536
-default = 128
 [params.in0_d0]
 type = "int"
 min = 1
@@ -41,7 +36,7 @@ min = 1
 default = 1024
 [derived]
 K = "(channels + 127) // 128"
-M = "rows * K"
+M = "out0_d0 * out0_d1 * K"
 input_rows = "in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)"
 output_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
