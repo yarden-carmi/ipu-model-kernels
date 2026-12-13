@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,30 +49,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1, 256], [262144, 256, 1], 261888), module.op0_weight)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 2, 512, 64], [65536, 64, 128, 1], 0), _v(ins[1], [1, 2, 512, 64], [65536, 32768, 64, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.to.dtype(_v(op0, [1, 1, 256], [256, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 1, 256], [256, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 1, 256], [256, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 1, 256], [256, 256, 1], 0), _l(r4, 0, [1, 1, 1], [1, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op1_weight, _l(r5, 0, [1, 1, 256], [256, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 1, 256], [256, 256, 1], 0), torch.float32)
-    op1 = _pick(r7, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 256])}
+    r0 = aten.reshape.default(_v(op0, [1, 2, 2, 512, 64], [65536, 64, 0, 128, 1], 0), [1, 4, 512, 64])
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 4, 512, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    channels = params['s1_channels']
-
-    def rows(t):
-        return torch.nn.functional.pad(t.float().reshape(-1), (0, (-channels) % 128)).reshape(-1, 128)
-
-    return {
-        'bias': rows(module.op0_weight),
-        'weight': rows(module.op1_weight),
-        'stats': torch.tensor([1.0 / channels, params['s1_eps']]).reshape(2, 1).expand(2, 128).contiguous(),
-    }
+    return {}
