@@ -7,6 +7,9 @@ row:
 tile:
     ADD LR7 LR1 LR14 ; SET LR9 LR13 ; ADD LR10 LR2 LR15 ;;
     SET LR8 LR7 ; SET LR11 {{ cr.k }} ; SET LR12 CR0 ;;
+    INC LR0 128 ;;
+    BEQ {{ cr.m }} LR0 direct_first ;;
+    DEC LR0 128 ;;
     BEQ {{ cr.fastflag }} CR0 fast_first ;;
     LD.MULT R0 LR8 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
@@ -33,18 +36,31 @@ load:
     LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
     MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ; BNE LR11 CR1 advance ;;
     B store ;;
+direct_first:
+    DEC LR0 128 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR11 1 ; INC LR8 1 ; ADD LR10 LR10 {{ cr.ntiles }} ;;
+    BEQ LR11 CR0 store ;;
+{# Both operands change at each K step and require separate load words. #}
+direct_loop:
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ; INC LR8 1 ; ADD LR10 LR10 {{ cr.ntiles }} ; BNE LR11 CR1 direct_loop ;;
+    B store ;;
 {% macro fastblock(first) %}
-    SET LR9 CR0 ; DEC LR11 4 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
-    DEC LR9 1 ; INC LR8 1 ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
+    SET LR9 CR0 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    DEC LR9 1 ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
 {% for i in range(4) %}
-    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first and i == 0 else '' }} ; ADD LR10 LR10 {{ cr.ntiles }} ; INC LR9 1 {% if i < 3 %}; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 {% else %}; BNE LR11 CR0 fast_loop {% endif %} ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first and i == 0 else '' }} ; ADD LR10 LR10 {{ cr.ntiles }} ; INC LR9 1 {% if i < 3 %}; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 {% endif %} ;;
 {% endfor %}
+    INC LR8 1 ; DEC LR11 4 ;;
 {% endmacro %}
 fast_first:
     {{ fastblock(true) }}
-    B store ;;
+    BEQ LR11 CR0 store ;;
 fast_loop:
     {{ fastblock(false) }}
+    BNE LR11 CR0 fast_loop ;;
 store:
     BEQ LR6 CR1 last_store ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; B stored ;;
