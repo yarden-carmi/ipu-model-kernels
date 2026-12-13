@@ -87,12 +87,26 @@ tiled_row_{{ group }}:
 {% endmacro %}
 {% set input_rows = in0_d0 * in0_d1 * in0_d2 %}
 {% set paired = in0_d3 <= 8 and input_rows >= 2 %}
+{% set quadrupled = in0_d3 <= 8 and input_rows >= 4 and input_rows % 4 == 0 %}
 {% set prefetch = '; INC LR12 1 ; LD.MULT.CYCLIC LR12 ' ~ cr.in0 ~ ' LR0' %}
-    {% if paired %}
-    SET LR4 LR13 ; SET LR5 LR15 ; DEC LR1 1 ;;
-    LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
+    {% if quadrupled %}
+    SET LR4 LR13 ; SET LR5 LR15 ; DEC LR1 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
+quad_rows:
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; SET LR6 LR13 ; SET LR7 LR15 {{ prefetch }} ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 8 {{ prefetch }} ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 8 {{ prefetch }} ;;
+    MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 8 ; SET LR8 CR0 ; SET LR11 CR0 ;;
+    {{ finish_clamp(true) }}
+    {{ scatter('LR8', packed=true) }}
+    {{ scatter('LR11', packed=true) }}
+    SET LR8 CR0 ; SET LR11 CR0 ;;
+    INC LR8 16 ; INC LR11 24 ;;
+    {{ scatter('LR8', packed=true) }}
+    {{ scatter('LR11', prefetch ~ ' ; BLT.S LR12 LR1 quad_rows', packed=true) }}
+    HALT ;;
+    {% elif paired %}
+    SET LR4 LR13 ; SET LR5 LR15 ; DEC LR1 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
 pair_rows:
-    // Pack two short rows into lanes 0..7 and 8..15, then clamp both together.
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; SET LR6 LR13 ; SET LR7 LR15 {{ prefetch }} ;;
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 0 ; ADDBI LRD6 8 ; SET LR8 CR0 ; SET LR11 CR0 ;;
     {% endif %}
@@ -101,8 +115,9 @@ pair_rows:
     {{ finish_clamp() }}
     {{ scatter('LR8', prefetch ~ ' ; BLT.S LR12 LR1 single_row' if loop_rows else '') }}
     {% endmacro %}
-    {% if paired %}
-    // The second group starts eight lanes later in the same R0 load.
+    {% if quadrupled %}
+    {# The four-row loop above already completes the tensor. #}
+    {% elif paired %}
     {{ finish_clamp(true) }}
     {{ scatter('LR8', packed=true) }}
     {{ scatter('LR11', prefetch ~ ' ; BLT.S LR12 LR1 pair_rows', packed=true) }}
