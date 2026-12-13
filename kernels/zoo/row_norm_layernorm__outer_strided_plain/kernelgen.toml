@@ -4,11 +4,10 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 1
-rows = [0, 2]
+rows = [0, 2, 3]
 [view.in0]
-kind = "other"
+kind = "pixels"
 [layout.out0]
-lanes = 2
-rows = [0, 1]
-[format.epsilon]
-format = "e1"
+lanes = 0
+rows = [2, 1]
+pack = 64
