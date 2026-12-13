@@ -62,21 +62,30 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 32, 2048], [65536, 2048, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 2048], [524288, 2048, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 32, 512], [16384, 512, 1], 0), _v(op0, [1, 32, 512], [16384, 512, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 512], [131072, 512, 1], 0), _v(op0, [1, 256, 512], [131072, 512, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 32, 512])}
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 256, 512], [131072, 512, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 256, 512], [131072, 512, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 256, 1], [256, 1, 1], 0), 1e-06)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 256, 1], [256, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), _l(r4, 0, [1, 256, 1], [256, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 256, 512], [131072, 512, 1], 0))
+    op2 = _pick(r6, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store one bias row and K weight rows per output-channel tile."""
-    weight = module.weight.detach().float()
+    weight = module.op0_weight.detach().float()
     n, k = weight.shape
-    bias = module.bias.detach().float() if params["s0_bias"] else weight.new_zeros(n)
-    channels = torch.cat((bias[:, None], weight), dim=1)
-    tiles = torch.nn.functional.pad(channels, (0, 0, 0, (-n) % 128))
-    rows = tiles.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1))}
+    tiles = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    rows = tiles.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128)
+    gamma = torch.nn.functional.pad(module.op2_weight.detach().float().reshape(-1), (0, (-n) % 128))
+    norm = torch.cat((weight.new_full((1, 128), 1.0 / n),
+                      weight.new_full((1, 128), params['s2_eps']), gamma.reshape(-1, 128)))
+    return {"w": rows, "norm": norm}
