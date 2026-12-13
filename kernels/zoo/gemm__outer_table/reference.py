@@ -66,34 +66,54 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    rows = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    digits = []
-    for _ in range(3 if params['act_out0'] == 'hardswish' else 2):
-        _, e = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), e - 6)
-        digit = (rows / grid).round().clamp(-63, 63) * grid
-        digits.append(digit)
-        rows = rows - digit
-    packed_weights = torch.stack(digits, dim=1).reshape(-1, 128)
-    packed_weights = torch.nn.functional.pad(packed_weights, (0, 0, 0, 3 * ((n + 127) // 128) * (k + 1) + 1 - len(packed_weights)))
-
-    # Clamp, sample offsets and averaging factor, then near-zero refinement.
-    controls = torch.tensor([
-        -15.75, -1 / 16, 1 / 256, 1 / 32, -2**-126, 1 / 512,
-        1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128,
-        6 if params['out0_d3'] > 8 else 12, 1, 1 / 2,
-    ])[:, None].expand(-1, 128)
-    if params['act_out0'] == 'hardsigmoid':
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    pack = 1
+    if pack > 1:
+        w = w.new_zeros(pack, k, 128)
+        b = b.new_zeros(1, 128)
+        for slot in range(pack):
+            lanes = slice(slot * n, (slot + 1) * n)
+            w[slot, :, lanes] = weight[:n].T
+            b[0, lanes] = bias
+        w = w.reshape(-1, 128)
+    def split(x, bits=5):
+        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x), e - bits)
+        h = (x / step).round() * step
+        rem = x - h
+        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - bits)
+        h2 = (rem / step2).round() * step2
+        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
+    rows = split(w, bits=5)
+    if pack == 2 and params['in0_d3'] % 2 == 0:
+        rows = rows.reshape(2, k, 2, 128).transpose(0, 1).reshape(-1, 128)
+    guard = torch.tensor([-3.96875, -1 / 64, 1 / 256, 1 / 8, 2**-28, 1 / 512, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    if params["act_out0"] != "hardswish":
+        guard[0] = 3.0
+        guard[3] = 1 / 512
+    controls = torch.tensor([-15.75, -31 / 512, 1 / 256, 1 / 32, -2**-126, 2**-12])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'silu':
         controls = controls.clone()
-        controls[0] = 3
-    elif params['act_out0'] == 'hardswish':
+        controls[1] = -15 / 256
+        controls[2] = 1 / 128
+    if params['act_out0'] == 'silu' and params['out0_d3'] <= 16:
         controls = controls.clone()
-        controls[:9, :] = torch.tensor([-3.5, -3/256, 1/128, 1/4,
-                                       1/32, 2**20, 43/256, 1, 1/2])[:, None]
-        controls[9, :] = 3
-        controls[11, :] = 1/6
-        controls[12, :] = 2**-24
-        controls[13, :] = 1/512
-    return {"w": packed_weights, "neg": controls}
+        controls[1] = -1 / 16
+        controls[2] = 1 / 4096
+        controls[3] = 1 / 512
+        controls[4] = -2**-126
+    refine = torch.tensor([1 / 8192, 1 / 8, 1 / 4, 2.5e-6, 128, 6 if params['out0_d3'] > 8 else 12, 1, 1 / 2])[:, None].expand(-1, 128)
+    if params['act_out0'] == 'silu':
+        controls[1] += controls[2] / 2
+        controls[2] *= 4
+        controls[1] += controls[2] / 4
+    if params['act_out0'] == 'silu':
+        # Put the lower clamp first so the final MAC can prefetch it at offset zero.
+        guard, controls = controls, guard
+    if params['act_out0'] == 'hardswish':
+        guard = torch.tensor([-3.5, -3/256, 1/128, 1/4, 1/32, 2**20, 43/256, 1, 1/2, 3, 128, 1/6, 2**-24, 0])[:, None].expand(-1, 128)
+        return {"w": rows, "b": split(b), "neg": torch.cat((guard, torch.zeros(10, 128)))}
+    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, refine, torch.full((1, 128), 1 / 4)))}
