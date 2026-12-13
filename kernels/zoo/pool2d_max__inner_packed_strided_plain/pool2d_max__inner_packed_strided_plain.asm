@@ -25,6 +25,7 @@
 {% set phased_tail = phased and tail_phase_end >= 128 + period and tail_phase_end * w % slab_size < 127 * 32 and tail_phase_end * w // slab_size * slab_rows < 127 * 32 %}
 {% set phase_span = slab_size // ([period, 1] | max) %}
 {% set phase_seam_check = phased and 1 < row_step and k <= phase_span <= 127 %}
+{% set phase_split = phase_seam_check and k >= 6 %}
 
 {% macro horizontal_tap(first, last, target, prepare=false) %}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and prepare %} ; INC.MODP2 LR10 CR1 7{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
@@ -44,9 +45,9 @@ horizontal_prepared:
     BNE LR10 CR0 advance_{{ wrap }} ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
 advance_{{ wrap }}:
-    ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    ADD LR13 LR13 {{ cr.width }}.L{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
 {% else %}
-    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ; BGE.S LR11 {{ cr.height }}.H horizontal_finish ;;
+    ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }}.L{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ; BGE.S LR11 {{ cr.height }}.H horizontal_finish ;;
 {% endif %}
     BGE.S LR13 {{ cr.slab }} {{ wrap }} ; INC LR11 1 ;;
 {% endmacro %}
@@ -82,8 +83,8 @@ column:
 clip_right:
     SET LR8 LR7 ;;
     INC LR8 {{ k }} ;;
-    BLT.S LR8 {{ cr.width }} horizontal_start ;;
-    SET LR8 {{ cr.width }} ;;
+    BLT.S LR8 {{ cr.width }}.L horizontal_start ;;
+    SET LR8 {{ cr.width }}.L ;;
 horizontal_start:
     ADD LR13 LR13 LR10 ; SUB LR8 LR8 LR10 ;;
     B normalize_row ;;
@@ -151,14 +152,25 @@ phase_seam_test:
     INC LR6 {{ k - 1 }} ;;
     BGE.S LR6 LR9 horizontal_row ; SET LR6 CR0 ; SET LR9 CR0 ;;
     INC.MODP2 LR6 LR5 4 ; INC LR9 13 ;;
+{% if phase_split %}
+    BGE.S LR6 LR9 phase_seam_vector ; DEC LR6 10 ;;
+    BLT.S LR6 CR0 phase_scalar ;;
+    BEQ LR6 CR0 phase_split_three ;;
+    B phase_split_two ;;
+phase_seam_vector:
+{% else %}
     BLT.S LR6 LR9 phase_scalar ;;
+{% endif %}
     SET LR8 {{ cr.lanes }}.L ; B phase_wrapped ;;
 {% endif %}
 {# Within a phase the logical cursor returns to the same slab offset and
    physical lane. Fill each eligible Y tile out of order via the AGG
    destination. Leave the last period to the ordinary loop so the phase
    prefetch stays in bounds and the ordinary loop can fill the bottom halo. #}
-{% macro phase_loop(vector, label, shifted=false, wrapped=false) %}
+{% macro phase_loop(vector, label, shifted=false, wrapped=false, split=0) %}
+{% macro vector_trip(target, extra=0) %}
+    MULT.RC.VE LR5 CR1 0 {{ 'LR3' if shifted else 'LR0' }} {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ cr.yend }}.{{ 'H' if shifted else 'L' }} ; INC LR11 {{ period }} ; INC LR9 {{ row_step - extra }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ target }} ;;
+{% endmacro %}
 {{ label }}:
 {% if phased_tail %}
     SET LR12 LR11 ; SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ; BEQ LR11 CR0 {{ label }}_limit ;;
@@ -177,21 +189,40 @@ phase_seam_test:
 {% endif %}
 {% if vector %}
     LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 {{ period }} ;;
+{% if wrapped %}
+    {# A seam-capable phase only needs slot one if its active taps
+       actually cross the physical row boundary. #}
+    ADD LR3 LR5 {{ cr.lanes }}.H ;;
+    BGT.S LR3 {{ cr.lanes }}.L {{ label }}_trip ;;
+{{ label }}_single:
+    {{ vector_trip(label ~ '_single') }}
+    B {{ label }}_next ;;
+{% endif %}
 {% else %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ;;
 {% endif %}
 {{ label }}_trip:
-{% if wrapped %}
+{% if split %}
+    {# Scalar prefix ends at a legal cyclic start; reduce the remaining
+       taps in one word. The prefix words also supply both cyclic slots. #}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ one }} ; SET LR3 LR5 ; INC LR11 {{ period }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR11 {{ one }} ; INC LR3 1 ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR8 ;;
+{% if split == 3 %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR11 {{ one }} ; INC LR3 1 ;;
+{% endif %}
+    MULT.RC.VE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR11 {{ cr.width if split == 3 else cr.xend }}.H ; INC LR3 1 ; INC LR9 {{ row_step - 1 }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_trip ;;
+{% elif wrapped %}
     {# Slot zero was prefetched; supply the physical row across the seam. #}
     INC LR9 1 ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR8 ;;
-    MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ cr.yend }}.L ; INC LR11 {{ period }} ; INC LR9 {{ row_step - 1 }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
+    {{ vector_trip(label ~ '_trip', 1) }}
 {% elif vector %}
-    MULT.RC.VE LR5 CR1 0 {% if shifted %}LR3{% else %}LR0{% endif %} {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {% if shifted %}{{ cr.yend }}.H{% else %}{{ cr.yend }}.L{% endif %} ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
+    {{ vector_trip(label ~ '_trip') }}
 {% else %}
 {% for tap in range(k) %}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }}{% if loop.first %} ; SET LR3 LR5 ; INC LR11 {{ period }}{% if phase_seam_check %} ; INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }}{% endif %}{% else %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC LR9 {{ row_step - (1 if phase_seam_check else 0) }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_trip{% endif %} ;;
 {% endfor %}
 {% endif %}
+{{ label }}_next:
 {% if period == k %}
     {# Reuse the kernel-size half of lanes as the phase bound. #}
     INC LR6 1 ;;
@@ -201,7 +232,7 @@ phase_seam_test:
     INC LR3 {{ period }} ;;
     BGE.S LR6 LR3 {% if shifted %}phase_shifted_finish{% else %}phase_finish{% endif %} ;;
 {% endif %}
-    ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    ADD LR13 LR13 {{ cr.width }}.L{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
     BLT.S LR13 {{ cr.slab }} {{ label }}_carry ;;
     SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
 {{ label }}_carry:
@@ -209,6 +240,14 @@ phase_seam_test:
     DEC LR5 128 ; INC LR4 1 ; B {{ label }}_carry ;;
 {% endmacro %}
     {{ phase_loop(false, 'phase_scalar') }}
+{% if phase_split %}
+phase_split_three:
+    SET LR8 {{ cr.lanes }}.L ; B phase_three ;;
+phase_split_two:
+    SET LR8 {{ cr.lanes }}.L ; B phase_two ;;
+    {{ phase_loop(false, 'phase_three', split=3) }}
+    {{ phase_loop(false, 'phase_two', split=2) }}
+{% endif %}
     {{ phase_loop(true, 'phase_vector') }}
 {% if phase_seam_check %}
     {{ phase_loop(true, 'phase_wrapped', wrapped=true) }}
@@ -269,7 +308,7 @@ phase_tail_finish:
 {% endfor %}
 {% endif %}
 {% if packed_y %}
-    BNE LR10 CR0 advance_{{ label }} ; ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    BNE LR10 CR0 advance_{{ label }} ; ADD LR13 LR13 {{ cr.width }}.L{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
 advance_{{ label }}:
     BGE.S LR13 {{ cr.slab }} {{ label }}_wrap ; INC LR11 1 ;;
@@ -348,10 +387,10 @@ horizontal_pad:
     INC LR11 1 ; B horizontal_begin ;;
 horizontal_pack_tail:
 {% endif %}
-    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }} ;;
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ q }} {{ cr.pooled }} LR11 ; ADD LR13 LR13 {{ cr.width }}.L ;;
 {% endif %}
 horizontal_finish:
-    BNE LR7 {{ cr.xend }} vertical_setup ;;
+    BNE LR7 {{ cr.xend }}.L vertical_setup ;;
     BLT.S LR7 CR0 normalize_plane ;;
     SUB LR13 LR13 LR7 ;;
     {{ normalize('plane', 'save_plane') }}
@@ -457,7 +496,7 @@ vertical_store:
 vertical_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ qo }} {{ cr.out0 }} LR15 ;;
     BEQ LR15 {{ cr.last_output }} done ; INC LR15 1 ;;
-    BEQ LR7 {{ cr.xend }} plane ; INC LR7 {{ stride }} ;;
+    BEQ LR7 {{ cr.xend }}.L plane ; INC LR7 {{ stride }} ;;
     B column ;;
 done:
     HALT ;;
