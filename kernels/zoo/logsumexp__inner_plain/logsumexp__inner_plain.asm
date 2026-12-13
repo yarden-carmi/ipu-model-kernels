@@ -62,6 +62,7 @@ block_count_ready:
     LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
     BEQ LR5 CR0 block_last ;;
 block_more:
+    {# The branch tests the pre-decrement count; the prefetched last row is drained below. #}
     {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
 block_last:
     {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
@@ -117,10 +118,7 @@ log:
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    INC LR3 1 ; SET LR4 LR12 ;;
-batch_next:
-    ADD LR8 LR8 LR10 ; DEC LR4 1 ;; BGT.S LR4 CR1 batch_next ;;
-    INC LR8 1 ;;
+    INC LR3 1 ; ADD LR8 LR8 LR2 ;;
     B batch ;;
 exit:
     HALT ;;
