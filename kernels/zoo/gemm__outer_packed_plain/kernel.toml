@@ -2,44 +2,43 @@
 op = "gemm"
 formats = ["e2", "e3"]
 [params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 16384, default = 144}
-m = {type = "int", min = 1, max = 65536, default = 1024}
-n = {type = "int", min = 1, max = 16384, default = 432}
-in0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-in0_d1 = {type = "int", min = 1, max = 65536, default = 256}
-in0_d2 = {type = "int", min = 1, max = 16384, default = 144}
-out0_d0 = {type = "int", min = 1, max = 65536, default = 4}
-out0_d1 = {type = "int", min = 1, max = 65536, default = 256}
-out0_d2 = {type = "int", min = 1, max = 16384, default = 432}
+bias = {type = "bool", default = false}
+k = {type = "int", min = 1, max = 16384, default = 576}
+m = {type = "int", min = 1, max = 65536, default = 128}
+n = {type = "int", min = 1, max = 16384, default = 576}
+in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+in0_d1 = {type = "int", min = 1, max = 65536, default = 128}
+in0_d2 = {type = "int", min = 1, max = 16384, default = 576}
+out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
+out0_d1 = {type = "int", min = 1, max = 65536, default = 128}
+out0_d2 = {type = "int", min = 1, max = 16384, default = 576}
+out0_d3 = {type = "int", min = 1, max = 16384, default = 64}
 [derived]
-itiles = "ceil(k / 128)"
-otiles = "ceil(n / 128)"
-cuts = "halves(ds(128), ds((n - 1) % 128 + 1))"
-pitch = "ceil(in0_d0 * 32 / 128)"
+chunks = "ceil(in0_d2 / 128)"
+wstep = "2 * chunks"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d1 * ceil(in0_d2 / 32) * pitch", 128]
+shape = ["in0_d0 * ceil(in0_d2 / 2) * ceil((2 * in0_d1 + 64) / 128)", 128]
 [inputs.w]
-shape = ["otiles * (k + 1) + 1", 128]
+shape = ["max(n * wstep, ceil(n / 128) * 2 * k)", 128]
+[inputs.b]
+shape = ["2 * n", 128]
+when = "bias"
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(out0_d3 * 2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_out0 = "CR6"
-cuts = "CR7"
-pitch = "CR8"
+b = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+chunks = "CR10"
+wstep = "CR12"
+out0_d2 = "CR15"
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
-k = 768
-m = 1
-n = 2304
-in0_d0 = 1
-in0_d1 = 1
-in0_d2 = 768
-out0_d0 = 1
-out0_d1 = 1
-out0_d2 = 2304
