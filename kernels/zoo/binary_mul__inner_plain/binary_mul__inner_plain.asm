@@ -3,10 +3,10 @@
     DEC LR2 1 ; SET LR15 CR0 ;;
 fast_channel:
     SET LR0 LR7 ; SET LR1 CR0 ; SET LR4 CR0 ;;
-fast_spatial:
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR15 ;;
+fast_spatial:
     LD.MULT R0 LR1 {{ cr.in1 }} ; ADD LR0 LR0 {{ cr.input_step }} ;;
-    MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 LR11 fast_spatial ;;
+    MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR15 ; INC LR1 1 ; INC LR2 1 ; INC LR4 1 ; BLT.S LR4 LR11 fast_spatial ;;
     ADD LR7 LR7 LR12 ; INC LR3 1 ; BLT.S LR3 {{ cr.channel_limit }} fast_channel ;;
     HALT ;;
 {% else %}
