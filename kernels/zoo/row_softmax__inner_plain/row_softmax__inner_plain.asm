@@ -16,56 +16,6 @@
 {% endfor %}
 {% endmacro %}
 {# The producer already supplies row-major input; no conversion is executed. #}
-{% macro input_chunk(count, ds, tag) %}
-{# Overlap the full-chunk trip-count setup with the initial load. #}
-    SET LR5 CR0 ; ADD LR4 LR15 LR2 ; LD.MULT R0 LR4 CR0{% if count == 128 %} ; SET LR6 CR0{% endif %} ;;
-    DEC LR5 1 ; INC LR2 1{% if count == 128 %} ; INC LR6 125{% endif %} ;;
-{% if count > 2 %}
-{% if count != 128 %}
-{{ num('LR6', count - 3) }}
-{% endif %}
-input_pixel_{{ tag }}:
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR5 {{ cr.full }}.H ; INC LR5 1 ; ADD LR4 LR15 LR2 ; LD.MULT R0 LR4 CR0 ; INC LR2 1 ; BLT.S LR5 LR6 input_pixel_{{ tag }} ;;
-{% elif count == 2 %}
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR5 {{ cr.full }}.H ; INC LR5 1 ; ADD LR4 LR15 LR2 ; LD.MULT R0 LR4 CR0 ; INC LR2 1 ;;
-{% endif %}
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR5 {{ cr.full }}.H ; INC LR5 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.staged }} LR3 ; INC LR3 1 ;;
-{% endmacro %}
-{% if false %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR13 CR0 ;;
-    DEC LR3 1 ;;
-{{ num('LR10', in0_d0) }}
-input_batch:
-    SET LR1 CR0 ;;
-{{ num('LR9', in0_d1) }}
-input_channel:
-    SET LR2 LR13 ;;
-{{ num('LR8', in0_d2) }}
-input_spatial:
-{% if in0_d3 // 128 %}
-{{ num('LR7', in0_d3 // 128) }}
-input_full:
-{{ input_chunk(128, full, 'full') }}
-    DEC LR7 1 ; BNE LR7 CR1 input_full ;;
-{% endif %}
-{% if in0_d3 % 128 %}
-{{ input_chunk(in0_d3 % 128, tail, 'tail') }}
-{% endif %}
-    DEC LR8 1 ; BNE LR8 CR1 input_spatial ;;
-    INC LR1 1 ;;
-{% if in0_d1 >= 128 %}
-{{ num('LR12', 128) }}
-    BNE LR1 LR12 input_channel_next ;;
-    SET LR1 CR0 ;;
-{{ num('LR12', in0_d2 * in0_d3) }}
-    ADD LR13 LR13 LR12 ;;
-input_channel_next:
-{% endif %}
-    DEC LR9 1 ; BNE LR9 CR1 input_channel ;;
-{{ num('LR12', in0_d2 * in0_d3 * (1 if in0_d1 % 128 else 0)) }}
-    ADD LR13 LR13 LR12 ; DEC LR10 1 ; BNE LR10 CR1 input_batch ;;
-    SET LR2 CR0 ; SET LR3 CR0 ;;
-{% endif %}
 {% macro gather_group() %}
 {% set per = [64, 128 // in0_d0] | min %}
 {% for part in range((64 + per - 1) // per) %}
@@ -214,7 +164,8 @@ zero_output:
 {{ power(4,'LR5') }}
 {{ power(4,'LR14') }}
 {{ coefficient('LR7','LR6',7) }}
-{{ coefficient('LR5','LR14',4) }}
+{# Longer reductions use an extra low-order correction term. #}
+{{ coefficient('LR5','LR14',5 if n >= 1024 else 4) }}
 {% if packed %}
     B packed_start ;;
 {% else %}
@@ -1070,7 +1021,13 @@ generic_row:
 {# Square the roots and take the reciprocal of their row sum. #}
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.roots }} LR0 ; SET LR3 CR0 ; BEQ LR8 CR0 {{ label }}_sum_tail ;;
 {{ label }}_sum_loop:
+{% if 1 < (n + 127) // 128 <= 32 %}
+{% for i in range((n + 127) // 128 - 1) %}
+    MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ;;
+{% endfor %}
+{% else %}
     MULT.RC.VS LR0 0 LR0 {{ full }} {{ root }} ; AGG.SUM LR0 {{ full }} ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; INC LR3 1 ; BLT.S LR3 LR7 {{ label }}_sum_loop ;;
+{% endif %}
 {{ label }}_sum_tail:
 {{ sum_recip(tail, 'LR0', false) }}
     LD.MULT R1 LR0 {{ cr.tmp }} ; SUB LR4 LR2 CR1 ; SET LR3 CR0 ;;
