@@ -4,8 +4,8 @@
 {% set qa = cr.qf_a ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 
-{% macro gate(gain, dst) %}
-    MULT.VE LR0 {{ gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.ADD.FIRST ;;
+{% macro gate(sign, dst) %}
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.{{ sign }}.FIRST ;;
     ACTIVATE.QUANTIZE relu6 {{ full }} {{ qx }} {{ cr.gate }} {{ dst }} ;;
 {% endmacro %}
 
@@ -17,8 +17,8 @@ output_row:
     SET LR10 {{ cr.out0_d2 }} ;;
 output_chunk:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {{ gate(cr.gain, 'LR0') }}
-    {{ gate(cr.negative_gain, 'LR14') }}
+    {{ gate('ADD', 'LR0') }}
+    {{ gate('SUB', 'LR14') }}
 
     # A nonzero predicate lights one of the two signed gates. Clamp
     # their negated sum to -1, then form the two complementary weights.

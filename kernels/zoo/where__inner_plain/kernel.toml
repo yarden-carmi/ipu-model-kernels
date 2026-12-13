@@ -57,7 +57,6 @@ pack_rows = "ceil(28 * in1_d3 / 128)"
 pack_elements = "28 * in1_d3"
 masks = "halves(ds(128), ds(out0_d2 % 128))"
 gain = "constant(0, 254, 1, 1)"
-negative_gain = "constant(1, 254, 1, 1)"
 
 [inputs.in0]
 shape = ["x_rows", 128]
@@ -83,7 +82,6 @@ qf_in1 = "CR7"
 qf_out0 = "CR8"
 masks = "CR9"
 gain = "CR11"
-negative_gain = "CR10"
 spatial = "CR12"
 gate = "CR13"
 out0_d2 = "CR14"
