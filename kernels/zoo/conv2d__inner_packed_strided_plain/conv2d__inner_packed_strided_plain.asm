@@ -5,7 +5,8 @@
 {% set planar = padding and not depthwise %}
 {% set packed = planar %}
 {% set paired = packed and h*w % 128 == 64 and cin % 2 == 0 %}
-{% set pixel_rows = 1 if planar else (chunks if depthwise else cin) %}
+{% set row_address = not planar and not depthwise and cin % 128 == 0 %}
+{% set pixel_rows = 1 if planar else (chunks if depthwise or row_address else cin) %}
 {% set unroll = depthwise and kh * kw <= 32 %}
 {% macro step(reg, n) %}
 {% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
@@ -117,10 +118,19 @@ initial_div:
   {{step('LR3', (in0_d1 + 63) // 64)}}
  B channel_pair ;;
  {% else %}
+ {% if row_address %}SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;{% else %}
  SET LR3 CR0 ; SET LR7 LR10 ; SET LR14 {{cr.channels}}.L ;;
+ {% if cin >= 128 %}
+ SET LR8 CR0 ;;
+ {{step('LR8', 1280)}}
+ input_div_bulk:
+ BLT.S LR7 LR8 input_div ;;
+ SUB LR7 LR7 LR8 ; INC LR3 10 ; B input_div_bulk ;;
+ {% endif %}
  input_div:
  BLT.S LR7 {{cr.full}}.H load_channel_row ;;
  DEC LR7 128 ; INC LR3 1 ; B input_div ;;
+ {% endif %}
 load_channel_row:
  LD.MULT R0 LR3 {{cr.in0}} ;;
 channel:
@@ -139,7 +149,7 @@ channel:
  SET LR7 CR0 ; INC LR3 1 ; B load_channel_row ;;
  {% endif %}
  {% if padding %}
- {% if depthwise %}B next_tap ;;{% endif %}
+ B next_tap ;;
 skip:
   ADD LR1 LR1 {{cr.channels}}.H ;;
  {% endif %}
@@ -170,7 +180,7 @@ last:
  SET LR3 CR0 ; SET LR7 LR4 ;;
  rewind_x:
  BEQ LR7 CR0 rewound_x ;;
- {{step('LR15', -cin)}}
+ {{step('LR15', -pixel_rows)}}
  DEC LR7 1 ; B rewind_x ;;
  rewound_x:
  {% for i in range(stride) %}ADD LR15 LR15 {{cr.row_steps}}.L ;;{% endfor %}
