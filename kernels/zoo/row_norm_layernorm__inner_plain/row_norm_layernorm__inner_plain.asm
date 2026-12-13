@@ -1701,6 +1701,11 @@ packed_batch{{p}}:
 packed_pair{{p}}:
  {{clear_tile()}}
 packed_channel{{p}}:
+ {% if out0_d1 == 1 %}
+ LD.MULT R0 LR7 {{cr.tmp}} ;;
+ MULT.EE LR6 CR1 0 LR8 {{full}} {{q}} ; ACC.RESHAPE LRD2 LRD2 7 ; INC LR0 1 ;;
+ ADDBI LRD2 1 ;;
+ {% else %}
  SET LR5 LR7 ; SET LR1 LR12 ;;
  LD.MULT R0 LR5 {{cr.tmp}} ;;
 packed_load{{p}}:
@@ -1712,6 +1717,7 @@ packed_load{{p}}:
 packed_next{{p}}:
  ADDBI LRD2 1 ; DEC LR1 1 ; LD.MULT R0 LR5 {{cr.tmp}} ; BNE LR1 CR1 packed_load{{p}} ;;
 packed_end_channel{{p}}:
+ {% endif %}
  INC LR6 1 ; DEC LR10 1 ;;
  BNE LR6 LR11 packed_chunk_ready{{p}} ;;
  SET LR6 CR0 ; INC LR7 1 ;;
