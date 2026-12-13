@@ -1,115 +1,107 @@
 [kernel]
-op = "binary_mul_row"
-formats = ["e2"]
+op = "binary_mul_scalar"
+formats = ["e1", "e2"]
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
+choices = ["scalar"]
+default = "scalar"
+[params.const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 1
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.inner]
-type = "int"
-min = 32
-max = 2147483647
-multiple_of = 32
-default = 64
 [params.numel]
 type = "int"
-min = 32
+min = 1
 max = 2147483647
-multiple_of = 32
-default = 256
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 256
 [params.in0_d2]
 type = "int"
-min = 64
-max = 2147483647
-multiple_of = 64
-default = 512
-[params.in1_d0]
-type = "int"
 min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d3]
-type = "int"
-min = 32
-max = 128
-multiple_of = 32
-default = 64
+max = 65536
+default = 432
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
+max = 65536
 default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 1
+max = 65536
+default = 256
 [params.out0_d3]
 type = "int"
-min = 32
-max = 128
-multiple_of = 32
-default = 64
+min = 1
+max = 65536
+default = 36
 [inputs.in0]
-shape = ["in0_d0 * in0_d2 * ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "chunks", 128]
 range = [-2.0, 2.0]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
-range = [-2.0, 2.0]
+[scratch.scalar]
+shape = [1, 128]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_rsqrt]
+shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 16)", "ceil(16 * out0_d3 / 128)", 128]
 [derived]
-full = "ds(128)"
-tail = "ds(out0_d3)"
-rows = "ceil(numel / 64)"
-pitch = "ceil(in0_d2 / 128)"
-width = "out0_d3 - 3"
-offset32 = "32"
-one = "ds(1)"
-tokens = "out0_d2 - 1"
-heads = "numel / out0_d3"
+ds_full = "ds(128)"
+chunks = "ceil(in0_d1 / 128)"
+batch_rows = "chunks * in0_d2"
+batch_end = "batch_rows * out0_d0"
+scale_last = "out0_d3 - 1"
+head_step = "out0_d3 * chunks"
+ds_pair = "halves(ds((out0_d3 * 16 - 1) % 128 + 1), ds((out0_d3 * ((out0_d2 - 1) % 16 + 1) - 1) % 128 + 1))"
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-full = "CR8"
-tail = "CR9"
-rows = "CR10"
-pitch = "CR11"
-tokens = "CR12"
-heads = "CR13"
-width = "CR14"
-offset32 = "CR15"
+out0 = "CR3"
+scalar = "CR4"
+lut_exp2 = "CR5"
+lut_rsqrt = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+ds_full = "CR9"
+chunks = "CR10"
+batch_rows = "CR11"
+batch_end = "CR12"
+head_step = "CR13"
+ds_pair = "CR14"
+out0_d1 = "CR15"
+scale_last = "LR7"
 [cases.default]
+[cases.unaligned]
+in0_d0 = 1
+in0_d1 = 40
+in0_d2 = 15
+out0_d0 = 1
+out0_d1 = 3
+out0_d2 = 40
+out0_d3 = 5
+numel = 600
+formats = ["e2"]
