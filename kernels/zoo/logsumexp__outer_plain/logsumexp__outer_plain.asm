@@ -7,8 +7,9 @@
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
 
     SET LR0 CR0 ;;
-    SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; INC LR9 128 ;;
+    SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    {# LR12 comes from the stored reduction-axis length. Reserve four
+       log-basis rows for each extra octave required by that length. #}
     DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
     INC LR14 8 ; BGE.S LR7 LR12 lut ;;
 count_octaves:
@@ -19,11 +20,11 @@ lut:
     LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR4 ;;
-    LD.MULT R1 LR4 {{ cr.work }} ;;
+    LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
+    INC LR9 128 ;;
 batch:
     SET LR13 LR11 ;;
 tile:
-    {# Transpose one output tile from the producer's reduction-lane layout. #}
     SET LR9 CR0 ;; INC LR9 128 ;;
     BNE LR13 CR1 gather_count_ready ;;
     SET LR9 LR10 ; SET LR6 LR11 ;; DEC LR6 1 ;;
@@ -39,7 +40,8 @@ gather_row:
 gather_column:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     MULT.EE LR7 CR1 0 LR0 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR6 {{ cr.lanes }}.H ; INC LR4 1 ;;
-    INC LR6 1 ;; BLT.S LR6 LR9 gather_column ;;
+    INC LR6 1 ;;
+    BLT.S LR6 LR9 gather_column ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ qi }} {{ cr.work }} LR5 ; INC.MODP2 LR7 CR1 7 ; SUB LR4 LR4 LR9 ;;
     ADD LR6 LR12 LR12 ; INC LR5 1 ;; ADD LR6 LR6 LR14 ;;
     BGE.S LR5 LR6 gather_done ;;
@@ -86,6 +88,7 @@ block_count_ready:
     LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
     BEQ LR5 CR0 block_last ;;
 block_more:
+    {# The branch tests the pre-decrement count; the prefetched last row is drained below. #}
     {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
 block_last:
     {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
@@ -136,7 +139,8 @@ log:
     DEC LR13 1 ;;
     BEQ LR13 CR0 store_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; INC LR8 128 ; B tile ;;
+    INC LR3 1 ; INC LR8 128 ;;
+    B tile ;;
 store_tail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
@@ -146,6 +150,7 @@ batch_skip_tiles:
     BEQ LR4 CR0 batch_advance ;;
     DEC LR5 128 ; DEC LR4 1 ; B batch_skip_tiles ;;
 batch_advance:
-    ADD LR8 LR8 LR5 ; B batch ;;
+    ADD LR8 LR8 LR5 ;;
+    B batch ;;
 exit:
     HALT ;;
