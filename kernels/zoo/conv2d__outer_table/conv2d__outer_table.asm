@@ -1,6 +1,7 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
 {% set dw = cin == groups == cout %}
+{% set pack = 9 if out0_d3 <= 128 // 9 and out0_d3 != 14 else 2 if out0_d3 <= 64 else 1 %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
@@ -98,7 +99,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (pack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -107,7 +108,7 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if height == pack else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
@@ -197,15 +198,15 @@ tail:
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
     SET LR6 LR3 ;;
-{% if out0_d2 >= 9 %}
-    {{number('LR13', out0_d2 // 9)}}
+{% if out0_d2 >= pack %}
+    {{number('LR13', out0_d2 // pack)}}
 group:
-    {{packed_group('group', 9)}}
+    {{packed_group('group', pack)}}
     DEC LR13 1 ;;
     BNE LR13 CR0 group ;;
 {% endif %}
-{% if out0_d2 % 9 %}
-    {{packed_group('last', out0_d2 % 9)}}
+{% if out0_d2 % pack %}
+    {{packed_group('last', out0_d2 % pack)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;
