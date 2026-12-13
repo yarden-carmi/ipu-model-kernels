@@ -274,13 +274,15 @@ zero_output:
 {% if n > 512 %}    SET LR1 CR1 ;; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR10 ;; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR11 ;;{% endif %}
 {% if n < 128 %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; B single_start ;;
+{% elif in0_d2 == 1 and n == in0_d3 and n % 128 == 0 %}
+    LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; B generic_row ;;
 {% else %}
     LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ; INC LR11 128 ; BNE LR7 CR0 dispatch_single ;;
     BEQ {{ cr.tail }}.L {{ cr.full }}.L pair_start ;;
     B batch_partial_start ;;
 dispatch_single:
     BEQ LR8 CR0 single_start ;;
-{% if n == 512 %}
+{% if n == 512 and in0_d2 != 1 %}
     B four_batch ;;
 {% else %}
     B generic_row ;;
@@ -1141,8 +1143,11 @@ four_sum_row:
 generic_row:
 {% set label = 'generic' %}
     SET LR4 LR2 ;;
+{% if in0_d2 == 1 and n == in0_d3 and n % 128 == 0 %}
+    ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR2 ;;
+{% endif %}
 {{ clear() }}
-    ADD LR9 LR2 LR8 ; DEC LR4 1 ;;
+    ADD LR9 LR4 LR8 ; DEC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; DEC LR9 1 ; BEQ LR8 CR0 {{ label }}_max_single ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; BEQ LR4 LR9 {{ label }}_max_tail ;;
 {{ label }}_max_next:
@@ -1155,7 +1160,11 @@ generic_row:
 {{ label }}_max_ready:
     SET LR1 CR1 ;;
     ACTIVATE.QUANTIZE relu {{ full }} {{ q }} {{ cr.tmp }} LR1 ;;
-    SUB LR4 LR2 CR1 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+    SET LR4 LR2 ; LD.MULT.CYCLIC LR6 {{ cr.tmp }} LR0 ;;
+{% if in0_d2 == 1 and n == in0_d3 and n % 128 == 0 %}
+    ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR4 ;; ADD LR4 LR4 LR2 ;;
+{% endif %}
+    DEC LR4 1 ;;
     LD.MULT R1 LR1 {{ cr.tmp }} ;;
     LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; SUB LR3 LR0 CR1 ;;
 {# One exp2 table serves the full chunks and the tail. #}
@@ -1184,8 +1193,8 @@ generic_row:
 {{ label }}_normalize_loop:
 {% macro normalize(ds, next_label='') %}
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.exps }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.exps }}{% if not next_label %} ; ADD LR2 LR2 {{ cr.K }}.L{% endif %} ;;
-{{ store(ds, 'LR0', '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; INC LR3 1 ; BLT.S LR3 LR7 ' ~ next_label if next_label else '; BLT.S LR2 ' ~ cr.M ~ ' generic_row') }}
+    LD.MULT R0 LR0 {{ cr.exps }} ; INC LR4 64 {% if not next_label %} ; ADD LR2 LR2 {{ cr.K }}.L{% endif %} ;;
+{{ store(ds, 'LR0', '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; INC LR3 1 ; BLT.S LR3 LR7 ' ~ next_label if next_label else '; BLT.S LR2 ' ~ cr.M ~ ' generic_row', primed=true) }}
 {% endmacro %}
 {{ normalize(full, label ~ '_normalize_loop') }}
 {{ label }}_normalize_tail:
