@@ -11,11 +11,10 @@ column:
     SET LR6 LR4 ; SET LR7 CR0 ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
     LD.MULT R1 LR1 {{ cr.bias }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-    MULT.VE {{ lr.limit }} CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_bias }}.L ; ACC.ADD.FIRST ; DEC LR7 1 ; ADD LR6 LR6 {{ cr.arows }} ;;
+    MULT.VE {{ lr.limit }} CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_bias }}.L ; ACC.ADD.FIRST ; DEC LR7 1 ;;
 {% if s0_m > 1 %}
 query:
-    {{ dot() }} ; INC LR7 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ;;
-    ADD LR6 LR6 {{ cr.arows }} ; BLT.S LR7 {{ lr.rowlast }} query ;;
+    {{ dot() }} ; INC LR7 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR0 ; INC LR6 {{ (in0_d2 + 127) // 128 }} ; BLT.S LR7 {{ lr.rowlast }} query ;;
 {% endif %}
     {{ dot() }} ; INC LR7 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;

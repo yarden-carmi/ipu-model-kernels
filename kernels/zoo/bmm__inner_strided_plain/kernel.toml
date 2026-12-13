@@ -52,7 +52,7 @@ tail = "ds(s0_m)"
 arows = "ceil(in0_d2/128)"
 groups = "s0_b*out0_d0"
 limit = "128"
-rowlast = "max(0,s0_m-2)"
+rowlast = "max(0,s0_m-3)"
 headstep = "s0_n"
 
 [abi]
