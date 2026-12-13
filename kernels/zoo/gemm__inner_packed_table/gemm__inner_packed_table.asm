@@ -14,7 +14,7 @@
 {% set tiles = (n + 127) // 128 %}
 {% set stride = tiles * out0_d2 %}
 {% set packed_pitch = k <= 128 and 129 < n < 256 and n % 128 < k and m > 1 and (in0_d2 + 128 // in0_d3 - 1) // (128 // in0_d3) < 32768 %}
-{% set gathered = act_out0 == 'hardswish' and packed_pitch %}
+{% set gathered = false %}
 {% set small_pitch = (in0_d2 + 128 // in0_d3 - 1) // (128 // in0_d3) < 32768 %}
 {% set pitch = cr.pitch_config ~ ('.L' if small_pitch else '') %}
 {% set weight_span = cr.weight_config ~ ('.L' if packed_pitch else '') %}
@@ -222,25 +222,6 @@ gate_swish:
 {% macro clamp_store(ds, extra) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; {{ extra }} ;;
 {% endmacro %}
-gathered_pixel:
-    SET LR4 LR2 ; SUB LR7 LR0 CR1 ; SET LR6 LR1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-gather_channel:
-    MULT.EE LR8 CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR7 {{ cr.pitch_config }}.H ; INC LR7 1 ; ADD LR4 LR4 {{ pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR7 LR9 gather_channel ;;
-    MULT.EE LR8 CR1 0 LR0 {{ full }} {{ iq }} ; AGG.SUM.FIRST LR7 {{ cr.pitch_config }}.H ; INC LR7 1 ; ACTIVATE.QUANTIZE identity {{ cr.weight_config }}.H {{ iq }} {{ cr.tmp }} LR0 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    {{ bias_tile('SUB LR7 LR0 CR1') }}
-gathered_mac:
-    MULT.RC.VE LR0 LR7 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; {{ prefetch() }} ; BLT.S LR7 LR9 gathered_mac ;;
-    MULT.RC.VE LR0 LR7 0 LR0 {{ full }} {{ iq }} ; ACC.ADD ; INC LR7 1 ; {{ prefetch() }} ;;
-    {{ clamp_store(full, prefetch()) }}
-    {{ bias_tile('INC LR3 1 ; SUB LR7 LR0 CR1') }}
-{% for group in range((n % 128 + 31) // 32) %}
-{% for lane in range([32, n % 128 - 32 * group]|min) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR7 {{ full }} ; INC LR7 1 ; {{ prefetch() }} ;;
-{% endfor %}
-{% endfor %}
-    {{ clamp_store(cr.spatial_tail ~ '.H', 'INC LR8 1 ; DEC LR12 1 ; DEC LR5 1') }}
-    B stepped_pixel ;;
 {% endif %}
 advance_pixel:
     INC LR8 1 ; DEC LR12 1 ; DEC LR5 1 ;;
