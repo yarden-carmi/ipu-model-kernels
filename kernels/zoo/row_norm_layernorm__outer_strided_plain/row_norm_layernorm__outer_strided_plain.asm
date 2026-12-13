@@ -1254,9 +1254,9 @@ affine_tail:
  {{number('LR10',n)}}
  SET LR5 CR0 ;; DEC LR5 1 ;;
  output_token_{{tag}}:
-  SET LR0 CR0 ; SET LR9 LR12 ;;
+  SET LR0 CR0 ; SET LR9 LR12 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
   output_element_{{tag}}:
-  LD.MULT R0 LR11 {{cr.tmp}} ; ADD LR6 LR0 LR7 ; ADD LR15 LR11 {{cr.M}} ;;
+  ADD LR6 LR0 LR7 ; ADD LR15 LR11 {{cr.M}} ;;
   MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; LD.MULT R1 LR15 {{cr.tmp}} ;;
   MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR5 {{cr.half}}.H ; ADD LR15 LR15 {{cr.M}} ; LD.MULT R1 LR15 {{cr.tmp}} ;;
   MULT.EE LR6 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR5 {{cr.half}}.H ; INC LR0 1 ; DEC LR9 1 ;;
@@ -1266,7 +1266,7 @@ affine_tail:
  output_partial_{{tag}}:
  BEQ LR9 CR0 output_token_end_{{tag}} ;;
   BLT.S LR0 LR7 output_element_{{tag}} ;;
-  SET LR0 CR0 ; INC LR11 1 ; B output_element_{{tag}} ;;
+  SET LR0 CR0 ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.tmp}} ; B output_element_{{tag}} ;;
  output_token_end_{{tag}}:
  INC LR11 1 ; DEC LR10 1 ;;
  BNE LR10 CR0 output_token_{{tag}} ;;
@@ -1274,7 +1274,7 @@ affine_tail:
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
  INC LR8 1 ;;
  {% endif %}
- {% set padding = (16*channels+127)//128 - (n*channels+127)//128 %}
+ {% set padding = 0 %}
  {% if padding %}
  {{number('LR10',padding)}}
  output_pad_{{tag}}:
@@ -1285,15 +1285,7 @@ affine_tail:
  SET LR8 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',stage)}} {{number('LR12',channels)}} {{number('LR7',128)}} {{number('LR13',127)}} {{number('LR4',out0_d0)}}
  output_batch:
-  {% if out0_d1 >= 16 %}
-  {{number('LR14',out0_d1//16)}}
- output_pack:
-  {{store_group('regular',16,cr.outtail ~ '.H')}}
- DEC LR14 1 ;; BNE LR14 CR0 output_pack ;;
- {% endif %}
-  {% if out0_d1 % 16 %}
-   {{store_group('last',out0_d1%16,cr.outtail ~ '.L')}}
-  {% endif %}
+  {{store_group('last',out0_d1,cr.outtail ~ '.L')}}
  DEC LR4 1 ;; BNE LR4 CR0 output_batch ;;
  HALT ;;
  {% endif %}
