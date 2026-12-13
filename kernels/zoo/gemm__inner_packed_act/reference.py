@@ -75,6 +75,27 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
+    if int(params["m"]) == 1:
+        chunks = (k + 127) // 128
+        rows = torch.zeros((n, 2 * chunks + 2, 128), dtype=torch.float64)
+        for channel in range(n):
+            for chunk in range(chunks):
+                values = weight[channel, chunk * 128:(chunk + 1) * 128]
+                for part in range(2):
+                    _, exponent = torch.frexp(values.abs().max())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 6)
+                    coarse = torch.round(values / step) * step
+                    rows[channel, 2 * chunk + part, :len(values)] = coarse
+                    values = values - coarse
+            if params.get("bias") and bias is not None:
+                value = bias[channel].double()
+                for part in range(2):
+                    _, exponent = torch.frexp(value.abs())
+                    step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+                    coarse = torch.round(value / step) * step
+                    rows[channel, 2 * chunks + part, 0] = coarse
+                    value = value - coarse
+        return {"coeff": rows.reshape(-1, 128).numpy()}
     rows = torch.zeros((tiles, k + 1, 128), dtype=torch.float64)
     for tile in range(tiles):
         lo, hi = tile * 128, min(n, (tile + 1) * 128)

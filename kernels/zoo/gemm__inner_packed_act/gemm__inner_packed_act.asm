@@ -12,7 +12,38 @@
     {{ coeff_mac('LR1', 'ACC.ADD') }}
     {% endif %}
 {% endmacro %}
-{% if compact %}
+{% if m == 1 %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
+    SET LR8 CR0 ; DEC LR5 1 ;;
+single_channel:
+    ADD LR4 LR15 {{ cr.group_last }} ;;
+    LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR4 LR15 ; SET LR3 CR0 ;;
+    DEC LR4 1 ; DEC LR3 1 ;;
+{% for chunk in range((k + 127) // 128) %}
+    LD.MULT R0 LR4 {{ cr.coeff }} ; INC LR4 1 ;;
+    LD.MULT R1 LR4 {{ cr.coeff }} ; INC LR4 1 ;;
+    SET LR6 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ;;
+{% set count = [128, k - chunk * 128] | min %}
+{% if count > 1 %}
+    DEC LR6 1 ; SET LR11 CR0 ; SET LR12 CR0 ;;
+    INC LR11 127 ; INC LR12 {{ count - 2 }} ;;
+single_lane_{{ chunk }}:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR11 1 ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR0 ; INC LR3 1 ; BLT.S LR6 LR12 single_lane_{{ chunk }} ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; INC LR11 1 ;;
+    MULT.RC.VE LR0 LR11 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% else %}
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 128 ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.last }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.group }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    ADD LR15 LR15 {{ cr.pitch }} ; INC LR8 1 ; BLT.S LR8 {{ cr.tile_or_last }} single_channel ;;
+    HALT ;;
+{% elif compact %}
 {# Bias in slot 2, packed coarse vectors in slots 0–1, stream in slot 3.
    R1 retains the first input channel throughout the pixel group. #}
 {% macro cached_mac(idx, src, prefetch) %}
