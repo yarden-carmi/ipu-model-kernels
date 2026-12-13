@@ -1031,7 +1031,7 @@ variance_loop:
   INC LR2 1 ;;
   BLT.S LR2 {{cr.rows}} row_loop ;;
 
-{% if true %}
+{% if false %}
 {% if channels % 128 == 0 %}
 {% macro output_chunks(tag,n) %}
  {{number('LR10',n*k)}}
@@ -1870,7 +1870,12 @@ packed_end_channel{{p}}:
  BNE LR6 LR11 packed_chunk_ready{{p}} ;;
  SET LR6 CR0 ; INC LR7 1 ;;
 packed_chunk_ready{{p}}:
- BEQ LR0 CR0 packed_pair_done{{p}} ;;
+  INC LR14 1 ;;
+  BEQ LR10 CR0 packed_flush{{p}} ;;
+  BNE LR14 CR1 packed_flush{{p}} ;;
+  B packed_channel{{p}} ;;
+ packed_flush{{p}}:
+  SET LR14 CR0 ; BEQ LR0 CR0 packed_pair_done{{p}} ;;
   {{output_tile(pass)}}
  packed_pair_done{{p}}:
   BNE LR10 CR0 packed_pair{{p}} ;; B packed_batch_end{{p}} ;;
