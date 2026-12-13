@@ -1029,7 +1029,22 @@ variance_loop:
   affine_loop:
   {{ affine(full,true) }}
   INC LR2 1 ;;
-  BLT.S LR2 {{cr.rows}} row_loop ;;
+   BLT.S LR2 {{cr.rows}} row_loop ;;
+
+ {# Recombine the two precision pieces in channel-lane order. #}
+ {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ;;
+ {{number('LR10',rows)}}
+ output_row:
+ {% for i in range(k) %}
+ ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+ {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+ {{scalar('ADD')}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail if loop.last else full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR11 1 ; INC LR8 1 ;;
+ {% endfor %}
+ DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
+ HALT ;;
+
+ {% if false %}
 
 {% if false %}
 {% if channels % 128 == 0 %}
@@ -1883,3 +1898,4 @@ packed_batch_end{{p}}:
  {{number('LR5',out0_d1*k)}} ADD LR4 LR4 LR5 ; DEC LR15 1 ;; BNE LR15 CR0 packed_batch{{p}} ;;
  {% endfor %}
 HALT ;;
+ {% endif %}
