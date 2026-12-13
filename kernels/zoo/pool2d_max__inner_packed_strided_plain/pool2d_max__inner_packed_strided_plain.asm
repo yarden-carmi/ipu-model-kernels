@@ -21,16 +21,26 @@
 {% set period = scan.period %}
 {% set row_step = period * w // slab_size * slab_rows %}
 {% set phased = period > 0 and h >= 128 + period and row_step <= 127 and 128 * w % slab_size < 127 * 32 %}
-{% set phase_tail = phased and 128 + period < h < 256 and (h - 1) * w % slab_size < 127 * 32 %}
+{% set tail_phase_end = h - period %}
+{% set phased_tail = phased and tail_phase_end >= 128 + period and tail_phase_end * w % slab_size < 127 * 32 and tail_phase_end * w // slab_size * slab_rows < 127 * 32 %}
+{% set phase_span = slab_size // ([period, 1] | max) %}
+{% set phase_seam_check = phased and 1 < row_step and k <= phase_span <= 127 %}
 
-{% macro horizontal_tap(first, last, target) %}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
+{% macro horizontal_tap(first, last, target, prepare=false) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not first %} ; INC LR3 1{% endif %}{% if last and prepare %} ; INC.MODP2 LR10 CR1 7{% endif %}{% if last and target %} ; B {{ target }}{% endif %} ;;
 {% endmacro %}
 
-{% macro save_horizontal(wrap) %}
+{% macro save_horizontal(wrap, prepared=false) %}
 {% if packed_y %}
+{% if prepared %}
+    SET LR10 LR11 ;;
+    INC.MODP2 LR10 CR1 7 ;;
+horizontal_prepared:
+    BGE.S LR11 {{ cr.height }}.H horizontal_pad ;;
+{% else %}
     BGE.S LR11 {{ cr.height }}.H horizontal_pad ; SET LR10 LR11 ;;
     INC.MODP2 LR10 CR1 7 ;;
+{% endif %}
     BNE LR10 CR0 advance_{{ wrap }} ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
 advance_{{ wrap }}:
@@ -43,7 +53,7 @@ advance_{{ wrap }}:
 
 {# The merge-view cursor skips the physical tail of each stored slab. #}
 {% macro step(row, lane, pos, tag) %}
-    INC.MODP2 {{ lane }} CR1 7 ; INC {{ pos }} 1 ;;
+    INC.MODP2 {{ lane }} CR1 7 ; INC {{ pos }} 1 ; BEQ LR10 LR8 horizontal_store ;;
     BEQ {{ pos }} {{ cr.slab }} slab_{{ tag }} ;;
     BNE {{ lane }} CR0 stepped_{{ tag }} ;;
     B row_{{ tag }} ;;
@@ -95,91 +105,121 @@ horizontal_begin:
        window within that group stays contiguous for every logical Y. #}
     SET LR6 CR0 ; SET LR9 CR0 ; BNE LR8 {{ cr.lanes }}.H horizontal_row ;;
     INC.MODP2 LR6 LR5 4 ; INC LR9 {{ 17 - k }} ;;
-    BGE.S LR6 LR9 horizontal_row ;;
+    BGE.S LR6 LR9 {{ 'phase_seam_start' if phase_seam_check else 'horizontal_row' }} ;;
 {% if packed_y %}
-    {# A cyclic read can reduce an entire window at the low residues. #}
-    DEC LR6 4 ;;
 {% if phased %}
-    BNE LR11 CR0 aligned_dispatch ;;
+{% if phased_tail %}
+    BEQ LR11 CR0 phase_dispatch ;;
+    BNE LR11 {{ cr.lanes }}.L aligned_dispatch ;;
 phase_dispatch:
+{% else %}
+    BNE LR11 CR0 aligned_dispatch ;;
+{% endif %}
+    DEC LR6 4 ;;
     BLT.S LR6 CR0 phase_vector ;;
     B phase_scalar ;;
 aligned_dispatch:
-{% if phase_tail %}
-    BEQ LR11 {{ cr.lanes }}.L phase_dispatch ;;
 {% endif %}
-{% endif %}
+    DEC LR6 4 ;;
     BLT.S LR6 CR0 aligned_vector ;;
 {% endif %}
     B aligned_row ;;
 {% if phased %}
-{# Each phase returns to the same slab offset and physical lane.
-   Fill each eligible Y tile out of order; AGG selects the logical lane.
-   Leave the last real Y to the normal loop, which also emits the halo. #}
+{% if phase_seam_check %}
+{# Every logical row starts at a multiple of phase_span in its slab.
+   A window inside one such group can cross a physical row, but not a slab gap. #}
+phase_seam_start:
+{% if phased_tail %}
+    BEQ LR11 CR0 phase_seam_init ;;
+    BNE LR11 {{ cr.lanes }}.L horizontal_row ;;
+{% else %}
+    BNE LR11 CR0 horizontal_row ;;
+{% endif %}
+phase_seam_init:
+    SET LR6 LR7 ; SET LR9 CR0 ;;
+    INC LR9 {{ phase_span }} ;;
+phase_seam_mod:
+    BLT.S LR6 LR9 phase_seam_test ;;
+    DEC LR6 {{ phase_span }} ; B phase_seam_mod ;;
+phase_seam_test:
+    INC LR6 {{ k - 1 }} ;;
+    BLT.S LR6 LR9 phase_scalar ;;
+    B horizontal_row ;;
+{% endif %}
+{# Within a phase the logical cursor returns to the same slab offset and
+   physical lane. Fill each eligible Y tile out of order via the AGG
+   destination. Leave the last period to the ordinary loop so the phase
+   prefetch stays in bounds and the ordinary loop can fill the bottom halo. #}
 {% macro phase_loop(vector, label) %}
 {{ label }}:
-    SET LR6 LR11 ; SET LR10 {{ cr.lanes }}.L ;;
-{% if phase_tail %}
-    BEQ LR6 CR0 {{ label }}_limit ;;
-    SET LR10 {{ cr.height }}.H ;;
+{% if phased_tail %}
+    SET LR12 LR11 ; SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ; BEQ LR11 CR0 {{ label }}_limit ;;
+    SET LR10 {{ cr.height }}.L ;;
+    DEC LR10 {{ period }} ;;
 {{ label }}_limit:
+{% else %}
+    SET LR6 CR0 ; SET LR10 {{ cr.lanes }}.L ;;
 {% endif %}
     DEC LR10 {{ period * (2 if vector else 1) }} ;;
 {{ label }}_start:
+{% if phased_tail %}
+    ADD LR11 LR12 LR6 ; SET LR9 LR4 ;;
+{% else %}
     SET LR11 LR6 ; SET LR9 LR4 ;;
-    {% if vector %}LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0{% else %}LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ; DEC LR11 {{ period }} ;;
+{% endif %}
+{% if vector %}
+    LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; DEC LR11 {{ period }} ;;
+{% else %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ; DEC LR11 {{ period }} ;;
+{% endif %}
 {{ label }}_trip:
 {% if vector %}
     MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR11 {{ cr.yend }}.L ; INC LR11 {{ period }} ; INC LR9 {{ row_step }} ; LD.MULT.CYCLIC LR9 {{ cr.in0 }} LR0 ; BLT.S LR11 LR10 {{ label }}_trip ;;
 {% else %}
 {% for tap in range(k) %}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }}{% if loop.first %} ; SET LR3 LR5 ; INC LR11 {{ period }}{% else %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC LR9 {{ row_step }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_trip{% endif %} ;;
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} LR11 {{ one }}{% if loop.first %} ; SET LR3 LR5 ; INC LR11 {{ period }}{% if phase_seam_check %} ; INC LR9 1 ; LD.MULT R1 LR9 {{ cr.in0 }}{% endif %}{% else %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC LR9 {{ row_step - (1 if phase_seam_check else 0) }} ; LD.MULT R0 LR9 {{ cr.in0 }} ; BLT.S LR11 LR10 {{ label }}_trip{% endif %} ;;
 {% endfor %}
 {% endif %}
-    SET LR3 LR6 ; INC LR6 1 ;;
-{% if phase_tail %}
-    INC.MODP2 LR3 CR0 7 ;;
-{% endif %}
-{% if period > 1 %}
-    DEC LR3 {{ period - 1 }} ;;
-{% endif %}
-    BGE.S LR3 CR0 phase_finish ;;
+    INC LR6 1 ; SET LR3 CR0 ;;
+    INC LR3 {{ period }} ;;
+    BGE.S LR6 LR3 phase_finish ;;
     ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
     BLT.S LR13 {{ cr.slab }} {{ label }}_carry ;;
     SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
 {{ label }}_carry:
-{% for _ in range((127 + width_lanes + slab_tail) // 128) %}
     BLT.S LR5 {{ cr.lanes }}.L {{ label }}_start ;;
-    DEC LR5 128 ; INC LR4 1 ;;
-{% endfor %}
-    B {{ label }}_start ;;
+    DEC LR5 128 ; INC LR4 1 ; B {{ label }}_carry ;;
 {% endmacro %}
     {{ phase_loop(false, 'phase_scalar') }}
     {{ phase_loop(true, 'phase_vector') }}
 phase_finish:
-{% if phase_tail %}
-    BGE.S LR6 {{ cr.lanes }}.L phase_tail_finish ;;
+{% if phased_tail %}
+    BNE LR12 CR0 phase_tail_finish ;;
 {% endif %}
     SET LR11 CR0 ;;
     INC LR11 127 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
     INC LR11 1 ; SET LR12 LR1 ; ADD LR13 LR2 LR7 ;;
-{% macro offset(reg, value) %}
-{% for _ in range(value // 127) %}
-    INC {{ reg }} 127 ;;
+{% macro phase_relocate(y) %}
+{% for _ in range((y * w // slab_size * slab_rows) // 127) %}
+    INC LR12 127 ;;
 {% endfor %}
-{% if value % 127 %}
-    INC {{ reg }} {{ value % 127 }} ;;
+{% if (y * w // slab_size * slab_rows) % 127 %}
+    INC LR12 {{ (y * w // slab_size * slab_rows) % 127 }} ;;
 {% endif %}
+{% for _ in range((y * w % slab_size) // 127) %}
+    INC LR13 127 ;;
+{% endfor %}
+{% if (y * w % slab_size) % 127 %}
+    INC LR13 {{ (y * w % slab_size) % 127 }} ;;
+{% endif %}
+    B normalize_row ;;
 {% endmacro %}
-    {{ offset('LR12', 128 * w // slab_size * slab_rows) }}
-    {{ offset('LR13', 128 * w % slab_size) }}
-    B normalize_row ;;
-{% if phase_tail %}
+    {{ phase_relocate(128) }}
+{% if phased_tail %}
 phase_tail_finish:
-    SET LR11 {{ cr.height }}.H ; SET LR12 LR1 ; ADD LR13 LR2 LR7 ;;
-    {{ offset('LR12', (h - 1) * w // slab_size * slab_rows) }}
-    {{ offset('LR13', (h - 1) * w % slab_size) }}
-    B normalize_row ;;
+    SET LR11 {{ cr.height }}.L ; SET LR12 LR1 ; ADD LR13 LR2 LR7 ;;
+    DEC LR11 {{ period }} ;;
+    {{ phase_relocate(tail_phase_end) }}
 {% endif %}
 {% endif %}
 {% macro aligned_loop(vector, label) %}
@@ -216,17 +256,16 @@ advance_{{ label }}:
     SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
 {% if w >= in0_d2 * in0_d3 %}
     BGE.S LR13 {{ cr.slab }} {{ label }}_wrap ;;
-    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
 {{ label }}_wrap_carry:
-    DEC LR5 128 ; INC LR4 1 ;;
-    BGE.S LR5 {{ cr.lanes }}.L {{ label }}_wrap_carry ;;
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
+    DEC LR5 128 ; INC LR4 1 ; B {{ label }}_wrap_carry ;;
 {% else %}
-{% for _ in range((127 + width_lanes + slab_tail) // 128) %}
+{% for _ in range(1 + (width_lanes + slab_tail) // 128) %}
     BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
     DEC LR5 128 ; INC LR4 1 ;;
 {% endfor %}
-{% endif %}
     B {{ label }} ;;
+{% endif %}
 {% endmacro %}
     {{ aligned_loop(false, 'aligned_row') }}
 {% if packed_y %}
@@ -243,43 +282,31 @@ horizontal_row:
     INC LR3 {{ k - 1 }} ; INC LR6 {{ k - 1 }} ; SET LR9 LR4 ; BNE LR8 {{ cr.lanes }}.H horizontal_clipped ;;
     BGE.S LR6 {{ cr.slab }} horizontal_clipped ; INC LR9 1 ;;
     BLT.S LR3 {{ cr.lanes }}.L horizontal_contiguous ;;
-    {# EE lane indices 128–255 select the next physical row in R1. #}
+    {# EE indexes R1 at 128-255; a physical seam without a slab gap
+       needs only the second load, not a boundary check for each tap. #}
     LD.MULT R1 LR9 {{ cr.in0 }} ;;
 horizontal_contiguous:
-{% for tap in range(k) %}
-{% if loop.first %}
-    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ one }} ; SET LR3 LR5 ;;
-{% else %}
-    {{ horizontal_tap(false, loop.last, 'horizontal_store') }}
-{% endif %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ one }} ; SET LR3 LR5{% if packed_y %} ; SET LR10 LR11{% endif %} ;;
+{% for tap in range(1, k) %}
+    {{ horizontal_tap(false, loop.last, 'horizontal_prepared' if packed_y else 'horizontal_store', packed_y) }}
 {% endfor %}
 horizontal_clipped:
     SET LR3 LR5 ; SET LR6 LR13 ; SET LR9 LR4 ;;
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ one }} ; SET LR10 CR1 ;;
 {% for tap in range(1, k) %}
-    BEQ LR10 LR8 horizontal_store ;;
     {{ step('LR9', 'LR3', 'LR6', tap) }}
     MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX {{ dest }} {{ one }} ; INC LR10 1 ;;
 {% endfor %}
 horizontal_store:
-    {{ save_horizontal('wrap_horizontal') }}
+    {{ save_horizontal('wrap_horizontal', true) }}
 {% if width_lanes %}
-    BGE.S LR5 {{ cr.lanes }}.L horizontal_carry ;;
-{% endif %}
-    B horizontal_row ;;
-wrap_horizontal:
-{% if w < slab_size %}
-    {# The cursor has already advanced by w. Skip only the slab padding;
-       the next logical row is at most one slab beyond the old one. #}
-    SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
-{% for _ in range((127 + width_lanes + slab_tail) // 128) %}
     BLT.S LR5 {{ cr.lanes }}.L horizontal_row ;;
-    DEC LR5 128 ; INC LR4 1 ;;
-{% endfor %}
-    B horizontal_row ;;
+    B horizontal_carry ;;
 {% else %}
-    B normalize_row ;;
+    B horizontal_row ;;
 {% endif %}
+wrap_horizontal:
+    B normalize_row ;;
     {{ normalize('row', 'locate_horizontal') }}
 {% if packed_y %}
 {# Repeat the last horizontal maximum for the right-hand Y halo. #}
@@ -343,8 +370,9 @@ vertical_vector_full:
     INC LR15 1 ; INC.MODP2 LR9 LR3 9 ; B vertical_vector_next ;;
 {% endif %}
 {% else %}
-    {# Outside the packed-Y geometry, scratch has one maximum per row.
-       Gather it into the consumer's Y lanes while reducing the window. #}
+    {# Non-packed geometries keep one horizontal maximum per scratch row.
+       This fallback gathers those rows into the fixed Y-lane output layout.
+       The packed path above instead reduces a whole Y tile on the lanes. #}
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR12 {{ cr.height }}.L ;;
     DEC LR12 {{ k - 1 }} ;;
 {% if stride == 1 %}    DEC LR12 1 ; SET LR3 CR0 ;;
