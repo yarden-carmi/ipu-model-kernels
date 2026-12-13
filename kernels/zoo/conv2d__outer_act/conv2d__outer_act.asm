@@ -1,6 +1,111 @@
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set ds = cr.sizes ~ '.L' %}
 {% set tail = cr.sizes ~ '.H' %}
+{% set dw = cin == groups == cout and cout <= 128 and kh == 3 and kw == 3 and padding == 1 and out0_d2 >= 3 and out0_d3 >= 3 %}
+{% if not dw %}
+{% set chunks = (cin + 127) // 128 %}
+{% macro tap() %}
+    LD.MULT.CYCLIC LR11 {{cr.in0}} LR0 ;;
+    LD.MULT R0 LR6 {{cr.weights}} ; INC LR6 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; AGG.SUM LR8 {{ds}} ; LD.MULT R0 LR6 {{cr.weights}} ; INC LR6 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{qi}} ; AGG.SUM LR8 {{ds}} ; INC LR11 1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR1 CR0 ;;
+    SET LR2 CR0 ;;
+    DEC LR5 1 ; SUB LR2 LR2 {{cr.ystep}}.L ; DEC LR1 {{padding}} ;;
+dense_y:
+    SET LR3 CR0 ; SET LR4 LR2 ;;
+    DEC LR3 {{padding}} ; SUB LR4 LR4 {{cr.ystep}}.H ;;
+dense_x:
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    DEC LR6 1 ;;
+dense_block:
+    SET LR8 CR0 ;;
+dense_channel:
+    LD.MULT R0 LR6 {{cr.weights}} ; INC LR6 1 ; SET LR9 LR1 ; SET LR10 LR4 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; AGG.SUM.FIRST LR8 {{ds}} ; LD.MULT R0 LR6 {{cr.weights}} ; INC LR6 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{qi}} ; AGG.SUM LR8 {{ds}} ;;
+{% if kh == 3 and kw == 3 %}
+    {% for y in range(3) %}
+    {% set ylo = y < padding %}
+    {% set yhi = (out0_d2 - 1) * stride - padding + y >= in0_d2 %}
+    {% if ylo or yhi %}
+    SET LR9 LR1 ;;
+    {% if y %}INC LR9 {{y}} ;;{% endif %}
+    {% if ylo %}BLT.S LR9 CR0 sy{{y}} ;;{% endif %}
+    {% if yhi %}BGE.S LR9 {{cr.ybound}}.L sy{{y}} ;;{% endif %}
+    {% endif %}
+    SET LR11 LR10 ;;
+    {% for x in range(3) %}
+    {% set xlo = x < padding %}
+    {% set xhi = (out0_d3 - 1) * stride - padding + x >= in0_d3 %}
+    {% if xlo or xhi %}
+    SET LR12 LR3 ;;
+    {% if x %}INC LR12 {{x}} ;;{% endif %}
+    {% if xlo %}BLT.S LR12 CR0 sx{{y}}_{{x}} ;;{% endif %}
+    {% if xhi %}BGE.S LR12 {{cr.xbound}}.L sx{{y}}_{{x}} ;;{% endif %}
+    {% endif %}
+    {% for c in range(chunks) %}{{tap()}}{% endfor %}
+    {% if xlo or xhi %}
+    B nx{{y}}_{{x}} ;;
+sx{{y}}_{{x}}:
+    INC LR6 {{2 * chunks}} ; INC LR11 {{chunks}} ;;
+nx{{y}}_{{x}}:
+    {% endif %}
+    {% endfor %}
+    {% if ylo or yhi %}
+    B ny{{y}} ;;
+sy{{y}}:
+    INC LR6 {{6 * chunks}} ;;
+ny{{y}}:
+    {% endif %}
+    {% if not loop.last %}ADD LR10 LR10 {{cr.pitch}}.L ;;{% endif %}
+    {% endfor %}
+{% else %}
+ky:
+    BLT.S LR9 CR0 skip_y ;;
+    BGE.S LR9 {{cr.ybound}}.L skip_y ;;
+    SET LR12 LR3 ; SET LR11 LR10 ;;
+kx:
+    BLT.S LR12 CR0 skip_x ;;
+    BGE.S LR12 {{cr.xbound}}.L skip_x ;;
+    {% for c in range(chunks) %}{{tap()}}{% endfor %}
+    B next_x ;;
+skip_x:
+    INC LR6 {{2 * chunks}} ; INC LR11 {{chunks}} ;;
+next_x:
+    INC LR12 1 ;;
+    SUB LR13 LR12 LR3 ;;
+    BLT.S LR13 {{cr.tap_offsets_a}}.L kx ;;
+    B next_y ;;
+skip_y:
+    INC LR6 {{2 * chunks * kw}} ;;
+next_y:
+    INC LR9 1 ; ADD LR10 LR10 {{cr.pitch}}.L ;;
+    SUB LR13 LR9 LR1 ;;
+    BLT.S LR13 {{cr.tap_offsets_a}}.H ky ;;
+{% endif %}
+    INC LR8 1 ;;
+    BLT.S LR8 {{cr.tap_offsets_b}}.L dense_channel ;;
+    INC LR7 1 ; INC LR5 1 ;;
+    {% if cout % 128 and cout > 128 %}
+    BGE.S LR7 {{cr.tap_offsets_b}}.H dense_tail ;;
+    {% endif %}
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds if cout >= 128 else tail}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
+    BLT.S LR7 {{cr.tap_offsets_b}}.H dense_block ;;
+    {% if cout % 128 and cout > 128 %}
+    B dense_next ;;
+dense_tail:
+    ACTIVATE.QUANTIZE {{act_out0}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR5 ;;
+dense_next:
+    {% endif %}
+    INC LR3 {{stride}} ; INC LR4 {{stride * chunks}} ;;
+    BLT.S LR3 {{cr.phase_x}}.L dense_x ;;
+    INC LR1 {{stride}} ;;
+    {% for s in range(stride) %}ADD LR2 LR2 {{cr.pitch}}.L ;;{% endfor %}
+    BLT.S LR1 {{cr.phase_x}}.H dense_y ;;
+    HALT ;;
+{% else %}
 {% set precise = cout <= 32 %}
 {% set phased = not precise and stride == 2 and in0_d2 % 2 == 0 and in0_d3 % 2 == 0 and out0_d3 >= 4 %}
 {% macro store() %}ACTIVATE.QUANTIZE {{act_out0}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR5{% endmacro %}
@@ -156,4 +261,5 @@ middle_y:
     {{ scan('bottom',[0,1]) }}
 {% endif %}
     HALT ;;
+{% endif %}
 {% endif %}

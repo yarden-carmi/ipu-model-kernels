@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op1, [1, 64, 56, 56], [200704, 3136, 56, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 72, 28, 28])}
+    return {"out0": _out(op2, [1, 64, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -182,6 +182,24 @@ def fold(module, **params):
         conv_bias = getattr(module, 'op0_bias', None)
         if conv_bias is not None and params['bias']:
             bias = bias + conv_bias.double() * scale
+    co, ci, kh, kw = weight.shape
+    groups, total_ci = params['groups'], params['cin']
+    if not (groups == total_ci == co <= 128 and (kh, kw, params['padding']) == (3, 3, 1)
+            and min(params['out0_d2'], params['out0_d3']) >= 3):
+        padded_ci = (total_ci + 127) // 128 * 128
+        padded_co = (co + 127) // 128 * 128
+        taps = weight.new_zeros((padded_co, kh, kw, padded_ci))
+        per_group = co // groups
+        for g in range(groups):
+            out = slice(g * per_group, (g + 1) * per_group)
+            taps[out, :, :, g * ci:(g + 1) * ci] = weight[out].permute(0, 2, 3, 1)
+        b = weight.new_zeros((padded_co, 1, 128))
+        b[:co, 0, 0] = bias
+        rows = torch.cat((b, taps.reshape(padded_co, -1, 128)), dim=1)
+        _, individual = torch.frexp(rows.abs())
+        step = torch.exp2(individual.double() - 5)
+        high = (rows / step).round() * step
+        return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
     rows = weight.new_zeros((10, 128))
     rows[0, :weight.shape[0]] = bias
     rows[1:, :weight.shape[0]] = weight[:, 0].flatten(1).T

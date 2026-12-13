@@ -12,39 +12,42 @@ default = true
 [params.cin]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.cout]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.groups]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.h]
 type = "int"
 min = 1
-max = 224
+max = 256
 default = 28
 [params.w]
 type = "int"
 min = 1
-max = 224
+max = 256
 default = 28
 [params.kh]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.kw]
 type = "int"
-choices = [3]
+min = 1
+max = 7
 default = 3
 [params.padding]
 type = "int"
-choices = [1]
+min = 0
+max = 3
 default = 1
 [params.stride]
 type = "int"
@@ -57,17 +60,17 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.in0_d2]
 type = "int"
 min = 5
-max = 224
+max = 256
 default = 28
 [params.in0_d3]
 type = "int"
 min = 5
-max = 224
+max = 256
 default = 28
 [params.out0_d0]
 type = "int"
@@ -76,7 +79,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
+max = 512
 default = 128
 [params.out0_d2]
 type = "int"
@@ -120,23 +123,25 @@ top_middle = "2 * cout"
 top_right = "5 * cout"
 middle_left = "7 * cout"
 middle = "10 * cout"
-sizes = "ds(128) + 65536 * ds(min(out0_d1, 128))"
-pitch = "in0_d3 + 5 * 65536"
-ystep = "in0_d3 * stride + 6 * 65536"
-xbound = "stride * (out0_d3 - 1 - min(1, 2 - stride + in0_d3 % 2)) + 7 * 65536"
-ybound = "out0_d2 - 1 - min(1, 2 - stride + in0_d2 % 2) + 8 * 65536"
-phase_x = "out0_d3 + (out0_d2 - 1) * 65536"
-tap_offsets_a = "1 + 2 * 65536"
-tap_offsets_b = "3 + 4 * 65536"
+direct = "dw * max(0, 1 - max(0, cout - 128) - max(kh - 3, 3 - kh) - max(kw - 3, 3 - kw) - max(padding - 1, 1 - padding) - max(0, 3 - out0_d2) - max(0, 3 - out0_d3))"
+sizes = "ds(128) + 65536 * ds((out0_d1 - 1) % 128 + 1)"
+pitch = "in0_d3 * ib + direct * 5 * 65536"
+ystep = "direct * (in0_d3 * stride + 6 * 65536) + (1 - direct) * padding * ib * (in0_d3 + 65536)"
+xbound = "direct * (stride * (out0_d3 - 1 - min(1, 2 - stride + in0_d3 % 2)) + 7 * 65536) + (1 - direct) * in0_d3"
+ybound = "direct * (out0_d2 - 1 - min(1, 2 - stride + in0_d2 % 2) + 8 * 65536) + (1 - direct) * in0_d2"
+phase_x = "direct * (out0_d3 + (out0_d2 - 1) * 65536) + (1 - direct) * ((out0_d3 * stride - padding) % 65536 + ((out0_d2 * stride - padding) % 65536) * 65536)"
+tap_offsets_a = "direct * (1 + 2 * 65536) + (1 - direct) * (kw + kh * 65536)"
+tap_offsets_b = "direct * (3 + 4 * 65536) + (1 - direct) * (min(128, cout) + ob * 65536)"
+weight_rows = "direct * (10 + 10 * max(0, 1 - max(0, cout - 32))) + (1 - direct) * 256 * ob * (1 + kh * kw * ib)"
 
 [inputs.in0]
-shape = ["in0_d2", "in0_d3", 128]
+shape = ["in0_d2", "in0_d3", "128 * ib"]
 range = [-1, 1]
 [inputs.weights]
-shape = ["10 + 10 * max(0, 1 - max(0, cout - 32))", 128]
+shape = ["weight_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", 128]
+shape = ["out0_d2", "out0_d3", "128 * ob"]
 
 [scratch.partial]
 shape = ["out0_d3 + 2", 128]
