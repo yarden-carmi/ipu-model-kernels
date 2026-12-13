@@ -20,15 +20,17 @@
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {{ label }}_pixel:
-    SET LR4 LR13 ; SET LR14 {{ cr.chunks }} ;;
+    SET LR4 LR13 {% if k > 128 %}; SET LR14 {{ cr.chunks }}{% endif %} ;;
     INC LR4 3 ;;
 {{ label }}_chunk:
     LD.MULT R0 LR2 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR2 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+{% if k > 128 %}
     INC LR4 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_chunk ;;
+{% endif %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L {% if k > 128 %}; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_chunk{% endif %} ;;
     ADD LR2 LR2 {{ cr.row_step }} ; DEC LR3 1 ; BNE LR3 CR1 {{ label }}_next ;;
     ADD LR11 LR11 {{ cr.chunks }} ;;
     SET LR2 LR11 ;;
@@ -44,7 +46,7 @@
     {{ rowloop(label ~ '_full', live // 128, 128, cr.full) }}
     {{ rowloop(label ~ '_tail', 1 if live % 128 else 0, live % 128, cr.group_ds if cols == pack else cr.odd_ds) }}
 {% endmacro %}
-{% set pack = [1, 128 // out0_d2] | max %}
+{% set pack = 4 %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
     SET LR15 {{ cr.batches }} ;;
 batch:
