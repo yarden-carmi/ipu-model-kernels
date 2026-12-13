@@ -2,17 +2,6 @@
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qb = cr.qf_in1 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
-{% set packed = 28 * in1_d3 %}
-{% set pitch = (packed + 127) // 128 %}
-
-{% macro adjust(op, reg, n) %}
-{% for i in range(n // 255) %}
-    {{ op }} {{ reg }} 255 ;;
-{% endfor %}
-{% if n % 255 %}
-    {{ op }} {{ reg }} {{ n % 255 }} ;;
-{% endif %}
-{% endmacro %}
 
 {% macro gate(gain, dst) %}
     MULT.VE LR0 {{ gain }} 0 LR0 {{ full }} {{ qx }} ; ACC.ADD.FIRST ;;
@@ -20,12 +9,12 @@
 {% endmacro %}
 
     LD.MULT R1 {{ lr.unit_row }} {{ cr.a }} ; SET LR0 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ; SET LR1 CR0 ; SET LR13 CR0 ;;
-    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 {{ cr.spatial }} ;;
-    SET LR14 CR1 ; SET LR11 {{ cr.width }} ;;
-    SET LR10 CR0 ;;
-    {{ adjust('INC', 'LR10', packed) }}
-row:
+    INC LR15 128 ; SET LR1 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 {{ cr.in1_d3 }} ;;
+    SET LR14 CR1 ;;
+output_row:
+    SET LR10 {{ cr.out0_d2 }} ;;
+output_chunk:
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
     {{ gate(cr.gain, 'LR0') }}
     {{ gate(cr.negative_gain, 'LR14') }}
@@ -47,31 +36,37 @@ row:
     ACTIVATE.QUANTIZE identity {{ full }} {{ qb }} {{ cr.gate }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR15 ; SET LR8 CR0 ; SET LR9 CR0 ; SET LR12 LR15 ;;
 
-    # Gather from the merge view in logical order. The two pack digits
-    # count down to a pack boundary or the end of the current plane.
+    # Gather in logical order, skipping the padding at each input row end.
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ qb }} ; ACC.ADD.FIRST ;;
-    BLT.S LR15 LR11 lane ;;
-    SET LR12 LR11 ;;
-lane:
-    LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR7 1 ; DEC LR10 1 ;;
-    MULT.RC.VE LR15 LR6 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR11 1 ;;
+    BLT.S LR15 LR10 gather_lane ;;
+    SET LR12 LR10 ;;
+gather_lane:
+    LD.MULT R0 LR5 {{ cr.in1 }} ; DEC LR7 1 ;;
+    MULT.RC.VE LR15 LR6 0 LR0 {{ full }} {{ qb }} ; ACC.RESHAPE LRD8 LRD8 7 ; DEC LR10 1 ;;
     ADDBI LRD8 1 ; DEC LR12 1 ; INC LR6 1 ;;
-    BEQ LR7 CR0 plane_end ;;
-    BEQ LR10 CR0 pack_end ;;
+    BEQ LR7 CR0 input_row_end ;;
     BLT.S LR6 LR15 next_lane ;;
-    INC LR5 1 ; SET LR6 CR0 ; BEQ CR0 CR0 next_lane ;;
-plane_end:
-    SET LR7 {{ cr.spatial }} ;;
-pack_end:
-    {{ adjust('INC', 'LR13', pitch) }}
-    SET LR5 LR13 ; SET LR6 CR0 ; SET LR10 CR0 ;;
-    {{ adjust('INC', 'LR10', packed) }}
+    BEQ CR0 CR0 input_chunk_end ;;
+input_row_end:
+    SET LR7 {{ cr.in1_d3 }} ;;
+input_chunk_end:
+    INC LR5 1 ; SET LR6 CR0 ;;
 next_lane:
-    BNE LR12 CR0 lane ;;
+    BNE LR12 CR0 gather_lane ;;
 
     LD.MULT R0 LR1 {{ cr.a }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ qx }} ; ACC.ADD ;;
+{% if out0_d2 % 128 %}
+    BNE LR10 CR0 store_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.masks }}.H {{ qo }} {{ cr.out0 }} LR1 ;;
+    BEQ CR0 CR0 advance ;;
+store_full:
+{% endif %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; BNE LR11 CR0 row ;;
-    SET LR11 {{ cr.width }} ; BLT.S LR1 LR2 row ;;
+advance:
+    INC LR1 1 ;;
+    BEQ LR1 LR2 done ;;
+    BNE LR10 CR0 output_chunk ;;
+    BEQ CR0 CR0 output_row ;;
+done:
     HALT ;;
