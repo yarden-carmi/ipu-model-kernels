@@ -51,18 +51,16 @@ full = "ds(128)"
 one = "halves(ds(1), ds(0))"
 widthrows = "ceil(in0_d3 / 128)"
 plane = "in0_d2 * widthrows"
-groupstep = "4 * widthrows"
-batchstep = "in0_d1 * plane"
-channels = "in0_d1"
-batches = "in0_d0 - 1"
-groups = "in0_d2 // 4 - 1"
+tilestep = "128 * widthrows"
+planes = "in0_d0 * in0_d1 - 1"
+tiles = "in0_d2 // 128 - 1"
 width = "in0_d3"
-tail = "halves(ds((in0_d2 % 4 * in0_d1) % 128), ds((4 * in0_d1) % 128))"
+tail = "ds(in0_d2 % 128)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "ceil(out0_d2 / 4)", "ceil(4 * out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -71,12 +69,10 @@ qf_out0 = "CR5"
 full = "CR6"
 one = "CR7"
 widthrows = "CR8"
-batchstep = "CR9"
-channels = "CR10"
-batches = "CR11"
-groups = "CR12"
+tilestep = "CR9"
+planes = "CR10"
+tiles = "CR12"
 plane = "CR13"
-groupstep = "CR14"
 tail = "CR15"
-width = "LR15"
+width = "CR14"
 [cases.default]
