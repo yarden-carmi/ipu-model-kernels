@@ -1174,9 +1174,9 @@ single_start:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE relu {{ cr.full }}.H {{ q }} {{ cr.tmp }} LR1 {{ extra }} ;;
 {% endmacro %}
 {% macro single_exp(extra='') %}
-{{ single_max('; DEC LR5 1 ; SET LR3 CR0 ; INC LR2 1') }}
+{{ single_max('; DEC LR5 1 ; INC LR2 1') }}
 {# Load the maximum first so the exponent arithmetic can share LUT words. #}
-    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+    LD.MULT R1 LR1 {{ cr.tmp }} ; SET LR3 CR0 ;;
 {% for i in range(2) %}
     LD.LUT {{ i }} {{ cr.lut_exp2 }} LR5 ; INC LR5 1 ;;
 {% endfor %}
