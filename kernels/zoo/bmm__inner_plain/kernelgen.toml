@@ -9,11 +9,13 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 1
+rows = [0, 2]
 [view.in1]
-kind = "whole"
+kind = "heads"
 
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = 9
+pad = "(-9*d3)%1024"
