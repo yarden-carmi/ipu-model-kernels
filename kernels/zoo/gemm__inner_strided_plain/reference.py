@@ -84,16 +84,10 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     n, k = params['s0_n'], params['s0_k']
     w = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2).reshape(-1, 128)
-    step = torch.exp2(torch.floor(torch.log2(w.abs().clamp_min(1e-30))) - 5)
-    w_hi = torch.copysign(torch.floor(w.abs() / step) * step, w)
-    w = torch.stack((w_hi, w - w_hi), dim=1).reshape(-1, 128)
-    # Fold sqrt(N) into the gain so the reduction can work on the sum.
     weight = module.op2_weight.reshape(-1, 128)
     live = weight != 0
     gain = torch.where(live, weight, torch.ones_like(weight)) * n**0.5
-    exponent = torch.floor(torch.log2(gain.abs().clamp_min(1e-30)))
-    step = torch.exp2(exponent - 4)
+    step = torch.exp2(torch.floor(torch.log2(gain.abs().clamp_min(1e-30))) - 4)
     hi = torch.copysign(torch.floor(gain.abs() / step) * step, gain)
     eps = torch.full((1, 128), params['s2_eps'] * n)
-    return {'w': w, 'gain': torch.cat((eps, hi, gain - hi)),
-            'live': torch.where(live, torch.ones_like(weight), weight)}
+    return {'w': w, 'gain': torch.cat((eps, hi, gain - hi)), 'live': live.float()}

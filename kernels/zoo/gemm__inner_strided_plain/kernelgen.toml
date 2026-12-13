@@ -20,3 +20,9 @@ rows = [0, 2]
 
 [format.gain]
 format = "e3"
+
+[format.out0]
+format = "e6"
+
+[format.live]
+format = "e6"

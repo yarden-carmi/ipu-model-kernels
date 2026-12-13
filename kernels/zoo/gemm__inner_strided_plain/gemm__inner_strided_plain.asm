@@ -8,6 +8,9 @@
 {% macro store(fmt, offset, ds=f, act='identity') -%}
 ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ fmt }} {{ cr.tmp }} {{ offset }}
 {%- endmacro %}
+{% macro mac(last, tile) %}
+    MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; INC LR1 1 ; INC LR4 1{% if last %} ; DEC LR3 1 ; BNE LR3 CR1 chunk_{{ tile }}{% else %} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %} ;;
+{% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ;;
 {% for i in range(5) %}
@@ -16,19 +19,20 @@ ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ fmt }} {{ cr.tmp }} {{ offset }}
     INC LR7 1 ; INC LR6 {{ s0_m }} ;;
 row:
     SET LR4 CR0 ; SET LR10 LR7 ; SET LR12 LR7 ;;
-    DEC LR10 2 ; DEC LR4 1 ;;
+    DEC LR10 2 ;;
 {% for t in range(tiles) %}
-    SET LR2 LR5 ; SET LR3 CR0 ; SET LR8 CR0 ;;
-    INC LR3 {{ s0_k // in0_d3 }} ; INC LR8 {{ in0_d3 - 2 }} ;;
+    SET LR2 LR5 ; SET LR3 CR0 ;;
+    INC LR3 {{ s0_k // in0_d3 }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ f }} {{ qi }} ; ACC.ADD.FIRST ;;
 chunk_{{ t }}:
     SET LR1 CR0 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; DEC LR1 1 ;;
-mac_{{ t }}:
-    MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; BLT.S LR1 LR8 mac_{{ t }} ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR1 1 ;;
-    MULT.RC.VE LR0 LR1 0 LR0 {{ f }} {{ qi }} ; ACC.ADD ; INC LR2 1 ; DEC LR3 1 ; BNE LR3 CR1 chunk_{{ t }} ;;
+    INC LR2 1 ;;
+    DEC LR4 1 ; DEC LR1 1 ;;
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
+{% for pair in range(32) %}
+    {{ mac(false, t) }}
+    {{ mac(loop.last, t) }}
+{% endfor %}
     LD.MULT R0 LR10 {{ cr.in1 }} ; INC LR10 1 ;;
     MULT.VE LR0 CR1 0 LR0 {{ f }} {{ qr }} ; ACC.ADD ; {{ store(q, 'LR12') }} ; ADD LR15 LR12 {{ cr.plane }} ;;
     LD.MULT R0 LR12 {{ cr.tmp }} ;;
