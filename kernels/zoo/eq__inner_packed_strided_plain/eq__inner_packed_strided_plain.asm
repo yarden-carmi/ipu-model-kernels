@@ -1,8 +1,8 @@
 {% set span = in0_d2 * in0_d3 %}
 {% set gr = (span + 127) // 128 %}
 {% set hc = (in1_d1 + 127) // 128 %}
-{% set wc = (out0_d1 + 63) // 64 %}
-{% set wt = (out0_d1 - 1) % 64 + 1 %}
+{% set wc = (out0_d1 + 127) // 128 %}
+{% set wt = (out0_d1 - 1) % 128 + 1 %}
 {% set full = cr.full ~ '.L' %}
 {% set qx = cr.qf_in0 ~ '.L' %}
 {% set qy = cr.qf_in1 ~ '.L' %}
@@ -136,12 +136,12 @@
     INC LR14 1 ;;
     SET LR8 LR15 ;;
     BLT.S LR14 LR8 {{tag}}_collect ;;
-{% if wt != 64 %}
-    {{num('LR8', 64)}}
+{% if wt != 128 %}
+    {{num('LR8', 128)}}
     BLT.S LR15 LR8 {{tag}}_store_short ;;
 {% endif %}
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.inf_mask}}.L {{qo}} {{cr.out0}} LR1 ;;
-{% if wt != 64 %}
+{% if wt != 128 %}
     B {{tag}}_stored ;;
 {{tag}}_store_short:
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{qo}} {{cr.out0}} LR1 ;;
@@ -156,9 +156,9 @@
     LD.MULT R0 LR5 {{cr.gate}} ;;
     INC LR5 1 ; MULT.EE LR0 {{cr.sixth}} 0 LR0 {{full}} {{qx}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{full}} {{qx}} {{cr.gate}} LR5 ;;
 row:
-    {{num('LR15', 64)}}
-{% if wt != 64 %}
-    {{num('LR12', 64 * (wc - 1))}}
+    {{num('LR15', 128)}}
+{% if wt != 128 %}
+    {{num('LR12', 128 * (wc - 1))}}
     BNE LR3 LR12 width_ready ;;
     {{num('LR15', wt)}}
 width_ready:

@@ -10,9 +10,8 @@ pack = "d2"
 lanes = 1
 rows = [0, 2]
 [layout.out0]
-lanes = 0
-rows = [2, 1]
-pack = 64
+lanes = 1
+rows = [0, 2]
 [prefer.in0]
 lanes = 1
 rows = [0, 2, 3]
