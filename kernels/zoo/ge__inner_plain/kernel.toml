@@ -1,0 +1,86 @@
+[kernel]
+op = "ordered_ge_zero"
+formats = ["e3"]
+[params.in0_d0]
+type = "int"
+default = 1
+min = 1
+[params.in0_d1]
+type = "int"
+default = 32
+min = 1
+[params.in0_d2]
+type = "int"
+default = 240
+min = 1
+[params.in0_d3]
+type = "int"
+default = 320
+min = 1
+[params.out0_d0]
+type = "int"
+default = 1
+min = 1
+[params.out0_d1]
+type = "int"
+default = 32
+min = 1
+[params.out0_d2]
+type = "int"
+default = 242
+min = 1
+[params.out0_d3]
+type = "int"
+default = 322
+min = 1
+[params.s0_numel]
+type = "int"
+default = 2457600
+min = 1
+[params.s1_numel]
+type = "int"
+default = 2457600
+min = 1
+[derived]
+chunks = "ceil(in0_d3 / 128)"
+outchunks = "ceil(out0_d3 / 128)"
+fullchunks = "outchunks - 1"
+inrows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+outrows = "out0_d0 * out0_d1 * out0_d2 * outchunks"
+channel_stride = "in0_d2 * chunks"
+channels = "in0_d1"
+height = "in0_d2"
+gain = "constant(0, 254, 1, 1)"
+full = "ds(128)"
+tail = "ds((out0_d3 - 1) % 128 + 1)"
+[inputs.in0]
+shape = ["inrows", 128]
+range = [-1, 1]
+[inputs.a]
+shape = ["outrows * 2", 128]
+range = [-1, 1]
+[inputs.step]
+shape = ["outrows * 2", 128]
+range = [-1, 1]
+[scratch.gate]
+shape = [1, 128]
+[outputs.out0]
+shape = ["outrows", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+a = "CR4"
+step = "CR5"
+gate = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+qf_a = "CR9"
+gain = "CR10"
+full = "CR11"
+tail = "CR12"
+channel_stride = "CR13"
+channels = "CR14"
+height = "CR15"
+fullchunks = "LR12"
+chunks = "LR13"
+[cases.default]

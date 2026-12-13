@@ -1,0 +1,15 @@
+chain = ["ordered_ge_zero", "intersection_difference_mux"]
+chain_in = ["in0"]
+chain_out = ["out0"]
+[layout.in0]
+lanes = 3
+rows = [0, 1, 2]
+[view.in0]
+kind = "whole"
+[layout.out0]
+lanes = 3
+rows = [0, 2, 1]
+[format.a]
+format = "e1"
+[format.step]
+format = "e1"
