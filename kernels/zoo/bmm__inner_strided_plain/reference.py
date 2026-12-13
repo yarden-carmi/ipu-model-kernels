@@ -78,17 +78,5 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    n = params["s0_n"]
-    mask = torch.zeros(1, 128, dtype=torch.uint8)
-    for lane in range(n):
-        mask[0, lane // 8] |= 1 << (lane % 8)
-        lane2 = lane + n
-        mask[0, 16 + lane2 // 8] |= 1 << (lane2 % 8)
-    mask[0, 32:48] = 255
-    mask[0, -1] = 1  # Fix the row scale at zero.
-    exponent, mantissa = ((mask >> 5) & 3).double(), (mask & 31).double()
-    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
-    return {"masks": torch.where(mask >= 128, -decoded, decoded),
-            "bias": (module.op2_const0 + module.op3_const0).reshape(
-        params["out0_d0"], params["out0_d1"], params["out0_d2"] // 2, 128
-    ).contiguous()}
+    bias = (module.op2_const0 + module.op3_const0).transpose(-1, -2)
+    return {"bias": torch.nn.functional.pad(bias, (0, 128 - bias.shape[-1]))}
