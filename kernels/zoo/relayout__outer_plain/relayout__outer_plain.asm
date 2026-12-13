@@ -1,52 +1,59 @@
-{# Gather packed channel pairs, preloading each next input row. #}
-{% macro gather(n, label) %}
-    SET LR4 CR0 ; SET LR5 CR0 ;;
+{# Gather spatial positions for one channel, preserving four-row packing. #}
+{% macro gather(n, label, tail) %}
+    SET LR4 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
     DEC LR4 1 ;;
-{% if n > 3 %}
-    SET LR14 CR0 ;;
-    INC LR14 {{n // 2 - 1}} ;;
-{% endif %}
-    LD.MULT R0 LR1 {{cr.in0}} ;;
-{% if n > 3 %}
+{% if n > 1 %}
+    SET LR5 CR0 ;;
+    {{ 'DEC LR5 1' if n == 2 else 'INC LR5 ' ~ (n - 3) }} ;;
 {{label}}:
-    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
-    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ; LD.MULT R0 LR1 {{cr.in0}} ; BLT.S LR5 LR14 {{label}} ;;
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; LD.MULT R0 LR1 {{cr.in0}} ; ADD LR1 LR1 {{cr.stride}} ; BLT.S LR4 LR5 {{label}} ;;
 {% endif %}
-    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 {% if n >= 2 %}; LD.MULT R0 LR3 {{cr.in0}}{% endif %} ;;
-{% if n >= 2 %}
-    MULT.EE LR13 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ; ADD LR3 LR3 {{cr.stride}} ;;
+    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ; ADD LR1 LR1 {{cr.stride}} ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% endmacro %}
+{% macro group(n, tag) %}
+{% set count = n * in0_d3 %}
+{% if count // 128 %}
+    SET LR6 CR0 ;;
+{{tag}}_chunks:
+    {{ gather(128, tag ~ '_gather', cr.full) }}
+    INC LR6 1 ; BLT.S LR6 {{cr.fullchunks if n == 4 else cr.partchunks}} {{tag}}_chunks ;;
 {% endif %}
-{% if n % 2 and n > 1 %}
-    LD.MULT R0 LR1 {{cr.in0}} ;;
-    MULT.EE LR12 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR4 {{cr.one}}.L ; INC LR4 1 ;;
+{% if count % 128 %}
+    {{ gather(count % 128, tag ~ '_tail', cr.fulltail if n == 4 else cr.parttail) }}
 {% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full if n == 128 else cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ;;
+{% if n < 4 and (4 * in0_d3 + 127) // 128 > (count + 127) // 128 %}
+    SET LR6 CR0 ;;
+{{tag}}_zeros:
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR6 1 ; BLT.S LR6 {{cr.zerochunks}} {{tag}}_zeros ;;
+{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ;;
     DEC LR2 1 ;;
-    SET LR8 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    SET LR10 CR0 ;;
-row:
-    SET LR7 CR0 ; SET LR9 LR10 ;;
+    SET LR9 CR0 ; SET LR13 CR0 ;;
 batch:
-    SET LR1 LR9 ; ADD LR3 LR9 {{cr.offset}} ;;
-{% if 0 < in0_d2 // 128 <= 32 %}
-{% for chunk in range(in0_d2 // 128) %}
-    {{ gather(128, 'pairs_' ~ chunk) }}
+    SET LR8 CR0 ; SET LR10 LR9 ; SET LR12 CR0 ;;
+channel:
+    SET LR1 LR10 ;;
+{% if in0_d2 >= 4 %}
+{% if in0_d2 // 4 <= 8 %}
+{% for g in range(in0_d2 // 4) %}
+    {{ group(4, 'full_' ~ g) }}
 {% endfor %}
-{% elif in0_d2 // 128 %}
-    SET LR6 CR0 ;;
-chunk:
-    {{ gather(128, 'pairs') }}
-    INC LR6 1 ; BLT.S LR6 {{cr.chunks}} chunk ;;
+{% else %}
+    SET LR7 CR0 ;;
+group_loop:
+    {{ group(4, 'full') }}
+    INC LR7 1 ; BLT.S LR7 {{cr.groups}} group_loop ;;
 {% endif %}
-{% if in0_d2 % 128 %}
-    {{ gather(in0_d2 % 128, 'tail_pairs') }}
 {% endif %}
-    ADD LR9 LR9 {{cr.batchstep}} ; INC LR7 1 ; BLT.S LR7 {{cr.batches}} batch ;;
-    INC.MODP2 LR12 CR1 7 ; INC.MODP2 LR13 CR1 7 ;;
-    BNZ LR12 lane0_ok ;;
+{% if in0_d2 % 4 %}
+    {{ group(in0_d2 % 4, 'partial') }}
+{% endif %}
+    INC.MODP2 LR12 CR1 7 ;;
+    BNZ LR12 no_channel_carry ;;
     INC LR10 1 ;;
-lane0_ok:
-    INC LR8 1 ; BLT.S LR8 {{cr.rows}} row ;;
+no_channel_carry:
+    INC LR8 1 ; BLT.S LR8 {{lr.channels}} channel ;;
+    ADD LR9 LR9 {{cr.batchstep}} ; INC LR13 1 ; BLT.S LR13 {{lr.batches}} batch ;;
     HALT ;;
