@@ -1,7 +1,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set gq = iq %}
 {% set q = cr.scratch_qf ~ '.H' %}
-{% set stage = cr.qf_weight ~ '.L' %}
+{% set stage = cr.transpose_ds ~ '.H' %}
 {% set s = cr.scratch_qf ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}

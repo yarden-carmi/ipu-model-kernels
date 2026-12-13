@@ -16,4 +16,4 @@ format = "e2"
 [format.half]
 format = "e3"
 [format.weight]
-format = "e4"
+format = "e3"
