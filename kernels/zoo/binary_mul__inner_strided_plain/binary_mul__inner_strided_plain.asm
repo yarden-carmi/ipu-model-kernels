@@ -15,19 +15,6 @@
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR1 CR0 ;;
-    {# Generate the broadcast 1/sqrt(head width) coefficient once. #}
-    {{ lut(cr.lut_exp2) }}
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE exp2 {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.scalar }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD.FIRST ; SET LR4 CR1 ;;
-    {% if out0_d3 > 1 %}
-scale_loop:
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ qi }} ; ACC.ADD
-    ; INC LR4 1 ; BLT.S LR4 LR7 scale_loop ;;
-    {% endif %}
-    {{ lut(cr.lut_rsqrt) }}
-    ACTIVATE.QUANTIZE rsqrt {{ full }} {{ qi }} {{ cr.scalar }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.scalar }} ; DEC LR3 1 ;;
 
 {% if out0_d3 <= 128 and out0_d1 <= 8 %}

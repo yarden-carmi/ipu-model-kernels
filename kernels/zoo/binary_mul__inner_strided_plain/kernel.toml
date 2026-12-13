@@ -7,7 +7,7 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 1
+min = 0
 max = 1
 default = 1
 [params.inner]
@@ -62,7 +62,7 @@ default = 36
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "row_stride", 128]
 range = [-2.0, 2.0]
-[scratch.scalar]
+[inputs.scalar]
 shape = [1, 128]
 [inputs.lut_exp2]
 shape = [5, 128]
