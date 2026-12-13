@@ -49,27 +49,18 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 384], [576000, 384, 1], 0), module.weight)
-    op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([module.op1_const0, _v(op0, [1, 6, 1500, 64], [576000, 96000, 64, 1], 0)], -2)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 6, 1500, 64])}
+    r0 = aten.view.default(_v(ins[0], [1, 128, 768], [98304, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [128, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [128, 2304], [2304, 1], 0), [1, 128, 2304])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 2304])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double()
-    weight = torch.nn.functional.pad(weight, (0, (-k) % 128))
-    rows = weight.reshape(n, -1, 128)
-    digits = []
-    for _ in range(3):
-        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
-        digit = (rows / grid).round() * grid
-        digits.append(digit)
-        rows = rows - digit
-    packed = torch.stack(digits, dim=2).reshape(n, -1, 128)
-    bias = module.bias.detach().reshape(n, 1, 1) if params["bias"] else packed.new_zeros(n, 1, 1)
-    packed = torch.cat((packed, torch.nn.functional.pad(bias, (0, 127))), dim=1)
-    return {"w": packed.reshape(-1, 128).float()}
+    weight = module.weight.detach().reshape(k, n)
+    bias = module.bias.detach().reshape(1, n) if params["bias"] else weight.new_zeros(1, n)
+    weight = torch.cat((bias, weight))
+    weight = torch.nn.functional.pad(weight, (0, (-n) % 128))
+    return {"w": weight.reshape(weight.shape[0], -1, 128).transpose(0, 1).reshape(-1, 128)}
