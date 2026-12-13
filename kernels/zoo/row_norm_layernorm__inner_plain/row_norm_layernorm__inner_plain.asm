@@ -14,6 +14,7 @@
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
 {% set fast_mean = k == 1 and exact_recip %}
+{% set inline_pack = channels == 64 %}
 {% set span = cr.rows if fast_mean else cr.scale_or_span %}
 {% set narrow = false %}
 {% set direct_mean = narrow %}
@@ -192,10 +193,21 @@
     {% if not narrow %}INC LR9 1 ;;{% endif %}
   {% for i in range(3) %}
             {{ scalar() }}{% if not loop.last %} ; ADD LR10 LR10 {{ step }} ; LD.MULT R0 LR10 {{ cr.beta }}{% else %} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR14{% if not advance %} ; INC LR2 1{% endif %}{% endif %} ;;
-     {% endfor %}
-      ADD LR1 LR14 LR6 ; LD.MULT R0 LR14 {{cr.tmp}} ;;
-      {{scalar('SUB')}} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ;;
-             INC LR14 1 ; INC LR11 1{% if looping %} ; BLT.S LR11 LR5 affine_loop{% endif %} ;;
+      {% endfor %}
+       {% if inline_pack %}
+       {# Emit the low pack without a quantization round trip. Shift both
+          pieces of the high pack before adding them at accumulator precision. #}
+       ADD LR10 LR2 LR2 ; LD.MULT R0 LR14 {{cr.tmp}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.view_limits}}.L {{cr.qf_out0}}.L {{cr.out0}} LR10 ;;
+       {{scalar('SUB')}} ; SET LR1 LR14 ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ; LD.MULT.CYCLIC LR14 {{cr.tmp}} LR0 ;;
+       LD.MULT.CYCLIC LR1 {{cr.tmp}} LR3 ; INC LR10 1 ;;
+       MULT.RC.VE LR7 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ; ADD LR1 LR7 LR3 ;;
+       MULT.RC.VE LR1 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.view_limits}}.H {{cr.qf_out0}}.L {{cr.out0}} LR10 ; INC LR2 1 ;;
+       BLT.S LR2 {{cr.rows}} row_loop ;;
+       {% else %}
+       ADD LR1 LR14 LR6 ; LD.MULT R0 LR14 {{cr.tmp}} ;;
+       {{scalar('SUB')}} ; ACTIVATE.QUANTIZE identity {{ds}} {{q}} {{cr.tmp}} LR1 ;;
+              INC LR14 1 ; INC LR11 1{% if looping %} ; BLT.S LR11 LR5 affine_loop{% endif %} ;;
+       {% endif %}
 {% endmacro %}
 
 {% macro physical_gather() %}
@@ -1045,11 +1057,11 @@ variance_loop:
    INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR4 ; SET LR11 CR0 ; SET LR7 CR0 ;;
   INC LR7 32 ; SET LR8 CR0 ; SET LR12 CR0 ;;
   INC LR8 27 ; INC LR12 9 ; SET LR9 LR7 ;;
-   SET LR5 CR0 ; SET LR6 LR13 ;;
-   DEC LR6 1 ;;
+    {% if not inline_pack %}SET LR5 CR0 ; SET LR6 LR13 ;;
+    DEC LR6 1 ;;{% endif %}
    {% if k <= 2 %}SET LR10 LR11 ; LD.MULT R0 LR0 {{ cr.gamma }} ;;{% endif %}
    {% endif %}
-   {{number('LR6',rows*k)}} {{number('LR5',k-1)}}
+    {% if not inline_pack %}{{number('LR6',rows*k)}} {{number('LR5',k-1)}}{% endif %}
   {% if k <= 4 %}
    {% for i in range(k) %}
    {# The first gamma chunk is already resident on the small-chunk path. #}
@@ -1059,8 +1071,8 @@ variance_loop:
   affine_loop:
   {{ affine(full,true) }}
   {% endif %}
-  INC LR2 1 ;;
-   BLT.S LR2 {{cr.rows}} row_loop ;;
+   {% if not inline_pack %}INC LR2 1 ;;
+    BLT.S LR2 {{cr.rows}} row_loop ;;
 
  {# Recombine and pack groups of 32 channels for the consumer. #}
  {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
@@ -1077,7 +1089,8 @@ variance_loop:
  {% endif %}{% endfor %}
  INC LR11 1 ;;
  {% endfor %}
- DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
+  DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
+  {% endif %}
  HALT ;;
 
  {% if false %}
