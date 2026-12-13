@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_lse_scan_2026"
+op = "axis1_guarded_fused_lse_new"
 formats = ["e1"]
 
 [params.columns]
@@ -29,7 +29,7 @@ min = 1
 
 [derived]
 stride = "(in0_d2 + 127) // 128"
-block_rows = "min(26, reduction)"
+block_rows = "min(64, reduction)"
 tiles = "(columns + 127) // 128"
 plane = "stride * in0_d1"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
