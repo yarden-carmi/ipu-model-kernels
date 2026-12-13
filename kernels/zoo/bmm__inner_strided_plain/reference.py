@@ -79,6 +79,7 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     bias = module.op2_const0 + module.op3_const0
-    n = params["s0_n"]
-    rows = bias.reshape(-1, n)
-    return {"bias": torch.nn.functional.pad(rows, (0, 128 - n))}
+    groups, m, n = (params[key] for key in ("s0_b", "s0_m", "s0_n"))
+    bias = bias.reshape(groups, m, n)
+    bias = torch.nn.functional.pad(bias, (0, 0, 0, m % 2))
+    return {"bias": torch.nn.functional.pad(bias.reshape(-1, 2 * n), (0, 128 - 2 * n))}
