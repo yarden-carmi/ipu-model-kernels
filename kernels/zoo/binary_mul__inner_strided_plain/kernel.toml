@@ -12,7 +12,8 @@ default = "mul"
 [params.inner]
 type = "int"
 min = 64
-max = 64
+max = 2147483647
+multiple_of = 64
 default = 64
 [params.numel]
 type = "int"
@@ -32,9 +33,9 @@ max = 2147483647
 default = 1
 [params.in0_d2]
 type = "int"
-min = 128
+min = 64
 max = 2147483647
-multiple_of = 128
+multiple_of = 64
 default = 512
 [params.in1_d0]
 type = "int"
@@ -49,12 +50,13 @@ default = 1
 [params.in1_d2]
 type = "int"
 min = 1
-max = 1
+max = 2147483647
 default = 1
 [params.in1_d3]
 type = "int"
-min = 64
-max = 64
+min = 32
+max = 128
+multiple_of = 32
 default = 64
 [params.out0_d0]
 type = "int"
@@ -73,8 +75,9 @@ max = 2147483647
 default = 1
 [params.out0_d3]
 type = "int"
-min = 64
-max = 64
+min = 32
+max = 128
+multiple_of = 32
 default = 64
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -86,8 +89,13 @@ range = [-2.0, 2.0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [derived]
 full = "ds(128)"
-tail = "ds(64)"
+tail = "ds(out0_d3)"
 rows = "numel / 64"
+pitch = "ceil(in0_d2 / 128)"
+width = "out0_d3"
+offset32 = "32"
+tokens = "out0_d2 - 1"
+heads = "out0_d1"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -98,4 +106,9 @@ qf_out0 = "CR7"
 full = "CR8"
 tail = "CR9"
 rows = "CR10"
+pitch = "CR11"
+tokens = "CR12"
+heads = "CR13"
+width = "CR14"
+offset32 = "CR15"
 [cases.default]
