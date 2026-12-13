@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_col__binary_add_col"
-formats = ["e1", "e2"]
+formats = ["e3"]
 [params.s0_broadcast]
 type = "str"
 choices = ["col"]
@@ -61,13 +61,7 @@ default = 64
 type = "int"
 min = 1
 max = 65535
-default = 128
-[params.in0_d3]
-type = "int"
-min = 4
-max = 65532
-multiple_of = 4
-default = 4
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -82,22 +76,27 @@ default = 64
 type = "int"
 min = 1
 max = 65535
-default = 128
+default = 64
+[params.in0_d3]
+type = "int"
+min = 4
+max = 65532
+multiple_of = 4
+default = 8
 [params.out0_d3]
 type = "int"
 min = 4
 max = 65532
 multiple_of = 4
-default = 4
+default = 8
 [derived]
-blocks = "ceil(4 * in0_d2 / 128)"
-active = "halves(ds(4 * in0_d2 - 128 * (blocks - 1)), ds(128))"
-plane = "(in0_d3 / 4) * blocks"
-plane_end = "plane - 1"
-block_end = "blocks - 1"
-total_rows = "in0_d0 * in0_d1 * plane"
+plane_rows = "in0_d3 // 4 * ceil(in0_d2 / 32)"
+total_rows = "in0_d0 * in0_d1 * plane_rows"
+full_rows = "in0_d2 // 32"
+groups = "in0_d3 // 4"
+active = "halves(ds(1 + (4 * in0_d2 - 1) % 128), ds(128))"
 [inputs.in0]
-shape = ["total_rows", 128]
+shape = ["in0_d0 * in0_d1 * groups * ceil(in0_d2 / 32)", 128]
 range = [-2.0, 2.0]
 [inputs.c0]
 shape = ["in0_d1", 128]
@@ -112,7 +111,7 @@ range = [-2.0, 2.0]
 shape = ["in0_d1", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * (out0_d3 / 4) * ceil(4 * out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * (out0_d3 // 4) * ceil(out0_d2 / 32)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -122,12 +121,11 @@ qf_in0 = "CR6"
 c3 = "CR7"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
-qf_c3 = "CR10"
-block_end = "LR7"
+in0_d1 = "CR10"
 active = "CR11"
 total_rows = "CR12"
-in0_d1 = "CR13"
+groups = "CR13"
 c2 = "CR14"
-plane_end = "CR15"
+full_rows = "CR15"
 [cases.default]
-formats = ["e1", "e2"]
+formats = ["e3"]

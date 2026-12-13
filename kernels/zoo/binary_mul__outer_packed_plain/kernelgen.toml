@@ -1,7 +1,7 @@
 chain = ["binary", "binary"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Read channel-plane packed rows directly to fuse the affine transform without a lane transpose or intermediate stores."
+notes = "Read the same channel-plane packing that the consumer requires, avoiding a lane transpose and intermediate stores."
 [layout.in0]
 lanes = 2
 rows = [0, 1, 3]
