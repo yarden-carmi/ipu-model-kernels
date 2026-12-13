@@ -47,6 +47,16 @@ min = 1
 max = 65535
 default = 64
 [derived]
+rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 4) * ceil(in0_d1 * 4 / 128)"
+end = "rows - 1"
+full_chunks = "max(0, in0_d1 * 4 // 128 - 1)"
+last_chunks = "max(0, (in0_d2 % 4) * in0_d1 // 128 - 1)"
+zero_chunks = "max(0, ceil(in0_d1 * 4 / 128) - ceil((in0_d2 % 4) * in0_d1 / 128) - 1)"
+height_groups = "max(0, in0_d2 // 4 - 1)"
+outer = "in0_d0 * in0_d3 - 1"
+fulltail = "ds((in0_d1 * 4 - 1) % 128 + 1)"
+lasttail_ds = "ds(((in0_d2 % 4) * in0_d1 - 1) % 128 + 1)"
+zero = "ds(0)"
 full = "ds(128)"
 one = "ds(1)"
 plane = "in0_d2 * ceil(in0_d3 / 128)"
@@ -60,14 +70,15 @@ chunks = "ceil(in0_d3 / 128)"
 tail = "ds((in0_d2 - 1) % 128 + 1)"
 lasttail = "ds((in0_d2 - 1) % 128 + 1)"
 tails = "halves(tail, lasttail)"
-outtail = "ds((in0_d1 * in0_d2 - 1) % 128 + 1)"
-height = "in0_d2 - 1"
-channel_count = "in0_d1"
+outtail = "ds((in0_d2 - 1) % 128 + 1)"
+height = "in0_d2"
+height_limit = "max(0, in0_d2 - 2)"
+channel_count = "in0_d1 - 1"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "ceil(out0_d1 * out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -76,14 +87,12 @@ qf_out0 = "CR5"
 full = "CR6"
 one = "CR7"
 plane = "CR8"
-tail_limit = "CR9"
-channels = "CR10"
-groups = "CR11"
 width = "CR12"
 batchstep = "CR13"
 chunks = "CR14"
 outtail = "CR15"
 height = "LR14"
+height_limit = "CR9"
 channel_count = "LR15"
 batches = "LR13"
 [cases.default]
