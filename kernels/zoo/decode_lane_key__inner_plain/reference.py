@@ -129,14 +129,7 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    keys = module.op1_const0.new_zeros((2, 128), dtype=torch.float32)
-    keys[0, :64] = torch.arange(63, -1, -1)
-    keys[0, 64] = 1
-    # At unit E2 scale, 1 and -31/128 encode as 0x00 and 0xff.
-    # Each mask keeps
-    # exactly the 32 payload lanes after the corresponding cyclic shift.
-    keys[1].fill_(1)
-    for block in range(4):
-        begin = 16 * block + 4 * block
-        keys[1, begin:begin + 4] = -31 / 128
+    keys = module.op1_const0.new_zeros(128, dtype=torch.float32)
+    keys[:64] = torch.arange(63, -1, -1)
+    keys[64] = 1
     return {"keys": keys}
