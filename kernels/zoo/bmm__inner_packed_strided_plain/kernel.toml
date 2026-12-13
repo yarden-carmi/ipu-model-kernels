@@ -24,22 +24,24 @@ shape = ["in0_d0", "aplane", 128]
 range = [-1, 1]
 
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/9)", "ceil(9*in1_d3/128)*128"]
+shape = ["in1_d0", "in1_d1", "ceil(in1_d2/bpack)", "ceil(bpack*in1_d3/128)*128"]
 range = [-1, 1]
 
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/opack)", "ceil(opack*out0_d3/128)*128"]
 
 [scratch.query]
 shape = ["scratch_rows", 128]
 
 [derived]
-apack = "1+127*min(1,in0_d2%128)"
+apack = "1+127*min(1,in0_d2%128)*min(1,in0_d1-1)"
+bpack = "1+8*min(1,k%16+128%k+max(in1_d3-k,k-in1_d3))"
+opack = "1+(min(4,ceil(128/n))-1)*max(0,1-min(1,k%16+128%k+max(in1_d3-k,k-in1_d3)+n%16+128%n))"
 aplane = "ceil(in0_d1/apack)*ceil(in0_d2*apack/128)"
-dsfull = "ds(128) + ds((n-1)%128+1)*65536"
+dsfull = "halves(ds(128),ds((n-1)%128+1))"
 unit = "halves(ds(1),ds(min(k,128)))"
 scratch_rows = "max(n,k*ceil(n/128))"
-feature_rows = "k*ceil(n/128)"
+aux = "k*ceil(n/128)*min(1,bpack-1) + halves(ds(min(128,opack*n)),ds(min(128,((m-1)%opack+1)*n)))*min(1,9-bpack)"
 
 [abi]
 in0 = "CR2"
@@ -55,7 +57,7 @@ qf_in0 = "CR11"
 qf_in1 = "CR12"
 qf_out0 = "CR13"
 unit = "CR14"
-feature_rows = "CR15"
+aux = "CR15"
 
 [cases.default]
 b = 12
