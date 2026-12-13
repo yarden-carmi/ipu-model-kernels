@@ -6,6 +6,7 @@
 {% set kc = 127 // kw %}
 {% set packed = false %}
 {% set direct = not packed and stride == 1 and (out0_d3 % 16 == 0 or out0_d3 <= 128) and out0_d3 <= 384 and kw <= 3 %}
+{% set pipeline = direct and outpack == 1 and not padding and not bias and kw == 3 %}
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
@@ -23,6 +24,19 @@
     {% endfor %}
 {% endmacro %}
 
+{# Slot 0 holds the current row, slot 1 its right neighbor. Tap zero
+   needs only slot 0, so its first digit can fetch the neighbor. The
+   last digit prefetches slot 0 for the next channel, except at the
+   coefficient-block boundary where there may be no next channel. #}
+{% macro piped_products(tag, right, last) %}
+    {% for x in range(kw) %}
+    {% if not (last and loop.first) %}
+    MULT.RC.VE LR14 LR15 {{x}} LR0 {{full}} {{qi}} ; ACC.ADD ; {% if loop.first %}SET LR14 LR0{% else %}INC LR14 1{% endif %} ; INC LR15 1{% if loop.first and right %} ; INC LR9 1 ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR12{% endif %}{% if loop.first %} ; BGE.S LR15 LR13 ic_last_{{tag}}{% endif %} ;;
+    {% endif %}
+    MULT.RC.VE LR14 LR11 {{x}} LR0 {{full}} {{qi}} ; ACC.ADD ; ADD LR11 LR15 LR12{% if loop.last %} ; ADD LR9 LR9 {{'LR4' if right else cr.pitch ~ '.H'}}{% if not last %} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ; B ic_{{tag}}{% endif %}{% endif %} ;;
+    {% endfor %}
+{% endmacro %}
+
 {# One segment of a packed row, or one aligned block for the repacker.
    As in the seed, keep two coefficient digits and skip padded tap rows. #}
 {% macro block(tag, origin, mi, first) %}
@@ -31,7 +45,10 @@
     {% set left = b > 0 and shift < padding %}
     {% set right = b + 1 < ip and shift + kw - padding > 1 %}
     SET LR11 CR0 ; SET LR8 LR5 ; SET LR6 LR3 ;;
-    {% if direct %}
+    {% if pipeline and right %}
+    SET LR4 {{cr.pitch}}.H ;;
+    DEC LR4 1 ;;
+    {% elif direct and not pipeline %}
     SET LR4 CR0 ;;
     {{adjust('LR4', 128 + shift - padding)}}
     {% endif %}
@@ -62,6 +79,13 @@ start_{{tag}}:
     {% else %}
     INC LR13 {{[cin,kc]|min * kw-1}} ;;
     {% endif %}
+    {% if pipeline %}
+    DEC LR15 1 ; DEC LR13 {{kw}} ; LD.MULT.CYCLIC LR9 {{cr.in0}} LR0 ;;
+ic_{{tag}}:
+    {{piped_products(tag, right, false)}}
+ic_last_{{tag}}:
+    {{piped_products(tag, right, true)}}
+    {% else %}
     DEC LR15 1 ;;
 ic_{{tag}}:
     {% if packed %}
@@ -97,6 +121,7 @@ coeff_next_{{tag}}:
     {{adjust('LR14', shift - padding - 1)}}
     {% endif %}
     {{products(ip, 'BLT.S', 'ic_' ~ tag, direct)}}
+    {% endif %}
     {% endif %}
     BLT.S LR8 LR10 coeff_{{tag}} ;;
     {% if padding %}
