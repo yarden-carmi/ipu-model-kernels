@@ -28,23 +28,16 @@ range = [0, 1]
 shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
 
 [derived]
 groups = "out0_d0*out0_d1"
-achunks = "ceil(in0_d3/128)"
-nchunks = "ceil(n/128)"
+achunks = "ceil(k/128)"
 abatch = "in0_d2*achunks"
-ahead = "in0_d2*ceil(in0_d3/128)"
-bbatch = "in1_d2*ceil(in1_d3/128)"
-full = "ds(128)+65536*ds((out0_d1-1)%128+1)"
-tail = "n-1"
-outtail = "ds(min(out0_d1,128))"
-astep = "in0_d2*ceil(in0_d3/32)*ceil(32*in0_d4/128)"
-bstep = "in1_d2*ceil(in1_d3/128)"
-outds = "ds((out0_d1-1)%128+1)"
-ktail = "ds(k-128*((k-1)//128))+65536*ds(1)"
-lanes = "127"
+bbatch = "in1_d2*achunks"
+full = "ds(128)+65536*ds((m-1)%128+1)"
+lanes = "128"
+ktail = "ds((k-1)%128+1)"
 
 [abi]
 in0 = "CR2"
@@ -52,18 +45,15 @@ in1 = "CR3"
 out0 = "CR4"
 achunks = "CR5"
 ktail = "CR6"
-groups = "CR8"
-lanes = "CR9"
-ahead = "CR10"
-bbatch = "CR11"
-full = "CR12"
-qf_in1 = "LR15"
+groups = "CR7"
+lanes = "CR8"
+abatch = "CR9"
+bbatch = "CR10"
+full = "CR11"
+m = "CR12"
+n = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-tail = "CR13"
-n = "CR7"
-m = "LR13"
-astep = "LR12"
-bstep = "LR11"
+qf_in1 = "LR15"
 
 [cases.default]
