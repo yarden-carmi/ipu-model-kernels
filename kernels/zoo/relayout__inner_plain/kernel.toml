@@ -47,18 +47,21 @@ min = 1
 max = 65535
 default = 64
 [derived]
-full = "halves(ds(128), ds((in0_d2 - 1) % 128 + 1))"
-one = "ds(1)"
-groupstride = "ceil(in0_d3 / 128)"
-groups = "in0_d3"
-batches = "in0_d0 * in0_d1 - 1"
-rows = "in0_d2 // 128 - 1"
-padrows = "in0_d2 * ceil(in0_d3 / 128)"
+full = "ds(128)"
+one = "halves(ds(1), ds(0))"
+tails = "halves(ds((4 * in0_d3 - 1) % 128 + 1), ds((max(1, (in0_d1 % 4) * in0_d3) - 1) % 128 + 1))"
+groupstride = "in0_d2 * ceil(in0_d3 / 128)"
+groups = "in0_d1 // 4 - 1"
+batches = "in0_d0 - 1"
+rows = "in0_d2 - 1"
+padrows = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+channelend = "4 * in0_d2 * ceil(in0_d3 / 128)"
+seed = "50462976"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -71,4 +74,7 @@ groups = "CR9"
 batches = "CR10"
 rows = "CR12"
 padrows = "CR13"
+channelend = "CR11"
+seed = "CR14"
+tails = "CR15"
 [cases.default]
