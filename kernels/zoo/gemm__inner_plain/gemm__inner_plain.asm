@@ -65,7 +65,7 @@ chunk:
     SET LR7 {{ cr.end }} ; BLT.S {{ cr.end }} CR0 last_lane ;;
 loop_lane:
     {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ;;
-    {{ mul_plane('LR1', 'LR11') }} ; {{ load_plane('LR0') }} ; SET LR11 LR3 ; INC LR3 1 ; BLT.S LR3 LR7 loop_lane ;;
+    {{ mul_plane('LR1', 'LR3') }} ; {{ load_plane('LR0') }} ; INC LR3 1 ; BLT.S LR3 LR7 loop_lane ;;
 last_lane:
     {{ mul_plane('LR0', 'LR3') }} ; {{ load_plane('LR1') }} ; BEQ LR9 CR0 finish_tile ;;
     {{ mul_plane('LR1', 'LR3') }} ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; DEC LR9 1 ; B chunk ;;
@@ -124,13 +124,17 @@ row_narrow:
     LD.MULT.CYCLIC LR6 {{ cr.in0 }} {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} ; INC LR6 1{% if loop.first %} ; SET LR3 CR0{% endif %} ;;
 {% endfor %}
     {{ weight_start('LR4', 'LR3', 'narrow') }}
-    LD.MULT R1 LR4 {{ cr.w }} ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
+    LD.MULT R1 LR4 {{ cr.w }} ; SET LR3 CR0 ; SET LR10 {{ cr.split }} ;;
+    DEC LR3 1 ; DEC LR10 1 ;;
     MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
-feature_narrow:
+{% macro narrow_dot(prefetch) %}
 {% for j in range(nchunks) %}
-    MULT.RC.VV {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }}{% if loop.first %} ; INC LR3 1{% endif %}{% if loop.last %} ; BLT.S LR3 {{ cr.split }} feature_narrow{% endif %} ;;
+    MULT.RC.VV {{ ['LR0', 'LR1', 'LR11', 'LR5'][j] }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR3 {{ cr.full }}.L{% if prefetch or not loop.last %} ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }}{% endif %}{% if loop.first %} ; INC LR3 1{% endif %}{% if loop.last and prefetch %} ; BLT.S LR3 LR10 feature_narrow{% endif %} ;;
 {% endfor %}
+{% endmacro %}
+feature_narrow:
+    {{ narrow_dot(true) }}
+    {{ narrow_dot(false) }}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
     {% if out0_d0 > 1 %}ADD LR7 LR7 LR15 ;{% endif %} DEC LR8 1 ; BNE LR8 CR1 row_narrow ;;
     HALT ;;
