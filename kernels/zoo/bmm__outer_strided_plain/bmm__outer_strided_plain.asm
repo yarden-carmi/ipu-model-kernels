@@ -16,8 +16,15 @@ tile:
     DEC LR10 2 ; INC LR8 1 ;;
     BEQ LR10 CR0 fast_last ;;
 fast_loop:
+{% if k >= 4 and k <= 64 and k % 2 == 0 %}
+{% for i in range(k // 2 - 1) %}
+    MULT.RC.VE LR14 LR13 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.ntiles }} ; INC LR12 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    MULT.RC.VE LR14 LR12 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.ntiles }} ; INC LR13 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+{% endfor %}
+{% else %}
     MULT.RC.VE LR14 LR13 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.ntiles }} ; INC LR12 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
     MULT.RC.VE LR14 LR12 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.ntiles }} ; INC LR13 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; DEC LR10 2 ; BNE LR10 LR8 fast_loop ;;
+{% endif %}
 fast_last:
     MULT.RC.VE LR14 LR13 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B store ;;
 {% else %}
