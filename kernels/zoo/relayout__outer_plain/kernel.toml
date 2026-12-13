@@ -1,6 +1,7 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
+
 [params.numel]
 type = "int"
 min = 1
@@ -21,11 +22,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -41,44 +37,40 @@ type = "int"
 min = 1
 max = 65535
 default = 1500
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 64
+
 [derived]
 full = "ds(128)"
-one = "ds(1)"
-stride = "ceil(in0_d1 / 128)"
-batchstep = "in0_d2 * in0_d3 * stride"
-channels = "in0_d1 - 1"
+special = "(1 - min(1, max(0, in0_d0 - 16))) * (1 - min(1, max(0, in0_d1 - 32))) * (1 - min(1, max(0, in0_d0 * in0_d1 - 128)))"
+tail = "ds(special * min(128, in0_d0 * in0_d1) + (1 - special) * ((in0_d2 - 1) % 128 + 1))"
+stride = "special * 50462976 + (1 - special) * 2 * ceil(in0_d1 / 128)"
+offset = "special * 117835012 + (1 - special) * ceil(in0_d1 / 128)"
+batchstep = "in0_d2 * ceil(in0_d1 / 128)"
+rows = "special * (in0_d0 * 4 + in0_d0 * 5 * 256 + in0_d0 * 6 * 65536 + in0_d0 * 7 * 16777216) + (1 - special) * (in0_d1 - 1)"
 batches = "in0_d0 - 1"
-groups = "max(0, in0_d2 // 4 - 1)"
-fullchunks = "max(0, 4 * in0_d3 // 128 - 1)"
-partchunks = "max(0, (in0_d2 % 4) * in0_d3 // 128 - 1)"
-zerochunks = "max(0, ceil(4 * in0_d3 / 128) - ceil((in0_d2 % 4) * in0_d3 / 128) - 1)"
-fulltail = "ds((4 * in0_d3 - 1) % 128 + 1)"
-parttail = "ds((max(1, (in0_d2 % 4) * in0_d3) - 1) % 128 + 1)"
+chunks = "in0_d2 // 128 - 1"
+single_rows = "in0_d2 - 1"
+one = "special * (in0_d0 * 256 + in0_d0 * 2 * 65536 + in0_d0 * 3 * 16777216) + (1 - special) * ds(1)"
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(out0_d3 * 4 / 128) * 128"]
+shape = ["out0_d2", "ceil(out0_d1 / 256)", "out0_d0 * 256"]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-one = "CR7"
+tail = "CR7"
 stride = "CR8"
-fulltail = "CR9"
-parttail = "CR10"
-groups = "CR11"
-fullchunks = "CR12"
-partchunks = "CR13"
-zerochunks = "CR14"
-batchstep = "CR15"
-channels = "LR14"
-batches = "LR15"
+offset = "CR9"
+batchstep = "CR11"
+one = "CR12"
+rows = "CR13"
+batches = "CR14"
+chunks = "CR15"
+single_rows = "CR10"
+
 [cases.default]
