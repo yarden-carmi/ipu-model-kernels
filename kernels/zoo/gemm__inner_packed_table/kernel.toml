@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "hardswish", "hardsigmoid"]
-default = "silu"
+choices = ["hardsigmoid", "hardswish", "silu"]
+default = "hardsigmoid"
 [params.bias]
 type = "bool"
 default = true
@@ -36,7 +36,7 @@ default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 65535
 default = 1
 [params.in0_d3]
 type = "int"
@@ -56,7 +56,7 @@ default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
+max = 65535
 default = 1
 [params.out0_d3]
 type = "int"
@@ -64,41 +64,56 @@ min = 1
 max = 128
 default = 1
 [derived]
-instep = "ceil(in0_d2 / (128 // in0_d3))"
-pitch = "k * instep"
-tail = "halves(ds((128 // out0_d3) * out0_d3), ds(((out0_d2 - 1) % (128 // out0_d3) + 1) * out0_d3))"
-body = "halves(qf(1, 1, 8), qf(1, 4, 8))"
-sixth = "constant(43, 124, 1, 0)"
-fine = "qf(1, 3, 8)"
+tiles = "ceil(n / 128)"
+bt = "tiles * 3"
+pack = "min(in0_d2, max(1, 128 // in0_d3))"
+pitch = "ceil(in0_d2 / pack) * ceil(in0_d3 / 128)"
+planes = "in0_d0 * in0_d2 * in0_d3"
+batch_pixels = "in0_d2 * in0_d3"
+batch_span = "k * pitch"
+weight_span = "tiles * k * 2"
+channel_config = "batch_pixels + 65536 * 24"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128) + 65536 * 280"
+spatial_tail = "in0_d3 * pack + 65536 * ds((n - 1) % 128 + 1)"
+fast_rows = "(k + n % 128 + 8) * min(1, max(0, 129-k)) * min(1, max(0, n-129)) * min(1, max(0, 256-n)) * min(1, max(0, k-n%128)) * min(1, m-1)"
+pitch_config = "pitch + 65536 * (ds(1) * min(1, fast_rows) + qf(1, 4, 8) * (1-min(1, fast_rows))) * min(1, max(0, 32768-pitch))"
+weight_config = "weight_span + 65536 * ds(min(k, 128)) * min(1, fast_rows) * min(1, max(0, 32768-pitch))"
 [inputs.in0]
-shape = ["in0_d0 * k * instep", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["n * (3 + 3 * ceil(k / 128))", 128]
+shape = ["tiles * k * 7 + fast_rows", 128]
+range = [-1, 1]
+[inputs.b]
+shape = ["tiles * 3", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [2, 128]
-range = [-16, 128]
+shape = [26, 128]
+range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * n * ceil(out0_d2 / (128 // out0_d3))", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
 [scratch.tmp]
-shape = [8, 128]
+shape = [7, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
+b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-instep = "CR14"
-pitch = "CR10"
-body = "CR11"
-tail = "CR12"
-sixth = "CR13"
-fine = "CR15"
+k = "LR9"
+pitch_config = "CR10"
+channel_config = "CR12"
+full = "CR13"
+weight_config = "CR14"
+spatial_tail = "CR15"
+in0_d0 = "LR15"
+batch_span = "LR10"
 neg = "CR9"
-tmp = "CR5"
+tmp = "CR11"
 [cases.default]
