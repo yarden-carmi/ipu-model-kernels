@@ -5,6 +5,10 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
+{% macro add_block_row() %}
+    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1
+{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
@@ -59,13 +63,13 @@ block_sum:
 block_count_ready:
     SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
     {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_store ;;
-    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
-    BEQ LR5 CR0 block_last ;;
+    BLE.S LR5 CR1 block_tail ;;
 block_more:
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
-block_last:
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
+    {{ add_block_row() }} ;;
+    {{ add_block_row() }} ; BGT.S LR5 CR1 block_more ;;
+block_tail:
+    BEQ LR5 CR0 block_store ;;
+    {{ add_block_row() }} ;;
 block_store:
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
     SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
