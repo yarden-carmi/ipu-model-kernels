@@ -5,7 +5,7 @@ token:
 {% if out0_d3 == 32 %}
 {% for h in range(out0_d1) %}
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR4 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
-    SET LR14 CR0 ; SET LR15 CR0 ; ADDBI LRD12 {{ (h % 2) * 64 }} ;;
+    SET LR14 CR0 ; SET LR15 CR0 ; ADDBI LRD12 {{ (h % 2) * 64 + 1 }} ;;
 {% for x in range(32) %}
     MULT.RC.VE LR0 LR4 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 {% if not loop.first %}; INC LR4 1 ; ADDBI LRD12 2 ; ADDBI LRD14 1{% endif %} ;;
 {% endfor %}
