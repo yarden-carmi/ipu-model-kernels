@@ -87,11 +87,22 @@ tiled_row_{{ group }}:
     // Pack up to sixteen short rows, then share the two clamp bounds.
     {% set width = in0_d3 %}
     {% set rows = in0_d0 * in0_d1 * in0_d2 %}
-    {% set remaining = rows % 16 %}
+    {% set unroll = width == 1 or width == 5 %}
+    {% set batch = 25 if width == 5 else 16 %}
+    {% set remaining = rows % batch %}
     {% macro pack_word(extra) %}
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD4 LRD6 {{ 8 - width }} ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 {{ extra }} ;;
     {% endmacro %}
+    {% macro packed_pixel(extra='') %}
+    MULT.EE LR8 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR8 1 {{ extra }} ;;
+    {% endmacro %}
     {% macro packed_clamp(count, repeat) %}
+{% if unroll %}
+    SET LR6 LR4 ; SET LR7 LR5 ;;
+    {% for row in range(count) %}
+    {{ pack_word('' if loop.first else '; ADDBI LRD6 ' ~ width) }}
+    {% endfor %}
+{% else %}
     SET LR6 LR4 ; SET LR7 LR5 ; SET LR11 CR0 ;;
     {{ pack_word('; SET LR2 CR0') }}
     {% if count > 1 %}
@@ -99,21 +110,31 @@ tiled_row_{{ group }}:
 1:
     {{ pack_word('; ADDBI LRD6 ' ~ width ~ ' ; INC LR11 1 ; BLT.S LR11 LR2 1b') }}
     {% endif %}
+{% endif %}
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.tail }}.H {{ cr.work }} LR0 ; SET LR11 CR0 ;;
     MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR10 ; SET LR8 CR0 ;;
     MULT.RC.VE LR10 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.tail }}.H {{ cr.work2 }} LR0 ; DEC LR8 1 ;;
-    LD.MULT R0 LR0 {{ cr.work2 }} ; INC LR2 1 ;;
+    LD.MULT R0 LR0 {{ cr.work2 }} {% if not unroll %}; INC LR2 1{% endif %} ;;
+{% if unroll %}
+    {% for row in range(count) %}
+    {% set last_row = loop.last %}
+    {% for pixel in range(width) %}
+    {{ packed_pixel('; BLT.S LR12 LR14 packed_batch' if loop.last and last_row and repeat else '') }}
+    {% endfor %}
+    {% endfor %}
+{% else %}
 2:
     {% for pixel in range(width) %}
-    MULT.EE LR8 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR8 1 {% if loop.last and count > 1 %}; INC LR11 1 ; BLT.S LR11 LR2 2b{% endif %} ;;
+    {{ packed_pixel('; INC LR11 1 ; BLT.S LR11 LR2 2b' if loop.last and count > 1 else '') }}
     {% endfor %}
     {% if repeat %}
     BLT.S LR12 LR14 packed_batch ;;
     {% endif %}
+{% endif %}
     {% endmacro %}
     SET LR4 LR13 ; SET LR5 LR15 ;;
 packed_batch:
-    {{ packed_clamp(16, true) }}
+    {{ packed_clamp(batch, true) }}
     {% if remaining %}
     {{ packed_clamp(remaining, false) }}
     {% endif %}
