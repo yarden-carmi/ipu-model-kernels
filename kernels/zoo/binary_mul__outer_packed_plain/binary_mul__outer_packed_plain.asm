@@ -5,6 +5,8 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set rows = (in0_d2 + 31) // 32 %}
 {% set nfull = in0_d2 // 32 %}
+{% set groups = in0_d3 // 4 %}
+{% set unroll = groups <= 32 and groups * rows <= 120 %}
 {% macro store(ds) %}
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR11
 {%- endmacro %}
@@ -29,7 +31,12 @@ channel:
     LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ;;
     LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ;;
     LD.MULT.CYCLIC LR6 {{ cr.c3 }} LR3 ;;
-{% if rows <= 32 %}
+{% if unroll %}
+    LD.MULT R0 LR9 {{ cr.in0 }} ;;
+    {% for g in range(groups) %}
+    {{ packed_group(not loop.last) }}
+    {% endfor %}
+{% elif rows <= 32 %}
     LD.MULT R0 LR9 {{ cr.in0 }} ; BEQ {{ cr.groups }} CR1 last_group ;;
 group:
     {{ packed_group(true, 'BLT.S LR7 ' ~ cr.groups ~ ' group') }}
