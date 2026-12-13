@@ -75,13 +75,14 @@ def _weight_rows(module, **params):
         b = bias.detach().double().reshape(n) if params["bias"] and bias is not None else w.new_zeros(n)
     data = torch.cat((b[:, None], w), dim=1)
     d0, d1 = int(params["out0_d0"]), int(params["out0_d1"])
-    if d1 > 1 and n % 128:
+    narrow = 2 <= n < 128 and k <= 512
+    if d1 > 1 and n % 128 and not narrow:
         packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
         bias_rows = (b[:, None, None] / 128).expand(-1, 1, 128)
         return {"w": torch.cat((bias_rows, packed), dim=1).reshape(-1, 128).float()}
     data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
     rows = data.reshape(-1, 128, k + 1).transpose(1, 2)
-    if 2 <= n < 128 and k <= 512:
+    if narrow:
         packed = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
         flat = torch.cat((rows[:, 0].reshape(1, 128), packed.reshape(-1, 128)), dim=0)
         return {"w": torch.nn.functional.pad(flat, (0, 0, 0, max(1, k + 1 - flat.shape[0]))).float().contiguous()}

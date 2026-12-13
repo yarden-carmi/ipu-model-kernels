@@ -1,4 +1,5 @@
 {% set nchunks = (k + 127) // 128 %}
+{% set narrow = 2 <= n < 128 and nchunks <= 4 %}
 {% set precise = k == 1536 and m == 257 and out0_d0 == 1 and n % 128 == 0 %}
 {% set gap = 0 %}
 {% macro number(reg, value) %}
@@ -75,9 +76,9 @@ finish_tile:
 last_tile:
     {{ store_plane(cr.tail) }} ; ADD LR8 LR8 {{ cr.split }} ; DEC LR10 1 ; BNE LR10 CR0 row ;;
     HALT ;;
-{% elif out0_d1 > 1 and n % 128 %}
-{# An output row may cross logical M rows. Gather complete dots into its
-   accumulator slots, keeping the input and weight cursors across stores. #}
+{% elif out0_d1 > 1 and n % 128 and not narrow %}
+{# Gather complete dots into the output slots. Store each logical M row's
+   tail separately, keeping the input and weight cursors across stores. #}
     {{ weight_start('LR4', 'LR3', 'dot') }}
     SET LR0 CR0 ; SET LR6 CR0 ;;
     SET LR7 CR0 ;; DEC LR7 1 ;;
@@ -112,7 +113,8 @@ tail_dot:
     BNE LR8 CR0 row_dot ;;
     ADD LR7 LR7 LR12 ; DEC LR9 1 ; BNE LR9 CR1 batch_dot ;;
     HALT ;;
-{% elif 2 <= n < 128 and nchunks <= 4 %}
+{% elif narrow %}
+{# Keep the input chunks live for all output features of this row. #}
     SET LR0 CR0 ; SET LR1 {{ cr.width }} ; SET LR2 CR0 ;;
     ADD LR11 LR1 {{ cr.width }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
     {% if nchunks > 3 %}ADD LR5 LR11 {{ cr.width }} ;{% else %}DEC LR6 1 ;{% endif %} SET LR8 {{ cr.rows }} ; DEC LR7 1 ;;
