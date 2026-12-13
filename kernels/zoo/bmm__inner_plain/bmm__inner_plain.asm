@@ -1,40 +1,54 @@
-{# One query per batch. R0 supplies a chunk of 128 query scalars;
-   each MAC consumes the current RHS row and prefetches its successor. #}
-{% macro mac(first) -%}
-    MULT.RC.VE LR0 LR2 0 LR0 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
+{% macro mac(first=false) -%}
+    MULT.RC.VE LR0 LR2 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
 {%- endmacro %}
-{% macro step(first, branch='') %}
-    {{ mac(first) }} INC LR2 1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 {{ branch }} ;;
-{% endmacro %}
+{% macro next_rhs() -%}
+    ADD LR4 LR4 {{ cr.nblocks }} ; LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;
+{%- endmacro %}
 
+{# Work within one A row. Pipeline each RHS load one product ahead,
+   peeling the final product so the stream never reads beyond K. #}
 {% macro chunk(tag, first) %}
 {{ tag }}:
-    SET LR2 CR0 ; SET LR6 LR5 ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    BLE.S LR6 {{ cr.chunk_size }} {{ tag }}_width ;;
-    SET LR6 {{ cr.chunk_size }} ;;
-{{ tag }}_width:
-    SUB LR5 LR5 LR6 ; DEC LR2 1 ; LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;
-    {% if first %}BEQ LR6 CR1 first_single{% else %}BEQ LR6 CR1 last{% endif %} ;;
-    DEC LR6 3 ;;
-{% if first %}
-    {{ step(true, '; BEQ LR6 LR2 last') }}
-{% endif %}
-{{ tag }}_loop:
-    {{ step(false, '; BLT.S LR2 LR6 ' ~ tag ~ '_loop') }}
-    B last ;;
+    SET LR13 LR15 ; SET LR2 CR0 ; LD.MULT R0 LR3 {{ cr.in0 }} ; BLT.S LR11 LR15 {{ tag }}_short ;;
+    B {{ tag }}_start ;;
+{{ tag }}_short:
+    SET LR13 LR11 ;;
+{{ tag }}_start:
+    SET LR12 LR13 ; SUB LR11 LR11 LR13 ; LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR0 ;;
+    DEC LR12 3 ; BEQ LR13 CR1 {{ tag }}_single ;;
+    {{ mac(first) }} {{ next_rhs() }} BLT.S LR12 CR0 {{ tag }}_last ;;
+{{ tag }}_stream:
+    {{ mac() }} INC LR2 1 ; {{ next_rhs() }} BLT.S LR2 LR12 {{ tag }}_stream ;;
+{{ tag }}_last:
+    {{ mac() }} INC LR2 1 ; B chunk_done ;;
+{{ tag }}_single:
+    {{ mac(first) }} B finish ;;
 {% endmacro %}
 
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR7 CR0 ; SET LR8 {{ cr.groups }} ;;
+{% macro store(ds) -%}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR10 ;
+{%- endmacro %}
+
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+    SET LR8 {{ cr.groups }} ; SET LR10 CR0 ; SET LR15 CR0 ;;
+    INC LR15 128 ;;
 batch:
-    SET LR5 {{ cr.k }} ;;
+    SET LR9 {{ cr.m }} ;;
+row:
+    SET LR5 {{ cr.nblocks }} ; SET LR6 LR7 ;;
+block:
+    SET LR3 LR1 ; SET LR4 LR6 ; SET LR11 {{ cr.k }} ;;
     {{ chunk('first_chunk', true) }}
     {{ chunk('next_chunk', false) }}
-first_single:
-    {{ mac(true) }} INC LR2 1 ; INC LR3 1 ; INC LR4 1 ; B store ;;
-last:
-    {{ mac(false) }} INC LR2 1 ; INC LR3 1 ; INC LR4 1 ; BNE LR5 CR0 next_chunk ;;
-store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
-    INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR1 batch ;;
+chunk_done:
+    INC LR3 1 ; ADD LR4 LR4 {{ cr.nblocks }} ; BNE LR11 CR0 next_chunk ;;
+finish:
+    BEQ LR5 CR1 tail ;;
+    {{ store(cr.full ~ '.L') }} INC LR6 1 ; DEC LR5 1 ;;
+    INC LR10 1 ; B block ;;
+tail:
+    {{ store(cr.tails ~ '.L') }} ;;
+    INC LR10 1 ;;
+    ADD LR1 LR1 {{ cr.achunks }} ; DEC LR9 1 ; BNE LR9 CR1 row ;;
+    ADD LR7 LR7 {{ cr.rhsbatch }} ; DEC LR8 1 ; BNE LR8 CR1 batch ;;
     HALT ;;
