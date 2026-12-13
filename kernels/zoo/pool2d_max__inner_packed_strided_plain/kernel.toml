@@ -87,7 +87,7 @@ width = "w"
 xend = "(out0_d2 - 1) * stride - padding"
 lanes = "halves(128, k)"
 height = "halves(h, h - 1)"
-yend = "(out0_d1 - 1) * stride - padding"
+yend = "halves(ds(k), ((out0_d1 - 1) * stride - padding) % 65536)"
 slab_rows = "ceil(slab / 128)"
 last_output = "out0_d0 * out0_d2 * ceil(out0_d1 / 128) - 1"
 

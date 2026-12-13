@@ -85,28 +85,57 @@ horizontal_begin:
     SET LR6 CR0 ; SET LR9 CR0 ; BNE LR8 {{ cr.lanes }}.H horizontal_row ;;
     INC.MODP2 LR6 LR5 4 ; INC LR9 {{ 17 - k }} ;;
     BGE.S LR6 LR9 horizontal_row ;;
+{% if packed_y %}
+    {# A cyclic read can reduce an entire window at the low residues. #}
+    DEC LR6 4 ;;
+    BLT.S LR6 CR0 aligned_vector ;;
+{% endif %}
     B aligned_row ;;
-aligned_row:
+{% macro aligned_loop(vector, label) %}
+{{ label }}:
+{% if vector %}
+    LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ; SET LR10 LR11 ;;
+    MULT.RC.VE LR5 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST {{ dest }} {{ cr.yend }}.L ; INC.MODP2 LR10 CR1 7 ; BGE.S LR11 {{ cr.height }}.H horizontal_pad ;;
+{% elif packed_y %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 LR5 ; SET LR10 LR11 ;;
+{% for tap in range(k) %}
+    MULT.EE LR3 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX{% if loop.first %}.FIRST{% endif %} {{ dest }} {{ one }}{% if not loop.first %} ; INC LR3 1{% endif %}{% if loop.last %} ; INC.MODP2 LR10 CR1 7 ; BGE.S LR11 {{ cr.height }}.H horizontal_pad{% endif %} ;;
+{% endfor %}
+{% else %}
     LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 LR5 ;;
 {% for tap in range(k) %}
     {{ horizontal_tap(loop.first, loop.last, '') }}
 {% endfor %}
-    {{ save_horizontal('aligned_wrap') }}
-{% if width_lanes %}
-    BLT.S LR5 {{ cr.lanes }}.L aligned_row ;;
-    DEC LR5 128 ; INC LR4 1 ; B aligned_row ;;
-{% else %}
-    B aligned_row ;;
 {% endif %}
-aligned_wrap:
+{% if packed_y %}
+    BNE LR10 CR0 advance_{{ label }} ; ADD LR13 LR13 {{ cr.width }}{% if width_rows %} ; INC LR4 {{ width_rows }}{% endif %}{% if width_lanes %} ; INC LR5 {{ width_lanes }}{% endif %} ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.pooled }} LR11 ;;
+advance_{{ label }}:
+    BGE.S LR13 {{ cr.slab }} {{ label }}_wrap ; INC LR11 1 ;;
+{% else %}
+    {{ save_horizontal(label ~ '_wrap') }}
+{% endif %}
+{% if width_lanes %}
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
+    DEC LR5 128 ; INC LR4 1 ; B {{ label }} ;;
+{% else %}
+    B {{ label }} ;;
+{% endif %}
+{{ label }}_wrap:
     SUB LR13 LR13 {{ cr.slab }}{% if slab_tail %} ; INC LR5 {{ slab_tail }}{% endif %} ;;
-    BGE.S LR13 {{ cr.slab }} aligned_wrap ;;
-    BGE.S LR5 {{ cr.lanes }}.L aligned_wrap_carry ;;
-    B aligned_row ;;
-aligned_wrap_carry:
+{% if w >= in0_d2 * in0_d3 %}
+    BGE.S LR13 {{ cr.slab }} {{ label }}_wrap ;;
+{% endif %}
+    BLT.S LR5 {{ cr.lanes }}.L {{ label }} ;;
+{{ label }}_wrap_carry:
     DEC LR5 128 ; INC LR4 1 ;;
-    BGE.S LR5 {{ cr.lanes }}.L aligned_wrap_carry ;;
-    B aligned_row ;;
+    BGE.S LR5 {{ cr.lanes }}.L {{ label }}_wrap_carry ;;
+    B {{ label }} ;;
+{% endmacro %}
+    {{ aligned_loop(false, 'aligned_row') }}
+{% if packed_y %}
+    {{ aligned_loop(true, 'aligned_vector') }}
+{% endif %}
 {% else %}
     B horizontal_row ;;
 {% endif %}
@@ -246,7 +275,7 @@ vertical_last:
 vertical_single:
     MULT.EE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR6 {{ one }} ;;
 vertical_store:
-    BEQ LR5 {{ cr.yend }} vertical_tail ; INC.MODP2 LR6 CR1 7 ; INC LR5 {{ stride }} ;;
+    BEQ LR5 {{ cr.yend }}.H vertical_tail ; INC.MODP2 LR6 CR1 7 ; INC LR5 {{ stride }} ;;
     BNE LR6 CR0 vertical_y ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR15 ;;
     INC LR15 1 ; B vertical_y ;;
