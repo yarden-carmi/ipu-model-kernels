@@ -103,7 +103,7 @@ INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq }} {{ cr.tmp }
 {% endfor %}
 SET LR2 LR9 ; SET LR3 CR0 ;; INC LR3 128 ;;
 {% endif %}
-SET LR5 LR2 ; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR5 {{ cr.input_view }} LR3 ;;
+SET LR5 LR2 ; LD.MULT.CYCLIC LR5 {{ cr.input_view }} LR3 ;;
 {% for i in range(k) %}
 MULT.RC.VS LR3 0 LR0 {{ tail if loop.last else full }} {{ gq }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ tail if loop.last else full }}{% if not loop.last %} ; INC LR5 1 ; LD.MULT.CYCLIC LR5 {{ cr.input_view }} LR3{% endif %} ;;
 {% endfor %}
@@ -124,12 +124,11 @@ MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR8 1 ; ACTIVATE.QUAN
 LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR3 ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ; SET LR5 LR2 ;;
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
-MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ; LD.MULT R0 LR5 {{ cr.input_view }} ;;
-LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9 ; SET LR7 CR0 ;;
+MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR8 ; LD.MULT R0 LR5 {{ cr.input_view }} ; SET LR7 CR0 ;;
 {% for i in range(k) %}
 MULT.VE LR0 {{ cr.input_scale }} 0 LR0 {{ full }} {{ gq }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR4 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR4 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
-MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST{% if loop.first %} ; LD.MULT.CYCLIC LR8 {{ cr.tmp }} LR9{% endif %} ;;
 MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; DEC LR4 1 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
