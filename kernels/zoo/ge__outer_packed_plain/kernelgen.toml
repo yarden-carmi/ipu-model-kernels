@@ -1,18 +1,15 @@
-chain = ["ordered_ge_zero", "xnor_disjoint_select"]
+chain = ["ordered_ge_zero", "complement_delta_select"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
-pack = 2
+rows = [0, 3, 2]
+pack = 4
 [view.in0]
 kind = "whole"
-[prefer.in0]
-lanes = 1
-rows = [0, 2, 3]
 [layout.out0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
 [format.a]
 format = "e1"
 [format.step]
