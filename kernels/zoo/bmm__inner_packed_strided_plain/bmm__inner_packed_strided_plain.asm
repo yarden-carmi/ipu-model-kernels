@@ -1,4 +1,4 @@
-{% if m == 1 and k <= 128 and in0_d3 <= 32 and in0_d4 * 32 <= 128 and b <= 32 and b == out0_d1 %}
+{% if m == 1 and k <= 128 and in0_d3 <= 32 and in0_d4 * 32 <= 128 and k == in0_d3 * in0_d4 and b <= 32 and b == out0_d1 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR14 {{ cr.tail }} ;;
 column_packed:
