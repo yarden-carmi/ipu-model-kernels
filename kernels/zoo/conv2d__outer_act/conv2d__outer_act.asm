@@ -65,6 +65,13 @@ a_{{tag}}:
 {% endfor %}
 {% if kh*kw % 2 %}
 {% if kh == 3 and kw == 3 %}
+{% if not interior %}
+    {# The final split-coefficient tap is (2, 0). Skip its entire dot
+       loop where it falls below or to the left of the input plane. #}
+    {% set skip = 'packed_done' if fast and ob == 1 else 'skip_' ~ tag ~ 'single' %}
+    SET LR13 LR2 ; BLT.S LR3 CR0 {{skip}} ;;
+    BGE.S LR13 {{cr.input_bounds}}.L {{skip}} ; INC LR13 2 ;;
+{% endif %}
     {{ load(order[kh*kw-1],0,tag ~ 'singlehi','LR0',2,false,interior) }}
     {{ load(order[kh*kw-1],0,tag ~ 'singlelo','LR10',false,false,interior) }}
 {% if not interior %}
@@ -72,6 +79,16 @@ a_{{tag}}:
     INC LR13 64 ;;
 {% endif %}
     {{ phase(1,tag ~ 'single',['LR13']) }}
+{% if not interior %}
+    {% set end = 'packed_done' if fast else 'end_' ~ tag ~ 'single' %}
+    {% if ob > 1 %}B {{end}} ;;{% endif %}
+    {% if not fast or ob > 1 %}{{skip}}:{% endif %}
+    {% if ob > 1 %}
+    ADD LR6 LR6 LR8 ;;
+    INC LR6 1 ;;
+    {% if not fast %}{{end}}:{% endif %}
+    {% endif %}
+{% endif %}
 {% else %}
     {{ load(order[kh*kw-1],0,tag ~ 'single','LR0',false,false,interior) }}
     {{ phase(1,tag ~ 'single') }}
