@@ -23,10 +23,12 @@
  {{number('LR5',input_stage)}}
  {% else %}
  SET LR5 CR0 ;;
+ {% if in0_d0 * in0_d1 * in0_d2 > channels %}
  {% for bit in range(k.bit_length()-1,-1,-1) %}
  {% if not loop.first %}ADD LR5 LR5 LR5 ;;{% endif %}
  {% if (k // 2**bit) % 2 %}ADD LR5 LR5 LR2 ;;{% endif %}
  {% endfor %}
+ {% endif %}
  {% endif %}
 {% endmacro %}
 {% set strided = in0_d0 * in0_d1 > 1 %}
@@ -571,6 +573,16 @@
  {{gathered(tail)}}
 {% endmacro %}
 
+{# Copy the stacked view before the output base and format registers are reused. #}
+ SET LR1 {{lr.out0}} ; SET LR2 CR0 ;;
+ {{number('LR3', k)}} {{number('LR4', rows)}}
+copy_stacked_row:
+ SET LR5 CR0 ;;
+copy_stacked_chunk:
+ LD.MULT R0 LR5 {{cr.in0}} ;;
+ MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_in0}}.L CR0 LR1 ;;
+ INC LR1 1 ; INC LR5 1 ;; BLT.S LR5 LR3 copy_stacked_chunk ;;
+ INC LR2 1 ;; BLT.S LR2 LR4 copy_stacked_row ;;
  {% for i in range(5) %}
  {% if i %}INC LR6 1 ;{% endif %} LD.LUT {{ i }} CR0 LR6 ;;
  {% endfor %}
@@ -795,7 +807,7 @@ row_loop:
     view_element:
     {% if ik == 2 %}
     SET LR12 LR7 ; SET LR9 LR3 ; BLT.S LR7 {{cr.view_limits}}.H view_load ;;
-     DEC LR12 128 ; INC LR9 1 ;;
+    DEC LR12 128 ; INC LR9 1 ; LD.MULT R0 LR9 {{cr.in0}} ; B view_loaded ;;
     {% elif ik > 2 %}
     SET LR12 LR7 ; SET LR9 LR3 ;;
     view_chunk:
@@ -806,8 +818,10 @@ row_loop:
     {% endif %}
     view_load:
     LD.MULT R0 LR9 {{cr.in0}} ;;
+    {% if ik == 2 %}view_loaded:{% endif %}
     MULT.EE LR12 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ; BEQ LR10 CR1 view_tail_store ;;
-     ADD LR7 LR7 LR11 ; ADD LR3 LR3 LR6 ; BGE.S LR5 {{cr.view_limits}}.L view_full_store ;;
+    ADD LR7 LR7 LR11 ; ADD LR3 LR3 LR6 ;;
+    BGE.S LR5 {{cr.view_limits}}.L view_full_store ;;
     {# The cursor was already reduced before the increment: at most one wrap. #}
     BLT.S LR7 LR4 view_element ;;
     SUB LR7 LR7 LR4 ; INC LR3 {{ik}} ; B view_element ;;
@@ -916,7 +930,7 @@ sum_tail:
          MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ds}}{% if not loop.last %} ; INC LR5 1 ; LD.MULT R0 LR5 {{data}}{% endif %} ;;
     {% endfor %}
    {% else %}
-     ADD LR6 LR5 LR13 ;; DEC LR6 1 ;;
+     ADD LR6 LR5 LR13 ;; DEC LR6 2 ;;
     mean_chunks:
          MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; AGG.SUM LR0 {{full}} ; INC LR5 1 ; LD.MULT R0 LR5 {{data}} ; BLT.S LR5 LR6 mean_chunks ;;
      MULT.VE LR0 CR1 0 LR0 {{tail}} {{iq}} ; AGG.SUM LR0 {{tail}} ;;
@@ -934,7 +948,7 @@ sum_tail:
        {{ average('mean') }}
      SET LR1 LR8 ; SET LR5 LR2 ;;
       {{inputptr()}}
-      {% if strided and k > unroll %}ADD LR6 LR5 LR13 ;; DEC LR6 1 ;;{% endif %}
+      {% if k > unroll %}ADD LR6 LR5 LR13 ;; DEC LR6 1 ;;{% endif %}
     {% endif %}
   {% if false %}
   {% if k <= 2 %}
@@ -1057,62 +1071,23 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-           {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-  {# Stream channel-major packs of sixteen tokens, with batch innermost. #}
-  {% macro emit_pack(tag,n) %}
-  {{number('LR10',n)}}
-  SET LR7 CR0 ; SET LR15 LR11 ; ADD LR9 LR0 LR13 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
-  MULT.VE LR2 CR0 0 LR2 {{full}} {{q}} ; ACC.ADD.FIRST ; ADD LR6 LR11 {{cr.M}} ;;
-  pack_token_{{tag}}:
-  SET LR1 LR4 ;;
-  pack_batch_{{tag}}:
-  MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; LD.MULT R1 LR6 {{cr.tmp}} ;;
-  MULT.EE LR9 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; ADD LR15 LR15 LR3 ; ADD LR6 LR6 LR3 ;;
-  {% if n*out0_d0 >= 128 %}
-  DEC LR1 1 ; INC LR7 1 ;;
-  BLT.S LR7 LR13 pack_pending_{{tag}} ;;
-  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR7 CR0 ;;
-  MULT.VE LR2 CR0 0 LR2 {{full}} {{q}} ; ACC.ADD.FIRST ; INC LR8 1 ;;
-  pack_pending_{{tag}}:
-  LD.MULT R0 LR15 {{cr.tmp}} ; BNE LR1 CR0 pack_batch_{{tag}} ;;
-  {% else %}
-  DEC LR1 1 ; INC LR7 1 ; LD.MULT R0 LR15 {{cr.tmp}} ; BNE LR1 CR1 pack_batch_{{tag}} ;;
+           {% if k > unroll and in0_d0 * in0_d1 * in0_d2 > channels %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
+  {# Emit the two residual pieces in channel-lane order. #}
+  {{number('LR5',stage)}} SET LR8 CR0 ;;
+normal_output:
+  ADD LR4 LR5 {{cr.M}} ; LD.MULT R0 LR5 {{cr.tmp}} ;;
+  {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
+  {{scalar('ADD')}} ; ACTIVATE.QUANTIZE {{act_out1|default('identity')}} {{full}} {{cr.qf_out1}}.L {{cr.out1}} LR8 ;;
+  INC LR5 1 ; INC LR8 1 ;;
+  {% if in0_d0 * in0_d1 * in0_d2 == channels %}
+  {{number('LR6',k)}} BNE LR8 LR6 normal_output_continue ;;
+  {{number('LR5',stage)}}
+normal_output_continue:
   {% endif %}
-  pack_token_end_{{tag}}:
-  INC LR11 {{k}} ; DEC LR10 1 ;;
-  SET LR15 LR11 ; ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ; BNE LR10 CR0 pack_token_{{tag}} ;;
-  {% if n*out0_d0 % 128 %}
-  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-  INC LR8 1 ;;
-  {% endif %}
-  {% set padding = (16*out0_d0+127)//128 - (n*out0_d0+127)//128 %}
-  {% if padding %}
-  {{number('LR10',padding)}}
-  pack_zero_{{tag}}:
-  ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-  INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 pack_zero_{{tag}} ;;
-  {% endif %}
-  {% endmacro %}
-  {{number('LR5',stage)}} {{number('LR3',out0_d1*k)}} {{number('LR4',out0_d0)}}
-  {{number('LR12',out0_d2)}} {{number('LR13',128)}}
-  SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
-  output_channel:
-  SET LR11 LR5 ;;
-  {% if out0_d1 > 16 %}
-  {{number('LR14',(out0_d1-1)//16)}}
-  output_pack:
-  {{emit_pack('full',16)}}
-  DEC LR14 1 ; BNE LR14 CR1 output_pack ;;
-  {% endif %}
-  {{emit_pack('last',(out0_d1-1)%16+1)}}
-  DEC LR12 1 ; BEQ LR12 CR1 output_done ;;
-  INC LR0 1 ;;
-  BLT.S LR0 LR13 output_channel ;;
-  SET LR0 CR0 ; INC LR5 1 ; B output_channel ;;
-  output_done:
+  BLT.S LR8 {{cr.M}} normal_output ;;
   HALT ;;
   {% if false %}
-  {# Old channel-lane output. #}
+  {# Stream each batch's channel chunks into the consumer's 256-token packs. #}
  {{number('LR5',stage)}} SET LR8 CR0 ; SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR10',out0_d1)}} {{number('LR11',channels)}}
  {{number('LR12',2*channels)}} {{number('LR13',256 if out0_d1 >= 256 else out0_d1)}}
@@ -1164,11 +1139,11 @@ affine_tail:
  {% endif %}
  BLT.S LR9 LR10 pack_token ;;
  {% if out0_d1 > 256 and out0_d1 % 256 %}{{number('LR13',256)}}{% endif %}
- SET LR9 CR0 ; BLT.S LR8 LR6 pack_token ;;
- HALT ;;
+  SET LR9 CR0 ; BLT.S LR8 LR6 pack_token ;;
+  HALT ;;
   {% endif %}
   {% if false %}
-   {% if false %}{% raw %}
+ {% if false %}{% raw %}
    {% if direct_output %}
    {% if aligned_output %}
    {% if out0_d1 % 16 %}
