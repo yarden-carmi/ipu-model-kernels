@@ -62,14 +62,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.square.default(_v(ins[0], [1, 128, 768], [393216, 3072, 1], 0))
-    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 128, 768], [98304, 768, 1], 0)), [-1], True)
-    r2 = aten.add.Tensor(_l(r1, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
-    r3 = aten.rsqrt.default(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0))
-    r4 = aten.mul.Tensor(_v(ins[0], [1, 128, 768], [393216, 3072, 1], 0), _l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r4, 0, [1, 128, 768], [98304, 768, 1], 0), module.weight)
+    r0 = aten.square.default(_v(ins[0], [1, 1, 576], [589824, 576, 1], 589248))
+    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 1, 576], [576, 576, 1], 0)), [-1], True)
+    r2 = aten.add.Tensor(_l(r1, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
+    r3 = aten.rsqrt.default(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0))
+    r4 = aten.mul.Tensor(_v(ins[0], [1, 1, 576], [589824, 576, 1], 589248), _l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r4, 0, [1, 1, 576], [576, 576, 1], 0), module.weight)
     op0 = _pick(r5, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 768])}
+    return {"out0": _out(op0, [1, 1, 576])}
 # ---- end of the frozen reference ----
 
 
