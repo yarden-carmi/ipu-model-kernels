@@ -1,5 +1,5 @@
 [kernel]
-op = "unary_builtin__binary_mul_none"
+op = "unary_builtin__binary_mul_scalar"
 formats = ["e3"]
 
 [params.act_s0]
@@ -8,94 +8,65 @@ choices = ["reciprocal"]
 default = "reciprocal"
 [params.s0_numel]
 type = "int"
-min = 1
-default = 131072
+default = 1
 [params.s0_operand]
 type = "int"
-choices = [1]
 default = 1
 [params.s1_broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
+choices = ["scalar"]
+default = "scalar"
 [params.s1_inner]
 type = "int"
 default = 0
 [params.s1_numel]
 type = "int"
-min = 1
-default = 131072
+default = 512
 [params.s1_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
 [params.in0_d0]
 type = "int"
-min = 1
 default = 1
 [params.in0_d1]
 type = "int"
-min = 1
-default = 256
-[params.in0_d2]
-type = "int"
-min = 1
-default = 1
-[params.in0_d3]
-type = "int"
-min = 1
 default = 512
 [params.in1_d0]
 type = "int"
-min = 1
 default = 1
 [params.in1_d1]
 type = "int"
-min = 1
-max = 1
 default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-default = 512
 [params.out0_d0]
 type = "int"
-min = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-default = 256
-[params.out0_d2]
-type = "int"
-min = 1
 default = 512
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-inner_rows = "in0_d1 * in0_d2"
-row_end = "inner_rows - 1"
-batch_end = "in0_d0 - 1"
-chunk_end = "chunks - 1"
-plane = "inner_rows * chunks"
-masks = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
-prescale = "constant(0, 159, 1, 1)"
-gate_gain = "constant(0, 4, 1, 1)"
-six = "constant(32, 2, 1, 1)"
-overflow_gain = "constant(40, 249, 1, 1)"
-fill_gain = "constant(0, 151, 1, 1)"
+chunks = "ceil(in0_d1 / 128)"
+full = "ds(128)"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+single = "ds(1)"
+chunk_last = "chunks - 2"
+row_count = "in0_d0 - 2"
+twice = "constant(0, 128, 1, 1)"
+negative_limit = "constant(188, 254, 1, 1)"
+unit_gain = "constant(0, 254, 1, 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * plane", 128]
+shape = ["in0_d0 * chunks", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
 range = [0.5, 2.0]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [scratch.recip]
-shape = [7, 128]
+shape = [1, 128]
 
 [abi]
 in0 = "CR2"
@@ -106,16 +77,13 @@ recip = "CR6"
 qf_in0 = "CR7"
 qf_in1 = "CR8"
 qf_out0 = "CR9"
-masks = "CR10"
-prescale = "CR11"
-gate_gain = "CR12"
-six = "CR13"
-fill_gain = "CR15"
-overflow_gain = "CR14"
-chunks = "LR9"
-plane = "LR11"
-row_end = "LR13"
-batch_end = "LR14"
-chunk_end = "LR15"
+full = "CR10"
+tail = "CR11"
+single = "CR12"
+twice = "CR13"
+negative_limit = "CR14"
+unit_gain = "CR15"
+chunk_last = "LR13"
+row_count = "LR14"
 
 [cases.default]
