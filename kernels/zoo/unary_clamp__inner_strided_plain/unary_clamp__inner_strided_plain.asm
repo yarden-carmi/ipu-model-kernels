@@ -14,12 +14,11 @@
 {% if out0_d1 == 1 and in0_d3 <= 32 %}
     LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ;;
 single_row:
-    // Apply the ceiling across the source row. Apply the floor as each pixel is emitted.
+    // Apply the ceiling to the vector, then apply the floor as each pixel is emitted.
     MULT.RC.VE LR0 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
     MULT.EE LR10 {{ cr.neg_hi }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.work }} ;;
 {% macro scatter(first, last) %}
-    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST {% if not first %}; INC LR5 1{% endif %} ;;
+    MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST {% if first %}; LD.MULT R0 LR0 {{ cr.work }}{% else %}; INC LR5 1{% endif %} ;;
     MULT.EE LR5 {{ cr.scale_down }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if last %}; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.in0 }} LR0 ; BLT.S LR12 LR1 single_row{% endif %} ;;
 {% endmacro %}
 {% for pixel in range(in0_d3) %}
