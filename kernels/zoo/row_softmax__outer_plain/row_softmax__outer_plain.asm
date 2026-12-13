@@ -260,8 +260,15 @@ direct_row:
 {% for chunk in range((n + 127) // 128) %}
     LD.MULT R0 LR2 {{ cr.roots }} ; ADD LR15 LR2 {{ cr.M }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; LD.MULT R0 LR15 {{ cr.roots }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {% if loop.last %}{{ tail }}{% else %}{{ full }}{% endif %} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 {% if loop.last %}; DEC LR9 1 ; BNE LR9 CR1 direct_row{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {% if loop.last %}{{ tail }}{% else %}{{ full }}{% endif %} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ;;
 {% endfor %}
+{% if out0_d2 == 1 and n == out0_d3 and n % 128 == 0 %}
+    SET LR8 CR0 ;;
+{{ num('LR7', 8 * (n // 128) + 3) }}
+direct_padding:
+    ACTIVATE.QUANTIZE identity CR0.L {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR8 1 ; BLT.S LR8 LR7 direct_padding ;;
+{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 direct_row ;;
     HALT ;;
 {% endif %}
 {% if true %}
@@ -1067,12 +1074,18 @@ generic_row:
 
     LD.MULT.CYCLIC LR3 {{ cr.roots }} LR0 ; BEQ LR8 CR0 {{ label }}_normalize_tail ;;
 {{ label }}_normalize_loop:
-{% macro normalize(ds, next_label='') %}
+{% macro normalize(ds, next_label='', unrolled=false) %}
     MULT.RC.VE LR0 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.exps }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.exps }}{% if not next_label %} ; ADD LR2 LR2 {{ cr.K }}.L{% endif %} ;;
-{{ store(ds, 'LR0', '; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; INC LR3 1 ; BLT.S LR3 LR7 ' ~ next_label if next_label else '; BLT.S LR2 ' ~ cr.M ~ ' generic_row') }}
+{{ store(ds, 'LR0', ('; LD.MULT.CYCLIC LR3 ' ~ cr.roots ~ ' LR0 ; INC LR3 1' ~ ('' if unrolled else ' ; BLT.S LR3 LR7 ' ~ next_label)) if next_label else '; BLT.S LR2 ' ~ cr.M ~ ' generic_row') }}
 {% endmacro %}
+{% if 1 < (n + 127) // 128 <= 32 %}
+{% for i in range((n + 127) // 128 - 1) %}
+{{ normalize(full, label ~ '_normalize_loop', true) }}
+{% endfor %}
+{% else %}
 {{ normalize(full, label ~ '_normalize_loop') }}
+{% endif %}
 {{ label }}_normalize_tail:
 {{ normalize(tail) }}
     B transpose_start ;;

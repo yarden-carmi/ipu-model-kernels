@@ -10,6 +10,8 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
+pack = 9
+pad = "512 + (-d3 * 9) % 128"
 
 # A channel-lane producer could let normalization operate directly in
 # consumer order, reducing over successive column rows instead of gathering.
