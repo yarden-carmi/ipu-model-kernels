@@ -134,21 +134,22 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0)], [_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), 0])  # the replacement (step 0)
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0)], [_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), 0])  # the replacement (step 0)
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.where.self((_v(op0, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0)).bool(), module.op1_const0, module.op1_const1)
+    r0 = aten.where.self((_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0)).bool(), module.op1_const0, module.op1_const1)
     op1 = _pick(r0, 0)  # step 1
-    r0 = aten.pad.default(_v(op1, [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), [1, 1, 1, 1], 'constant', 1.0)
+    r0 = aten.pad.default(_v(op1, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), [1, 1, 1, 1], 'constant', 1.0)
     op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 32, 242, 322])}
+    return {"out0": _out(op2, [1, 64, 122, 162])}
 # ---- end of the frozen reference ----
+
 
 def fold(module, **params):
     import torch.nn.functional as F
-    a = F.pad(module.op1_const0, (1, 1, 1, 1), value=1)
-    b = F.pad(module.op1_const1, (1, 1, 1, 1), value=1)
+    shape = tuple(params[f"in0_d{i}"] for i in range(4))
+    a, b = (F.pad(t.broadcast_to(shape), (1, 1, 1, 1), value=1)
+            for t in torch.broadcast_tensors(module.op1_const0, module.op1_const1))
     def rows(x):
-        x = x.permute(0, 2, 1, 3).contiguous()
         x = F.pad(x, (0, (-x.shape[-1]) % 128))
         return x.reshape(-1, 128)
     def split(x):
