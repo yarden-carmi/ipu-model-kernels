@@ -1,32 +1,43 @@
-{# Traverse rows in the producer's N,Y,C order. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-batch:
-    SET LR6 CR0 ; SET LR7 LR5 ;;
-pixel:
-    SET LR8 CR0 ; SET LR9 LR7 ;;
-channel:
-    SET LR10 CR0 ; SET LR11 LR9 ;;
-chunk:
-    LD.MULT R0 LR11 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.{% if broadcast == 'col' or broadcast == 'scalar' %}VE{% else %}VV{% endif %} LR0 {% if broadcast == 'col' or broadcast == 'scalar' %}LR0{% else %}R0{% endif %} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR10 1 {% if in1_d3 > 1 %}; INC LR11 1{% endif %} ;;
-    BLT.S LR10 {{ cr.chunks }} chunk ;;
-    INC LR8 1 ;;
-{% if in1_d1 > 1 %}
-    ADD LR9 LR9 {{ cr.in1_chunks }} ;;
-{% endif %}
-    BLT.S LR8 {{ cr.channels }} channel ;;
-    INC LR6 1 ;;
-{% if in1_d2 > 1 %}
-    ADD LR7 LR7 {{ cr.in1_y_step }} ;;
-{% endif %}
-    BLT.S LR6 {{ cr.height }} pixel ;;
-    INC LR4 1 ;;
-{% if in1_d0 > 1 %}
-    ADD LR5 LR5 {{ cr.in1_n_step }} ;;
-{% endif %}
-    BLT.S LR4 {{ cr.batches }} batch ;;
+{% if in0_d2 <= 128 or in0_d2 % 128 == 0 %}
+{% set ds = cr.tail if in0_d2 <= 128 else cr.full %}
+{% macro first() %}
+    {% if const == 1 %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {% endif %}
+{% endmacro %}
+{% macro final_product() %}
+    {% if const == 1 %}MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% else %}MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST{% endif %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    DEC LR1 1 ; BEQ {{ cr.rows }} CR1 last ;;
+stream:
+    {{ first() }}
+    {{ final_product() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} stream ;;
+last:
+    {{ first() }}
+    {{ final_product() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+loop:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    {% if const == 0 %}
+    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {% else %}
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    {% endif %}
+    {% if in0_d2 % 128 == 0 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {% elif in0_d2 <= 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    {% else %}
+    INC LR3 1 ; BNE LR3 {{ cr.chunks }} full_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR3 CR0 ; B stored ;;
+full_store:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+stored:
+    {% endif %}
+    INC LR1 1 ; BLT.S LR1 {{ cr.last_row }} loop ;;
+    HALT ;;
+{% endif %}
