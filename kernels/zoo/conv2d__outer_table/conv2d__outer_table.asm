@@ -187,79 +187,18 @@ ky:
     BGE.S LR3 LR14 tail ;;
     {{activate('full', ds)}}
     ADD LR14 LR1 LR3 ;;
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.unpacked}} LR14 ; INC LR3 1 ; SET LR2 LR9 ; B block ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR14 ; INC LR3 1 ; SET LR2 LR9 ; B block ;;
 tail:
 {% endif %}
     {{activate('tail', cr.pitch ~ '.H')}}
     ADD LR14 LR1 LR3 ;;
-    ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.unpacked}} LR14 ;;
+    ACTIVATE.QUANTIZE identity {{cr.pitch}}.H {{oq}} {{cr.out0}} LR14 ;;
     ADD LR1 LR1 {{cr.output_pixel_step}} ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
     ADD LR4 LR4 {{cr.pitch}}.L ;;
     {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     INC LR5 {{stride}} ;;
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    SET LR11 CR0 ; DEC LR5 1 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-    {{count('LR12', out0_d3)}}
-    {{count('LR13', out0_d3 * ob)}}
-    {{count('LR14', out0_d2)}}
-    {{count('LR15', 127)}}
-pack_column:
-    SET LR2 CR0 ; SET LR9 LR11 ;;
-pack_group:
-    MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
-{% for slot in range(4) %}
-    SET LR3 LR2 ;;
-{% if slot %}    INC LR3 {{slot}} ;;{% endif %}
-{% for b in range(ob) %}
-    SET LR8 CR0 ; SET LR7 CR0 ;;
-    BGE.S LR3 LR14 pack_items_{{slot}}_{{b}} ;;
-    LD.MULT R0 LR9 {{cr.unpacked}} ;;
-pack_items_{{slot}}_{{b}}:
-    BGE.S LR3 LR14 pack_zero_{{slot}}_{{b}} ;;
-    MULT.EE LR8 CR1 0 LR0 {{ds}} {{oq}} ; AGG.SUM.FIRST LR6 {{cr.tapstep}}.H ; INC LR6 1 ;;
-    B pack_accum_{{slot}}_{{b}} ;;
-pack_zero_{{slot}}_{{b}}:
-    MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; AGG.SUM.FIRST LR6 {{cr.tapstep}}.H ; INC LR6 1 ;;
-pack_accum_{{slot}}_{{b}}:
-    BLT.S LR6 LR15 pack_partial_{{slot}}_{{b}} ;;
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR5 ; INC LR5 1 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-    MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
-pack_partial_{{slot}}_{{b}}:
-    INC LR8 1 ; INC LR7 1 ;;
-    {{count('LR10', [128, cout - b * 128]|min)}}
-    BLT.S LR7 LR10 pack_items_{{slot}}_{{b}} ;;
-    INC LR9 1 ;;
-{% endfor %}
-    SUB LR9 LR9 {{cr.output_pixel_step}} ;;
-    ADD LR9 LR9 LR13 ;;
-{% endfor %}
-{% if (4 * cout) % 128 %}
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR5 ; INC LR5 1 ; SET LR6 CR0 ;;
-    DEC LR6 1 ;;
-{% endif %}
-    INC LR2 4 ;;
-    BLT.S LR2 LR14 pack_group ;;
-    ADD LR11 LR11 {{cr.output_pixel_step}} ; INC LR1 1 ;;
-    BLT.S LR1 LR12 pack_column ;;
-{% if out0_d2 % 4 and ((out0_d2 % 4) * cout + 127) // 128 < (4 * cout + 127) // 128 %}
-    # Entirely padded rows need inactive lanes, not an active quantized zero.
-    SET LR1 CR0 ;;
-    {{count('LR2', ((out0_d2 + 3) // 4 - 1) * ((4 * cout + 127) // 128) + ((out0_d2 % 4) * cout + 127) // 128)}}
-    {{count('LR3', ((out0_d2 + 3) // 4) * ((4 * cout + 127) // 128))}}
-    {{count('LR4', out0_d3)}}
-zero_padding:
-{% for r in range(((out0_d2 % 4) * cout + 127) // 128, (4 * cout + 127) // 128) %}
-    SET LR5 LR2 ;;
-{% if not loop.first %}    INC LR5 {{loop.index0}} ;;{% endif %}
-    ACTIVATE.QUANTIZE identity {{cr.pack_zero}}.L {{oq}} {{cr.out0}} LR5 ;;
-{% endfor %}
-    ADD LR2 LR2 LR3 ; INC LR1 1 ;;
-    BLT.S LR1 LR4 zero_padding ;;
-{% endif %}
     HALT ;;
 skip_y:
 {% for x in range(kw) %}
