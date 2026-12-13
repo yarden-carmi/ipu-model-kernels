@@ -3,12 +3,7 @@
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set ds = cr.data_sizes ~ '.L' %}
-{% set tq = iq %}
 {% set samples = 64 if act_out0 == 'hardswish' and stride == 1 else 16 %}
-{# The pixel-major scratch mixes channels with different magnitudes. Carry
-   residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 6 if dw else 8 %}
-{% set opack = 14 if out0_d3 == 14 else [1, 128 // out0_d3]|max %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -70,59 +65,6 @@ sum_{{tag}}:
     MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD ;;
 {% endmacro %}
 
-{% macro gather_pixel(repeat='') %}
-{% for d in range(stage_digits) %}
-    MULT.EE LR2 CR1 0 LR0 {{ds}} {{tq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L
-    {% if loop.first %}; INC LR5 1{% endif %}
-    {% if loop.last %}; INC LR6 {{stage_digits * (ob - 1) + 1}}
-    {% if repeat %}; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR5 LR7 {{repeat}}{% endif %}
-    {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-
-{% macro gather(tag, count, active) %}
-    SET LR5 CR0 ; SET LR7 CR0 ;;
-    DEC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} {% if count > 2 %}; INC LR7 {{count - 2}}{% endif %} ;;
-{% if count > 1 %}
-gather_{{tag}}:
-    {{gather_pixel('gather_' ~ tag)}}
-{% endif %}
-    {{gather_pixel()}}
-    {{activate(tag, active)}}
-    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
-{% endmacro %}
-
-{% macro packed_group(tag, height) %}
-{% set pixels = height * out0_d3 %}
-{% set full = pixels // 128 %}
-{% set tail = pixels % 128 %}
-{% set zeros = (opack * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
-{% if full %}
-    {{number('LR14', full)}}
-full_{{tag}}:
-    {{gather(tag ~ '_full', 128, ds)}}
-    DEC LR14 1 ;;
-    BNE LR14 CR0 full_{{tag}} ;;
-{% endif %}
-{% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == opack else cr.tapstep) ~ '.H')}}
-{% endif %}
-{% if zeros %}
-{% for i in range(zeros) %}
-    ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
-{% endfor %}
-{% endif %}
-{% endmacro %}
-
-{% macro stage(active) %}
-    SET LR11 CR0 ;;
-    INC LR11 4 ; ACTIVATE.QUANTIZE identity {{active}} {{tq}} {{cr.tmpout}} LR1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
-{% for d in range(stage_digits - 1) %}
-    LD.MULT.CYCLIC LR1 {{cr.tmpout}} LR0 ;;
-    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{tq}} ; ACC.ADD ; INC LR1 1 ; ACTIVATE.QUANTIZE identity {{active}} {{tq}} {{cr.tmpout}} LR1 ;;
-{% endfor %}
-{% endmacro %}
-
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; SET LR15 CR0 ;;
     DEC LR15 1 ;;
@@ -169,37 +111,16 @@ next_y:
     SET LR14 CR0 ;;
     INC LR14 {{ob - 1}} ;;
     BGE.S LR3 LR14 tail ;;
-    {{stage(ds)}}
+    {{activate('full', ds)}}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR1 ;;
     INC LR1 1 ; INC LR3 1 ; SET LR2 LR9 ; B block ;;
 tail:
 {% endif %}
-    {{stage(cr.data_sizes ~ '.H')}}
+    {{activate('tail', cr.data_sizes ~ '.H')}}
+    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR1 ;;
     INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    # Gather preactivations into channel-local spatial rows before the LUT.
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR8 CR0 ; DEC LR4 1 ;;
-channel_transpose:
-    SET LR6 LR3 ;;
-{% if out0_d2 >= opack %}
-    {{number('LR13', out0_d2 // opack)}}
-group:
-    {{packed_group('group', opack)}}
-    DEC LR13 1 ;;
-    BNE LR13 CR0 group ;;
-{% endif %}
-{% if out0_d2 % opack %}
-    {{packed_group('last', out0_d2 % opack)}}
-{% endif %}
-    INC LR2 1 ; INC LR8 1 ;;
-    SET LR7 CR0 ;;
-    INC LR7 128 ;;
-    BLT.S LR2 LR7 same_block ;;
-    SET LR2 CR0 ; INC LR3 {{stage_digits}} ;;
-same_block:
-    {{number('LR7', cout)}}
-    BLT.S LR8 LR7 channel_transpose ;;
     HALT ;;
