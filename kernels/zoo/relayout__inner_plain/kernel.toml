@@ -1,12 +1,12 @@
 [kernel]
 op = "relayout"
-formats = ["e2", "e3"]
+formats = ["e3"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 576000
+default = 921600
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,12 +16,17 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 3
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 480
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 640
 [params.out0_d0]
 type = "int"
 min = 1
@@ -31,32 +36,35 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 3
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 480
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 640
 
 [derived]
 full = "ds(128)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
 one = "ds(1)"
-lastlane = "126"
-chunklast = "(in0_d2 - 1) % 128"
-fullcount = "127"
-groupslast = "(in0_d1 - 1) // 16 - 1"
-planeslast = "in0_d0 - 1"
-remainder = "ds((((in0_d1 - 1) % 16 + 1) * in0_d2) % 128)"
-grouptail = "ds((16 * in0_d2) % 128)"
-empty = "ds(0)"
-copylast = "in0_d0 * in0_d1 * ceil(in0_d2 / 128) - 1"
+tail = "ds((in0_d1 - 1) % 128 + 1)"
+pitch = "in0_d2 * ceil(in0_d3 / 128)"
+rowstep = "ceil(in0_d3 / 128)"
+batchstep = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+heightlast = "in0_d2 - 1"
+batchlast = "in0_d0 - 1"
+widthlast = "in0_d3 - 1"
+groupslast = "(in0_d1 - 1) // 128 - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "ceil(out0_d1 / 16)", "ceil(16 * out0_d2 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -64,15 +72,14 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR6"
-one = "CR8"
-lastlane = "CR9"
-chunklast = "CR10"
-fullcount = "CR11"
-groupslast = "CR12"
-planeslast = "CR13"
-remainder = "CR14"
-grouptail = "CR15"
-empty = "CR7"
-copylast = "LR14"
+one = "CR7"
+tail = "CR8"
+pitch = "CR9"
+rowstep = "CR10"
+batchstep = "CR11"
+heightlast = "CR12"
+batchlast = "CR13"
+widthlast = "CR14"
+groupslast = "CR15"
 
 [cases.default]
