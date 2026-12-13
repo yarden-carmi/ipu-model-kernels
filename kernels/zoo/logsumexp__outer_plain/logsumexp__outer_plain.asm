@@ -2,98 +2,116 @@
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set q = cr.work_qf ~ '.L' %}
 {% set u = cr.work_qf ~ '.H' %}
-{% macro mul(scale, ds, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ ds }} {{ fmt }}{% endmacro %}
+{% set full = cr.lanes ~ '.L' %}
+{% set tail = cr.lanes ~ '.H' %}
+{% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
 
-{% macro tile(tag, ds) %}
+    SET LR0 CR0 ;;
+    SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; INC LR9 128 ;;
+    DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
+    INC LR14 8 ; BGE.S LR7 LR12 lut ;;
+count_octaves:
+    ADD LR7 LR7 LR7 ; INC LR14 4 ;;
+    BLT.S LR7 LR12 count_octaves ;;
+lut:
+{% for j in range(5) %}
+    LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
+{% endfor %}
+    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR4 ;;
+    LD.MULT R1 LR4 {{ cr.work }} ;;
+batch:
+    SET LR13 LR11 ;;
+tile:
+    {# Each lane owns its column; walk the reduction at physical row stride. #}
     SET LR4 LR8 ; SET LR5 LR12 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {{ mul('CR1',ds,qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 {{ tag }}_max_store ;;
-{{ tag }}_max:
+    {{ mul('CR1',qi) }} ; ACC.MAX.FIRST ; ADD LR4 LR4 LR10 ; DEC LR5 1 ;;
+    BEQ LR5 CR0 max_done ;;
+max_more:
     LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 ;;
-    {{ mul('CR1',ds,qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 {{ tag }}_max ;;
-{{ tag }}_max_store:
-    {# Keep both pieces of the maximum: re-encoding a vector can change its scale. #}
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR0 ;;
+    {{ mul('CR1',qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 max_more ;;
+max_done:
+    {# Save a second piece to compensate for re-encoding the maximum. #}
+    ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.work }} LR1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ; SET LR6 LR14 ;;
-{{ tag }}_exp:
+    SET LR6 CR1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ;;
+    SET LR6 LR14 ;;
+exp_loop:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {{ mul(cr.log2e,ds,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
-    MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ;;
-    MULT.EE LR9 CR1 0 LR0 {{ ds }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
-    INC LR6 1 ; BGT.S LR5 CR0 {{ tag }}_exp ;;
+    {{ mul(cr.log2e,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
+    MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+    MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
+    INC LR6 1 ; BGT.S LR5 CR0 exp_loop ;;
+    {# Share the column maximum across both levels: adding shifted block
+       sums is equivalent to taking LSE of the individual block LSEs. #}
+    SET LR6 LR14 ; SET LR7 LR12 ;;
+block_sum:
+    SET LR5 LR1 ; SET LR4 LR6 ;;
+    BLE.S LR1 LR7 block_count_ready ;;
+    SET LR5 LR7 ;;
+block_count_ready:
+    SUB LR7 LR7 LR5 ; LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ;;
+    BEQ LR5 CR0 block_store ;;
+    LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ;;
+    BEQ LR5 CR0 block_last ;;
+block_more:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.work }} ; DEC LR5 1 ; BGT.S LR5 CR1 block_more ;;
+block_last:
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ;;
+block_store:
+    ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR6 ;;
+    SET LR6 LR4 ; BGT.S LR7 CR0 block_sum ;;
 
-    SET LR6 LR14 ; SET LR5 LR12 ; LD.MULT R0 LR6 {{ cr.work }} ;;
-    {{ mul('CR1',ds,u) }} ; ACC.ADD.FIRST ; INC LR6 1 ; DEC LR5 1 ;;
-    BEQ LR5 CR0 {{ tag }}_sum_store ;;
-{{ tag }}_sum:
-    LD.MULT R0 LR6 {{ cr.work }} ; DEC LR5 1 ;;
-    {{ mul('CR1',ds,u) }} ; ACC.ADD ; INC LR6 1 ; BGT.S LR5 CR0 {{ tag }}_sum ;;
-{{ tag }}_sum_store:
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR2 ;;
-
-    {# Approximate ln(2*sum) with the inherited four clipped ramps per octave. #}
+    SET LR6 LR14 ; ADD LR7 LR14 LR12 ;;
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; ADD LR6 LR6 LR1 ;;
+    BGE.S LR6 LR7 sum_done ;;
+merge:
+    LD.MULT R0 LR6 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; ADD LR6 LR6 LR1 ;;
+    BLT.S LR6 LR7 merge ;;
+sum_done:
+    SET LR5 CR1 ;;
+    INC LR5 1 ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ;;
     SET LR4 CR0 ;;
     INC LR4 5 ;;
-{{ tag }}_octave:
-    LD.MULT R0 LR2 {{ cr.work }} ;;
-    {{ mul('CR1',ds,u) }} ; ACC.ADD.FIRST ;;
+octave:
+    LD.MULT R0 LR5 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ;;
 {% for n in (31,16) %}
 {% for j in range(n) %}
-    {{ mul('CR1',ds,u) }} ; ACC.ADD ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ;;
 {% endfor %}
 {% endfor %}
 {% for j in range(7) %}
 {% for k in range(6) %}
-    MULT.EE LR9 CR1 0 LR0 {{ ds }} {{ u }} ; ACC.SUB {% if j >= 3 and k == 5 %}; ACTIVATE.QUANTIZE relu6 {{ ds }} {{ u }} {{ cr.work }} LR4 ;; INC LR4 1{% endif %} ;;
+    MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB {% if j >= 3 and k == 5 %}; ACTIVATE.QUANTIZE relu6 {{ full }} {{ u }} {{ cr.work }} LR4 ;; INC LR4 1{% endif %} ;;
 {% endfor %}
 {% endfor %}
-    {{ mul(cr.half,ds,u) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ u }} {{ cr.work }} LR2 ; BLT.S LR4 LR14 {{ tag }}_octave ;;
-
+    {{ mul(cr.half,u) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ; BLT.S LR4 LR14 octave ;;
     SET LR4 CR0 ;;
-    INC LR4 4 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ ds }} {{ q }} ; ACC.ADD ;;
-{{ tag }}_log:
+    INC LR4 5 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+log:
 {% for j in range(4) %}
-    LD.MULT R0 LR4 {{ cr.work }} ; INC LR4 1 ;;
-    {{ mul(cr['w' ~ j],ds,u) }} ; ACC.ADD {% if j == 3 %}; BLT.S LR4 LR7 {{ tag }}_log{% endif %} ;;
+    INC LR4 1 ; {{ mul(cr['w' ~ j],u) }} ; ACC.ADD ; LD.MULT R0 LR4 {{ cr.work }} ;;
 {% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
-{% endmacro %}
-
-    SET LR0 CR0 ; SET LR1 CR1 ; SET LR2 CR1 ;;
-    SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ;;
-    INC LR9 128 ; INC LR2 1 ; DEC LR4 1 ;;
-    SET LR14 CR1 ; SET LR7 CR1 ;;
-    INC LR14 8 ;;
-    BGE.S LR7 LR12 batch_lut ;;
-count_octaves:
-    ADD LR7 LR7 LR7 ; INC LR14 4 ; BLT.S LR7 LR12 count_octaves ;;
-batch_lut:
-    SUB LR7 LR14 CR1 ;;
-{% for j in range(5) %}
-    LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
-{% endfor %}
-    MULT.EE LR0 CR0 0 LR0 {{ cr.lanes }}.L {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.lanes }}.L {{ u }} {{ cr.work }} LR4 ;;
-    LD.MULT R1 LR4 {{ cr.work }} ;;
-batch:
-    SUB LR13 LR11 CR1 ;;
-    BEQ LR13 CR0 tail ;;
-column:
-{{ tile('column', cr.lanes ~ '.L') }}
-    ADD LR8 LR8 LR12 ; INC LR3 1 ; DEC LR13 1 ;;
-    BGT.S LR13 CR0 column ;;
-tail:
-{{ tile('tail', cr.lanes ~ '.H') }}
-    INC LR3 1 ; DEC LR15 1 ;;
+    BLT.S LR4 LR14 log ;;
+    DEC LR13 1 ;;
+    BEQ LR13 CR0 store_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR8 1 ; B tile ;;
+store_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ qo }} {{ cr.out0 }} LR3 ; DEC LR15 1 ;;
     BEQ LR15 CR0 exit ;;
-    {# Rewind to this batch's first column row, then skip its physical rows.
-       The number of output tiles need not be the input row stride. #}
-    ADD LR8 LR8 LR12 ;;
-    BEQ CR0 CR0 batch ;;
+    INC LR3 1 ; INC LR8 1 ; ADD LR8 LR8 LR2 ;;
+    SUB LR8 LR8 LR11 ; B batch ;;
 exit:
     HALT ;;
