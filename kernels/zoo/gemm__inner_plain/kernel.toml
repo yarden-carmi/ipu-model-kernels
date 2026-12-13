@@ -1,26 +1,25 @@
 [kernel]
-op = "gemm__binary_add_none__row_norm_rmsnorm"
+op = "gemm__binary_mul_none"
 formats = ["e2"]
-
 [params.s0_bias]
 type = "bool"
+choices = [false]
 default = false
 [params.s0_k]
 type = "int"
 min = 1
 max = 16384
-default = 2048
+default = 256
 [params.s0_m]
 type = "int"
 min = 1
 max = 65536
-default = 64
+default = 1
 [params.s0_n]
 type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 512
+min = 1
+max = 16384
+default = 560
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -32,31 +31,11 @@ default = 0
 [params.s1_numel]
 type = "int"
 min = 1
-default = 32768
+default = 560
 [params.s1_op]
 type = "str"
-choices = ["add"]
-default = "add"
-[params.s2_channels]
-type = "int"
-min = 128
-max = 4096
-multiple_of = 128
-default = 512
-[params.s2_eps]
-type = "float"
-min = 0.0
-max = 1.0
-default = 0.000001
-[params.s2_kind]
-type = "str"
-choices = ["rmsnorm"]
-default = "rmsnorm"
-[params.s2_rows]
-type = "int"
-min = 1
-max = 65536
-default = 64
+choices = ["mul"]
+default = "mul"
 [params.in0_d0]
 type = "int"
 min = 1
@@ -64,11 +43,11 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 64
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-default = 2048
+default = 256
 [params.in1_d0]
 type = "int"
 min = 1
@@ -76,12 +55,11 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-default = 64
+default = 1
 [params.in1_d2]
 type = "int"
-min = 128
-multiple_of = 128
-default = 512
+min = 1
+default = 560
 [params.out0_d0]
 type = "int"
 min = 1
@@ -89,53 +67,43 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 64
+default = 1
 [params.out0_d2]
 type = "int"
-min = 128
-multiple_of = 128
-default = 512
-
+min = 1
+default = 560
 [derived]
-tiles = "s0_n // 128"
-chunks = "ceil(in0_d2 / 128)"
+tiles = "ceil(s0_n / 128)"
+chunks = "ceil(s0_k / 128)"
+rows = "out0_d0 * out0_d1"
 full = "ds(128)"
-working = "qf(1, 2, 8)"
-words = "out0_d0 * out0_d1 * (out0_d2 // 128)"
-
+tail = "ds((s0_n - 1) % 128 + 1)"
+last = "125"
+last_tile = "tiles - 1"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * chunks", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * (in1_d2 // 128)", 128]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.weight]
 shape = ["tiles * s0_k + 1", 128]
-[inputs.gamma]
-shape = ["tiles", 128]
-[inputs.norm]
-shape = [2, 128]
-[inputs.lut_rsqrt]
-shape = [5, 128]
 [scratch.tmp]
-shape = ["tiles + 2", 128]
+shape = [2, 128]
 [outputs.out0]
-shape = ["words", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 weight = "CR4"
-gamma = "CR5"
-norm = "CR6"
-out0 = "CR7"
-qf_in0 = "CR8"
-qf_in1 = "CR9"
-qf_out0 = "CR10"
-tmp = "CR11"
-full = "CR12"
-working = "CR13"
-qf_gamma = "CR14"
-qf_norm = "CR15"
-lut_rsqrt = "LR6"
-words = "LR15"
-
+out0 = "CR5"
+tmp = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+full = "CR10"
+tail = "CR11"
+tiles = "CR12"
+chunks = "CR13"
+last = "CR14"
+last_tile = "CR15"
+rows = "LR15"
 [cases.default]
