@@ -47,7 +47,7 @@ scratch_qf = "56 + 72 * 65536"
 zero_ds = "ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 9) * ceil(9 * in0_d3 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / (1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3)))))) * ceil((1 + (min(in0_d2, max(1, 128 // in0_d3)) - 1) * (1 - min(1, in0_d2 % min(in0_d2, max(1, 128 // in0_d3))))) * in0_d3 / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
