@@ -1,6 +1,7 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set gq = iq %}
 {% set q = cr.scratch_qf ~ '.H' %}
+{% set stage = cr.qf_weight ~ '.L' %}
 {% set s = cr.scratch_qf ~ '.L' %}
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
@@ -31,7 +32,8 @@ ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0
 SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
 INC LR3 128 ; SET LR4 CR0 ;;
 INC LR4 1 ;;
-SET LR10 CR0 ; SET LR11 CR0 ;;
+SET LR10 CR0 ; SET LR11 CR0 ; SET LR0 CR0 ;;
+SET LR14 CR0 ;; INC LR14 {{ [0, [128, out0_d1] | min - 2] | max }} ;;
 {% if tiled %}
 {# Read each packed input row once per eight tokens. Store 8x16 microtiles,
    then assemble contiguous channel chunks for the existing RMS arithmetic. #}
@@ -120,12 +122,13 @@ MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; DEC LR4 1 ; LD.MULT R0 LR
 MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
 MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
-MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_weight }}.L {{ cr.tmp }} LR4 ; SET LR8 LR7 ;;
-LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ;;
-LD.MULT R0 LR7 {{ cr.weight }} ; INC LR8 {{ k }} ;;
+MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identity {{ full }} {{ cr.qf_weight }}.L {{ cr.tmp }} LR4 ; SET LR8 LR7 ; LD.MULT R0 LR7 {{ cr.weight }} ;;
+LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ; INC LR8 {{ k }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR8 LR5 ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+INC LR8 {{ 8 + k }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ stage }} {{ cr.tmp }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+LD.MULT R1 LR8 {{ cr.tmp }} ;;
+MULT.VE LR3 CR1 0 LR0 {{ full }} {{ stage }} ; ACC.SUB ; ADD LR8 LR8 {{ lr.M }} ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ stage }} {{ cr.tmp }} LR8 ;;
 {% endfor %}
 SET LR2 LR5{% if rows > 1 %} ; BLT.S LR5 {{ lr.M }} row_loop{% endif %} ;;
 {% if tiled %}
@@ -158,6 +161,29 @@ BNE LR8 CR0 clear_padding ;;
 {% endif %}
 {% endif %}
 {% if true %}
+{# Transpose staged row-major results to the requested row-lane layout. #}
+SET LR10 CR0 ; SET LR11 CR0 ; SET LR0 CR0 ;;
+SET LR14 CR0 ;; INC LR14 {{ [0, [128, out0_d1] | min - 2] | max }} ;;
+{% for chunk in range(k) %}
+SET LR7 CR0 ;;
+transpose_channel_{{ chunk }}:
+SET LR6 LR10 ; SET LR8 CR0 ;;
+INC LR6 {{ 8 + k }} ; DEC LR8 1 ;;
+LD.MULT R0 LR6 {{ cr.tmp }} ;;
+transpose_row_{{ chunk }}:
+MULT.EE LR7 CR1 0 LR0 {{ full }} {{ stage }} ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR6 {{ k }} ; LD.MULT R0 LR6 {{ cr.tmp }} ; INC LR8 1 ; BLT.S LR8 {{ lr.out_tail }} transpose_row_{{ chunk }} ;;
+SET LR6 LR10 ; SET LR8 CR0 ;;
+INC LR6 {{ 8 + k }} ; DEC LR8 1 ;;
+ADD LR6 LR6 {{ lr.M }} ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
+transpose_residual_{{ chunk }}:
+MULT.EE LR7 CR1 0 LR0 {{ full }} {{ stage }} ; AGG.SUM LR8 {{ cr.transpose_ds }}.L ; INC LR6 {{ k }} ; LD.MULT R0 LR6 {{ cr.tmp }} ; INC LR8 1 ; BLT.S LR8 {{ lr.out_tail }} transpose_residual_{{ chunk }} ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; INC LR7 1 ;;
+INC LR11 {{ (out0_d1 + 127) // 128 }} ;;
+SET LR9 CR0 ;; INC LR9 {{ [128, channels - chunk * 128] | min }} ;;
+BLT.S LR7 LR9 transpose_channel_{{ chunk }} ;;
+INC LR10 1 ;;
+{% endfor %}
+HALT ;;
 {% if false %}
 DEC {{ lr.output_rows }} 1 ;;
 clear_packed_tail:

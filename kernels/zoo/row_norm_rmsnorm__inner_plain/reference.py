@@ -81,7 +81,7 @@ def fold(module, **params):
     weight = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * (channels / power) ** 0.5 * weight, (0, (-channels) % 128)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
     exponent = torch.floor(torch.log2(weight.abs().clamp_min(1e-30)))
-    step = torch.exp2(torch.maximum(exponent - 4, torch.floor(torch.log2(peak)) - 10))
+    step = torch.exp2(torch.maximum(exponent - 2, torch.floor(torch.log2(peak)) - 14))
     hi = torch.copysign(torch.floor(weight.abs() / step) * step, weight)
     lo = torch.copysign((weight - hi).abs(), weight)
     return {'weight': torch.cat((hi, lo)),
