@@ -5,6 +5,11 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
+{% macro max_piece(slot, scale='CR1') %}MULT.RC.VE {{ slot }} {{ scale }} 0 LR0 {{ full }} {{ q }}{% endmacro %}
+{% macro residual(slot, next_slot) %}
+    {{ max_piece(slot) }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} {{ next_slot }} ;;
+{% endmacro %}
 
     SET LR0 CR0 ;;
     SET LR9 CR0 ; SET LR8 CR0 ; SET LR3 CR0 ;;
@@ -32,18 +37,21 @@ max_more:
     LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR5 1 ;;
     {{ mul('CR1',qi) }} ; ACC.MAX ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 max_more ;;
 max_done:
-    {# Save a second piece to compensate for re-encoding the maximum. #}
+    {# Preserve small per-column maxima even when a neighboring column
+       sets a much larger shared scale. Each pass re-encodes the residual
+       with its own scale. The scratch row is reusable after the cyclic load. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
-    SET LR6 CR1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; SET LR4 LR8 ; SET LR5 LR12 ;;
-    SET LR6 LR14 ;;
+    SET LR6 CR1 ; ADD LR7 LR9 LR9 ;;
+    {{ residual('LR0', 'LR9') }}
+    {{ residual('LR9', 'LR7') }}
+    SET LR4 LR8 ; SET LR5 LR12 ; SET LR6 LR14 ;;
 exp_loop:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     {{ mul(cr.log2e,qi) }} ; ACC.ADD.FIRST ; ADD LR4 LR4 LR10 ;;
-    MULT.RC.VE LR0 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
-    MULT.RC.VE LR9 {{ cr.log2e }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
+{% for slot in ('LR0', 'LR9', 'LR7') %}
+    {{ max_piece(slot, cr.log2e) }} ; ACC.SUB ;;
+{% endfor %}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; BGT.S LR5 CR0 exp_loop ;;
     {# Share the column maximum across both levels: adding shifted block
@@ -96,9 +104,10 @@ octave:
 {% endfor %}
     {{ mul(cr.half,u) }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ; BLT.S LR4 LR14 octave ;;
     SET LR4 CR0 ;;
-    INC LR4 5 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+    INC LR4 5 ; ADD LR7 LR9 LR9 ;;
+{% for slot in ('LR0', 'LR9', 'LR7') %}
+    {{ max_piece(slot) }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
+{% endfor %}
     LD.MULT R0 LR4 {{ cr.work }} ;;
 log:
 {% for j in range(4) %}
