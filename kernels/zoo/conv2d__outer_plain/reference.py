@@ -62,11 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 120, 160], [4915200, 19200, 160, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 60, 80])}
+    return {"out0": _out(op0, [1, 256, 120, 160])}
 # ---- end of the frozen reference ----
 
 
@@ -85,10 +83,10 @@ def fold(module, **params):
     taps = torch.nn.functional.pad(weight, (0, 0, 0, 0, 0, chunks * 128 - ci))
     taps = taps.permute(0, 2, 3, 1).reshape(co, kh * kw * chunks, 128)
     rows = torch.cat((bias[:, None, None].expand(co, 1, 128), taps), dim=1)
-    _, exponent = torch.frexp(rows.abs())
-    _, peak = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(torch.maximum(exponent, peak - 2).double() - 5)
-    high = rows.sign() * torch.floor(rows.abs() / step + 0.5) * step
+    _, elem_exp = torch.frexp(rows.abs())
+    _, peak_exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    quantum = torch.exp2(torch.maximum(elem_exp, peak_exp - 2).double() - 5)
+    high = rows.sign() * torch.floor(rows.abs() / quantum + 0.5) * quantum
     low = rows - high
     _, e = torch.frexp(low.abs())
     _, p = torch.frexp(low.abs().amax(dim=-1, keepdim=True))
