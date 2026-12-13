@@ -1,6 +1,6 @@
-{# Two heads share each source row. Keep the broadcast vector in R0. #}
+{# Each producer row holds two heads; scatter only the odd lanes. #}
 {% macro compute(slot, prefetch=false) %}
-{% for lane in range(32) %}
+{% for lane in range(out0_d3) %}
     MULT.RC.VE {{ slot }} LR5 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD8 LRD10 7 {% if not loop.first %}; INC LR5 1 ; ADDBI LRD8 2 ; ADDBI LRD10 1{% endif %}{% if loop.last %}; ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.product }} LR0{% endif %} ;;
 {% endfor %}
     LD.MULT R1 LR0 {{ cr.product }} ; SET LR5 CR0 ; SET LR9 {{ cr.odd }} ; SET LR11 CR0 ;;
@@ -29,6 +29,8 @@ next_source:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ; SET LR4 CR0 ; B head ;;
 {% endif %}
 next_token:
+{% if out0_d0 * out0_d2 > 1 %}
     INC LR1 1 ;;
     BLT.S LR1 {{ cr.tokens }} token ;;
+{% endif %}
     HALT ;;
