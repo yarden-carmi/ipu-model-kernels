@@ -3,11 +3,14 @@
    (2*r-8, q-4.5). For either y tap to be in bounds at H=28, q must
    be 4 or 5. For either x tap to be in bounds at W=28, r must be
    within 0.5 + 1/27 of 4. Only values near 900 or 1124 can contribute.
-   Even the finest floating NX8 mantissa has spacing >=8 there, with
-   neither interval containing a lattice point. Sorting cannot change
-   this. These bounds describe the frozen coordinate transform, not
-   the output traversal. The merged score input needs no load;
-   the channel-lane image input needs no gather or transpose.
+   For e3 and the proposed e4 override, decoded scores in those
+   quotient bins are multiples of 8 (or coarser), so r cannot be 4.
+   The nearest possible rejected x coordinates are already at least
+   8 in magnitude; rejected y coordinates are at least 1.5. The
+   intermediate floating-format rounding does not move those into
+   the sampler's support. Sorting cannot change the result. The
+   bounds describe the frozen transform, not the output traversal.
+   Neither the merged scores nor the channel-lane image need a load.
    Keep the zero accumulator and write each channel plane's spatial
    tiles, masking the final tile of each plane. #}
 {% macro store(mask) %}
