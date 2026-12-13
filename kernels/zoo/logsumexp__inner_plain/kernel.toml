@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stable_lse"
+op = "axis1_lse_scan_2026"
 formats = ["e1"]
 
 [params.columns]
