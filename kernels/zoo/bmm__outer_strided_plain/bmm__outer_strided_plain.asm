@@ -7,10 +7,9 @@ batch:
 row:
     SET LR6 {{ cr.ntiles }} ; SET LR7 LR1 ;;
 tile:
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR9 LR5 ;;
-    INC LR9 1 ;;
-    LD.MULT R1 LR9 {{ cr.in0 }} ; SET LR8 CR0 ; SET LR10 CR0 ;;
-    INC LR10 128 ; SET LR9 LR7 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    LD.MULT R0 LR5 {{ cr.in0 }} ; ADD LR9 LR5 CR1 ; SET LR10 CR0 ;;
+    LD.MULT R1 LR9 {{ cr.in0 }} ; SET LR8 CR0 ; INC LR10 128 ;;
+    SET LR9 LR7 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
     MULT.RC.VE LR14 LR8 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.bstride }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
 {% if k == 2 %}
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
