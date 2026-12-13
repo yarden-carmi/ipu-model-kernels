@@ -1,22 +1,29 @@
-    {# Gather the two input rows directly into the transposed output row. #}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ;;
-channel:
-    SET LR4 CR0 ;;
-chunk:
-    SET LR5 CR0 ; ADD LR3 LR11 LR4 ;;
-column:
-    SET LR6 LR1 ; SET LR7 LR2 ; SET LR8 CR0 ;;
-    DEC LR8 1 ;;
-    LD.MULT R0 LR6 {{ cr.in0 }} ;;
-pixel:
-    MULT.EE LR5 CR1 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.scalar }}.L ; INC LR8 1 ; LD.MULT R0 LR7 {{ cr.in1 }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in1 }}.L ; AGG.SUM LR8 {{ cr.scalar }}.L ; ADD LR6 LR6 {{ cr.step }} ; INC LR7 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; BLT.S LR8 {{ cr.pixel_count }} pixel ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    ADD LR9 LR3 {{ cr.plane }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outtail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR9 ; INC LR3 {{ (out0_d2 + 127) // 128 }} ; INC LR5 1 ; BLT.S LR5 {{ cr.width }} column ;;
-    INC LR4 1 ; SET LR1 LR6 ; SET LR2 LR7 ; BLT.S LR4 {{ cr.chunks }} chunk ;;
-    ADD LR11 LR11 {{ cr.plane }} ; INC LR10 1 ;;
-    ADD LR11 LR11 {{ cr.plane }} ;;
-    SET LR1 LR10 ; BLT.S LR10 {{ cr.channel_limit }} channel ;;
+{% macro add(mask, prefetch=false, looping=false, flat=false) %}
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ mask }} {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 {% if prefetch %}; LD.MULT R0 LR1 {{ cr.in0 }}{% endif %}{% if looping %}; INC LR6 1 ; BLT.S LR6 LR15 row{% endif %}{% if flat %}; BLT.S LR1 LR14 flat_loop{% endif %} ;;
+{% endmacro %}
+{% if out0_d2 % 128 == 0 %}
+    SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d0 * out0_d1 * (out0_d2 // 128) > 1 %}
+flat_loop:
+    {{ add('CR15.L', true, false, true) }}
+{% endif %}
+    {{ add('CR15.L') }}
     HALT ;;
+{% else %}
+    SET LR1 CR0 ;;
+batch:
+    SET LR6 CR0 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if 1 < (out0_d2 + 127) // 128 <= 32 %}
+{% for i in range((out0_d2 + 127) // 128 - 1) %}
+    {{ add('CR15.L', true) }}
+{% endfor %}
+{% elif out0_d2 > 128 %}
+row:
+    {{ add('CR15.L', true, true) }}
+{% endif %}
+    {{ add(cr.tail ~ '.L') }}
+    DEC LR12 1 ; BGT.S LR12 CR1 batch ;;
+    HALT ;;
+{% endif %}
