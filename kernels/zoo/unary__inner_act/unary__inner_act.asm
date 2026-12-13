@@ -1,39 +1,48 @@
-{% set chunks = (out0_d1 + 127) // 128 %}
-{# Clamp in both directions before the final NX8 store: an all-infinite
-   product row would otherwise choose its scale without any finite values. #}
-{% macro product(ds, next_row=false, branch='') %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST{% if next_row %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %} ;;
-    MULT.EE LR7 {{ cr.bound }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.clamp }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.clamp }} LR8 ;;
-    MULT.RC.VE LR8 CR1 0 LR0 {{ ds }}.L {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ;;
-    MULT.EE LR7 {{ cr.bound }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR2 1 ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2{{ branch }} ;;
+{# Reuse each broadcast denominator tile across all numerator rows.
+   Take reciprocal(gain * denominator) and restore the gain after the
+   product. Restoring it in the reciprocal row instead can overflow
+   before the numerator is applied. #}
+{% set chunks = (out0_d2 + 127) // 128 %}
+{% macro product(ds, prefetch=false, label='') %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.EE LR5 {{ cr.bound }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.clamp }} LR0 ;;
+    LD.MULT.CYCLIC LR0 {{ cr.clamp }} LR6 ;;
+    MULT.RC.VE LR6 {{ cr.gain }} 0 LR0 {{ ds }}.L {{ cr.qf_out0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.EE LR5 {{ cr.bound }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR3 {{ chunks }} ; ACTIVATE.QUANTIZE identity {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3{% if prefetch %} ; INC LR4 {{ chunks }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR4 {{ lr.row_branch_limit }} {{ label }}{% endif %} ;;
 {% endmacro %}
-{% macro row(last) %}
+{% macro tile(ds, label) %}
+    LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR4 LR2 ;;
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ ds }}.L {{ cr.qf_in0 }}.L {{ cr.inverse }} LR0 ; SET LR3 LR2 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR0 {{ cr.inverse }} LR0 ;;
+    DEC LR3 {{ chunks }} ;;
+{% if out0_d1 > 1 %}
+{{ label }}:
+    {{ product(ds, true, label) }}
+{% endif %}
+    {{ product(ds) }}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    INC LR5 128 ; INC LR6 128 ;;
+{% for i in range(5) %}
+    LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR1{% if i > 0 %} ; INC LR1 1{% endif %} ;;
+{% endfor %}
+    {# Build a positive scalar from |reciprocal(0)|. R1 keeps it live
+       across every numerator row for the ACC.MAX bounds. #}
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.limit }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.limit }} ;;
+    MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ;;
+    MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.limit }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.limit }} ;;
 {% if chunks > 32 %}
-    SET LR4 CR0 ;;
-inner_{{ 'last' if last else 'loop' }}:
-    {{ product(cr.full, true, ' ; INC LR4 1 ; BLT.S LR4 LR14 inner_' ~ ('last' if last else 'loop')) }}
+tiles:
+    {{ tile(cr.full, 'full_rows') }}
+    INC LR2 1 ; BLT.S LR2 {{ lr.tile_branch_limit }} tiles ;;
 {% else %}
 {% for i in range(chunks - 1) %}
-    {{ product(cr.full, true) }}
+    {{ tile(cr.full, 'full_rows_' ~ i) }}
+    INC LR2 1 ;;
 {% endfor %}
 {% endif %}
-    {{ product(cr.tail, not last, '' if last else ' ; INC LR3 1 ; BLT.S LR3 LR15 rows') }}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    LD.LUT 0 {{ cr.lut_reciprocal }} LR0 ; SET LR5 CR0 ; DEC LR2 1 ; SET LR9 CR1 ;;
-{% for i in range(1, 5) %}
-    INC LR5 1 ; LD.LUT {{ i }} {{ cr.lut_reciprocal }} LR5{% if i == 1 %} ; SET LR7 CR0 ; SET LR8 CR0{% elif i == 2 %} ; INC LR7 128 ; INC LR8 128{% elif i == 3 %} ; SET LR3 CR0{% endif %} ;;
-{% endfor %}
-    {# Scale away from reciprocal's subnormal epsilon, then undo the gain once. #}
-    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_s0 }} {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR0 {{ cr.recip }} ;;
-    MULT.EE LR0 {{ cr.gain }} 0 LR0 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.recip }} LR0 ;;
-    ACTIVATE.QUANTIZE relu6 {{ cr.scalar }}.L {{ cr.qf_in0 }}.L {{ cr.clamp }} LR9 ; LD.MULT R0 LR0 {{ cr.recip }} ;;
-    LD.MULT R1 LR9 {{ cr.clamp }} ;;
-{% if out0_d0 > 1 %}
-rows:
-    {{ row(false) }}
-{% endif %}
-    {{ row(true) }}
+    {{ tile(cr.tail, 'tail_rows') }}
     HALT ;;
