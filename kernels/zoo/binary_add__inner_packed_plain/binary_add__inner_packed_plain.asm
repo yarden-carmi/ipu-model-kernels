@@ -10,6 +10,16 @@
     MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ;;
 {% endif %}
 {% endmacro %}
+{% macro zero_rows(count, limit) %}
+{% if count > 0 %}
+    SET LR8 CR0 ;;
+{% if count > 1 %}
+zero_loop:
+    SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR8.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; INC LR8 1 ; BLT.S LR8 {{ limit }} zero_loop ;;
+{% endif %}
+    SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} CR8.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ;;
+{% endif %}
+{% endmacro %}
 {% set fullgroups = out0_d1 // 128 %}
 {% set rem = out0_d1 % 128 %}
 {% set valid = rem * out0_d2 %}
@@ -32,7 +42,7 @@ group:
 {% if valid % 128 %}
     {{ block(1, 'CR11.L', 'LR6', 'tail_row') }}
 {% endif %}
-    {{ block(out0_d2 - (valid + 127) // 128, 'CR8.L', 'LR7', 'pad_rows') }}
+    {{ zero_rows(out0_d2 - (valid + 127) // 128, 'LR7') }}
 {% endif %}
 {% if out0_d0 > 1 %}
     INC LR9 1 ; BLT.S LR9 LR13 outer ;;
