@@ -1,15 +1,16 @@
-    # Read the input in the output's packed axis-2 layout. This avoids a
-    # lane transpose from the producer's axis-3 layout for every output.
-    # The folded broadcast operand has the same row order and is expanded
-    # from the actual call's constant and dimensions. The setup and drain
-    # words prime the loads and finish the final row.
-    SET LR0 CR0 ; SET LR1 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in0_d0 * in0_d1 * ((in0_d3 + 3) // 4) * ((in0_d2 * 4 + 127) // 128) > 1 %}
-loop:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ; ADD LR4 LR1 CR0 ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; BLT.S LR1 {{ cr.penultimate_row }} loop ;;
+{% macro add(prefetch) %}
+{% if out0_d0 <= 4 and out0_d2 % 32 == 0 %}
+    {% set mask = cr.packed_mask ~ '.L' %}
+{% else %}
+    {% set mask = 'CR15.L' %}
 {% endif %}
-final:
-    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R1 LR1 {{ cr.operand }} ;;
-    MULT.VE LR2 CR1 0 LR0 CR15.L {{ cr.qf_operand }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 CR15.L {{ cr.qf_in1 }}.L ; ACC.ADD ; SET LR4 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 {% if prefetch %}; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; BLT.S LR1 LR14 loop{% endif %} ;;
+{% endmacro %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+{% if out0_d1 * ((out0_d2 + 31) // 32) * ((out0_d0 * 32 + 127) // 128) > 1 %}
+loop:
+    {{ add(true) }}
+{% endif %}
+    {{ add(false) }}
     HALT ;;
