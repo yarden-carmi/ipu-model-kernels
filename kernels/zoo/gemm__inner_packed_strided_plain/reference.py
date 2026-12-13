@@ -82,14 +82,15 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
+    """Arrange GEMM weights by output tile and prepare RMS constants."""
     k, n = int(params['s0_k']), int(params['s0_n'])
     weight = module.op0_weight.detach().reshape(n, k)
-    data = torch.cat((weight.new_zeros(n, 1), weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    data = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    norm = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * module.op2_weight.detach().reshape(n), (0, (-n) % 128)).reshape(-1, 128)
-    peak = norm.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-    step = torch.exp2(torch.floor(torch.log2(peak)) - 3)
-    hi = torch.trunc(norm / step) * step
-    lo = torch.copysign((norm - hi).abs(), norm)
-    return {'w': torch.nn.functional.pad(data, (0, 0, 0, 1)), 'norm_weight': torch.cat((hi, lo, torch.full((1, 128), 1.0 / n), torch.full((1, 128), params['s2_eps'])))}
+    padded = torch.nn.functional.pad(weight, (1, 0, 0, (-n) % 128))
+    w = padded.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
+    w = torch.nn.functional.pad(w, (0, 0, 0, 1))
+    channels = int(params['s2_channels'])
+    scale = module.op2_weight.detach().reshape(channels)
+    scale = torch.nn.functional.pad(scale, (0, (-channels) % 128)).reshape(-1, 128)
+    return {'w': w, 'weight': scale,
+            'epsilon': torch.full((1, 128), float(params['s2_eps'])),
+            'scale': torch.full((1, 128), 1.0 / channels)}
