@@ -151,10 +151,8 @@ def fold(module, **params):
             for t in torch.broadcast_tensors(module.op1_const0, module.op1_const1))
     def rows(x):
         n, c, h, w = x.shape
-        x = F.pad(x, (0, 0, 0, (-h) % 4))
-        x = x.reshape(n, c, (h + 3) // 4, 4, w).permute(0, 4, 2, 3, 1)
-        x = x.reshape(n, w, (h + 3) // 4, 4 * c)
-        return F.pad(x, (0, (-4 * c) % 128)).reshape(-1, 128)
+        x = x.permute(0, 3, 2, 1).reshape(n, w, h * c)
+        return F.pad(x, (0, (-h * c) % 128)).reshape(-1, 128)
     def split(x):
         x = rows(x)
         peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)

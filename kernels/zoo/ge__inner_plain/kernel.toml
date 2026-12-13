@@ -1,5 +1,5 @@
 [kernel]
-op = "ordered_ge_zero"
+op = "ordered_ge_zero_f32_fresh"
 formats = ["e3"]
 [params.in0_d0]
 type = "int"
@@ -45,7 +45,7 @@ min = 1
 inchunks = "ceil(in0_d3 / 128)"
 plane = "in0_d2 * inchunks"
 inrows = "in0_d0 * in0_d1 * plane"
-borderrows = "ceil(out0_d2 / 4) * ceil(4 * out0_d1 / 128)"
+borderrows = "ceil(out0_d2 * out0_d1 / 128)"
 outrows = "out0_d0 * out0_d3 * borderrows"
 channels = "in0_d1"
 bottom = "in0_d2 + 1"
@@ -54,7 +54,7 @@ batches = "in0_d0"
 last = "126"
 gain = "constant(128, 254, 1, 1)"
 full = "ds(128)"
-one = "halves(ds(1), ds((4 * out0_d1 - 1) % 128 + 1))"
+one = "halves(ds(1), ds((out0_d2 * out0_d1 - 1) % 128 + 1))"
 [inputs.in0]
 shape = ["inrows", 128]
 range = [-1, 1]

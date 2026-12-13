@@ -21,8 +21,16 @@
 
 {% macro border(tag) %}
     SET LR7 LR12 ;;
+    {% if (out0_d2 * out0_d1) % 128 %}
+    DEC LR7 1 ;;
+    BEQ LR7 CR0 border_tail_{{ tag }} ;;
+    {% endif %}
 border_{{ tag }}:
     {{ row(cr.full ~ '.L', true, '; DEC LR7 1 ; BNE LR7 CR1 border_' ~ tag) }}
+    {% if (out0_d2 * out0_d1) % 128 %}
+border_tail_{{ tag }}:
+    {{ row(cr.one ~ '.H', true) }}
+    {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
     SET LR3 CR0 ;;
@@ -40,9 +48,9 @@ batch:
 width:
     SET LR11 LR3 ; SET LR7 CR0 ;;
     DEC LR11 {{ inchunks }} ;;
-group:
-    SET LR9 CR0 ; SET LR4 CR0 ;;
-    INC LR9 4 ; DEC LR4 1 ;;
+    {# A single packed group spans the full padded height. #}
+    SET LR9 {{ cr.bottom }} ; SET LR4 CR0 ;;
+    INC LR9 1 ; DEC LR4 1 ;;
 slot:
     SET LR1 LR11 ; SET LR5 {{ cr.channels }} ;;
 dispatch:
@@ -64,10 +72,9 @@ full_row:
     DEC LR4 1 ; BNE LR5 CR0 dispatch ;;
 slot_done:
     INC LR7 1 ; INC LR11 {{ inchunks }} ; DEC LR9 1 ; BNE LR9 CR1 slot ;;
-    BLT.S LR4 CR0 group_done ;;
+    BLT.S LR4 CR0 width_done ;;
     {{ row(cr.one ~ '.H') }}
-group_done:
-    BGE.S {{ cr.bottom }} LR7 group ;;
+width_done:
     INC.MODP2 LR6 CR1 7 ; DEC LR10 1 ;;
     BNE LR6 CR0 width_continue ;;
     INC LR3 1 ;;
