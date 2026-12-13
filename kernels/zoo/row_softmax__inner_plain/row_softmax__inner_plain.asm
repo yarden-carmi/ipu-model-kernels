@@ -1,4 +1,4 @@
-{# Normalize lane-3 rows and transpose into the consumer's packed layout. #}
+{# Normalize lane-3 rows and repack into the consumer's padded layout. #}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set root = cr.scratch_qf ~ '.L' %}
@@ -192,11 +192,11 @@ unpack_loop:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if loop.last %} ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} {{ unit }}{% endif %} ;;
 {% endfor %}
 {% endmacro %}
-{% if false %}
+{% if true %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 {% for bit in range(30, -1, -1) %}
     ADD LR1 LR1 LR1 ;;
-{% if ((out0_d0 * out0_d1 * (((out0_d2 + 8) // 9) * ((9 * out0_d3 + 1023) // 1024) * 8 if n < 128 else out0_d2 * ((out0_d3 + 127) // 128))) // (2 ** bit)) % 2 %}
+{% if ((out0_d0 * out0_d1 * ((out0_d2 + 8) // 9) * ((9 * out0_d3 + 127) // 128 + 4)) // (2 ** bit)) % 2 %}
     INC LR1 1 ;;
 {% endif %}
 {% endfor %}
@@ -289,7 +289,42 @@ output_tiny:
     ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.tail }}.H {{ cr.tmp }} LR0 ;;
 {{ transpose_init() }}
 {# Four output columns share a consumer row, with d2 lanes per column. #}
-{% if out0_d2 != 1 and out0_d2 <= 32 and n % 4 == 0 and n <= 128 %}
+{% if out0_d2 == 1 and n >= 128 and n % 128 == 0 %}
+{{ num('LR9', out0_d0 * out0_d1) }}
+direct_padded_row:
+{{ num('LR8', n // 128) }}
+direct_padded_chunk:
+    LD.MULT R0 LR2 {{ cr.roots }} ; ADD LR15 LR2 {{ cr.M }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.ADD.FIRST ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; ACC.ADD ; ACTIVATE.QUANTIZE {{ 'relu' if act_out0 | default('identity') == 'identity' else act_out0 }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR2 1 ; DEC LR8 1 ; BNE LR8 CR1 direct_padded_chunk ;;
+{{ num('LR12', 8 * (n // 128) + 4) }}
+    ADD LR3 LR3 LR12 ; DEC LR9 1 ; BNE LR9 CR1 direct_padded_row ;;
+    HALT ;;
+{% elif n == 16 and out0_d2 == 16 %}
+{{ num('LR9', out0_d0 * out0_d1) }}
+{{ num('LR6', 15) }}
+short_direct_plane:
+{% for group in range(2) %}
+{% set slots = 9 if group == 0 else 7 %}
+{% for block in range((slots + 7) // 8) %}
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; SET LR14 CR0 ;;
+    DEC LR14 1 ;;
+{% for slot in range([8, slots - block * 8] | min) %}
+    SET LR7 CR0 ; ADD LR15 LR2 {{ cr.M }} ; LD.MULT R0 LR2 {{ cr.roots }} ;;
+short_pixel_{{group}}_{{block}}_{{slot}}:
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; AGG.SUM.FIRST LR14 {{ cr.full }}.H ; INC LR14 1 ; LD.MULT R0 LR15 {{ cr.roots }} ;;
+    MULT.EE LR7 CR1 0 LR0 {{ full }} {{ cr.K }}.H ; AGG.SUM LR14 {{ cr.full }}.H ; INC LR7 1 ; LD.MULT R0 LR2 {{ cr.roots }} ; BLT.S LR7 LR6 short_pixel_{{group}}_{{block}}_{{slot}} ;;
+    INC LR2 1 ;;
+{% endfor %}
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.tail }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE relu {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ;;
+{% endfor %}
+{{ num('LR12', 6 - ((slots + 7) // 8)) }}
+    ADD LR3 LR3 LR12 ;;
+{% endfor %}
+    DEC LR9 1 ; BNE LR9 CR1 short_direct_plane ;;
+    HALT ;;
+{% elif out0_d2 != 1 and out0_d2 <= 32 and n % 4 == 0 and n <= 128 %}
 {{ num('LR9', out0_d0 * out0_d1) }}
 small_packed_channel:
     SET LR7 CR0 ; SET LR8 CR0 ;;
@@ -1036,9 +1071,16 @@ generic_row:
 {{ clear() }}
     ADD LR9 LR2 LR8 ; DEC LR4 1 ;;
     LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; DEC LR9 1 ; BEQ LR8 CR0 {{ label }}_max_single ;;
+{% if 2 < (n + 127) // 128 <= 32 %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ;;
+{% for i in range((n + 127) // 128 - 2) %}
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ;;
+{% endfor %}
+{% else %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX.FIRST LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; BEQ LR4 LR9 {{ label }}_max_tail ;;
 {{ label }}_max_next:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; AGG.MAX LR0 {{ full }} ; LD.MULT R0 LR4 {{ cr.staged }} ; INC LR4 1 ; BLT.S LR4 LR9 {{ label }}_max_next ;;
+{% endif %}
 {{ label }}_max_tail:
     MULT.VE LR0 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX LR0 {{ tail }} ;;
     B {{ label }}_max_ready ;;
