@@ -1,7 +1,11 @@
 [kernel]
-op = "axis1_guarded_lse"
+op = "blocked_column_lse"
 formats = ["e1"]
 
+[params.block]
+type = "int"
+min = 1
+multiple_of = 1
 [params.columns]
 type = "int"
 min = 1
@@ -29,7 +33,7 @@ min = 1
 
 [derived]
 stride = "(in0_d2 + 127) // 128"
-block_rows = "min(64, reduction)"
+block_rows = "min(block, reduction)"
 tiles = "(columns + 127) // 128"
 plane = "stride * in0_d1"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
@@ -73,6 +77,7 @@ plane = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
+block = 64
 columns = 129
 reduction = 65
 in0_d0 = 2
