@@ -8,6 +8,5 @@ rows = [0, 1]
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 0
-rows = [1, 2]
-pack = 32
+lanes = 1
+rows = [0, 2]

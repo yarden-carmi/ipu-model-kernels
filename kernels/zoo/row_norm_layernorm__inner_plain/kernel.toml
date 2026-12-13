@@ -51,7 +51,7 @@ default = 192
 K = "(channels + 127) // 128"
 M = "rows * K"
 view_step = "in0_d1 % in0_d2"
-view_limits = "halves(ds(32), ds((channels - 1) % 32 + 1))"
+view_limits = "halves(ds(32), ds((out0_d1 - 1) % 128 + 1))"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 step = "K"
 half = "32256 + 65536 * ds(1)"
@@ -75,7 +75,7 @@ shape = [5, 128]
 # Scalar/chunk residuals, one gathered logical row, and two affine pieces.
 shape = ["32 + 5 * K + 2 * M + out0_d2 * ((out0_d0 * out0_d1 + 127) // 128)", 128]
 [outputs.out0]
-shape = ["out0_d1 * ((out0_d2 + 31) // 32) * ((out0_d0 * 32 + 127) // 128)", 128]
+shape = ["out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
