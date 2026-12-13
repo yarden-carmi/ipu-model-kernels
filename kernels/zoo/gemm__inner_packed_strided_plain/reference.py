@@ -49,29 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 32], [16384, 1, 512], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 64])}
+    return {"out0": _out(op0, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, k = int(params["n"]), int(params["k"])
-    weight = module.weight.detach().reshape(n, k).double() * (2.0 ** 32)
-    bias = module.bias.detach().reshape(n).double() * (2.0 ** 32) if params["bias"] else weight.new_zeros(n)
-    blocks = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
-    expw = torch.frexp(blocks.abs().amax(dim=-1, keepdim=True))[1]
-    hi = torch.ldexp(torch.ldexp(blocks, 5 - expw).round(), expw - 5)
-    blocks = torch.cat((hi, blocks - hi), dim=1)
-    peak = bias.abs().max()
-    exponent = int(torch.frexp(peak)[1]) if peak > 0 else 0
-    scale = 2.0 ** -32
-    bias_rows = weight.new_zeros(n, 1, 128)
-    scaled = bias / scale
-    exp = torch.frexp(scaled.abs())[1]
-    coarse = torch.ldexp(torch.ldexp(scaled, 5 - exp).round(), exp - 5)
-    bias_rows[:, 0, 0] = scaled
-    rows = torch.cat((bias_rows, blocks), dim=1).reshape(-1, 128)
-    scales = weight.new_full((1, 128), scale)
-    scales[0, 1] = 2.0 ** -32
-    return {"w": torch.cat((scales, rows, weight.new_zeros(1, 128))).float()}
+    """Place the bias before the contiguous K tiles for each channel."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach()
+    if tuple(weight.shape) == (k, n) and (k != n or (params["bias"] and params["m"] == 1) or params["m"] == 512):
+        weight = weight.transpose(0, 1).contiguous()
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    d1, d2, d3 = (params[f"in0_d{i}"] for i in (1, 2, 3))
+    pack = 128 // d3
+    width = 128 if 128 % d3 == 0 and d2 % pack == 0 and d1 % pack == 0 else d3
+    packed = torch.nn.functional.pad(weight, (0, (-k) % width)).reshape(n, -1, width)
+    packed = torch.nn.functional.pad(packed, (0, 128 - width))
+    bias_row = torch.nn.functional.pad(bias[:, None], (0, 127))[:, None, :]
+    return {"w": torch.cat((bias_row, packed), dim=1)
+            .reshape(-1, 128)}
