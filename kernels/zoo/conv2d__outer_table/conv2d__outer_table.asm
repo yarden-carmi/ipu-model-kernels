@@ -5,11 +5,12 @@
 {% set ds = cr.data_sizes ~ '.L' %}
 {% set tq = iq %}
 {% set short_sweep = dw and ob == 1 and stride == 1 and out0_d3 >= 14 %}
-{% set samples = (16 if short_sweep else 32 if dw and ob == 1 and stride == 1 else 64) if act_out0 == 'hardswish' else 16 %}
-{# The pixel-major scratch mixes channel magnitudes. Keep residuals for
-   the gather, but avoid extra scalar gathers on the single-block path. #}
-{% set stage_digits = 2 if short_sweep else 6 if dw else 5 %}
-{% set pack = 7 %}
+{% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
+{% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
+{# The spatial gather needs the full residual for depthwise edge rows.
+   Dense reductions can use just the leading digit and one correction. #}
+{% set stage_digits = 2 if short_sweep or not dw else 6 %}
+{% set pack = [8, [1, 128 // out0_d3]|max]|min %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
