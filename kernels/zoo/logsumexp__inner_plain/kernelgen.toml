@@ -1,4 +1,4 @@
-chain = ["lse_columns_guard_v30"]
+chain = ["stable_row_lse"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
@@ -7,6 +7,9 @@ lanes = 2
 rows = [0, 1]
 [view.in0]
 kind = "whole"
+[prefer.in0]
+lanes = 1
+rows = [0, 2]
 [layout.out0]
 lanes = 1
 rows = [0]
