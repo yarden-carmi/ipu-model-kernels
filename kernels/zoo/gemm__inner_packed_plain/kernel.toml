@@ -9,17 +9,17 @@ default = true
 type = "int"
 min = 1
 max = 4096
-default = 240
+default = 144
 [params.s0_m]
 type = "int"
 min = 1
-max = 65536
+max = 16384
 default = 196
 [params.s0_n]
 type = "int"
-min = 1
-max = 4096
-default = 40
+min = 16
+max = 128
+default = 48
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -31,9 +31,9 @@ max = 0
 default = 0
 [params.s1_numel]
 type = "int"
-min = 1
-max = 268435456
-default = 7840
+min = 16
+max = 2097152
+default = 9408
 [params.s1_op]
 type = "str"
 choices = ["add"]
@@ -47,16 +47,16 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 240
+default = 144
 [params.in0_d2]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 [params.in0_d3]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 [params.in1_d0]
 type = "int"
@@ -65,18 +65,18 @@ max = 1
 default = 1
 [params.in1_d1]
 type = "int"
-min = 1
-max = 4096
-default = 40
+min = 16
+max = 128
+default = 48
 [params.in1_d2]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 [params.in1_d3]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 [params.out0_d0]
 type = "int"
@@ -85,41 +85,39 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 4096
-default = 40
+min = 16
+max = 128
+default = 48
 [params.out0_d2]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 [params.out0_d3]
 type = "int"
 min = 1
-max = 256
+max = 128
 default = 14
 
 [derived]
-tiles = "ceil(out0_d2 * out0_d3 / 128)"
-tail = "ds((out0_d2 * out0_d3 - 1) % 128 + 1)"
-full = "ds(128)"
-end = "out0_d1 * tiles"
-weight_rows = "ceil(s0_k / 128) + 1"
-full_chunks = "s0_k // 128"
-full_limit = "125"
-partial_limit = "(s0_k % 128) - 3"
+stride = "ceil(in0_d2 / (128 // in0_d3))"
+pack = "128 // out0_d1"
+rows = "out0_d2 * ceil(out0_d3 / pack)"
+bias_row = "s0_k * pack"
+full = "ds(pack * out0_d1)"
+tail = "ds(((out0_d3 - 1) % pack + 1) * out0_d1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)", 128]
+shape = ["in0_d1 * stride", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 * in1_d3 / 128)", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["s0_n * weight_rows", 128]
+shape = ["bias_row + 1", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["end", 128]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -131,10 +129,8 @@ qf_in1 = "CR7"
 qf_out0 = "CR8"
 full = "CR9"
 tail = "CR10"
-tiles = "CR11"
-full_chunks = "CR12"
-end = "CR13"
-full_limit = "CR14"
-partial_limit = "CR15"
+stride = "CR11"
+bias_row = "CR12"
+s0_k = "CR13"
 
 [cases.default]
