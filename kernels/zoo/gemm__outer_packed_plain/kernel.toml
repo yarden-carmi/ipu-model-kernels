@@ -1,25 +1,24 @@
 [kernel]
 op = "gemm"
 formats = ["e2", "e3"]
-
 [params.bias]
 type = "bool"
 default = true
-[params.m]
-type = "int"
-min = 1
-max = 65536
-default = 257
 [params.k]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 512
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 1500
 [params.n]
 type = "int"
 min = 1
 max = 16384
-default = 384
+default = 512
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,12 +28,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 1500
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 1536
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -44,58 +43,45 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 257
+default = 1500
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 384
-
+default = 512
 [derived]
 full = "ds(128)"
-tail = "ds((n - 1) % 128 + 1)"
-width = "128"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+batchcount = "out0_d0"
+positions = "out0_d1"
 tiles = "ceil(n / 128)"
-rows = "m"
-half_k = "k // 2"
-sixteen = "16"
-chunks = "k // 128"
-last_lane = "125"
-instep = "ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)"
-group_rows = "ceil(in0_d0 * 64 / 128)"
-dim0 = "in0_d0"
-dim1 = "in0_d1"
-
+groups = "ceil(in0_d1 * 2 / 128)"
+pairs = "k // 2"
+batchstep = "ceil(in0_d2 / 2) * groups - (in0_d1 - 1) // 128"
+lastk = "k - 1"
 [inputs.in0]
-shape = ["in0_d2 * instep", 128]
+shape = ["in0_d0 * ceil(in0_d2 / 2) * ceil(in0_d1 * 2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * (k + 1)", 128]
+shape = ["tiles * (k + 1) * 3", 128]
+range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * tiles", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+lastk = "CR7"
 full = "CR8"
 tail = "CR9"
-width = "CR12"
-k = "CR13"
-instep = "CR11"
-group_rows = "CR10"
-dim0 = "CR14"
-dim1 = "CR15"
-rows = "LR10"
-
+batchcount = "CR10"
+positions = "CR11"
+tiles = "CR12"
+groups = "CR13"
+pairs = "CR14"
+batchstep = "CR15"
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
-m = 2
-k = 129
-n = 135
-in0_d1 = 2
-in0_d2 = 129
-out0_d1 = 2
-out0_d2 = 135
