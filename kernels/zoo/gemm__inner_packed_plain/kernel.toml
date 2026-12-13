@@ -3,23 +3,23 @@ op = "gemm"
 formats = ["e2", "e3"]
 [params]
 bias = {type = "bool", default = false}
-k = {type = "int", min = 1, max = 16384, default = 576}
+k = {type = "int", min = 128, max = 16384, multiple_of = 128, default = 384}
 m = {type = "int", min = 1, max = 65536, default = 128}
 n = {type = "int", min = 1, max = 16384, default = 576}
 in0_d0 = {type = "int", min = 1, max = 65536, default = 1}
 in0_d1 = {type = "int", min = 1, max = 65536, default = 128}
-in0_d2 = {type = "int", min = 128, max = 16384, multiple_of = 128, default = 640}
+in0_d2 = {type = "int", min = 128, max = 16384, multiple_of = 128, default = 384}
 out0_d0 = {type = "int", min = 1, max = 65536, default = 1}
 out0_d1 = {type = "int", min = 1, max = 65536, default = 128}
 out0_d2 = {type = "int", min = 1, max = 16384, default = 576}
 [derived]
 chunks = "ceil(in0_d2 / 128)"
-wstep = "chunks * (1 + min(1, max(0, chunks - 4)))"
-batch_step = "((-in0_d1) % 16) * chunks"
+batch_rows = "ceil(in0_d1 / 16) * 16 * chunks"
+wstep = "chunks"
 full = "ds(128)"
 tail = "ds((out0_d1 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 16) * 16 * chunks", 128]
+shape = ["in0_d0 * batch_rows", 128]
 [inputs.w]
 shape = ["n * wstep", 128]
 [inputs.b]
@@ -41,7 +41,7 @@ wstep = "CR12"
 out0_d0 = "CR13"
 out0_d1 = "CR14"
 out0_d2 = "CR15"
-batch_step = "CR11"
+batch_rows = "LR15"
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
