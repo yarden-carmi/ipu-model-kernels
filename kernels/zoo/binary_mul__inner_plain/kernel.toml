@@ -67,10 +67,10 @@ max = 2147483647
 default = 256
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(out0_d2 * 4 / 128)", 128]
 
 [scratch.scalar]
 shape = [1, 128]
@@ -88,22 +88,23 @@ channel_stride = "in0_d2 * ic"
 batch_stride = "in0_d1 * channel_stride"
 penultimate = "max(0, channel_stride - 2)"
 last = "(out0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
+ds_pair = "ds(4) + ds(128) * 65536"
 wide = "min(1, in0_d2 - 1)"
 fp_lo = "0x43010080"
 fp_hi = "0x43012080"
 nx_scale = "0x00017c00"
+one = "ds(1)"
+groups = "max(0, in0_d3 // 4 - 1)"
+planes = "in0_d0 * in0_d1 - 1"
+group_tail = "halves(ds((4 * in0_d2 - 1) % 128 + 1), ds(((in0_d3 % 4) * in0_d2 - 1) % 128 + 1))"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-dimensions = "CR6"
-channels = "CR9"
 channel_stride = "CR10"
 batch_stride = "CR7"
-penultimate = "LR9"
 ds_pair = "CR11"
 scalar = "CR12"
 lut_exp2 = "CR13"
@@ -111,5 +112,11 @@ fp_hi = "CR8"
 fp_lo = "CR14"
 nx_scale = "CR15"
 in0_d0 = "LR0"
+ic = "LR1"
+height = "LR9"
+one = "CR6"
+groups = "LR15"
+planes = "CR9"
+group_tail = "LR8"
 
 [cases.default]
