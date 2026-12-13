@@ -30,4 +30,9 @@ tail:
     ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; BLT.S LR4 {{cr.last}} outer ;;
     {% endif %}
 {% endif %}
+{% if out0_d0 == 1 and out0_d2 % 128 == 0 and out0_d1 % 256 != 0 %}
+    MULT.VE LR0 CR0 0 LR0 CR15.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+zero_padding:
+    ACTIVATE.QUANTIZE identity {{cr.empty}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; INC LR4 1 ; BLT.S LR4 {{cr.output_rows}} zero_padding ;;
+{% endif %}
     HALT ;;
