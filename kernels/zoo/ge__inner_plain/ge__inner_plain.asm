@@ -1,13 +1,13 @@
-{% macro row(border=false) %}
+{% macro row(ds, border=false, advance='') %}
     {% if not border %}
     {# Complement the gate before applying either payload: no a + (b-a) cancellation. #}
-    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR0 ; LD.MULT R0 LR0 {{ cr.step }} ; SET LR4 CR1 ;;
+    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR0 ; LD.MULT R0 LR0 {{ cr.step }} ;;
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ; INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.SUB ; LD.MULT R0 LR8 {{ cr.step }} ;;
-    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR4 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.step }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ; DEC LR8 2 ; LD.MULT.CYCLIC LR4 {{ cr.gate }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ; DEC LR8 2 ; LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;
     {% else %}
     LD.MULT.CYCLIC LR0 {{ cr.step }} LR0 ;;
     {% endif %}
@@ -15,65 +15,64 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD{% if border %}.FIRST{% endif %} ; INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.a }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ;;
-    {% set tag = 'border' if border else 'inner' %}
-    {% if out0_d1 % 128 %}
-    {% if out0_d1 > 128 %}
-    {% if border %}
-    BLT.S LR11 LR5 full_{{tag}} ;;
-    {% else %}
-    BLT.S CR0 LR5 full_{{tag}} ;;
-    {% endif %}
-    {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one_tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    {% if out0_d1 > 128 %}
-    B stored_{{tag}} ;;
-full_{{tag}}:
-    {% endif %}
-    {% endif %}
-    {% if out0_d1 > 128 or not out0_d1 % 128 %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    {% endif %}
-stored_{{tag}}:
-    INC LR2 1 ; INC LR8 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; INC LR8 1 {{ advance }} ;;
+{% endmacro %}
+
+{% macro border(tag) %}
+    SET LR7 LR12 ;;
+border_{{ tag }}:
+    {{ row(cr.full ~ '.L', true, '; DEC LR7 1 ; BNE LR7 CR1 border_' ~ tag) }}
 {% endmacro %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
-    SET LR10 CR0 ;;
+    SET LR3 CR0 ;;
 batch:
-    SET LR9 CR0 ; SET LR6 CR0 ;;
-    DEC LR9 1 ;;
-width_loop:
-    SET LR7 CR0 ; SET LR3 LR10 ;;
-    DEC LR7 1 ;;
-height_loop:
-    SET LR5 {{ cr.channels }} ; SET LR1 LR3 ;;
-    BLT.S LR9 CR0 border ;;
-    BEQ LR9 LR12 border ;;
-    BLT.S LR7 CR0 border ;;
-    BEQ LR7 {{ cr.height }} border ;;
+    {{ border('left') }}
+    SET LR6 CR0 ; SET LR10 CR0 ;;
+    {% for digit in ('%x' % in0_d3) %}
+    {% if not loop.first %}
+    {% for bit in range(4) %}
+    ADD LR10 LR10 LR10 ;;
+    {% endfor %}
+    {% endif %}
+    INC LR10 {{ digit | int(base=16) }} ;;
+    {% endfor %}
+width:
+    SET LR11 LR3 ; SET LR7 CR0 ;;
+    DEC LR11 {{ inchunks }} ;;
 group:
-    SET LR4 CR0 ;;
-gather:
-    {# Fuse the signed comparison product into the channel-lane gather. #}
+    SET LR9 CR0 ; SET LR4 CR0 ;;
+    INC LR9 4 ; DEC LR4 1 ;;
+slot:
+    SET LR1 LR11 ; SET LR5 {{ cr.channels }} ;;
+dispatch:
+    BEQ LR7 CR0 zero_lane ;;
+    BGE.S LR7 {{ cr.bottom }} zero_lane ;;
     LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.one_tail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one_tail }}.L ; ADD LR1 LR1 {{ cr.plane }} ; DEC LR5 1 ;;
-    BEQ LR5 CR0 select_row ;;
-    INC LR4 1 ; BLT.S LR4 LR11 gather ;;
-select_row:
-    {{ row() }}
-    BLT.S CR0 LR5 group ;;
-    ADD LR3 LR3 LR13 ; B next_height ;;
-border:
-    {{ row(true) }}
-    DEC LR5 128 ;;
-    BLT.S CR0 LR5 border ;;
-next_height:
-    INC LR7 1 ; BLT.S LR7 {{ cr.height }} height_loop ;;
-    BLT.S LR9 CR0 next_width ;;
-    BEQ LR9 LR12 next_batch ;;
-    INC LR6 1 ; BLT.S LR6 LR11 next_width ;;
-    SET LR6 CR0 ; INC LR10 1 ;;
-next_width:
-    INC LR9 1 ; B width_loop ;;
-next_batch:
-    ADD LR10 LR10 LR14 ; BLT.S LR2 LR15 batch ;;
+gather:
+    {# One source row per channel; place the comparison product directly in its packed lane. #}
+    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR1 LR1 LR14 ; DEC LR5 1 ; BEQ LR4 {{ cr.last }} full_row ;;
+    BEQ LR5 CR0 slot_done ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; B gather ;;
+zero_lane:
+    MULT.EE LR0 CR0 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; DEC LR5 1 ; BEQ LR4 {{ cr.last }} full_row ;;
+    BNE LR5 CR0 zero_lane ;;
+    B slot_done ;;
+full_row:
+    {{ row(cr.full ~ '.L') }}
+    SET LR4 CR0 ;;
+    DEC LR4 1 ; BNE LR5 CR0 dispatch ;;
+slot_done:
+    INC LR7 1 ; INC LR11 {{ inchunks }} ; DEC LR9 1 ; BNE LR9 CR1 slot ;;
+    BLT.S LR4 CR0 group_done ;;
+    {{ row(cr.one ~ '.H') }}
+group_done:
+    BGE.S {{ cr.bottom }} LR7 group ;;
+    INC.MODP2 LR6 CR1 7 ; DEC LR10 1 ;;
+    BNE LR6 CR0 width_continue ;;
+    INC LR3 1 ;;
+width_continue:
+    BNE LR10 CR0 width ;;
+    {{ border('right') }}
+    ADD LR3 LR3 LR15 ; DEC LR13 1 ; BNE LR13 CR1 batch ;;
     HALT ;;
