@@ -4,17 +4,17 @@ formats = ["e2"]
 
 [params]
 b = {type="int", min=1, max=65535, default=8}
-k = {type="int", min=64, max=64, default=64}
+k = {type="int", min=1, max=65535, default=256}
 m = {type="int", min=1, max=65535, default=64}
-n = {type="int", min=2, max=65534, multiple_of=2, default=64}
+n = {type="int", min=1, max=65535, default=64}
 in0_d0 = {type="int", min=1, max=65535, default=1}
 in0_d1 = {type="int", min=1, max=65535, default=8}
 in0_d2 = {type="int", min=1, max=65535, default=64}
-in0_d3 = {type="int", min=64, max=64, default=64}
+in0_d3 = {type="int", min=1, max=65535, default=256}
 in1_d0 = {type="int", min=1, max=65535, default=1}
 in1_d1 = {type="int", min=1, max=65535, default=8}
 in1_d2 = {type="int", min=1, max=8388480, default=256}
-in1_d3 = {type="int", min=64, max=64, default=64}
+in1_d3 = {type="int", min=1, max=65535, default=64}
 out0_d0 = {type="int", min=1, max=65535, default=1}
 out0_d1 = {type="int", min=1, max=65535, default=8}
 out0_d2 = {type="int", min=1, max=65535, default=64}
@@ -24,36 +24,41 @@ out0_d3 = {type="int", min=1, max=65535, default=64}
 shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [0, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/2)", 128]
+shape = ["in1_d0", "in1_d2", "in1_d3", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2/2)", "ceil(2*out0_d3/128)*128"]
 
 [derived]
 groups = "out0_d0*out0_d1"
-ktiles = "ceil(k/128)"
-mt = "ceil(m/128)"
-abatch = "m*ktiles"
-bbatch = "ceil(n/2)"
-outstep = "groups*mt"
-widths = "ds(128)+65536*ds((k-1)%128+1)"
-outds = "ds((n-1)%128+1)"
+achunks = "ceil(in0_d3/128)"
+nchunks = "ceil(n/128)"
+abatch = "in0_d2*achunks"
+ahead = "in0_d2*ceil(in0_d3/128)"
+bbatch = "in1_d2*ceil(in1_d3/128)"
+full = "ds(128)+65536*ds(min(n,128))"
+tail = "n-1"
+outtail = "ds(min(out0_d1,128))"
+ktail = "ds(k-128*((k-1)//128))+65536*ds(1)"
+lanes = "127"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-ktiles = "CR5"
-m = "CR6"
-n = "CR7"
+achunks = "CR5"
+ktail = "CR6"
 groups = "CR8"
-mt = "CR9"
-abatch = "CR10"
+lanes = "CR9"
+ahead = "CR10"
 bbatch = "CR11"
-widths = "CR12"
-outds = "CR13"
+full = "CR12"
+qf_in1 = "LR15"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
-outstep = "LR15"
+tail = "CR13"
+k = "LR14"
+n = "CR7"
+m = "LR13"
 
 [cases.default]

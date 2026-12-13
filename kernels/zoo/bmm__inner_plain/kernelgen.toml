@@ -9,16 +9,12 @@ rows = [0, 1, 2]
 kind = "whole"
 
 [layout.in1]
-lanes = 3
-rows = [0, 1, 2]
-pack = 2
+lanes = 1
+rows = [0, 2, 3]
 [view.in1]
-kind = "other"
+kind = "whole"
 
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-
-[format.in0]
-format = "e2"
-scale = 4
+pack = 2
