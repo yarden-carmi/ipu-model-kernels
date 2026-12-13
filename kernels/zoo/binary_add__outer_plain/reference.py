@@ -49,17 +49,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), 3.0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 8, 64, 64], [32768, 4096, 64, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 32, 240, 320])}
+    return {"out0": _out(op0, [1, 8, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if not params['const']:
-        x = module.static_alpha.reshape(params['out0_d0'], params['out0_d1'], params['out0_d2'], params['out0_d3']).permute(0, 1, 3, 2)
-        rows = torch.zeros((*x.shape[:-1], ((x.shape[-1] + 127) // 128) * 128), dtype=x.dtype)
-        rows[..., :x.shape[-1]] = x
-        return {'in1': rows.reshape(-1, 128)}
-    rows = params['out0_d0'] * params['out0_d1'] * params['out0_d3'] * ((params['out0_d2'] + 127) // 128)
-    return {'in1': torch.zeros((rows, 128))}
+    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    operand = module.op0_const0.expand(n, c, h, w)
+    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
+    return {"operand": operand.contiguous().reshape(-1, 128)}
