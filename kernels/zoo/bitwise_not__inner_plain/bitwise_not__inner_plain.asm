@@ -1,3 +1,4 @@
+# Saturate both signs separately so logical-not handles every nonzero input.
 {% macro boost(row) %}
     LD.MULT.CYCLIC LR0 {{ row }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
