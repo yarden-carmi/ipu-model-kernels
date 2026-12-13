@@ -48,22 +48,23 @@ max = 65535
 default = 64
 [derived]
 full = "ds(128)"
-tail = "ds(64)"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
 empty = "ds(0)"
-plane = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
-batchstep = "in0_d1 * plane"
+pixelstep = "ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+batchstep = "in0_d2 * ceil(in0_d1 / 4) * ceil(4 * in0_d3 / 128)"
 batches = "in0_d0 - 1"
-channels = "in0_d1 // 2 - 1"
-rows = "in0_d2 // 2 - 1"
+channels = "in0_d1 // 4"
+rows = "in0_d2"
 chunks = "in0_d3 // 128 - 1"
 pixels = "in0_d2 - 1"
-outstep = "ceil(out0_d1 / 4) * ceil(4 * out0_d3 / 128)"
-outbatch = "out0_d2 * outstep"
+outstep = "ceil(4 * in0_d3 / 128)"
+outbatch = "out0_d1 * plane"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", "ceil(2 * in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 4)", "ceil(4 * in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 4)", "ceil(4 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -76,8 +77,8 @@ channels = "CR10"
 rows = "CR12"
 plane = "CR13"
 batches = "CR11"
-pixels = "CR15"
-empty = "CR14"
+chunks = "CR15"
+pixelstep = "CR14"
 outstep = "CR8"
 outbatch = "LR15"
 [cases.default]
