@@ -13,11 +13,9 @@
 {% endmacro %}
 {% set tiles = (n + 127) // 128 %}
 {% set stride = tiles * out0_d2 %}
-{% set packed_pitch = k <= 128 and 129 < n < 256 and n % 128 < k and m > 1 and (in0_d2 + 128 // in0_d3 - 1) // (128 // in0_d3) < 32768 %}
-{% set gathered = false %}
 {% set small_pitch = (in0_d2 + 128 // in0_d3 - 1) // (128 // in0_d3) < 32768 %}
 {% set pitch = cr.pitch_config ~ ('.L' if small_pitch else '') %}
-{% set weight_span = cr.weight_config ~ ('.L' if packed_pitch else '') %}
+{% set weight_span = cr.weight_span %}
 {% set full = cr.full ~ '.L' %}
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
@@ -25,12 +23,6 @@
 {% if average %}
     SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
     DEC LR1 9 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
-{% endif %}
-{% if gathered %}
-    BNE {{ iq }} {{ cr.full }}.H batch ;;
-    BNE {{ oq }} {{ cr.full }}.H batch ;;
-    SET LR1 {{ weight_span }} ; DEC LR9 3 ;;
-    ADD LR1 LR1 LR1 ;;
 {% endif %}
 batch:
 {% if in0_d2 * in0_d3 >= 32768 %}
@@ -48,11 +40,6 @@ batch:
 row:
     {{ number('LR5', out0_d3) }}
 pixel:
-{% if gathered %}
-    BNE {{ oq }} {{ cr.full }}.H direct_pixel ;;
-    BEQ {{ iq }} {{ cr.full }}.H gathered_pixel ;;
-direct_pixel:
-{% endif %}
     # LR8 selects a pixel in the original packed input row. Each tile
     # accumulates 128 output channels for that pixel.
     SET LR11 CR0 ; SET LR14 CR0 ;;
@@ -95,7 +82,8 @@ last_tap:
 {% if act_out0 == 'hardswish' %}
     B activate ;;
 precise_dot:
-    {{ number('LR1', tiles * k * 4 + (k + n % 128 + 8 if k <= 128 and 129 < n < 256 and n % 128 < k and m > 1 else 0)) }}
+    SET LR1 {{ weight_span }} ;;
+    ADD LR1 LR1 LR1 ;;
     ADD LR6 LR6 LR1 ; DEC LR7 1 ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
 {% macro precise_tap(next) %}
@@ -167,7 +155,7 @@ generic_store:
     {{ store_tiles('generic', 'fast') }}
     B advance_pixel ;;
 gate_swish:
-{% set aq = cr.pitch_config ~ '.H' if small_pitch and not packed_pitch else oq %}
+{% set aq = cr.pitch_config ~ '.H' if small_pitch else oq %}
 {% macro v(op, extra='', q=iq) %}
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.{{ op }} {{ extra }} ;;
 {% endmacro %}
@@ -210,18 +198,6 @@ gate_swish:
     MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ aq }} ; ACC.SUB ;;
     {{ store_tiles('identity', 'gate') }}
     B advance_pixel ;;
-{% endif %}
-{% if gathered %}
-{% macro prefetch() %}INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% endmacro %}
-{% macro bias_tile(setup) %}
-{% for b_digit in range(3) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.{{ 'ADD.FIRST' if loop.first else 'ADD' }} ; {{ prefetch() }}
-    {% if loop.first %}; {{ setup }}{% endif %} ;;
-{% endfor %}
-{% endmacro %}
-{% macro clamp_store(ds, extra) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.MAX ; ACTIVATE.QUANTIZE generic {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; {{ extra }} ;;
-{% endmacro %}
 {% endif %}
 advance_pixel:
     INC LR8 1 ; DEC LR12 1 ; DEC LR5 1 ;;

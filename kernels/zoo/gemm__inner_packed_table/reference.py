@@ -49,11 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 1, 1], [24, 1, 1, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 96, 1, 1], [96, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 96, 1, 1])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -81,13 +87,6 @@ def fold(module, **params):
     # The high part is already rounded on the five-mantissa-bit grid.
     # Keep it separate for the residual path, and use unsplit rows for e1.
     rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
-    if k <= 128 and 129 < n < 256 and n % 128 < k and params['m'] > 1:
-        # Stream the full tile by input channel, then contract the narrow tile
-        # by output channel with the same pixel vector.
-        digits = split(b)
-        clamp = torch.full_like(b[:1], -3.)
-        rows = torch.cat((rows, digits[:3], w[:k], clamp, digits[3:],
-                          torch.nn.functional.pad(weight[128:n], (0, 128 - k)), clamp))
     # Center two samples over one bin of the symmetric range-exp-2 LUT.
     guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":

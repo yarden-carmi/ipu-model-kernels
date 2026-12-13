@@ -76,14 +76,12 @@ channel_config = "batch_pixels + 65536 * 24"
 tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128) + 65536 * 280"
 spatial_tail = "in0_d3 * pack + 65536 * ds((n - 1) % 128 + 1)"
-fast_rows = "(k + n % 128 + 8) * min(1, max(0, 129-k)) * min(1, max(0, n-129)) * min(1, max(0, 256-n)) * min(1, max(0, k-n%128)) * min(1, m-1)"
-pitch_config = "pitch + 65536 * (ds(1) * min(1, fast_rows) + qf(1, 4, 8) * (1-min(1, fast_rows))) * min(1, max(0, 32768-pitch))"
-weight_config = "weight_span + 65536 * ds(min(k, 128)) * min(1, fast_rows) * min(1, max(0, 32768-pitch))"
+pitch_config = "pitch + 65536 * qf(1, 4, 8) * min(1, max(0, 32768-pitch))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 7 + fast_rows", 128]
+shape = ["tiles * k * 7", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
@@ -110,7 +108,7 @@ k = "LR9"
 pitch_config = "CR10"
 channel_config = "CR12"
 full = "CR13"
-weight_config = "CR14"
+weight_span = "CR14"
 spatial_tail = "CR15"
 in0_d0 = "LR15"
 batch_span = "LR10"
