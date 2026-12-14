@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 120)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 120, 14, 14], [23520, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 120, 14, 14], [23520, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 120, 14, 14])}
+    return {"out0": _out(op2, [1, 144, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -381,25 +381,27 @@ def fold(module, **params):
         start = 0 if depthwise else c // (cout // groups) * ni
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
         taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
-    short_sweep = depthwise and blocks == 1 and params['stride'] == 1 and params['out0_d3'] >= 14
-    # A finer grid lets the single-block path accumulate two residual rows
-    # per tap instead of four. Leave the general-path records unchanged.
-    digits, bits = (2, 6) if short_sweep else (4, 5)
     parts = []
-    for _ in range(digits):
-        grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - bits)
-        limit = 2**bits - 1
-        digit = np.clip(np.rint(residual / grid), -limit, limit) * grid
+    for _ in range(3 if depthwise and params['stride'] == 1 and params['out0_d3'] >= 14 else 4):
+        grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)
+        digit = np.clip(np.rint(residual / grid), -31, 31) * grid
         parts.append(digit)
         residual = residual - digit
-    samples = (8 if short_sweep else 64) if params['act_out0'] == 'hardswish' else 16
-    factor = 2**(params['stride'] - 1 + int(params['in0_d2'] > 64))
+    # Match the assembly sweep length independently of the output packing.
+    # The wide sweep preserves small hardswish results near the LUT's zero crossing.
+    reduced = depthwise and params['stride'] == 1 and params['out0_d3'] >= 14
+    samples = (16 if reduced and blocks == 1 else 64 if reduced else 32) if params['act_out0'] == 'hardswish' else 16
+    compact_stride = depthwise and params['stride'] == 2 and params['in0_d2'] <= 32
+    if compact_stride:
+        samples = 2048
+    factor = 2**((params['stride'] - 1) * int(params['in0_d2'] > 32) + int(params['in0_d2'] > 64))
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
-    correction = 1/256 if factor == 4 else 0
-    header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples, -1]
-    # Keep the declared weight allocation; the compact record starts at row 5.
-    rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (5, 128)),
-                           np.stack(parts, axis=2).reshape(-1, 128),
-                           np.zeros((1 + (4 - digits) * blocks * residual.shape[1], 128))))
+    correction = 0
+    gain = 1/6 if compact_stride else 1
+    header = [clamp, -factor/32 if compact_stride else -(samples-1)*factor/(32*samples) - correction,
+              factor/(16*samples), gain/samples,
+              factor/(32*samples) if compact_stride else -1, 9.5, 64]
+    rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (7, 128)),
+                           np.stack(parts, axis=2).reshape(-1, 128), np.zeros((1, 128))))
 
     return {'weights': rows}
