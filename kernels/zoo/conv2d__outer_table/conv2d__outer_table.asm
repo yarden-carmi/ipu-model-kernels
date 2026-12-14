@@ -1,6 +1,6 @@
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
-{% set pack = [1, 128 // out0_d3] | max %}
+{% set pack = 7 if out0_d3 == 14 else [1, 128 // out0_d3] | max %}
 {% set dw = cin == groups == cout %}
 {% set iq, oq = cr.tensor_qf ~ '.L', cr.tensor_qf ~ '.H' %}
 {% set sq = cr.spatial_step ~ '.H' %}
@@ -10,7 +10,7 @@
 {% set wide_sweep = dw and ob > 1 and stride == 1 and out0_d3 >= 14 %}
 {% set clip_y = wide_sweep and padding < kh and out0_d2 - 1 - padding < in0_d2 %}
 {% set samples = (16 if short_sweep else 64 if wide_sweep else 32) if act_out0 == 'hardswish' else 16 %}
-{% set spatial_digits = 3 if dw else 4 %}
+{% set spatial_digits = 2 if short_sweep else 3 if dw else 4 %}
 {% set compact_stride = dw and stride == 2 and in0_d2 <= 32 %}
 {% if compact_stride %}{% set samples = 2048 %}{% endif %}
 {% macro products(tag, n) %}
