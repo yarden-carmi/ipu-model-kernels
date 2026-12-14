@@ -1,67 +1,34 @@
-{# Generalize the narrow AGG path: the destination lane now indexes the
-   packed feature-major stream, and a dot consumes any number of K rows. #}
-{% set chunks = (k + 127) // 128 %}
-{% set full = cr.full ~ '.L' %}
-{% set iq = cr.qf_in0 ~ '.L' %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1
+{% macro mac(prefetch, lane='LR3') %}
+    MULT.RC.VE LR0 {{ lane }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if prefetch %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0{% endif %}
 {%- endmacro %}
-{% macro product(more) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ iq }} ; AGG.SUM LR1 {{ full }}{% if more %} ; LD.MULT.CYCLIC LR10 {{ cr.w }} LR0 ; INC LR10 1{% endif %}
-{%- endmacro %}
-{% macro planes(more) %}
-{% for p in range(2) %}
-    {{ product(more or not loop.last) }}{% if not loop.last %} ;;{% endif %}
-{% endfor %}
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR12 CR0 ;;
-    SET LR4 {{ cr.batches }} ; DEC LR12 1 ; DEC LR2 1 ;;
-batch:
-    SET LR8 CR0 ; SET LR5 {{ cr.features }} ; SET LR3 CR0 ;;
-    SET LR1 CR0 ; DEC LR3 1 ;;
-{% if bias %}
-    SET LR13 {{ cr.width }} ;;
+    SET LR0 CR0 ; SET LR12 CR0 ; SET LR7 CR0 ;;
+    SET LR8 {{ cr.rows }} ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    DEC LR12 1 ; SET LR13 {{ cr.full_end }} ; SET LR14 {{ cr.end }} ;;
+    INC LR9 125 ; INC LR10 {{ (s0_k - 1) % 128 + 1 }} ; SET LR5 LR12 ;;
+    DEC LR10 3 ;;
+row:
+    SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ; SET LR15 CR0 ;;
+tile:
+    MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR6 LR5 ;;
+{% for j in range((s0_k + 127) // 128) %}
+{% set count = [128, s0_k - 128 * j] | min %}
+    INC LR6 1 ; LD.MULT R0 LR6 {{ cr.in0 }} ; SET LR3 {{ 'LR12' if count > 1 else 'CR0' }} ;;
+{% if count > 1 %}
+k_chunk_{{ j }}:
+    {{ mac(true) }} ; INC LR3 1 ; BLT.S LR3 {{ 'LR9' if count == 128 else 'LR10' }} k_chunk_{{ j }} ;;
 {% endif %}
-feature:
-    SET LR7 LR12 ; SET LR6 {{ cr.rows }} ;;
-dot:
-    BNE LR1 CR0 compute ;;
-{% if bias %}
-{% for p in range(2) %}
-    LD.MULT R1 LR3 {{ cr.b }} ; INC LR3 1 ;;
-    MULT.VE LR13 CR1 0 LR0 {{ full }} {{ iq }} ; ACC.ADD{% if loop.first %}.FIRST{% endif %} ;;
+    {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }} ;;
 {% endfor %}
-{% else %}
-    MULT.EE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
+    LD.MULT R0 LR7 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; LD.MULT R0 LR15 {{ cr.b }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR15 1 ; INC LR4 1 ;;
+{% if s0_n % 128 %}
+    BEQ LR11 CR1 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; DEC LR11 1 ;;
+    INC LR7 1 ; B tile ;;
+last_tile:
 {% endif %}
-compute:
-    LD.MULT.CYCLIC LR10 {{ cr.w }} LR0 ; SET LR9 LR7 ; SET LR10 LR8{% if chunks > 32 %} ; SET LR11 {{ cr.groups }}{% endif %} ;;
-{% if chunks <= 32 %}
-{% for j in range(chunks) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 1 ;;
-    {{ planes(not loop.last) }} ;;
-{% endfor %}
-{% else %}
-chunk:
-{# Each K row needs three loads (input, high weight, residual weight)
-   and two MULTs. The separate input load uses the only load slot. #}
-{% for j in range(32) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 1 ;;
-    {{ planes(true) }}{% if loop.last %} ; DEC LR11 1 ; BNE LR11 CR1 chunk{% endif %} ;;
-{% endfor %}
-{% for j in range((chunks - 1) % 32 + 1) %}
-    LD.MULT R0 LR9 {{ cr.in0 }} ; INC LR9 1 ;;
-    {{ planes(not loop.last) }} ;;
-{% endfor %}
-{% endif %}
-    INC LR1 1 ; SET LR7 LR9 ;;
-    BLT.S LR1 {{ cr.width }} advance ;;
-    {{ store(cr.full) }} ; SET LR1 CR0 ;;
-advance:
-    DEC LR6 1 ; BNE LR6 CR1 dot ;;
-    ADD LR8 LR10 CR1 ; DEC LR5 1 ; BNE LR5 CR1 feature ;;
-    BEQ LR1 CR0 next_batch ;;
-    {{ store(cr.tail) }} ;;
-next_batch:
-    SET LR12 LR7 ; DEC LR4 1 ; BNE LR4 CR1 batch ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; DEC LR11 1 ;;
+    INC LR7 1 ; BNE LR11 CR0 tile ;;
+    SET LR5 LR6 ; DEC LR8 1 ; BNE LR8 CR1 row ;;
     HALT ;;
