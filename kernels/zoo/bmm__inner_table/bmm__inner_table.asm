@@ -1,7 +1,12 @@
-{% macro dot(half, first) %}
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR9 {{ cr.weights }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR6 {{ cr.widths }}.{{ half }} ; INC LR8 1 ; INC LR9 1 ;;
+{% macro dot(half, first, label) %}
+    {# Hold the weight row across all independent dots in this tile. #}
+    ADD LR8 LR13 LR1 ; ADD LR9 LR12 LR1 ; SET LR6 CR0 ;;
+    LD.MULT R0 LR9 {{ cr.weights }} ; DEC LR6 1 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; BLT.S LR10 LR6 {{ label }}_tail ;;
+{{ label }}_body:
+    ADD LR8 LR8 {{ cr.batchstep }} ; INC LR6 1 ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR6 {{ cr.widths }}.{{ half }} ; BLT.S LR6 LR10 {{ label }}_body ;;
+{{ label }}_tail:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ half }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if first else '' }} LR6 {{ cr.widths }}.{{ half }} ; INC LR6 1 ; INC LR1 1 ;;
 {% endmacro %}
 {% macro store(half) %}
     LD.MULT R0 LR0 {{ cr.guard }} ;;
@@ -41,48 +46,38 @@ plane:
 row:
     SET LR11 CR0 ; SET LR12 CR0 ;;
 column:
-    SET LR5 CR0 ; SET LR6 CR0 ; ADD LR13 LR7 LR14 ;;
-{% if (k + 127) // 128 <= 32 %}
-    SET LR10 CR1 ;;
-    INC LR10 127 ;;
-{% endif %}
-batch:
-    SET LR8 LR13 ; SET LR9 LR12 {% if (k + 127) // 128 > 32 %}; SET LR10 {{ cr.chunks }} {% endif %} ;;
-{% if (k + 127) // 128 <= 32 %}
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
-{% for i in range((k + 127) // 128) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR6 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {% if not loop.last %}; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR9 1 {% else %}; INC LR5 1 ; ADD LR13 LR13 {{ cr.batchstep }} {% endif %} ;;
-{% if not loop.last %}
-    LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
-{% endif %}
-{% endfor %}
+    SET LR5 {{ cr.rowcounts }}.H ; ADD LR13 LR7 LR14 ;;
+tile:
+    SET LR10 CR0 ; SET LR1 CR0 ;;
+    INC LR10 65 ;;
+    BLT.S LR5 LR10 short_tile ;;
+    DEC LR10 4 ; B chunks ;;
+short_tile:
+    SET LR10 LR5 ;;
+    DEC LR10 3 ;;
+chunks:
+{% if k <= 128 %}
+    {{ dot('H', true, 'only_chunk') }}
 {% else %}
-    BEQ LR10 CR1 first_tail ;;
-    {{ dot('L', true) }}
-    DEC LR10 1 ;;
-rest:
-    BEQ LR10 CR1 last ;;
-    {{ dot('L', false) }}
-    DEC LR10 1 ; B rest ;;
-first_tail:
-    {{ dot('H', true) }}
-    B dot_done ;;
-last:
-    {{ dot('H', false) }}
-dot_done:
+    {{ dot('L', true, 'first_chunk') }}
+    SET LR9 {{ cr.chunks }} ;;
+    DEC LR9 1 ;;
+    BEQ LR1 LR9 last_chunk ;;
+middle_chunk:
+    {{ dot('L', false, 'middle') }}
+    SET LR9 {{ cr.chunks }} ;;
+    DEC LR9 1 ;;
+    BLT.S LR1 LR9 middle_chunk ;;
+last_chunk:
+    {{ dot('H', false, 'last') }}
 {% endif %}
-{% if (k + 127) // 128 > 32 %}
-    INC LR5 1 ; ADD LR13 LR13 {{ cr.batchstep }} ;;
-{% endif %}
-    INC LR6 1 ; BEQ LR5 {{ cr.rowcounts }}.H last_store ;;
-{% if (k + 127) // 128 > 32 %}
-    SET LR10 CR1 ;;
-    INC LR10 127 ;;
-{% endif %}
-    BLT.S LR6 LR10 batch ;;
+    ADD LR13 LR8 {{ cr.batchstep }} ; DEC LR1 1 ;;
+    SUB LR13 LR13 LR1 ; SET LR1 CR0 ; DEC LR5 64 ;;
+    BLT.S CR0 LR5 full_store ;;
+    B last_store ;;
+full_store:
     {{ store('L') }}
-    INC LR2 1 ; SET LR6 CR0 ; B batch ;;
+    INC LR2 1 ; B tile ;;
 last_store:
     {{ store('H') }}
     INC LR2 1 ; INC LR11 1 ; ADD LR12 LR12 {{ cr.chunks }} ;;
