@@ -58,14 +58,30 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    """Pack each channel's K chunks and broadcast the bias over M."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    # The addmm call supplies its matrix in [k, n] order; linear supplies [n, k].
-    if int(params["m"]) == 512 and int(params["in0_d1"]) == 12:
-        weight = module.weight.detach().reshape(k, n).t()
+    weight = module.weight.detach()
+    m = int(params["m"])
+    # The inherited aligned and single-position paths use the addmm
+    # convention for square weights; the linear path takes [N, K].
+    legacy = m == 1 or m % 128 == 0
+    if tuple(weight.shape) == (k, n) and (k != n or legacy):
+        weight = weight.transpose(0, 1).contiguous()
+    weight = weight.reshape(n, k)
     bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
+    d = int(params["in0_d3"])
+    if (m % 128 == 0 and n % 128 == 0 and k % d == 0 and d <= 64
+            and int(params["in0_d1"]) * int(params["in0_d2"]) == m * (k // d)):
+        packed = weight.reshape(n // 128, 128, k).transpose(1, 2).reshape(-1, 128)
+        return {"w": packed, "b": bias.reshape(-1, 128)}
+    packed = torch.nn.functional.pad(weight, (0, (-k) % d)).reshape(n, -1, d)
+    packed = torch.nn.functional.pad(packed, (0, 128 - d)).reshape(-1, 128)
+    if m == 1 and n % 2 == 0 and (k + d - 1) // d == 12:
+        packed = packed.reshape(n // 2, 2, 3, 4, 128).permute(0, 2, 1, 3, 4).contiguous().reshape(-1, 128)
+    rows = []
+    for _ in range(int(params["out0_d0"])):
+        for channel in range(0, n, 2):
+            row = bias[channel:channel + 2].repeat_interleave(m)
+            row = torch.nn.functional.pad(row, (0, ((2 * m + 127) // 128) * 128 - len(row)))
+            rows.append(row.reshape(-1, 128))
+    return {"w": packed, "b": torch.cat(rows)}
