@@ -1,4 +1,33 @@
 {% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% endmacro %}
+{% macro tap(parts, branch='') %}
+{% for d in range(parts) %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }}{% if loop.last %} ; INC LR3 1{{ branch }}{% endif %} ;;
+{% endfor %}
+{% endmacro %}
+{# Each group uses three coefficient digits per tap except the last tap,
+   whose two finer-grid digits suffice. Chunks start on digit-group boundaries. #}
+{% macro chunk(count, label) %}
+    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
+{% if count >= digit_group %}
+{% if count == 128 %}
+    SET LR7 {{ cr.block_last }} ;;
+{% else %}
+    SET LR7 CR0 ;;
+{% set last = count // digit_group * digit_group - digit_group %}
+{% for block in range((last + 30) // 31) %}
+    INC LR7 {{ [31, last - block * 31] | min }} ;;
+{% endfor %}
+{% endif %}
+{{ label }}:
+{% for j in range(digit_group - 1) %}
+    {{ tap(digits) }}
+{% endfor %}
+    {{ tap(digits - 1, ' ; BLT.S LR3 LR7 ' ~ label) }}
+{% endif %}
+{% for j in range(count % digit_group) %}
+    {{ tap(digits) }}
+{% endfor %}
+{% endmacro %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     DEC LR5 1 ; SET LR10 CR0 ;;
 row:
@@ -12,22 +41,19 @@ tile:
     SET LR4 LR15 ; SET LR2 LR10 ;;
     DEC LR4 1 ; DEC LR2 1 ;;
     {{ load() }} ;;
-{% for chunk in range((k + 127) // 128) %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
-{% set count = [128, k - chunk * 128] | min %}
-{% if count > 1 %}
-    SET LR7 CR0 ;;
-    INC LR7 {{ count - 1 }} ;;
-lane_{{ chunk }}:
-{% for d in range(digits) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }}{% if loop.last %} ; INC LR3 1 ; BLT.S LR3 LR7 lane_{{ chunk }}{% endif %} ;;
-{% endfor %}
-{% else %}
-{% for d in range(digits) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
-{% endfor %}
+{% if k // 128 > 1 %}
+    SET LR6 {{ cr.full_chunks }} ;;
+full_chunk:
 {% endif %}
-{% endfor %}
+{% if k >= 128 %}
+    {{ chunk(128, 'full_lanes') }}
+{% endif %}
+{% if k // 128 > 1 %}
+    DEC LR6 1 ; BNE LR6 CR1 full_chunk ;;
+{% endif %}
+{% if k % 128 %}
+    {{ chunk(k % 128, 'tail_lanes') }}
+{% endif %}
     BEQ LR9 {{ cr.channel_last }} last_tile ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR15 LR15 {{ cr.coeff_step }} ; INC LR9 1 ; B tile ;;
 last_tile:
