@@ -8,6 +8,4 @@ rows = [0, 1, 2]
 kind = "whole"
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = 9
-pad = "(-d3 * 9) % 128 + 512"
+rows = [0, 2, 1]
