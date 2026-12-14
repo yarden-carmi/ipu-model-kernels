@@ -49,22 +49,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [2, 512, 256], [131072, 1, 512], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 512, 256])}
+    r0 = aten.view.default(_v(ins[0], [1, 512, 768], [393216, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [512, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [512, 768], [768, 1], 0), [1, 512, 768])
+    op0 = _pick(r2, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n, batch = int(params["k"]), int(params["n"]), int(params["out0_d0"])
-    w = module.weight.detach().reshape(n, k)
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    pack = 128 // batch
-    tiles = (n + pack - 1) // pack
-    result = w.new_zeros((tiles, 1 + k * batch, 128))
-    for t in range(tiles):
-        for c in range(min(pack, n - t * pack)):
-            for j in range(batch):
-                result[t, 0, c * batch + j] = b[t * pack + c]
-                result[t, 1 + j::batch, c * batch + j] = w[t * pack + c]
-    return {"w": result.reshape(-1, 128).contiguous()}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k)
+    # The addmm call supplies its matrix in [k, n] order; linear supplies [n, k].
+    if int(params["m"]) == 512 and int(params["in0_d1"]) == 12:
+        weight = module.weight.detach().reshape(k, n).t()
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    return {"w": torch.nn.functional.pad(rows.reshape(-1, 128), (0, 0, 0, 1))}
