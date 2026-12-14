@@ -42,8 +42,6 @@ lut:
     LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
     INC LR9 128 ;;
 batch:
-    {# LR11 counts column tiles; LR10 steps down the reduction axis
-       in the original input layout without moving any columns. #}
     SET LR13 LR11 ;;
 tile:
     SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
