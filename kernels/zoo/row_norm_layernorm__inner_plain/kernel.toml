@@ -34,10 +34,6 @@ default = 1
 type = "int"
 min = 1
 default = 2
-[params.in0_d3]
-type = "int"
-min = 1
-default = 1024
 [params.out0_d0]
 type = "int"
 min = 1
@@ -50,20 +46,16 @@ default = 1
 type = "int"
 min = 1
 default = 2
-[params.out0_d3]
-type = "int"
-min = 1
-default = 1024
-
 [derived]
 K = "(channels + 127) // 128"
 M = "rows * K"
 twoK = "2 * K"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
-pack = "halves(ds(1), qf(1, 4, 8))"
+pack = "halves(ds(1), qf(1, 1, 8))"
+batch = "out0_d1"
 
 [inputs.in0]
-shape = ["M", 128]
+shape = ["in0_d0 * in0_d1 * K", 128]
 [inputs.gamma]
 shape = ["3 * K", 128]
 [inputs.beta]
@@ -75,9 +67,9 @@ shape = [3, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [scratch.tmp]
-shape = ["64 + 2 * M", 128]
+shape = ["64 + 4 * M", 128]
 [outputs.out0]
-shape = ["M", 128]
+shape = ["out0_d0 * ((out0_d1 + 255) // 256) * 256 * K", 128]
 
 [abi]
 in0 = "CR2"
@@ -90,7 +82,7 @@ tmp = "CR8"
 qf_in0 = "CR9"
 K = "CR10"
 pack = "CR11"
-twoK = "LR13"
+batch = "LR13"
 tail = "CR14"
 qf_gamma = "CR15"
 epsilon = "CR13"

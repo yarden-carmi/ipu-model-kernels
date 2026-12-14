@@ -4,6 +4,17 @@
 {% set full = cr.tail ~ '.H' %}
 {% set tail = cr.tail ~ '.L' %}
 {% set xf = cr.pack ~ '.H' %}
+{% macro number(r,n) %}
+ SET {{r}} CR0 ;;
+ {% if n <= 255 %}
+ {% if n %}INC {{r}} {{n}} ;;{% endif %}
+ {% else %}
+ {% for bit in range(n.bit_length()-1,-1,-1) %}
+ {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
+ {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
+ {% endfor %}
+ {% endif %}
+{% endmacro %}
 
 {% macro encode3(reg, ds=full) %}
  ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} {{ reg }} ;;
@@ -23,18 +34,20 @@
  INC {{ reg }} 1 ;;
 {% endmacro %}
 
-{% macro encode2x(reg, ds=full) %}
- ACTIVATE.QUANTIZE identity {{ ds }} {{ xf }} {{ cr.tmp }} {{ reg }} ;;
+{% macro encodex(reg, fmt, ds=full, pieces=3) %}
+ ACTIVATE.QUANTIZE identity {{ ds }} {{ fmt }} {{ cr.tmp }} {{ reg }} ;;
+ {% for i in range(pieces - 1) %}
  LD.MULT R0 {{ reg }} {{ cr.tmp }} ;;
- MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; INC {{ reg }} 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ xf }} {{ cr.tmp }} {{ reg }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ fmt }} ; ACC.SUB ; INC {{ reg }} 1 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ fmt }} {{ cr.tmp }} {{ reg }} ;;
+ {% endfor %}
  INC {{ reg }} 1 ;;
 {% endmacro %}
 
-{% macro average(base) %}
+{% macro average(base, ncrow=3, nsum=3) %}
  SET LR10 CR0 ;;
- {% for cp in range(3) %}
+ {% for cp in range(ncrow) %}
  SET LR9 CR0 ;; {% if base %}INC LR9 {{ base }} ;;{% endif %}
- {% for sp in range(3) %}
+ {% for sp in range(nsum) %}
  LD.MULT.CYCLIC LR10 {{ cr.crow }} LR0 ;;
  LD.MULT R0 LR9 {{ cr.tmp }} ;;
  MULT.RC.VE LR0 LR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if cp == 0 and sp == 0 %}.FIRST{% endif %} ;;
@@ -62,7 +75,7 @@
  MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.SUB ;;
  INC LR10 1 ;;
  {% endfor %}
- {{ encode2x('LR3', ds) }}
+ {{ encodex('LR3', xf, ds, 4) }}
  INC LR2 1 ;;
 {% endmacro %}
 
@@ -72,30 +85,52 @@
  INC LR2 1 ;;
 {% endmacro %}
 
-{% macro cvar_chunk(first) %}
+{% macro vv2() %}
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM LR0 {{ full }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM LR0 {{ full }} ;;
+{% endmacro %}
+
+{% macro rsq(first=false) %}
  LD.MULT.CYCLIC LR3 {{ cr.tmp }} LR0 ;;
  MULT.RC.VS LR0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ full }} ;;
+{% endmacro %}
+
+{% macro cvar_chunk(first) %}
+ {{ rsq(first) }}
  INC LR3 1 ;;
- LD.MULT R0 LR3 {{ cr.tmp }} ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM LR0 {{ full }} ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM LR0 {{ full }} ;;
- LD.MULT.CYCLIC LR3 {{ cr.tmp }} LR0 ;;
- MULT.RC.VS LR0 0 LR0 {{ full }} {{ xf }} ; AGG.SUM LR0 {{ full }} ;;
+ LD.MULT R0 LR3 {{ cr.tmp }} ;; {{ vv2() }}
  INC LR3 1 ;;
+ LD.MULT R0 LR3 {{ cr.tmp }} ;; {{ vv2() }}
+ DEC LR3 1 ;;
+ {{ rsq() }}
+ INC LR3 1 ;;
+ LD.MULT R0 LR3 {{ cr.tmp }} ;; {{ vv2() }}
+ {{ rsq() }}
+ INC LR3 1 ;; INC LR3 1 ;;
 {% endmacro %}
 
 {% macro affine_chunk(ds) %}
  SET LR9 CR0 ;; INC LR9 40 ;;
- SET LR10 CR0 ;; INC LR10 30 ;;
- LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;;
  {% for p in range(3) %}
  LD.MULT R0 LR5 {{ cr.gamma }} ;;
- MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if p == 0 %}.FIRST{% endif %} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD{% if p == 0 %}.FIRST{% endif %} ;;
  {% if p < 2 %}ADD LR5 LR5 {{ cr.K }} ;;{% endif %}
  {% endfor %}
- {{ encode2x('LR9') }}
- SUB LR5 LR5 LR13 ;; INC LR5 1 ;;
- {% for c in range(2) %}
+ SET LR10 CR0 ;; INC LR10 43 ;;
+ {{ encodex('LR10', xf, full, 2) }}
+ SUB LR5 LR5 {{ cr.K }} ;; SUB LR5 LR5 {{ cr.K }} ;; INC LR5 1 ;;
+ SET LR10 CR0 ;; INC LR10 30 ;;
+ {% for y in range(2) %}
+ LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;; INC LR10 1 ;;
+ SET LR11 CR0 ;; INC LR11 43 ;;
+ {% for p in range(2) %}
+ LD.MULT R0 LR11 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD{% if y == 0 and p == 0 %}.FIRST{% endif %} ;;
+ INC LR11 1 ;;
+ {% endfor %}
+ {% endfor %}
+ {{ encodex('LR9', xf, full, 2) }}
+ {% for c in range(4) %}
  SET LR10 CR0 ;; INC LR10 40 ;;
  LD.MULT.CYCLIC LR3 {{ cr.tmp }} LR0 ;; INC LR3 1 ;;
  {% for p in range(2) %}
@@ -109,9 +144,65 @@
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
  {% if p < 2 %}ADD LR6 LR6 {{ cr.K }} ;;{% endif %}
  {% endfor %}
- SUB LR6 LR6 LR13 ;; INC LR6 1 ;;
+ SUB LR6 LR6 {{ cr.K }} ;; SUB LR6 LR6 {{ cr.K }} ;; INC LR6 1 ;;
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ oq }} {{ cr.out0 }} LR4 ;;
  INC LR4 1 ;;
+{% endmacro %}
+
+{% macro newton_rsqrt() %}
+ SET LR9 CR0 ;; INC LR9 50 ;;
+ {{ encodex('LR9', q, cr.pack ~ '.L', 3) }}
+ SET LR2 CR0 ;; INC LR2 50 ;;
+ SET LR15 CR0 ;; INC LR15 53 ;;
+ SET LR9 CR0 ;; INC LR9 30 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; INC LR2 1 ;;
+nwt_reloop:
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; INC LR2 1 ;;
+ BLT.S LR2 LR15 nwt_reloop ;;
+ SET LR9 CR0 ;; INC LR9 53 ;;
+ {{ encodex('LR9', xf, full, 3) }}
+ SET LR2 CR0 ;; INC LR2 30 ;;
+ SET LR9 CR0 ;; INC LR9 56 ;;
+ LD.MULT R0 LR2 {{ cr.tmp }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ SET LR2 CR0 ;; INC LR2 53 ;;
+ SET LR15 CR0 ;; INC LR15 56 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD.FIRST ; INC LR2 1 ;;
+nwt_tloop:
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ; INC LR2 1 ;;
+ BLT.S LR2 LR15 nwt_tloop ;;
+ SET LR9 CR0 ;; INC LR9 50 ;;
+ {{ encodex('LR9', q, full, 3) }}
+ SET LR15 CR0 ;; INC LR15 2 ;;
+ LD.MULT R0 LR15 {{ cr.epsilon }} ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ SET LR2 CR0 ;; INC LR2 50 ;;
+ SET LR5 CR0 ;; INC LR5 53 ;;
+ SET LR6 CR0 ;; INC LR6 60 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ LD.MULT R0 LR15 {{ cr.epsilon }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR2 1 ;;
+nwt_cloop:
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; INC LR2 1 ;;
+ BLT.S LR2 LR5 nwt_cloop ;;
+ ACTIVATE.QUANTIZE identity {{ cr.pack }}.L {{ q }} {{ cr.tmp }} LR6 ;;
+ SET LR2 CR0 ;; INC LR2 60 ;;
+ LD.MULT.CYCLIC LR2 {{ cr.tmp }} LR0 ;;
+ SET LR2 CR0 ;; INC LR2 30 ;;
+ LD.MULT R0 LR2 {{ cr.tmp }} ;;
+ MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+ SET LR9 CR0 ;; INC LR9 30 ;;
+ {{ encodex('LR9', q, cr.pack ~ '.L', 3) }}
 {% endmacro %}
 
  SET LR0 CR0 ;;
@@ -124,6 +215,8 @@
  INC LR15 1 ;; LD.LUT 2 CR0 LR15 ;;
  INC LR15 1 ;; LD.LUT 3 CR0 LR15 ;;
  INC LR15 1 ;; LD.LUT 4 CR0 LR15 ;;
+ SET LR4 CR0 ;;
+ SET LR1 LR13 ;;
 row_loop:
 {# sum pass #}
  SET LR2 LR11 ;; SET LR7 CR0 ;;
@@ -142,10 +235,10 @@ sum_tail_first:
  {{ sum_chunk(tail, true) }}
 sum_done:
  SET LR9 CR0 ;;
- {{ encode3s('LR9') }}
- {{ average(0) }}
+ {{ encodex('LR9', q, cr.pack ~ '.L', 3) }}
+ {{ average(0, 2, 3) }}
  SET LR9 CR0 ;; INC LR9 10 ;;
- {{ encode3('LR9') }}
+ {{ encodex('LR9', q, full, 3) }}
 {# center pass #}
  SET LR2 LR11 ;; SET LR3 LR12 ;; SET LR7 CR0 ;;
  BEQ LR7 LR14 center_tail ;;
@@ -156,39 +249,75 @@ center_tail:
  {{ center_chunk(tail) }}
 {# centred variance #}
  SET LR3 LR12 ;; SET LR7 CR0 ;;
+ SET LR10 CR0 ;; LD.MULT R0 LR10 {{ cr.epsilon }} ;; MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR0 {{ full }} ;;
  BEQ LR7 LR14 cvar_tail ;;
- {{ cvar_chunk(true) }}
- INC LR7 1 ;;
 cvar_loop:
- BEQ LR7 LR14 cvar_tail ;;
  {{ cvar_chunk(false) }}
- INC LR7 1 ;; B cvar_loop ;;
+ INC LR7 1 ;; BLT.S LR7 LR14 cvar_loop ;;
 cvar_tail:
- BEQ LR7 LR0 cvar_tail_first ;;
  {{ cvar_chunk(false) }}
- B cvar_done ;;
-cvar_tail_first:
- {{ cvar_chunk(true) }}
 cvar_done:
  SET LR9 CR0 ;; INC LR9 20 ;;
- {{ encode3s('LR9') }}
- {{ average(20) }}
- SET LR9 CR0 ;; INC LR9 50 ;;
+ {{ encodex('LR9', q, cr.pack ~ '.L', 3) }}
+ {{ average(20, 2, 3) }}
  SET LR10 CR0 ;;
  LD.MULT R0 LR10 {{ cr.epsilon }} ;;
  MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD ;;
+ INC LR10 50 ;; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR10 ;;
  SET LR9 CR0 ;; INC LR9 30 ;;
- ACTIVATE.QUANTIZE rsqrt {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
+ ACTIVATE.QUANTIZE rsqrt {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ LD.MULT R0 LR10 {{ cr.tmp }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; INC LR10 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR10 ;;
+ LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;; LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD.FIRST ;;
+ DEC LR10 1 ;; LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ;;
+ INC LR9 1 ;; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ SET LR10 CR0 ;; INC LR10 30 ;;
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;; LD.MULT R0 LR10 {{ cr.tmp }} ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD.FIRST ;;
+ DEC LR9 1 ;; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ;;
+ INC LR9 1 ;; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ INC LR15 1 ;;
+ LD.MULT R0 LR15 {{ cr.epsilon }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.ADD.FIRST ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ;;
+ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ;;
+ LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;; LD.MULT R0 LR15 {{ cr.epsilon }} ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ;;
+ DEC LR9 1 ;; LD.MULT.CYCLIC LR9 {{ cr.tmp }} LR0 ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ;;
+ DEC LR9 1 ;; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; INC LR9 1 ; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
+ LD.MULT.CYCLIC LR10 {{ cr.tmp }} LR0 ;; LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD.FIRST ;;
+ DEC LR9 1 ;; LD.MULT R0 LR9 {{ cr.tmp }} ;; MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ xf }} ; ACC.ADD ;;
+ ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR10 ;;
+ LD.MULT R0 LR10 {{ cr.tmp }} ;; MULT.VE LR0 CR1 0 LR0 {{ full }} {{ xf }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ xf }} {{ cr.tmp }} LR9 ;;
 {# affine pass #}
- SET LR3 LR12 ;; SET LR4 LR11 ;; SET LR5 CR0 ;; SET LR6 CR0 ;; SET LR7 CR0 ;;
+ SET LR3 LR12 ;; SET LR5 CR0 ;; SET LR6 CR0 ;; SET LR7 CR0 ;;
  BEQ LR7 LR14 affine_tail ;;
 affine_loop:
  {{ affine_chunk(full) }}
  INC LR7 1 ;; BLT.S LR7 LR14 affine_loop ;;
 affine_tail:
  {{ affine_chunk(tail) }}
+ DEC LR1 1 ;;
+ BEQ LR1 CR0 batch_end ;;
+ B row_done ;;
+batch_end:
+ SET LR1 LR13 ;;
+ {% set pad_tokens = ((-out0_d1) % 256) %}
+ {% set pad_k = ((channels + 127) // 128) %}
+ {% set pad_rows = pad_tokens * pad_k %}
+ {% if pad_rows %}
+ SET LR9 CR0 ;; INC LR9 {{ pad_tokens }} ;;
+ {% for bit in range(pad_k.bit_length() - 2, -1, -1) %}
+ ADD LR9 LR9 LR9 ;; {% if (pad_k // 2**bit) % 2 %}INC LR9 {{ pad_tokens }} ;;{% endif %}
+ {% endfor %}
+pad_loop:
+ ACTIVATE.QUANTIZE identity CR0.L {{ oq }} {{ cr.out0 }} LR4 ;;
+ INC LR4 1 ;;
+ DEC LR9 1 ;;
+ BNE LR9 CR0 pad_loop ;;
+ {% endif %}
+row_done:
  ADD LR11 LR11 {{ cr.K }} ;;
- ADD LR12 LR12 LR13 ;;
+ ADD LR12 LR12 {{ cr.K }} ;; ADD LR12 LR12 {{ cr.K }} ;; ADD LR12 LR12 {{ cr.K }} ;; ADD LR12 LR12 {{ cr.K }} ;;
  INC LR8 1 ;;
  BLT.S LR8 {{ cr.rows }} row_loop ;;
  HALT ;;
