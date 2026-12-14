@@ -7,7 +7,7 @@
 {% set tail = cr.tail ~ '.L' %}
 {% set chunks = (n+127)//128 %}
 {% set ipack = 1 %}
-{% set outer = n == in0_d1 and n != in0_d3 %}
+{% set outer = false %}
 {% set source = cr.staged if outer else cr.in0 %}
 {% set act = act_out0 | default('identity') %}
 {% macro lut(table, clear3=false, prime=false) %}
@@ -130,7 +130,13 @@ gather_group:
     SET LR9 CR0 ;;
     INC LR9 7 ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.tmp }} LR9 ;;
+    MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE exp2 {{ full }} {{ cr.scratch_qf }}.H {{ cr.tmp }} LR9 ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.ADD.FIRST ;;
+    LD.MULT R0 LR9 {{ cr.tmp }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ one }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ cr.scratch_qf }}.H {{ cr.tmp }} LR9 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
 {{ power(1,'LR7') }}
 {{ power(4,'LR6') }}
 {{ power(4,'LR0') }}
@@ -151,7 +157,7 @@ gather_group:
 {% if chunks == 1 %}
     SET LR4 LR2 ;;
 {% endif %}
-{% if chunks == 1 and not outer %}
+{% if false %}
 {# Batched single-chunk path: load each LUT once for 32 rows. Exp values go to the staged buffer. #}
 {{ num('LR8', rows) }}
 batch_loop:
@@ -232,9 +238,79 @@ row:
 {% call(ds,first,last,step) scan('norm') %}
     MULT.RC.VE LR6 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ;;
+    LD.MULT R0 LR9 {{ cr.tmp }} ;;
+    MULT.EE LR0 CR1 0 LR0 {{ one }} {{ cr.scratch_qf }}.H ; ACC.MAX ;;
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
+{# Transpose logical rows (lanes=d3) in staged scratch to out0 (lanes=d2, rows=[0,3,1]). #}
+{% set ochunks = (out0_d2+127)//128 %}
+{% macro trow(ds, length, lg, lastc) %}
+    SET LR8 CR0 ; SET LR9 CR0 ;;
+{% if length == 1 %}
+    DEC LR8 1 ; DEC LR9 1 ;;
+{% elif length == 2 %}
+    DEC LR8 1 ; DEC LR9 1 ;;
+{% elif length == 3 %}
+    DEC LR8 1 ;;
+{% else %}
+    DEC LR8 1 ; INC LR9 {{ length-3 }} ;;
+{% endif %}
+    SET LR13 LR6 ;;
+    ADD LR13 LR13 LR14 ;;
+    ADD LR13 LR13 LR1 ;;
+    LD.MULT R0 LR13 {{ cr.staged }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ;;
+{% if length > 1 %}
+trow_{{ lg }}:
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; AGG.SUM.FIRST LR8 {{ one }} ; LD.MULT R0 LR13 {{ cr.staged }} ; ADD LR13 LR13 LR15 ; INC LR8 1 ; BLT.S LR8 LR9 trow_{{ lg }} ;;
+{% endif %}
+    SET LR9 CR0 ;;
+    INC LR9 7 ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; AGG.SUM.FIRST LR8 {{ one }} ; LD.MULT R0 LR9 {{ cr.tmp }} ; INC LR8 1 ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1{% if not lastc %} ; ADD LR14 LR14 LR11{% endif %} ;;
+{% endmacro %}
+    SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+    SET LR0 CR0 ;;
+    SET LR2 CR0 ;;
+{{ num('LR15', chunks) }}
+{{ num('LR11', 128*chunks) }}
+{{ num('LR12', out0_d2*chunks) }}
+{{ num('LR3', out0_d0) }}
+ta_loop:
+{% for dc3 in range(chunks) %}
+{% set lend = [128, n-dc3*128] | min %}
+{% if dc3 %}
+    SET LR1 CR0 ;;
+    INC LR1 {{ dc3 }} ;;
+{% else %}
+    SET LR1 CR0 ;;
+{% endif %}
+{% if lend == 128 %}
+    SET LR10 CR0 ;;
+    INC LR10 127 ;;
+    INC LR10 1 ;;
+{% else %}
+    SET LR10 CR0 ;;
+    INC LR10 {{ lend }} ;;
+{% endif %}
+    SET LR5 CR0 ;;
+tk_{{ dc3 }}:
+    SET LR6 LR2 ;;
+{{ num('LR4', out0_d1) }}
+tb_{{ dc3 }}:
+    SET LR14 CR0 ;;
+{% for cc in range(ochunks) %}
+{% set lenc = [128, out0_d2-cc*128] | min %}
+{{ trow(full if lenc == 128 else cr.zero_ds ~ '.L', lenc, dc3 ~ '_' ~ cc, cc == ochunks-1) }}
+{% endfor %}
+    ADD LR6 LR6 LR12 ; DEC LR4 1 ; BNE LR4 CR1 tb_{{ dc3 }} ;;
+    INC LR5 1 ; DEC LR10 1 ; BNE LR10 CR1 tk_{{ dc3 }} ;;
+{% endfor %}
+    SET LR2 LR6 ; DEC LR3 1 ; BNE LR3 CR1 ta_loop ;;
     HALT ;;
 {% if false %}
 {% macro transpose_group(count, mask, label) %}
