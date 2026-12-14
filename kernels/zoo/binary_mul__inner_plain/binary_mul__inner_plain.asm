@@ -1,53 +1,38 @@
-{% if in0_d3 < 128 %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; DEC LR2 1 ;;
-plane:
-    SET LR4 CR0 ;;
-group:
-{% if in0_d3 % 8 == 0 %}
-    SET LR14 {{ cr.indices_lo }} ; SET LR15 {{ cr.indices_hi }} ; SET LR10 CR0 ; B first_slot ;;
-slot:
-    ADDBI LRD14 8 ;;
-first_slot:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR12 {{ cr.indices_lo }} ; SET LR13 {{ cr.indices_hi }} ;;
-{% for i in range(in0_d3 // 8) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 0
-    {% if i %}; ADDBI LRD12 8 ; ADDBI LRD14 8{% endif %} ;;
-{% endfor %}
-{% else %}
-    SET LR14 CR0 ; SET LR15 CR0 ; SET LR10 CR0 ;;
-slot:
-    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR12 CR0 ; SET LR13 CR0 ; SET LR11 CR0 ;;
-element:
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD12 LRD14 7 ;;
-    ADDBI LRD12 1 ; ADDBI LRD14 1 ; INC LR11 1 ;;
-    BLT.S LR11 {{ lr.width }} element ;;
+{# binary_mul_col: out = cat([in2, in0 * in1_scalar_per_d1], d2).
+   Layouts (of the stored tensors): in0 lanes=3 rows[0,2,1]; in1 lanes=1
+   rows[0,2,3] (scalar c in lane c of R0); in2 lanes=3 rows[0,1,2] with
+   view strides [_,128,768,_]: logical (d1,d2) sits at stored flat
+   d1*128 + d2*768, i.e. physical row d1 + d1count*d2 - so copying channel
+   c steps the source pointer by d1count rows.
+   out0 lanes=3 rows[0,1,2]: physical row d1*out_d2 + d2.
+   Slots execute LR -> LOAD -> MULT -> ACC -> AAQ -> COND, and LR/COND
+   read at cycle start: pointers start one step early (out -1, in0 -1,
+   in2 -d1count, scalar -1). One word per copy row (MULT by CR1, ACC,
+   store, load-ahead, steps, branch); last copy row and last channel
+   peeled; extra words per channel reset the source pointer. #}
+{% macro chan(last, s) %}
+{% if in2_d2 >= 2 %}
+lp{{s}}:  MULT.RC.VE LR0 CR1 0 LR0 {{cr.ds_full}}.L {{cr.qf_in2}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; LD.MULT.CYCLIC LR2 {{cr.in2}} LR0 ; INC LR2 {{in2_d1}} ; INC LR4 1 ; INC LR5 1 ; BLT.S LR5 {{cr.copy_limit}} lp{{s}} ;;
 {% endif %}
-    INC LR1 1 ; INC LR4 1 ; INC LR10 1 ;;
-    BEQ LR4 {{ cr.height }} end_group ;;
-    BLT.S LR10 {{ lr.pack }} slot ;;
-end_group:
-    BEQ LR4 {{ cr.height }} tail_group ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B group ;;
-tail_group:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ lr.planes }} plane ;;
-    HALT ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.ds_full}}.L {{cr.qf_in2}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; LD.MULT.CYCLIC LR3 {{cr.in0}} LR0 ; INC LR3 1 ; INC LR4 1 ;;
+    SET LR2 LR6 ;;
+    INC LR2 1 ; SET LR5 CR0 ;;
+    DEC LR2 {{in2_d1}} ;;
+    INC LR6 1 ;;
+{% if last %}
+    MULT.RC.VE LR0 LR1 0 LR0 {{cr.ds_full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; INC LR4 1 ; INC LR1 1 ;;
 {% else %}
-{% macro row(ds) %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST
-    ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ;;
+    MULT.RC.VE LR0 LR1 0 LR0 {{cr.ds_full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.ds_full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR4 ; LD.MULT.CYCLIC LR2 {{cr.in2}} LR0 ; INC LR2 {{in2_d1}} ; INC LR4 1 ; INC LR1 1 ; BLT.S LR1 {{cr.chan_limit}} lpm ;;
+{% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-outer:
-    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 last_chunk ;;
-chunk:
-    {{ row(cr.ds_pair ~ '.H') }}
-    INC LR3 1 ; BLT.S LR3 {{ cr.chunks }} chunk ;;
-last_chunk:
-    {{ row(cr.ds_pair ~ '.L') }}
-    INC LR2 1 ; BLT.S LR2 {{ cr.groups }} outer ;;
-    HALT ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; DEC LR1 1 ; DEC LR2 {{in2_d1}} ;;
+    DEC LR3 1 ; DEC LR4 1 ;;
+    LD.MULT R0 LR0 {{cr.in1}} ;;
+    LD.MULT.CYCLIC LR2 {{cr.in2}} LR0 ; INC LR2 {{in2_d1}} ;;
+{% if out0_d1 >= 2 %}
+    {{ chan(false, "m") }}
 {% endif %}
+    {{ chan(true, "l") }}
+    HALT ;;
