@@ -30,50 +30,73 @@
     {% endfor %}
 {% endmacro %}
 
-{% macro column(tag, lane) %}
-    {# Gather the selected channel into the height lanes; the two border lanes keep a zero gate. #}
-    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR4 CR0 ; SET LR1 LR3 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {% if in0_d2 > 1 %}
-height_{{ tag }}:
-    MULT.EE {{ lane }} {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR1 LR1 {{ cr.pitch }} ; LD.MULT R0 LR1 {{ cr.in0 }} ; BNE LR4 LR6 height_{{ tag }} ;;
+{% macro gather(odd, next='', branch='') %}
+    MULT.EE {{ 'LR7' if odd else 'LR6' }} {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 {% if odd %}; ADD LR1 LR1 {{ cr.ingroup }} ; ADD LR3 LR3 {{ cr.ingroup }}{% endif %} {{ next }} {{ branch }} ;;
+{% endmacro %}
+
+{% macro span(chunk, slot, lo, hi) %}
+    {% set tag = chunk ~ '_' ~ slot %}
+    SET LR12 LR9 ;;
+    {% if slot %} INC LR12 {{ slot }} ;; {% endif %}
+    BEQ LR12 CR0 skip_{{ tag }} ;;
+    BLT.S LR12 LR14 read_{{ tag }} ;;
+    B skip_{{ tag }} ;;
+read_{{ tag }}:
+    {% set x = lo - slot * out0_d3 - 1 %}
+    {% set pairs = (hi - lo - x % 2) // 2 %}
+    {% set tail = (hi - lo - x % 2) % 2 %}
+    {{ counter('LR4', lo - chunk * 128) }}
+    DEC LR4 1 ; LD.MULT R0 {{ 'LR3' if x % 2 else 'LR1' }} {{ cr.in0 }} ;;
+    {% if x % 2 %}
+    {{ gather(true, '; LD.MULT R0 LR1 ' ~ cr.in0 if pairs or tail else '') }}
     {% endif %}
-    MULT.EE {{ lane }} {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ;;
-    {{ row() }}
+    {% if pairs %}
+    SET LR12 CR0 ;;
+    INC LR12 {{ pairs }} ;;
+pairs_{{ tag }}:
+    {{ gather(false, '; LD.MULT R0 LR3 ' ~ cr.in0, '; DEC LR12 1') }}
+    {{ gather(true, '; LD.MULT R0 LR1 ' ~ cr.in0, '; BNE LR12 CR0 pairs_' ~ tag) }}
+    {% endif %}
+    {% if tail %}
+    {{ gather(false) }}
+    {% if hi == slot * out0_d3 + in0_d3 + 1 %}
+    ADD LR1 LR1 {{ cr.ingroup }} ; ADD LR3 LR3 {{ cr.ingroup }} ;;
+    {% endif %}
+    {% endif %}
+skip_{{ tag }}:
 {% endmacro %}
 
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
-    SET LR12 CR0 ;;
-    {{ counter('LR6', [in0_d2 - 2, 0] | max) }}
-    {{ counter('LR14', ingroup) }}
+    SET LR10 CR0 ;;
 batch:
-    SET LR5 LR12 ; SET LR9 CR0 ; SET LR13 {{ cr.channels }} ;;
-    {{ counter('LR10', in0_d1 % 128) }}
+    SET LR5 LR10 ; SET LR6 CR0 ; SET LR13 {{ cr.channels }} ;;
+    {{ counter('LR7', in0_d1 % 128) }}
     {{ counter('LR11', in0_d1 // 128) }}
-    ADD LR11 LR11 LR12 ;;
+    ADD LR11 LR11 LR10 ;;
 channel:
-    {{ row(true) }}
-    SET LR3 LR5 ;;
-    {% if in0_d3 >= 2 %}
-    {{ counter('LR7', in0_d3 // 2) }}
-width_pair:
-    {{ column('even', 'LR9') }}
-    {# Rebase the same x pair to its second packed slot. #}
-    SUB LR3 LR3 LR5 ; ADD LR3 LR3 LR11 ;;
-    {{ column('odd', 'LR10') }}
-    SUB LR3 LR3 LR11 ; ADD LR3 LR3 LR5 ;;
-    ADD LR3 LR3 LR14 ; DEC LR7 1 ; BNE LR7 CR1 width_pair ;;
+    SET LR1 LR5 ; SET LR3 LR11 ; SET LR9 CR0 ;;
+height_group:
+    {% for chunk in range(outchunks) %}
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {% for slot in range(9) %}
+    {% set lo = [chunk * 128, slot * out0_d3 + 1] | max %}
+    {% set hi = [(chunk + 1) * 128, slot * out0_d3 + in0_d3 + 1] | min %}
+    {% if lo < hi %}
+    {{ span(chunk, slot, lo, hi) }}
     {% endif %}
-    {% if in0_d3 % 2 %}
-    {{ column('tail', 'LR9') }}
-    {% endif %}
-    {{ row(true) }}
-    INC.MODP2 LR9 CR1 7 ; INC.MODP2 LR10 CR1 7 ;;
-    BNE LR9 CR0 even_carry_done ;;
+    {% endfor %}
+    {{ row() }}
+    {% endfor %}
+    INC LR9 9 ;;
+    BLT.S LR9 LR14 height_group ;;
+    BEQ LR9 LR14 height_group ;;
+    INC.MODP2 LR6 CR1 7 ; INC.MODP2 LR7 CR1 7 ;;
+    BNE LR6 CR0 even_carry_done ;;
     INC LR5 1 ;;
 even_carry_done:
-    BNE LR10 CR0 odd_carry_done ;;
+    BNE LR7 CR0 odd_carry_done ;;
     INC LR11 1 ;;
 odd_carry_done:
     DEC LR13 1 ; BNE LR13 CR1 channel ;;
-    ADD LR12 LR12 {{ cr.batchstride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+    ADD LR10 LR10 {{ cr.batchstride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
     HALT ;;

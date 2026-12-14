@@ -8,11 +8,13 @@ pack = 2
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
 [prefer.in0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = 9
 [format.a]
 format = "e1"
 [format.step]
