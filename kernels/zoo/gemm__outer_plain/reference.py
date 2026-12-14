@@ -49,11 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 32, 32], [98304, 1024, 32, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 16, 56, 56], [50176, 3136, 56, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 16, 56, 56])}
+    return {"out0": _out(op0, [1, 144, 32, 32])}
 # ---- end of the frozen reference ----
 
 
@@ -187,10 +185,15 @@ def fold(module, **params):
     high, rem = _digits(values, 4).unbind(-2)
     mid, low = _digits(rem, 4).unbind(-2)
     digits = torch.stack((high, mid, low), dim=2).reshape(n, -1, 128)
+    offset = params['in0_d1'] % 128
+    shifted = torch.nn.functional.pad(weight, (offset, (-(k + offset)) % 128)).reshape(n, -1, 128)
+    high, rem = _digits(shifted, 4).unbind(-2)
+    mid, low = _digits(rem, 4).unbind(-2)
+    shifted_digits = torch.stack((high, mid, low), dim=2).reshape(n, -1, 128)
     b = bias[:, None].expand(-1, 128)
     bh, br = _digits(b, 4).unbind(-2)
     bm, bl = _digits(br, 4).unbind(-2)
-    return {'w': torch.cat((torch.stack((bh, bm, bl), dim=1), digits), dim=1).reshape(-1, 128)}
+    return {'w': torch.cat((torch.stack((bh, bm, bl), dim=1), digits, shifted_digits), dim=1).reshape(-1, 128)}
     tiles = (2 * n + 127) // 128
     result = []
     for tile in range(tiles):
