@@ -36,6 +36,12 @@ min = 1
 max = 2147483647
 default = 1
 
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+
 [cases.default]
 
 [derived]
@@ -67,7 +73,7 @@ shape = [1, 128]
 range = [13.8629436, 13.8629436]
 
 [outputs.out0]
-shape = ["ceil(out0_d0 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 
 [abi]
 in0 = "CR2"
