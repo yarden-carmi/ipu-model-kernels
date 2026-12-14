@@ -52,7 +52,7 @@ batch:
     LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ;;
     LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
 {% for i in range((k + 127) // 128) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR6 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {% if not loop.last %}; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR9 1 {% endif %} ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM{{ '.FIRST' if loop.first else '' }} LR6 {{ cr.widths }}.{{ 'H' if loop.last else 'L' }} {% if not loop.last %}; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR0 ; INC LR9 1 {% else %}; INC LR5 1 ; ADD LR13 LR13 {{ cr.batchstep }} {% endif %} ;;
 {% if not loop.last %}
     LD.MULT R0 LR9 {{ cr.weights }} ; INC LR8 1 ;;
 {% endif %}
@@ -72,8 +72,10 @@ last:
     {{ dot('H', false) }}
 dot_done:
 {% endif %}
-    INC LR6 1 ; INC LR5 1 ; ADD LR13 LR13 {{ cr.batchstep }} ;;
-    BEQ LR5 {{ cr.rowcounts }}.H last_store ;;
+{% if (k + 127) // 128 > 32 %}
+    INC LR5 1 ; ADD LR13 LR13 {{ cr.batchstep }} ;;
+{% endif %}
+    INC LR6 1 ; BEQ LR5 {{ cr.rowcounts }}.H last_store ;;
 {% if (k + 127) // 128 > 32 %}
     SET LR10 CR1 ;;
     INC LR10 127 ;;
