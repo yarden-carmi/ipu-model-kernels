@@ -188,19 +188,17 @@ row:
 {% call(ds,first,last,step) scan('sum') %}
     MULT.RC.VS LR6 0 LR0 {{ ds }} {{ root }} ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }}{% if last %} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0{% else %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
-    SET LR3 CR0 ; LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    {% if chunks > 1 %}SET LR3 CR0 ; {% endif %}LD.MULT R1 LR0 {{ cr.tmp }} ;;
 {% if chunks > 1 %}    LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6 ;;
 {% endif %}
 {% call(ds,first,last,step) scan('norm') %}
     MULT.RC.VE LR6 LR13 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ root }} {{ cr.tmp }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.tmp }} ;;
-    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1 ;;
-    LD.MULT R0 LR7 {{ cr.staged }} ;;
-{{ num('LR9', rows * chunks) }}
-    ADD LR8 LR7 LR9 ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
+    HALT ;;
+{% if false %}
 {% macro transpose_group(count, mask, label) %}
     SET LR8 CR0 ; SET LR5 LR1 ; LD.MULT R0 LR13 {{ cr.staged }} ;;
     DEC LR8 1 ; INC LR5 128 ;;
@@ -251,6 +249,7 @@ transpose_chunks:
 {{ num('LR9', out0_d1 * out0_d2 * chunks) }}
     ADD LR2 LR2 LR9 ; DEC LR6 1 ; BNE LR6 CR1 transpose_batch ;;
     HALT ;;
+{% endif %}
 {# Transpose the completed logical rows into channel-lane output. #}
 {% if false %}
 {% if outer %}
