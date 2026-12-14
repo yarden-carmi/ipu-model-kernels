@@ -64,23 +64,23 @@ min = 1
 max = 65535
 default = 1
 [derived]
-tiles = "ceil(n / 128)"
-pitch = "in0_d3 * ceil(k / 128)"
-input_rows = "in0_d0 * in0_d2 * pitch"
-tail = "ds((n - 1) % 128 + 1)"
+pack = "2 - out0_d3 % 2"
+tiles = "ceil(pack * n / 128)"
+pitch = "ceil(k / 128)"
+group_step = "pack * pitch"
+input_rows = "in0_d0 * in0_d2 * in0_d3 * pitch"
+tail = "ds((pack * n - 1) % 128 + 1)"
 store_ds = "halves(tail, qf(1, 4, 8))"
 full = "ds(128)"
-tap_limit = "k - 2 + min(1, max(0, k - 128))"
+tap_limit = "k - 1"
 sixth = "constant(43, 124, 1, 0)"
-height = "in0_d2"
-width = "in0_d3"
-batch_delta = "(in0_d2 - 1) * pitch"
-weight_end = "tiles * k * 5 - 1"
+panels = "tiles + (pack - 1) * min(1, n % 128)"
+weight_end = "panels * k * 5 - 1"
 [inputs.in0]
 shape = ["input_rows", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 5", 128]
+shape = ["panels * k * 5", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
@@ -92,7 +92,7 @@ range = [0, 0]
 shape = [4, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
+shape = ["out0_d0 * out0_d2 * (out0_d3 // pack) * tiles", 128]
 [scratch.tmp]
 shape = [5, 128]
 [abi]
@@ -105,13 +105,12 @@ qf_in0 = "CR7"
 qf_out0 = "CR8"
 tap_limit = "LR7"
 sixth = "CR14"
-batch_delta = "LR1"
 pitch = "CR10"
-height = "LR12"
-width = "LR13"
+group_step = "CR15"
 store_ds = "CR12"
 full = "CR13"
-weight_end = "CR15"
+weight_end = "LR12"
+n = "LR3"
 input_rows = "LR14"
 neg = "CR9"
 tmp = "CR11"

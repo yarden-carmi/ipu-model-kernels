@@ -72,9 +72,17 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    pack = 2 - params['out0_d3'] % 2
+    padding = (-pack * n) % 128
+    # A tile crossing the packed pixel boundary has one weight panel per pixel.
+    panels = [torch.nn.functional.pad(weight, (0, 0, slot * n, (pack - 1 - slot) * n + padding))
+              for slot in range(pack)]
+    panels = [panel.reshape(-1, 128, k) for panel in panels]
+    w = torch.stack([panel[tile].T
+                     for tile in range(panels[0].shape[0])
+                     for slot, panel in enumerate(panels)
+                     if 128 * tile < (slot + 1) * n and slot * n < 128 * (tile + 1)]).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias.repeat(pack), (0, padding)).reshape(-1, 128)
     def split(x, digits):
         parts = []
         for _ in range(digits):

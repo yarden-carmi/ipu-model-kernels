@@ -1,6 +1,8 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
+{% set pack = 2 - out0_d3 % 2 %}
+{% set counter = 'LR8' if k <= 128 else 'LR4' %}
 {% macro mac(op='ACC.ADD', extra='') %}
     MULT.RC.VE LR0 LR8 0 LR0 {{ ds }} {{ iq }} ; {{ op }} {{ extra }} ;;
 {% endmacro %}
@@ -36,42 +38,51 @@
     {% endfor %}
 {% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR3 CR0 ; SET LR9 CR0 ;;
-    SET LR2 CR0 ; SET LR10 CR0 ; SET LR15 CR0 ;;
+    SET LR0 CR0 ; SET LR9 CR0 ; SET LR13 CR0 ;;
+    SET LR10 CR0 ;;
+    SET LR1 CR0 ;;
     DEC LR0 1 ;;
 {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 ; INC LR0 1 ;;
 {% endfor %}
-    SET LR0 CR0 ;;
+    SET LR0 CR0 ; INC LR13 128 ;;
 pixel:
-    SET LR5 CR0 ; SET LR6 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR15 LR3 ;;
     DEC LR5 1 ; DEC LR6 1 ;;
 tile:
-    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ; SET LR11 LR9 ; SET LR8 CR0 ;;
+    LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1 ; SET LR10 LR1 ; SET LR2 CR0 ;;
 {% for i in range(3) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} ; {% if not loop.last %}LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% else %}LD.MULT R0 LR11 {{ cr.in0 }} ; SET LR4 CR0{% endif %} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ ds }} {{ iq }} ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }} {% if not loop.last %}; LD.MULT.CYCLIC LR5 {{ cr.b }} LR0 ; INC LR5 1{% endif %} ;;
 {% endfor %}
+{% if pack == 2 %}
+    # LR15 is the number of lanes left before the second pixel starts.
+    BLT.S LR15 CR1 second_pixel ;;
+    BLT.S LR15 LR13 slot ;;
+    SET LR2 CR1 ; B slot ;;
+second_pixel:
+    SET LR2 CR1 ; ADD LR10 LR10 {{ cr.pitch }} ;;
+{% endif %}
+slot:
+    SET LR11 LR10 ; SET LR8 CR0 ; SET LR4 CR0 ; LD.MULT R0 LR11 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ;;
-{% if k > 1 %}
 tap:
 {% for digit in range(4) %}
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1' ~ (' ; BEQ ' ~ counter ~ ' LR7 last_tap' if loop.last else '')) }}
 {% endfor %}
 {% if k <= 128 %}
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; INC LR8 1 ; BLT.S LR8 LR7 tap') }}
+    {{ mac(extra='; INC LR8 1 ; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1 ; B tap') }}
 {% else %}
-    {{ mac(extra='; INC.MODP2 LR8 CR1 7 ; INC LR4 1') }}
-    BNE LR8 CR0 same_chunk ;;
-    INC LR11 1 ;;
-    LD.MULT R0 LR11 {{ cr.in0 }} ;;
-same_chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; INC LR6 1 ; BLT.S LR4 LR7 tap ;;
+    {{ mac(extra='; INC.MODP2 LR8 CR1 7 ; INC LR4 1 ; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
+    BNE LR8 CR0 tap ;;
+    INC LR11 1 ; LD.MULT R0 LR11 {{ cr.in0 }} ; B tap ;;
 {% endif %}
-{% endif %}
-{% for digit in range(4) %}
-    {{ mac(extra='; LD.MULT.CYCLIC LR6 ' ~ cr.w ~ ' LR0 ; INC LR6 1') }}
-{% endfor %}
+last_tap:
+{% if pack == 2 %}
+    {{ mac(extra='; ADD LR10 LR10 ' ~ cr.pitch ~ ' ; INC LR2 1 ; BEQ LR2 CR0 slot') }}
+    LD.MULT R0 LR0 {{ cr.neg }} ;;
+{% else %}
     {{ mac(extra='; LD.MULT R0 LR0 ' ~ cr.neg) }}
+{% endif %}
 {% if act_out0 == 'hardsigmoid' %}
     SET LR4 CR1 ;;
     LD.MULT R0 LR4 {{ cr.neg }} ;;
@@ -89,34 +100,22 @@ same_chunk:
 {% if act_out0 == 'hardswish' %}
     BEQ {{ oq }} {{ cr.store_ds }}.H wide_activation ;;
 {% endif %}
-    BEQ LR6 {{ cr.weight_end }} last_tile ;;
-    ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B tile ;;
+    BEQ LR6 LR12 last_tile ;;
+    ACTIVATE.QUANTIZE generic {{ ds }} {{ oq }} {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ; DEC LR15 128 ; B tile ;;
 last_tile:
-    ACTIVATE.QUANTIZE generic {{ cr.store_ds }}.L {{ oq }} {{ cr.out0 }} LR3 ;;
+    ACTIVATE.QUANTIZE generic {{ cr.store_ds }}.L {{ oq }} {{ cr.out0 }} LR9 ;;
 advance:
-    INC LR3 1 ; ADD LR9 LR9 {{ cr.pitch }} ; INC LR2 1 ;;
-    BLT.S LR2 LR12 pixel ;;
-    SET LR2 CR0 ; INC LR15 1 ;;
-    INC LR10 1 ;;
-{% for i in range((k + 127)//128 - 1) %}
-    INC LR10 1 ;;
-{% endfor %}
-    SET LR9 LR10 ; BLT.S LR15 LR13 pixel ;;
-    SET LR15 CR0 ;;
-    # At the end of a spatial plane LR9 had advanced a full plane
-    # from the last column. Recover that address for the next batch.
-    ADD LR10 LR10 LR1 ;;
-    SET LR9 LR10 ;;
-    BLT.S LR9 LR14 pixel ;;
+    INC LR9 1 ; ADD LR1 LR1 {{ cr.group_step }} ;;
+    BLT.S LR1 LR14 pixel ;;
     HALT ;;
 {% if act_out0 == 'hardswish' %}
 wide_activation:
     {{ wide_gate() }}
-    BEQ LR6 {{ cr.weight_end }} wide_last_tile ;;
-    ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR3 ;;
-    INC LR3 1 ; B tile ;;
+    BEQ LR6 LR12 wide_last_tile ;;
+    ACTIVATE.QUANTIZE identity {{ ds }} {{ oq }} {{ cr.out0 }} LR9 ;;
+    INC LR9 1 ; DEC LR15 128 ; B tile ;;
 wide_last_tile:
-    ACTIVATE.QUANTIZE identity {{ cr.store_ds }}.L {{ oq }} {{ cr.out0 }} LR3 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.store_ds }}.L {{ oq }} {{ cr.out0 }} LR9 ;;
     B advance ;;
 {% endif %}
