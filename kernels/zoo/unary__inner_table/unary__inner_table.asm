@@ -35,12 +35,14 @@
 {% endif %}
 {% endmacro %}
 
-{% set single = in0_d0 == 1 and in0_d1 <= 128 %}
+{% set single = in0_d0 <= 128 %}
 {% set gate = act_out0 == 'log' %}
-{% set loop_chunks = in0_d1 > 4096 %}
+{% set loop_chunks = in0_d0 > 4096 %}
     SET LR0 CR0 ; SET LR13 CR0 ; SET LR2 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR0 ;;
 {% if not single %}
-    SET LR5 CR0{% if loop_chunks %} ; SET LR6 CR1{% endif %} ;;
+{% if loop_chunks %}
+    SET LR6 CR1 ;;
+{% endif %}
 {% endif %}
 {% set fused_gate = single and gate %}
 {% if gate %}
@@ -58,16 +60,14 @@
     {{ transform(cr.tail, true) }} ; HALT ;;
 {% else %}
 row:
-{% if in0_d1 > 128 and not loop_chunks %}
-{% for i in range((in0_d1 - 1) // 128) %}
+{% if in0_d0 > 128 and not loop_chunks %}
+{% for i in range((in0_d0 - 1) // 128) %}
     {{ transform(cr.full) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% endfor %}
 {% elif loop_chunks %}
 full_row:
     {{ transform(cr.full) }} ; INC LR2 1 ; INC LR6 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR6 {{ cr.chunks }} full_row ;;
 {% endif %}
-    {{ transform(cr.tail) }} ; INC LR2 1 ; INC LR5 1 ; BEQ LR5 {{ cr.rows }} done ;;
-    {% if loop_chunks %}SET LR6 CR1 ; {% endif %}LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BEQ CR0 CR0 row ;;
-done:
+    {{ transform(cr.tail) }} ;;
     HALT ;;
 {% endif %}
