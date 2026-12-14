@@ -62,21 +62,45 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 2304], [2304, 1], 0), [1, 1, 2304])
-    op0 = _pick(r2, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[1], [1, 12, 1023, 64], [785664, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 768)], 2)
-    op1 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 12, 1023, 64], [785664, 64, 768, 1], 0), _v(op0, [1, 12, 1, 64], [768, 64, 768, 1], 1536)], 2)
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 2304]), "out1": _out(op1, [1, 12, 1024, 64]), "out2": _out(op2, [1, 12, 1024, 64])}
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 2048], [524288, 2048, 1], 0), module.op0_weight)
+    op0 = _pick(r0, 0)  # step 0
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 256, 512], [131072, 512, 1], 0), _v(op0, [1, 256, 512], [131072, 512, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.to.dtype(_v(op1, [1, 256, 512], [131072, 512, 1], 0), torch.float32)
+    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), 2)
+    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 256, 512], [131072, 512, 1], 0)), [-1], True)
+    r3 = aten.add.Tensor(_l(r2, 0, [1, 256, 1], [256, 1, 1], 0), 1e-06)
+    r4 = aten.rsqrt.default(_l(r3, 0, [1, 256, 1], [256, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r0, 0, [1, 256, 512], [131072, 512, 1], 0), _l(r4, 0, [1, 256, 1], [256, 1, 1], 0))
+    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 256, 512], [131072, 512, 1], 0))
+    op2 = _pick(r6, 0)  # step 2
+    return {"out0": _out(op2, [1, 256, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    k, n = int(params["k"]), int(params["n"])
-    w = module.weight.detach().reshape(k, n).T
-    b = module.bias.detach().reshape(n) if params["bias"] else w.new_zeros(n)
-    data = torch.nn.functional.pad(torch.cat((b[:, None], w), dim=1), (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float()}
+    n, k = module.op0_weight.shape
+    w = module.op0_weight.reshape(n // 128, 128, k).transpose(1, 2)
+    # Pick the lower binade when clipping a handful of outliers costs less
+    # than doubling the grid step across all 128 weights.
+    step = torch.exp2(torch.floor(torch.log2(w.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30))) - 6)
+    upper = (w / step).round().clamp(-127, 127) * step
+    lower = (w / (step / 2)).round().clamp(-127, 127) * (step / 2)
+    w = torch.where((w - lower).square().sum(-1, keepdim=True) <
+                    (w - upper).square().sum(-1, keepdim=True), lower, upper)
+    eps = params['s2_eps']
+    # Use a power of four so an epsilon-only row has an exact inverse RMS.
+    import math
+    target = 4.0 ** round(math.log(eps, 4)) if eps else 0.0
+    correction = target / eps if eps else 1.0
+    gamma = (module.op2_weight * math.sqrt(correction)).reshape(-1, 128)
+    peak = gamma.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
+    step = torch.exp2(torch.floor(torch.log2(peak)) - 6)
+    hi = torch.round(gamma / step).clamp(-127, 127) * step
+    return {
+        'w': w.contiguous().reshape(-1, 128),
+        'gamma': torch.stack((hi, gamma - hi), dim=1).reshape(-1, 128),
+        'norm_constants': torch.tensor([correction / n, target])[:, None].expand(-1, 128).contiguous(),
+    }
