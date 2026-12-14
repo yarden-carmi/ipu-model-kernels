@@ -29,11 +29,13 @@ min = 1
 default = 256
 [params.in1_d2]
 type = "int"
-min = 1
+min = 28
+max = 28
 default = 28
 [params.in1_d3]
 type = "int"
-min = 1
+min = 28
+max = 28
 default = 28
 [params.out0_d0]
 type = "int"
