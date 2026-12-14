@@ -5,10 +5,6 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
-{% macro max_piece(slot, save, row) %}
-    MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} {{ row }} ;;
-    LD.MULT.CYCLIC {{ row }} {{ cr.work }} {{ save }} ;;
-{% endmacro %}
 {% macro center(scale, acc) %}
     {{ mul(scale,qi) }} ; {{ acc }} ;;
 {% for slot in ('LR0', 'LR9', 'LR7') %}
@@ -53,14 +49,14 @@ tile:
     {# A singleton reduction is exactly its input. In NX8 the maximum
        is finite: the handed tensor's encoding has no infinity. #}
     BEQ LR12 CR1 store ;;
-    {# Keep two residual pieces so centering does not depend on the input QF. #}
+    {# Save a second piece to compensate for re-encoding the maximum. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
     SET LR6 CR1 ;;
-    {{ max_piece('LR0', 'LR9', 'LR6') }}
-    ADD LR7 LR9 LR9 ;;
-    {{ max_piece('LR9', 'LR7', 'LR6') }}
-    SET LR4 LR8 ; SET LR5 LR12 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; ADD LR7 LR9 LR9 ;;
+    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
+    LD.MULT.CYCLIC LR6 {{ cr.work }} LR7 ; SET LR4 LR8 ; SET LR5 LR12 ;;
     SET LR6 LR14 ;;
 exp_loop:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;

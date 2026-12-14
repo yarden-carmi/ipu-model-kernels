@@ -1,5 +1,5 @@
 [kernel]
-op = "axis1_stable_lse_terra"
+op = "axis1_guarded_lse"
 formats = ["e1"]
 
 [params.columns]
@@ -33,8 +33,7 @@ plane = "in0_d1 * ceil(in0_d2 / 128)"
 tiles = "(out0_d1 + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
 lanes = "halves(ds(128), ds(out0_d1 - 128 * (tiles - 1)))"
-# Nearest multiplier constant to log2(e) - 1.
-log2e_frac = "constant(99, 125, 1, 0)"
+log2e_frac = "constant(100, 125, 1, 0)"
 half = "constant(0, 126, 1, 1)"
 w0 = "constant(24, 122, 1, 0)"
 w1 = "constant(121, 121, 1, 0)"
