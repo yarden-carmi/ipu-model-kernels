@@ -5,7 +5,9 @@
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
     SET LR13 CR0 ; SET LR5 CR0 ;; INC LR5 128 ;;
 {% set average = act_out0 in ['hardsigmoid', 'hardswish'] %}
-{% set packed_tail = act_out0 == 'hardswish' and m > 1 and (n - 1) % 128 < 16 and k % 8 == 0 %}
+{% set width = (n - 1) % 128 + 1 %}
+{% set taps = [8, 128 // width] | min %}
+{% set packed_tail = act_out0 == 'hardswish' and m > 1 and taps > 1 %}
 {% if average %}
     SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
     DEC LR1 9 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
@@ -39,8 +41,7 @@ tile:
     BNE {{ cr.qf_in0 }}.L {{ cr.full }}.H split_dot ;;
 {% endif %}
 {% if packed_tail %}
-    # Eight taps share each packed weight row. Only lanes 0–15 are
-    # live on the last tile; the cyclic window selects the current tap.
+    # Share one weight load across as many taps as the tail width permits.
     ADD LR1 LR9 LR9 ;;
     ADD LR1 LR14 LR1 ;;
     BEQ LR1 {{ cr.weight_span }} packed_setup ;;
@@ -132,19 +133,27 @@ done:
     HALT ;;
 {% if packed_tail %}
 packed_setup:
-    SET LR6 {{ cr.weight_span }} ; DEC LR7 8 ;;
+    SET LR6 {{ cr.weight_span }} ;;
     ADD LR6 LR6 LR6 ;;
     ADD LR6 LR6 LR6 ;;
-packed_group:
+{% macro packed_group(count, last=false) %}
     SET LR1 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-{% for tap in range(8) %}
-    MULT.RC.VE LR1 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;
-    {% if not loop.first %}INC LR1 16 ;{% endif %}
-    ADD LR4 LR4 {{ cr.pitch }} ;
-    {% if not loop.last %}LD.MULT R0 LR4 {{ cr.in0 }}{% else %}BEQ LR7 CR0 packed_done{% endif %} ;;
+{% for tap in range(count) %}
+    MULT.RC.VE LR1 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD
+    {% if not loop.first %}; INC LR1 {{ width }}{% endif %}
+    {% if not (last and loop.last) %}; ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }}{% endif %}
+    {% if not last and loop.first %}; DEC LR7 {{ taps }}{% endif %}
+    {% if not last and loop.last %}; INC LR6 1{% endif %}
+    {% if not last and loop.last %}; BLT.S CR0 LR7 packed_group{% endif %} ;;
 {% endfor %}
-    INC LR6 1 ; DEC LR7 8 ; LD.MULT R0 LR4 {{ cr.in0 }} ; B packed_group ;;
-packed_done:
+{% endmacro %}
+{% set last_count = (k - 1) % taps + 1 %}
+{% if k > last_count %}
+    DEC LR7 {{ last_count }} ;;
+packed_group:
+    {{ packed_group(taps) }}
+{% endif %}
+    {{ packed_group(last_count, true) }}
     SET LR14 {{ cr.weight_span }} ; B activate ;;
 {% endif %}
 {% if act_out0 == 'hardswish' and m > 1 %}

@@ -97,8 +97,12 @@ def fold(module, **params):
             digits.append(digit)
             residual = residual - digit
         rows = torch.cat((rows, torch.stack(digits, dim=1).reshape(-1, 128)))
-    if params['m'] > 1 and (n - 1) % 128 < 16 and k % 8 == 0:
-        rows = torch.cat((rows, w[-k:, :16].reshape(-1, 128)))
+    width = (n - 1) % 128 + 1
+    taps = min(8, 128 // width)
+    if params['m'] > 1 and taps > 1:
+        tail = torch.nn.functional.pad(w[-k:, :width], (0, 0, 0, (-k) % taps))
+        tail = tail.reshape(-1, taps * width)
+        rows = torch.cat((rows, torch.nn.functional.pad(tail, (0, 128 - taps * width))))
     # Center two samples over one bin of the symmetric range-exp-2 LUT.
     guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
