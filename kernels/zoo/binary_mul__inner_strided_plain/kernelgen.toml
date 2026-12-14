@@ -1,22 +1,20 @@
 chain = ["binary"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Handed layouts: in0 lanes=2 (stored last dim split into heads*head_dim by the heads view), in1/out0 lanes=3. in1_d1=in1_d2=1 (the row operand has no middle dims); out0_d3<=128 and multiple of 16 so each head segment lies in one in0 row at a 16-lane-aligned shift; out0_d1<=32 (heads unrolled)."
+notes = "in0 stated rows=[0,1,2] (not handed [0,2,1]): in0's 'other' view stride mixes c into s, so flat chunks are logical (c,s) rows in m=c+C*s order; rows=[0,1,2] makes sequential chunk order match that, rows=[0,2,1] permutes (c,s) and computes wrong scalars. in1 lanes=2 rows=[0,1,3]: scalar is lane s of in1 row (b,c)."
 
 [layout.in0]
-lanes = 2
-rows = [0, 1]
-
-[view.in0]
-kind = "heads"
-
-[layout.in1]
 lanes = 3
 rows = [0, 1, 2]
+[view.in0]
+kind = "other"
 
+[layout.in1]
+lanes = 2
+rows = [0, 1, 3]
 [view.in1]
 kind = "whole"
 
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
+rows = [0, 2, 1]

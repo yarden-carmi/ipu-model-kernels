@@ -1,34 +1,42 @@
-{# out[b,h,s,z] = in0stored[b,s,h*D+z] * in1[b,z], D=out0_d3<=128.
-   Layouts: in0 lanes=2 rows[b,s]; in1/out lanes=3.
-   Runtime loops: b (LR4), s (LR5). Heads h unrolled (<=32): segment h lies in
-   in0 row (h*D)//128 at lane shift (h*D)%128, read via MULT.RC rc_idx=LR6.
-   Invariant at a MULT word: LR3 = out_row-1 (its INC makes the store row),
-   LR6 = 0 (its INC adds the shift), cyclic slot holds the segment's in0 row,
-   R0 holds in1[b]. Next segment's in0 row is prefetched in this word. #}
-{% set H = out0_d1 %}{% set D = out0_d3 %}{% set S = out0_d2 %}
-{% macro trans_next() %}
-    {% if H > 1 %}SUB LR3 LR3 {{ cr.out_s_abs }} ; {% endif %}ADD LR1 LR1 {{ cr.in0_s_delta }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR6 CR0 ;;
+{# binary_mul_col: out[b,c,s,t] = in0[b,c,s,t] * in1[b,c,s] (col broadcast).
+   in0 stated layout rows=[0,1,2] lanes=3 (its 'other' view: flat chunk within b
+   is s*(C*Hc)+c*Hc+hr for logical (c,s,hr), sequential in (b,c,s,hr) order).
+   out0 handed rows=[0,2,1]: row = b*(S*Hc*C) + s*(Hc*C) + hr*C + c.
+   in1 lanes=2 rows=[0,1,3]: row(b,c,chunk), lane=s; scalar=lane s in R0 per (b,c).
+   Loop: b -> c -> s -> hr(unrolled <=32). One word per row:
+   MULT reads R_CYCLIC at cycle start and src LR1 after the word's INC LR1
+   (hr==0 word pre-increments the lane); LR3 lags by C (INC LR3 C per row). #}
+{% set Hc = (in0_d3 + 127) // 128 %}
+{% set Ic = (in1_d2 + 127) // 128 %}
+{% set C = in0_d1 %}
+{% set dsrow = cr.ds_pair ~ '.L' %}
+{% set dsfull = cr.ds_pair ~ '.H' %}
+{% set srcidx = 'LR8' if in1_d2 == 1 else 'LR1' %}
+{% set slimh = cr.lim1 ~ '.H' if Hc > 1 else cr.slim1 %}
+{% macro row_word(hr) %}
+{% set last = hr == Hc - 1 %}
+{% set dsr = dsrow if last else dsfull %}
+{% set din = C * Hc - (Hc - 1) if last else 1 %}
+    MULT.RC.VE LR8 {{ srcidx }} 0 LR8 {{ dsr }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ dsr }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 {{ C }} ; INC LR0 {{ din }}{% if hr == 0 %} ; INC LR1 1{% endif %} ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8{% if last and in0_d2 > 1 %} ; BLT.S LR1 {{ slimh }} sloop{% endif %} ;;
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; SUB LR3 LR3 CR1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    LD.MULT R0 LR2 {{ cr.in1 }} ;;
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR7 CR0 ; DEC LR3 {{ C }} ;;
+    SET LR1 CR0 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8 ;;
+    DEC LR1 1 ; LD.MULT R0 LR2 {{ cr.in1 }} ;;
 sloop:
-{% for h in range(H) %}
-{% set r = (h * D) // 128 %}{% set shift = (h * D) % 128 %}
-{% set prev_shift = ((h - 1) * D) % 128 if h > 0 else 0 %}{% set dshift = shift - prev_shift %}
-    {% if dshift > 0 %}INC LR6 {{ dshift }} ; {% elif dshift < 0 %}DEC LR6 {{ -dshift }} ; {% endif %}MULT.RC.VV LR6 R0 0 LR0 {{ cr.dsD }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsD }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1{% if h < H - 1 %}{% if ((h + 1) * D) // 128 != r %} ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0{% endif %}{% else %} ; INC LR5 1 ; BLT.S LR5 {{ cr.slimit }} nexts{% endif %} ;;
+{% for hr in range(Hc) %}
+    {{row_word(hr)}}
 {% endfor %}
-    INC LR4 1 ; BLT.S LR4 {{ cr.blimit }} nextb ;;
-    HALT ;;
-nexts:
-    {{ trans_next() }}
-    B sloop ;;
-nextb:
-    ADD LR1 LR1 {{ cr.in0_s_delta }} ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; SET LR6 CR0 ;;
-{% if in1_d0 > 1 %}
-    ADD LR2 LR2 {{ cr.in1_bstep }} ; LD.MULT R0 LR2 {{ cr.in1 }} ; SET LR5 CR0 ;;
+cnext:
+{% if C * in0_d2 * Hc - 1 <= 255 %}
+    SUB LR0 LR0 {{ cr.cwrap_in }} ; DEC LR3 {{ C * in0_d2 * Hc - 1 }} ; SET LR1 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8 ;;
+    DEC LR1 1 ; INC LR2 {{ Ic }} ; INC LR7 1 ; LD.MULT R0 LR2 {{ cr.in1 }} ; BLT.S LR7 {{ cr.lim1 }}.L sloop ;;
 {% else %}
-    SET LR5 CR0 ;;
+    SUB LR0 LR0 {{ cr.cwrap_in }} ; SUB LR3 LR3 {{ cr.c_wrap_abs }} ; SET LR1 CR0 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8 ;;
+    DEC LR1 1 ; SUB LR3 LR3 {{ cr.lim2 }}.H ; INC LR2 {{ Ic }} ; LD.MULT R0 LR2 {{ cr.in1 }} ;;
+    INC LR7 1 ; BLT.S LR7 {{ cr.lim1 }}.L sloop ;;
 {% endif %}
-    B sloop ;;
+bnext:
+    ADD LR0 LR0 {{ cr.bsp_in }} ; INC LR3 1 ; LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR8 ;;
+    ADD LR3 LR3 {{ cr.c_wrap_abs }} ; INC LR4 1 ; BLT.S LR4 {{ cr.lim2 }}.L sloop ;;
+    HALT ;;
