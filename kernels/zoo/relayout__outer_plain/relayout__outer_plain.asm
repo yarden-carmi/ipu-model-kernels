@@ -1,20 +1,19 @@
-{# Copy complete channel rows, visiting spatial coordinates in output order. #}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR9 CR0 ;;
-    DEC LR2 1 ; SET LR10 CR0 ;;
-batch:
-    SET LR11 CR0 ;;
-width:
-    SET LR1 LR9 ; SET LR12 CR0 ;;
-height:
-    SET LR3 CR0 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-{% if in0_d1 > 128 %}
-chunk:
-    # Store must follow its multiply: a same-word store sees the new accumulator.
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.in0}} ;;
-    ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{lr.chunk_limit}} chunk ;;
+{# Traverse output rows in N,W,H order and gather the corresponding input rows. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ; SET LR3 CR0 ;;
+n_loop:
+    SET LR4 CR0 ;;
+w_loop:
+    SET LR5 CR0 ; SET LR7 LR1 ;;
+    DEC LR7 1 ;;
+h_loop:
+    LD.MULT.CYCLIC LR7 {{cr.in0}} LR0 ; INC LR7 1 ;;
+{% if (in0_d1 + 127) // 128 > 1 %}
+    SET LR6 CR0 ;;
+chunk_loop:
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; LD.MULT.CYCLIC LR7 {{cr.in0}} LR0 ; INC LR7 1 ; INC LR2 1 ; INC LR6 1 ; BLT.S LR6 {{lr.chunk_limit}} chunk_loop ;;
 {% endif %}
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR1 1 ;;
-    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; ADD LR1 LR1 {{cr.height_step}} ; INC LR12 1 ; BLT.S LR12 {{lr.height_limit}} height ;;
-    ADD LR9 LR9 {{cr.chunks}} ; INC LR11 1 ; BLT.S LR11 {{lr.width_limit}} width ;;
-    ADD LR9 LR9 {{cr.batch_step}} ; INC LR10 1 ; BLT.S LR10 {{lr.batch_limit}} batch ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{cr.tail}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ; INC LR2 1 ; ADD LR7 LR7 {{lr.row_skip}} ; INC LR5 1 ; BLT.S LR5 {{lr.height_limit}} h_loop ;;
+    ADD LR1 LR1 {{cr.chunks}} ; INC LR4 1 ; BLT.S LR4 {{lr.width_limit}} w_loop ;;
+    ADD LR1 LR1 {{lr.batch_skip}} ; INC LR3 1 ; BLT.S LR3 {{lr.batch_limit}} n_loop ;;
     HALT ;;
