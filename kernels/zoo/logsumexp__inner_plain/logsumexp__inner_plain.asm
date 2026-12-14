@@ -26,6 +26,7 @@
 
     SET LR0 CR0 ;;
     SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    BEQ LR12 CR1 batch ;;
     {# LR12 is the runtime reduction length. Reserve four
        log-basis rows for each extra octave required by that length. #}
     DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
@@ -45,6 +46,9 @@ batch:
 tile:
     SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
     {{ reduce_rows('max', cr.in0, qi, 'ACC.MAX', 'ADD LR4 LR4 LR10') }}
+    {# A singleton reduction is exactly its input. In NX8 the maximum
+       is finite: the handed tensor's encoding has no infinity. #}
+    BEQ LR12 CR1 store ;;
     {# Save a second piece to compensate for re-encoding the maximum. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
@@ -97,6 +101,7 @@ log:
 {% endfor %}
     BLT.S LR4 LR14 log ;;
     MULT.EE LR9 {{ cr.w1 }} 0 LR0 {{ full }} {{ u }} ; ACC.ADD ;;
+store:
     DEC LR13 1 ;;
     BEQ LR13 CR0 store_tail ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ qo }} {{ cr.out0 }} LR3 ;;
