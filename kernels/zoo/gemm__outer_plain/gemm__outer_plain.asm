@@ -1,72 +1,35 @@
-{# Reduce channel lanes directly into each spatial output lane. #}
-{% macro number(reg, value) %}
-    SET {{ reg }} CR0 ;;
-{% for bit in range(30, -1, -1) %}
-{% if value >= 2 ** bit %}
-    ADD {{ reg }} {{ reg }} {{ reg }} ;;
-{% if (value // (2 ** bit)) % 2 %}
-    INC {{ reg }} 1 ;;
+{# Reduce K directly into the lane of the packed output pixel. #}
+{% set pack = [1, 128 // out0_d3]|max %}
+{% macro dot() %}MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L{% endmacro %}
+{% macro group(name, width, ds, end) %}
+{{ name }}:
+    SET LR4 LR8 ; SET LR7 LR6 ; SET LR1 {{ cr.chunks }} ;;
+    INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+{{ name }}_chunk:
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR3 LR7 ; SET LR2 CR0 ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ; DEC LR2 1 ;;
+{% if width > 1 %}
+{{ name }}_pixel:
+    {{ dot() }} ; INC LR2 1 ; ADD LR3 LR3 {{ cr.chunks }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; BLT.S LR2 {{ end }} {{ name }}_pixel ;;
 {% endif %}
-{% endif %}
-{% endfor %}
+    {{ dot() }} ; INC LR2 1 ; INC LR7 1 ; DEC LR1 1 ; BNE LR1 CR1 {{ name }}_chunk ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1{% if name == 'wide' %} ; ADD LR6 LR6 {{ cr.group_step }} ; DEC LR12 1 ; BNE LR12 CR1 wide{% endif %} ;;
 {% endmacro %}
-{% macro rowloop(label, count, pixels, ds) %}
-{% if count %}
-    {{ number('LR7', count) }}
-{{ label }}_row:
-    SET LR4 LR13 ; SET LR6 CR0 ; SET LR12 CR0 ;;
-    INC LR12 {{ pixels }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR4 LR13 ;;
-{{ label }}_pixel:
-{% if k <= 128 %}
-    INC LR4 3 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% else %}
-    SET LR4 LR13 ; SET LR14 {{ cr.chunks }} ;;
-    INC LR4 3 ;;
-{{ label }}_chunk:
-    LD.MULT R0 LR2 {{ cr.in0 }} ;;
-{% endif %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR2 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-{% if k > 128 %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR4 1 ; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_chunk ;;
-{% else %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; ADD LR2 LR2 {{ cr.row_step }} ;;
-{% endif %}
-{% if k > 128 %}
-    ADD LR2 LR2 {{ cr.row_step }} ;;
-{% endif %}
-{{ label }}_next:
-    INC LR6 1 ; DEC LR12 1 ; SET LR4 LR13 ; BNE LR12 CR1 {{ label }}_pixel ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
-    INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR1 {{ label }}_row ;;
-{% endif %}
-{% endmacro %}
-{% macro group(label, cols) %}
-{% set live = cols * out0_d3 %}
-    {{ rowloop(label ~ '_full', live // 128, 128, cr.full) }}
-    {{ rowloop(label ~ '_tail', 1 if live % 128 else 0, live % 128, cr.group_ds if cols == pack else cr.odd_ds) }}
-{% endmacro %}
-{% set pack = 4 %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR10 CR0 ;;
-    SET LR15 {{ cr.batches }} ;;
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR9 CR0 ;;
+    DEC LR5 1 ;;
 batch:
-    SET LR13 CR0 ; SET LR8 {{ cr.n }} ;;
+    SET LR8 CR0 ; SET LR11 LR15 ;;
+    DEC LR8 1 ;;
 channel:
-    SET LR11 LR10 ; SET LR2 LR10 ; SET LR1 CR0 ;;
-    {{ number('LR3', in0_d3) }}
-{% if out0_d2 // pack %}
-    {{ number('LR9', out0_d2 // pack) }}
-group_loop:
-    {{ group('group', pack) }}
-    DEC LR9 1 ; BNE LR9 CR1 group_loop ;;
+    SET LR6 LR9 ; SET LR12 {{ cr.groups }} ;;
+{% if out0_d2 >= pack %}
+    {{ group('wide', pack * out0_d3, cr.wide, cr.wide_end) }}
 {% endif %}
 {% if out0_d2 % pack %}
-    {{ group('odd', out0_d2 % pack) }}
+    {{ group('tail', (out0_d2 % pack) * out0_d3, cr.tail, cr.tail_end) }}
 {% endif %}
-    ADD LR13 LR13 {{ cr.weight_stride }} ; DEC LR8 1 ; BNE LR8 CR1 channel ;;
-    ADD LR10 LR10 {{ cr.batch_stride }} ; DEC LR15 1 ; BNE LR15 CR1 batch ;;
+    ADD LR8 LR8 LR13 ; DEC LR11 1 ; BNE LR11 CR1 channel ;;
+    ADD LR9 LR9 {{ cr.batch_step }} ; DEC LR14 1 ; BNE LR14 CR1 batch ;;
     HALT ;;

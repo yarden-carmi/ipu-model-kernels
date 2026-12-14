@@ -1,76 +1,89 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
+
 [params.bias]
 type = "bool"
 default = true
 [params.k]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 384
 [params.m]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 65536
+default = 257
 [params.n]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 384
 [params.in0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-default = 16
+max = 65536
+default = 257
 [params.in0_d3]
 type = "int"
 min = 1
-default = 16
+max = 128
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 64
+max = 65536
+default = 257
 [params.out0_d2]
 type = "int"
 min = 1
-default = 16
+max = 65536
+default = 384
 [params.out0_d3]
 type = "int"
 min = 1
-default = 16
+max = 128
+default = 64
 [derived]
-weight_stride = "3 + 3 * (ceil(k / 128) + ceil((k + in0_d1 % 128) / 128))"
 chunks = "ceil(k / 128)"
-row_step = "ceil(in0_d1 / 128) - ceil(k / 128)"
-height = "in0_d2"
-batch_stride = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+pack = "max(1, 128 // out0_d3)"
+groups = "out0_d2 // pack"
+pitch = "ceil(out0_d2 / pack)"
+width = "pack * out0_d3"
+tail_width = "((out0_d2 - 1) % pack + 1) * out0_d3"
 full = "ds(128)"
-group_ds = "ds((4 * out0_d3 - 1) % 128 + 1)"
-odd_ds = "ds((((out0_d2 - 1) % 4 + 1) * out0_d3 - 1) % 128 + 1)"
-batches = "in0_d0"
+wide = "ds(width)"
+tail = "ds(tail_width)"
+wide_end = "width - 3"
+tail_end = "tail_width - 3"
+weight_pitch = "chunks + 2"
+group_step = "width * chunks"
+batch_step = "in0_d2 * in0_d3 * chunks"
+
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
-range = [-2, 2]
 [inputs.w]
-shape = ["n * weight_stride", 128]
-range = [-1, 1]
+shape = ["n * weight_pitch", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 // 4) * ceil(4 * out0_d3 / 128) + ceil((out0_d2 % 4) * out0_d3 / 128))", 128]
+shape = ["out0_d0 * out0_d1 * pitch", 128]
+
+
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -78,12 +91,19 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-row_step = "CR8"
-full = "CR9"
-n = "CR10"
-weight_stride = "CR11"
-batch_stride = "CR12"
-group_ds = "CR13"
-odd_ds = "CR14"
-batches = "CR15"
+full = "CR8"
+tail = "CR9"
+wide = "CR10"
+wide_end = "CR11"
+tail_end = "CR12"
+groups = "CR13"
+group_step = "CR14"
+batch_step = "CR15"
+in0_d0 = "LR14"
+n = "LR15"
+weight_pitch = "LR13"
+
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
+
 [cases.default]
