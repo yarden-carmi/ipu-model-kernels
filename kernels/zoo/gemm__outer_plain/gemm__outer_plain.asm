@@ -18,11 +18,9 @@
     INC LR12 {{ pixels }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; SET LR4 LR13 ;;
 {{ label }}_pixel:
 {% if k <= 128 %}
-    SET LR4 LR13 ;;
-{{ label }}_chunk:
     INC LR4 3 ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
 {% else %}
     SET LR4 LR13 ; SET LR14 {{ cr.chunks }} ;;
@@ -46,7 +44,7 @@
     SET LR2 LR11 ;;
     {{ number('LR3', in0_d3) }}
 {{ label }}_next:
-    INC LR6 1 ; DEC LR12 1 ; BNE LR12 CR1 {{ label }}_pixel ;;
+    INC LR6 1 ; DEC LR12 1 ; SET LR4 LR13 ; BNE LR12 CR1 {{ label }}_pixel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
     INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR1 {{ label }}_row ;;
 {% endif %}
