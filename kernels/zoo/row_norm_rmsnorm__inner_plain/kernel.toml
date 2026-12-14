@@ -46,7 +46,7 @@ min = 1
 default = 256
 [derived]
 K = "(channels + 127) // 128"
-input_view = "base(in0)"
+input_view = "base(in0) + (in0_d1 - out0_d1) * ((in0_d2 + 127) // 128)"
 M = "rows * K"
 output_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
 empty = "ds(0)"
