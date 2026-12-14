@@ -94,7 +94,7 @@ default = 14
 
 [derived]
 ip = "ceil(in0_d3 / 128)"
-op = "ceil(2 * cout / 128)"
+op = "ceil(8 * cout / 128)"
 sp = "ceil((1 + (out0_d3 - 1) * stride) / 128)"
 pc = "out0_d1"
 kc = "127 // kw"
@@ -104,7 +104,7 @@ kgroups = "ceil(active_cin / kc)"
 ciend = "2 * kh * kgroups"
 channel_step = "ciend * (1 - depthwise) + depthwise * ip * in0_d2 * cin"
 wr = "pc * ciend"
-kyend = "halves(2 * kgroups, ds(min(128, 2 * cout)))"
+kyend = "halves(2 * kgroups, ds(min(128, 8 * cout)))"
 full = "halves(ds(128), ds(0))"
 height = "halves(in0_d2, ds(1))"
 yend = "halves(out0_d2 * stride - padding, cout)"
@@ -121,9 +121,9 @@ range = [-1, 1]
 shape = ["mask_rows", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d3 / 2)", "op", 128]
+shape = ["out0_d3", "ceil(out0_d2 / 8)", "op", 128]
 [scratch.tmp]
-shape = ["cout * sp", 128]
+shape = ["out0_d2 * cout * sp", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"

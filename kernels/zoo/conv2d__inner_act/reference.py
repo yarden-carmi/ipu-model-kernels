@@ -84,7 +84,6 @@ def fold(module, **params):
     groups = params['groups']
     cin = params['cin']
     if cin == cout == groups:
-        # Each depthwise output starts at its own input plane.
         cin = 1
         taps = weight.permute(0, 2, 1, 3).double()
     else:
@@ -93,7 +92,6 @@ def fold(module, **params):
         for group in range(groups):
             channels = slice(group * outputs, (group + 1) * outputs)
             taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
-
     kc = 127 // kw
     kgroups = (cin + kc - 1) // kc
     taps = torch.nn.functional.pad(taps, (0, 0, 0, kgroups * kc - cin))
@@ -103,29 +101,21 @@ def fold(module, **params):
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 5)
     high = (rows / step).round().clamp(-31, 31) * step
-    digits = torch.stack((high, rows - high), dim=2)
-    weights = digits.reshape(cout, -1, 128)
-
+    weights = torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)
     ow, iw = params['out0_d3'], params['in0_d3']
     stride, pad = params['stride'], params['padding']
     sw = 1 + (ow - 1) * stride
     sp = (sw + 127) // 128
     masks = torch.zeros((sp + 1, 128), dtype=torch.uint8)
-
-    def segment(idx, origin, width):
-        for lane in range(128):
-            pos = origin + lane
-            if not 0 <= pos < width:
-                continue
-            for x in range(kw):
-                if 0 <= pos + x - pad < iw:
-                    masks[idx, 16 * x + lane // 8] |= 1 << (lane % 8)
-            masks[idx, 112 + lane // 8] |= 1 << (lane % 8)
-
     for b in range(sp):
-        segment(b, b * 128, sw)
+        for lane in range(128):
+            pos = b * 128 + lane
+            if 0 <= pos < sw:
+                for x in range(kw):
+                    if 0 <= pos + x - pad < iw:
+                        masks[b, 16 * x + lane // 8] |= 1 << (lane % 8)
+                masks[b, 112 + lane // 8] |= 1 << (lane % 8)
     masks[sp, :16] = 255
-
     exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
     decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
     return {'weights': weights, 'masks': torch.where(masks >= 128, -decoded, decoded)}

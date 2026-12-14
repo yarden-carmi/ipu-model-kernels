@@ -113,8 +113,8 @@ next_{{tag}}:
     {% if padding %}DEC LR3 {{padding}} ;;{% endif %}
     {% for i in range(padding) %}SUB LR2 LR2 {{cr.pitch}}.L ;;{% endfor %}
 tile:
-    SET LR4 CR0 ; SET LR12 CR0 ;;
-    DEC LR4 1 ; INC LR12 128 ; SET LR5 CR0 ;;
+    SET LR4 LR1 ; SET LR12 CR0 ;;
+    INC LR12 128 ; SET LR5 CR0 ;;
 channel:
     {% for b in range(sp) %}
         {{block('s' ~ b, b*128, b)}}
@@ -128,52 +128,64 @@ channel:
     ADD LR5 LR5 {{cr.channel_step}} ;;
     BLT.S LR5 {{cr.wr}} channel ;;
     {% endif %}
+    SET LR1 LR4 ;;
     {% for i in range(stride) %}ADD LR2 LR2 {{cr.pitch}}.L ;;{% endfor %}
-    INC LR3 {{stride}} ; SET LR12 CR0 ; SET LR6 CR0 ;;
-    SET LR11 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
-    INC LR11 {{sp}} ; INC LR15 127 ;;
+    INC LR3 {{stride}} ;;
+    BLT.S LR3 {{cr.yend}}.L tile ;;
+    {# Gather the scanlines in the consumer's width-major, eight-row order. #}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; DEC LR1 1 ;;
+    SET LR11 CR0 ;;
+    INC LR11 {{sp}} ;;
     LD.MASK LR11 {{cr.masks}} ;;
-    {{adjust('LR13', out0_d3)}}
-pair:
-    SET LR14 CR1 ; SET LR9 CR0 ; SET LR7 CR0 ;;
-    DEC LR9 1 ; INC LR7 {{(2*cout+127)//128}} ;;
+    SET LR10 CR0 ; SET LR13 CR0 ; SET LR15 CR0 ;;
+    INC LR10 127 ; INC LR13 8 ;;
+    {{adjust('LR15', out0_d2)}}
+gather_x:
+    SET LR5 CR0 ; SET LR6 LR3 ;;
+gather_group:
+    SET LR9 CR0 ; SET LR11 CR0 ; SET LR14 CR0 ;;
+    DEC LR9 1 ; INC LR14 {{(8*cout+127)//128}} ;;
     MULT.EE LR0 CR0 0 LR0 {{full}} {{qo}} ; ACC.ADD.FIRST ;;
-pixel:
-    {% if cout <= 32 %}
-    SET LR8 LR12 ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+gather_y:
+    SET LR7 LR6 ; SET LR8 {{cr.yend}}.H ;;
+    {% if cout <= 32 and 128 % cout == 0 %}
+    LD.MULT R0 LR7 {{cr.tmp}} ;;
     {% for c in range(cout) %}
-    MULT.EE LR6 CR1 0 LR0 {{full}} {{qo}} ; AGG.SUM.FIRST LR9 {{cr.height}}.H ; INC LR9 1{% if not loop.last %} ; INC LR8 {{sp}} ; LD.MULT R0 LR8 {{cr.tmp}}{% endif %} ;;
+    MULT.EE LR2 CR1 0 LR0 {{full}} {{qo}} ; AGG.SUM.FIRST LR9 {{cr.height}}.H ; INC LR9 1{% if not loop.last %} ; INC LR7 {{sp}} ; LD.MULT R0 LR7 {{cr.tmp}}{% endif %} ;;
     {% endfor %}
     {% else %}
-    {# A channel scanline occupies its own scratch row. Gather across rows
-       until the consumer's channel-lane row is full. #}
-    SET LR8 LR12 ; SET LR10 {{cr.yend}}.H ;;
-gather_channel:
-    LD.MULT R0 LR8 {{cr.tmp}} ;;
-    MULT.EE LR6 CR1 0 LR0 {{full}} {{qo}} ; AGG.SUM.FIRST LR9 {{cr.height}}.H ; INC LR9 1 ; DEC LR10 1 ; INC LR8 {{sp}} ;;
-    BLT.S LR9 LR15 more_channels ;;
-    ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR7 1 ;;
+gather_c:
+    LD.MULT R0 LR7 {{cr.tmp}} ;;
+    MULT.EE LR2 CR1 0 LR0 {{full}} {{qo}} ; AGG.SUM.FIRST LR9 {{cr.height}}.H ; INC LR9 1 ; DEC LR8 1 ; INC LR7 {{sp}} ;;
+    {% endif %}
+    BLT.S LR9 LR10 gather_more ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{full}} {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR14 1 ;;
     SET LR9 CR0 ;;
     MULT.EE LR0 CR0 0 LR0 {{full}} {{qo}} ; ACC.ADD.FIRST ; DEC LR9 1 ;;
-more_channels:
-    BGE.S LR10 CR1 gather_channel ;;
+gather_more:
+    {% if not (cout <= 32 and 128 % cout == 0) %}
+    BGE.S LR8 CR1 gather_c ;;
     {% endif %}
-step_pixel:
-    SET LR11 LR15 ; DEC LR13 1 ; INC LR6 {{stride}} ;;
-    BLT.S LR11 LR6 next_block ;;
-    B pixel_done ;;
-next_block:
-    SET LR6 CR0 ; INC LR12 1 ;;
-pixel_done:
-    DEC LR14 1 ; BLT.S LR13 CR1 finish_pair ;;
-    BGE.S LR14 CR0 pixel ;;
-finish_pair:
-    BLT.S LR9 CR0 pad_pair ;;
-    ACTIVATE.QUANTIZE {{act_out0}} {{cr.kyend}}.H {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR7 1 ;;
-pad_pair:
-    BLT.S LR7 CR1 pair_done ;;
-    ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR7 1 ; B pad_pair ;;
-pair_done:
-    BGE.S LR13 CR1 pair ;;
-    BLT.S LR3 {{cr.yend}}.L tile ;;
+    {{adjust('LR6', cout * sp)}}
+    INC LR5 1 ; INC LR11 1 ;;
+    BGE.S LR5 LR15 gather_group_end ;;
+    BLT.S LR11 LR13 gather_y ;;
+gather_group_end:
+    BLT.S LR9 CR0 gather_pad ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.kyend}}.H {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR14 1 ;;
+gather_pad:
+    BLT.S LR14 CR1 gather_group_done ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{qo}} {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR14 1 ; B gather_pad ;;
+gather_group_done:
+    BLT.S LR5 LR15 gather_group ;;
+    INC LR2 {{stride}} ; INC LR4 1 ;;
+    BGE.S LR10 LR2 gather_x_check ;;
+    SET LR2 CR0 ; INC LR3 1 ;;
+gather_x_check:
+    {{adjust('LR4', -out0_d3)}}
+    BLT.S LR4 CR0 gather_x_more ;;
     HALT ;;
+gather_x_more:
+    {{adjust('LR4', out0_d3)}}
+    B gather_x ;;
