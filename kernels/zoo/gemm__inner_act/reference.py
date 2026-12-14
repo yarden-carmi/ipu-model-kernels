@@ -86,11 +86,14 @@ def fold(module, **params):
     if params.get("bias") and bias is not None:
         values[:n, k] = bias.double().reshape(n)
     values = values.reshape(-1, 128, k + 1).permute(0, 2, 1)
-    rows = weight.new_zeros((values.shape[0], 3 * (k + 1), 128))
-    for part in range(3):
-        _, exponent = torch.frexp(values.abs())
-        step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
-        coarse = torch.round(values / step) * step
-        rows[:, part::3, :] = coarse
+    digits = 2
+    rows = weight.new_zeros((values.shape[0], digits * (k + 1), 128))
+    for part in range(digits):
+        _, row_exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
+        _, elem_exp = torch.frexp(values.abs())
+        step = torch.ldexp(torch.ones_like(elem_exp), torch.maximum(elem_exp, row_exp - 2) - 6)
+        limit = torch.ldexp(torch.full_like(row_exp, 63, dtype=values.dtype), row_exp - 6)
+        coarse = (torch.round(values / step) * step).clamp(-limit, limit)
+        rows[:, part::digits, :] = coarse
         values = values - coarse
     return {"coeff": rows.reshape(-1, 128).numpy()}

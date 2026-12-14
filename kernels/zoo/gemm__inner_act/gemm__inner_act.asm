@@ -6,7 +6,7 @@ row:
 tile:
     ADD LR4 LR15 {{ cr.bias_offset }} ;;
     {{ load() }} ;;
-{% for d in range(3) %}
+{% for d in range(digits) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }}{% if not loop.last %} ; {{ load() }}{% endif %} ;;
 {% endfor %}
     SET LR4 LR15 ; SET LR2 LR10 ;;
@@ -19,11 +19,11 @@ tile:
     SET LR7 CR0 ;;
     INC LR7 {{ count - 1 }} ;;
 lane_{{ chunk }}:
-{% for d in range(3) %}
+{% for d in range(digits) %}
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }}{% if loop.last %} ; INC LR3 1 ; BLT.S LR3 LR7 lane_{{ chunk }}{% endif %} ;;
 {% endfor %}
 {% else %}
-{% for d in range(3) %}
+{% for d in range(digits) %}
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }} ;;
 {% endfor %}
 {% endif %}
