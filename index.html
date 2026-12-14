@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SQLite Kernel Visualizer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">◈</span>
+          <div>
+            <div class="brand-title">SQLite Kernel Visualizer</div>
+            <div class="brand-sub" id="dbBadge">Loading database…</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Primary Views">
+        <button class="nav-tab active" data-tab="calls" id="tabCalls" role="tab">Active Calls</button>
+        <button class="nav-tab" data-tab="analytics" id="tabAnalytics" role="tab">Kernel Analytics</button>
+        <button class="nav-tab" data-tab="explorer" id="tabExplorer" role="tab">Data Explorer</button>
+        <button class="nav-tab" data-tab="builder" id="tabBuilder" role="tab">Chart Builder</button>
+        <button class="nav-tab" data-tab="sql" id="tabSql" role="tab">SQL Studio</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary btn-sm" id="btnOpenDb" title="Open SQLite path or upload file">Open / Upload DB</button>
+        <input type="file" id="fileUploadInput" accept=".sqlite,.sqlite3,.db,.s3db" hidden />
+        <button class="btn btn-icon" id="btnTheme" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">◐</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== VIEW 0: ACTIVE KERNEL CALLS ==================== -->
+      <section class="view active" id="view-calls">
+        <div class="filter-bar card">
+          <div class="filter-group">
+            <label>Model Scope</label>
+            <div class="segmented" id="callsScopeToggle">
+              <button class="seg-btn active" data-scope="all">All Plans</button>
+              <button class="seg-btn" data-scope="active">Active Only</button>
+              <button class="seg-btn" data-scope="complete">Complete Only</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <label>Grouping</label>
+            <div class="segmented" id="callsModeToggle">
+              <button class="seg-btn active" data-mode="distinct">Distinct Calls</button>
+              <button class="seg-btn" data-mode="per_model">Per-Model Occurrences</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <label for="callsModelFilter">Model</label>
+            <select id="callsModelFilter"><option value="__ALL__">All Models</option></select>
+          </div>
+          <div class="filter-group filter-search">
+            <label for="callsSearch">Search Kernel / Model / Call ID</label>
+            <input type="search" id="callsSearch" placeholder="e.g. gemm, rmsnorm, 15911…" />
+          </div>
+          <div class="filter-group filter-num">
+            <label for="callsMinCycles">Min Cycles</label>
+            <input type="number" id="callsMinCycles" placeholder="0" min="0" />
+          </div>
+          <div class="filter-group filter-num">
+            <label for="callsMaxCycles">Max Cycles</label>
+            <input type="number" id="callsMaxCycles" placeholder="Any" min="0" />
+          </div>
+          <div class="filter-actions">
+            <button class="btn btn-secondary btn-sm" id="btnResetCalls">Reset</button>
+            <button class="btn btn-secondary btn-sm" id="btnExportAllCallsCsv">Export All CSV</button>
+            <button class="btn btn-secondary btn-sm" id="btnExportAllCallsJson">Export All JSON</button>
+            <span class="query-timing" id="callsTiming"></span>
+          </div>
+        </div>
+
+        <div class="calls-kpi-strip">
+          <div class="kpi-card">
+            <div class="kpi-label">Matching Calls</div>
+            <div class="kpi-value" id="callsKpiCount">—</div>
+            <div class="kpi-sub" id="callsKpiCountSub">All current plans</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Base Models / Plans</div>
+            <div class="kpi-value" id="callsKpiModels">—</div>
+            <div class="kpi-sub" id="callsKpiModelsSub">In selected scope</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Max / Avg Call Cycles</div>
+            <div class="kpi-value warn" id="callsKpiMaxAvg">—</div>
+            <div class="kpi-sub" id="callsKpiMaxAvgSub">Per-call cycle range</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Sum of Call Cycles</div>
+            <div class="kpi-value good" id="callsKpiSum">—</div>
+            <div class="kpi-sub" id="callsKpiSumSub">Unweighted sum across calls</div>
+          </div>
+        </div>
+
+        <div class="card calls-chart-card">
+          <div class="card-header">
+            <div>
+              <h3>Per-Call Cycle Graph (Every Individual Call)</h3>
+              <p class="card-sub" id="callsChartSub">Hover for exact call cycles · Click any call to inspect JSON · Drag in Ranked view to zoom</p>
+            </div>
+            <div class="header-controls">
+              <div class="segmented" id="callsChartModeToggle">
+                <button class="seg-btn active" data-mode="pareto">Ranked (Pareto)</button>
+                <button class="seg-btn" data-mode="family">By Kernel Family</button>
+                <button class="seg-btn" data-mode="scatter">Cycles vs SOL Gap</button>
+                <button class="seg-btn" data-mode="buckets">Cycle Buckets</button>
+              </div>
+              <div class="segmented" id="callsChartScaleToggle">
+                <button class="seg-btn active" data-scale="log">Log</button>
+                <button class="seg-btn" data-scale="linear">Linear</button>
+              </div>
+              <div class="segmented" id="callsChartColorToggle">
+                <button class="seg-btn active" data-color="state">State</button>
+                <button class="seg-btn" data-color="family">Family</button>
+              </div>
+              <button class="btn btn-secondary btn-sm hidden" id="btnResetCallsZoom">Reset Zoom</button>
+            </div>
+          </div>
+          <div class="chart-container calls-chart-stage" id="chartCallsBuckets"></div>
+        </div>
+
+        <div class="card">
+          <div class="explorer-toolbar">
+            <div class="explorer-title-wrap">
+              <h3>Every Kernel Call &amp; Cycle Count (1 row = 1 specific call)</h3>
+              <span class="badge" id="callsTableBadge">0 calls</span>
+              <span class="card-sub">Click any row to inspect Call JSON, shapes, formats, and op chain</span>
+            </div>
+            <div class="explorer-controls">
+              <select id="callsPageSize" aria-label="Calls per page">
+                <option value="100" selected>100 / page</option>
+                <option value="250">250 / page</option>
+                <option value="500">500 / page</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-scroll calls-table-wrap">
+            <table class="data-table" id="callsTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="pagination-bar">
+            <span class="page-info" id="callsPageInfo">Page 1 of 1</span>
+            <div class="page-buttons">
+              <button class="btn btn-secondary btn-sm" id="btnCallsPrevPage">← Prev</button>
+              <button class="btn btn-secondary btn-sm" id="btnCallsNextPage">Next →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 1: KERNEL ANALYTICS ==================== -->
+      <section class="view" id="view-analytics">
+        <div class="info-banner" id="infoBanner">
+          <div class="info-banner-header" id="infoToggle">
+            <span class="info-pill">DB Metadata</span>
+            <span class="info-summary" id="infoSummaryText">Inspecting database metadata…</span>
+            <span class="info-chevron" id="infoChevron">▾</span>
+          </div>
+          <div class="info-banner-body" id="infoBannerBody"></div>
+        </div>
+
+        <div class="filter-bar card">
+          <div class="filter-group">
+            <label for="fModelState">Model State</label>
+            <select id="fModelState"><option value="__ALL__">All States</option></select>
+          </div>
+          <div class="filter-group">
+            <label for="fVariant">Variant</label>
+            <select id="fVariant"><option value="__ALL__">All Variants</option></select>
+          </div>
+          <div class="filter-group">
+            <label for="fCategory">Category</label>
+            <select id="fCategory"><option value="__ALL__">All Categories</option></select>
+          </div>
+          <div class="filter-group">
+            <label for="fCheckEra">Check Era</label>
+            <select id="fCheckEra"><option value="__ALL__">All Eras</option></select>
+          </div>
+          <div class="filter-group filter-search">
+            <label for="fSearch">Search Model / Kernel</label>
+            <input type="search" id="fSearch" placeholder="e.g. gemm, Jeeves, rmsnorm…" />
+          </div>
+          <div class="filter-actions">
+            <button class="btn btn-secondary btn-sm" id="btnResetFilters">Reset</button>
+            <span class="query-timing" id="kcTiming"></span>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="kpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Weighted Cycles</div>
+            <div class="kpi-value" id="kpiTotalCycles">—</div>
+            <div class="kpi-sub" id="kpiTotalCyclesSub">SUM(cycles × repeat)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total SOL Gap</div>
+            <div class="kpi-value warn" id="kpiSolGap">—</div>
+            <div class="kpi-sub" id="kpiSolGapSub">Optimization headroom</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">SOL Efficiency</div>
+            <div class="kpi-value good" id="kpiEfficiency">—</div>
+            <div class="kpi-sub" id="kpiEfficiencySub">Optimal / known cycles</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Plans / Base Models</div>
+            <div class="kpi-value" id="kpiPlans">—</div>
+            <div class="kpi-sub" id="kpiPlansSub">— call rows</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Kernels / Versions</div>
+            <div class="kpi-value" id="kpiKernels">—</div>
+            <div class="kpi-sub" id="kpiKernelsSub">Distinct on-chip ops</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Board-Only Verified</div>
+            <div class="kpi-value" id="kpiBoardPct">—</div>
+            <div class="kpi-sub" id="kpiBoardSub">FPGA card era share</div>
+          </div>
+        </div>
+
+        <div class="chart-grid">
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Models: Cycles &amp; SOL Gap Headroom</h3>
+                <p class="card-sub">Click any model bar to inspect its execution data path below</p>
+              </div>
+              <div class="segmented" id="modelSortToggle">
+                <button class="seg-btn active" data-sort="total_cycles">Cycles</button>
+                <button class="seg-btn" data-sort="total_sol_gap">SOL Gap</button>
+                <button class="seg-btn" data-sort="efficiency_pct">Efficiency</button>
+              </div>
+            </div>
+            <div class="chart-container tall" id="chartModels"></div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Top Kernels Leaderboard</h3>
+                <p class="card-sub">Click any kernel to filter it in Data Explorer</p>
+              </div>
+              <div class="segmented" id="kernelMetricToggle">
+                <button class="seg-btn active" data-metric="total_cycles">Cycles</button>
+                <button class="seg-btn" data-metric="total_sol_gap">SOL Gap</button>
+                <button class="seg-btn" data-metric="calls">Calls</button>
+                <button class="seg-btn" data-metric="avg_program_words">Words</button>
+              </div>
+            </div>
+            <div class="chart-container tall" id="chartKernels"></div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Cycles vs. SOL Gap Scatter</h3>
+                <p class="card-sub">Top 600 weighted calls · Click any point to inspect Call JSON</p>
+              </div>
+              <div class="header-controls">
+                <div class="segmented" id="scatterColorToggle">
+                  <button class="seg-btn active" data-color="category">Category</button>
+                  <button class="seg-btn" data-color="check_era">Check Era</button>
+                </div>
+                <div class="segmented" id="scatterScaleToggle">
+                  <button class="seg-btn active" data-scale="log">Log</button>
+                  <button class="seg-btn" data-scale="linear">Linear</button>
+                </div>
+              </div>
+            </div>
+            <div class="chart-container medium" id="chartScatter"></div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3 id="breakdownTitle">Category Breakdown</h3>
+                <p class="card-sub">Weighted cycles &amp; SOL gap distribution</p>
+              </div>
+              <div class="segmented" id="breakdownToggle">
+                <button class="seg-btn active" data-mode="categories">Categories</button>
+                <button class="seg-btn" data-mode="variants">Variants</button>
+              </div>
+            </div>
+            <div class="chart-container medium" id="chartBreakdown"></div>
+          </div>
+        </div>
+
+        <!-- Model Data-Path Inspector -->
+        <div class="card model-inspector-card" id="modelInspectorCard">
+          <div class="card-header">
+            <div>
+              <h3>Model Data-Path Inspector</h3>
+              <p class="card-sub" id="modelInspectorSub">Sequential execution profile (seq 0 → N) · Click any step bar to inspect kernel call JSON</p>
+            </div>
+            <div class="header-controls">
+              <select id="modelInspectorSelect" class="model-select" aria-label="Select Model Plan"></select>
+              <div class="segmented" id="seqScaleToggle">
+                <button class="seg-btn active" data-scale="log">Log</button>
+                <button class="seg-btn" data-scale="linear">Linear</button>
+              </div>
+            </div>
+          </div>
+          <div class="model-summary-strip" id="modelSummaryStrip"></div>
+          <div class="chart-container timeline" id="chartSeqTimeline"></div>
+          <div class="model-hotspots-wrap">
+            <div class="subsection-title">Top Hotspot Calls in Selected Model</div>
+            <div class="table-scroll compact">
+              <table class="data-table" id="modelHotspotsTable">
+                <thead>
+                  <tr>
+                    <th>Seq</th>
+                    <th>Call ID</th>
+                    <th>Kernel</th>
+                    <th>Ver</th>
+                    <th>Repeat</th>
+                    <th>Cycles</th>
+                    <th>Weighted Cycles</th>
+                    <th>SOL Gap</th>
+                    <th>Words</th>
+                    <th>Era</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: DATA EXPLORER ==================== -->
+      <section class="view" id="view-explorer">
+        <div class="explorer-layout">
+          <aside class="card schema-sidebar">
+            <div class="sidebar-section">
+              <div class="sidebar-heading">Tables &amp; Views</div>
+              <ul class="object-list" id="schemaObjectList"></ul>
+            </div>
+            <div class="sidebar-section">
+              <div class="sidebar-heading">Columns (<span id="schemaColCount">0</span>)</div>
+              <ul class="column-list" id="schemaColumnList"></ul>
+            </div>
+            <div class="sidebar-section">
+              <div class="sidebar-heading">Indexes</div>
+              <ul class="index-list" id="schemaIndexList"></ul>
+            </div>
+          </aside>
+
+          <div class="card explorer-main">
+            <div class="explorer-toolbar">
+              <div class="explorer-title-wrap">
+                <h3 id="explorerTableTitle">Select a table</h3>
+                <span class="badge" id="explorerRowBadge">0 rows</span>
+                <span class="badge accent hidden" id="explorerActiveFilterBadge"></span>
+              </div>
+              <div class="explorer-controls">
+                <input type="search" id="explorerSearch" placeholder="Search across all columns…" />
+                <select id="explorerPageSize" aria-label="Rows per page">
+                  <option value="25">25 / page</option>
+                  <option value="50" selected>50 / page</option>
+                  <option value="100">100 / page</option>
+                  <option value="200">200 / page</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="btnExportTableCsv">Export CSV</button>
+              </div>
+            </div>
+
+            <div class="table-scroll explorer-table-wrap">
+              <table class="data-table" id="explorerTable">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar">
+              <span class="page-info" id="explorerPageInfo">Page 1 of 1</span>
+              <div class="page-buttons">
+                <button class="btn btn-secondary btn-sm" id="btnPrevPage">← Prev</button>
+                <button class="btn btn-secondary btn-sm" id="btnNextPage">Next →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: CHART BUILDER ==================== -->
+      <section class="view" id="view-builder">
+        <div class="card builder-controls">
+          <div class="builder-grid">
+            <div class="filter-group">
+              <label for="cbTable">Table / View</label>
+              <select id="cbTable"></select>
+            </div>
+            <div class="filter-group">
+              <label for="cbType">Chart Type</label>
+              <select id="cbType">
+                <option value="hbar">Horizontal Bar</option>
+                <option value="vbar">Vertical Bar</option>
+                <option value="scatter">Scatter Plot</option>
+                <option value="histogram">Histogram</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="cbX" id="cbXLabel">Group By Column</label>
+              <select id="cbX"></select>
+            </div>
+            <div class="filter-group" id="cbYGroup">
+              <label for="cbY" id="cbYLabel">Metric Column</label>
+              <select id="cbY"></select>
+            </div>
+            <div class="filter-group" id="cbAggGroup">
+              <label for="cbAgg">Aggregation</label>
+              <select id="cbAgg">
+                <option value="COUNT">COUNT</option>
+                <option value="SUM">SUM</option>
+                <option value="AVG">AVG</option>
+                <option value="MIN">MIN</option>
+                <option value="MAX">MAX</option>
+              </select>
+            </div>
+            <div class="filter-group" id="cbColorGroup" style="display:none">
+              <label for="cbColor">Color By</label>
+              <select id="cbColor"><option value="">(None)</option></select>
+            </div>
+            <div class="filter-group">
+              <label for="cbLimit" id="cbLimitLabel">Top N / Bins</label>
+              <input type="number" id="cbLimit" value="20" min="3" max="1000" />
+            </div>
+          </div>
+          <div class="builder-actions">
+            <button class="btn btn-primary" id="btnRenderChart">Render Chart</button>
+            <button class="btn btn-secondary" id="btnExportSvg">Export SVG</button>
+            <span class="query-timing" id="cbTiming"></span>
+          </div>
+        </div>
+
+        <div class="card builder-stage">
+          <div class="chart-container builder-canvas" id="chartBuilderOutput"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: SQL STUDIO ==================== -->
+      <section class="view" id="view-sql">
+        <div class="card sql-editor-card">
+          <div class="sql-toolbar">
+            <div class="sql-toolbar-left">
+              <label for="sqlPresets">Presets:</label>
+              <select id="sqlPresets"></select>
+            </div>
+            <div class="sql-toolbar-right">
+              <span class="query-timing" id="sqlMeta">Ready (Ctrl+Enter to run)</span>
+              <button class="btn btn-primary btn-sm" id="btnRunSql">▶ Run Query</button>
+              <button class="btn btn-secondary btn-sm" id="btnExportSqlCsv">CSV</button>
+              <button class="btn btn-secondary btn-sm" id="btnExportSqlJson">JSON</button>
+            </div>
+          </div>
+          <textarea id="sqlInput" spellcheck="false" placeholder="Write a read-only SELECT, WITH, PRAGMA, or EXPLAIN query…"></textarea>
+          <div class="sql-error hidden" id="sqlError"></div>
+        </div>
+
+        <div class="card sql-results-card">
+          <div class="sql-results-tabs">
+            <div class="segmented" id="sqlViewToggle">
+              <button class="seg-btn active" data-mode="table">Results Table</button>
+              <button class="seg-btn" data-mode="chart">Quick Chart</button>
+            </div>
+            <span class="card-sub" id="sqlRowInfo">Run a query to see results</span>
+          </div>
+          <div id="sqlTablePanel" class="table-scroll sql-table-wrap">
+            <table class="data-table" id="sqlResultTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="sqlChartPanel" class="hidden">
+            <div class="chart-container medium" id="sqlQuickChart"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Slide-over Call / JSON Inspector Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="inspector-drawer hidden" id="inspectorDrawer" aria-label="Call and JSON Inspector">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-title" id="drawerTitle">Inspector</div>
+        <div class="drawer-subtitle" id="drawerSubtitle"></div>
+      </div>
+      <div class="drawer-actions">
+        <button class="btn btn-secondary btn-sm" id="btnCopyJson">Copy JSON</button>
+        <button class="btn btn-icon" id="btnCloseDrawer" aria-label="Close Inspector">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- Open / Upload DB Modal -->
+  <div class="modal-backdrop hidden" id="openModalBackdrop">
+    <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="openModalTitle">
+      <div class="modal-header">
+        <h3 id="openModalTitle">Open or Upload SQLite Database</h3>
+        <button class="btn btn-icon" id="btnCloseOpenModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-section">
+          <label for="openPathInput">SQLite Database URL (CORS-enabled or relative path)</label>
+          <div class="input-row">
+            <input type="text" id="openPathInput" placeholder="./data/active-kernel-calls-20261214-0807.sqlite or https://..." />
+            <button class="btn btn-primary" id="btnOpenPathSubmit">Load URL</button>
+          </div>
+          <p class="help-text">Runs 100% locally in your browser via SQLite WebAssembly — local files never leave your machine.</p>
+        </div>
+        <div class="modal-divider">OR</div>
+        <div class="modal-section">
+          <div class="upload-dropzone" id="modalDropzone">
+            <p><strong>Choose a .sqlite / .db file</strong> or drag &amp; drop anywhere on the window</p>
+            <button class="btn btn-secondary" id="btnTriggerUpload">Browse File…</button>
+          </div>
+        </div>
+        <div class="sql-error hidden" id="openModalError"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Drag & Drop Overlay -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-overlay-box">
+      <div class="drop-icon">⬇</div>
+      <div class="drop-text">Drop SQLite file (.sqlite / .db) to visualize</div>
+    </div>
+  </div>
+
+  <!-- Shared Floating Tooltip -->
+  <div class="chart-tooltip hidden" id="chartTooltip"></div>
+
+  <script src="./vendor/sql-wasm.js"></script>
+  <script src="./charts.js"></script>
+  <script src="./db-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
