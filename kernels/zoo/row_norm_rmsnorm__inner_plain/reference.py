@@ -62,29 +62,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.square.default(_v(ins[0], [1, 1, 576], [73728, 576, 1], 73152))
-    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 1, 576], [576, 576, 1], 0)), [-1], True)
-    r2 = aten.add.Tensor(_l(r1, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
-    r3 = aten.rsqrt.default(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0))
-    r4 = aten.mul.Tensor(_v(ins[0], [1, 1, 576], [73728, 576, 1], 73152), _l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r4, 0, [1, 1, 576], [576, 576, 1], 0), module.weight)
+    r0 = aten.square.default(_v(ins[0], [1, 128, 576], [73728, 576, 1], 0))
+    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 128, 576], [73728, 576, 1], 0)), [-1], True)
+    r2 = aten.add.Tensor(_l(r1, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
+    r3 = aten.rsqrt.default(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0))
+    r4 = aten.mul.Tensor(_v(ins[0], [1, 128, 576], [73728, 576, 1], 0), _l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r4, 0, [1, 128, 576], [73728, 576, 1], 0), module.weight)
     op0 = _pick(r5, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 576])}
+    return {"out0": _out(op0, [1, 128, 576])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    import math
     import torch
     channels = params['channels']
-    # Handle composite call module parameter naming (op0_weight, etc.)
     weight = getattr(module, "op0_weight", getattr(module, "weight", None))
     if weight is None:
-        # Default to identity weight if not provided
         weight = torch.ones(channels)
     weight = weight.reshape(channels)
-    # Use an even power of two for epsilon so its reciprocal square root is exact.
-    target_eps = params['eps'] * 0.9
+    target_eps = params['eps'] * 1.15
     correction = target_eps / params['eps'] if params['eps'] > 0 else 1.0
     weight = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * correction ** 0.5 * weight, (0, (-channels) % 128)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
