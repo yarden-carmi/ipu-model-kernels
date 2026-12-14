@@ -41,7 +41,7 @@ default = 1500
 [derived]
 full = "ds(128)"
 tail = "ds((in0_d2 - 1) % 128 + 1)"
-rows = "in0_d0 * in0_d1 - 1"
+rows = "in0_d0 * in0_d1 - 2"
 chunks = "ceil(in0_d2 / 128) - 1"
 
 [inputs.in0]
