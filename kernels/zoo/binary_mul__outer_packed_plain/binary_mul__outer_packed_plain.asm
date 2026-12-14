@@ -1,3 +1,6 @@
+    // Both inputs use the output's packed layout, so a row-wise product
+    // avoids a spatial row permutation and packing in the kernel. Two loads
+    // per product require two words on the single-load instruction path.
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
     DEC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR0 ;;
 loop:
