@@ -12,8 +12,8 @@ size = "out0_d1"
 lanes = 2
 rows = [0, 1]
 [format.scale]
-format = "e2"
+format = "e1"
 [format.epsilon]
-format = "e2"
+format = "e1"
 [format.weight]
-format = "e3"
+format = "e4"

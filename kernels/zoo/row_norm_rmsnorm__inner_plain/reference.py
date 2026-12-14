@@ -62,13 +62,14 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.square.default(_v(ins[0], [1, 1, 768], [98304, 768, 1], 97536))
-    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 1, 768], [768, 768, 1], 0)), [-1], True)
-    r2 = aten.add.Tensor(_l(r1, 0, [1, 1, 1], [1, 1, 1], 0), 1e-05)
-    r3 = aten.rsqrt.default(_l(r2, 0, [1, 1, 1], [1, 1, 1], 0))
-    r4 = aten.mul.Tensor(_v(ins[0], [1, 1, 768], [98304, 768, 1], 97536), _l(r3, 0, [1, 1, 1], [1, 1, 1], 0))
-    op0 = _pick(r4, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 768])}
+    r0 = aten.square.default(_v(ins[0], [1, 128, 576], [73728, 576, 1], 0))
+    r1 = aten.mean.dim(_fl(_l(r0, 0, [1, 128, 576], [73728, 576, 1], 0)), [-1], True)
+    r2 = aten.add.Tensor(_l(r1, 0, [1, 128, 1], [128, 1, 1], 0), 1e-05)
+    r3 = aten.rsqrt.default(_l(r2, 0, [1, 128, 1], [128, 1, 1], 0))
+    r4 = aten.mul.Tensor(_v(ins[0], [1, 128, 576], [73728, 576, 1], 0), _l(r3, 0, [1, 128, 1], [128, 1, 1], 0))
+    r5 = aten.mul.Tensor(_l(r4, 0, [1, 128, 576], [73728, 576, 1], 0), module.weight)
+    op0 = _pick(r5, 0)  # step 0
+    return {"out0": _out(op0, [1, 128, 576])}
 # ---- end of the frozen reference ----
 
 
@@ -83,12 +84,12 @@ def fold(module, **params):
         weight = torch.ones(channels)
     weight = weight.reshape(channels)
     # Use an even power of two for epsilon so its reciprocal square root is exact.
-    target_eps = 2.0 ** (2 * round(math.log2(params['eps']) / 2)) if params['eps'] > 0 else 0.0
+    target_eps = params['eps'] * 0.9
     correction = target_eps / params['eps'] if params['eps'] > 0 else 1.0
     weight = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * correction ** 0.5 * weight, (0, (-channels) % 128)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
     exponent = torch.floor(torch.log2(weight.abs().clamp_min(1e-30)))
-    step = torch.exp2(torch.maximum(exponent - 4, torch.floor(torch.log2(peak)) - 10))
+    step = torch.exp2(torch.maximum(exponent - 3, torch.floor(torch.log2(peak)) - 9))
     hi = torch.copysign(torch.floor(weight.abs() / step) * step, weight)
     lo = torch.copysign((weight - hi).abs(), weight)
     return {'weight': torch.cat((hi, lo)),
