@@ -1,43 +1,22 @@
-{% if in0_d2 <= 128 or in0_d2 % 128 == 0 %}
-{% set ds = cr.tail if in0_d2 <= 128 else cr.full %}
-{% macro first() %}
-    {% if const == 1 %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    {% endif %}
-{% endmacro %}
-{% macro final_product() %}
-    {% if const == 1 %}MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% else %}MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST{% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
-    DEC LR1 1 ; BEQ {{ cr.rows }} CR1 last ;;
-stream:
-    {{ first() }}
-    {{ final_product() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} stream ;;
-last:
-    {{ first() }}
-    {{ final_product() }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% if in0_d3 % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    DEC LR0 1 ; DEC LR12 2 ;;
+{% if in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128) > 1 %}
+dense:
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR4 LR12 dense ;;
+{% endif %}
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR0 1 ;;
     HALT ;;
 {% else %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+group:
+    SET LR2 CR0 ; SET LR4 LR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ {{ cr.ic }} CR1 tail ;;
 loop:
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-    {% if const == 0 %}
-    MULT.VE LR0 {{ cr.scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    {% endif %}
-    {% if in0_d2 % 128 == 0 %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    {% elif in0_d2 <= 128 %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    {% else %}
-    INC LR3 1 ; BNE LR3 {{ cr.chunks }} full_store ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR3 CR0 ; B stored ;;
-full_store:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-stored:
-    {% endif %}
-    INC LR1 1 ; BLT.S LR1 {{ cr.last_row }} loop ;;
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    INC LR0 1 ; INC LR2 1 ; BLT.S LR2 LR11 loop ;;
+tail:
+    MULT.VE LR1 {{ cr.scale }} 0 LR1 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ;;
+    INC LR0 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.channel_stride }} group ;;
     HALT ;;
 {% endif %}
