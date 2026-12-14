@@ -42,6 +42,8 @@ lut:
     LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
     INC LR9 128 ;;
 batch:
+    {# LR11 counts column tiles; LR10 steps down the reduction axis
+       in the original input layout without moving any columns. #}
     SET LR13 LR11 ;;
 tile:
     SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
@@ -67,9 +69,19 @@ exp_loop:
     {{ center(cr.log2e_frac, 'ACC.ADD') }}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 exp_loop ;;
-    {# Sum the whole reduction without intermediate block rounding. #}
-    SET LR4 LR14 ;;
-    {{ reduce_rows('sum', cr.work, u, 'ACC.ADD', 'INC LR4 1') }}
+    {# Merge block sums in one common max-shifted domain. This is
+       equivalent to the second LSE without encoding block logarithms. #}
+    SET LR4 LR14 ; SET LR5 LR12 ; SET LR7 LR1 ;;
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ; DEC LR7 1 ;;
+sum_block:
+    BEQ LR5 CR0 sum_done ;;
+    BNE LR7 CR0 sum_row ;;
+    SET LR7 LR1 ;;
+sum_row:
+    LD.MULT R0 LR4 {{ cr.work }} ;;
+    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; DEC LR5 1 ; DEC LR7 1 ; B sum_block ;;
+sum_done:
     SET LR5 CR1 ;;
     INC LR5 1 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ;;
