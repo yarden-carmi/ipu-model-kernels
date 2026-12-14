@@ -94,25 +94,16 @@ def fold(module, **params):
     cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
-    chunks = (cin + 127) // 128
-    rows = weight.new_zeros((cout, 1 + kh * kw * chunks, 128), dtype=torch.double)
-    rows[:, 0, 0] = bias
-    taps = rows[:, 1:].view(cout, kh, kw, chunks * 128)
+    taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
     outputs = cout // groups
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
-        taps[channels, :, :, group * ni:(group + 1) * ni] = weight[channels].permute(0, 2, 3, 1)
-    def digit(values):
-        _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 5)
-        return (values / step).round().clamp(-31, 31) * step
-
-    high = digit(rows)
-    residual = rows - high
-    # Subsampled outputs in the strided path use an extra residual digit.
-    if params['stride'] > 1:
-        mid = digit(residual)
-        digits = torch.stack((high, mid, residual - mid), dim=2)
-    else:
-        digits = torch.stack((high, residual), dim=2)
-    return {'weights': digits.reshape(-1, 128)}
+        taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+    rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
+    rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
+    rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 5)
+    high = (rows / step).round().clamp(-31, 31) * step
+    weights = torch.stack((high, rows - high), dim=2).reshape(rows.shape[0], -1, 128)
+    return {'weights': weights}
