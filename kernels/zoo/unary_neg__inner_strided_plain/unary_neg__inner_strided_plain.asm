@@ -1,34 +1,57 @@
-{% set full = cr.ds_row ~ '.L' %}
-{% set half = cr.ds_row ~ '.H' %}
-{% macro store(ptr) -%}
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ half }} {{ cr.qf_out0 }}.L {{ cr.out0 }} {{ ptr }}
-{%- endmacro %}
-{% macro row(h, prefetch) %}
-    {# Keep the selected 32 lanes from each cyclic window. The second
-       stride overwrites the first stride's unused upper half. #}
-    MULT.RC.VE LR8 {{ cr.neg_one }} 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.STRIDE 32 off on LR0 ; LD.MULT R0 LR4 {{ cr.in1 }} ; INC LR6 1 ;;
-    MULT.RC.VE LR7 CR1 0 LR0 {{ full }} {{ cr.qf_in0 }}.L ; ACC.STRIDE 32 off on_inv LR1 ; ACTIVATE.QUANTIZE identity {{ half }} {{ cr.qf_in1 }}.L {{ cr.rotated }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.rotated }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ full }} {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR3 {{ cr.in2 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.qf_in2 }}.L ; ACC.ADD ; {{ store('LR5') }} ; INC LR3 2 ;;
-    {{ store('LR6') }} {% if prefetch %}; INC LR5 1 ; INC LR4 1 ; ADD LR2 LR2 {{ cr.source_step }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR10 ; BLT.S LR4 {{ cr.penultimate }} row{{ h }}{% endif %} ;;
+{% set full = cr.ds_all ~ '.L' %}
+{% set store_ds = cr.ds_all ~ '.H' %}
+{% set one = cr.ds_one ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+{% macro half_loop(suf, sign) %}
+loop_{{ suf }}:
+    MULT.EE LR6 {{ sign }} 0 LR9 {{ full }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ one }} ;;
+    INC LR6 1 ; INC LR7 1 ; INC LR8 1 ; BLT.S LR8 {{ cr.half_m1 }} loop_{{ suf }} ;;
 {% endmacro %}
-{% macro head(h) %}
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR7 CR0 ;;
-    INC LR2 2 ; INC LR7 {{ 96 + 64*h }} ; SET LR8 CR0 ;;
-    INC LR8 {{ 160 + 64*h }} ; SET LR4 CR0 {% if h %}; INC LR3 1{% endif %} ;;
-    ADD LR5 LR6 {{ cr.plane }} ; DEC LR6 1 ;;
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR10 ;;
-{% if out0_d2 > 1 %}
-row{{ h }}:
-    {{ row(h, true) }}
-{% endif %}
-    {{ row(h, false) }}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR1 ; SET LR10 CR0 ;;
-    INC LR10 128 ; SET LR6 CR0 ;;
-    {{ head(0) }}
-    ADD LR6 LR6 {{ cr.plane }} ;;
-    INC LR6 1 ;;
-    {{ head(1) }}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+    SET LR9 CR0 ;;
+    SET LR10 CR0 ;;
+    INC LR10 128 ;;
+    SET LR12 CR0 ; SET LR13 {{ cr.pos_off }} ;;
+    BGE.S LR13 LR10 init_sub ;;
+    B j_loop ;;
+init_sub:
+    SUB LR13 LR13 LR10 ; INC LR12 1 ;;
+    BGE.S LR13 LR10 init_sub ;;
+j_loop:
+    SET LR4 LR12 ; SET LR5 LR13 ; SET LR1 CR0 ;;
+h_init:
+    INC LR3 1 ; SET LR7 CR0 ; SET LR11 LR4 ;;
+    ADD LR6 LR5 {{ cr.half_w }} ;;
+    BGE.S LR6 LR10 neg_carry ;;
+    B neg_load ;;
+neg_carry:
+    SUB LR6 LR6 LR10 ; INC LR11 1 ;;
+neg_load:
+    LD.MULT R0 LR11 {{ cr.in0 }} ;;
+    SET LR8 CR0 ;;
+    {{ half_loop('n', cr.neg_one) }}
+    SET LR6 LR5 ; SET LR7 {{ cr.half_w }} ; SET LR8 CR0 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ;;
+    {{ half_loop('p', 'CR1') }}
+    ACTIVATE.QUANTIZE identity {{ store_ds }} {{ qo }} {{ cr.out0 }} LR3 ;;
+    ADD LR5 LR5 {{ cr.chunk }} ;;
+    BGE.S LR5 LR10 carry ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.heads_m1 }} h_init ;;
+    B j_next ;;
+carry:
+    SUB LR5 LR5 LR10 ; INC LR4 1 ;;
+    BGE.S LR5 LR10 carry ;;
+    INC LR1 1 ; BLT.S LR1 {{ cr.heads_m1 }} h_init ;;
+j_next:
+    ADD LR13 LR13 {{ cr.chunks }} ;;
+    BGE.S LR13 LR10 jn_carry ;;
+    INC LR0 1 ; BLT.S LR0 {{ cr.rows_m1 }} j_loop ;;
+    B done ;;
+jn_carry:
+    SUB LR13 LR13 LR10 ; INC LR12 1 ;;
+    BGE.S LR13 LR10 jn_carry ;;
+    INC LR0 1 ; BLT.S LR0 {{ cr.rows_m1 }} j_loop ;;
+done:
     HALT ;;
