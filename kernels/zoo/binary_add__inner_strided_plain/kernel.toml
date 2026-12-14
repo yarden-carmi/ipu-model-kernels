@@ -1,6 +1,7 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2", "e3"]
+formats = ["e2", "e3"]
+
 [params.broadcast]
 type = "str"
 choices = ["none"]
@@ -17,83 +18,75 @@ default = "add"
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 16384
+max = 16384
+multiple_of = 2
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 64
+max = 1
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
+multiple_of = 2
+default = 768
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
+max = 1
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 128
-default = 64
+max = 1
+default = 1
 [params.in1_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.in1_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
+multiple_of = 2
+default = 768
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
-default = 64
+max = 1
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 16
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 14
+multiple_of = 2
+default = 768
+
 [derived]
-tail = "ds(out0_d3)"
-channels = "out0_d1"
-pixel_loop_end = "out0_d2 - 2"
-channel_end = "out0_d1 - 1"
-batch_skip = "out0_d1 * (out0_d2 - 1)"
-batch_end = "out0_d0 - 1"
+pair = "ds(2)"
+full = "ds(128)"
+one = "ds(1)"
+two = "2"
+c128 = "128"
+total_pairs = "out0_d2 / 2"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2", 128]
+shape = ["ceil(in1_d2 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+shape = ["ceil(out0_d2 / 2)", 128]
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -101,10 +94,11 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-channels = "CR8"
-pixel_loop_end = "CR9"
-tail = "CR10"
-channel_end = "CR11"
-batch_skip = "CR12"
-batch_end = "CR13"
+pair = "CR8"
+full = "CR9"
+one = "CR10"
+two = "CR11"
+c128 = "CR12"
+total_pairs = "CR13"
+
 [cases.default]
