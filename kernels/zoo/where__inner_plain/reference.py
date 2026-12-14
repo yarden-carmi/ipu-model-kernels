@@ -144,9 +144,8 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Pack the true branch in selection order, before the output transpose."""
+    """Pack the true branch in the output layout and append the gate's unit row."""
     batches, height, width = (params[f"out0_d{i}"] for i in range(3))
     a = module.op0_const0.reshape(batches, height, width)
     packed = torch.nn.functional.pad(a, (0, (-width) % 128)).reshape(-1, 128)
-    clamp = a.new_full((1, 128), -1)
-    return {"a": torch.cat((packed, clamp), dim=0)}
+    return {"a": torch.cat((packed, a.new_ones((1, 128))), dim=0)}
