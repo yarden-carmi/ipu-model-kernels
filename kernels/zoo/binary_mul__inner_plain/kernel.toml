@@ -24,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 4800
+default = 2
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +34,12 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 2
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
-[params.in0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 80
+default = 2
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,64 +49,43 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 8
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 2147483647
-default = 64
+default = 2
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * chunks_in", 128]
+shape = ["total_rows", 128]
+range = [-2.0, 2.0]
+[inputs.scalar]
+shape = [1, 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out_rows", 128]
-
-[inputs.lut_exp2]
-shape = [5, 128]
+shape = ["total_rows", 128]
 
 [derived]
-chunks = "ceil(out0_d2 / 128)"
-chunks_in = "ceil(in0_d3 / 128)"
-ch3 = "chunks_in"
-ch2m1 = "chunks - 1"
-last = "(out0_d2 - 1) % 128 + 1"
-lastm1 = "last - 1"
+chunks = "ceil(in0_d2 / 128)"
+last = "(in0_d2 - 1) % 128 + 1"
 ds_pair = "ds(last) + ds(128) * 65536"
-plane_rows = "in0_d2 * ch3"
-total_planes = "out0_d0 * out0_d1 * plane_rows"
-c127 = "127"
-packv = "max(1, 256 // out0_d2)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d3 / packv) * ((out0_d2 * packv + ((-out0_d2 * packv) % 128)) // 128)"
-# fp_hi - fp_lo is 11585/65536 = 0.17677307 in FP32 (2^-2.5 to 0.002%);
-# in NX8 fp_hi is 1.40625 * 2^-3 and fp_lo is negligible.
-is64 = "1 - min(1, max(in0_d3 - 64, 64 - in0_d3))"
-fp_lo = "0x43010080 * is64 + 0x43014ef3 * (1 - is64)"
-fp_hi = "(fp_lo + 8192) * is64 + 0x43017c34 * (1 - is64)"
-nx_scale = "0x00017c00"
+total_rows = "numel / in0_d2 * chunks"
+last_row = "total_rows - 1"
+penultimate = "max(total_rows - 2, 0)"
+chunksm2 = "max(chunks - 2, 0)"
+others = "numel / in0_d2"
+othersm1 = "others - 1"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-nx_scale = "CR6"
+scalar = "CR6"
 ds_pair = "CR7"
-fp_hi = "CR8"
-fp_lo = "CR9"
-ch3 = "CR10"
-lastm1 = "CR11"
-plane_rows = "CR12"
-ch2m1 = "CR13"
-lut_exp2 = "CR14"
-total_planes = "CR15"
-out0_d3 = "LR0"
-out0_d1 = "LR15"
-c127 = "LR10"
+penultimate = "CR8"
+last_row = "CR9"
+chunksm2 = "CR10"
+othersm1 = "CR11"
 
 [cases.default]
