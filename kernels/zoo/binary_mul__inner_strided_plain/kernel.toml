@@ -10,16 +10,6 @@ default = "row"
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.s0_inner]
-type = "int"
-min = 32
-max = 32
-default = 32
-[params.s0_numel]
-type = "int"
-min = 1
-max = 480
-default = 288
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
@@ -28,6 +18,18 @@ default = "none"
 type = "str"
 choices = ["add"]
 default = "add"
+[params.s0_inner]
+type = "int"
+min = 32
+max = 64
+multiple_of = 32
+default = 32
+[params.s0_numel]
+type = "int"
+min = 32
+max = 65536
+multiple_of = 32
+default = 288
 [params.s1_inner]
 type = "int"
 min = 0
@@ -35,8 +37,9 @@ max = 0
 default = 0
 [params.s1_numel]
 type = "int"
-min = 1
-max = 480
+min = 32
+max = 65536
+multiple_of = 32
 default = 288
 
 [params.in0_d0]
@@ -51,8 +54,9 @@ max = 1
 default = 1
 [params.in0_d2]
 type = "int"
-min = 1
-max = 2147483647
+min = 64
+max = 131072
+multiple_of = 64
 default = 576
 [params.in1_d0]
 type = "int"
@@ -72,7 +76,8 @@ default = 1
 [params.in1_d3]
 type = "int"
 min = 32
-max = 32
+max = 64
+multiple_of = 32
 default = 32
 [params.in2_d0]
 type = "int"
@@ -82,7 +87,7 @@ default = 1
 [params.in2_d1]
 type = "int"
 min = 1
-max = 15
+max = 1024
 default = 9
 [params.in2_d2]
 type = "int"
@@ -92,7 +97,8 @@ default = 1
 [params.in2_d3]
 type = "int"
 min = 32
-max = 32
+max = 64
+multiple_of = 32
 default = 32
 [params.in3_d0]
 type = "int"
@@ -102,7 +108,7 @@ default = 1
 [params.in3_d1]
 type = "int"
 min = 1
-max = 15
+max = 1024
 default = 9
 [params.in3_d2]
 type = "int"
@@ -112,7 +118,8 @@ default = 1
 [params.in3_d3]
 type = "int"
 min = 32
-max = 32
+max = 64
+multiple_of = 32
 default = 32
 [params.out0_d0]
 type = "int"
@@ -122,7 +129,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 15
+max = 1024
 default = 9
 [params.out0_d2]
 type = "int"
@@ -132,14 +139,14 @@ default = 1
 [params.out0_d3]
 type = "int"
 min = 32
-max = 32
+max = 64
+multiple_of = 32
 default = 32
 [params.out0_d4]
 type = "int"
 min = 2
 max = 2
 default = 2
-
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
@@ -153,17 +160,19 @@ range = [-2, 2]
 shape = ["in3_d0 * in3_d1 * in3_d2 * ceil(in3_d3 / 128)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 64) * ceil(out0_d4 * 64 / 128)", 128]
-[scratch.tmp]
-shape = [2, 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 64)", 128]
+[scratch.scale]
+shape = [1, 128]
+
 [derived]
 full = "ds(128)"
-tail = "ds(min(128, out0_d3 * out0_d4))"
+tail = "ds(out0_d3 * out0_d4)"
 src0 = "50462976"
 src1 = "117835012"
 dst0 = "100925952"
 dst1 = "235670024"
-rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 64) - 1"
+pair_limit = "(ceil(out0_d1 / 2) - 2) * 2"
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -176,11 +185,12 @@ qf_in2 = "CR9"
 qf_in3 = "CR10"
 qf_out0 = "CR11"
 full = "CR12"
-rows = "CR13"
+scale = "CR13"
 tail = "CR14"
 src0 = "LR8"
 src1 = "LR9"
 dst0 = "LR10"
 dst1 = "LR11"
-tmp = "CR15"
+pair_limit = "LR12"
+
 [cases.default]
