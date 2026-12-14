@@ -8,10 +8,11 @@ MULT.RC.VE LR0 {{scalar}} 0 LR0 {{f}} {{cr.qf_in0}}.L ; ACC.ADD{{'.FIRST' if fir
 {% macro store(ds) %}
 ACTIVATE.QUANTIZE {{act}} {{ds}} {{cr.qf_out0}}.L {{cr.out0}} LR1
 {%- endmacro %}
-{% macro digits(scalar, first=false, last='') %}
-{% for digit in range(3) %}
-    {{mac(scalar, first and loop.first)}} ; {{load_weight()}}{{last if loop.last else ''}} ;;
-{% endfor %}
+{% macro step(scalar, first=false, control='') %}
+{% if m > 1 %}
+    {{mac(scalar, first)}} ; {{load_weight()}} ;;
+{% endif %}
+    {{mac(scalar, first and m == 1)}} ; {{load_weight()}}{{control}} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR13 CR0 ; SET LR5 {{cr.tiles}} ;;
     DEC LR13 1 ; SET LR1 CR0 ;;
@@ -23,10 +24,10 @@ tile:
 token:
     SET LR4 LR13 ;;
     {{load_weight()}} ; SET LR6 LR15 ;;
-    {{digits('CR1', true)}}
+    {{step('CR1', true)}}
 scalar:
     LD.MULT R0 LR2 {{cr.in0}} ; DEC LR6 1 ;;
-    {{digits('LR3', false, ' ; ADD LR2 LR2 ' ~ cr.channel_stride ~ ' ; DEC LR7 1 ; BNE LR7 CR1 scalar')}}
+    {{step('LR3', false, ' ; ADD LR2 LR2 ' ~ cr.channel_stride ~ ' ; DEC LR7 1 ; BNE LR7 CR1 scalar')}}
     SET LR7 {{cr.group_config}}.H ; DEC LR9 1 ; BEQ LR9 CR1 head_end ;;
     INC LR10 1 ; ADD LR3 LR3 LR12 ; BNE LR10 {{cr.last_slot}} reset_channel ;;
     SET LR10 CR0 ;;

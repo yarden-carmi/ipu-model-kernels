@@ -66,11 +66,12 @@ batch_stride = "in0_d3 * channel_stride"
 tiles = "ceil(n / 128)"
 rewind = "channel_stride - group_rows"
 tokens = "out0_d0 * out0_d1"
+digits = "1 + min(1, m - 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * batch_stride", 128]
 [inputs.w]
-shape = ["3 * tiles * (k + 1) + 1", 128]
+shape = ["tiles * (k + 1) * digits + 1", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 
