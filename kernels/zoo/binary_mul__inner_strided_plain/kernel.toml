@@ -6,18 +6,6 @@ formats = ["e2"]
 type = "str"
 choices = ["row"]
 default = "row"
-[params.s0_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.s1_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s1_op]
-type = "str"
-choices = ["add"]
-default = "add"
 [params.s0_inner]
 type = "int"
 min = 1
@@ -28,6 +16,14 @@ type = "int"
 min = 1
 max = 2147483647
 default = 288
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
 [params.s1_inner]
 type = "int"
 min = 0
@@ -38,140 +34,42 @@ type = "int"
 min = 1
 max = 2147483647
 default = 288
-[params.in0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 576
-[params.in1_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in1_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
-[params.in2_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in2_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 9
-[params.in2_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in2_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
-[params.in3_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in3_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 9
-[params.in3_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.in3_d3]
-type = "int"
-min = 1
-max = 128
-default = 32
-[params.out0_d0]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d1]
-type = "int"
-min = 1
-max = 2147483647
-default = 9
-[params.out0_d2]
-type = "int"
-min = 1
-max = 2147483647
-default = 1
-[params.out0_d3]
-type = "int"
-min = 1
-max = 64
-default = 32
-[params.out0_d4]
-type = "int"
-min = 2
-max = 2
-default = 2
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-2.0, 2.0]
+shape = [5, 128]
+range = [-1.0, 1.0]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
-range = [-2.0, 2.0]
+shape = [1, 128]
+range = [-1.0, 1.0]
 [inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
-range = [-2.0, 2.0]
+shape = [9, 128]
+range = [-1.0, 1.0]
 [inputs.in3]
-shape = ["in3_d0 * in3_d1 * in3_d2 * ceil(in3_d3 / 128)", 128]
-range = [-2.0, 2.0]
+shape = [9, 128]
+range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * out0_d4 * ceil(out0_d3 / 128)", 128]
+shape = [18, 128]
 [scratch.tmp]
 shape = [128]
 [derived]
 full = "ds(128)"
-tail = "ds(out0_d3)"
-rows = "out0_d0 * out0_d1 * out0_d2 - 1"
+tail = "ds(32)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 in2 = "CR4"
 in3 = "CR5"
 out0 = "CR6"
-tmp = "CR7"
-qf_in0 = "CR8"
-qf_in1 = "CR9"
-qf_in2 = "CR10"
-qf_in3 = "CR11"
-qf_out0 = "CR12"
-full = "CR13"
-tail = "CR14"
-rows = "CR15"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_in2 = "CR9"
+qf_in3 = "CR10"
+qf_out0 = "CR11"
+full = "CR12"
+tail = "CR13"
+tmp = "CR14"
 [cases.default]
