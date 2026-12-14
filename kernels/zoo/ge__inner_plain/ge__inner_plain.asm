@@ -1,6 +1,5 @@
-{% macro row(ds, border=false, advance='') %}
-    {% if not border %}
-    {# Complement the gate before applying either payload: no a + (b-a) cancellation. #}
+{# One output row: the gate row in R_ACC -> out row LR2 (constant rows at LR8, two per row). #}
+{% macro row(ds) %}
     ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR0 ; LD.MULT R0 LR0 {{ cr.step }} ;;
     LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;
     MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ; INC LR8 1 ;;
@@ -8,78 +7,82 @@
     ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_a }}.L {{ cr.gate }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ; INC LR8 1 ; LD.MULT R0 LR8 {{ cr.step }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ; DEC LR8 2 ; LD.MULT.CYCLIC LR0 {{ cr.gate }} LR0 ;;
-    {% else %}
-    LD.MULT.CYCLIC LR0 {{ cr.step }} LR0 ;;
-    {% endif %}
     LD.MULT R0 LR8 {{ cr.a }} ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD{% if border %}.FIRST{% endif %} ; INC LR8 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ; INC LR8 1 ;;
     LD.MULT R0 LR8 {{ cr.a }} ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; INC LR8 1 {{ advance }} ;;
+    INC LR2 1 ; INC LR8 1 ;;
 {% endmacro %}
 
-{% macro border(tag) %}
-    SET LR7 LR12 ;;
-    {% if (out0_d2 * out0_d1) % 128 %}
-    DEC LR7 1 ;;
-    BEQ LR7 CR0 border_tail_{{ tag }} ;;
-    {% endif %}
-border_{{ tag }}:
-    {{ row(cr.full ~ '.L', true, '; DEC LR7 1 ; BNE LR7 CR1 border_' ~ tag) }}
-    {% if (out0_d2 * out0_d1) % 128 %}
-border_tail_{{ tag }}:
-    {{ row(cr.one ~ '.H', true) }}
-    {% endif %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR8 CR0 ;;
-    SET LR3 CR0 ;;
-batch:
-    {{ border('left') }}
-    SET LR6 CR0 ; SET LR10 CR0 ;;
-    {% for digit in ('%x' % in0_d3) %}
-    {% if not loop.first %}
-    {% for bit in range(4) %}
-    ADD LR10 LR10 LR10 ;;
-    {% endfor %}
-    {% endif %}
-    INC LR10 {{ digit | int(base=16) }} ;;
-    {% endfor %}
-width:
-    SET LR11 LR3 ; SET LR7 CR0 ;;
-    DEC LR11 {{ inchunks }} ;;
-    {# A single packed group spans the full padded height. #}
-    SET LR9 {{ cr.bottom }} ; SET LR4 CR0 ;;
-    INC LR9 1 ; DEC LR4 1 ;;
-slot:
-    SET LR1 LR11 ; SET LR5 {{ cr.channels }} ;;
-dispatch:
-    BEQ LR7 CR0 zero_lane ;;
-    BGE.S LR7 {{ cr.bottom }} zero_lane ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ;;
-gather:
-    {# One source row per channel; place the comparison product directly in its packed lane. #}
-    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; ADD LR1 LR1 LR14 ; DEC LR5 1 ; BEQ LR4 {{ cr.last }} full_row ;;
-    BEQ LR5 CR0 slot_done ;;
-    LD.MULT R0 LR1 {{ cr.in0 }} ; B gather ;;
-zero_lane:
-    MULT.EE LR0 CR0 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.one }}.L ; INC LR4 1 ; DEC LR5 1 ; BEQ LR4 {{ cr.last }} full_row ;;
-    BNE LR5 CR0 zero_lane ;;
-    B slot_done ;;
-full_row:
+{# All channel chunks of one output position whose gate is zero (a border position): R_ACC = 0, then the row. #}
+{% macro zero_chunks(tag) %}
+    SET LR5 CR0 ;;
+zk_{{ tag }}:
+    BNE LR5 {{ cr.chunks }}.L zf_{{ tag }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ;;
+    {{ row(cr.pair ~ '.L') }}
+    B zd_{{ tag }} ;;
+zf_{{ tag }}:
+    MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_a }}.L ; ACC.ADD.FIRST ;;
     {{ row(cr.full ~ '.L') }}
+zd_{{ tag }}:
+    INC LR5 1 ; BNE LR5 {{ cr.chunks }}.L zk_{{ tag }} ;;
+{% endmacro %}
+
+{# All channel chunks of one interior position (h, w): lane l of chunk k is channel 128k + l, element
+   LR6 (w mod 128) of the in0 row at LR1, one row a channel (3 words a lane). #}
+{% macro gather_chunks(tag) %}
+    SET LR5 CR0 ;;
+gk_{{ tag }}:
+    BNE LR5 {{ cr.chunks }}.L gf_{{ tag }} ;;
+gl_{{ tag }}:
     SET LR4 CR0 ;;
-    DEC LR4 1 ; BNE LR5 CR0 dispatch ;;
-slot_done:
-    INC LR7 1 ; INC LR11 {{ inchunks }} ; DEC LR9 1 ; BNE LR9 CR1 slot ;;
-    BLT.S LR4 CR0 width_done ;;
-    {{ row(cr.one ~ '.H') }}
-width_done:
-    INC.MODP2 LR6 CR1 7 ; DEC LR10 1 ;;
-    BNE LR6 CR0 width_continue ;;
-    INC LR3 1 ;;
-width_continue:
-    BNE LR10 CR0 width ;;
-    {{ border('right') }}
-    ADD LR3 LR3 LR15 ; DEC LR13 1 ; BNE LR13 CR1 batch ;;
+gl1_{{ tag }}:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.pair }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.pair }}.H ; ADD LR1 LR1 LR14 ;;
+    INC LR4 1 ; BNE LR4 {{ cr.lanes }}.L gl1_{{ tag }} ;;
+    {{ row(cr.pair ~ '.L') }}
+    B gd_{{ tag }} ;;
+gf_{{ tag }}:
+    SET LR4 CR0 ;;
+gf1_{{ tag }}:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.EE LR6 {{ cr.gain }} 0 LR0 {{ cr.pair }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR4 {{ cr.pair }}.H ; ADD LR1 LR1 LR14 ;;
+    INC LR4 1 ; BNE LR4 {{ cr.lanes }}.H gf1_{{ tag }} ;;
+    {{ row(cr.full ~ '.L') }}
+gd_{{ tag }}:
+    INC LR5 1 ; BNE LR5 {{ cr.chunks }}.L gk_{{ tag }} ;;
+{% endmacro %}
+
+    SET LR0 CR0 ; SET LR2 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ;;
+batch:
+    ADD LR3 LR9 CR0 ; SET LR7 CR0 ;;
+hloop:
+    BEQ LR7 CR0 hbord ;;
+    BEQ LR7 {{ cr.hlast }} hbord ;;
+    {# interior row h = h' - 1: w' = 0 border, w' = 1..W gathered, w' = W + 1 border #}
+    {{ zero_chunks('i0') }}
+    SET LR11 CR1 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+wloop:
+    ADD LR1 LR3 LR10 ;;
+    {{ gather_chunks('wi') }}
+    INC LR6 1 ; BNE LR6 {{ cr.lanes }}.H wnw ;;
+    SET LR6 CR0 ; INC LR10 1 ;;
+wnw:
+    INC LR11 1 ; BNE LR11 LR12 wloop ;;
+    {{ zero_chunks('i1') }}
+    ADD LR3 LR3 {{ cr.chunks }}.H ; B hnext ;;
+hbord:
+    {{ zero_chunks('b0') }}
+    SET LR11 CR1 ;;
+bloop:
+    {{ zero_chunks('bw') }}
+    INC LR11 1 ; BNE LR11 LR12 bloop ;;
+    {{ zero_chunks('b1') }}
+hnext:
+    INC LR7 1 ; BNE LR7 {{ cr.hlast }} hloop ;;
+    ADD LR9 LR9 LR15 ;;
+    BNE LR9 LR13 batch ;;
     HALT ;;

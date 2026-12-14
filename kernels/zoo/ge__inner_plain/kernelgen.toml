@@ -1,20 +1,25 @@
 chain = ["ordered_ge_zero_f32_fresh", "complement_delta_select"]
 chain_in = ["in0"]
 chain_out = ["out0"]
+notes = "Gate and select per channel chunk: gather 128 channels of one (h, w) position from in0 rows (one element per word, MULT.EE into R_ACC lanes), then the gate row and the constant rows of that position. Output rows are (n, h, w, channel chunk), each 128 channels on the lanes."
+
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
+
 [prefer.in0]
 lanes = 1
-rows = [0, 3, 2]
-pack = "d2"
+rows = [0, 2, 3]
+
 [view.in0]
 kind = "whole"
+
 [layout.out0]
 lanes = 1
-rows = [0, 3, 2]
-pack = "d2"
+rows = [0, 2, 3]
+
 [format.a]
 format = "e1"
+
 [format.step]
 format = "e1"

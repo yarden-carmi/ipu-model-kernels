@@ -61,7 +61,7 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
-    return x0 >= 0.0
+    return x0 >= 0
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -134,13 +134,13 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0)], [_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), 0])  # the replacement (step 0)
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0)], [_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), 0])  # the replacement (step 0)
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.where.self((_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0)).bool(), module.op1_const0, module.op1_const1)
+    r0 = aten.where.self((_v(op0, [1, 256, 60, 80], [1228800, 4800, 80, 1], 0)).bool(), module.op1_const0, module.op1_const1)
     op1 = _pick(r0, 0)  # step 1
-    r0 = aten.pad.default(_v(op1, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), [1, 1, 1, 1], 'constant', 1.0)
+    r0 = aten.pad.default(_v(op1, [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), [1, 1, 1, 1], 'constant', 1.0)
     op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 64, 122, 162])}
+    return {"out0": _out(op2, [1, 256, 62, 82])}
 # ---- end of the frozen reference ----
 
 
@@ -150,9 +150,11 @@ def fold(module, **params):
     a, b = (F.pad(t.broadcast_to(shape), (1, 1, 1, 1), value=1)
             for t in torch.broadcast_tensors(module.op1_const0, module.op1_const1))
     def rows(x):
+        # one row per (n, h, w) position and channel chunk of 128: the output's own order
         n, c, h, w = x.shape
-        x = x.permute(0, 3, 2, 1).reshape(n, w, h * c)
-        return F.pad(x, (0, (-h * c) % 128)).reshape(-1, 128)
+        kc = -(-c // 128)
+        x = x.permute(0, 2, 3, 1).reshape(n * h * w, c)
+        return F.pad(x, (0, kc * 128 - c)).reshape(-1, 128)
     def split(x):
         x = rows(x)
         peak = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
