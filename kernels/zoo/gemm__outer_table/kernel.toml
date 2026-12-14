@@ -41,7 +41,7 @@ default = 1
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [params.out0_d0]
 type = "int"
@@ -61,26 +61,27 @@ default = 1
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
+max = 128
 default = 1
 [derived]
-pack = "2 - out0_d3 % 2"
-tiles = "ceil(pack * n / 128)"
-pitch = "ceil(k / 128)"
-group_step = "pack * pitch"
-input_rows = "in0_d0 * in0_d2 * in0_d3 * pitch"
-tail = "ds((pack * n - 1) % 128 + 1)"
-store_ds = "halves(tail, qf(1, 4, 8))"
-full = "ds(128)"
-tap_limit = "k - 1"
-sixth = "constant(43, 124, 1, 0)"
-panels = "tiles + (pack - 1) * min(1, n % 128)"
-weight_end = "panels * k * 5 - 1"
+tiles = "ceil(n / 128)"
+bt = "tiles * 3"
+pitch = "ceil(in0_d2 / 128) * in0_d3"
+planes = "in0_d0 * in0_d2 * in0_d3"
+batch_pixels = "in0_d2 * in0_d3"
+batch_span = "k * pitch"
+weight_span = "tiles * k * 2"
+channel_config = "batch_pixels + 65536 * 24"
+tail = "ds((n - 1) % 128 + 1)"
+full = "ds(128) + 65536 * 280"
+spatial_tail = "min(in0_d2, 128) + 65536 * ds((n - 1) % 128 + 1)"
+pitch_config = "pitch + 65536 * qf(1, 4, 8) * min(1, max(0, 32768-pitch))"
+weight_config = "weight_span"
 [inputs.in0]
-shape = ["input_rows", 128]
+shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["panels * k * 5", 128]
+shape = ["tiles * k * 7", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
@@ -89,12 +90,12 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [4, 128]
+shape = [26, 128]
 range = [-3, 3]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * (out0_d3 // pack) * tiles", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
 [scratch.tmp]
-shape = [5, 128]
+shape = [7, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -103,15 +104,14 @@ b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-tap_limit = "LR7"
-sixth = "CR14"
-pitch = "CR10"
-group_step = "CR15"
-store_ds = "CR12"
+k = "LR9"
+pitch_config = "CR10"
+channel_config = "CR12"
 full = "CR13"
-weight_end = "LR12"
-n = "LR3"
-input_rows = "LR14"
+weight_config = "CR14"
+spatial_tail = "CR15"
+in0_d0 = "LR15"
+batch_span = "LR10"
 neg = "CR9"
 tmp = "CR11"
 [cases.default]

@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -72,27 +72,28 @@ def fold(module, **params):
     else:
         weight = module.weight.double().reshape(n, k)
         bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    pack = 2 - params['out0_d3'] % 2
-    padding = (-pack * n) % 128
-    # A tile crossing the packed pixel boundary has one weight panel per pixel.
-    panels = [torch.nn.functional.pad(weight, (0, 0, slot * n, (pack - 1 - slot) * n + padding))
-              for slot in range(pack)]
-    panels = [panel.reshape(-1, 128, k) for panel in panels]
-    w = torch.stack([panel[tile].T
-                     for tile in range(panels[0].shape[0])
-                     for slot, panel in enumerate(panels)
-                     if 128 * tile < (slot + 1) * n and slot * n < 128 * (tile + 1)]).reshape(-1, 128)
-    b = torch.nn.functional.pad(bias.repeat(pack), (0, padding)).reshape(-1, 128)
-    def split(x, digits):
-        parts = []
-        for _ in range(digits):
-            _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(x), e - 5)
-            part = (x / step).round() * step
-            parts.append(part)
-            x = x - part
-        return torch.stack(parts, dim=1).reshape(-1, 128)
-    rows = split(w, 5)
-    guard_floor = -2.0 if params['act_out0'] == 'silu' else -3.0
-    guards = torch.tensor([guard_floor, 3.0, 0.0, 1 / 512])[:, None].expand(-1, 128).contiguous()
-    return {"w": rows, "b": split(b, 3), "neg": guards}
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
+    def split(x):
+        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(x), e - 5)
+        h = (x / step).round() * step
+        rem = x - h
+        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
+        step2 = torch.ldexp(torch.ones_like(rem), e2 - 5)
+        h2 = (rem / step2).round() * step2
+        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
+    # The high part is already rounded on the five-mantissa-bit grid.
+    # Keep it separate for the residual path, and use unsplit rows for e1.
+    rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
+    # Center two samples over one bin of the symmetric range-exp-2 LUT.
+    guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
+    if params["act_out0"] != "hardswish":
+        guard[0] = 3.0
+    start = (-3 if params['act_out0'] == 'hardsigmoid' else -1) / 128
+    controls = torch.tensor([start, 1 / 64, 1 / 2, 1 / 2])[:, None].expand(-1, 128)
+    guard[6] = -1 / 128
+    guard[7] = -1 / 64
+    refine = torch.tensor([-3.5, -3/256, 1/128, 1/4, 1/32, 2**20, 43/256, 1, 1/2])[:, None].expand(-1, 128)
+    return {"w": torch.cat((rows, split(w))), "b": split(b), "neg": torch.cat((guard, controls, torch.ones(1, 128), torch.full((1, 128), -3.), torch.full((1, 128), 2 / 1024), torch.full((1, 128), 1 / 6), refine))}
