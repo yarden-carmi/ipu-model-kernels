@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e3"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
@@ -70,37 +70,46 @@ default = 80
 shape = ["in0_d0 * in0_d1 * in0_d2 * chunks_in", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * chunks", 128]
+shape = ["out0_d0 * out0_d3 * out0_d1 * chunks", 128]
+
+[inputs.lut_exp2]
+shape = [5, 128]
+[scratch.scalar]
+shape = [1, 128]
 
 [derived]
-chunks = "ceil(out0_d3 / 128)"
+chunks = "ceil(out0_d2 / 128)"
 chunks_in = "ceil(in0_d3 / 128)"
-chunksm1 = "chunks - 1"
-last = "(out0_d3 - 1) % 128 + 1"
+ch3 = "chunks_in"
+ch2m1 = "chunks - 1"
+last = "(out0_d2 - 1) % 128 + 1"
+lastm1 = "last - 1"
 ds_pair = "ds(last) + ds(128) * 65536"
-skip = "(in0_d1 - out0_d1) * in0_d2 * chunks_in"
-fp_lo = "0x3F800000"
-fp_hi = "0x41000000"
-nx_scale = "0x00028130"
-plane521 = "in0_d2 * chunks_in"
-c11 = "11"
-nrows = "out0_d0 * out0_d1 * out0_d2"
+plane_rows = "in0_d2 * ch3"
+total_planes = "out0_d0 * out0_d1 * plane_rows"
+c127 = "127"
+# fp_hi - fp_lo is 11585/65536 = 0.17677307 in FP32 (2^-2.5 to 0.002%);
+# in NX8 fp_hi is 1.40625 * 2^-3 and fp_lo is negligible.
+fp_lo = "0x43014ef3"
+fp_hi = "0x43017c34"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-chunks = "CR6"
+scalar = "CR6"
 ds_pair = "CR7"
 fp_hi = "CR8"
 fp_lo = "CR9"
-nx_scale = "CR10"
-out0_d2 = "CR11"
-out0_d1 = "CR12"
-out0_d0 = "CR13"
-plane521 = "LR11"
-c11 = "CR14"
-nrows = "CR15"
+ch3 = "CR10"
+lastm1 = "CR11"
+plane_rows = "CR12"
+ch2m1 = "CR13"
+lut_exp2 = "CR14"
+total_planes = "CR15"
+out0_d3 = "LR0"
+out0_d1 = "LR15"
+c127 = "LR10"
 
 [cases.default]
