@@ -57,7 +57,7 @@ max = 65536
 default = 128
 [derived]
 store_ds = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
-pack = "max(4, 128 // in0_d1)"
+pack = "4"
 last_slot = "pack - 1"
 group_rows = "ceil(pack * in0_d1 / 128)"
 group_config = "halves(group_rows, in0_d3)"
