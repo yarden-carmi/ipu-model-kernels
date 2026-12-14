@@ -32,17 +32,13 @@
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
 {% if k > 128 %}
-    INC LR4 1 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_chunk ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; INC LR4 1 ; DEC LR14 1 ; BNE LR14 CR1 {{ label }}_chunk ;;
 {% else %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; ADD LR2 LR2 {{ cr.row_step }} ; DEC LR3 1 ; BNE LR3 CR1 {{ label }}_next ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ; ADD LR2 LR2 {{ cr.row_step }} ;;
 {% endif %}
 {% if k > 128 %}
-    ADD LR2 LR2 {{ cr.row_step }} ; DEC LR3 1 ; BNE LR3 CR1 {{ label }}_next ;;
+    ADD LR2 LR2 {{ cr.row_step }} ;;
 {% endif %}
-    ADD LR11 LR11 {{ cr.chunks }} ;;
-    SET LR2 LR11 ;;
-    {{ number('LR3', in0_d3) }}
 {{ label }}_next:
     INC LR6 1 ; DEC LR12 1 ; SET LR4 LR13 ; BNE LR12 CR1 {{ label }}_pixel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
