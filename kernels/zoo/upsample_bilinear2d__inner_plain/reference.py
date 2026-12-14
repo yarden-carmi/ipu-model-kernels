@@ -62,18 +62,17 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, *inputs):
  import torch
- x=inputs[0]; H,W=x.shape[-2:]; OH,OW=module.size
+ x=inputs[0]; H,W=x.shape[-2:]; oh,ow=module.size
  def coord(n,m):
   j=torch.arange(m,device=x.device,dtype=torch.float64)
-  if module.align_corners:
-   return j*((n-1)/(m-1)) if m>1 else j*0
-  return ((j+0.5)*n/m-0.5).clamp(0,n-1)
- sy=coord(H,OH); sx=coord(W,OW)
- y0=sy.floor().long(); x0=sx.floor().long(); y1=(y0+1).clamp(max=H-1); x1=(x0+1).clamp(max=W-1)
- fy=(sy-y0).view(-1,1); fx=(sx-x0).view(1,-1); a=x.to(torch.float64)
- p=a[...,y0[:,None],x0[None,:]]*(1-fx)+a[...,y0[:,None],x1[None,:]]*fx
- q=a[...,y1[:,None],x0[None,:]]*(1-fx)+a[...,y1[:,None],x1[None,:]]*fx
- return (p*(1-fy)+q*fy).to(x.dtype)
+  return j*(n-1)/max(m-1,1) if module.align_corners else ((j+0.5)*n/m-0.5).clamp(0,n-1)
+ yy=coord(H,oh); xx=coord(W,ow)
+ y0=yy.floor().long(); y1=(y0+1).clamp(max=H-1); fy=(yy-y0).reshape(-1,1)
+ x0=xx.floor().long(); x1=(x0+1).clamp(max=W-1); fx=(xx-x0).reshape(1,-1)
+ a=x.to(torch.float64)
+ top=a[...,y0[:,None],x0[None,:]]*(1-fx)+a[...,y0[:,None],x1[None,:]]*fx
+ bot=a[...,y1[:,None],x0[None,:]]*(1-fx)+a[...,y1[:,None],x1[None,:]]*fx
+ return (top*(1-fy)+bot*fy).to(x.dtype)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -146,8 +145,8 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'upsample', module, [_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0)], [_v(ins[0], [1, 64, 74, 98], [464128, 7252, 98, 1], 0), [148, 196], True, None])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 64, 148, 196])}
+    op0 = _cand(forward, 'upsample', module, [_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0)], [_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0), None, True, [2.0, 2.0]])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 64, 296, 392])}
 # ---- end of the frozen reference ----
 
 

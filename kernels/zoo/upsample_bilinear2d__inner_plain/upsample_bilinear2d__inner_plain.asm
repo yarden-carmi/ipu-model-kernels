@@ -68,7 +68,7 @@ channel:
 {% endfor %}
 {% endif %}
 {% endmacro %}
-    {{ chunk_base('LR13',in0_d2*((in0_d3+127)//128)) }}
+    {{ chunk_base('LR13',((in0_d3+127)//128)) }}
     {{ chunk_base('LR1',out0_d2*((out0_d3+127)//128)) }}
     SET LR5 CR0 ;;
     {{ init('LR12',in0_d2 * ((out0_d3+127)//128)) }}
@@ -83,7 +83,8 @@ x:
     MULT.RC.VE LR0 LR7 0 LR0 {{full}} {{qi}} ; AGG.SUM.FIRST LR9 {{one}} ; LD.MULT.CYCLIC LR6 {{cr.coeff}} LR0 ; BEQ LR6 CR0 pixel_done ;;
     BNE LR14 CR0 right_same ;;
     SET LR11 LR8 ;;
-    INC LR11 1 ; LD.MULT R0 LR11 {{cr.in0}} ;;
+    INC LR11 1 ;;
+    LD.MULT R0 LR11 {{cr.in0}} ;;
     MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{one}} ; LD.MULT R0 LR8 {{cr.in0}} ; B pixel_done ;;
 right_same:
     MULT.RC.VE LR0 LR14 0 LR0 {{full}} {{qi}} ; AGG.SUM LR9 {{one}} ;;
@@ -96,10 +97,12 @@ x_carry:
     BLT.S LR6 {{dx}} x ;;
     SUB LR6 LR6 {{dx}} ; INC.MODP2 LR7 CR1 7 ;;
     BNE LR7 CR0 x_carry ;;
-    INC LR8 1 ; LD.MULT R0 LR8 {{cr.in0}} ; B x_carry ;;
+    INC LR8 1 ;;
+    LD.MULT R0 LR8 {{cr.in0}} ; B x_carry ;;
 end_horizontal:
     {{ split(tail) }}
-    ADD LR13 LR13 {{pi}} ; DEC LR4 1 ; BNE LR4 CR1 horizontal ;;
+    {{ init('LR11',in0_d1*((in0_d3+127)//128)) }}
+    ADD LR13 LR13 LR11 ; DEC LR4 1 ; BNE LR4 CR1 horizontal ;;
 
     SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR12 LR5 ;;
