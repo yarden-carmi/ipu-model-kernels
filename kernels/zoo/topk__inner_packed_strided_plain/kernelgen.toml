@@ -3,11 +3,11 @@ chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-# Express the merge in stored rank: four adjacent width runs occupy
-# exactly seven physical rows at width 224, with no gaps in the merge.
+# Pack the entire outer dimension so the merged view has no padding
+# between width runs, even when the width changes.
 lanes = 1
 rows = [0]
-pack = 4
+pack = "d0"
 [view.in0]
 kind = "merge"
 

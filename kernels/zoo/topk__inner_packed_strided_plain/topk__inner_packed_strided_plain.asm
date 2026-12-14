@@ -1,5 +1,6 @@
-{# The frozen chain takes topk VALUES, not indices. Let v be any such
-   value, q=floor(v/224), r=v%224. The normalized grid point is
+{# The frozen chain takes topk VALUES, not indices. Its divisor 224 is
+   a literal in the reference, not the stored score tensor's width.
+   Let v be any selected value, q=floor(v/224), r=v%224. The grid point is
    (2*r-8, q-4.5). For either y tap to be in bounds at H=28, q must
    be 4 or 5. For either x tap to be in bounds at W=28, r must be
    within 0.5 + 1/27 of 4. Only values near 900 or 1124 can contribute.
@@ -9,7 +10,8 @@
    8 in magnitude; rejected y coordinates are at least 1.5. The
    grid rounding in the recorded call does not move those into
    the sampler's support. Sorting cannot change the result. The
-   bounds describe the frozen transform, not the output traversal.
+   bounds describe the frozen sampler, not the packed input size or the
+   output traversal. The traversal handles both full and partial rows.
    Neither the merged scores nor the channel-lane image need a load.
    Keep the zero accumulator and write each channel plane's spatial
    tiles, masking the final tile of each plane. #}
