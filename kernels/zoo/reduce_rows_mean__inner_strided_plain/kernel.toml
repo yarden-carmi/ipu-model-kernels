@@ -73,10 +73,15 @@ heightm1 = "in0_d2 - 1"
 height = "in0_d2"
 channels = "in0_d1"
 rowstep = "in0_d1 * chunks"
+outchunks = "ceil(out0_d2 / 128)"
+limit = "128"
+outtail = "ds((out0_d2 - 1) % 128 + 1)"
+channelsm1 = "out0_d1 - 1"
+loopbound = "out0_d2 - 3"
 [inputs.in0]
-shape = ["rows", "chunks * 128"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -86,11 +91,15 @@ qf_out0 = "CR6"
 rowsm1 = "CR7"
 chunkm2 = "CR8"
 one = "CR9"
-heightm1 = "CR10"
+outtail = "CR10"
 rowstep = "CR11"
-height = "CR12"
+out0_d2 = "CR12"
 valid = "CR15"
 tail = "CR14"
+channelsm1 = "CR13"
+chunks = "LR14"
+limit = "LR15"
+loopbound = "LR13"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
