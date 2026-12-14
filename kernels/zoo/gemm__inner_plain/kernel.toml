@@ -1,6 +1,7 @@
 [kernel]
 op = "gemm__binary_add_none__row_norm_rmsnorm"
-formats = ["e2", "e3"]
+formats = ["e2"]
+
 [params.s0_bias]
 type = "bool"
 default = false
@@ -8,25 +9,24 @@ default = false
 type = "int"
 min = 1
 max = 4096
-default = 560
+default = 2048
 [params.s0_m]
 type = "int"
 min = 1
 max = 4096
-default = 128
+default = 64
 [params.s0_n]
 type = "int"
 min = 1
 max = 4096
-default = 256
+default = 512
 [params.s1_broadcast]
 type = "str"
 choices = ["none"]
 default = "none"
 [params.s1_inner]
 type = "int"
-min = 0
-max = 0
+choices = [0]
 default = 0
 [params.s1_numel]
 type = "int"
@@ -41,12 +41,12 @@ default = "add"
 type = "int"
 min = 1
 max = 4096
-default = 256
+default = 512
 [params.s2_eps]
 type = "float"
 min = 0.0
 max = 1.0
-default = 0.00001
+default = 0.000001
 [params.s2_kind]
 type = "str"
 choices = ["rmsnorm"]
@@ -55,7 +55,7 @@ default = "rmsnorm"
 type = "int"
 min = 1
 max = 4096
-default = 128
+default = 64
 [params.in0_d0]
 type = "int"
 min = 1
@@ -63,12 +63,11 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 128
+default = 64
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 560
+default = 2048
 [params.in1_d0]
 type = "int"
 min = 1
@@ -76,12 +75,11 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-default = 128
+default = 64
 [params.in1_d2]
 type = "int"
 min = 1
-max = 4096
-default = 256
+default = 512
 [params.out0_d0]
 type = "int"
 min = 1
@@ -89,23 +87,23 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 128
+default = 64
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
-default = 256
+default = 512
+
 [derived]
-tiles = "ceil(out0_d2 / 128)"
-output_rows = "out0_d0 * out0_d1 * tiles"
-masks = "halves(ds(128), ds((out0_d2 - 1) % 128 + 1))"
+tiles = "ceil(s0_n / 128)"
+output_rows = "s2_rows * tiles"
+masks = "halves(ds(128), ds((s0_n - 1) % 128 + 1))"
 scratch_qf = "halves(qf(1, 2, 8), ds(1))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 [inputs.in1]
 shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.w]
-shape = ["tiles * s0_k", 128]
+shape = ["tiles * (s0_k + 1)", 128]
 [inputs.gamma]
 shape = ["tiles", 128]
 [inputs.coeff]
@@ -115,7 +113,7 @@ shape = [5, 128]
 [scratch.tmp]
 shape = ["tiles + 2", 128]
 [outputs.out0]
-shape = ["output_rows", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
