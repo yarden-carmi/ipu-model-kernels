@@ -1,73 +1,76 @@
 [kernel]
-op = "bmm"
+op = "bmm__binary_mul_scalar__binary_add_row__row_softmax"
 formats = ["e2"]
 
 [params]
-b = {type="int", min=1, max=65535, default=8}
-k = {type="int", min=1, max=65535, default=256}
-m = {type="int", min=1, max=65535, default=64}
-n = {type="int", min=1, max=65535, default=64}
-in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=8}
-in0_d2 = {type="int", min=1, max=65535, default=64}
-in0_d3 = {type="int", min=1, max=65535, default=256}
-in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=8}
-in1_d2 = {type="int", min=1, max=8388480, default=256}
-in1_d3 = {type="int", min=1, max=65535, default=64}
-out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=8}
-out0_d2 = {type="int", min=1, max=65535, default=64}
-out0_d3 = {type="int", min=1, max=65535, default=64}
-
-[inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
-range = [0, 1]
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
-range = [-1, 1]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
+s0_b = {type="int", min=1, max=512, default=4}
+s0_k = {type="int", min=1, max=128, default=64}
+s0_m = {type="int", min=1, max=4096, default=512}
+s0_n = {type="int", min=1, max=512, default=512}
+s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
+s1_const = {type="int", min=1, max=1, default=1}
+s1_inner = {type="int", min=0, max=0, default=0}
+s1_numel = {type="int", min=1, default=1048576}
+s1_op = {type="str", choices=["mul"], default="mul"}
+s2_broadcast = {type="str", choices=["row"], default="row"}
+s2_const = {type="int", min=1, max=1, default=1}
+s2_inner = {type="int", min=1, default=262144}
+s2_numel = {type="int", min=1, default=1048576}
+s2_op = {type="str", choices=["add"], default="add"}
+s3_n = {type="int", min=1, max=512, default=512}
+s3_rows = {type="int", min=1, default=2048}
+in0_d0 = {type="int", min=1, max=1, default=1}
+in0_d1 = {type="int", min=1, max=512, default=4}
+in0_d2 = {type="int", min=1, max=4096, default=512}
+in0_d3 = {type="int", min=1, max=128, default=64}
+in1_d0 = {type="int", min=1, max=1, default=1}
+in1_d1 = {type="int", min=1, max=512, default=4}
+in1_d2 = {type="int", min=1, max=512, default=512}
+in1_d3 = {type="int", min=1, max=128, default=64}
+out0_d0 = {type="int", min=1, max=1, default=1}
+out0_d1 = {type="int", min=1, max=512, default=4}
+out0_d2 = {type="int", min=1, max=4096, default=512}
+out0_d3 = {type="int", min=1, max=512, default=512}
 
 [derived]
-groups = "out0_d0*out0_d1"
-achunks = "ceil(m/128)"
-nchunks = "ceil(n/128)"
-abatch = "k*achunks"
-ahead = "in0_d2*ceil(in0_d3/128)"
-bbatch = "ceil(in1_d2/2)*ceil(2*in1_d3/128)"
-full = "ds(128)"
-tail = "ds(n-128*((n-1)//128))"
-lanes = "128"
-one = "ds(1)"
-mtail = "ds(m-128*((m-1)//128))"
-tails = "halves(mtail, one)"
-transpose_ds = "halves(one, mtail)"
-bstride = "in1_d3*ceil(in1_d1/128)"
-bgroup = "(in1_d2-1)*bstride"
-mend = "n-1"
-mlast = "m-1"
-rhsbatch = "k*ceil(n/128)"
-dot = "ds(min(k,128))"
-nblocks = "ceil(n/128)"
-rhs_step = "ceil(in1_d1/64)"
-outmask = "ds(min(m,128))"
-ngroups = "max(0, k//9-1)"
+chunks = "ceil(s0_n / 128)"
+width = "ds(128) + 65536 * ds((s0_n - 1) % 128 + 1)"
+scratch_qf = "280 + 65536 * 56"
+margin = "0x017900 + 65536 * (ds(1) - 1)"
+log2e = "0x017b39"
+
+[inputs.in0]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
+range = [-1, 1]
+[inputs.bias]
+shape = ["2 * s0_m * chunks + 1", 128]
+range = [-1, 1]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+[scratch.work]
+shape = ["5 * chunks + 5", 128]
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-achunks = "CR5"
-groups = "CR8"
-full = "CR12"
-qf_in0 = "CR14"
-qf_out0 = "CR15"
-tails = "CR13"
-abatch = "CR7"
-n = "CR11"
-rhsbatch = "CR6"
-k = "CR9"
-nblocks = "CR10"
+bias = "CR5"
+work = "CR6"
+lut_exp2 = "CR7"
+lut_reciprocal = "CR8"
+qf_in0 = "CR9"
+qf_in1 = "CR10"
+qf_out0 = "CR11"
+width = "CR12"
+scratch_qf = "CR13"
+margin = "CR14"
+log2e = "CR15"
 
 [cases.default]
