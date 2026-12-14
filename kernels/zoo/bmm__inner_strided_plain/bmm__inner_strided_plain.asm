@@ -1,28 +1,31 @@
-{% set ds = cr.width ~ '.L' %}
-{% macro mac(first=false, slot='LR0') -%}
-MULT.RC.VE {{ slot }} LR3 0 LR0 {{ ds }} {{ cr.qf_in1 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ;
-{%- endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    SET LR7 CR0 ; SET LR8 CR0 ; SET LR10 CR0 ;;
-    SET LR11 CR0 ; SET LR12 CR0 ;;
-    INC LR10 128 ; INC LR11 128 ; DEC LR7 1 ;;
-    INC LR11 128 ; DEC LR12 1 ;;
+{# A is stored [batch,k,m], with m in lanes. B packs 64 batches
+   into each row, each batch contributing k consecutive lanes. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR12 CR0 ; DEC LR2 1 ;;
+    INC LR12 64 ;;
+    SET LR5 {{ cr.groups }} ; SET LR6 CR0 ; SET LR7 CR0 ;;
 batch:
-    {# Keep the first RHS row resident across every query of this batch. #}
-    SET LR4 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR11 ;;
-row:
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR2 LR6 ; SET LR3 LR12 ;;
-{% if s0_k > 1 %}
-    {{ mac(true, 'LR11') }} LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ; INC LR2 1 ; INC LR3 1 ;;
-{% if s0_k > 2 %}
-reduce:
-    {{ mac() }} LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.last }} reduce ;;
+    SET LR8 LR3 ; SET LR9 {{ cr.n }} ;;
+column:
+    LD.MULT R0 LR8 {{ cr.in1 }} ; SET LR10 LR1 ; SET LR11 LR6 ; SET LR13 {{ cr.k }} ;;
+    DEC LR11 1 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ;;
+{% if k > 1 %}
+    MULT.RC.VE LR0 LR11 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ; INC LR11 1 ; DEC LR13 2 ;;
+{% if k > 2 %}
+dot:
+    MULT.RC.VE LR0 LR11 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR10 {{ cr.in0 }} LR0 ; INC LR10 1 ; INC LR11 1 ; DEC LR13 1 ; BNE LR13 CR1 dot ;;
 {% endif %}
+    MULT.RC.VE LR0 LR11 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR11 1 ;;
+{% else %}
+    MULT.RC.VE LR0 LR11 0 LR7 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR11 1 ;;
 {% endif %}
-    {{ mac(s0_k == 1, 'LR11' if s0_k == 1 else 'LR0') }} ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.qf_out0 }}.L {{ cr.dot }} LR0 ; LD.MULT.CYCLIC LR4 {{ cr.bias }} LR10 ; INC LR3 1 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.dot }} LR0 ;;
-    MULT.RC.VE LR0 {{ cr.scale }} 0 LR0 {{ ds }} {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
-    MULT.RC.VE LR10 CR1 0 LR0 {{ ds }} {{ cr.qf_bias }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; ADD LR5 LR5 {{ cr.s0_b }} ; INC LR7 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.last_row }} row ;;
-    INC LR8 1 ; INC LR2 1 ;;
-    SET LR5 LR8 ; SET LR6 LR2 ; BLT.S LR8 {{ cr.s0_b }} batch ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outmask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; ADD LR8 LR8 {{ cr.rhs_step }} ; DEC LR9 1 ; BNE LR9 CR1 column ;;
+    ADD LR1 LR1 {{ cr.k }} ; ADD LR6 LR6 {{ cr.k }} ; INC LR4 1 ;;
+    DEC LR5 1 ;;
+    BLT.S LR4 LR12 next_batch ;;
+    SET LR4 CR0 ; SET LR6 CR0 ; INC LR3 1 ;;
+next_batch:
+    BNE LR5 CR0 batch ;;
     HALT ;;
