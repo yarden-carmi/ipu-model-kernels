@@ -1074,6 +1074,34 @@ variance_loop:
    {% if not inline_pack %}INC LR2 1 ;;
     BLT.S LR2 {{cr.rows}} row_loop ;;
 
+ {% if out0_d1 <= 64 and out0_d0 == 1 and channels % 2 == 0 %}
+ {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ; SET LR2 CR0 ;;
+ {{number('LR13',128)}} {{number('LR10',channels//2)}}
+ single_pair:
+ SET LR5 CR0 ;; DEC LR5 1 ;;
+ {% for n in range(2) %}
+ SET LR6 LR11 ; ADD LR9 LR0 LR13 ;;
+ {% if out0_d1 > 1 %}
+ {{number('LR14',out0_d1)}}
+ single_token_{{n}}:
+ {% endif %}
+ ADD LR1 LR6 {{span}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+ LD.MULT R1 LR1 {{cr.tmp}} ;;
+ MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ;;
+ MULT.EE LR9 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR5 {{cr.half}}.H {% if out0_d1 > 1 %}; INC LR6 {{k}} ; DEC LR14 1{% endif %} ;;
+ {% if out0_d1 > 1 %}
+ BNE LR14 CR0 single_token_{{n}} ;;
+ {% endif %}
+ INC LR0 1 ;;
+ BLT.S LR0 LR13 single_lane_{{n}} ;;
+ SET LR0 CR0 ; INC LR11 1 ;;
+ single_lane_{{n}}:
+ {% endfor %}
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.view_limits}}.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; DEC LR10 1 ;;
+ BNE LR10 CR0 single_pair ;;
+ HALT ;;
+ {% else %}
  {# Recombine and pack groups of 32 channels for the consumer. #}
  {{number('LR11',stage)}} SET LR8 CR0 ; SET LR0 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
  {{number('LR10',rows)}}
@@ -1092,6 +1120,7 @@ variance_loop:
   DEC LR10 1 ;; BNE LR10 CR0 output_row ;;
   {% endif %}
  HALT ;;
+ {% endif %}
 
  {% if false %}
 
