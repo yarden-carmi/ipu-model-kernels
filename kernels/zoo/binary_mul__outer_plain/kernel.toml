@@ -1,63 +1,140 @@
 [kernel]
-op = "binary_mul_scalar"
+op = "binary_mul_col__binary_add_col"
 formats = ["e1", "e2"]
 
-[params]
-broadcast = { type = "str", choices = ["scalar"], default = "scalar" }
-const = { type = "int", min = 1, max = 1, default = 1 }
-inner = { type = "int", min = 0, max = 0, default = 0 }
-op = { type = "str", choices = ["mul"], default = "mul" }
-numel = { type = "int", min = 1, max = 2147483647, default = 3072 }
-in0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
-in0_d1 = { type = "int", min = 1, max = 2147483647, default = 6 }
-in0_d2 = { type = "int", min = 1, max = 2147483647, default = 1 }
-in0_d3 = { type = "int", min = 1, max = 2147483647, default = 512 }
-out0_d0 = { type = "int", min = 1, max = 2147483647, default = 1 }
-out0_d1 = { type = "int", min = 1, max = 2147483647, default = 6 }
-out0_d2 = { type = "int", min = 1, max = 2147483647, default = 1 }
-out0_d3 = { type = "int", min = 1, max = 2147483647, default = 512 }
-
-[inputs.in0]
-shape = ["planes * plane_rows", 128]
-range = [-2.0, 2.0]
-
-[inputs.lut_exp2]
-shape = [5, 128]
-
-[outputs.out0]
-shape = ["out0_d0 * out0_d1 * h * oc", 128]
-
-[scratch.scalar]
-shape = [1, 128]
+[params.s0_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s0_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s0_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s0_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s0_op]
+type = "str"
+choices = ["mul"]
+default = "mul"
+[params.s1_broadcast]
+type = "str"
+choices = ["col"]
+default = "col"
+[params.s1_const]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.s1_inner]
+type = "int"
+min = 1
+max = 65535
+default = 64
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 32768
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.in0_d0]
+type = "int"
+min = 1
+max = 4096
+default = 1
+[params.in0_d1]
+type = "int"
+min = 32
+max = 128
+multiple_of = 32
+default = 64
+[params.in0_d2]
+type = "int"
+min = 2
+max = 65535
+default = 120
+[params.in0_d3]
+type = "int"
+min = 4
+max = 65535
+multiple_of = 4
+default = 160
+[params.out0_d0]
+type = "int"
+min = 1
+max = 4096
+default = 1
+[params.out0_d1]
+type = "int"
+min = 32
+max = 128
+multiple_of = 32
+default = 64
+[params.out0_d2]
+type = "int"
+min = 2
+max = 65535
+default = 120
+[params.out0_d3]
+type = "int"
+min = 4
+max = 65535
+multiple_of = 4
+default = 160
 
 [derived]
-planes = "in0_d0 * in0_d1"
-ic = "ceil(in0_d2 / 128)"
-oc = "ceil(out0_d3 / 128)"
-h = "out0_d2"
-plane_rows = "in0_d3 * ic"
-last = "(out0_d3 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-fp_lo = "0x43010000"
-fp_hi = "fp_lo + 5793"
-nx_scale = "0x00017b35"
+pixels = "in0_d0 * in0_d2 * in0_d3"
+pixels_m1 = "pixels - 1"
+rows = "out0_d0 * out0_d1 * out0_d2 * out0_d3 / 128"
+ds_pair = "halves(ds(128), ds(1))"
+pr = "halves(pixels - 1, rows)"
+wc = "halves(in0_d3, in0_d1)"
+lanes = "halves(128, 128)"
+
+[inputs.in0]
+shape = ["pixels", 128]
+range = [-2.0, 2.0]
+[inputs.c0]
+shape = [1, 128]
+range = [-2.0, 2.0]
+[inputs.c1]
+shape = [1, 128]
+range = [-2.0, 2.0]
+[inputs.c2]
+shape = [1, 128]
+range = [-2.0, 2.0]
+
+[outputs.out0]
+shape = ["rows", 128]
+
+[scratch.y]
+shape = ["pixels", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-ic = "CR6"
-oc = "CR7"
-lut_exp2 = "CR8"
-h = "LR5"
-planes = "CR9"
-plane_rows = "CR10"
-ds_pair = "CR11"
-scalar = "CR12"
-fp_hi = "CR13"
-fp_lo = "CR14"
-nx_scale = "CR15"
-last = "LR15"
+c0 = "CR3"
+c1 = "CR4"
+c2 = "CR5"
+y = "CR6"
+out0 = "CR7"
+qf_in0 = "CR8"
+qf_out0 = "CR9"
+ds_pair = "CR10"
+pr = "CR11"
+wc = "CR12"
+lanes = "CR13"
+qf_y = "CR14"
 
 [cases.default]
+formats = ["e1", "e2"]
