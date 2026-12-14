@@ -639,34 +639,47 @@
  {% endif %}
  {% endmacro %}
 
+ {% macro p16_row() %}
+ {% for ci in range(k) %}
+ LD.MULT R0 LR11 {{cr.tmp}} ;;
+ {{scalar('ADD.FIRST',fmt=rq)}} ; LD.MULT R0 LR7 {{cr.tmp}} ;;
+ {{scalar('ADD',fmt=rq)}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail if loop.last else full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR11 1 ; INC LR7 1 ; INC LR8 1 ;;
+ {% endfor %}
+ {% endmacro %}
  {% macro packed_output() %}
- {# Stream [token, channel-group, channel, batch] from the computed rows. #}
- {{number('LR14',stage)}} {{number('LR13',out0_d1*k)}}
- {{number('LR12',out0_d1)}} {{number('LR10',out0_d0)}}
- {{number('LR11',channels)}} SET LR8 CR0 ; SET LR15 CR0 ;;
- {{number('LR3',(128 if out0_d0 >= 4 else 32*out0_d0)-1)}}
- output_token:
- SET LR7 LR14 ; SET LR0 CR0 ; SET LR9 LR11 ;;
- output_row:
- SET LR1 CR0 ; MULT.VE LR15 CR0 0 LR15 {{full}} {{rq}} ; ACC.ADD.FIRST ;;
- output_channel:
- SET LR6 LR7 ; SET LR5 LR10 ; ADD LR2 LR0 {{cr.view_limits}}.H ;;
- output_batch:
- ADD LR4 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
- MULT.EE LR0 CR1 0 LR15 {{full}} {{rq}} ; AGG.SUM.FIRST LR1 {{cr.half}}.H ; LD.MULT R1 LR4 {{cr.tmp}} ;;
- MULT.EE LR2 CR1 0 LR15 {{full}} {{rq}} ; AGG.SUM LR1 {{cr.half}}.H ;;
- INC LR1 1 ; ADD LR6 LR6 LR13 ; DEC LR5 1 ; BNE LR5 CR1 output_batch ;;
- INC LR0 1 ; DEC LR9 1 ;;
- BNE LR0 {{cr.view_limits}}.H output_lane_ready ;;
- SET LR0 CR0 ; INC LR7 1 ;;
- output_lane_ready:
- BEQ LR9 CR0 output_tail ;;
- BGE.S LR3 LR1 output_channel ;;
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
- INC LR8 1 ; B output_row ;;
- output_tail:
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
- INC LR8 1 ; INC LR14 {{k}} ; DEC LR12 1 ; BNE LR12 CR1 output_token ;;
+ {# Pack 16 tokens per output row-group: staged rows [batch,token,chunk]
+    are already in pack-16 order within a group; pad the last group. #}
+ SET LR8 CR0 ;;
+ {{number('LR11',stage)}}
+ ADD LR7 LR11 {{cr.M}} ;;
+ {{number('LR15',out0_d0)}}
+p16_batch:
+ {% if out0_d1 // 16 %}
+ {{number('LR12',out0_d1//16)}}
+p16_group:
+ {{number('LR9',16)}}
+p16_token:
+ {{p16_row()}}
+ DEC LR9 1 ;;
+ BNE LR9 CR0 p16_token ;;
+ DEC LR12 1 ;;
+ BNE LR12 CR0 p16_group ;;
+ {% endif %}
+ {% if out0_d1 % 16 %}
+ {{number('LR9',out0_d1%16)}}
+p16_tail_token:
+ {{p16_row()}}
+ DEC LR9 1 ;;
+ BNE LR9 CR0 p16_tail_token ;;
+ {{number('LR10',(16-out0_d1%16)*k)}}
+p16_pad:
+ ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+ INC LR8 1 ; DEC LR10 1 ;;
+ BNE LR10 CR0 p16_pad ;;
+ {% endif %}
+ DEC LR15 1 ;;
+ BNE LR15 CR0 p16_batch ;;
  HALT ;;
  {% endmacro %}
 

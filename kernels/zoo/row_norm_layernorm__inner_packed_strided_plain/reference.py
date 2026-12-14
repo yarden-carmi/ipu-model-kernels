@@ -49,17 +49,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [4, 256, 144], [1, 4, 1024], 0), [144], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 1500, 384], [576000, 1, 1500], 0), [384], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 1500, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Split the affine parameters and reciprocal into NX8 residual pieces.
+    """Split the affine parameters and reciprocal channel count into NX8 pieces.
 
-    Constants follow the logical view's channel order, which is also the
-    order of the packed output. Only the last constant chunk is padded.
+    Constants follow the logical channel order. Only the last constant
+    chunk is padded; the output is packed after normalization and affine.
     """
     channels = params["channels"]
     def split(values, bits=4):
