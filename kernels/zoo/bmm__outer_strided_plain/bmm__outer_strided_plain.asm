@@ -8,8 +8,8 @@ row:
     SET LR6 {{ cr.ntiles }} ; SET LR7 LR1 ; ADD LR9 LR5 LR15 ; LD.MULT R0 LR5 {{ cr.in0 }} ;;
     LD.MULT R1 LR9 {{ cr.in0 }} ;;
 tile:
-    SET LR10 CR0 ; SET LR8 CR0 ;;
-    SET LR9 LR7 ; INC LR10 128 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    SET LR10 CR0 ; SET LR8 CR0 ; SET LR9 LR7 ;;
+    INC LR10 128 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
     MULT.RC.VE LR14 LR8 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.bstride }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
 {% if k == 2 %}
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR7 1 ; DEC LR6 1 ; BNE LR6 CR1 tile ;;
