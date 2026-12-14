@@ -89,16 +89,15 @@ def fold(module, **params):
     rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
     if params['m'] > 1:
         digits = []
-        rem = w
+        residual = w
         for _ in range(4):
-            _, exponent = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(rem), exponent - 5)
-            digit = (rem / step).round() * step
+            _, e = torch.frexp(residual.abs().amax(dim=1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(residual), e - 5)
+            digit = (residual / step).round() * step
             digits.append(digit)
-            rem = rem - digit
+            residual = residual - digit
         rows = torch.cat((rows, torch.stack(digits, dim=1).reshape(-1, 128)))
-    if (n - 1) % 128 < 16 and k % 8 == 0 and params['m'] > 1:
-        # A cyclic window selects each tap's 16 output weights in turn.
+    if params['m'] > 1 and (n - 1) % 128 < 16 and k % 8 == 0:
         rows = torch.cat((rows, w[-k:, :16].reshape(-1, 128)))
     # Center two samples over one bin of the symmetric range-exp-2 LUT.
     guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)

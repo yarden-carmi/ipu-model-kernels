@@ -5,7 +5,7 @@
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR11 CR0 ;;
     SET LR13 CR0 ; SET LR5 CR0 ;; INC LR5 128 ;;
 {% set average = act_out0 in ['hardsigmoid', 'hardswish'] %}
-{% set packed_tail = (n - 1) % 128 < 16 and k % 8 == 0 and m > 1 %}
+{% set packed_tail = act_out0 == 'hardswish' and m > 1 and (n - 1) % 128 < 16 and k % 8 == 0 %}
 {% if average %}
     SET LR1 CR0 ;; INC LR1 11 ; LD.MULT R0 LR1 {{ cr.neg }} ;;
     DEC LR1 9 ; MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR1 ;;
@@ -33,36 +33,17 @@ tile:
     MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR1 1 ; LD.MULT R1 LR1 {{ cr.b }} ;;
     MULT.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT R0 LR2 {{ cr.in0 }} ;;
     SET LR4 LR2 ; SET LR6 LR14 ; SET LR7 LR9 {% if act_out0 == 'hardswish' and m > 1 %}; BLT.S {{ cr.channel_config }}.H {{ cr.qf_out0 }}.L precise_dot{% endif %} ;;
-    {% if act_out0 == 'hardsigmoid' and k > 72 %}
+{% if act_out0 == 'hardsigmoid' and k > 72 %}
     B split_dot ;;
-    {% else %}
+{% else %}
     BNE {{ cr.qf_in0 }}.L {{ cr.full }}.H split_dot ;;
-    {% endif %}
+{% endif %}
 {% if packed_tail %}
-    # The last tile holds at most 16 channels. Load eight taps' weights
-    # together, then issue the input loads in the multiply words.
+    # Eight taps share each packed weight row. Only lanes 0–15 are
+    # live on the last tile; the cyclic window selects the current tap.
     ADD LR1 LR9 LR9 ;;
-    ADD LR6 LR14 LR1 ;;
-    BLT.S LR6 {{ cr.weight_span }} fast_setup ;;
-    ADD LR6 LR6 {{ cr.weight_span }} ; DEC LR7 8 ;;
-    ADD LR6 LR6 {{ cr.weight_span }} ;;
-    ADD LR6 LR6 {{ cr.weight_span }} ;;
-packed_group:
-    SET LR1 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-{% for i in range(8) %}
-    MULT.RC.VE LR1 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;
-    {% if not loop.first %}INC LR1 16 ;{% endif %}
-    {% if not loop.last %}
-        ADD LR4 LR4 {{ cr.pitch }} ; LD.MULT R0 LR4 {{ cr.in0 }} ;;
-    {% else %}
-        ADD LR4 LR4 {{ cr.pitch }} ; DEC LR7 8 ; BEQ LR7 CR0 packed_done ;;
-    {% endif %}
-{% endfor %}
-    INC LR6 1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; B packed_group ;;
-packed_done:
-    SET LR14 {{ cr.weight_span }} ; B activate ;;
-fast_setup:
-    SET LR6 LR14 ;;
+    ADD LR1 LR14 LR1 ;;
+    BEQ LR1 {{ cr.weight_span }} packed_setup ;;
 {% endif %}
     # E1 has enough mantissa bits for unsplit weights. Other formats
     # accumulate the high and residual rows separately.
@@ -149,16 +130,33 @@ next_batch:
     ADD LR13 LR13 LR10 ; B batch ;;
 done:
     HALT ;;
+{% if packed_tail %}
+packed_setup:
+    SET LR6 {{ cr.weight_span }} ; DEC LR7 8 ;;
+    ADD LR6 LR6 LR6 ;;
+    ADD LR6 LR6 LR6 ;;
+packed_group:
+    SET LR1 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
+{% for tap in range(8) %}
+    MULT.RC.VE LR1 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;
+    {% if not loop.first %}INC LR1 16 ;{% endif %}
+    ADD LR4 LR4 {{ cr.pitch }} ;
+    {% if not loop.last %}LD.MULT R0 LR4 {{ cr.in0 }}{% else %}BEQ LR7 CR0 packed_done{% endif %} ;;
+{% endfor %}
+    INC LR6 1 ; DEC LR7 8 ; LD.MULT R0 LR4 {{ cr.in0 }} ; B packed_group ;;
+packed_done:
+    SET LR14 {{ cr.weight_span }} ; B activate ;;
+{% endif %}
 {% if act_out0 == 'hardswish' and m > 1 %}
 precise_dot:
     ADD LR6 LR6 {{ cr.weight_span }} ;;
     ADD LR6 LR6 LR6 ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
 precise_tap:
-    {% for digit in range(3) %}
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ;;
-    {% endfor %}
-    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; DEC LR7 1 ; ADD LR4 LR4 {{ cr.pitch }} ;;
+{% for digit in range(4) %}
+    MULT.RC.VE LR0 LR8 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ;
+    {% if not loop.last %}LD.MULT.CYCLIC LR6 {{ cr.w }} LR0{% else %}DEC LR7 1 ; ADD LR4 LR4 {{ cr.pitch }}{% endif %} ;;
+{% endfor %}
     BEQ LR7 CR0 precise_done ;;
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR6 {{ cr.w }} LR0 ; B precise_tap ;;
@@ -172,7 +170,7 @@ wide_activation:
     {{ store_tiles('identity', 'wide') }}
     B advance_pixel ;;
 analytic_activation:
-    # Preserve residuals of the lower-clamped input before forming x * gate.
+    # Keep input and gate residuals in the input format for the product.
     {% set sq = cr.qf_in0 ~ '.L' %}
     {% set ds = cr.full ~ '.L' %}
     SET LR1 CR0 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.tmp }} LR0 ;;
@@ -185,8 +183,8 @@ analytic_activation:
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.SUB ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.SUB ; SET LR4 CR0 ;;
     INC LR4 14 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.MAX ; INC LR4 2 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.SUB ; INC LR1 2 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.MAX ; INC LR4 2 ; LD.MULT R0 LR4 {{ cr.neg }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ sq }} ; ACC.SUB ; INC LR1 2 ; ACTIVATE.QUANTIZE identity {{ ds }} {{ sq }} {{ cr.tmp }} LR1 ;;
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR0 ;;
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.neg }} LR5 ;;
     LD.MULT R0 LR1 {{ cr.tmp }} ;;
