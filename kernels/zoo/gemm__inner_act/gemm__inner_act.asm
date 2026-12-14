@@ -1,58 +1,42 @@
 {% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% endmacro %}
-{% macro tap(parts, branch='') %}
-{% for d in range(parts) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }}{% if loop.last %} ; INC LR3 1{{ branch }}{% endif %} ;;
-{% endfor %}
+{% macro mac(src, first=false, next=true, control='') %}
+    MULT.RC.VE LR0 {{ src }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% if next %} ; {{ load() }}{% endif %}{{ control }} ;;
 {% endmacro %}
-{# Each group uses three coefficient digits per tap except the last tap,
-   whose two finer-grid digits suffice. Chunks start on digit-group boundaries. #}
-{% macro chunk(count, label) %}
+{% macro lanes(label, count, last) %}
     LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
-{% if count >= digit_group %}
-{% if count == 128 %}
-    SET LR7 {{ cr.block_last }} ;;
-{% else %}
-    SET LR7 CR0 ;;
-{% set last = count // digit_group * digit_group - digit_group %}
-{% for block in range((last + 30) // 31) %}
-    INC LR7 {{ [31, last - block * 31] | min }} ;;
-{% endfor %}
-{% endif %}
+{% if count > 1 %}
 {{ label }}:
-{% for j in range(digit_group - 1) %}
-    {{ tap(digits) }}
-{% endfor %}
-    {{ tap(digits - 1, ' ; BLT.S LR3 LR7 ' ~ label) }}
 {% endif %}
-{% for j in range(count % digit_group) %}
-    {{ tap(digits) }}
-{% endfor %}
+    {{ mac('LR3') }}
+    {{ mac('LR3') }}
+    {{ mac('LR3', control=' ; INC LR3 1 ; BLT.S LR3 ' ~ last ~ ' ' ~ label if count > 1 else '') }}
 {% endmacro %}
+{# The weight preload advances into the bias block after the final tap.
+   Keep that block allocated even when the bias multiplications are skipped. #}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
     DEC LR5 1 ; SET LR10 CR0 ;;
 row:
     SET LR15 CR0 ; SET LR9 CR0 ;;
 tile:
+{% if bias %}
     ADD LR4 LR15 {{ cr.bias_offset }} ;;
     {{ load() }} ;;
-{% for d in range(digits) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }}{% if not loop.last %} ; {{ load() }}{% endif %} ;;
+{% for d in range(3) %}
+    {{ mac('CR1', loop.first, not loop.last) }}
 {% endfor %}
-    SET LR4 LR15 ; SET LR2 LR10 ;;
+{% endif %}
+    SET LR4 LR15 ; SET LR2 LR10 ; SET LR7 CR0 ;;
     DEC LR4 1 ; DEC LR2 1 ;;
-    {{ load() }} ;;
-{% if k // 128 > 1 %}
-    SET LR6 {{ cr.full_chunks }} ;;
-full_chunk:
-{% endif %}
+    {{ load() }}{% if not bias %} ; MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST{% endif %} ;;
 {% if k >= 128 %}
-    {{ chunk(128, 'full_lanes') }}
+chunk:
+    {{ lanes('full_lane', 128, cr.lane_last) }}
+{% if k >= 256 %}
+    INC LR7 1 ; BLT.S LR7 {{ cr.chunk_last }} chunk ;;
 {% endif %}
-{% if k // 128 > 1 %}
-    DEC LR6 1 ; BNE LR6 CR1 full_chunk ;;
 {% endif %}
 {% if k % 128 %}
-    {{ chunk(k % 128, 'tail_lanes') }}
+    {{ lanes('tail_lane', k % 128, 'LR12') }}
 {% endif %}
     BEQ LR9 {{ cr.channel_last }} last_tile ;;
     ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR15 LR15 {{ cr.coeff_step }} ; INC LR9 1 ; B tile ;;
