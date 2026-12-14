@@ -49,11 +49,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), _v(ins[1], [1, 1814, 384], [696576, 384, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 512, 512], [1048576, 262144, 512, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1814, 384])}
+    return {"out0": _out(op0, [1, 4, 512, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    # Broadcast the (row) constant to the full shape.
+    operand = module.op0_const0 + torch.zeros((n, c, h, w), dtype=module.op0_const0.dtype)
+    # Mandated layout: lanes=d0, rows=[d1,d2,d3], pack=min(64,128//d0) d3 items
+    # per row; each item occupies n contiguous lanes, row padded to 128.
+    p = min(64, 128 // n)
+    groups = (w + p - 1) // p
+    operand = torch.nn.functional.pad(operand, (0, groups * p - w))
+    operand = operand.reshape(n, c, h, groups, p)
+    operand = operand.permute(1, 2, 3, 4, 0).reshape(c * h * groups, p * n)
+    operand = torch.nn.functional.pad(operand, (0, 128 - p * n))
+    return {"operand": operand.contiguous().reshape(-1, 128)}
