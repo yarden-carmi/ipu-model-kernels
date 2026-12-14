@@ -5,6 +5,10 @@
 {% set full = cr.lanes ~ '.L' %}
 {% set tail = cr.lanes ~ '.H' %}
 {% macro mul(scale, fmt) %}MULT.VE LR0 {{ scale }} 0 LR0 {{ full }} {{ fmt }}{% endmacro %}
+{% macro max_piece(slot, save, row) %}
+    MULT.RC.VE {{ slot }} CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} {{ row }} ;;
+    LD.MULT.CYCLIC {{ row }} {{ cr.work }} {{ save }} ;;
+{% endmacro %}
 {% macro center(scale, acc) %}
     {{ mul(scale,qi) }} ; {{ acc }} ;;
 {% for slot in ('LR0', 'LR9', 'LR7') %}
@@ -42,8 +46,6 @@ lut:
     LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
     INC LR9 128 ;;
 batch:
-    {# LR11 counts column tiles; LR10 steps down the reduction axis
-       in the original input layout without moving any columns. #}
     SET LR13 LR11 ;;
 tile:
     SET LR9 CR0 ; SET LR4 LR8 ;; INC LR9 128 ;;
@@ -51,14 +53,14 @@ tile:
     {# A singleton reduction is exactly its input. In NX8 the maximum
        is finite: the handed tensor's encoding has no infinity. #}
     BEQ LR12 CR1 store ;;
-    {# Save a second piece to compensate for re-encoding the maximum. #}
+    {# Keep two residual pieces so centering does not depend on the input QF. #}
     ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR0 ;;
     LD.MULT.CYCLIC LR0 {{ cr.work }} LR0 ;;
     SET LR6 CR1 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR9 ; ADD LR7 LR9 LR9 ;;
-    MULT.RC.VE LR9 CR1 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ full }} {{ q }} {{ cr.work }} LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.work }} LR7 ; SET LR4 LR8 ; SET LR5 LR12 ;;
+    {{ max_piece('LR0', 'LR9', 'LR6') }}
+    ADD LR7 LR9 LR9 ;;
+    {{ max_piece('LR9', 'LR7', 'LR6') }}
+    SET LR4 LR8 ; SET LR5 LR12 ;;
     SET LR6 LR14 ;;
 exp_loop:
     LD.MULT R0 LR4 {{ cr.in0 }} ;;
@@ -69,19 +71,9 @@ exp_loop:
     {{ center(cr.log2e_frac, 'ACC.ADD') }}
     MULT.EE LR9 CR1 0 LR0 {{ full }} {{ u }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR6 ; DEC LR5 1 ;;
     INC LR6 1 ; ADD LR4 LR4 LR10 ; BGT.S LR5 CR0 exp_loop ;;
-    {# Merge block sums in one common max-shifted domain. This is
-       equivalent to the second LSE without encoding block logarithms. #}
-    SET LR4 LR14 ; SET LR5 LR12 ; SET LR7 LR1 ;;
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD.FIRST ; INC LR4 1 ; DEC LR5 1 ; DEC LR7 1 ;;
-sum_block:
-    BEQ LR5 CR0 sum_done ;;
-    BNE LR7 CR0 sum_row ;;
-    SET LR7 LR1 ;;
-sum_row:
-    LD.MULT R0 LR4 {{ cr.work }} ;;
-    {{ mul('CR1',u) }} ; ACC.ADD ; INC LR4 1 ; DEC LR5 1 ; DEC LR7 1 ; B sum_block ;;
-sum_done:
+    {# Sum the whole reduction without intermediate block rounding. #}
+    SET LR4 LR14 ;;
+    {{ reduce_rows('sum', cr.work, u, 'ACC.ADD', 'INC LR4 1') }}
     SET LR5 CR1 ;;
     INC LR5 1 ;;
     ACTIVATE.QUANTIZE identity {{ full }} {{ u }} {{ cr.work }} LR5 ;;

@@ -1,4 +1,4 @@
-chain = ["blocked_column_lse"]
+chain = ["axis1_stable_lse_terra"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
@@ -12,7 +12,9 @@ lanes = 1
 rows = [0]
 
 [format.in0]
-format = "e4"
+# Keep more exponent range within each forwarded score row.
+format = "e3"
 
 [format.out0]
-format = "e4"
+# Widen the reduced values while keeping more mantissa bits than e3.
+format = "e2"

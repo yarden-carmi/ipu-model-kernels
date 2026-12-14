@@ -1,11 +1,6 @@
 [kernel]
-op = "blocked_column_lse"
+op = "axis1_stable_lse_terra"
 formats = ["e1"]
-
-[params.block]
-type = "int"
-min = 1
-multiple_of = 1
 
 [params.columns]
 type = "int"
@@ -35,10 +30,10 @@ min = 1
 [derived]
 stride = "ceil(in0_d2 / 128)"
 plane = "in0_d1 * ceil(in0_d2 / 128)"
-tiles = "ceil(columns / 128)"
-tile_rows = "min(block, reduction)"
+tiles = "(out0_d1 + 127) // 128"
 work_qf = "halves(qf(1, 1, 8), qf(0, 3, 8))"
-lanes = "halves(ds(128), ds(columns - 128 * (tiles - 1)))"
+lanes = "halves(ds(128), ds(out0_d1 - 128 * (tiles - 1)))"
+# Nearest multiplier constant to log2(e) - 1.
 log2e_frac = "constant(99, 125, 1, 0)"
 half = "constant(0, 126, 1, 1)"
 w0 = "constant(24, 122, 1, 0)"
@@ -75,12 +70,10 @@ w3 = "CR15"
 stride = "LR10"
 tiles = "LR11"
 reduction = "LR12"
-tile_rows = "LR1"
 plane = "LR2"
 in0_d0 = "LR15"
 
 [cases.default]
-block = 64
 columns = 513
 reduction = 513
 in0_d0 = 1
