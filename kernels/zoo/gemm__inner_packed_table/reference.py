@@ -87,22 +87,13 @@ def fold(module, **params):
     # The high part is already rounded on the five-mantissa-bit grid.
     # Keep it separate for the residual path, and use unsplit rows for e1.
     rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
-    if params['m'] > 1:
-        digits = []
-        residual = w
-        for _ in range(4):
-            _, e = torch.frexp(residual.abs().amax(dim=1, keepdim=True))
-            step = torch.ldexp(torch.ones_like(residual), e - 5)
-            digit = (residual / step).round() * step
-            digits.append(digit)
-            residual = residual - digit
-        rows = torch.cat((rows, torch.stack(digits, dim=1).reshape(-1, 128)))
-    width = (n - 1) % 128 + 1
-    taps = min(8, 128 // width)
-    if params['m'] > 1 and taps > 1:
-        tail = torch.nn.functional.pad(w[-k:, :width], (0, 0, 0, (-k) % taps))
-        tail = tail.reshape(-1, taps * width)
-        rows = torch.cat((rows, torch.nn.functional.pad(tail, (0, 128 - taps * width))))
+    if k <= 128 and 129 < n < 256 and n % 128 < k and params['m'] > 1:
+        # Stream the full tile by input channel, then contract the narrow tile
+        # by output channel with the same pixel vector.
+        digits = split(b)
+        clamp = torch.full_like(b[:1], -3.)
+        rows = torch.cat((rows, digits[:3], w[:k], clamp, digits[3:],
+                          torch.nn.functional.pad(weight[128:n], (0, 128 - k)), clamp))
     # Center two samples over one bin of the symmetric range-exp-2 LUT.
     guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
     if params["act_out0"] != "hardswish":
@@ -111,5 +102,5 @@ def fold(module, **params):
     controls = torch.tensor([start, 1 / 64, 1 / 2, 1 / 2])[:, None].expand(-1, 128)
     guard[6] = -1 / 128
     guard[7] = -1 / 64
-    extra = torch.tensor([1., -3., 2 / 1024, 3., 43 / 256, 1 / 768])[:, None].expand(-1, 128)
-    return {"w": rows, "b": split(b), "neg": torch.cat((guard, controls, extra))}
+    refine = torch.tensor([-3.5, -3/256, 1/128, 1/4, 1/32, 2**20, 43/256, 1, 1/2])[:, None].expand(-1, 128)
+    return {"w": torch.cat((rows, split(w))), "b": split(b), "neg": torch.cat((guard, controls, torch.ones(1, 128), torch.full((1, 128), -3.), torch.full((1, 128), 2 / 1024), torch.full((1, 128), 1 / 6), refine))}

@@ -72,18 +72,18 @@ planes = "in0_d0 * in0_d2 * in0_d3"
 batch_pixels = "in0_d2 * in0_d3"
 batch_span = "k * pitch"
 weight_span = "tiles * k * 2"
-channel_config = "batch_pixels + 65536 * (24 + 272 * min(1, m - 1))"
+channel_config = "batch_pixels + 65536 * 24"
 tail = "ds((n - 1) % 128 + 1)"
 full = "ds(128) + 65536 * 280"
 spatial_tail = "in0_d3 * pack + 65536 * ds((n - 1) % 128 + 1)"
-tail_width = "(n - 1) % 128 + 1"
-tail_taps = "min(8, 128 // tail_width)"
-packed_rows = "min(1, m - 1) * min(1, tail_taps - 1) * ceil(k / tail_taps)"
+fast_rows = "(k + n % 128 + 8) * min(1, max(0, 129-k)) * min(1, max(0, n-129)) * min(1, max(0, 256-n)) * min(1, max(0, k-n%128)) * min(1, m-1)"
+pitch_config = "pitch + 65536 * (ds(1) * min(1, fast_rows) + qf(1, 4, 8) * (1-min(1, fast_rows))) * min(1, max(0, 32768-pitch))"
+weight_config = "weight_span + 65536 * ds(min(k, 128)) * min(1, fast_rows) * min(1, max(0, 32768-pitch))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * pitch", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["tiles * k * 4 + min(1, m - 1) * tiles * k * 4 + packed_rows", 128]
+shape = ["tiles * k * 7 + fast_rows", 128]
 range = [-1, 1]
 [inputs.b]
 shape = ["tiles * 3", 128]
@@ -92,12 +92,12 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [19, 128]
+shape = [26, 128]
 range = [-3, 3]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * out0_d3 * tiles", 128]
 [scratch.tmp]
-shape = [5, 128]
+shape = [7, 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -107,10 +107,10 @@ lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 k = "LR9"
-pitch = "CR10"
+pitch_config = "CR10"
 channel_config = "CR12"
 full = "CR13"
-weight_span = "CR14"
+weight_config = "CR14"
 spatial_tail = "CR15"
 in0_d0 = "LR15"
 batch_span = "LR10"
