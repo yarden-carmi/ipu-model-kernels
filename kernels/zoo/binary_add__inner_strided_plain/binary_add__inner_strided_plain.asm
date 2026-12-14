@@ -1,18 +1,27 @@
-{% macro facet(first, last) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; {% if first %}SET LR7 LR9{% else %}ADD LR7 LR7 {{ cr.step }}{% endif %} {% if last %}; INC LR8 1 ; INC LR9 1{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} {% if last %}; BLT.S LR8 {{ cr.i_minus }} outer{% endif %} ;;
+{% macro copy_row(next) %}
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR4 1 {{ next }} ;;
 {% endmacro %}
-    SET LR1 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% if in1_d2 > 1 %}
-outer:
-{% for h in range(in1_d1) %}
-    {{ facet(h == 0, h == in1_d1 - 1) }}
-{% endfor %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR4 CR0 ; SET LR6 CR0 ; SET LR8 CR0 ;;
+    DEC LR4 1 ; DEC LR8 1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in2 }} LR0 ;;
+{% if in2_d2 > 0 %}
+copy:
+    {{ copy_row('; INC LR2 1 ; BLT.S LR2 ' ~ cr.rows510 ~ ' copy_next') }}
+head_done:
+    INC LR4 1 ;;
+    SUB LR1 LR1 {{ cr.jump }} ; SET LR2 CR0 ; INC LR6 1 ; LD.MULT.CYCLIC LR1 {{ cr.in2 }} LR0 ; BLT.S LR6 LR14 copy ;;
 {% endif %}
-{% for h in range(in1_d1 - 1) %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; {% if h == 0 %}SET LR7 LR9{% else %}ADD LR7 LR7 {{ cr.step }}{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
-{% endfor %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ; {% if in1_d1 > 1 %}ADD LR7 LR7 {{ cr.step }}{% else %}SET LR7 LR9{% endif %} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ;;
+    SET LR1 CR0 ; SET LR4 {{ cr.copy_limit }} ; SET LR6 CR0 ;;
+    INC LR4 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    INC LR4 1 ;;
+    SUB LR4 LR4 {{ cr.step }} ;;
+add_loop:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR1 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.tail }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; ADD LR4 LR4 {{ cr.step }} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR6 1 ; BLT.S LR6 LR14 add_loop ;;
     HALT ;;
+{% if in2_d2 > 0 %}
+copy_next:
+    ADD LR1 LR1 {{ cr.step6 }} ; LD.MULT.CYCLIC LR1 {{ cr.in2 }} LR0 ; B copy ;;
+    INC LR4 0 ;;
+{% endif %}
