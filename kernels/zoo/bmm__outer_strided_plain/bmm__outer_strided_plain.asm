@@ -12,7 +12,7 @@ tile:
     SET LR9 LR7 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
     MULT.RC.VE LR14 LR8 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR9 LR9 {{ cr.bstride }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
 {% if k == 2 %}
-    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR7 1 ; DEC LR6 1 ; BNE LR6 CR1 tile ;;
 {% else %}
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.bstride }} ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
 {% if k == 64 %}
@@ -28,9 +28,8 @@ more:
     MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.bstride }} ; INC LR8 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; BNE LR11 CR0 more ;;
 {% endif %}
     MULT.RC.VE LR14 LR8 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR9 LR9 {{ cr.bstride }} ; INC LR10 1 ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
-    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    MULT.RC.VE LR14 LR10 0 LR14 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR7 1 ; DEC LR6 1 ; BNE LR6 CR1 tile ;;
 {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; INC LR7 1 ; DEC LR6 1 ; BNE LR6 CR1 tile ;;
     ADD LR5 LR5 {{ cr.arow }} ; DEC LR4 1 ; BNE LR4 CR1 row ;;
     ADD LR0 LR0 {{ cr.abatch }} ; ADD LR1 LR1 {{ cr.bbatch }} ; DEC LR3 1 ; BNE LR3 CR1 batch ;;
     HALT ;;
