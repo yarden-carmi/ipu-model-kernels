@@ -39,8 +39,7 @@ lut:
     LD.LUT {{ j }} {{ cr.lut_exp2 }} LR4 ; INC LR4 1 ;;
 {% endfor %}
     MULT.EE LR0 CR0 0 LR0 {{ full }} {{ u }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ full }} {{ u }} {{ cr.work }} LR4 ;;
-    LD.MULT R1 LR4 {{ cr.work }} ; SET LR9 CR0 ;;
-    INC LR9 128 ;;
+    LD.MULT R1 LR4 {{ cr.work }} ;;
 batch:
     SET LR13 LR11 ;;
 tile:
