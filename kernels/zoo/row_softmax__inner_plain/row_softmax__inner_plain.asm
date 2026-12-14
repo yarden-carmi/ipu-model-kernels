@@ -78,6 +78,7 @@ outer_pixel:
 {{ num('LR9', n - 1) }}
     LD.MULT R0 LR13 {{ cr.in0 }} ;;
 {{ num('LR11', (in0_d2 // ipack) * ((ipack * in0_d3 + 127)//128)) }}
+{# The outer-axis gather is needed only when the reduction axis is not the handed lane-3 axis. #}
 outer_gather:
     MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ one }} ; INC LR8 1 ; LD.MULT R0 LR13 {{ cr.in0 }} ; ADD LR13 LR13 LR11 ; DEC LR9 1 ; BNE LR9 CR0 outer_gather ;;
     MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ one }} ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.staged }} LR3 ; INC LR3 1 ; INC LR8 1 ;;
@@ -206,8 +207,7 @@ row:
 {{ num('LR9', count) }}
 transpose_height_{{label}}:
     MULT.EE LR1 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; AGG.SUM.FIRST LR8 {{ one }} ; ADD LR13 LR13 LR15 ; INC LR8 1 ; LD.MULT R1 LR13 {{ cr.staged }} ;;
-    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; AGG.SUM LR8 {{ one }} ; SUB LR13 LR13 LR15 ;;
-    ADD LR13 LR13 LR11 ; DEC LR9 1 ; BNE LR9 CR1 transpose_height_{{label}} ; LD.MULT R0 LR13 {{ cr.staged }} ;;
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; AGG.SUM LR8 {{ one }} ; ADD LR13 LR13 LR11 ; DEC LR9 1 ; BNE LR9 CR1 transpose_height_{{label}} ; LD.MULT R0 LR13 {{ cr.staged }} ;;
     SET LR9 CR0 ;;
     INC LR9 7 ;;
     LD.MULT R0 LR9 {{ cr.tmp }} ;;
@@ -238,6 +238,7 @@ transpose_groups_{{label}}:
 {{ num('LR6', out0_d0) }}
 {{ num('LR11', chunks) }}
 {{ num('LR15', rows * chunks) }}
+    SUB LR11 LR11 LR15 ;;
 transpose_batch:
     SET LR4 CR0 ;;
 {% if chunks > 1 %}
