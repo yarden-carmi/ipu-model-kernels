@@ -5,7 +5,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 1
 rows = [0, 3, 2]
-pack = "1 + max(0, 128 // d1 - 1) * (1 - min(1, 128 % d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, (d2 * d1) % 128)) + 6 * min(1, max(0, d1 - 128)) * min(1, max(0, 145 - d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, d2 % 7))"
+pack = 4
 
 [view.in0]
 kind = "whole"
@@ -13,7 +13,7 @@ kind = "whole"
 [layout.in1]
 lanes = 1
 rows = [0, 3, 2]
-pack = "1 + max(0, 128 // d1 - 1) * (1 - min(1, 128 % d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, (d2 * d1) % 128)) + 6 * min(1, max(0, d1 - 128)) * min(1, max(0, 145 - d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, d2 % 7))"
+pack = 4
 
 [view.in1]
 kind = "whole"
@@ -21,4 +21,4 @@ kind = "whole"
 [layout.out0]
 lanes = 1
 rows = [0, 3, 2]
-pack = "1 + max(0, 128 // d1 - 1) * (1 - min(1, 128 % d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, (d2 * d1) % 128)) + 6 * min(1, max(0, d1 - 128)) * min(1, max(0, 145 - d1)) * (1 - min(1, d1 % 16)) * (1 - min(1, d2 % 7))"
+pack = 4
