@@ -62,14 +62,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(module.dynamic_beta_scale, _v(ins[0], [1, 1, 2], [2, 2, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 100, 4], [400, 4, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 2])}
+    return {"out0": _out(op0, [1, 100, 4])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     import torch
+    c = getattr(module, "op0_const0", None)
+    if isinstance(c, torch.Tensor) and c.numel():
+        flat = c.detach().reshape(-1).float()
+        if flat.numel() > 1 or params.get("broadcast") == "row":
+            # Row operand: lay the vector along the lanes in 128-wide chunks
+            # (row j holds lanes [128j, 128j+128), zero padded); the program
+            # loads row 0 for a short row and the matching chunk row otherwise.
+            nrows = max(1, (flat.numel() + 127) // 128)
+            out = torch.zeros((nrows, 128))
+            out.reshape(-1)[: flat.numel()] = flat
+            return {"scalar": out.contiguous()}
+        return {"scalar": torch.full((1, 128), float(flat[0]))}
     s = getattr(module, "dynamic_beta_scale", None)
     if isinstance(s, torch.Tensor) and s.numel():
         v = float(s.detach().reshape(-1)[0])
