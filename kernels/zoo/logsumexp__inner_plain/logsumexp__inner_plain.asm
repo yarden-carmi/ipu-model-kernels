@@ -26,7 +26,6 @@
 
     SET LR0 CR0 ;;
     SET LR8 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    BEQ LR12 CR1 batch ;;
     {# LR12 is the runtime reduction length. Reserve four
        log-basis rows for each extra octave required by that length. #}
     DEC LR4 1 ; SET LR14 CR1 ; SET LR7 CR1 ;;
