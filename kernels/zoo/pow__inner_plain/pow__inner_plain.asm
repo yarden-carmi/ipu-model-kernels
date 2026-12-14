@@ -1,6 +1,6 @@
- {# Walk runtime-sized rows in 128-lane chunks, reusing cyclic slot zero.
-    The square decodes using the input's runtime format; the output store
-    independently uses its own format and row tail. #}
+ {# Walk each runtime-sized row in 128-lane chunks, reusing cyclic slot zero.
+    Both operands of the square use qf_in0 from this call, not a fixed
+    significand width. The store uses qf_out0 and the runtime row tail. #}
  {% macro store(ds) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
  {% endmacro %}
