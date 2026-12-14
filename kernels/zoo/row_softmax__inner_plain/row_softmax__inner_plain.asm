@@ -151,6 +151,44 @@ gather_group:
 {% if chunks == 1 %}
     SET LR4 LR2 ;;
 {% endif %}
+{% if chunks == 1 and not outer %}
+{# Batched single-chunk path: load each LUT once for 32 rows. Exp values go to the staged buffer. #}
+{{ num('LR8', rows) }}
+batch_loop:
+    SET LR9 CR0 ;;
+    INC LR9 32 ;;
+    BGE.S LR8 LR9 batch_ready ;;
+    SET LR9 LR8 ;;
+batch_ready:
+    SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+{{ lut(cr.lut_exp2) }}
+    SET LR10 LR9 ;;
+    DEC LR10 1 ;;
+    DEC LR10 1 ;;
+exp_loop:
+    INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6 ;;
+    MULT.RC.VE LR11 CR1 0 LR0 {{ tail }} {{ q }} ; AGG.MAX.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE identity {{ one }} {{ q }} {{ cr.tmp }} LR1 ; LD.MULT R0 LR12 {{ cr.tmp }} ;;
+    LD.MULT R1 LR1 {{ cr.tmp }} ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD.FIRST ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.tmp }} ;;
+    MULT.RC.VE LR0 LR13 0 LR0 {{ tail }} {{ q }} ; ACC.SUB ; DEC LR12 1 ;;
+    MULT.RC.VV LR11 R0 0 LR0 {{ tail }} {{ q }} ; ACC.ADD ;;
+    MULT.RC.VE LR13 LR13 0 LR0 {{ tail }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ tail }} {{ root }} {{ cr.staged }} LR3 ; INC LR3 1 ; BLT.S LR3 LR10 exp_loop ;;
+{{ lut(cr.lut_reciprocal) }}
+    SET LR3 CR0 ;;
+    LD.MULT.CYCLIC LR3 {{ cr.staged }} LR6 ;;
+    SET LR10 LR9 ;;
+    DEC LR10 1 ;;
+recip_loop:
+    MULT.RC.VS LR6 0 LR0 {{ tail }} {{ root }} ; AGG.SUM.FIRST LR0 {{ tail }} ; ACTIVATE.QUANTIZE reciprocal {{ one }} {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R1 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VE LR6 LR13 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ tail }} {{ root }} {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.RC.VV LR6 R0 0 LR0 {{ tail }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act }} {{ tail }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.staged }} LR6 ; BLT.S LR3 LR10 recip_loop ;;
+    SUB LR8 LR8 LR9 ;;
+    BNE LR8 CR0 batch_loop ;;
+    HALT ;;
+{% endif %}
 row:
 {% if chunks == 1 %}
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6 ; DEC LR5 1 ;;
