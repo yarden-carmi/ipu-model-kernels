@@ -1,11 +1,22 @@
 chain = ["binary"]
-chain_in = ["in0"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
+notes = "out0 lanes=1 (dim1, like in0) instead of neighbour lanes=3: avoids a 128x64 lane transpose; in0 already lies in lanes=1."
+
 [layout.in0]
 lanes = 1
 rows = [0, 2]
+
 [view.in0]
 kind = "heads"
+
+[layout.in1]
+lanes = 1
+rows = [0, 2, 3]
+
+[view.in1]
+kind = "other"
+
 [layout.out0]
-lanes = 2
-rows = [0, 1, 3]
+lanes = 1
+rows = [0, 2, 3]
