@@ -96,17 +96,31 @@ tiled_row_{{ group }}:
     MULT.EE LR10 {{ cr.lower }} 0 LR0 {{ cr.active_full }}.H {{ cr.qf_in0 }}.L ; ACC.MAX.FIRST ; LD.MULT.CYCLIC LR0 {{ cr.work }} LR10 ;;
     MULT.RC.VE LR10 {{ cr.scale_up }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.MAX ; ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.tail }}.H {{ cr.work2 }} LR0 ;;
     LD.MULT R0 LR0 {{ cr.work2 }} ;;
+{% if out0_d3 % in0_d3 == 0 and in0_d3 > 1 %}
+    SET LR6 LR13 ; SET LR7 LR15 ; SET LR8 LR13 ;;
+    SET LR9 LR15 ; SET LR2 CR0 ;;
+    INC LR2 {{ count // in0_d3 - 2 if count // in0_d3 > 1 else 0 }} ;;
+{% macro store_pack(next=false) %}
+    MULT.VE LR0 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.RESHAPE LRD6 LRD8 {{ 8 - in0_d3 }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 {% if next %}; ADDBI LRD6 {{ in0_d3 }} ; DEC LR2 1 ; BNE LR2 CR0 5b{% endif %} ;;
+{% endmacro %}
+    {{ store_pack() }}
+{% if count // in0_d3 > 1 %}
+5:
+    {{ store_pack(true) }}
+{% endif %}
+{% else %}
 1:
     MULT.EE LR8 {{ cr.row_step }} 0 LR0 {{ cr.active_full }}.H {{ cr.tail }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR8 1 {% if count > 1 %}; BLT.S LR8 LR2 1b{% endif %} ;;
+{% endif %}
     {{ extra }}
     {% endmacro %}
     SET LR14 CR0 ; DEC LR12 1 ;;
 packed_plane:
     {% if full_rows %}
-    SET LR6 CR0 ; SET LR11 CR0 ;;
+    SET LR5 CR0 ; SET LR11 CR0 ;;
     INC LR11 {{ full_rows - 1 }} ;;
 packed_rows:
-    {{ emit_row(pack * in0_d3, 'INC LR6 1 ; BLT.S LR6 LR11 packed_rows ;;') }}
+    {{ emit_row(pack * in0_d3, 'INC LR5 1 ; BLT.S LR5 LR11 packed_rows ;;') }}
     {% endif %}
     {% if rem %}
     {{ emit_row(rem * in0_d3) }}

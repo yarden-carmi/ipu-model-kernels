@@ -61,7 +61,8 @@ rows = "in0_d0 * in0_d1 * ceil(in0_d2 / input_pack) * ceil(in0_d3 / 128)"
 plane_end = "in0_d0 * in0_d1 - 1"
 packed_batch = "16 + 9 * (1 - min(1, max(in0_d3 - 5, 5 - in0_d3)))"
 packed_end = "rows - rows % packed_batch"
-penultimate = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128) - 1"
+output_pack = "1 + (in0_d3 - 1) * pack_short * (1 - min(1, out0_d3 % in0_d3))"
+penultimate = "out0_d0 * out0_d2 * ceil(out0_d3 / output_pack) * ceil(out0_d1 / 128) - 1"
 inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
 active = "ds(128)"
 full = "ds(128)"
@@ -79,7 +80,7 @@ neg_hi = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
 lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 127 + lo_e + 32 * single, 1, 1)"
 active_full = "halves(active, full)"
 tiled = "(1 - min(1, out0_d1 % 128)) * (1 - min(1, in0_d3 % 8))"
-tail = "(1 - tiled) * halves(ds((out0_d1 - 1) % 128 + 1), qf(1, 5, 8)) + tiled * floor_scalar"
+tail = "(1 - tiled) * halves(ds(max(output_pack, (out0_d1 - 1) % 128 + 1)), qf(1, 5, 8)) + tiled * floor_scalar"
 scale_down = "constant(128, 111, 1, 1)"
 scale_up = "constant(128 * (1 - min(1, out0_d1 - 1)) * (1 - min(1, max(0, in0_d3 - 32))), 143, 1, 1)"
 group_step = "128 * row_step"
@@ -94,7 +95,7 @@ shape = [1, 128]
 [scratch.work2]
 shape = [18, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["penultimate + 1", 128]
 
 [abi]
 in0 = "CR2"
