@@ -11,7 +11,7 @@
 
 {# The recorded calls have two RHS stride conventions. The ABI currently
    exposes dimensions but not the recorded strides. #}
-{% if in1_head_major | default(k > 256) %}
+{% if in1_head_major | default(false) %}
     SET LR0 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR5 CR0 ; DEC LR3 1 ;;
     {{ num('LR15',in0_d0) }}
