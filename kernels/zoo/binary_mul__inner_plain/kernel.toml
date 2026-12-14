@@ -121,6 +121,7 @@ total_rows_out0 = "out0_d0 * out0_d1 * out0_d2"
 ds_full = "ds(128)"
 copy_limit = "in2_d2 - 2"
 chan_limit = "out0_d1 - 3"
+src_reset = "(in2_d2 - 1) * in2_d1 - 1"
 
 [abi]
 in0 = "CR2"
@@ -134,5 +135,6 @@ qf_out0 = "CR9"
 ds_full = "CR10"
 copy_limit = "CR11"
 chan_limit = "CR12"
+src_reset = "CR13"
 
 [cases.default]
