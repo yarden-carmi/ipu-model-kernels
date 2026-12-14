@@ -55,15 +55,16 @@ default = 3072
 
 [derived]
 plane = "ceil(k / 128)"
-coeff_step = "3 * (k + 1)"
-bias_offset = "3 * k - 1"
-lane_last = "127"
-chunk_last = "max(0, k // 128 - 1)"
-tail_last = "max(0, k % 128 - 1)"
+digits = "3"
+digit_group = "16"
+coeff_step = "digits * (k + 1) - k // digit_group"
+bias_offset = "coeff_step - digits - 1"
 channel_last = "ceil(n / 128) - 1"
 normal_ds = "ds((n - 1) % 128 + 1)"
 groups = "m - 1"
 full = "ds(128)"
+full_chunks = "k // 128"
+block_last = "128 - digit_group"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
@@ -86,9 +87,8 @@ bias_offset = "CR9"
 channel_last = "CR10"
 groups = "CR11"
 normal_ds = "CR12"
-lane_last = "CR13"
-chunk_last = "CR14"
-tail_last = "LR12"
+full_chunks = "CR13"
+block_last = "CR14"
 full = "CR15"
 
 [cases.default]

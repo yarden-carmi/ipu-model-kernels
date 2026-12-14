@@ -62,11 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 1024], [131072, 1024, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 128, 4096], [524288, 4096, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 4096])}
+    return {"out0": _out(op1, [1, 1, 3072])}
 # ---- end of the frozen reference ----
 
 
@@ -86,11 +86,20 @@ def fold(module, **params):
     if params.get("bias") and bias is not None:
         values[:n, k] = bias.double().reshape(n)
     values = values.reshape(-1, 128, k + 1).permute(0, 2, 1)
-    rows = weight.new_zeros((values.shape[0], 3 * (k + 1), 128))
-    for part in range(3):
+    digits = 3
+    rows = weight.new_zeros((values.shape[0], digits * (k + 1), 128))
+    for part in range(digits):
         _, exponent = torch.frexp(values.abs())
-        step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
+        # Use the mantissa shared by e2/e3, and respect the e2 row's
+        # subnormal grid. Recompute if rounding crosses a power of two.
+        row_exp = exponent.masked_fill(values == 0, -1022).amax(dim=-1, keepdim=True)
+        step = torch.ldexp(torch.ones_like(values), torch.maximum(exponent - 5, row_exp - 8))
         coarse = torch.round(values / step) * step
-        rows[:, part::3, :] = coarse
+        _, rounded_exp = torch.frexp(coarse.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(values), torch.maximum(exponent - 5, rounded_exp - 8))
+        coarse = torch.round(values / step) * step
+        rows[:, part::digits, :] = coarse
         values = values - coarse
-    return {"coeff": rows.reshape(-1, 128).numpy()}
+    indices = torch.arange(rows.shape[1])
+    short = ((indices // digits + 1) % 16 == 0) & (indices // digits < k)
+    return {"coeff": rows[:, ~(short & (indices % digits == 2)), :].reshape(-1, 128).numpy()}
