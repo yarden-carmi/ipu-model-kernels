@@ -1,7 +1,6 @@
 [kernel]
 op = "unary_clamp"
 formats = ["e1", "e2"]
-
 [params.fn]
 type = "str"
 choices = ["clamp"]
@@ -53,41 +52,24 @@ type = "int"
 min = 1
 default = 28
 [derived]
-pack_short = "(1 - min(1, out0_d1 - 1)) * (1 - min(1, max(0, in0_d3 - 8)))"
-lane_ids_lo = "(1 - pack_short) * 50462976 + pack_short * (max(0, in0_d3 - 8) + 256 * max(0, in0_d3 - 7) + 65536 * max(0, in0_d3 - 6) + 16777216 * max(0, in0_d3 - 5))"
-lane_ids_hi = "(1 - pack_short) * 117835012 + pack_short * (max(0, in0_d3 - 4) + 256 * max(0, in0_d3 - 3) + 65536 * max(0, in0_d3 - 2) + 16777216 * max(0, in0_d3 - 1))"
-input_pack = "1 + (max(1, 128 // in0_d3) - 1) * pack_short"
 rows = "in0_d0 * in0_d3 * ceil(in0_d1 * in0_d2 / 128)"
-plane_end = "in0_d0 * in0_d1 - 1"
-packed_batch = "16 + 9 * (1 - min(1, max(in0_d3 - 5, 5 - in0_d3)))"
-packed_end = "rows - rows % packed_batch"
-penultimate = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128) - 1"
-inner_end = "out0_d2 * out0_d3 // in0_d3 - 1"
-active = "ds(128)"
+inner_limit = "ceil(in0_d1 * in0_d2 / 128) - 2"
+outer_limit = "in0_d0 * in0_d3 - 1"
 full = "ds(128)"
-slot = "128"
-slot_shift = "192"
-slot_next = "4278190080"
+scratch_qf = "qf(1, 5, 8)"
+active_full = "halves(full, full)"
 floor_scalar = "constant(128, 127, 1, 1)"
-single = "(1 - min(1, out0_d1 - 1)) * (1 - min(1, max(0, in0_d3 - 32)))"
-row_step = "(1 - single) * ceil(in0_d3 / 128) * (out0_d2 * out0_d3 // in0_d3) + single * constant(0, 95, 1, 1)"
+scale_down = "constant(128, 111, 1, 1)"
+scale_up = "constant(0, 143, 1, 1)"
+tail = "ds((in0_d1 * in0_d2 - 1) % 128 + 1)"
 hi_e = "min(1, max(0, hi - 1)) + min(1, max(0, hi - 3))"
 lo_e = "min(1, max(0, -lo - 1)) + min(1, max(0, -lo - 3))"
 hi_div = "1 + min(1, max(0, hi - 1)) + 2 * min(1, max(0, hi - 3))"
 lo_div = "1 + min(1, max(0, -lo - 1)) + 2 * min(1, max(0, -lo - 3))"
 neg_hi = "constant(128 + hi * 64 // hi_div - 64, 127 + hi_e, 1, 1)"
 lower = "constant(128 + (0 - lo) * 64 // lo_div - 64, 127 + lo_e, 1, 1)"
-active_full = "halves(active, full)"
-tiled = "(1 - min(1, out0_d1 % 128)) * (1 - min(1, in0_d3 % 8))"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-scale_down = "constant(128, 111, 1, 1)"
-scale_up = "constant(0, 143, 1, 1)"
 neg_hi_scaled = "constant(128 + hi * 64 // hi_div - 64, 143 + hi_e, 1, 1)"
 lower_scaled = "constant(128 + (0 - lo) * 64 // lo_div - 64, 143 + lo_e, 1, 1)"
-group_step = "128 * row_step"
-chunks = "ceil(in0_d1 * in0_d2 / 128) - 1"
-groups = "in0_d0 * in0_d3"
-
 [inputs.in0]
 shape = ["rows", 128]
 range = [-1.0, 1.0]
@@ -96,35 +78,24 @@ shape = [5, 128]
 [scratch.work]
 shape = [1, 128]
 [scratch.work2]
-shape = [18, 128]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d3 * ceil(out0_d1 * out0_d2 / 128)", 128]
-
+shape = ["rows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-active_full = "CR7"
-penultimate = "LR6"
 tail = "CR12"
 work = "CR10"
-scale_down = "CR11"
-floor_scalar = "CR13"
 neg_hi_scaled = "CR4"
 lower_scaled = "CR8"
-scale_up = "CR9"
 lut_exp2 = "CR14"
+scale_up = "CR9"
+scale_down = "CR11"
+floor_scalar = "CR13"
 work2 = "CR15"
-slot = "LR10"
-slot_shift = "LR8"
-slot_next = "LR9"
-inner_end = "LR1"
-lane_ids_lo = "LR13"
-lane_ids_hi = "LR15"
-packed_end = "LR14"
-plane_end = "LR4"
-chunks = "LR5"
-groups = "LR11"
-
+active_full = "CR7"
+inner_limit = "LR6"
+outer_limit = "LR7"
 [cases.default]
