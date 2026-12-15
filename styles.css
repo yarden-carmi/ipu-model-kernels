@@ -1249,3 +1249,7 @@ select:focus, input:focus, textarea:focus {
   background: rgba(245, 158, 11, 0.13);
   border-color: rgba(245, 158, 11, 0.35);
 }
+
+/* mathematical operation of a call */
+.formula-cell { max-width: 340px; white-space: normal; word-break: break-word; line-height: 1.35; }
+.formula-box { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; white-space: normal; word-break: break-word; }

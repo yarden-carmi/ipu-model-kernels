@@ -1,7 +1,7 @@
 /* Client-side SQLite WebAssembly (sql.js) adapter matching server.py API contracts */
 
 (function (global) {
-  const DEFAULT_DB_URL = "./data/active-kernel-calls-20261214-0807.sqlite";
+  const DEFAULT_DB_URL = "./data/active-kernel-calls-20261215-1027.sqlite";
   const READONLY_START_RE = /^\s*(?:SELECT|WITH|PRAGMA|EXPLAIN)\b/i;
 
   let SQL = null;
@@ -156,6 +156,7 @@
     const nextDb = new SQL.Database(bytes);
     const prevDb = db;
     db = nextDb;
+    state.kernel_formulas = {};
 
     try {
       const masterRows = queryRows(
@@ -198,7 +199,14 @@
 
       let hasKc = false;
       if (objects.kernel_call) {
-        const colSet = new Set(objects.kernel_call.columns.map((c) => c.name));
+        let colSet = new Set(objects.kernel_call.columns.map((c) => c.name));
+        if (!colSet.has("formula")) {
+          // older snapshot: keep the queries working, the formula just stays empty (in memory only)
+          try { db.run("ALTER TABLE kernel_call ADD COLUMN formula TEXT"); colSet.add("formula"); } catch (_) {}
+        }
+        if (objects.kernel && objects.kernel.columns.some((c) => c.name === "formula")) {
+          for (const r of queryRows("SELECT kernel, formula FROM kernel")) state.kernel_formulas[r.kernel] = r.formula;
+        }
         hasKc = ["model", "kernel", "cycles", "repeat", "sol_gap", "seq"].every((k) => colSet.has(k));
       }
 
@@ -337,8 +345,8 @@
     const search = (params.get("search") || "").trim();
     if (search) {
       const like = `%${search}%`;
-      clauses.push("(model LIKE ? OR kernel LIKE ? OR COALESCE(category, '') LIKE ?)");
-      args.push(like, like, like);
+      clauses.push("(model LIKE ? OR kernel LIKE ? OR COALESCE(category, '') LIKE ? OR COALESCE(formula, '') LIKE ?)");
+      args.push(like, like, like, like);
     }
     return [clauses.length ? "WHERE " + clauses.join(" AND ") : "", args];
   }
@@ -368,8 +376,8 @@
     const search = (params.get("search") || "").trim();
     if (search) {
       const like = `%${search}%`;
-      clauses.push("(kernel LIKE ? OR model LIKE ? OR CAST(call_id AS TEXT) LIKE ?)");
-      args.push(like, like, like);
+      clauses.push("(kernel LIKE ? OR model LIKE ? OR CAST(call_id AS TEXT) LIKE ? OR COALESCE(formula, '') LIKE ?)");
+      args.push(like, like, like, like);
     }
 
     const minC = (params.get("min_cycles") || "").trim();
@@ -788,6 +796,7 @@
         args
       ).map((r) => ({
         kernel: r.kernel,
+        formula: state.kernel_formulas[r.kernel] || null,
         calls: Number(r.calls),
         models: Number(r.models),
         versions: Number(r.versions),
@@ -834,7 +843,7 @@
 
     const stepRows = queryRows(
       `SELECT
-        plan_id, seq, repeat, call_id, kernel, version,
+        plan_id, seq, repeat, call_id, kernel, version, formula,
         cycles, (cycles * repeat) AS weighted_cycles,
         sol_gap,
         CASE WHEN sol_gap IS NOT NULL THEN sol_gap * repeat ELSE NULL END AS weighted_sol_gap,
@@ -882,6 +891,7 @@
         call_id: r.call_id,
         kernel: r.kernel,
         version: r.version,
+        formula: r.formula,
         cycles: r.cycles,
         weighted_cycles: r.weighted_cycles,
         sol_gap: r.sol_gap,
@@ -892,6 +902,7 @@
       })),
       kernels: kernelRows.map((r) => ({
         kernel: r.kernel,
+        formula: state.kernel_formulas[r.kernel] || null,
         calls: Number(r.calls),
         total_repeats: Number(r.total_repeats),
         total_cycles: Number(r.total_cycles),
@@ -942,6 +953,7 @@
     const distinctSortMap = {
       call_id: "call_id",
       kernel: "kernel",
+      formula: "formula",
       version: "version",
       model_state: "states_csv",
       cycles: "cycles",
@@ -958,6 +970,7 @@
       seq: "seq",
       call_id: "call_id",
       kernel: "kernel",
+      formula: "formula",
       version: "version",
       cycles: "cycles",
       repeat: "repeat",
@@ -1001,6 +1014,7 @@
             MAX(cycles) AS cycles,
             MAX(sol_gap) AS sol_gap,
             MAX(program_words) AS program_words,
+            MAX(formula) AS formula,
             COUNT(DISTINCT model) AS models_count,
             GROUP_CONCAT(DISTINCT model) AS models_csv,
             GROUP_CONCAT(DISTINCT model_state) AS states_csv,
@@ -1061,6 +1075,7 @@
         kernel: r.kernel,
         version: r.version,
         kernel_version_id: r.kernel_version_id,
+        formula: r.formula,
         cycles: r.cycles,
         sol_gap: r.sol_gap,
         program_words: r.program_words,
@@ -1113,7 +1128,7 @@
           SELECT
             rowid AS rid,
             plan_id, seq, model, model_state, variant,
-            call_id, kernel, version, kernel_version_id,
+            call_id, kernel, version, kernel_version_id, formula,
             cycles, repeat, (cycles * repeat) AS weighted_cycles,
             sol_gap, program_words, check_era
           FROM kernel_call ${whereSql}
@@ -1132,6 +1147,7 @@
         seq: r.seq,
         model: r.model,
         model_state: r.model_state,
+        formula: r.formula,
         variant: r.variant,
         call_id: r.call_id,
         kernel: r.kernel,

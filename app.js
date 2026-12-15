@@ -357,6 +357,7 @@
           { key: "kernel", label: "Kernel", sortable: true },
           { key: "version", label: "Ver", sortable: true },
           { key: "model_state", label: "State", sortable: true },
+          { key: "formula", label: "Computes", sortable: true },
           { key: "op_summary", label: "Op & Shape", sortable: false },
           { key: "cycles", label: "Call Cycles", sortable: true },
           { key: "sol_gap", label: "SOL Gap", sortable: true },
@@ -373,6 +374,7 @@
           { key: "call_id", label: "Call ID", sortable: true },
           { key: "kernel", label: "Kernel", sortable: true },
           { key: "version", label: "Ver", sortable: true },
+          { key: "formula", label: "Computes", sortable: true },
           { key: "op_summary", label: "Op & Shape", sortable: false },
           { key: "cycles", label: "Call Cycles", sortable: true },
           { key: "repeat", label: "Repeat", sortable: true },
@@ -397,7 +399,7 @@
           state.calls.sortDir = state.calls.sortDir === "asc" ? "desc" : "asc";
         } else {
           state.calls.sortCol = key;
-          state.calls.sortDir = key === "kernel" || key === "model" || key === "seq" ? "asc" : "desc";
+          state.calls.sortDir = key === "kernel" || key === "model" || key === "seq" || key === "formula" ? "asc" : "desc";
         }
         state.calls.page = 1;
         loadActiveCalls(false);
@@ -449,6 +451,7 @@
               <td class="mono" title="${escapeHtml(r.kernel)}">${escapeHtml(r.kernel)}</td>
               <td class="mono">v${r.version}</td>
               ${renderStateBadge(r.model_state)}
+              <td class="mono formula-cell" title="${escapeHtml(r.formula || '')}">${escapeHtml(r.formula || "—")}</td>
               <td class="mono" title="${escapeHtml(r.op_summary)}">${escapeHtml(r.op_summary || "—")}</td>
               ${renderCyclesCell(r.cycles)}
               <td class="mono">${gapHtml}</td>
@@ -468,6 +471,7 @@
             <td class="mono">${r.call_id}</td>
             <td class="mono" title="${escapeHtml(r.kernel)}">${escapeHtml(r.kernel)}</td>
             <td class="mono">v${r.version}</td>
+            <td class="mono formula-cell" title="${escapeHtml(r.formula || '')}">${escapeHtml(r.formula || "—")}</td>
             <td class="mono" title="${escapeHtml(r.op_summary)}">${escapeHtml(r.op_summary || "—")}</td>
             ${renderCyclesCell(r.cycles)}
             <td class="mono">${r.repeat}</td>
@@ -640,6 +644,7 @@
         const k = item.raw;
         return `
           <div class="tt-title">${escapeHtml(k.kernel)}</div>
+          ${k.formula ? `<div class="tt-row"><span class="tt-k">Computes</span><span class="tt-v">${escapeHtml(k.formula)}</span></div>` : ""}
           <div class="tt-row"><span class="tt-k">Weighted Cycles</span><span class="tt-v">${Charts.formatExact(k.total_cycles)}</span></div>
           <div class="tt-row"><span class="tt-k">SOL Gap</span><span class="tt-v">${Charts.formatExact(k.total_sol_gap)}</span></div>
           <div class="tt-row"><span class="tt-k">Calls / Models / Vers</span><span class="tt-v">${k.calls} / ${k.models} / ${k.versions}</span></div>
@@ -746,6 +751,7 @@
           <td class="mono">${st.call_id}</td>
           <td class="mono">${escapeHtml(st.kernel)}</td>
           <td class="mono">v${st.version}</td>
+          <td class="mono formula-cell" title="${escapeHtml(st.formula || '')}">${escapeHtml(st.formula || "—")}</td>
           <td class="mono">${st.repeat}</td>
           <td class="mono">${Charts.formatExact(st.cycles)}</td>
           <td class="mono">${Charts.formatExact(st.weighted_cycles)}</td>
@@ -769,6 +775,7 @@
       scale: state.kc.seqScale,
       tooltipHtml: (st) => `
         <div class="tt-title">seq ${st.seq} · ${escapeHtml(st.kernel)}</div>
+        ${st.formula ? `<div class="tt-row"><span class="tt-k">Computes</span><span class="tt-v">${escapeHtml(st.formula)}</span></div>` : ""}
         <div class="tt-row"><span class="tt-k">Call ID / Ver</span><span class="tt-v">${st.call_id} / v${st.version}</span></div>
         <div class="tt-row"><span class="tt-k">Cycles × Repeat</span><span class="tt-v">${Charts.formatExact(st.cycles)} × ${st.repeat}</span></div>
         <div class="tt-row"><span class="tt-k">Weighted Cycles</span><span class="tt-v">${Charts.formatExact(st.weighted_cycles)}</span></div>
@@ -816,6 +823,12 @@
           <div class="drawer-metric"><div class="lbl">Version</div><div class="val">v${d.version} (id ${d.kernel_version_id})</div></div>
           <div class="drawer-metric"><div class="lbl">Check Era</div><div class="val">${escapeHtml(d.check_era)}</div></div>
           <div class="drawer-metric"><div class="lbl">Checked At</div><div class="val">${escapeHtml(d.card_check_at)}</div></div>
+        </div>
+
+        <div class="drawer-section">
+          <h4>Mathematical operation</h4>
+          <div class="chain-step formula-box">${escapeHtml(d.formula || "—")}</div>
+          ${d.formula_source === "fallback" ? `<div style="color:var(--text-muted);margin-top:3px">No formula known for this operation: showing the chain op names.</div>` : ""}
         </div>
 
         <div class="drawer-section">
