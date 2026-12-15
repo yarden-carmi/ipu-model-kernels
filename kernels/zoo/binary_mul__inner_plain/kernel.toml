@@ -59,6 +59,26 @@ type = "int"
 min = 1
 max = 2147483647
 default = 1
+[params.in2_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 6
+[params.in2_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 1023
+[params.in2_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -80,20 +100,28 @@ min = 1
 max = 2147483647
 default = 7
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "in0_d1", "ceil(in0_d3 / 128) * 128"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2 / 2)", "ceil(in1_d3 * 2 / 256) * 256"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2 / 128) * 128"]
+range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0", "in2_d1", "in2_d2", "ceil(in2_d3 / 128) * 128"]
 range = [-2, 2]
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [derived]
+copyrows = "in2_d2 * ceil(in2_d3 / 128) - 1"
+channels = "out0_d0 * out0_d1 - 1"
 blocks = "ceil(out0_d1 / 128)"
 lastblock = "ceil(out0_d3 / 128) - 1"
 pixels = "out0_d0 * out0_d2 * out0_d3"
-lastpixel = "out0_d2 - 1"
+lastpixel = "ceil(out0_d2 / 14) * ceil(out0_d3 * 14 / 256) * 2 - 1"
 lastchannel = "out0_d0 * out0_d1 - 1"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
+packtail = "ds((out0_d3 * 14 - 1) % 128 + 1)"
+finaltail = "ds(((out0_d2 - 1) % 14 + 1) * out0_d3 - (((out0_d2 - 1) % 14 + 1) * out0_d3 - 1) // 128 * 128)"
+empty = "ds(0)"
 full = "ds(128)"
 [abi]
 in0 = "CR2"
@@ -102,9 +130,10 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-lastblock = "CR8"
-lastpixel = "CR9"
+in2 = "CR8"
+qf_in2 = "CR9"
 tail = "CR10"
 full = "CR11"
-lastchannel = "CR12"
+copyrows = "CR12"
+channels = "CR13"
 [cases.default]
