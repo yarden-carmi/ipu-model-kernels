@@ -17,7 +17,8 @@ max = 65535
 default = 16
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
@@ -36,7 +37,8 @@ max = 65535
 default = 4
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
@@ -45,50 +47,60 @@ max = 16384
 default = 16
 [params.out0_d2]
 type = "int"
-choices = [1]
+min = 1
+max = 65535
 default = 1
 [params.out0_d3]
 type = "int"
 choices = [1]
 default = 1
 [derived]
-pack = "4"
-chunks = "ceil(pack * in0_d3 / 128)"
-height = "ceil(in0_d2 / pack)"
-groups_m3 = "max(0, height - 3)"
-chunks_m2 = "max(0, chunks - 3)"
-last_chunks = "ceil((((in0_d2 - 1) % pack + 1) * in0_d3) / 128)"
-last_chunks_m2 = "max(0, last_chunks - 3)"
-skip = "chunks - last_chunks + 1"
-tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
-lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3) - 1) % 128 + 1)"
-rowsm1 = "rows - 1"
-one = "ds(1)"
+cb = "ceil(in0_d1 / 128)"
+cbm1 = "ceil(in0_d1 / 128) - 1"
+nm1 = "n - 1"
+nm2 = "max(0, n - 2)"
+channel_last = "out0_d1 - 1"
 # Encode the reciprocal as an unsigned E1 MULT scalar with its own exponent.
 shift = "min(1, (n-1)//1) + min(1, (n-1)//2) + min(1, (n-1)//4) + min(1, (n-1)//8) + min(1, (n-1)//16) + min(1, (n-1)//32) + min(1, (n-1)//64) + min(1, (n-1)//128) + min(1, (n-1)//256) + min(1, (n-1)//512) + min(1, (n-1)//1024) + min(1, (n-1)//2048) + min(1, (n-1)//4096) + min(1, (n-1)//8192) + min(1, (n-1)//16384) + min(1, (n-1)//32768)"
 factor = "1 + min(1, (n-1)//1) + 2*min(1, (n-1)//2) + 4*min(1, (n-1)//4) + 8*min(1, (n-1)//8) + 16*min(1, (n-1)//16) + 32*min(1, (n-1)//32) + 64*min(1, (n-1)//64) + 128*min(1, (n-1)//128) + 256*min(1, (n-1)//256) + 512*min(1, (n-1)//512) + 1024*min(1, (n-1)//1024) + 2048*min(1, (n-1)//2048) + 4096*min(1, (n-1)//4096) + 8192*min(1, (n-1)//8192) + 16384*min(1, (n-1)//16384) + 32768*min(1, (n-1)//32768)"
 mantissa = "(256 * factor + n) // (2 * n) - 128"
 inv = "65536 + 256 * (127 - shift + mantissa // 128) + mantissa % 128"
 valid = "ds(128)"
+one = "ds(1)"
+lanes = "128"
+tail = "ds((n - 1) % 128 + 1)"
+chunks_m2 = "max(0, ceil(n / 128) - 2)"
+pack = "min(in0_d2, 4 + 3 * (7 // in0_d2))"
+chunks4 = "ceil(pack * in0_d3 / 128)"
+last_chunks = "ceil((((in0_d2 - 1) % pack + 1) * in0_d3) / 128)"
+groups_m3 = "max(0, ceil(in0_d2 / pack) - 3)"
+chunks_loop = "max(0, chunks4 - 3)"
+last_loop = "max(0, last_chunks - 3)"
+tail4 = "ds((pack * in0_d3 - 1) % 128 + 1)"
+lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3) - 1) % 128 + 1)"
+skip = "chunks4 - last_chunks + 1"
+rowsm1 = "rows - 1"
+rowsm2 = "max(0, rows - 2)"
+lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
 [inputs.in0]
-shape = ["in0_d1", "height", "chunks * 128"]
+shape = ["in0_d0 * in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["out0_d1", 128]
+shape = ["out0_d0 * out0_d1 * out0_d3", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-rowsm1 = "CR7"
-groups_m3 = "CR8"
-one = "CR9"
-tail = "CR10"
-lastds = "CR11"
-chunks_m2 = "CR12"
-last_chunks_m2 = "CR13"
-skip = "CR14"
+groups_m3 = "CR7"
 valid = "CR15"
+last_loop = "CR10"
+one = "CR11"
+tail4 = "CR14"
+lastds = "CR12"
+skip = "CR13"
+rowsm1 = "CR9"
+chunks_loop = "CR8"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
