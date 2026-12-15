@@ -1,153 +1,72 @@
 [kernel]
-op = "unary_neg__binary_mul_row__binary_add_none"
+op = "unary_neg"
 formats = ["e2"]
-[params.s0_fn]
+[params.fn]
 type = "str"
 choices = ["neg"]
 default = "neg"
-[params.s0_numel]
+[params.numel]
 type = "int"
-min = 128
-max = 128
-default = 128
-[params.s1_broadcast]
-type = "str"
-choices = ["row"]
-default = "row"
-[params.s1_inner]
-type = "int"
-min = 64
-max = 64
-default = 64
-[params.s1_numel]
-type = "int"
-min = 256
-max = 256
-default = 256
-[params.s1_op]
-type = "str"
-choices = ["mul"]
-default = "mul"
-[params.s2_broadcast]
-type = "str"
-choices = ["none"]
-default = "none"
-[params.s2_inner]
-type = "int"
-min = 0
-max = 0
-default = 0
-[params.s2_numel]
-type = "int"
-min = 256
-max = 256
-default = 256
-[params.s2_op]
-type = "str"
-choices = ["add"]
-default = "add"
+min = 1
+max = 1048576
+default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 65536
+default = 128
 [params.in0_d2]
 type = "int"
-min = 512
-max = 512
+min = 128
+max = 65536
+multiple_of = 128
 default = 512
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d3]
-type = "int"
-min = 64
-max = 64
-default = 64
-[params.in2_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in2_d1]
-type = "int"
-min = 4
-max = 4
-default = 4
-[params.in2_d2]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in2_d3]
-type = "int"
-min = 64
-max = 64
-default = 64
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
-min = 4
-max = 4
+min = 1
+max = 32
 default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 65536
+default = 128
 [params.out0_d3]
 type = "int"
 min = 64
-max = 64
+max = 128
+multiple_of = 64
 default = 64
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 * ceil(in1_d3 / 128)", 128]
-[inputs.in2]
-shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
-[scratch.tmp]
-shape = [1, 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [derived]
-ds = "halves(ds(128), ds(64))"
-idxlo = "0x03020100"
-idxhi = "0x07060504"
+mask = "halves(ds(128), ds(1))"
+tail = "ds(out0_d1)"
 neg = "constant(128, 127, 1, 1)"
+positions = "out0_d0 * out0_d2 - 1"
+step = "ceil(in0_d2 / 128)"
+half = "out0_d3 / 2 - 1"
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-in2 = "CR4"
-out0 = "CR5"
-tmp = "CR6"
-qf_in0 = "CR7"
-qf_in1 = "CR8"
-qf_in2 = "CR9"
-qf_out0 = "CR10"
-ds = "CR11"
-idxlo = "CR12"
-idxhi = "CR13"
-neg = "CR14"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+mask = "CR6"
+tail = "CR7"
+neg = "CR8"
+positions = "CR9"
+step = "CR10"
+half = "CR11"
 [cases.default]
