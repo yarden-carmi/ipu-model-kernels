@@ -68,7 +68,7 @@ mean_scalar = "direct * inv_channels + (1 - direct) * constant(128, 127, 2, 1)"
 outtail = "halves(ds((out0_d1 - 1) % 128 + 1), ds(128))"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * ((in0_d2 + 127) // 128) * in0_d1", 128]
+shape = ["in0_d0 * in0_d3 * ((in0_d1 + 5) // 6) * ((6 * in0_d2 + 127) // 128)", 128]
 [inputs.gamma]
 shape = ["3 * K", 128]
 [inputs.beta]

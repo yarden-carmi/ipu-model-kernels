@@ -883,6 +883,52 @@ row_loop:
   {{input_store(tail)}}
  {% endif %}
    {% if true %}
+   {% if true %}
+   {# Decode pixel position and gather channels directly from six-channel groups. #}
+   SET LR6 LR2 ; SET LR3 CR0 ;;
+   {{number('LR7',in0_d2*in0_d3)}} {{number('LR11',in0_d3*((in0_d1+5)//6)*((6*in0_d2+127)//128))}}
+   new_pixel_batch:
+   BLT.S LR6 LR7 new_pixel_batch_done ;;
+   SUB LR6 LR6 LR7 ; ADD LR3 LR3 LR11 ; B new_pixel_batch ;;
+   new_pixel_batch_done:
+   SET LR12 CR0 ;; {{number('LR7',in0_d3)}}
+   new_pixel_height:
+   BLT.S LR6 LR7 new_pixel_height_done ;;
+   SUB LR6 LR6 LR7 ; INC LR12 1 ; B new_pixel_height ;;
+   new_pixel_height_done:
+   {{number('LR11',((in0_d1+5)//6)*((6*in0_d2+127)//128))}}
+   new_pixel_width:
+   BEQ LR6 CR0 new_pixel_width_done ;;
+   ADD LR3 LR3 LR11 ; DEC LR6 1 ; B new_pixel_width ;;
+   new_pixel_width_done:
+   {{number('LR7',128)}}
+   new_pixel_lane:
+   BLT.S LR12 LR7 new_pixel_lane_done ;;
+   DEC LR12 128 ; INC LR3 1 ; B new_pixel_lane ;;
+   new_pixel_lane_done:
+   {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
+   {{number('LR10',channels)}} {{number('LR7',127)}}
+   SET LR5 CR0 ; SET LR6 CR0 ;; DEC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+   new_pixel_channel:
+   MULT.EE LR12 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ;;
+   BEQ LR10 CR0 new_pixel_tail ;;
+   {% if in0_d2 % 128 == 0 %}
+   {{number('LR11',in0_d2//128)}} ADD LR3 LR3 LR11 ;;
+   {% else %}
+   {{number('LR11',in0_d2)}} ADD LR12 LR12 LR11 ; INC LR6 1 ;;
+   {{number('LR11',6)}} BLT.S LR6 LR11 new_pixel_advance ;;
+   SET LR6 CR0 ; {{number('LR11',((6*in0_d2+127)//128)*128-6*in0_d2)}} ADD LR12 LR12 LR11 ;;
+   new_pixel_advance:
+   {{number('LR11',128)}}
+   new_pixel_advance_row:
+   BLT.S LR12 LR11 new_pixel_load ;;
+   DEC LR12 128 ; INC LR3 1 ; B new_pixel_advance_row ;;
+   new_pixel_load:
+   {% endif %}
+   LD.MULT R0 LR3 {{cr.in0}} ; BLT.S LR5 LR7 new_pixel_channel ;;
+   {{gathered(full)}} INC LR15 1 ; DEC LR5 128 ; LD.MULT R0 LR3 {{cr.in0}} ; B new_pixel_channel ;;
+   new_pixel_tail:
+   {{gathered(tail)}}
    {% if false %}
    SET LR0 CR0 ; SET LR3 CR0 ; SET LR12 LR2 ;; SET LR5 CR0 ;;
    {{number('LR6',(in0_d1+127)//128)}} {{number('LR10',channels)}}
@@ -901,6 +947,7 @@ row_loop:
    {{gathered(full)}} INC LR15 1 ; DEC LR5 128 ; LD.MULT R0 LR3 {{cr.in0}} ; B strided_element ;;
    strided_tail:
    {{gathered(tail)}}
+   {% endif %}
    {% else %}
    {# Decode the pixel view into the producer's [batch, width, height-pack] rows. #}
    SET LR6 LR2 ; SET LR3 CR0 ; SET LR0 CR0 ;;
