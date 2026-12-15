@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 32, 518, 686], [11371136, 355348, 686, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 1, 518, 686], [355348, 355348, 686, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 3072])}
+    return {"out0": _out(op1, [1, 1, 518, 686])}
 # ---- end of the frozen reference ----
 
 
@@ -81,11 +68,11 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
-    values = weight.new_zeros(((n + 127) // 128 * 128, k + 1))
+    values = weight.new_zeros((n, k + 1))
     values[:n, :k] = weight
     if params.get("bias") and bias is not None:
         values[:n, k] = bias.double().reshape(n)
-    values = values.reshape(-1, 128, k + 1).permute(0, 2, 1)
+    values = values.unsqueeze(-1).expand(-1, -1, 128).clone()
     digits = 3
     rows = weight.new_zeros((values.shape[0], digits * (k + 1), 128))
     for part in range(digits):
@@ -100,6 +87,4 @@ def fold(module, **params):
         coarse = torch.round(values / step) * step
         rows[:, part::digits, :] = coarse
         values = values - coarse
-    indices = torch.arange(rows.shape[1])
-    short = ((indices // digits + 1) % 16 == 0) & (indices // digits < k)
-    return {"coeff": rows[:, ~(short & (indices % digits == 2)), :].reshape(-1, 128).numpy()}
+    return {"coeff": rows.reshape(-1, 128).numpy()}

@@ -1,68 +1,81 @@
-{% macro load() %}LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1{% endmacro %}
-{% macro tap(parts, branch='') %}
-{% for d in range(parts) %}
-    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load() }}{% if loop.last %} ; INC LR3 1{{ branch }}{% endif %} ;;
-{% endfor %}
+{# A scalar input lane is multiplied by broadcast coefficient digits and
+   accumulated directly into its destination spatial lane. #}
+{% macro load_coeff() %}
+    LD.MULT.CYCLIC LR4 {{ cr.coeff }} LR0 ; INC LR4 1
 {% endmacro %}
-{# Each group ends with one two-digit tap. Chunks start on group boundaries. #}
-{% macro digit_block(branch='') %}
-{% for j in range(digit_group - 1) %}
-    {{ tap(digits) }}
-{% endfor %}
-    {{ tap(digits - 1, branch) }}
-{% endmacro %}
-{% macro chunk(count, label) %}
-    LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; SET LR3 CR0 ;;
-{% if count == 128 %}
-{% for block in range(128 // digit_group) %}
-    {{ digit_block() }}
-{% endfor %}
-{% elif count >= digit_group %}
-    SET LR7 CR0 ;;
-{% set last = count // digit_group * digit_group - digit_group %}
-{% for block in range((last + 30) // 31) %}
-    INC LR7 {{ [31, last - block * 31] | min }} ;;
-{% endfor %}
-{{ label }}:
-    {{ digit_block(' ; BLT.S LR3 LR7 ' ~ label) }}
-{% endif %}
-{% for j in range(count % digit_group) %}
-    {{ tap(digits) }}
-{% endfor %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    DEC LR5 1 ; SET LR10 CR0 ;;
-row:
-    SET LR15 CR0 ; SET LR9 CR0 ;;
-tile:
+{% macro init_bias() %}
 {% if bias %}
-    ADD LR4 LR15 {{ cr.bias_offset }} ;;
-    {{ load() }} ;;
-{% for d in range(digits) %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; {{ 'ACC.ADD.FIRST' if loop.first else 'ACC.ADD' }}{% if not loop.last %} ; {{ load() }}{% endif %} ;;
+    SET LR4 LR13 ;;
+    DEC LR4 1 ;;
+{% for i in range(0, k * 3, 255) %}
+    INC LR4 {{ [255, k * 3 - i] | min }} ;;
 {% endfor %}
+    {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
 {% else %}
     MULT.EE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
 {% endif %}
-    SET LR4 LR15 ; SET LR2 LR10 ;;
-    DEC LR4 1 ; DEC LR2 1 ;;
-    {{ load() }} ;;
-{% if k // 128 > 1 %}
-    SET LR6 {{ cr.full_chunks }} ;;
-full_chunk:
+{% endmacro %}
+{% macro group(tag, slots, repetitions) %}
+{% if repetitions %}
+    SET LR9 {{ cr.groups }} ;;
+{{ tag }}_group:
 {% endif %}
-{% if k >= 128 %}
-    {{ chunk(128, 'full_lanes') }}
+    SET LR6 CR0 ;;
+    {{ init_bias() }}
+    SET LR15 CR0 ;;
+{{ tag }}_slot:
+    SET LR12 LR11 ; SET LR7 CR0 ;;
+{{ tag }}_pixel:
+    SET LR2 LR12 ; SET LR4 LR13 ; SET LR14 CR0 ;;
+    DEC LR4 1 ;;
+{{ tag }}_tap:
+    LD.MULT R0 LR2 {{ cr.in0 }} ;;
+    {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.H ; {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.H ; {{ load_coeff() }} ;;
+    MULT.RC.VE LR0 LR10 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.H ; ADD LR2 LR2 {{ cr.plane }} ; INC LR14 1 ; BLT.S LR14 {{ cr.k_end }} {{ tag }}_tap ;;
+    INC LR6 1 ; ADD LR12 LR12 {{ cr.width_rows }} ; INC LR7 1 ;;
+    SET LR3 CR0 ;;
+    INC LR3 128 ;;
+    BLT.S LR6 LR3 {{ tag }}_no_store ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+    SET LR6 CR0 ;;
+    {{ init_bias() }}
+{{ tag }}_no_store:
+    BLT.S LR7 {{ cr.height }} {{ tag }}_pixel ;;
+    INC.MODP2 LR10 CR1 7 ; INC LR15 1 ;;
+    BNE LR10 CR0 {{ tag }}_same_chunk ;;
+    INC LR11 1 ;;
+{{ tag }}_same_chunk:
+    SET LR3 CR0 ;;
+    INC LR3 {{ slots }} ;;
+    BLT.S LR15 LR3 {{ tag }}_slot ;;
+    BEQ LR6 CR0 {{ tag }}_no_tail ;;
+    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.tails }}.{{ 'L' if repetitions else 'H' }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{{ tag }}_no_tail:
+{% if not repetitions %}
+    SET LR7 {{ cr.channel_last }}.H ;;
+    BEQ LR7 CR0 {{ tag }}_pad_done ;;
+{{ tag }}_pad:
+    ACTIVATE.QUANTIZE {{ act_out0 }} CR0.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR1 {{ tag }}_pad ;;
+{{ tag }}_pad_done:
 {% endif %}
-{% if k // 128 > 1 %}
-    DEC LR6 1 ; BNE LR6 CR1 full_chunk ;;
+{% if repetitions %}
+    DEC LR9 1 ; BNE LR9 CR1 {{ tag }}_group ;;
 {% endif %}
-{% if k % 128 %}
-    {{ chunk(k % 128, 'tail_lanes') }}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    SET LR13 CR0 ; DEC LR5 1 ;;
+channel:
+    SET LR10 CR0 ; SET LR11 CR0 ;;
+{% if out0_d3 // 4 %}
+    {{ group('normal', 4, true) }}
 {% endif %}
-    BEQ LR9 {{ cr.channel_last }} last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; ADD LR15 LR15 {{ cr.coeff_step }} ; INC LR9 1 ; B tile ;;
-last_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.normal_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-    ADD LR10 LR10 {{ cr.plane }} ; INC LR8 1 ; BLT.S LR8 {{ cr.groups }} row ;;
+{% if out0_d3 % 4 %}
+    {{ group('last', out0_d3 % 4, false) }}
+{% endif %}
+    ADD LR13 LR13 {{ cr.coeff_step }} ; INC LR8 1 ; BLT.S LR8 {{ cr.channel_last }}.L channel ;;
     HALT ;;
