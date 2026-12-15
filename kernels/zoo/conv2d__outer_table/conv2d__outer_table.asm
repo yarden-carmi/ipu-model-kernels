@@ -1,3 +1,7 @@
+{% set in0_d3 = in0_d2 %}
+{% set out0_d3 = out0_d2 %}
+{% set in0_d2 = 1 %}
+{% set out0_d2 = 1 %}
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
 {% set dw = cin == groups == cout %}
