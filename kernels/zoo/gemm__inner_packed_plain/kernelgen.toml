@@ -14,8 +14,8 @@ pad = "(-d2) % 128 + 128"
 [view.in1]
 kind = "whole"
 [layout.in2]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1, 3]
 [view.in2]
 kind = "whole"
 [layout.out0]
@@ -28,5 +28,5 @@ lanes = 2
 rows = [0, 1, 3]
 pad = "(-d2) % 128 + 128"
 [layout.out2]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1, 3]

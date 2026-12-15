@@ -1,19 +1,22 @@
     SET LR0 CR0 ; SET LR6 LR1 ; SET LR7 CR0 ;;
     DEC LR7 1 ;;
     SET LR9 CR0 ;;
-{% for i in range((in2_d0 * in2_d1 + 254) // 255) %}
-    INC LR9 {{ [255, in2_d0 * in2_d1 - i * 255] | min }} ;;
+{% for i in range((in2_d0 * in2_d1 * in2_d3 + 254) // 255) %}
+    INC LR9 {{ [255, in2_d0 * in2_d1 * in2_d3 - i * 255] | min }} ;;
 {% endfor %}
 copy2_head:
     SET LR8 CR0 ;;
-{% for i in range((in2_d2 * ((in2_d3 + 127) // 128) + 254) // 255) %}
-    INC LR8 {{ [255, in2_d2 * ((in2_d3 + 127) // 128) - i * 255] | min }} ;;
+{% for i in range((((in2_d2 + 127) // 128) + 254) // 255) %}
+    INC LR8 {{ [255, (in2_d2 + 127) // 128 - i * 255] | min }} ;;
 {% endfor %}
 copy2_row:
     LD.MULT R0 LR6 CR0 ;;
     MULT.VE LR0 {{ cr.copy_scale }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in2 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out2 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out2 }}.L {{ cr.out2 }} LR7 ; INC LR6 1 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR1 copy2_row ;;
-    INC LR7 {{ (out2_d3 + 127) // 128 }} ; DEC LR9 1 ; BNE LR9 CR1 copy2_head ;;
+    ACTIVATE.QUANTIZE {{ act_out2 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out2 }}.L {{ cr.out2 }} LR7 ; INC LR6 1 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR1 copy2_row ;;
+{% if (out2_d2 + 127) // 128 > (in2_d2 + 127) // 128 %}
+    INC LR7 {{ (out2_d2 + 127) // 128 - (in2_d2 + 127) // 128 }} ;;
+{% endif %}
+    DEC LR9 1 ; BNE LR9 CR1 copy2_head ;;
     SET LR6 LR3 ; SET LR7 CR0 ; SET LR8 LR3 ;;
     DEC LR7 1 ;;
 {% set count = in1_d0 * in1_d1 * in1_d3 * ((in1_d2 + 127) // 128 + 1) %}
@@ -135,29 +138,28 @@ key_pair:
 {% for i in range(((2 * out0_d2 // 3 // 128) + 254) // 255) %}
     INC LR4 {{ [255, 2 * out0_d2 // 3 // 128 - i * 255] | min }} ;;
 {% endfor %}
-{% for i in range(((in2_d2 + 254) // 255)) %}
-    INC LR6 {{ [255, in2_d2 - i * 255] | min }} ;;
-{% endfor %}
+    INC LR6 {{ (in2_d2 // 128) }} ;;
 {% for i in range(((out2_d1 // 2 + 254) // 255)) %}
     INC LR8 {{ [255, out2_d1 // 2 - i * 255] | min }} ;;
 {% endfor %}
-{% macro append_value(half) %}
-    SET LR5 CR0 ;;
+{% macro append_value(half, suffix) %}
+    LD.MULT R1 LR4 {{ cr.out0 }} ; SET LR5 CR0 ; SET LR7 CR0 ;;
+    INC LR5 128 ; INC LR7 {{ out2_d3 }} ;;
     INC LR5 {{ (2 * out0_d2 // 3) % 128 + half * 64 }} ;;
-    LD.MULT.CYCLIC LR4 {{ cr.out0 }} LR0 ;;
-    MULT.RC.VE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE {{ act_out2 | default('identity') }} {{ cr.tail }}.H {{ cr.qf_out2 }}.L {{ cr.out2 }} LR6 ;;
-{% for i in range((out2_d2 + 254) // 255) %}
-    INC LR6 {{ [255, out2_d2 - i * 255] | min }} ;;
-{% endfor %}
+value_col_{{ suffix }}:
+    LD.MULT R0 LR6 {{ cr.out2 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out2 }}.L ; ACC.ADD.FIRST ;;
+    MULT.EE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD0 LRD2 7 ;;
+    ACTIVATE.QUANTIZE {{ act_out2 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out2 }}.L {{ cr.out2 }} LR6 ;;
+    INC LR6 {{ (out2_d2 + 127) // 128 }} ; INC LR5 1 ; DEC LR7 1 ; BNE LR7 CR1 value_col_{{ suffix }} ;;
 {% endmacro %}
 {% if out2_d1 >= 2 %}
 value_pair:
-    {{ append_value(0) }}
-    {{ append_value(1) }}
+    {{ append_value(0, 'a') }}
+    {{ append_value(1, 'b') }}
     INC LR4 1 ; DEC LR8 1 ; BNE LR8 CR1 value_pair ;;
 {% endif %}
 {% if out2_d1 % 2 %}
-    {{ append_value(0) }}
+    {{ append_value(0, 'tail') }}
 {% endif %}
     HALT ;;
