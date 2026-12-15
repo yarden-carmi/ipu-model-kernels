@@ -66,6 +66,48 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
+    depthwise = cin == cout == groups
+    if groups != 1 and not depthwise:
+        expanded = weight.new_zeros((co, cin, kh, kw))
+        outputs = co // groups
+        for group in range(groups):
+            expanded[group * outputs:(group + 1) * outputs, group * ci:(group + 1) * ci] = weight[group * outputs:(group + 1) * outputs]
+        weight = expanded
+        ci = cin
+    blocks = (co + 127) // 128
+    raw = weight.new_zeros((blocks, 1 + kh * kw * ci, 128))
+    raw[:, 0] = torch.nn.functional.pad(bias, (0, blocks * 128 - co)).reshape(blocks, 128)
+    padded = weight.new_zeros((blocks * 128, ci, kh, kw))
+    padded[:co] = weight
+    taps = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
+    raw[:, 1:] = taps.reshape(blocks, -1, 128)
+    _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    high = (raw / step).round().clamp(-63, 63) * step
+    residual = raw - high
+    _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    middle = (residual / step).round().clamp(-63, 63) * step
+    return {'weights': torch.cat((torch.stack((high, middle, residual - middle), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
+    if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
+        if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:
+            raw = torch.cat((bias[:, None], weight.reshape(co, -1)), dim=1)
+            _, exponent = torch.frexp(raw.abs())
+            step = torch.exp2(exponent - 5)
+            high = (raw / step).round().clamp(-31, 31) * step
+            digits = torch.stack((high, raw - high), dim=-1).reshape(-1, 1)
+            return {'weights': digits.expand(-1, 128).contiguous()}
+        chunks = (ci + 127) // 128
+        taps = torch.nn.functional.pad(weight, (0, 0, 0, 0, 0, chunks * 128 - ci))
+        taps = taps.permute(0, 2, 3, 1).reshape(co, kh * kw * chunks, 128)
+        rows = torch.cat((bias[:, None, None].expand(co, 1, 128), taps), dim=1)
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exponent.double() - 6)
+        high = (rows / step).round().clamp(-63, 63) * step
+        narrow = (rows / (step / 2)).round().clamp(-63, 63) * (step / 2)
+        high = torch.where(((rows - narrow)**2).sum(-1, keepdim=True) <
+                           ((rows - high)**2).sum(-1, keepdim=True), narrow, high)
+        return {'weights': torch.stack((high, rows - high), dim=2).reshape(-1, 128)}
     if 128 < cin <= 256 and cout <= 96:
         # Stream coefficients in output-channel order. For a short final
         # chunk use one fine, signed 8-bit digit rather than two digits.
@@ -110,14 +152,14 @@ def fold(module, **params):
     high = (raw / step).round().clamp(-63, 63) * step
     narrow = (raw / (step / 2)).round().clamp(-63, 63) * (step / 2)
     high = torch.where(((raw - narrow)**2).sum(-1, keepdim=True) < ((raw - high)**2).sum(-1, keepdim=True), narrow, high)
-    if cin in (3, 128, 256):
+    if cin == 3 or cin == 256:
         # A fixed grid with four mantissa bits is exactly representable in
         # every supported input format, including E3M4.
         step = torch.exp2(exponent.double() - 5)
         high = (raw / step).round().clamp(-31, 31) * step
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
-    if False:
+    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):
