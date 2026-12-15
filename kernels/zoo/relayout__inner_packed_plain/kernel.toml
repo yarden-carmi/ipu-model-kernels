@@ -6,7 +6,7 @@ formats = ["e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 768000
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,13 +16,17 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 120
 [params.in0_d2]
 type = "int"
-min = 8
+min = 1
 max = 65535
-multiple_of = 8
-default = 512
+default = 14
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 14
 [params.out0_d0]
 type = "int"
 min = 1
@@ -32,29 +36,39 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 120
 [params.out0_d2]
 type = "int"
-min = 8
+min = 1
 max = 65535
-multiple_of = 8
-default = 512
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 14
 
 [derived]
-inrows = "in0_d0 * ceil(in0_d1 / 16) * in0_d2 // 8"
-outrows = "out0_d0 * ceil(out0_d1 / 1024) * out0_d2 * 8"
-nfull = "(numel - 1) // 128"
-nlim = "(numel - 1) // 128 - 2"
+N = "in0_d0"
+C = "in0_d1"
+H = "in0_d2"
+W = "in0_d3"
+P = "min(in0_d2, 128 // in0_d3)"
+G = "ceil(in0_d2 / P)"
+K = "ceil(in0_d1 / 128)"
+lastcnt = "in0_d1 - 128 * ((in0_d1 - 1) // 128)"
+one = "ds(1)"
 full = "ds(128)"
-tail = "ds(numel - 128 * ((numel - 1) // 128))"
-zero = "ds(0)"
-zpad = "outrows - (numel - 1) // 128 - 1"
-zlim = "outrows - 2"
+tail = "ds(lastcnt)"
+
 [inputs.in0]
-shape = ["inrows", 128]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / min(in0_d2, 128 // in0_d3))", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+
+[cases.default]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -62,9 +76,4 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 tail = "CR6"
 full = "CR8"
-nfull = "LR14"
-nlim = "LR13"
-zero = "CR9"
-zpad = "LR11"
-zlim = "LR12"
-[cases.default]
+one = "CR10"
