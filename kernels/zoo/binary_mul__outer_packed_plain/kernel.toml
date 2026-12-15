@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
@@ -8,7 +8,7 @@ choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 1
+min = 0
 max = 1
 default = 1
 [params.inner]
@@ -24,82 +24,70 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 256
+max = 2147483647
+default = 432
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 3
 [params.out0_d0]
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1024
+max = 2147483647
 default = 256
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 36
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d3", "ceil(in0_d2 / 2)", "ceil(in0_d1 * 2 / 128) * 128"]
 range = [-2.0, 2.0]
+[inputs.scale]
+shape = [128]
+range = [0.1, 0.1]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0", "out0_d3", "ceil(out0_d2 / 2)", "ceil(out0_d1 * 2 / 128) * 128"]
 
 [derived]
-groups = "in0_d0 * in0_d1 * ceil(in0_d3 / 4)"
-cpg = "ceil(in0_d2 * 4 / 128)"
-rows = "groups * cpg"
-out_groups = "out0_d0 * out0_d1 * ceil(out0_d3 / 4)"
-out_cpg = "ceil(out0_d2 * 4 / 128)"
-out_rows = "out_groups * out_cpg"
-body_limit = "max((groups - 1) * cpg - 1, 0)"
-lastchunk_active = "((in0_d2 * 4 - 1) % 128) + 1"
-tail_total = "(((in0_d3 - 1) % 4) + 1) * in0_d2"
-tail_lastchunk_active = "((tail_total - 1) % 128) + 1"
-ds_lastchunk = "ds(lastchunk_active)"
-ds_tail = "ds(tail_lastchunk_active)"
-ds_zero = "ds(0)"
-afull = "min(in0_d2 * 4, 128)"
-lg = "min(1, max(0, afull - 1)) + min(1, max(0, afull - 3)) + min(1, max(0, afull - 7)) + min(1, max(0, afull - 15)) + min(1, max(0, afull - 31)) + min(1, max(0, afull - 63)) + min(1, max(0, afull - 127))"
-kexp = "max(0, 5 - lg)"
-coeffc = "65536 + (127 - kexp) * 256"
+full = "ds(128)"
+rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 2) * ceil(in0_d1 * 2 / 128)"
+last = "rows - 2"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-body_limit = "CR6"
-ds_lastchunk = "CR7"
-ds_tail = "CR8"
-ds_zero = "CR9"
-coeffc = "CR10"
+full = "CR6"
+rows = "CR7"
+last = "CR8"
+scale = "CR9"
 
 [cases.default]
