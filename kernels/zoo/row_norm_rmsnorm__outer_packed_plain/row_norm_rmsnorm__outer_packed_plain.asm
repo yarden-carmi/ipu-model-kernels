@@ -256,8 +256,16 @@ DEC LR6 1 ; DEC LR8 1 ;;
 {% endif %}
 {% if rows > 1 %}DEC LR8 1 ;;{% endif %}
 {% for i in range(32) %}
-MULT.EE LR8 CR1 0 LR0 {{ full }} {{ s }} ; AGG.SUM.FIRST LR0 {{ cr.transpose_ds }}.L ; {% if rows > 1 %}ADD LR6 LR6 LR10{% else %}INC LR6 1{% endif %} ; INC LR8 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+MULT.EE LR8 CR1 0 LR0 {{ full }} {{ s }} ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR8 1 ;;
 {% endfor %}
+SET LR6 LR5 ; SET LR8 CR0 ; SET LR14 CR0 ;;
+{% for power in [16, 8, 4] %}
+SET LR14 CR0 ;; INC LR14 {{ power }} ;;
+BLT.S LR6 LR14 output_div_{{ power }} ;;
+SUB LR6 LR6 LR14 ; INC LR8 {{ power // 4 }} ;;
+output_div_{{ power }}:
+{% endfor %}
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
 {% if rows > 1 %}SET LR10 CR0 ;; INC LR10 128 ;;{% endif %}
 SET LR14 CR0 ;; INC LR14 102 ;;
 {% endif %}
