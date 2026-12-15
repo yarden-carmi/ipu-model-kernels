@@ -48,7 +48,7 @@ default = 256
 K = "(channels + 127) // 128"
 input_view = "base(in0) + (in0_d1 - out0_d1) * ((in0_d2 + 127) // 128)"
 M = "rows * K"
-output_rows = "out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)"
+output_rows = "out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)"
 empty = "ds(0)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
 input_scale = "constant(0, 140, 1, 1)"
@@ -59,6 +59,7 @@ seq_hi = "117835012"
 stride_lo = "807407616"
 stride_hi = "1885360192"
 final_scale = "constant(0, 207, 1, 1)"
+down_scale = "constant(0, 87, 1, 1)"
 scratch_qf = "halves(qf(1, 1, 8), qf(1, 1, 8))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)", 128]
@@ -70,8 +71,10 @@ shape = [1, 128]
 shape = [1, 128]
 [inputs.lut_rsqrt]
 shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
 [scratch.tmp]
-shape = ["8 + K + 2 * M", 128]
+shape = ["256 + 4 * M", 128]
 [outputs.out0]
 shape = ["output_rows", 128]
 [abi]
@@ -87,13 +90,14 @@ M = "LR15"
 scratch_qf = "CR10"
 final_scale = "CR11"
 tail = "CR12"
-qf_weight = "CR13"
+down_scale = "CR13"
 seq_lo = "LR10"
 seq_hi = "LR11"
 stride_lo = "LR12"
 stride_hi = "LR13"
 input_scale = "CR15"
 lut_rsqrt = "LR6"
+lut_reciprocal = "LR7"
 output_rows = "LR1"
 transpose_ds = "CR14"
 out_tail = "LR14"
