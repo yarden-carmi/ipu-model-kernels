@@ -1,93 +1,116 @@
 [kernel]
 op = "binary_add"
-formats = ["e1"]
+formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
 choices = ["row"]
 default = "row"
+[params.const]
+type = "int"
+min = 0
+max = 1
+default = 1
+[params.inner]
+type = "int"
+min = 0
+max = 2147483647
+default = 1024
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 1
-max = 2147483647
-default = 513
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 263169
+default = 6144
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 513
+max = 2147483647
+default = 6
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 513
-[params.in1_d0]
+min = 4
+max = 2147483647
+multiple_of = 4
+default = 32
+[params.in0_d3]
 type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 65536
-default = 513
+min = 32
+max = 32
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 513
+max = 2147483647
+default = 6
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 513
+min = 4
+max = 2147483647
+multiple_of = 4
+default = 32
+[params.out0_d3]
+type = "int"
+min = 32
+max = 32
+default = 32
 
 [derived]
-groups = "ceil(in0_d2 / 128)"
-planes = "in0_d0 * in0_d1"
-rows = "planes * groups"
-last_group = "groups - 1"
-last_plane = "planes - 1"
-tail = "ds(in0_d2 - (groups - 1) * 128)"
+groups = "in0_d0 * in0_d1 * in0_d2 / 4"
+last_row = "groups - 1"
+full = "ds(128)"
+indices0 = "50462976"
+indices1 = "117835012"
+input_last = "in0_d0 * in0_d1 * in0_d2 - 1"
 
 [inputs.in0]
-shape = ["rows", 128]
-range = [-2, 2]
-[inputs.in1]
-shape = ["in1_d0 * ceil(in1_d1 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+range = [-2.0, 2.0]
+[inputs.operand]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+range = [-2.0, 2.0]
+[scratch.packed]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 / 4", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
-out0 = "CR4"
-qf_in0 = "CR5"
-qf_in1 = "CR6"
-qf_out0 = "CR7"
-last_group = "CR8"
-last_plane = "CR9"
-tail = "CR10"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR8"
+last_row = "CR14"
+indices0 = "CR6"
+indices1 = "CR7"
+operand = "CR9"
+packed = "CR10"
+qf_operand = "CR11"
+input_last = "CR12"
 
 [cases.default]
-broadcast = "row"
+in0_d1 = 6
+in0_d2 = 32
+out0_d1 = 6
+out0_d2 = 32
+numel = 6144
+
+[cases.small]
+in0_d1 = 2
+in0_d2 = 8
+out0_d1 = 2
+out0_d2 = 8
+numel = 512
