@@ -12,6 +12,7 @@
    Keep the interleaved weight layout so the fallback still has both digits. #}
 {% set sparse_residual = ((cin == 96 and padding == 1 or cin == 48 and padding == 0) and cout == 64 or cin == 256 and cout > 96 and padding == 1) and kh == 3 and kw == 3 and stride == 1 %}
 {% set unroll_spatial = cin == 3 and cout <= 128 and padding == 0 and kh == 3 and kw == 3 and stride == 1 %}
+{% set interior = cin == 3 and cout <= 128 and not unroll_spatial and 2 <= kw <= 8 and 2 <= kh <= 8 and in0_d2 >= kh and in0_d3 >= kw %}
 {% if fork %}
 {# Each cyclic window joins the upper copy of one pixel to the lower
    copy of another, keeping their independent NX8 scales. The reduced
@@ -82,12 +83,26 @@ packed_x:
 
 {# Stream both weight digits while keeping the input chunk in R0.
    The lookahead after the last residual can read the zero sentinel. #}
-{% macro channel(high) %}
- MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% else %}; BLT.S LR11 LR10 channels{% endif %} ;;
+{% macro channel(high, next_pixel=false) %}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if high %}; INC LR11 1{% else %}; BLT.S LR11 LR10 channels{% endif %}{% if next_pixel %} ; INC LR9 1{% endif %} ;;
 {% endmacro %}
 
 {% macro store(mask) %}
  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+{% endmacro %}
+
+{# The entire window is in bounds. Walk a row without per-tap branches,
+   carrying the next coefficient across taps and skipping panel padding. #}
+{% macro interior_rows() %}
+ interior_ky:
+ SET LR9 LR14 ; INC LR5 1 ;;
+ {% for x in range(kw) %}
+ LD.MULT R0 LR9 {{ cr.in0 }} ; SET LR11 {{ cr.full }}.H {% if x == 0 %}; ADD LR14 LR14 {{ cr.input_hw }}.H{% endif %} ;;
+ {% for c in range(3) %}
+ {{ channel(true, c == 0) }}
+ MULT.RC.VE LR15 LR11 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 {{ 27 if c == 2 else 1 }} ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 {% if x == kw - 1 and c == 2 %}; BLT.S LR5 {{ cr.kernel_last }}.H interior_ky{% endif %} ;;
+ {% endfor %}
+ {% endfor %}
 {% endmacro %}
 
 {% set valid_stream = not padding and stride == 1 and kh == 3 and kw == 3 and not dot and (cin == 3 or (cin % 128 == 0 and chunks <= 2)) %}
@@ -171,7 +186,19 @@ outer_setup:
  block:
  {% if fork %}INC LR4 1 ;{% endif %} LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
  MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR5 CR0 ; SET LR14 LR1 ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15 ;;
- MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 {% if unroll_spatial %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
+ MULT.RC.VE LR15 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR4 1 {% if unroll_spatial or interior %}; LD.MULT.CYCLIC LR4 {{ cr.weights }} LR15{% endif %} ;;
+ {% if interior %}
+ {% if padding %}
+ SET LR7 LR0 ; SET LR8 LR2 ; BLT.S LR0 CR0 ky ;;
+ INC LR7 {{ kh - 1 }} ; INC LR8 {{ kw - 1 }} ; BLT.S LR2 CR0 ky ;;
+ BGE.S LR7 {{ cr.input_hw }}.L ky ;;
+ BGE.S LR8 {{ cr.input_hw }}.H ky ;;
+ {% endif %}
+ DEC LR5 1 ;;
+ {{ interior_rows() }}
+ B finish_pixel ;;
+ {% endif %}
+ {% if not interior or padding %}
  {% for yy in range(3 if unroll_spatial else 1) %}{% if not unroll_spatial %}ky:{% endif %}
  SET LR6 CR0 ; SET LR9 LR14 {% if padding %}; ADD LR7 LR0 LR5{% endif %} ;;
  {% if padding %}
@@ -282,6 +309,8 @@ outer_setup:
   {% endif %}
   {% endif %}
  {% endfor %}
+ {% endif %}
+ {% if interior %}finish_pixel:{% endif %}
  {% if not fork %}
  INC LR3 1 ;;
  BLT.S LR3 {{ cr.blocks }} fullstore ;;
