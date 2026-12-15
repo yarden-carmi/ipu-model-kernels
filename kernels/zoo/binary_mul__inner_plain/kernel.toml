@@ -24,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 98304
+default = 6144
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +34,18 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 512
+default = 6
 [params.in0_d2]
 type = "int"
-min = 1
+min = 4
 max = 2147483647
-default = 192
+multiple_of = 4
+default = 32
 [params.in0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 320
+min = 32
+max = 32
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,36 +55,31 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 3
+default = 6
 [params.out0_d2]
 type = "int"
-min = 1
+min = 4
 max = 2147483647
-default = 512
+multiple_of = 4
+default = 32
 [params.out0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 64
+min = 32
+max = 32
+default = 32
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-full_chunks = "chunks - 1"
-groups = "in0_d0 * in0_d1 * in0_d2"
+groups = "in0_d0 * in0_d1 * in0_d2 / 4"
+last_row = "groups - 2"
 full = "ds(128)"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-s0 = "0x00017c2b"
-s1 = "0x00017a20"
-s2 = "0x00017820"
-s3 = "0x00017620"
-s4 = "0x00017420"
-s5 = "0x00017220"
+indices0 = "50462976"
+indices1 = "117835012"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
+shape = ["out0_d0 * out0_d1 * out0_d2 / 4", 128]
 
 [abi]
 in0 = "CR2"
@@ -91,27 +87,20 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR8"
-s0 = "CR6"
-full_chunks = "CR7"
-s2 = "CR9"
-s3 = "CR10"
-s4 = "CR11"
-s5 = "CR15"
-chunks = "CR14"
-groups = "CR13"
-tail = "CR12"
+last_row = "CR14"
+indices0 = "CR6"
+indices1 = "CR7"
 
 [cases.default]
-in0_d1 = 512
-in0_d2 = 192
-out0_d2 = 512
-out0_d3 = 64
-numel = 98304
+in0_d1 = 6
+in0_d2 = 32
+out0_d1 = 6
+out0_d2 = 32
+numel = 6144
 
 [cases.small]
-in0_d1 = 40
-in0_d2 = 6
+in0_d1 = 2
+in0_d2 = 8
 out0_d1 = 2
-out0_d2 = 40
-out0_d3 = 3
-numel = 240
+out0_d2 = 8
+numel = 512
