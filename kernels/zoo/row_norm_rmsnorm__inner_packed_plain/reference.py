@@ -82,12 +82,16 @@ def fold(module, **params):
     weight = weight.reshape(channels)
     target_eps = params['eps'] * 1.15
     correction = target_eps / params['eps'] if params['eps'] > 0 else 1.0
-    weight = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * correction ** 0.5 * weight, (0, (-channels) % 128)).reshape(-1, 128)
+    weight = torch.nn.functional.pad((128.0 / 8192 / 256 / 6) * 2**40 * correction ** 0.5 * weight, (0, (-channels) % 32)).reshape(-1, 32)
+    weight = torch.nn.functional.pad(weight, (0, 96)).reshape(-1, 128)
     peak = weight.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
     exponent = torch.floor(torch.log2(weight.abs().clamp_min(1e-30)))
-    step = torch.exp2(torch.maximum(exponent - 3, torch.floor(torch.log2(peak)) - 9))
+    step = torch.exp2(exponent - 3)
     hi = torch.copysign(torch.floor(weight.abs() / step) * step, weight)
     lo = torch.copysign((weight - hi).abs(), weight)
+    tiny = (lo.abs() > 0) & (lo.abs() < step / 4)
+    hi = torch.where(tiny, hi + torch.copysign(step, lo), hi)
+    lo = weight - hi
     return {'weight': torch.cat((hi, lo)),
             'scale': torch.full((1, 128), correction / channels),
             'epsilon': torch.full((1, 128), target_eps)}
