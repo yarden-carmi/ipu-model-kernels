@@ -54,10 +54,6 @@ MULT.VE LR0 {{ cr.epsilon }} 0 LR0 {{ full }} {{ s }} ; ACC.ADD.FIRST ;;
 ACTIVATE.QUANTIZE identity {{ full }} {{ s }} {{ cr.tmp }} LR14 ;;
 {%- endmacro %}
 SET LR12 LR6 ;;
-SET LR8 CR0 ; DEC {{ lr.output_rows }} 2 ;;
-DEC LR8 1 ;;
-clear_packed_output:
-ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; BLT.S LR8 {{ lr.output_rows }} clear_packed_output ;;
 {% if false %}
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ iq }} ; ACC.ADD.FIRST ;;
 SET LR6 {{ lr.M }} ; DEC LR1 2 ;;
@@ -164,10 +160,18 @@ MULT.RC.VV LR9 R0 0 LR0 {{ full }} {{ q }} ; ACC.ADD ; ACTIVATE.QUANTIZE identit
 LD.MULT.CYCLIC LR4 {{ cr.tmp }} LR3 ; INC LR8 {{ k }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR8 {{ cr.weight }} ;;
 MULT.RC.VV LR3 R0 0 LR0 {{ full }} {{ cr.qf_weight }}.L ; ACC.ADD ; INC LR7 1 ; SET LR8 LR5 ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+INC LR8 255 ;;
+{% if rows == 1 %}SET LR8 LR5 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail if loop.last else full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+{% else %}INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ tail if loop.last else full }} {{ s }} {{ cr.tmp }} LR8 ; INC LR5 1{% if not loop.last %} ; LD.MULT R0 LR5 {{ cr.input_view }}{% endif %} ;;
+{% endif %}
 {% endfor %}
 SET LR2 LR5{% if rows > 1 %} ; BLT.S LR5 {{ lr.M }} row_loop{% endif %} ;;
-HALT ;;
+{% if rows == 1 %}
+SET LR8 LR5 ; SET LR7 CR0 ;;
+DEC LR8 1 ; INC LR7 {{ 16 * channels // 128 - 2 }} ;;
+clear_packed:
+ACTIVATE.QUANTIZE identity {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; BLT.S LR8 LR7 clear_packed ;;
+HALT ;;{% else %}
 {# Transpose staged normalized rows into the output's row-axis lanes. #}
 SET LR7 CR0 ; SET LR14 CR0 ;; DEC LR7 1 ;;
 {% for batch in range(out0_d0) %}
@@ -191,6 +195,7 @@ INC LR4 1 ; BLT.S LR4 LR11 transpose_channel_{{ batch }}_{{ chunk }} ;;
 {% endfor %}
 {% endfor %}
 HALT ;;
+{% endif %}
 {% if false %}
 SET LR13 LR11 ;;
 {% for i in range(5) %}{% if i %}INC LR13 1 ; {% endif %}LD.LUT {{ i }} CR0 LR13 ;;{% endfor %}
