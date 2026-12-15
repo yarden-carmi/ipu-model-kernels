@@ -1,55 +1,103 @@
 [kernel]
 op = "gemm"
-formats = ["e1", "e2", "e3"]
-[params]
-bias = {type = "bool", default = true}
-k = {type = "int", min = 1, max = 4096, default = 512}
-m = {type = "int", min = 1, max = 2147483647, default = 1500}
-n = {type = "int", min = 1, max = 4096, default = 512}
-in0_d0 = {type = "int", min = 1, default = 1}
-in0_d1 = {type = "int", min = 1, max = 4096, default = 1}
-in0_d2 = {type = "int", min = 1, default = 256}
-in1_d0 = {type = "int", min = 1, default = 1}
-in1_d1 = {type = "int", min = 1, default = 2}
-in1_d2 = {type = "int", min = 1, default = 1023}
-in1_d3 = {type = "int", min = 1, default = 64}
-out0_d0 = {type = "int", min = 1, default = 1}
-out0_d1 = {type = "int", min = 1, max = 4096, default = 1}
-out0_d2 = {type = "int", min = 1, default = 512}
-out1_d0 = {type = "int", min = 1, default = 1}
-out1_d1 = {type = "int", min = 1, default = 4}
-out1_d2 = {type = "int", min = 1, default = 1024}
-out1_d3 = {type = "int", min = 1, default = 64}
+formats = ["e2", "e3"]
+[params.bias]
+type = "bool"
+default = true
+[params.k]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.m]
+type = "int"
+min = 1
+max = 65536
+default = 1500
+[params.n]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 1500
+[params.in0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.out0_d0]
+type = "int"
+min = 1
+max = 65536
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 1500
+[params.out0_d2]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.out1_d0]
+type = "int"
+min = 1
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+default = 4
+[params.out1_d2]
+type = "int"
+min = 1
+default = 128
+[params.out1_d3]
+type = "int"
+min = 1
+default = 64
 [derived]
-chunks = "ceil(k / 128)"
 full = "ds(128)"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
-wstep = "2 * chunks"
+tail = "ds((out0_d2 - 1) % 128 + 1)"
+batchcount = "out0_d0"
+positions = "out0_d1"
+tiles = "ceil(n / 128)"
+groups = "ceil(in0_d2 / 128)"
+lastk = "k - 1"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-[inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 2) * ceil(2 * in1_d3 / 128)", 128]
+range = [-2, 2]
 [inputs.w]
-shape = ["n * wstep", 128]
-[inputs.b]
-shape = ["n", 128]
+shape = ["tiles * (k + 1) * 3", 128]
+range = [-1, 1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [outputs.out1]
-shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 2) * ceil(2 * out1_d3 / 128)", 128]
+shape = ["out1_d0 * out1_d1 * ceil(out1_d3 / 4) * ceil(out1_d2 * 4 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
-b = "CR4"
-out0 = "CR5"
-qf_in0 = "CR6"
-qf_out0 = "CR7"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+lastk = "CR7"
 full = "CR8"
 tail = "CR9"
-wstep = "CR11"
-out0_d2 = "CR14"
-in1 = "CR15"
-out1 = "CR13"
-qf_in1 = "CR10"
-qf_out1 = "CR12"
+batchcount = "CR10"
+positions = "CR11"
+tiles = "CR12"
+groups = "CR13"
+out1 = "CR14"
+qf_out1 = "CR15"
+[golden]
+tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
 [cases.default]
