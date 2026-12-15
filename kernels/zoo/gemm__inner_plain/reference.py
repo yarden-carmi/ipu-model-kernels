@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,25 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 560], [560, 560, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1829, 1536], [2809344, 1536, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 256], [256, 256, 1], 0), _v(op0, [1, 1, 256], [256, 256, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1829, 384], [702336, 384, 1], 0), _v(ins[1], [1, 1829, 384], [702336, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 1
     op1 = r_(op1, "s1")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 1, 256], [256, 256, 1], 0), module.op2_weight)
+    r0 = aten.add.Tensor(_v(op1, [1, 1829, 384], [702336, 384, 1], 0), module.op2_const0)
     op2 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op2, [1, 1, 256])}
+    return {"out0": _out(op2, [1, 1829, 384])}
 # ---- end of the frozen reference ----
 
 
-def fold(module, **params):
-    import torch.nn.functional as F
+def _digits(rows):
+    """Split into exact dyadic significands and interleave per logical row."""
+    rest = rows.double()
+    parts = []
+    for _ in range(3):
+        _, exp = torch.frexp(rest.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(rest[..., :1]), exp - 5)
+        high = (rest / step).round() * step
+        parts.append(high)
+        rest = rest - high
+    return torch.stack(parts, dim=-2).reshape(-1, 128)
 
-    w = module.op0_weight
-    n, k = w.shape
-    w = F.pad(w, (0, 0, 0, (-n) % 128))
-    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous()
-    a = module.op2_weight.reshape(-1, n)
-    a = F.pad(a, (0, (-n) % 128)).reshape(-1, 128)
-    return {"w": w, "addend": a}
+
+def fold(module, **params):
+    n, k = params['s0_n'], params['s0_k']
+    pad = (-n) % 128
+    w = torch.nn.functional.pad(module.weight.reshape(n, k), (0, 0, 0, pad))
+    w = w.reshape(-1, 128, k).transpose(1, 2)
+    c = module.op2_const0.double().reshape(-1, n)
+    if params['s0_bias']:
+        c = c + module.bias.double().reshape(n)
+    c = torch.nn.functional.pad(c, (0, pad)).reshape(-1, 128)
+    return {'w': _digits(w), 'c': _digits(c)}
