@@ -5,85 +5,76 @@ formats = ["e1", "e2", "e3"]
 type = "int"
 min = 1
 max = 2147483647
-default = 576000
+default = 4096
 [params.in0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 16
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
 max = 65535
-default = 1
+default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 16
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 16
 [derived]
-chunks = "ceil(in0_d1 / 128)"
-pack = "min(in0_d2, max(1, 128 // in0_d3))"
-batch_step = "in0_d2 * in0_d3 * chunks"
-batch_limit = "in0_d0 - 1"
-channel_limit = "in0_d1"
-group_limit = "in0_d2 // pack - 1"
-rows_limit = "(pack * in0_d3) // 128 - 1"
-tail_rows_limit = "((in0_d2 % pack) * in0_d3) // 128 - 1"
-partial_limit = "(pack * in0_d3) % 128 - 3"
-tail_partial_limit = "((in0_d2 % pack) * in0_d3) % 128 - 3"
-partial_ds = "ds(max(1, (pack * in0_d3) % 128))"
-tail_partial_ds = "ds(max(1, ((in0_d2 % pack) * in0_d3) % 128))"
-pad_limit = "ceil(pack * in0_d3 / 128) - ceil((in0_d2 % pack) * in0_d3 / 128) - 1"
+step = "in0_d2 * ceil(in0_d1 / 128)"
+batchstep = "in0_d3 * step"
+heightstep = "ceil(in0_d1 / 128)"
+batchlimit = "in0_d0 - 1"
+channel = "in0_d1"
+height = "in0_d2 - 1"
 one = "ds(1)"
 full = "ds(128)"
+tail = "ds(max(1, in0_d3 % 128))"
+fullchunks = "max(0, in0_d3 // 128 - 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / pack)", "ceil(out0_d3 * pack / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-one = "CR6"
-chunks = "CR7"
-batch_step = "CR8"
-batch_limit = "CR9"
-channel_limit = "CR10"
-group_limit = "CR11"
-full = "CR12"
-pad_limit = "CR13"
-rows_limit = "LR12"
-tail_rows_limit = "LR13"
-partial_ds = "CR14"
-tail_partial_ds = "CR15"
-partial_limit = "LR14"
-tail_partial_limit = "LR15"
+step = "CR6"
+batchstep = "CR7"
+heightstep = "CR8"
+batchlimit = "CR9"
+channel = "CR10"
+height = "CR11"
+one = "CR12"
+full = "CR13"
+tail = "CR14"
+fullchunks = "CR15"
 [cases.default]
