@@ -65,35 +65,23 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    if hasattr(module, "op1_weight"):
-        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
-        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
-        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    if hasattr(module, 'op1_weight'):
+        scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+        w = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        b = module.op1_bias.double() - module.op1_running_mean.double() * scale
     else:
-        weight = module.weight.double().reshape(n, k)
-        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
-    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
-    w = weight.reshape(-1, 128, k).transpose(1, 2).contiguous().reshape(-1, 128)
-    b = torch.nn.functional.pad(bias, (0, (-n) % 128)).reshape(-1, 128)
-    def split(x):
-        _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(x), e - 5)
-        h = (x / step).round() * step
-        rem = x - h
-        _, e2 = torch.frexp(rem.abs().amax(dim=1, keepdim=True))
-        step2 = torch.ldexp(torch.ones_like(rem), e2 - 5)
-        h2 = (rem / step2).round() * step2
-        return torch.stack((h, h2, rem - h2), dim=1).reshape(-1, 128)
-    # The high part is already rounded on the five-mantissa-bit grid.
-    # Keep it separate for the residual path, and use unsplit rows for e1.
-    rows = torch.cat((split(w).reshape(-1, 3, 128)[:, :2, :].reshape(-1, 128), w.repeat_interleave(2, dim=0)))
-    # Center two samples over one bin of the symmetric range-exp-2 LUT.
-    guard = torch.tensor([-3.96875, -0.0302734375, 0.001953125, 0.03125, 0, 0, -2**-16, 2**-16, 0.5])[:, None].expand(-1, 128)
-    if params["act_out0"] != "hardswish":
-        guard[0] = 3.0
-    start = (-3 if params['act_out0'] == 'hardsigmoid' else -1) / 128
-    controls = torch.tensor([start, 1 / 64, 1 / 2, 1 / 2])[:, None].expand(-1, 128)
-    guard[6] = -1 / 128
-    guard[7] = -1 / 64
-    refine = torch.tensor([-3.5, -3/256, 1/128, 1/4, 1/32, 2**20, 43/256, 1, 1/2])[:, None].expand(-1, 128)
-    return {"w": torch.cat((rows, split(w))), "b": split(b), "neg": torch.cat((guard, controls, torch.ones(1, 128), torch.full((1, 128), -3.), torch.full((1, 128), 2 / 1024), torch.full((1, 128), 1 / 6), refine))}
+        w = module.weight.double().reshape(n, k)
+        b = module.bias.double().reshape(n) if params['bias'] else w.new_zeros(n)
+    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
+    rows = torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
+    hi = (rows / step).round() * step
+    rem = rows - hi
+    _, exp2 = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
+    step2 = torch.ldexp(torch.ones_like(rem[..., :1]), exp2 - 5)
+    mid = (rem / step2).round() * step2
+    digits = torch.stack((hi, mid, rem - mid), dim=2).reshape(-1, 128)
+    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
+    return {"w": digits,
+            "neg": torch.tensor([lower, -1, 0, 0, -3/256, 1/128, 0.25])[:, None].expand(-1, 128)}
