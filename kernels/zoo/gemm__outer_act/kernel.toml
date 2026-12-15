@@ -1,90 +1,86 @@
 [kernel]
 op = "gemm_builtin"
-formats = ["e1", "e2"]
-
+formats = ["e2"]
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-default = true
+default = false
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 16
+default = 768
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 72
+default = 3072
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 3136
+max = 2147483647
+default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 16
+max = 65536
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 768
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 65536
+default = 1
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 72
+max = 65536
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 3072
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 56
-
+default = 1
 [derived]
 plane = "ceil(k / 128)"
-group_rows = "2 * ceil(out0_d3 / 64)"
-groups = "out0_d2 // 4"
+group_rows = "4 * ceil(out0_d3 / 16)"
+groups = "out0_d2 // 32"
 digits = "2 + 2 * min(1, max(0, k - 128))"
 coeff_step = "digits * (ceil(k / 128) + 1)"
 bias_offset = "digits * ceil(k / 128) - 1"
 channel_last = "n - 1"
-normal_ds = "ds((4 * out0_d3 - 1) % 128 + 1)"
-tail_ds = "ds((out0_d3 * (out0_d2 % 4) - 1) % 128 + 1)"
+normal_ds = "ds((32 * out0_d3 - 1) % 128 + 1)"
+tail_ds = "ds((out0_d3 * (out0_d2 % 32) - 1) % 128 + 1)"
 full = "ds(128)"
 empty = "ds(0)"
-
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * in0_d2 * ceil(in0_d1 / 128)", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)", 128]
 [inputs.coeff]
 shape = ["n * coeff_step", 128]
-range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4) * group_rows", 128]
-
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 32) * group_rows", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
@@ -100,5 +96,4 @@ normal_ds = "CR12"
 tail_ds = "CR13"
 empty = "CR14"
 full = "CR15"
-
 [cases.default]
