@@ -63,4 +63,6 @@ def fold(module, **params):
 
     # Keep the leading power of two exact and encode the remainder separately.
     high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(scale - high)}
+    both = pack(high).clone()
+    both[:, 16:] = pack(scale - high)[:, 16:]
+    return {'c0': both, 'c1': pack(bias), 'c2': pack(scale - high)}

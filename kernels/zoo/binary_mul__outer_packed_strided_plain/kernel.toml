@@ -49,50 +49,42 @@ choices = ["add"]
 default = "add"
 [params.in0_d0]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.in0_d1]
 type = "int"
-min = 128
-max = 65535
-multiple_of = 128
+min = 512
+max = 512
 default = 512
 [params.in0_d2]
 type = "int"
-min = 32
-max = 65535
-multiple_of = 32
+choices = [32, 64, 128, 256, 384, 512]
 default = 64
 [params.out0_d0]
 type = "int"
-min = 2
+min = 1
 max = 2
 default = 2
 [params.out0_d1]
 type = "int"
-min = 32
-max = 65535
-multiple_of = 32
+choices = [32, 64, 128, 256, 384, 512]
 default = 64
 [params.out0_d2]
 type = "int"
-min = 128
-max = 65535
-multiple_of = 128
+min = 512
+max = 512
 default = 512
 [derived]
 full = "ds(128)"
 one = "ds(1)"
-n128 = "128"
-two = "2"
-last_pair = "127"
-batch_rows = "in0_d2 * ceil(in0_d1 / 128)"
-block_count = "ceil(in0_d1 / 128) - 1"
-channel_count = "in0_d2 - 1"
-blocks = "ceil(in0_d2 / 128)"
-active = "ds(min(in0_d2, 128))"
-pixels = "in0_d0 * in0_d1"
+channels = "min(in0_d2, 128) // 2 - 2"
+channel_step = "min(in0_d2, 128)"
+chunks = "ceil(in0_d2 / 128) - 1"
+groups = "128 // min(4, max(1, 128 // out0_d1)) - 1"
+batch_step = "in0_d2 * 4 - 4"
+block_last = "3"
+batch_last = "in0_d0 - 1"
 total_rows = "in0_d0 * ceil(in0_d2 / 32) * ceil(in0_d1 * 32 / 128)"
 [inputs.in0]
 shape = ["total_rows", 128]
@@ -107,7 +99,7 @@ range = [-2.0, 2.0]
 shape = ["in0_d2", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d1 * ceil(out0_d2 / 64) * ceil(out0_d0 * 64 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d2 / min(4, max(1, 128 // out0_d1))) * ceil(out0_d1 * min(4, max(1, 128 // out0_d1)) / 128)", 128]
 [abi]
 in0 = "CR2"
 c0 = "CR3"
@@ -116,12 +108,12 @@ out0 = "CR5"
 qf_in0 = "CR6"
 qf_c1 = "CR8"
 qf_out0 = "CR9"
-c2 = "CR14"
+channels = "CR10"
 full = "CR11"
+channel_step = "CR12"
+c2 = "CR14"
 one = "CR13"
-last_pair = "CR12"
-batch_rows = "CR15"
-block_count = "CR10"
-channel_count = "CR7"
+groups = "CR15"
+chunks = "CR7"
 [cases.default]
 formats = ["e1", "e2"]
