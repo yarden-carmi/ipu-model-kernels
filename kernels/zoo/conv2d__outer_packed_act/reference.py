@@ -86,7 +86,7 @@ def fold(module, **params):
     rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 5)
-    high = (rows / step).round().clamp(-31, 31) * step
+    step = torch.exp2(exp.double() - 4)
+    high = (rows / step).round().clamp(-15, 15) * step
     weights = torch.stack((high, rows - high), dim=2).reshape(rows.shape[0], -1, 128)
     return {'weights': weights}
