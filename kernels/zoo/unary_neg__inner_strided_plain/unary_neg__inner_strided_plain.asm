@@ -11,8 +11,9 @@
     MULT.EE LR5 {{ sign }} 0 LR7 {{ cr.mask }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.mask }}.H ; INC LR6 1 ;;
 {% endfor %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR7 CR0 ; DEC LR2 1 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+    SET LR2 CR0 ;;
+    DEC LR2 1 ;;
 position:
     SET LR3 CR0 ;;
 negative:
