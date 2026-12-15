@@ -1,45 +1,74 @@
-{% macro gather(label, count, ds) %}
-    SET LR7 CR0 ; SUB LR5 LR5 {{cr.step}} ;;
-    DEC LR7 1 ; LD.MULT R0 LR5 {{cr.in0}} ; ADD LR5 LR5 {{cr.step}} ;;
-{% if count > 1 and count <= 32 %}
-{% for i in range(count - 1) %}
-    MULT.EE LR11 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; LD.MULT R0 LR5 {{cr.in0}} ; ADD LR5 LR5 {{cr.step}} ; INC LR7 1 ;;
-{% endfor %}
-{% elif count > 1 %}
-    SET LR15 CR0 ;;
-{% if count == 2 %}    DEC LR15 1 ;;{% else %}    INC LR15 {{count - 3}} ;;{% endif %}
+{% macro number(r,n) %}
+ SET {{r}} CR0 ;;
+ {% if n <= 255 %}
+ {% if n %}INC {{r}} {{n}} ;;{% endif %}
+ {% else %}
+ {% for bit in range(n.bit_length()-1,-1,-1) %}
+ {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
+ {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
+ {% endfor %}
+ {% endif %}
+{% endmacro %}
+{% set RP = ((28 * in0_d3 + 895) // 896) * 7 %}
+{% macro elems(label, count) %}
+    SET LR7 CR0 ; SUB LR5 LR5 CR12 ;;
+    DEC LR7 1 ; LD.MULT R0 LR5 CR2 ; ADD LR5 LR5 CR12 ;;
+{% if count > 1 %}
+    {{number('LR8', count - 2)}}
 {{label}}:
-    MULT.EE LR11 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; LD.MULT R0 LR5 {{cr.in0}} ; ADD LR5 LR5 {{cr.step}} ; INC LR7 1 ; BLT.S LR7 LR15 {{label}} ;;
+    MULT.EE LR3 CR1 0 LR0 CR10.L CR4.L ; AGG.SUM.FIRST LR7 CR10.L ; LD.MULT R0 LR5 CR2 ; ADD LR5 LR5 CR12 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR0 {{label}} ;;
 {% endif %}
-    MULT.EE LR11 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 ; ADD LR5 LR5 {{cr.step}} ;;
-    ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
+    MULT.EE LR3 CR1 0 LR0 CR10.L CR4.L ; AGG.SUM.FIRST LR7 CR10.L ; INC LR7 1 ; ADD LR5 LR5 CR12 ;;
 {% endmacro %}
-{% macro group(label, count, ds) %}
-{% for i in range((count + 127) // 128) %}
-    {{gather(label ~ '_' ~ i, [128, count - i * 128] | min, cr.full if count - i * 128 >= 128 else ds)}}
+{% macro group(label, count, tail) %}
+{% set f = count // 128 %}
+{% set p = count % 128 %}
+{% if f %}
+{% if f <= 32 %}
+{% for i in range(f) %}
+    {{elems(label ~ '_full_' ~ i, 128)}}
+    ACTIVATE.QUANTIZE identity CR8.L CR5.L CR3 LR1 ; INC LR1 1 ;;
 {% endfor %}
+{% else %}
+    {{number('LR6', f - 1)}}
+{{label}}_rows:
+    {{elems(label ~ '_full', 128)}}
+    ACTIVATE.QUANTIZE identity CR8.L CR5.L CR3 LR1 ; INC LR1 1 ; DEC LR6 1 ; BNE LR6 CR0 {{label}}_rows ;;
+{% endif %}
+{% endif %}
+{% if p %}
+    {{elems(label ~ '_part', p)}}
+    ACTIVATE.QUANTIZE identity {{tail}}.L CR5.L CR3 LR1 ; INC LR1 1 ;;
+{% endif %}
+{% set z = RP - f - (1 if p else 0) %}
+{% if z %}
+    {{number('LR6', z - 1)}}
+{{label}}_zeros:
+    ACTIVATE.QUANTIZE identity CR9.L CR5.L CR3 LR1 ; INC LR1 1 ; DEC LR6 1 ; BNE LR6 CR0 {{label}}_zeros ;;
+{% endif %}
 {% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR10 CR0 ;;
-batch:
-    SET LR3 LR2 ; SET LR11 CR0 ; SET LR9 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    DEC LR1 1 ;;
+    {{number('LR13', in0_d1)}}
+    {{number('LR14', in0_d0 - 1)}}
+    SET LR11 CR0 ; SET LR12 CR0 ;;
 channel:
-    SET LR5 LR3 ; SET LR8 CR0 ;;
-{% if in0_d2 // 9 %}
+    SET LR2 LR11 ; SET LR10 CR0 ;;
+batch:
+    SET LR5 LR2 ;;
+{% if in0_d2 // 28 %}
+    {{number('LR9', in0_d2 // 28 - 1)}}
 groups:
-    {{group('full', 9 * in0_d3, cr.group_tail)}}
-    INC LR8 1 ; BLT.S LR8 {{cr.groups}} groups ;;
+    {{group('whole', 28 * in0_d3, 'CR6')}}
+    DEC LR9 1 ; BNE LR9 CR0 groups ;;
 {% endif %}
-{% if in0_d2 % 9 %}
-    {{group('last', (in0_d2 % 9) * in0_d3, cr.tail)}}
-{% for i in range((9 * in0_d3 + 127) // 128 - ((in0_d2 % 9) * in0_d3 + 127) // 128) %}
-    ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-{% endfor %}
+{% if in0_d2 % 28 %}
+    {{group('last', (in0_d2 % 28) * in0_d3, 'CR11')}}
 {% endif %}
-    INC.MODP2 LR11 CR1 7 ; INC LR9 1 ;;
-    BNE LR11 CR0 no_carry ;;
-    INC LR3 1 ;;
-no_carry:
-    BLT.S LR9 {{cr.channel}} channel ;;
-    ADD LR2 LR2 {{cr.batchstep}} ; INC LR10 1 ; BLT.S LR10 {{cr.batchlimit}} batch ;;
+    ADD LR2 LR2 CR13 ; INC LR10 1 ; BLT.S LR10 LR14 batch ;;
+    INC.MODP2 LR3 CR1 7 ; INC LR12 1 ;;
+    BNE LR3 CR0 nocarry ;;
+    INC LR11 1 ;;
+nocarry:
+    BLT.S LR12 LR13 channel ;;
     HALT ;;

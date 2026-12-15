@@ -11,5 +11,6 @@ kind = "whole"
 
 [layout.out0]
 lanes = 3
-rows = [0, 1, 2]
-pack = 9
+rows = [1, 0, 2]
+pack = 28
+pad = "(-out0_d3 * 28) % 896"
