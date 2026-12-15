@@ -1,20 +1,37 @@
-{# Bias enters R_ACC via a unit multiply; the split scale retains affine precision. #}
-{% macro affine(next_load, update, branch) %}
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ update }} ;;
-    MULT.RC.VV LR1 R0 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
-    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; ACC.ADD ; ADD LR11 LR11 {{ cr.blocks }} ; {% if next_load %}{{ next_load }} ; {% endif %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR11 ; {{ branch }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR6 CR0 ; SET LR14 {{ cr.pixels }} ;;
-    INC LR1 128 ; INC LR2 128 ; DEC LR14 1 ;;
-    INC LR2 128 ;;
-chunk:
-    LD.MULT.CYCLIC LR6 {{ cr.c0 }} LR0 ; SET LR12 CR0 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c2 }} LR1 ; SET LR10 LR6 ;;
-    LD.MULT.CYCLIC LR6 {{ cr.c1 }} LR2 ; SUB LR11 LR6 {{ cr.blocks }} ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ; BEQ LR14 CR0 tail ;;
-pixel:
-    {{ affine('ADD LR10 LR10 ' ~ cr.blocks ~ ' ; LD.MULT R0 LR10 ' ~ cr.in0, 'INC LR12 1', 'BLT.S LR12 LR14 pixel') }}
-tail:
-    {{ affine('', 'INC LR6 1', 'BLT.S LR6 ' ~ cr.blocks ~ ' chunk') }}
+{% set width = out0_d3 %}
+{% set stride = [1, in0_d2 // (out0_d1 * width)] | max %}
+{% set pack = [1, 128 // out0_d1] | max %}
+    SET LR1 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    SET LR12 CR0 ; SET LR5 CR0 ; DEC LR1 1 ;;
+token:
+    LD.MULT R0 LR11 {{ cr.in1 }} ;;
+{% for group in range((width + pack - 1) // pack) %}
+{% set x0 = group * pack %}
+{% set x1 = [width, x0 + pack] | min %}
+{% for head in range(out0_d1) %}
+{% set start = head * width * stride + (1 if in0_d1 > 1 else 0) %}
+{% set firstchunk = (start + x0 * stride) // 128 %}
+{% set lastchunk = (start + (x1 - 1) * stride) // 128 %}
+{% for chunk in range(firstchunk, lastchunk + 1) %}
+{% set first = [x0, (chunk * 128 - start + stride - 1) // stride] | max %}
+{% set last = [x1, ((chunk + 1) * 128 - start + stride - 1) // stride] | min %}
+    SET LR2 LR10 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    SET LR8 CR0 ; SET LR9 CR0 ; SET LR4 CR0 ;;
+{% if chunk %}    INC LR2 {{ chunk }} ;; {% endif %}
+    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR5 ; SET LR3 CR0{% if (start + first * stride) % 128 %} ; ADDBI LRD6 {{ (start + first * stride) % 128 }}{% endif %}{% if (first - x0) * out0_d1 + head %} ; ADDBI LRD8 {{ (first - x0) * out0_d1 + head }}{% endif %} ;;
+{% if first %}    INC LR4 {{ first }} ;; {% endif %}
+{% if last - first > 1 %}
+    INC LR3 {{ last - first - 1 }} ;;
+gather_{{ group }}_{{ head }}_{{ chunk }}:
+    MULT.RC.VE LR5 LR4 0 LR5 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ;;
+    ADDBI LRD6 {{ stride }} ; ADDBI LRD8 {{ out0_d1 }} ; INC LR4 1 ;;
+    DEC LR3 1 ; BGT.S LR3 CR0 gather_{{ group }}_{{ head }}_{{ chunk }} ;;
+{% else %}
+    MULT.RC.VE LR5 LR4 0 LR5 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD6 LRD8 7 ;;
+{% endif %}
+{% endfor %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% if loop.last %}{{ cr.out_tail }}{% else %}{{ cr.full }}{% endif %}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+{% endfor %}
+    ADD LR10 LR10 {{ cr.chunks }} ; INC LR11 1 ; INC LR12 1 ; BLT.S LR12 {{ cr.tokens }} token ;;
     HALT ;;
