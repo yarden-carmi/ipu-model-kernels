@@ -1,48 +1,35 @@
-{# Dot products along K, collecting a column's rows in the accumulator. #}
-{% if k == 128 and m <= 128 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.b }} ; SET LR14 CR0 ;;
-fast_batch:
-    SET LR4 {{ cr.n }} ;;
-fast_column:
-    SET LR7 LR0 ; SET LR8 CR0 ; SET LR6 {{ cr.m }} ;;
-    DEC LR8 1 ; DEC LR6 1 ; LD.MULT.CYCLIC LR1 {{ cr.in1 }} LR14 ;;
-    LD.MULT R0 LR7 {{ cr.in0 }} ; BEQ LR6 CR0 fast_last ;;
-fast_row:
-    MULT.RC.VV LR14 R0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.ds }}.L ; INC LR8 1 ; INC LR7 1 ; DEC LR6 1 ; LD.MULT R0 LR7 {{ cr.in0 }} ; BGT.S LR6 CR1 fast_row ;;
-fast_last:
-    MULT.RC.VV LR14 R0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.ds }}.L ; INC LR8 1 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; ADD LR1 LR1 {{ cr.chunks }} ; DEC LR4 1 ;;
-    INC LR2 1 ; BNE LR4 CR0 fast_column ;;
-    ADD LR0 LR7 CR1 ; DEC LR3 1 ; BNE LR3 CR1 fast_batch ;;
-    HALT ;;
-{% else %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.b }} ; SET LR14 CR0 ; SET LR15 CR0 ;;
-    INC LR15 128 ;;
+    SET LR3 CR0 ; SET LR15 CR0 ; SET LR14 CR0 ;;
+    INC LR14 128 ;;
 batch:
-    SET LR4 {{ cr.n }} ; SET LR5 LR0 ;;
-column:
-    SET LR6 {{ cr.m }} ; SET LR7 LR5 ; SET LR8 CR0 ;;
+    SET LR4 CR0 ;;
 row:
-    SET LR9 {{ cr.chunks }} ; SET LR10 LR7 ; SET LR11 LR1 ;;
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; DEC LR9 1 ; INC LR10 1 ;;
-    MULT.RC.VV LR14 R0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.ds }}.L ; INC LR11 1 ; BEQ LR9 CR0 dot_done ;;
-chunk:
-    LD.MULT R0 LR10 {{ cr.in0 }} ;;
-    LD.MULT.CYCLIC LR11 {{ cr.in1 }} LR14 ; DEC LR9 1 ; INC LR10 1 ;;
-    MULT.RC.VV LR14 R0 0 LR14 {{ cr.ds }}.H {{ cr.qf_in0 }}.L ; AGG.SUM LR8 {{ cr.ds }}.H ; INC LR11 1 ; BNE LR9 CR0 chunk ;;
-dot_done:
-    ADD LR7 LR7 {{ cr.chunks }} ; INC LR8 1 ; DEC LR6 1 ;;
-    BEQ LR6 CR0 last_row ;;
-    BLT.S LR8 LR15 row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR8 CR0 ;;
-    INC LR2 1 ; B row ;;
-last_row:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; ADD LR1 LR1 {{ cr.chunks }} ; DEC LR4 1 ;;
-    NOP ;;
-    INC LR2 1 ; BNE LR4 CR0 column ;;
-    SET LR0 LR7 ; DEC LR3 1 ; BNE LR3 CR1 batch ;;
+    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR15 ; SET LR5 LR1 ; SET LR6 CR0 ;;
+tile:
+    SET LR7 CR0 ; SET LR8 {{ cr.s0_n }} ;;
+    SUB LR8 LR8 LR6 ;;
+    BLE.S LR8 LR14 width_ready ;;
+    SET LR8 LR14 ;;
+width_ready:
+    DEC LR7 1 ; SET LR9 LR8 ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    DEC LR9 3 ;;
+    BEQ LR8 CR1 column_last ;;
+column:
+    MULT.RC.VV LR15 R0 0 LR15 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.ktail }}.L ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR5 1 ; INC LR7 1 ; BLT.S LR7 LR9 column ;;
+column_last:
+    MULT.RC.VV LR15 R0 0 LR15 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.ktail }}.L ; INC LR5 1 ; INC LR7 1 ;;
+    ADD LR6 LR6 LR8 ;;
+    BEQ LR6 {{ cr.s0_n }} store_tail ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR15 ;;
+    LD.MULT R0 LR15 {{ cr.tmp }} ;;
+    MULT.VE LR15 {{ cr.scale }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; B tile ;;
+store_tail:
+    ACTIVATE.QUANTIZE identity {{ cr.ntail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR15 ;;
+    LD.MULT R0 LR15 {{ cr.tmp }} ;;
+    MULT.VE LR15 {{ cr.scale }} 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.ntail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
+    INC LR3 1 ; INC LR0 1 ; INC LR4 1 ;;
+    BLE.S LR4 {{ cr.limits }}.L row ;;
+    ADD LR1 LR1 {{ cr.s0_n }} ; INC LR2 1 ;;
+    BLE.S LR2 {{ cr.limits }}.H batch ;;
     HALT ;;
-{% endif %}
