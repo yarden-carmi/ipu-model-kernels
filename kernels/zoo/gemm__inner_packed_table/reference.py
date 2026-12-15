@@ -53,21 +53,28 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 48, 14, 14], [9408, 196, 14, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 40, 14, 14], [7840, 196, 14, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 144, 14, 14])}
+    return {"out0": _out(op2, [1, 240, 14, 14])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    scale = module.op1_weight.double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
-    w = module.op0_weight.double().reshape(n, k) * scale[:, None]
-    b = (module.op1_bias.double() - module.op1_running_mean.double() * scale).reshape(n, 1)
+    if hasattr(module, 'op1_running_var'):
+        scale = getattr(module, 'op1_weight', torch.ones(n)).double() / torch.sqrt(module.op1_running_var.double() + 1e-5)
+        w = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        b = (getattr(module, 'op1_bias', torch.zeros(n)).double() - module.op1_running_mean.double() * scale).reshape(n, 1)
+    else:
+        w = getattr(module, 'weight', None)
+        if w is None:
+            w = module.op0_weight
+        w = w.double().reshape(n, k)
+        b = getattr(module, 'bias', getattr(module, 'op0_bias', torch.zeros(n))).double().reshape(n, 1)
     rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
@@ -77,4 +84,4 @@ def fold(module, **params):
     digits = torch.stack((hi, rem), dim=2).reshape(-1, 128)
     lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -7.875
     return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
-            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32])[:, None].expand(-1, 128)}
+            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32, 3])[:, None].expand(-1, 128)}
