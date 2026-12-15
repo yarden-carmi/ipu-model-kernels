@@ -6,6 +6,7 @@ chain_out = ["out0"]
 lanes = 1
 rows = [0, 2, 3]
 pack = 2
+pad = "(-2 * d1) % 512"
 [view.in0]
 kind = "whole"
 [layout.out0]
