@@ -5,66 +5,68 @@ formats = ["e1", "e2", "e3"]
 type = "int"
 min = 1
 max = 2147483647
-default = 15360
+default = 4096
 [params.in0_d0]
 type = "int"
 min = 1
-max = 8
+max = 65535
 default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 240
+default = 16
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 16
 [params.out0_d0]
 type = "int"
 min = 1
-max = 8
+max = 65535
 default = 4
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 240
+default = 16
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
+default = 16
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-plane = "in0_d1 * chunks"
-groupstep = "chunks"
-groups = "in0_d1"
-pixels = "in0_d2 - 1"
-fullgroups = "in0_d1 - 1"
+planes = "in0_d0 * in0_d1 - 1"
+groups = "ceil(in0_d2 / 9) - 1"
 one = "ds(1)"
-full = "ds(128)"
-tail = "ds(in0_d0)"
-last = "ds(in0_d0)"
+full = "halves(ds(128), ds(0))"
+width = "in0_d3 - 1"
+tail = "halves(ds((9 * in0_d3) % 128), ds(((in0_d2 - (ceil(in0_d2 / 9) - 1) * 9) * in0_d3) % 128))"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "out0_d1", "ceil(out0_d0 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 1280) * 1280"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-chunks = "CR6"
-plane = "CR7"
-groupstep = "CR8"
-groups = "CR9"
-pixels = "CR10"
-fullgroups = "CR11"
-one = "CR12"
-full = "CR13"
-tail = "CR14"
-last = "CR15"
+planes = "CR6"
+groups = "CR7"
+width = "CR8"
+one = "CR13"
+full = "CR14"
+tail = "CR15"
 [cases.default]
