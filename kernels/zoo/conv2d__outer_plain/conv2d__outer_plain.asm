@@ -344,8 +344,29 @@ outer_setup:
   {% endif %}
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
- {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
- SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+  {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
+  {% if out0_d3 * 4 <= 128 %}
+  SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
+  SET LR8 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
+  SET LR11 CR0 ;;
+  INC LR8 {{ out0_d2 - 1 }} ; INC LR7 3 ; INC LR11 64 ;;
+transpose_y:
+  SET LR2 CR0 ;;
+transpose_group:
+  MULT.EE LR2 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; SET LR5 LR2 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+  DEC LR6 1 ;;
+transpose_channel:
+  SET LR4 LR9 ; SET LR3 CR0 ;;
+transpose_x:
+  LD.MULT R0 LR4 {{ cr.row_delta }} ;;
+  MULT.EE LR5 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.tail }}.H ; INC LR6 1 ; INC LR3 1 ; INC LR4 1 ; BLT.S LR3 {{ cr.xend }} transpose_x ;;
+  INC LR5 1 ; INC LR10 1 ; BLT.S LR10 LR7 transpose_channel ;;
+  ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR2 4 ;;
+  INC LR1 1 ; BLT.S LR2 LR11 transpose_group ;;
+  {{ step('LR9', out0_d3) }}
+  INC LR0 1 ; BLT.S LR0 LR8 transpose_y ;;
+  {% else %}
+  SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
  INC LR6 {{ out0_d2 }} ; INC LR7 {{ out0_d3 }} ;;
 pack_x_out:
@@ -370,8 +391,9 @@ pack_last_out:
  INC LR1 1 ;;
 pack_next_x:{% endif %}
  INC LR0 1 ;;
- BLT.S LR0 LR7 pack_x_out ;;
- {% endif %}
+  BLT.S LR0 LR7 pack_x_out ;;
+  {% endif %}
+  {% endif %}
  HALT ;;
  {% if padding %}
  skip:
